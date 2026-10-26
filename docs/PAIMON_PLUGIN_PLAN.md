@@ -287,3 +287,97 @@ The 9 semantic Query cases remain included. The ignored spawned test, actual
 release/artifact cohort and paired native Query remain unverified. These scoped
 measurements are not whole-process/RSS or universal fixture-peak claims.
 Preview and all P5 PK/sequence/delete/DV/evolution work remain required.
+
+## P5 oracle prerequisite — 2026-10-26
+
+The new [official Java PK reference oracle](../test-data/paimon-pk-oracle-v1/README.md)
+and its [record](research/paimon-pk-reference-oracle-20261026.md) are prepared as
+an isolated source slice above the append prerequisite #768. They record actual
+official2.1 reads of eight existing PK Parquets/14 physical rows, two original
+Bitmap32 DV frames and32 sort/merge cases with literal inputs, engine/options
+and actual outputs. All77 original table files remain byte-identical.
+
+The current nonblocking-input runner has fresh source-fenced canonical and
+five-variable poison replays matching the frozen JSON byte-for-byte; all nine
+JARs,14 loaded API resources and48 exact source blobs are checked. Fifteen
+refusals preserve inputs/sentinels and existing output. FIFO preflight now
+refuses immediately without child/FD leaks. Earlier observer/compiler-env
+replays and independent RED findings remain historical evidence, distinct from
+the current source. Source facts, actual JAR
+observations, derived retract projections and the proposed finite-profile
+`UnsupportedAmbiguousEqualSequence` annotation remain explicitly distinct.
+DV associations are read from official Snapshot/index-manifest APIs, not copied
+from the previous metadata-oracle summary. Current Bitmap32's true stored span
+includes its4-byte prefix and4-byte CRC beyond the declared length.
+
+This source slice changes no checked INT8 reader, lock/dependency, ABI, native
+implementation, Query capability or original P/W policy. It runs no Cargo or
+native acceptance. The oracle is a prerequisite, not P5 application behavior;
+bounded MOR, required DV application, admitted schema evolution, all original
+source/payment/fence gates and P6 combined acceptance remain incomplete.
+
+## P5 checked INT8 helper prerequisite — 2026-10-26
+
+[ADR-0221](decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+selects the source-neutral named
+`RangePreparedParquet::reader_with_flat_signed_int8` method. It adds only flat
+physical INT32 with explicit signed `INTEGER(8,true)` and validates every PLAIN
+value and dictionary entry before Arrow Int8 narrowing, including unused
+entries. Legacy-only, nested INT8, unsigned8 and signed16 remain refused.
+Ordinary range, captured-owned and borrowed readers keep their original types;
+all numeric/source/working limits and the dependency graph remain unchanged.
+
+The 16 behavior tests call the public method, including all eight original
+Java-observed PK files/14 physical rows and fresh scans of all five columns.
+An external-crate doctest checks availability from the ordinary non-test
+library. Public-source verification is recorded separately in
+`/tmp/prisena-paimon-p5-int8-public-validation-20261026/summary.json`.
+The earlier private prototype at `42e2d8f0` and its summary SHA-256
+`065bff5d68d48accbc1eca99b0312d23cd1976eb4a51029c8be987808955d74f`
+remain predecessor evidence, not public-method or native qualification.
+
+This component supplies no native 66-column PK mapping, merge/sequence/row-kind
+semantics, delete/DV application, admitted evolution, original native P/W total
+or closed-Worker/native acceptance. P4/P5/P6 remain required.
+
+## P5 pure deduplicate protocol prerequisite — 2026-10-27
+
+The shell-free `merge` component selects logical winner indices from complete,
+caller-admitted borrowed versions with one non-null signed INT32 key and bounded
+BOOLEAN/INT/BIGINT/STRING values. It preserves signed internal sequence and all
+four hidden RowKinds; an optional single non-null BIGINT user sequence precedes
+internal sequence, with direction applying only to the user field. Default
+deduplicate and explicit ignore-delete are admitted. Maximum-rank unequal add
+ties refuse, matching the official observer's order/engine-dependent physical
+winners; equivalent adds have no unique physical representative. Snapshot
+ordering, compound/other keys, unsupported user sequences, partial update,
+aggregate and first-row remain unsupported.
+
+A pure requested-storage quote precedes caller allocation of three index
+buffers. The core uses no heap and a fallible bounded sort; every STRING
+comparison is charged before equality. Independent limits narrow rows, columns,
+logical bytes, requested Layout and cumulative work. Failure/interruption leaves
+output unchanged, and the final bounded copy follows the last checkpoint.
+Input construction and native original P/W remain caller-owned obligations.
+The [leaf guide](../crates/prisena-paimon/README.md#pure-pk-deduplicate-prerequisite)
+owns the exact API/profile and its exclusions.
+
+All 32 literal official sort observations and eight actual PK reader cases are
+used as protocol oracles. DV cases project input with the independently observed
+mask; a separate negative case exposes the row resurrected without that mask.
+This is not a DV parser, native reader or source-completeness qualification.
+Filtering and LIMIT must occur after complete global merge. Supplied-row counts
+remain distinct from Snapshot declarations and measured logical populations.
+
+The 21 new merge tests pass in full leaf suites of 99 without default features
+and 117 with `metadata-zstd`, with no ignored tests. Both warnings-denied
+all-target Clippy modes and formatting pass. Source-fenced logs and the initial
+behavioral RED are retained under
+`/tmp/prisena-paimon-p5-merge-validation-20261026/`; they bind only the pure leaf
+units. The 152 protected helper/decision/fixture/manifest/lock files and all 718
+external lock records remain unchanged.
+
+This prerequisite does not change the checked INT8 helper, dependencies, SDK,
+native plugin, Query capabilities, fixture bytes or source authority. P5 native
+MOR/sequence/delete, required DV application, admitted schema evolution, original
+P/W and closed-Worker/native gates, plus P4/P6 acceptance, remain incomplete.

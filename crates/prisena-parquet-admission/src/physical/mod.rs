@@ -11,6 +11,7 @@ mod payload;
 mod prepared;
 mod ranges;
 mod reader;
+mod scalar;
 
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,

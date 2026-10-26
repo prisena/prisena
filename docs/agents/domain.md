@@ -119,6 +119,8 @@ accepts the declared standalone lease mechanism; the native DuckDB dependency an
 resource proposal remains [ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
 ADR-0219 remains reserved for P3 neutral database Query bindings.
 [ADR-0220](../decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
-owns the shared retained Query value handoff. ADR-0221 remains reserved for the Paimon signed INT8
-work. The next unreserved ID is ADR-0222.
+owns the shared retained Query value handoff.
+[ADR-0221](../decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+selects the named checked flat signed-INT8 range helper, with unchanged default
+policies and no native PK adoption. The next unreserved ID is ADR-0222.
 These statuses add no current row capability.

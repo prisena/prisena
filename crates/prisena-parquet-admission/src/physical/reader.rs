@@ -21,6 +21,7 @@ use super::levels::{self, Projection, ShapeSize};
 use super::pages::{self, CheckedColumn, CheckedPage};
 use super::payload::Work;
 use super::prepared::PreparedView;
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PreparedParquet};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
@@ -369,6 +370,22 @@ impl<P> ReadState<P> {
         batch_rows: usize,
         control: &mut C,
     ) -> Result<Self, C> {
+        Self::new_with_scalar_policy(
+            prepared,
+            selected_leaves,
+            batch_rows,
+            ScalarPolicy::Original,
+            control,
+        )
+    }
+
+    pub(super) fn new_with_scalar_policy<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        scalar_policy: ScalarPolicy,
+        control: &mut C,
+    ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         if batch_rows == 0 || batch_rows > prepared.limits.max_batch_rows {
             return Err(PhysicalError::Limit("batch-rows"));
@@ -378,6 +395,7 @@ impl<P> ReadState<P> {
             prepared.schema(),
             selected_leaves,
             &prepared.limits,
+            scalar_policy,
             &mut work,
             control,
         )?;
@@ -395,6 +413,7 @@ impl<P> ReadState<P> {
             prepared.schema(),
             selected_leaves,
             shape,
+            scalar_policy,
             &mut work,
             control,
         )?;
@@ -448,7 +467,7 @@ impl<P> ReadState<P> {
         control: &mut C,
         mut load_column: impl FnMut(
             &ColumnChunkMetaData,
-            bool,
+            ScalarLayout,
             &PhysicalLimits,
             &mut C,
         ) -> Result<CheckedColumn, C>,
@@ -500,7 +519,7 @@ impl<P> ReadState<P> {
                 .columns()
                 .get(leaf.column)
                 .ok_or(PhysicalError::Invalid("selected-column"))?;
-            let column = load_column(chunk, leaf.text, &limits, control)?;
+            let column = load_column(chunk, leaf.layout, &limits, control)?;
             self.work.step(column.work_steps, control)?;
             self.stats.pages = total(self.stats.pages, column.pages.len(), "pages")?;
             self.stats.physical_values = total(

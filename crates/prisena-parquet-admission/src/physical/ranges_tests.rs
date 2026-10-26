@@ -29,6 +29,7 @@ struct Ledger {
     cancel_at: Option<usize>,
     limit: Option<u64>,
     fail_next_reservation: bool,
+    last_reservation: u64,
 }
 #[derive(Clone, Default)]
 struct Control(Arc<Mutex<Ledger>>);
@@ -64,6 +65,7 @@ impl PhysicalControl for Control {
         if ledger.limit.is_some_and(|limit| next > limit) {
             return Err("range shared limit");
         }
+        ledger.last_reservation = bytes;
         ledger.held = next;
         ledger.peak = ledger.peak.max(next);
         Ok(Permit {
@@ -1389,3 +1391,6 @@ fn captured_actual_eight_mib_boundary_reads_rows_and_one_larger_refuses_before_a
     assert_eq!(allocations.requested_bytes, 0, "{allocations:?}");
     assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
 }
+
+#[path = "int8_tests.rs"]
+mod int8;

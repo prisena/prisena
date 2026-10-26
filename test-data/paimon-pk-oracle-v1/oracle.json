@@ -1,0 +1,1936 @@
+{
+  "schemaVersion" : "prisena-paimon-pk-reference-oracle-v1",
+  "scope" : "Official Java reference observations only; no application/Rust/native/INT8/source/PW/row admission",
+  "referenceSourceCommit" : "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+  "sourceToJarRebuildClaim" : false,
+  "observerSourceSha256" : "5c51f401852c7b0bb3ee6da53d23a102de78f5127d500d0162619bb2c37d79ea",
+  "loadedObserverClassSha256" : "028c1149adeeafb6417e79f22201c20110ac81c27ea7cc94796f8f65e2335f77",
+  "apiClassSha256" : {
+    "org.apache.paimon.KeyValue" : "4de227fbfd694858764506a993b646b18a216a30ccc3345df0795fc8716b59b3",
+    "org.apache.paimon.mergetree.compact.SortMergeReader" : "add614ad14d31f12f5686ae823d5ff45730ae44362793f26f0d68907cf16c2c1",
+    "org.apache.paimon.mergetree.compact.SortMergeReaderWithMinHeap" : "ab22d32a765c1c0ff78b71e61d97eb6a65a44f3fa08f9e1051a8eb2a474f7e7c",
+    "org.apache.paimon.mergetree.compact.SortMergeReaderWithLoserTree" : "20aa9b7f6b607808e89a0690abad176bf9feb027d306236acdd1b9e3447027da",
+    "org.apache.paimon.mergetree.compact.DeduplicateMergeFunction" : "de4f9f5f0f16669598dee16ab7c58bf292960ae80260aebd645fc797055d7d84",
+    "org.apache.paimon.deletionvectors.DeletionVector" : "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+    "org.apache.paimon.deletionvectors.BitmapDeletionVector" : "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+    "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader" : "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+    "org.apache.paimon.format.parquet.ParquetInputFile" : "2d634213fe8f98f4731515d3539d024f86653ff1b264fea3c80d3f922fa500ac",
+    "org.apache.paimon.shade.org.apache.parquet.example.data.simple.convert.GroupRecordConverter" : "d81ebb046a5fcab1a17261b688f5d7948df60e9d26394699fd3b9dcb42969f60",
+    "org.apache.paimon.table.FileStoreTableFactory" : "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+    "org.apache.paimon.manifest.IndexManifestEntry" : "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+    "org.apache.paimon.utils.SerializationUtils" : "23b81a0f76b7e37a1dd9f96cf704939414298e9a2cf0e4028b40fba1e352fabd",
+    "org.apache.paimon.utils.UserDefinedSeqComparator" : "b0b04b50743f32d26eb2c686718ab735c2e69e8d1711c0b18cbe5b67df10ba71"
+  },
+  "runtimeJars" : [ {
+    "file" : "paimon-bundle-2.1.0.jar",
+    "bytes" : 51065260,
+    "sha256" : "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+  }, {
+    "file" : "snappy-java-1.1.10.8.jar",
+    "bytes" : 2445419,
+    "sha256" : "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+  }, {
+    "file" : "lz4-java-1.10.4.jar",
+    "bytes" : 792420,
+    "sha256" : "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+  }, {
+    "file" : "jsr305-1.3.9.jar",
+    "bytes" : 33015,
+    "sha256" : "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+  }, {
+    "file" : "hadoop-client-api-3.3.4.jar",
+    "bytes" : 19458635,
+    "sha256" : "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+  }, {
+    "file" : "hadoop-client-runtime-3.3.4.jar",
+    "bytes" : 30085504,
+    "sha256" : "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+  }, {
+    "file" : "commons-logging-1.1.3.jar",
+    "bytes" : 62050,
+    "sha256" : "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+  }, {
+    "file" : "slf4j-api-1.7.36.jar",
+    "bytes" : 41125,
+    "sha256" : "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+  }, {
+    "file" : "slf4j-simple-1.7.36.jar",
+    "bytes" : 15333,
+    "sha256" : "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+  } ],
+  "javaRuntime" : {
+    "version" : "17.0.12+8-LTS-286",
+    "vendor" : "Oracle Corporation"
+  },
+  "fixtureInput" : {
+    "id" : "paimon-standard-v1",
+    "inventorySha256" : "85cd760b18a076cb28d562a63da062563cb5a16a64a4f8ead99a3f8362df7c0b",
+    "provenanceSha256" : "8612b72a722574bf53d925e2e041efc375eb06df883b928c0ff5d151268f2cd8",
+    "tableFiles" : 77,
+    "tableBytes" : 88880,
+    "unchanged" : true,
+    "physicalSelection" : "Eight PK Parquets explicitly named by frozen inventory, including historical inactive files; not a table read recipe"
+  },
+  "policyAnnotationMeaning" : "UnsupportedAmbiguousEqualSequence is the proposed finite profile refusal, separate from actual official sort output; no invented tie-break",
+  "derivedProjectionMeaning" : "derivedAfterDropRetractsPayloads is an isAdd projection of the official pre-drop result, not a table query observation",
+  "physicalFiles" : [ {
+    "path" : "pk_dv/bucket-0/data-22d8b69c-5a16-4db2-8cc6-3f4d59dd2091-0.parquet",
+    "bytes" : 993,
+    "sha256" : "376f37c4e82c7ba53d093c4327e98f17243b33a3a2557d3b21ebb8ed1012dd7a",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 5,
+        "_VALUE_KIND" : 3,
+        "id" : 3,
+        "value" : "c"
+      }
+    } ]
+  }, {
+    "path" : "pk_dv/bucket-0/data-26d31af8-e965-4d68-bff4-333a4e162f06-0.parquet",
+    "bytes" : 1044,
+    "sha256" : "85498dfade1398f1714edf99db4e63658b37e98fcb8f3fac4c8b19e88d0f3d02",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 3,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "b2"
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 4,
+        "_SEQUENCE_NUMBER" : 4,
+        "_VALUE_KIND" : 0,
+        "id" : 4,
+        "value" : "d"
+      }
+    } ]
+  }, {
+    "path" : "pk_dv/bucket-0/data-3e54213d-7e04-4faf-b534-5dfd3821d23b-0.parquet",
+    "bytes" : 1000,
+    "sha256" : "f177f1f8651196ea0c468682e13bb415fdd0a0d0540144f8c6dc3e449ee2a88f",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 5,
+        "_VALUE_KIND" : 0,
+        "id" : 3,
+        "value" : "c2"
+      }
+    } ]
+  }, {
+    "path" : "pk_dv/bucket-0/data-a664373c-7ddc-4316-9b3b-10b960ce47bf-0.parquet",
+    "bytes" : 1062,
+    "sha256" : "b5604506de7c2957a951b9a17728ab0146d65e340ce7a50d435d8f55be8179b5",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 1,
+        "_SEQUENCE_NUMBER" : 0,
+        "_VALUE_KIND" : 0,
+        "id" : 1,
+        "value" : "a"
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 1,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "b"
+      }
+    }, {
+      "physicalFileOrdinal" : 2,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 2,
+        "_VALUE_KIND" : 0,
+        "id" : 3,
+        "value" : "c"
+      }
+    } ]
+  }, {
+    "path" : "pk_mor/bucket-0/data-1ac99d44-5638-4857-ab66-de695b0bfa05-0.parquet",
+    "bytes" : 993,
+    "sha256" : "376f37c4e82c7ba53d093c4327e98f17243b33a3a2557d3b21ebb8ed1012dd7a",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 5,
+        "_VALUE_KIND" : 3,
+        "id" : 3,
+        "value" : "c"
+      }
+    } ]
+  }, {
+    "path" : "pk_mor/bucket-0/data-3e28b0e7-e1e9-445b-945b-6ebe07106368-0.parquet",
+    "bytes" : 1000,
+    "sha256" : "d07e75150d5f1ff29057eed7a9f0db6948da9e9178590936d040001431cb8567",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 6,
+        "_VALUE_KIND" : 0,
+        "id" : 3,
+        "value" : "c2"
+      }
+    } ]
+  }, {
+    "path" : "pk_mor/bucket-0/data-8b4ebba4-1b8e-462b-9e8e-f6fd9be45eca-0.parquet",
+    "bytes" : 1062,
+    "sha256" : "b5604506de7c2957a951b9a17728ab0146d65e340ce7a50d435d8f55be8179b5",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 1,
+        "_SEQUENCE_NUMBER" : 0,
+        "_VALUE_KIND" : 0,
+        "id" : 1,
+        "value" : "a"
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 1,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "b"
+      }
+    }, {
+      "physicalFileOrdinal" : 2,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 2,
+        "_VALUE_KIND" : 0,
+        "id" : 3,
+        "value" : "c"
+      }
+    } ]
+  }, {
+    "path" : "pk_mor/bucket-0/data-e22d8e90-96bc-4ad5-8f77-68f78c8394af-0.parquet",
+    "bytes" : 1044,
+    "sha256" : "85498dfade1398f1714edf99db4e63658b37e98fcb8f3fac4c8b19e88d0f3d02",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 3,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "b2"
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 4,
+        "_SEQUENCE_NUMBER" : 4,
+        "_VALUE_KIND" : 0,
+        "id" : 4,
+        "value" : "d"
+      }
+    } ]
+  } ],
+  "deletionVectors" : [ {
+    "path" : "pk_dv/index/index-cd75974c-6c1b-4895-a39e-72d4b0cfb356-0",
+    "bytes" : 31,
+    "sha256" : "f0101340835bdb1e4842fca7a856281d09fbd3543cc3d0349877cb55737a0c73",
+    "version" : 1,
+    "originalIndexFileHex" : "01000000165e43f2d03a3000000100000000000000100000000100fa2b5192",
+    "originalStoredFrameHex" : "000000165e43f2d03a3000000100000000000000100000000100fa2b5192",
+    "dataFileName" : "data-a664373c-7ddc-4316-9b3b-10b960ce47bf-0.parquet",
+    "offset" : 1,
+    "declaredLength" : 22,
+    "declaredCardinality" : 1,
+    "fullStoredSpanStart" : 1,
+    "fullStoredSpanEndExclusive" : 31,
+    "fullStoredSpanBytes" : 30,
+    "crc32StoredUnsigned" : 4197142930,
+    "crc32ObservedUnsigned" : 4197142930,
+    "officialClass" : "org.apache.paimon.deletionvectors.BitmapDeletionVector",
+    "officialDeletedPhysicalFileOrdinals" : [ 1 ],
+    "sourceSelections" : [ {
+      "snapshotId" : 4,
+      "indexManifest" : "index-manifest-4eb5652f-7ecf-48f4-b032-ad0306a483bb-0",
+      "kind" : "ADD",
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "declaredIndexRows" : 1
+    } ]
+  }, {
+    "path" : "pk_dv/index/index-e0880299-52bc-49c2-ac7d-9b7f1ddc2398-0",
+    "bytes" : 33,
+    "sha256" : "3ca5dd1d5a69f093ff409be96067ed45a1a0410f574f32af3a4846c2decd54f0",
+    "version" : 1,
+    "originalIndexFileHex" : "01000000185e43f2d03a30000001000000000001001000000001000200c3366892",
+    "originalStoredFrameHex" : "000000185e43f2d03a30000001000000000001001000000001000200c3366892",
+    "dataFileName" : "data-a664373c-7ddc-4316-9b3b-10b960ce47bf-0.parquet",
+    "offset" : 1,
+    "declaredLength" : 24,
+    "declaredCardinality" : 2,
+    "fullStoredSpanStart" : 1,
+    "fullStoredSpanEndExclusive" : 33,
+    "fullStoredSpanBytes" : 32,
+    "crc32StoredUnsigned" : 3275122834,
+    "crc32ObservedUnsigned" : 3275122834,
+    "officialClass" : "org.apache.paimon.deletionvectors.BitmapDeletionVector",
+    "officialDeletedPhysicalFileOrdinals" : [ 1, 2 ],
+    "sourceSelections" : [ {
+      "snapshotId" : 6,
+      "indexManifest" : "index-manifest-382d04c5-01e4-4bfb-a971-19da1d545840-0",
+      "kind" : "ADD",
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "declaredIndexRows" : 1
+    }, {
+      "snapshotId" : 8,
+      "indexManifest" : "index-manifest-382d04c5-01e4-4bfb-a971-19da1d545840-0",
+      "kind" : "ADD",
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "declaredIndexRows" : 1
+    } ]
+  } ],
+  "officialSortMergeCases" : [ {
+    "case" : "equal-seq-add-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-update-after-before",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_BEFORE",
+      "kindByte" : 1,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-add-different-values",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "A",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "B",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "B",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "B" ],
+    "finiteProfileDisposition" : "UnsupportedAmbiguousEqualSequence"
+  }, {
+    "case" : "higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "ignore-higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : true,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-ascending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source2" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-descending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : false,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source1" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-user-seq-internal-tiebreak",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal10",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "internal11" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-update-after-before",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_BEFORE",
+      "kindByte" : 1,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-add-different-values",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "B",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "A",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "A",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "A" ],
+    "finiteProfileDisposition" : "UnsupportedAmbiguousEqualSequence"
+  }, {
+    "case" : "higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "ignore-higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : true,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-ascending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source2" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-descending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : false,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source1" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-user-seq-internal-tiebreak",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal10",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "MIN_HEAP",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "internal11" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-update-after-before",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_BEFORE",
+      "kindByte" : 1,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-add-different-values",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "A",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "B",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "A",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "A" ],
+    "finiteProfileDisposition" : "UnsupportedAmbiguousEqualSequence"
+  }, {
+    "case" : "higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "ignore-higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : true,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-ascending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source2" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-descending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : false,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source1" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-user-seq-internal-tiebreak",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal10",
+      "sourceSequence" : 1,
+      "level" : 0
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : false
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "internal11" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-update-after-before",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_BEFORE",
+      "kindByte" : 1,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "UPDATE_AFTER",
+      "kindByte" : 2,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-seq-add-add-different-values",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "B",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "A",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "B",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "B" ],
+    "finiteProfileDisposition" : "UnsupportedAmbiguousEqualSequence"
+  }, {
+    "case" : "higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "ignore-higher-seq-delete",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "DELETE",
+      "kindByte" : 3,
+      "add" : false,
+      "payload" : "del",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ ],
+      "userSequenceAscending" : null,
+      "ignoreDelete" : true,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "add",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "add" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-ascending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source2" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "user-seq-before-internal-descending",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source2",
+      "sourceSequence" : 2,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : false,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "source1",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "source1" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  }, {
+    "case" : "equal-user-seq-internal-tiebreak",
+    "inputReaders" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    }, {
+      "key" : [ 1 ],
+      "sequence" : 10,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal10",
+      "sourceSequence" : 1,
+      "level" : 0
+    } ],
+    "algorithm" : {
+      "class" : "org.apache.paimon.mergetree.compact.SortMergeReader",
+      "engine" : "LOSER_TREE",
+      "mergeFunction" : "DeduplicateMergeFunction",
+      "keyComparator" : "single INT key ascending",
+      "userSequenceFields" : [ "version" ],
+      "userSequenceAscending" : true,
+      "ignoreDelete" : false,
+      "readersReversed" : true
+    },
+    "resultBeforeDropDelete" : [ {
+      "key" : [ 1 ],
+      "sequence" : 11,
+      "kind" : "INSERT",
+      "kindByte" : 0,
+      "add" : true,
+      "payload" : "internal11",
+      "sourceSequence" : 1,
+      "level" : 5
+    } ],
+    "derivedAfterDropRetractsPayloads" : [ "internal11" ],
+    "finiteProfileDisposition" : "ReferenceOnlyNotApplicationAdmission"
+  } ]
+}

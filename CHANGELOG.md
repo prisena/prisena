@@ -12,6 +12,17 @@ interfaces are still experimental.
   matching spawned/native Query remains gated. Preview and PK/delete/DV/evolution are unfinished;
   see `plugins/formats/paimon/native/README.md` and `docs/PAIMON_PLUGIN_PLAN.md`.
 
+- Add the explicit checked `reader_with_flat_signed_int8` Parquet range method.
+  Signed INT32-backed INT8 values and all dictionary entries are checked before
+  Arrow narrowing. Existing reader policies and limits stay unchanged; this
+  helper prerequisite grants no native Paimon PK rows.
+
+- Add a replayable official Java Paimon PK reference oracle with32 literal
+  sort/merge cases, eight physical Parquet readings and two real DV spans/CRCs.
+  Ambiguous unequal-add sequence ties explicitly refuse the proposed finite
+  profile. This oracle prerequisite changes no INT8 reader, application
+  dependency, native/Query capability or P/W admission; P5/P6 remain incomplete.
+
 - Add a bounded Paimon append-recipe prerequisite and independent official Java
   append fixtures. This pure protocol slice does not enable Preview or Query.
 

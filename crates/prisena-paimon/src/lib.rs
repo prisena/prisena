@@ -8,6 +8,7 @@ pub mod append;
 pub mod avro;
 pub mod json;
 pub mod manifest;
+pub mod merge;
 pub mod normalize;
 pub mod ocf;
 pub mod partition;
