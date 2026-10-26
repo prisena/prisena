@@ -713,7 +713,7 @@ receiver reservations when that actual callback returns/unwinds. Response
 permits retain only the pure ledger/private operation identity/bytes, without a
 Job, source, per-call cancellation token, timing or context back-reference.
 
-The source-only [ADR-0220](decisions/0220-own-local-live-read-encoded-results.md)
+The source-only [ADR-0224](decisions/0224-own-local-live-read-encoded-results.md)
 implementation adds a separate `JobExecutionContext::live_read_result_receiver`
 only to the actual declared LiveRead callback with a compiled local resource core.
 It never lends Open receiver authority or creates a Query/second source account.

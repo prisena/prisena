@@ -25,7 +25,8 @@ repaired through the new resource-owned descriptor accessor, retaining all ident
 liveness and timely-release behavior; its added stale-clone regression is unrun.
 Real generation/locked metadata, format and both source/static-cohort checks pass.
 Main's Accepted0217 and Proposed0218 bodies stay exact; the result proposal is now
-0220, preserving main's0219 reservation.
+0224 after main15c40d08 allocated0220–0222 and reserved0223 for Paimon;
+main's0219 reservation is preserved.
 
 Dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731) completed
 its own compiler/artifact/confined and fresh scoped native compatibility at frozen
@@ -35,8 +36,10 @@ with each cohort independently reaching source-FD0 and normal Quit. These histor
 results do not qualify the later shared descriptor/file-lease changes. At new7c,
 12 actual light checks pass, including2405 Bun tests and frontend build. The actual
 workspace run passes1883 cases,0 failures,28 ignored across75 suites in1191.740s.
-Its next-command disk guard and the later interrupted Clippy remain non-passes;
-strict/selected Worker/wire/full matrix, four changed independent harness modes,
+The actual engine-free wire check, Host graph and full frontend-selection gate
+also pass. A new workspace strict Clippy run passes in401.931s, with its source
+and evidence guards intact. The original disk-stopped rounds remain non-passes.
+Selected Worker/full matrix, four changed independent harness modes,
 current artifact/backend/bundle and fresh native qualification remain pending.
 The [dependency record](research/iceberg-application-dependency-selection-20261025.md)
 retains each source, original stopped attempt and evidence scope.

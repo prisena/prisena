@@ -121,6 +121,8 @@ the accepted standalone-file lease boundary. Proposed
 [ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 keeps DuckDB native dependency/resource-risk review pending.
 P3 reserves ADR-0219 for neutral database Query bindings. Proposed
-[ADR-0220](../decisions/0220-own-local-live-read-encoded-results.md) records the
-source-only local LiveRead result-owner candidate. The next unreserved ID is
-ADR-0221. These statuses do not qualify the new ordinary row sources.
+[ADR-0224](../decisions/0224-own-local-live-read-encoded-results.md) records the
+source-only local LiveRead result-owner candidate. Main15c40d08 published the
+canonical0220–0222 records and reserved0223 for Paimon; this Proposed record
+uses0224. The next unreserved ID is ADR-0225. These statuses do not qualify the
+new ordinary row sources.

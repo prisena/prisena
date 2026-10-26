@@ -1,4 +1,4 @@
-# ADR-0220: Own local LiveRead encoded results outside source accounts
+# ADR-0224: Own local LiveRead encoded results outside source accounts
 
 - **Date:** 2026-10-26
 - **Status:** Proposed; source implementation and new tests are uncompiled/unrun.
@@ -31,7 +31,7 @@ A separately reviewed companion may expose a narrow encoding working scope deriv
 
 Do not keep source P/W in a result that survives local retirement, transfer an Open issuer, build another memory account, mint from a supplied Job ID, or copy an unbounded dataset into the WebView. A late naked Vec adoption cannot establish its original funding; the prior fixed sink avoids that ambiguity and an additional complete frame copy.
 
-Require actual submitted local Jobs proving current identity/frozen bounds, q-minus-one refusal before durable construction, wrong phase/foreign Job and foreign nominal payload rejection, cancellation/closed/sticky writer refusal, original failure preservation, zero source-account registrations/bytes before terminal, and encoded last-alias payment after terminal. Test direct Rows/IPC sink equivalence, original source failure and bounded write failure. Re-run affected runtime/SDK/Query tests/strict, closed Worker and affected native Preview before any production opt-in. All new tests in this candidate remain uncompiled/unrun; source integration is not acceptance. Root must recheck0220 availability before publishing this proposal.
+Require actual submitted local Jobs proving current identity/frozen bounds, q-minus-one refusal before durable construction, wrong phase/foreign Job and foreign nominal payload rejection, cancellation/closed/sticky writer refusal, original failure preservation, zero source-account registrations/bytes before terminal, and encoded last-alias payment after terminal. Test direct Rows/IPC sink equivalence, original source failure and bounded write failure. Re-run affected runtime/SDK/Query tests/strict, closed Worker and affected native Preview before any production opt-in. All new tests in this candidate remain uncompiled/unrun; source integration is not acceptance. The Proposed record was renumbered to0224 after main15c40d08 published the canonical0220–0222 records and reserved0223 for Paimon; the decision and source scope are unchanged.
 
 ## Preserved independent SP1 repair
 

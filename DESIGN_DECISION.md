@@ -412,4 +412,4 @@ recorded in [CHANGELOG.md](CHANGELOG.md).
 
 - [ADR-0171: Isolate bounded Worker diagnostic streams](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md).
 
-- [ADR-0220](docs/decisions/0220-own-local-live-read-encoded-results.md) proposes a distinct source-free result issuer for actual compiled local LiveReads. Source and tests are uncompiled/unrun; no production profile or source permission is enabled.
+- [ADR-0224](docs/decisions/0224-own-local-live-read-encoded-results.md) proposes a distinct source-free result issuer for actual compiled local LiveReads. Source and tests are uncompiled/unrun; no production profile or source permission is enabled.
