@@ -42,7 +42,7 @@ use prisena_parquet_admission::physical::{
     RangeBatches, RangeLimits, RangePurpose, prepare_ranges,
 };
 use prisena_plugin_sdk::adapter::{
-    GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard, QueryTableRequest,
+    GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest, RetainedValueOwner,
 };
 use prisena_plugin_sdk::blocking_source::{
     BlockingBatchSource, BlockingBatches, ScanCheckpoint, SourceDrain,
@@ -133,7 +133,6 @@ struct SchemaOwner {
     fallback: Arc<DataFusionError>,
     _storage: PlanningLease,
 }
-impl QueryResultOwner for SchemaOwner {}
 struct StaticError {
     _storage: PlanningLease,
 }
@@ -317,8 +316,8 @@ struct Guard {
     _storage: PlanningLease,
 }
 impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        Some(self.schema.clone())
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        Some(RetainedValueOwner::from_arc(Arc::clone(&self.schema)))
     }
     fn request_stop(&self) {
         self.scope.stop();

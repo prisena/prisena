@@ -535,7 +535,7 @@ The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
 puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
 validation additionally caps source bytes at `i64::MAX`. The policy is retained
 by validated operation selection and deferred Opening routes. It introduces no
-WebView request flag and no source path or FD number. All seven current repository
+WebView request flag and no source path or FD number. All eight current repository
 plugins omit it; synthetic declarations test its mechanism only.
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
 [DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
@@ -834,31 +834,21 @@ terminal account fences.
 prepares the one actual Query runtime, SessionContext and retained TaskContext
 before synchronous provider binding, from frozen settings and the actual Job
 account. `QueryTableRequest<'_>` lends `task_context` and `query_runtime` on the
-existing blocking adapter caller, outside a running Query async future. Native
+existing blocking adapter caller, outside a running Query async future. The
+`task_context` field borrows the actual retained `Arc<TaskContext>`, allowing a
+Weak allocation identity without constructing a replacement Task or retaining a
+strong Task/runtime back-reference. Native
 preparation uses these resources; the same Session registers tables/plans SQL
 and the exact retained TaskContext Arc drains the plan. Providers retain only
 admitted values/Weak identity, not strong context/runtime back-references.
-The request borrows `&Arc<TaskContext>` from that same retained Arc, so binding
-can derive a Weak allocation identity without cloning or constructing a Task.
-Resource-only consumers still borrow its Task through Deref; this adds no Job,
-Session or source authority.
-
-`QueryTableGuard::result_owner` optionally clones an existing prepaid
-`Arc<dyn QueryResultOwner>` for immutable schema/value payloads. It retains
-original P/W owners and covering leases through actual Arrow result encoding,
-including zero rows or zero columns. The owner and all lease containers must
-be paid before construction; cloning grants no allowance and the getter must
-allocate nothing. It retains no active guard/source/activity, Job/Task, provider,
-plan or runtime. Ordinary guards return None; wrappers forward the getter.
-Worker-private result storage drops Arrow inputs before this separate payment
-on success, encoding failure and unwind, after source/runtime retirement and
-before terminal account-zero. This mechanism grants no format budget, allocator
-qualification, Preview resource policy or native table rows.
 
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.
 Wrappers forward it. Returned tables have a stop-on-Drop owner, with explicit
-stop before error/cancel/panic runtime shutdown and settlement. Pre-return
+stop before error/cancel/panic runtime shutdown and settlement. Settlement first
+moves the source table into a local hold, then the planned attempt; on unwind,
+the attempt's values/context drop before the source hold's original payment,
+including a panic in the first stop request. Pre-return
 binding owns its admitted stop-on-Drop attempt and transfers it only on success.
 Stop neither joins queued/running work nor consumes successful final verification;
 the actual runtime still joins. ORC/Avro forward to SourceDrain, whose awaited
@@ -867,6 +857,28 @@ paid value/error aliases before original account-zero/terminal publication.
 Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
+
+[ADR-0220](decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
+adds an opt-in value-only handoff: `QueryTableGuard::retained_value_owner` returns
+an already-admitted `RetainedValueOwner`, erased from the original Arc without a
+new allocation or allowance. Native guards can import that same type through
+`prisena_plugin_sdk::adapter::RetainedValueOwner`; this is a re-export, not a
+second owner or hook. Wrappers forward it. The Worker acquires it before
+SQL/planning; Query preparation retains it through errors and transfers a clone
+into the row retainer before schema measurement. `RetainedRows` keeps it through
+batch clone/slice, trim-to-empty, typed empty schema and final IPC encoding or
+encoding failure; schema/batches drop before that payment. Public bare
+schema/batch extraction does not transfer this hold. Actual source stop/drain,
+Required final verification and original account-zero/terminal order are unchanged.
+The hold contains only independently admitted payment/schema/value state, never a
+source, guard, Session, TaskContext, old Job/Open runtime or read-capable store.
+It does not attach original W to arbitrary escaped bare Arrow/SchemaRef aliases;
+future readers still need that separate last-buffer-alias bridge, complete
+allocation/control/error admission and actual closed-source qualification. This
+shared prerequisite grants no application table-provider, Preview or row authority.
+Its [component verification record](research/query-retained-value-ownership-verification-20261026.md)
+keeps actual focused gates separate from pending fresh native Query and full
+application qualification.
 
 A plugin that declares Query writes no Query handler. Its `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the

@@ -51,7 +51,7 @@ fn schema_actual_layouts_fit_prior_p_and_one_less_precedes_source_constructors()
                     // A value-only result token holds the very same original P.
                     // Its SchemaRef alias is dropped before that covering token.
                     let schema_alias = Arc::clone(&owner.schema);
-                    let token: Arc<dyn QueryResultOwner> = owner;
+                    let token = RetainedValueOwner::from_arc(owner);
                     drop(planning);
                     assert_eq!(pool.reserved(), total);
                     assert_eq!(schema_alias.fields()[0].name().len(), 255);

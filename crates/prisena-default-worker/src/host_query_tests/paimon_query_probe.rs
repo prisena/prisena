@@ -21,8 +21,8 @@ use prisena_format_worker_runtime::{
     RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, GuardFuture, QueryResultOwner, QueryTable, QueryTableGuard,
-    QueryTableRequest,
+    DefaultFormatAdapter, GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest,
+    RetainedValueOwner,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
@@ -369,8 +369,8 @@ struct Guard {
     _paid: PlanningLease,
 }
 impl QueryTableGuard for Guard {
-    fn result_owner(&self) -> Option<Arc<dyn QueryResultOwner>> {
-        self.inner.result_owner()
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        self.inner.retained_value_owner()
     }
     fn request_stop(&self) {
         self.binding.probe.release();
