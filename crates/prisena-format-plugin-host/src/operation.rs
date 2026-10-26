@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
+    fs::File,
     future::Future,
     io::{self, IoSlice},
     mem,
@@ -15,7 +16,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     },
     task::{Context, Poll},
     time::{Duration, Instant},
@@ -104,11 +105,63 @@ pub struct FrozenHostJobPolicy {
     values: WorkerJobPolicyV1,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PreparedHostJob {
+    connection: std::sync::Weak<ConnectionInner>,
+    rights_budget: Arc<AtomicUsize>,
     sequence: u64,
     request: SubmitJobRequest,
     retryable_staged_input: Option<Arc<RetryableStagedInput>>,
+    /// Local rights remain Host-owned until this one-shot Submit takes them.
+    descriptors: Mutex<Option<PreparedDescriptors>>,
+}
+
+#[derive(Default)]
+struct PreparedDescriptors {
+    source: Option<PreparedDescriptor>,
+    output: Option<PreparedDescriptor>,
+}
+
+struct PreparedDescriptor {
+    // Field order closes the physical descriptor before returning capacity.
+    file: File,
+    _reservation: PreparedRightReservation,
+}
+
+struct PreparedRightReservation(Arc<AtomicUsize>);
+
+impl PreparedDescriptor {
+    fn reserve(file: File, budget: &Arc<AtomicUsize>) -> Result<Self, WorkerConnectionError> {
+        budget
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                count.checked_add(1).filter(|next| {
+                    *next <= prisena_format_plugin_contract::grpc::MAX_PENDING_DESCRIPTORS
+                })
+            })
+            .map_err(|_| WorkerConnectionError::CapacityExceeded)?;
+        Ok(Self {
+            file,
+            _reservation: PreparedRightReservation(Arc::clone(budget)),
+        })
+    }
+}
+
+impl Drop for PreparedRightReservation {
+    fn drop(&mut self) {
+        // A private invariant fault closes future admission rather than
+        // manufacturing credit; this pure counter owns no Worker/runtime.
+        let _ = self
+            .0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                Some(count.checked_sub(1).unwrap_or(usize::MAX))
+            });
+    }
+}
+
+impl std::fmt::Debug for PreparedDescriptors {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PreparedDescriptors([REDACTED])")
+    }
 }
 
 #[derive(Debug)]
@@ -127,6 +180,61 @@ pub struct HostJobResult {
 }
 
 impl PreparedHostJob {
+    /// Attach the exact locally opened source without sending it to the Worker.
+    /// A prepared local Open cannot be submitted without this original owner.
+    pub fn with_source_descriptor(
+        mut self,
+        descriptor: File,
+    ) -> Result<Self, WorkerConnectionError> {
+        if !matches!(
+            self.request
+                .source_authority
+                .as_ref()
+                .and_then(|source| source.scope.as_ref()),
+            Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(_))
+        ) {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let descriptors = self
+            .descriptors
+            .get_mut()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .as_mut()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        if descriptors.source.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        descriptors.source = Some(PreparedDescriptor::reserve(
+            descriptor,
+            &self.rights_budget,
+        )?);
+        Ok(self)
+    }
+
+    /// Attach a generation parent locally; no remote right exists before Submit.
+    pub fn with_output_descriptor(
+        mut self,
+        descriptor: File,
+    ) -> Result<Self, WorkerConnectionError> {
+        if self.request.output_authority.is_none() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        let descriptors = self
+            .descriptors
+            .get_mut()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .as_mut()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        if descriptors.output.is_some() {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
+        descriptors.output = Some(PreparedDescriptor::reserve(
+            descriptor,
+            &self.rights_budget,
+        )?);
+        Ok(self)
+    }
+
     /// The Host's number for this prepared Job, unique in the process.
     pub fn sequence(&self) -> u64 {
         self.sequence
@@ -231,6 +339,10 @@ struct ConnectionInner {
     policies: Mutex<HostPolicyState>,
     /// The Host end of the descriptor lane (ADR-0165), once attached.
     descriptors: Mutex<Option<StdUnixDatagram>>,
+    /// At most the existing lane ceiling of local prepared rights. Reserving
+    /// capacity here prevents moving the old bounded inbox into an unbounded
+    /// Host preparation map. It counts held rights, not total process FDs.
+    prepared_rights: Arc<AtomicUsize>,
     diagnostics: std::sync::OnceLock<(
         Arc<prisena_worker_diagnostics::Endpoint>,
         Arc<crate::streaming_diagnostics::Binding>,
@@ -637,6 +749,7 @@ impl WorkerConnection {
                 maximum_accepted_cancel_drain_seconds: 0,
             }),
             descriptors: Mutex::new(None),
+            prepared_rights: Arc::new(AtomicUsize::new(0)),
             diagnostics: std::sync::OnceLock::new(),
             job_channel: Mutex::new(None),
             job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -654,13 +767,12 @@ impl WorkerConnection {
         }
     }
 
-    /// Deliver `descriptor` to the Worker under a fresh ticket and return the
-    /// ticket, which the grant of the Job prepared next names. Delivery
-    /// precedes the Job's submission, so the Worker finds it on accepting it.
-    pub fn deliver_descriptor(
+    /// Only the one-shot Submit may create a remote descriptor owner.
+    fn deliver_prepared_descriptor(
         &self,
+        ticket: &str,
         descriptor: BorrowedFd<'_>,
-    ) -> Result<String, WorkerConnectionError> {
+    ) -> Result<(), WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
         }
@@ -672,11 +784,8 @@ impl WorkerConnection {
         let lane = descriptors
             .as_ref()
             .ok_or(WorkerConnectionError::FailedPrecondition)?;
-        let ticket = crate::descriptor_lane::mint_ticket()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        crate::descriptor_lane::send(lane, &ticket, descriptor)
-            .map_err(|_| WorkerConnectionError::ControlTimeout)?;
-        Ok(ticket)
+        crate::descriptor_lane::send(lane, ticket, descriptor)
+            .map_err(|_| WorkerConnectionError::ControlTimeout)
     }
 
     pub fn prepare_job(
@@ -720,12 +829,38 @@ impl WorkerConnection {
 
     fn prepare_job_with_optional_query_settings(
         &self,
-        request: HostJobRequest,
+        mut request: HostJobRequest,
         query_settings: Option<QuerySettingsSnapshotV1>,
         frozen: FrozenHostJobPolicy,
     ) -> Result<PreparedHostJob, WorkerConnectionError> {
         if !self.is_live() {
             return Err(WorkerConnectionError::WorkerLost);
+        }
+        // Ticket size is included in every preflight bound, but minting one
+        // creates no Worker right. Raw pre-delivered tickets are not accepted.
+        if let Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+            local,
+        )) = request
+            .source_authority
+            .as_mut()
+            .and_then(|source| source.scope.as_mut())
+        {
+            if local.descriptor_ticket.is_some() {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            local.descriptor_ticket = Some(
+                crate::descriptor_lane::mint_ticket()
+                    .map_err(|_| WorkerConnectionError::ProtocolFailure)?,
+            );
+        }
+        if let Some(output) = request.output_authority.as_mut() {
+            if output.descriptor_ticket.is_some() {
+                return Err(WorkerConnectionError::InvalidRequest);
+            }
+            output.descriptor_ticket = Some(
+                crate::descriptor_lane::mint_ticket()
+                    .map_err(|_| WorkerConnectionError::ProtocolFailure)?,
+            );
         }
         {
             let policy = self
@@ -867,9 +1002,12 @@ impl WorkerConnection {
             .maximum_accepted_cancel_drain_seconds
             .max(frozen.values.cancel_drain_seconds);
         Ok(PreparedHostJob {
+            connection: Arc::downgrade(&self.inner),
+            rights_budget: Arc::clone(&self.inner.prepared_rights),
             sequence,
             request: wire,
             retryable_staged_input,
+            descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         })
     }
 
@@ -881,11 +1019,58 @@ impl WorkerConnection {
         &self,
         prepared: &PreparedHostJob,
     ) -> Result<HostChannelJob, WorkerConnectionError> {
+        if !std::sync::Weak::ptr_eq(&prepared.connection, &Arc::downgrade(&self.inner)) {
+            return Err(WorkerConnectionError::PermissionDenied);
+        }
+        let descriptors = prepared
+            .descriptors
+            .lock()
+            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
+            .take()
+            .ok_or(WorkerConnectionError::Conflict)?;
+        let source_ticket = prepared
+            .request
+            .source_authority
+            .as_ref()
+            .and_then(|source| source.scope.as_ref())
+            .and_then(|scope| match scope {
+                prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+                    local,
+                ) => local.descriptor_ticket.as_deref(),
+                _ => None,
+            });
+        let output_ticket = prepared
+            .request
+            .output_authority
+            .as_ref()
+            .and_then(|output| output.descriptor_ticket.as_deref());
+        if source_ticket.is_some() != descriptors.source.is_some()
+            || output_ticket.is_some() != descriptors.output.is_some()
+        {
+            return Err(WorkerConnectionError::InvalidRequest);
+        }
         let timeout = self.control_timeout()?;
-        let outcome = self.refresh_staged_input(prepared).and_then(|()| {
-            let channel = self.job_channel()?;
-            let mut request = prepared.request.clone();
-            request.context = Some(self.inner.call_context.clone());
+        self.refresh_staged_input(prepared)?;
+        let channel = self.job_channel()?;
+        let mut request = prepared.request.clone();
+        request.context = Some(self.inner.call_context.clone());
+        let delivery_started = source_ticket.is_some() || output_ticket.is_some();
+        let outcome = (|| {
+            if let (Some(ticket), Some(descriptor)) = (source_ticket, descriptors.source.as_ref()) {
+                self.deliver_prepared_descriptor(
+                    ticket,
+                    std::os::fd::AsFd::as_fd(&descriptor.file),
+                )?;
+            }
+            if let (Some(ticket), Some(descriptor)) = (output_ticket, descriptors.output.as_ref()) {
+                self.deliver_prepared_descriptor(
+                    ticket,
+                    std::os::fd::AsFd::as_fd(&descriptor.file),
+                )?;
+            }
+            // The kernel/Worker owns the sent rights from this point. The
+            // prepared Host value cannot extend a lock beyond its submission.
+            drop(descriptors);
             channel
                 .call(
                     prisena_format_plugin_contract::grpc_wire::job_request::Body::Submit(Box::new(
@@ -895,14 +1080,21 @@ impl WorkerConnection {
                     timeout,
                 )
                 .map(|answer| (channel, answer))
-        });
+        })();
         let (channel, answer) = match outcome {
             Ok(submitted) => submitted,
             Err(error @ WorkerConnectionError::ControlTimeout) => {
                 self.fail_protocol();
                 return Err(error);
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                if delivery_started {
+                    // A sent right without a known admission outcome is not
+                    // left queued in a reusable epoch. Supervision reaps it.
+                    self.fail_protocol();
+                }
+                return Err(error);
+            }
         };
         answer.outcome.map_err(map_rpc_status)?;
         let (job_id, mut view) = answer
@@ -2198,12 +2390,15 @@ mod tests {
             output_authority: None,
         };
         let prepared = super::PreparedHostJob {
+            connection: std::sync::Weak::new(),
+            rights_budget: Arc::new(AtomicUsize::new(0)),
             sequence: 1,
             request: prisena_format_plugin_contract::grpc_wire::SubmitJobRequest {
                 source_authority: request.source_authority.clone(),
                 ..Default::default()
             },
             retryable_staged_input: None,
+            descriptors: Mutex::new(Some(PreparedDescriptors::default())),
         };
         for debug in [format!("{request:?}"), format!("{prepared:?}")] {
             assert!(debug.contains("LocalSourceAuthority([REDACTED])"));
@@ -2554,6 +2749,7 @@ mod tests {
                     maximum_accepted_cancel_drain_seconds: 0,
                 }),
                 descriptors: Mutex::new(None),
+                prepared_rights: Arc::new(AtomicUsize::new(0)),
                 diagnostics: std::sync::OnceLock::new(),
                 job_channel: Mutex::new(None),
                 job_changes: Arc::new(tokio::sync::watch::Sender::new(0)),
@@ -3129,6 +3325,193 @@ mod tests {
             })
             .unwrap();
         (connection, prepared)
+    }
+
+    fn prepared_local_right(connection: &WorkerConnection) -> PreparedHostJob {
+        connection.prepare_job(HostJobRequest {
+            operation_key: "lifecycle.open".into(),
+            owner: OwnerReference {
+                kind: OwnerKind::Open as i32,
+                window_id: Some("window-1".into()),
+                owner_id: Some("prepared-only".into()),
+            },
+            session_id: None,
+            private_request: b"{}".to_vec(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(SourceAuthority {
+                source_reference: Some("source-prepared".into()),
+                scope: Some(prisena_format_plugin_contract::grpc_wire::source_authority::Scope::Local(
+                    prisena_format_plugin_contract::grpc_wire::LocalSourceAuthority {
+                        form: prisena_format_plugin_contract::grpc_wire::LocalSourceForm::StandaloneFile as i32,
+                        canonical_path: b"/prepared-only".to_vec(),
+                        canonical_metadata_path: Vec::new(),
+                        descriptor_ticket: None,
+                        sandbox_extension: None,
+                    },
+                )),
+            }),
+            output_authority: None,
+        }).unwrap()
+    }
+
+    #[test]
+    fn prepared_right_is_not_delivered_and_drop_closes_its_only_local_owner() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (host, worker) = StdUnixDatagram::pair().unwrap();
+        worker.set_nonblocking(true).unwrap();
+        connection.attach_descriptor_lane(host);
+        // A socket is an observable FD-lifetime sentinel, not a source granted
+        // to an adapter. EOF proves no hidden local or queued remote owner.
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        let prepared = prepared_local_right(&connection)
+            .with_source_descriptor(File::from(std::os::fd::OwnedFd::from(held)))
+            .unwrap();
+        let mut byte = [0_u8];
+        assert!(matches!(
+            std::io::Read::read(&mut peer, &mut byte)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+        assert_eq!(
+            worker.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(prepared);
+        assert_eq!(std::io::Read::read(&mut peer, &mut byte).unwrap(), 0);
+        assert_eq!(
+            worker.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(connection.is_live());
+    }
+
+    #[test]
+    fn a_missing_prepared_right_refuses_before_send_and_cannot_be_resubmitted() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (host, worker) = StdUnixDatagram::pair().unwrap();
+        worker.set_nonblocking(true).unwrap();
+        connection.attach_descriptor_lane(host);
+        let prepared = prepared_local_right(&connection);
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::InvalidRequest)
+        );
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::Conflict)
+        );
+        assert_eq!(
+            worker.recv(&mut [0; 64]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(connection.is_live());
+    }
+
+    #[test]
+    fn a_prepared_right_cannot_be_sent_on_another_connection_or_epoch() {
+        let (owner, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (foreign, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (owner_lane, owner_receiver) = StdUnixDatagram::pair().unwrap();
+        let (foreign_lane, foreign_receiver) = StdUnixDatagram::pair().unwrap();
+        owner_receiver.set_nonblocking(true).unwrap();
+        foreign_receiver.set_nonblocking(true).unwrap();
+        owner.attach_descriptor_lane(owner_lane);
+        foreign.attach_descriptor_lane(foreign_lane);
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let prepared = prepared_local_right(&owner)
+            .with_source_descriptor(File::from(std::os::fd::OwnedFd::from(held)))
+            .unwrap();
+        assert_eq!(
+            foreign.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::PermissionDenied)
+        );
+        assert!(
+            prepared
+                .descriptors
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .source
+                .is_some()
+        );
+        for receiver in [&owner_receiver, &foreign_receiver] {
+            assert_eq!(
+                receiver.recv(&mut [0; 64]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+        }
+        assert!(owner.is_live() && foreign.is_live());
+        drop(prepared);
+        assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+    }
+
+    #[test]
+    fn prepared_right_capacity_is_shared_and_returns_after_physical_close() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let file = File::from(std::os::fd::OwnedFd::from(held));
+        let limit = prisena_format_plugin_contract::grpc::MAX_PENDING_DESCRIPTORS;
+        let mut prepared = (0..limit)
+            .map(|_| {
+                prepared_local_right(&connection)
+                    .with_source_descriptor(file.try_clone().unwrap())
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            connection.inner.prepared_rights.load(Ordering::Acquire),
+            limit
+        );
+        assert_eq!(
+            prepared_local_right(&connection)
+                .with_source_descriptor(file.try_clone().unwrap())
+                .err(),
+            Some(WorkerConnectionError::CapacityExceeded)
+        );
+        drop(prepared.pop());
+        assert_eq!(
+            connection.inner.prepared_rights.load(Ordering::Acquire),
+            limit - 1
+        );
+        prepared.push(
+            prepared_local_right(&connection)
+                .with_source_descriptor(file.try_clone().unwrap())
+                .unwrap(),
+        );
+        drop(prepared);
+        drop(file);
+        assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+        assert_eq!(connection.inner.prepared_rights.load(Ordering::Acquire), 0);
+        assert!(connection.is_live());
+    }
+
+    #[test]
+    fn a_failed_descriptor_delivery_fences_the_epoch_and_releases_the_host_right() {
+        let (connection, _) = scripted_channel_connection(Arc::new(|_| Vec::new()));
+        let (held, mut peer) = StdUnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let prepared = prepared_local_right(&connection)
+            .with_source_descriptor(File::from(std::os::fd::OwnedFd::from(held)))
+            .unwrap();
+        // No descriptor lane was installed: an attempted delivery must fail
+        // closed rather than retain an unsubmitted right for a later attempt.
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::FailedPrecondition)
+        );
+        assert!(!connection.is_live());
+        assert_eq!(std::io::Read::read(&mut peer, &mut [0_u8]).unwrap(), 0);
+        assert_eq!(
+            connection.submit_on_channel(&prepared).err(),
+            Some(WorkerConnectionError::Conflict)
+        );
     }
 
     fn channel_answer(request: u64, job: Option<&str>) -> JobEvent {

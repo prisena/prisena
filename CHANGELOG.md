@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retain prepared source/output descriptors in the Host until Submit and own
+  Worker scratch cleanup through actual process reap, including native Quit.
+  Rejected rights and retired source grants release their owners explicitly.
+
 - Extend the local Hudi development Open source with bounded fixed active
   namespace capture, original filename declarations and inline raw instant
   payload windows. This source has no state reduction, archived history,

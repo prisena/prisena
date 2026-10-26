@@ -58,15 +58,22 @@ pub(crate) struct PreparedLocalGrant {
 }
 
 impl PreparedLocalGrant {
+    #[cfg(test)]
     pub(crate) fn descriptor(&self) -> &File {
         &self.descriptor
     }
 
+    #[cfg(test)]
     pub(crate) fn into_wire(mut self, ticket: String) -> SourceAuthority {
         if let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_mut() {
             local.descriptor_ticket = Some(ticket);
         }
         self.wire
+    }
+
+    /// Keep the descriptor local until the prepared Job is actually submitted.
+    pub(crate) fn into_parts(self) -> (SourceAuthority, File) {
+        (self.wire, self.descriptor)
     }
 }
 

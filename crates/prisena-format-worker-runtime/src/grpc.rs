@@ -1256,9 +1256,9 @@ mod tests {
             tonic::Code::InvalidArgument
         );
         assert!(events.recv().await.is_none());
-        assert!(!state.shutdown.is_cancelled());
-        // The ended channel left its slot.
-        state.job_channel.claim().unwrap();
+        assert!(state.shutdown.is_cancelled());
+        // A new channel belongs to a fresh Worker epoch; descriptor lifetime
+        // after this failure is checked with real rights in job_channel tests.
     }
 
     #[tokio::test]

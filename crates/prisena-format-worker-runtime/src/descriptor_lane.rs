@@ -23,14 +23,21 @@ use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFl
 pub enum DescriptorClaimError {
     /// This Worker was started without a descriptor lane.
     LaneUnavailable,
+    /// A configured lane failed and all its queued rights were retired.
+    LaneFailed,
     /// No delivered descriptor carries the ticket.
     Unknown,
 }
 
 #[derive(Default)]
 pub(crate) struct DescriptorInbox {
+    state: Mutex<DescriptorState>,
+}
+
+#[derive(Default)]
+struct DescriptorState {
     lane: Option<UnixDatagram>,
-    pending: Mutex<VecDeque<(String, OwnedFd)>>,
+    pending: VecDeque<(String, OwnedFd)>,
 }
 
 impl DescriptorInbox {
@@ -49,38 +56,81 @@ impl DescriptorInbox {
             )
         };
         Ok(Self {
-            lane: Some(lane),
-            pending: Mutex::new(VecDeque::new()),
+            state: Mutex::new(DescriptorState {
+                lane: Some(lane),
+                pending: VecDeque::new(),
+            }),
         })
     }
 
     /// The descriptor delivered under `ticket`, taken out of the inbox.
     pub(crate) fn claim(&self, ticket: &str) -> Result<OwnedFd, DescriptorClaimError> {
-        let lane = self
-            .lane
-            .as_ref()
-            .ok_or(DescriptorClaimError::LaneUnavailable)?;
-        let mut pending = self
-            .pending
-            .lock()
-            .map_err(|_| DescriptorClaimError::LaneUnavailable)?;
-        // A lane error leaves what already arrived to be claimed.
-        while let Ok(Some(received)) = receive(lane) {
-            if let Some(delivered) = received {
-                pending.push_back(delivered);
-                while pending.len() > MAX_PENDING_DESCRIPTORS {
-                    pending.pop_front();
+        let mut state = match self.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => {
+                let mut state = poisoned.into_inner();
+                let retired = std::mem::take(&mut *state);
+                drop(state);
+                drop(retired);
+                return Err(DescriptorClaimError::LaneFailed);
+            }
+        };
+        if state.lane.is_none() {
+            return Err(DescriptorClaimError::LaneUnavailable);
+        }
+        loop {
+            let received = receive(state.lane.as_ref().expect("the lane is present"));
+            match received {
+                Ok(Some(Some(delivered))) => {
+                    // A ticket owns at most one pending right. Repeated datagrams
+                    // cannot leave a second owner behind after its first claim.
+                    if state
+                        .pending
+                        .iter()
+                        .any(|(ticket, _)| *ticket == delivered.0)
+                    {
+                        continue;
+                    }
+                    state.pending.push_back(delivered);
+                    while state.pending.len() > MAX_PENDING_DESCRIPTORS {
+                        state.pending.pop_front();
+                    }
+                }
+                Ok(Some(None)) => {}
+                Ok(None) => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    // A failed receive cannot leave this rejected request's
+                    // right queued in the socket for an unspecified lifetime.
+                    let retired = std::mem::take(&mut *state);
+                    drop(state);
+                    drop(retired);
+                    return Err(DescriptorClaimError::LaneFailed);
                 }
             }
         }
-        let position = pending
+        let position = state
+            .pending
             .iter()
             .position(|(delivered, _)| delivered == ticket)
             .ok_or(DescriptorClaimError::Unknown)?;
-        pending
+        state
+            .pending
             .remove(position)
             .map(|(_, descriptor)| descriptor)
             .ok_or(DescriptorClaimError::Unknown)
+    }
+
+    /// Retire the lane after a fatal channel failure. Closing the socket also
+    /// closes rights in unread datagrams, not only the descriptors we received.
+    pub(crate) fn close(&self) {
+        let retired = std::mem::take(
+            &mut *self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        drop(retired);
     }
 }
 
@@ -133,6 +183,7 @@ pub(crate) mod tests {
     use std::fs::File;
     use std::io::{IoSlice, Read};
     use std::os::fd::{AsFd, BorrowedFd};
+    use std::os::unix::net::UnixStream;
 
     use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 
@@ -160,6 +211,83 @@ pub(crate) mod tests {
 
     fn manifest() -> File {
         File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap()
+    }
+
+    fn observed_right() -> (UnixStream, UnixStream) {
+        let (observer, right) = UnixStream::pair().unwrap();
+        observer.set_nonblocking(true).unwrap();
+        (observer, right)
+    }
+
+    fn assert_closed(observer: &mut UnixStream) {
+        assert_eq!(observer.read(&mut [0]).unwrap(), 0);
+    }
+
+    fn assert_held(observer: &mut UnixStream) {
+        assert_eq!(
+            observer.read(&mut [0]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn repeated_delivery_cannot_leave_a_second_pending_owner() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let inbox = DescriptorInbox::new(worker).unwrap();
+        let (mut first_observer, first) = observed_right();
+        let (mut repeated_observer, repeated) = observed_right();
+        send(&host, ticket(1).as_bytes(), &[first.as_fd()]);
+        send(&host, ticket(1).as_bytes(), &[repeated.as_fd()]);
+        drop((first, repeated));
+        let claimed = inbox.claim(&ticket(1)).unwrap();
+        assert_held(&mut first_observer);
+        assert_closed(&mut repeated_observer);
+        assert_eq!(
+            inbox.claim(&ticket(1)).unwrap_err(),
+            DescriptorClaimError::Unknown
+        );
+        drop(claimed);
+        assert_closed(&mut first_observer);
+    }
+
+    #[test]
+    fn retiring_the_lane_closes_received_and_unread_rights_but_not_active_claims() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let inbox = DescriptorInbox::new(worker).unwrap();
+        let (mut active_observer, active) = observed_right();
+        let (mut pending_observer, pending) = observed_right();
+        let (mut queued_observer, queued) = observed_right();
+        send(&host, ticket(1).as_bytes(), &[active.as_fd()]);
+        send(&host, ticket(2).as_bytes(), &[pending.as_fd()]);
+        drop((active, pending));
+        let claimed = inbox.claim(&ticket(1)).unwrap();
+        send(&host, ticket(3).as_bytes(), &[queued.as_fd()]);
+        drop(queued);
+        inbox.close();
+        inbox.close();
+        assert_held(&mut active_observer);
+        assert_closed(&mut pending_observer);
+        assert_closed(&mut queued_observer);
+        assert_eq!(
+            inbox.claim(&ticket(2)).unwrap_err(),
+            DescriptorClaimError::LaneUnavailable
+        );
+        drop(claimed);
+        assert_closed(&mut active_observer);
+    }
+
+    #[test]
+    fn a_malformed_datagram_retires_its_actual_right() {
+        let (host, worker) = UnixDatagram::pair().unwrap();
+        let inbox = DescriptorInbox::new(worker).unwrap();
+        let (mut observer, right) = observed_right();
+        send(&host, b"malformed", &[right.as_fd()]);
+        drop(right);
+        assert_eq!(
+            inbox.claim(&ticket(1)).unwrap_err(),
+            DescriptorClaimError::Unknown
+        );
+        assert_closed(&mut observer);
     }
 
     #[test]

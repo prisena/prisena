@@ -1744,6 +1744,20 @@ fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
     ])
 }
 
+fn shutdown_selected_host(
+    host: &SelectedHostState,
+    format_plugins: &format_plugin_runtime::FormatPluginRuntime,
+) {
+    host.shutdown();
+    let _ = format_plugins.shutdown();
+}
+
+fn finish_terminal_exit(event: &tauri::RunEvent, shutdown: impl FnOnce()) {
+    if matches!(event, tauri::RunEvent::Exit) {
+        shutdown();
+    }
+}
+
 pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
     let format_shutdown = format_plugins.clone();
@@ -1807,6 +1821,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the Selected Worker host")
         .run(move |app, event| {
+            finish_terminal_exit(&event, || {
+                shutdown_selected_host(&shutdown_host, &format_shutdown);
+            });
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event
                 && format_shutdown.shutdown_pending()
             {
@@ -1817,8 +1834,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     let terminal = shutdown.clone();
                     let _ = tauri::async_runtime::spawn_blocking(move || {
-                        host.shutdown();
-                        terminal.shutdown()
+                        shutdown_selected_host(&host, &terminal);
                     })
                     .await;
                     shutdown.ensure_shutdown_terminal();
@@ -1835,6 +1851,57 @@ mod tests {
         BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition,
     };
     use std::path::Path;
+
+    #[test]
+    fn terminal_exit_joins_cleanup_without_exit_requested() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let cleanup_complete = Arc::new(AtomicBool::new(false));
+        let callback_cleanup_complete = Arc::clone(&cleanup_complete);
+        let (entered, cleanup_entered) = mpsc::sync_channel(1);
+        let (release, cleanup_release) = mpsc::sync_channel(1);
+        let (returned, callback_returned) = mpsc::sync_channel(1);
+        let callback = std::thread::spawn(move || {
+            finish_terminal_exit(&tauri::RunEvent::Ready, || {
+                panic!("Ready must not trigger shutdown");
+            });
+            // Native macOS Quit can deliver Exit without ExitRequested.
+            finish_terminal_exit(&tauri::RunEvent::Exit, || {
+                entered.send(()).unwrap();
+                cleanup_release
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                callback_cleanup_complete.store(true, Ordering::Release);
+            });
+            returned
+                .send(callback_cleanup_complete.load(Ordering::Acquire))
+                .unwrap();
+        });
+
+        let entered = cleanup_entered.recv_timeout(Duration::from_secs(5));
+        let returned_while_blocked = callback_returned
+            .recv_timeout(Duration::from_millis(100))
+            .ok();
+        // Always release and join before asserting, including on the red path.
+        let _ = release.send(());
+        let joined = callback.join();
+        assert!(
+            entered.is_ok(),
+            "terminal Exit skipped cleanup: {entered:?}"
+        );
+        joined.expect("terminal Exit callback panicked");
+        assert!(
+            returned_while_blocked.is_none(),
+            "terminal Exit callback returned before cleanup completed"
+        );
+        assert!(cleanup_complete.load(Ordering::Acquire));
+        assert!(
+            callback_returned
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+        );
+    }
 
     struct NoFormats;
     struct NoFormatsBound;
