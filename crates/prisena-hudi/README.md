@@ -2,17 +2,20 @@
 
 This source-neutral leaf parses Java `Properties.load(InputStream)` evidence,
 [active-timeline filename declarations](TIMELINE.md), and bounded
-[v6 commit/replacecommit JSON declarations](COMMIT.md).
+[v6 commit/replacecommit JSON declarations](COMMIT.md), plus
+[bounded v6 COW selection over caller declarations](COW_SELECTION.md).
 It has no filesystem, SDK, Host, Worker, Hudi provider or engine dependency.
-It does not validate a Hudi table, select an Instant/Snapshot, discover active
-files, or admit Preview/Query. No application plugin is supplied here.
+The COW module reduces the supplied completed write declarations to ordinary owned
+locators. It does not validate a captured Hudi table, discover source files,
+establish an authoritative snapshot or admit Preview/Query. No application
+plugin is supplied here.
 
 The separate [native adapter](../../plugins/formats/hudi/native/README.md)
 owns filesystem capture and its separately recorded native acceptance. The
 timeline module preserves original names, states and textual instant identifiers;
 the commit module preserves original JSON ranges and ordered typed declarations.
-These pure modules read no files, prove no capture closure and select no snapshot.
-The two linked guides own their bounds, fixture binds and remaining semantic gates.
+These pure modules read no files or prove capture closure. The linked guides own
+their bounds, fixture binds and remaining semantic/source gates.
 The only production dependency is the local neutral `prisena-json` leaf.
 
 The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):

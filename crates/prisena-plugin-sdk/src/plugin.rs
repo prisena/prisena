@@ -10,8 +10,9 @@
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
     DirectoryRecognitionV1, InspectionTargetKindV1, InspectionTargetShapeV1,
-    OperationAuthorityKindV1, OperationClassV1, PluginRecognitionV1, RecognitionMarkerKindV1,
-    RecognitionMarkerV1, plugin_provider_id,
+    LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1, OperationAuthorityKindV1,
+    OperationClassV1, PluginRecognitionV1, RecognitionMarkerKindV1, RecognitionMarkerV1,
+    plugin_provider_id,
 };
 use prisena_format_worker_runtime::AdapterFailure;
 
@@ -52,6 +53,27 @@ pub struct DeclaredQuerySetting {
     pub engine_keys: &'static [&'static str],
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct DeclaredFileReadLease {
+    pub mode: LocalFileReadLeaseModeV1,
+    pub maximum_source_bytes: u64,
+    pub absent_suffixes: &'static [&'static str],
+}
+
+impl DeclaredFileReadLease {
+    pub fn policy(&self) -> LocalFileReadLeasePolicyV1 {
+        LocalFileReadLeasePolicyV1 {
+            mode: self.mode,
+            maximum_source_bytes: self.maximum_source_bytes,
+            absent_suffixes: self
+                .absent_suffixes
+                .iter()
+                .map(|value| (*value).to_owned())
+                .collect(),
+        }
+    }
+}
+
 impl DeclaredQuerySetting {
     /// The setting's key in a Query declaration and a frozen settings snapshot.
     pub fn snapshot_key(&self) -> String {
@@ -72,6 +94,7 @@ pub struct PluginManifest {
     /// The declared `sources`: the authority an Open, live read or Query of
     /// this plugin requires.
     pub source_authorities: &'static [OperationAuthorityKindV1],
+    pub local_file_read_lease: Option<DeclaredFileReadLease>,
     pub recognition: PluginRecognition,
     /// The Query settings the plugin adds, which its Query declaration states
     /// after the engine's own.

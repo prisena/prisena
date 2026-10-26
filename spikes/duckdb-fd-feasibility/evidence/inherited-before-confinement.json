@@ -1,0 +1,398 @@
+{
+  "scope": "excluded pinned C API probe; not application acceptance",
+  "cases": [
+    {
+      "after": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "before": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "confined": true,
+      "mode": "default",
+      "native_open": {
+        "ok": true
+      },
+      "native_original_path": {
+        "detail": "IO Error: Cannot open file \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/source.duckdb\": Operation not permitted",
+        "ok": false,
+        "stage": "open"
+      },
+      "native_readonly_write": {
+        "detail": "Invalid Input Error: Cannot execute statement of type \"UPDATE\" on database \"3\" which is attached in read-only mode!",
+        "ok": false,
+        "stage": "statement"
+      },
+      "native_rw_promotion": {
+        "detail": "IO Error: Cannot open file \"/dev/fd/3\": Permission denied",
+        "ok": false,
+        "stage": "open"
+      },
+      "original_path_read": {
+        "kind": "PermissionDenied",
+        "ok": false,
+        "os_error": 1
+      },
+      "profile": "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow signal (target self))\n(allow sysctl-read)\n(allow file-read* (extension \"com.apple.app-sandbox.read\"))\n(allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n(allow file-read* file-write* (subpath \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/scratch-0\"))\n",
+      "raw_rw_reopen": {
+        "opened": false,
+        "os_error": 13
+      },
+      "rows": {
+        "ok": true,
+        "rows": 3,
+        "sum": 3
+      },
+      "source_flags": 4,
+      "write_original_fd": {
+        "os_error": 9,
+        "written": -1
+      },
+      "renamed": false,
+      "host_witness": {
+        "device": 16777232,
+        "inode": 535836577,
+        "size": 536576,
+        "modified_ns": 1792994293597287670
+      },
+      "worker_parent_fd_inherited": false,
+      "profile_sha256": "9a3264ac1c58801318d03f57a66b1d023dcb983a65bc365fb5b928b05ae6e52b",
+      "original_witness_unchanged": true
+    },
+    {
+      "after": {
+        "bytes": 274432,
+        "device": 16777232,
+        "inode": 535836602,
+        "modified": 1792994294,
+        "modified_ns": 88667230
+      },
+      "before": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "confined": true,
+      "mode": "default-reuse",
+      "native_open": {
+        "ok": true
+      },
+      "original_path_read": {
+        "kind": "PermissionDenied",
+        "ok": false,
+        "os_error": 1
+      },
+      "profile": "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow signal (target self))\n(allow sysctl-read)\n(allow file-read* (extension \"com.apple.app-sandbox.read\"))\n(allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n(allow file-read* file-write* (subpath \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/scratch-1\"))\n",
+      "raw_rw_reopen": {
+        "opened": false,
+        "os_error": 13
+      },
+      "reused_fd_stamp": {
+        "bytes": 274432,
+        "device": 16777232,
+        "inode": 535836602,
+        "modified": 1792994294,
+        "modified_ns": 88667230
+      },
+      "rows": {
+        "ok": true,
+        "rows": 3,
+        "sum": 3
+      },
+      "source_flags": 4,
+      "write_original_fd": {
+        "os_error": 9,
+        "written": -1
+      },
+      "renamed": false,
+      "host_witness": {
+        "device": 16777232,
+        "inode": 535836577,
+        "size": 536576,
+        "modified_ns": 1792994293597287670
+      },
+      "worker_parent_fd_inherited": false,
+      "profile_sha256": "d5429b83da254825565f3d6bc6f30073b62a7836abc8aac67ca00dc59cb7027c",
+      "original_witness_unchanged": true
+    },
+    {
+      "after": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "before": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "confined": true,
+      "mode": "default",
+      "native_open": {
+        "ok": true
+      },
+      "native_original_path": {
+        "detail": "IO Error: Cannot open file \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/source.duckdb\": Operation not permitted",
+        "ok": false,
+        "stage": "open"
+      },
+      "native_readonly_write": {
+        "detail": "Invalid Input Error: Cannot execute statement of type \"UPDATE\" on database \"3\" which is attached in read-only mode!",
+        "ok": false,
+        "stage": "statement"
+      },
+      "native_rw_promotion": {
+        "detail": "IO Error: Cannot open file \"/dev/fd/3\": Permission denied",
+        "ok": false,
+        "stage": "open"
+      },
+      "original_path_read": {
+        "kind": "PermissionDenied",
+        "ok": false,
+        "os_error": 1
+      },
+      "profile": "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow signal (target self))\n(allow sysctl-read)\n(allow file-read* (extension \"com.apple.app-sandbox.read\"))\n(allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n(allow file-read* file-write* (subpath \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/scratch-2\"))\n",
+      "raw_rw_reopen": {
+        "opened": false,
+        "os_error": 13
+      },
+      "rows": {
+        "ok": true,
+        "rows": 3,
+        "sum": 3
+      },
+      "source_flags": 4,
+      "write_original_fd": {
+        "os_error": 9,
+        "written": -1
+      },
+      "renamed": true,
+      "host_witness": {
+        "device": 16777232,
+        "inode": 535836577,
+        "size": 536576,
+        "modified_ns": 1792994293597287670
+      },
+      "worker_parent_fd_inherited": false,
+      "profile_sha256": "eeb04b656b67be6e0fe0c3f89a1ba88ec9fcf9c7559f62409ed5e8cf12f7af88",
+      "original_witness_unchanged": true
+    },
+    {
+      "after": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "before": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "confined": true,
+      "mode": "narrow-fd",
+      "native_open": {
+        "ok": true
+      },
+      "native_original_path": {
+        "detail": "IO Error: Cannot open file \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/source.duckdb\": Operation not permitted",
+        "ok": false,
+        "stage": "open"
+      },
+      "native_readonly_write": {
+        "detail": "Invalid Input Error: Cannot execute statement of type \"UPDATE\" on database \"3\" which is attached in read-only mode!",
+        "ok": false,
+        "stage": "statement"
+      },
+      "native_rw_promotion": {
+        "detail": "IO Error: Cannot open file \"/dev/fd/3\": Permission denied",
+        "ok": false,
+        "stage": "open"
+      },
+      "original_path_read": {
+        "kind": "PermissionDenied",
+        "ok": false,
+        "os_error": 1
+      },
+      "profile": "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow signal (target self))\n(allow sysctl-read)\n(allow file-read* (extension \"com.apple.app-sandbox.read\"))\n(allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n(allow file-read* file-write* (subpath \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/scratch-3\"))\n(allow file-read* (subpath \"/dev/fd\"))\n",
+      "raw_rw_reopen": {
+        "opened": false,
+        "os_error": 13
+      },
+      "rows": {
+        "ok": true,
+        "rows": 3,
+        "sum": 3
+      },
+      "source_flags": 4,
+      "write_original_fd": {
+        "os_error": 9,
+        "written": -1
+      },
+      "renamed": false,
+      "host_witness": {
+        "device": 16777232,
+        "inode": 535836577,
+        "size": 536576,
+        "modified_ns": 1792994293597287670
+      },
+      "worker_parent_fd_inherited": false,
+      "profile_sha256": "c2f157c485dbf917440adfaa0840fec7589c0cc43894b8f945d6c2d056cfddda",
+      "original_witness_unchanged": true
+    },
+    {
+      "after": {
+        "bytes": 274432,
+        "device": 16777232,
+        "inode": 535836602,
+        "modified": 1792994294,
+        "modified_ns": 88667230
+      },
+      "before": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "confined": true,
+      "mode": "narrow-reuse",
+      "native_open": {
+        "ok": true
+      },
+      "original_path_read": {
+        "kind": "PermissionDenied",
+        "ok": false,
+        "os_error": 1
+      },
+      "profile": "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow signal (target self))\n(allow sysctl-read)\n(allow file-read* (extension \"com.apple.app-sandbox.read\"))\n(allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n(allow file-read* file-write* (subpath \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/scratch-4\"))\n(allow file-read* (subpath \"/dev/fd\"))\n",
+      "raw_rw_reopen": {
+        "opened": false,
+        "os_error": 13
+      },
+      "reused_fd_stamp": {
+        "bytes": 274432,
+        "device": 16777232,
+        "inode": 535836602,
+        "modified": 1792994294,
+        "modified_ns": 88667230
+      },
+      "rows": {
+        "ok": true,
+        "rows": 3,
+        "sum": 3
+      },
+      "source_flags": 4,
+      "write_original_fd": {
+        "os_error": 9,
+        "written": -1
+      },
+      "renamed": false,
+      "host_witness": {
+        "device": 16777232,
+        "inode": 535836577,
+        "size": 536576,
+        "modified_ns": 1792994293597287670
+      },
+      "worker_parent_fd_inherited": false,
+      "profile_sha256": "67a945dc8174fd13a82cc8433a748ba763253f8ec8c972729c233e6e6f764900",
+      "original_witness_unchanged": true
+    },
+    {
+      "after": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "before": {
+        "bytes": 536576,
+        "device": 16777232,
+        "inode": 535836577,
+        "modified": 1792994293,
+        "modified_ns": 597287670
+      },
+      "confined": true,
+      "mode": "narrow-fd",
+      "native_open": {
+        "ok": true
+      },
+      "native_original_path": {
+        "detail": "IO Error: Cannot open file \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/source.duckdb\": Operation not permitted",
+        "ok": false,
+        "stage": "open"
+      },
+      "native_readonly_write": {
+        "detail": "Invalid Input Error: Cannot execute statement of type \"UPDATE\" on database \"3\" which is attached in read-only mode!",
+        "ok": false,
+        "stage": "statement"
+      },
+      "native_rw_promotion": {
+        "detail": "IO Error: Cannot open file \"/dev/fd/3\": Permission denied",
+        "ok": false,
+        "stage": "open"
+      },
+      "original_path_read": {
+        "kind": "PermissionDenied",
+        "ok": false,
+        "os_error": 1
+      },
+      "profile": "(version 1)\n(deny default)\n(import \"system.sb\")\n(allow signal (target self))\n(allow sysctl-read)\n(allow file-read* (extension \"com.apple.app-sandbox.read\"))\n(allow file-read* file-write* (extension \"com.apple.app-sandbox.read-write\"))\n(allow file-read* file-write* (subpath \"/Users/xunixhuang/.codex/worktrees/duckdb-readonly/prisena/.scratch/duckdb-fd-probe/tmpmt7hd0ul/scratch-5\"))\n(allow file-read* (subpath \"/dev/fd\"))\n",
+      "raw_rw_reopen": {
+        "opened": false,
+        "os_error": 13
+      },
+      "rows": {
+        "ok": true,
+        "rows": 3,
+        "sum": 3
+      },
+      "source_flags": 4,
+      "write_original_fd": {
+        "os_error": 9,
+        "written": -1
+      },
+      "renamed": true,
+      "host_witness": {
+        "device": 16777232,
+        "inode": 535836577,
+        "size": 536576,
+        "modified_ns": 1792994293597287670
+      },
+      "worker_parent_fd_inherited": false,
+      "profile_sha256": "384f6a8d2520012b661bb88e6a901b6f1f6e5311929ee39c18e5dc519770375e",
+      "original_witness_unchanged": true
+    }
+  ],
+  "sandbox_source_sha256": "ea9495333301c4c732e54967582c3807cbaac76c7e942e58bb8e748f2dbce758",
+  "reader_source_sha256": "27c6693782172e61ccbd448a2f087c1bc237724349ecab3db3148308ee583cd3",
+  "manifest_sha256": "ee8f5277a9f8e9dc3282b842711b31812cc9722d602d979256a5d4b26390ba26",
+  "lock_sha256": "36559be0c0789839a0f7180e824c82dbe85fcd11b63da2a4e7edf0822f8e67c3",
+  "binary_sha256": "f649698a26bde4362da380fcac84e71115f36d660e29ab0b7d5faf1581f4e199",
+  "original_wal_gate": {
+    "refused": true,
+    "detail": "required absent sibling exists: .wal",
+    "host_only": true,
+    "wal_unchanged": true
+  },
+  "source_unchanged": true,
+  "replacement_unchanged": true
+}

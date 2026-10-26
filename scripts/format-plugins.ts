@@ -15,6 +15,7 @@
  * tracked outputs do not change with the selected build.
  */
 import { spawnSync } from "node:child_process";
+import { Buffer } from "node:buffer";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -92,6 +93,12 @@ export interface PluginLevel {
   readonly icons: readonly string[];
 }
 
+export interface PluginFileReadLease {
+  readonly mode: "sharedOfdWholeFile";
+  readonly maximumSourceBytes: number;
+  readonly absentSuffixes: readonly string[];
+}
+
 /** One validated `plugin.json`. Absent optional entries are `null`. */
 export interface PluginManifest {
   readonly id: string;
@@ -118,7 +125,7 @@ export interface PluginManifest {
    * The native crate is `plugins/formats/<id>/native` (`prisena-plugin-<id>`);
    * `adapter` names the struct at its root that implements the declaration.
    */
-  readonly native: { readonly adapter: string };
+  readonly native: { readonly adapter: string; readonly fileReadLease: PluginFileReadLease | null };
 }
 
 export interface GeneratedFile {
@@ -475,7 +482,27 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   if (targetShape === "directory" && sources.includes("localFile") && !sources.includes("localDirectory")) {
     fail(`${id} directory recognition needs localDirectory for local access`);
   }
-  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"]);
+  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"], ["fileReadLease"]);
+  let fileReadLease: PluginFileReadLease | null = null;
+  if (nativeRaw.fileReadLease !== undefined) {
+    const lease = closedRecord(nativeRaw.fileReadLease, `${id} native.fileReadLease`, ["mode", "maximumSourceBytes", "absentSuffixes"]);
+    if (lease.mode !== "sharedOfdWholeFile" || !Number.isSafeInteger(lease.maximumSourceBytes)
+      || (lease.maximumSourceBytes as number) < 0 || !Array.isArray(lease.absentSuffixes)
+      || lease.absentSuffixes.length > 4) fail(`${id} native.fileReadLease is invalid`);
+    const suffixes = (lease.absentSuffixes as unknown[]).map((value) => {
+      if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > 32
+        || Buffer.from(value, "utf8").toString("utf8") !== value
+        || /[\u0000/\\]/u.test(value)) fail(`${id} native.fileReadLease suffix is invalid`);
+      return value as string;
+    });
+    if (suffixes.some((value, index) => index > 0 && Buffer.compare(Buffer.from(suffixes[index - 1]!), Buffer.from(value)) >= 0)) {
+      fail(`${id} native.fileReadLease suffixes must be unique and sorted by UTF-8 bytes`);
+    }
+    if (targetShape !== "file" || sources.length !== 1 || sources[0] !== "localFile") {
+      fail(`${id} native.fileReadLease requires a standalone local-file plugin`);
+    }
+    fileReadLease = { mode: "sharedOfdWholeFile", maximumSourceBytes: lease.maximumSourceBytes as number, absentSuffixes: suffixes };
+  }
   const manifest: PluginManifest = {
     id,
     formatId,
@@ -495,7 +522,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
       : entryPoint(raw.messages, `${id} messages`, id, MESSAGES_DIRECTORY, [".ts"]),
     querySettings: querySettings(raw.querySettings, id),
     levels: levels(raw.levels, id, open.icon),
-    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE) },
+    native: { adapter: text(nativeRaw.adapter, `${id} native.adapter`, RUST_TYPE), fileReadLease },
   };
   validateCapabilityRules(manifest);
   return manifest;
@@ -961,7 +988,21 @@ function renderMessages(manifests: readonly PluginManifest[]): string {
 }
 
 function rustString(value: string): string {
-  return JSON.stringify(value);
+  if (Buffer.from(value, "utf8").toString("utf8") !== value) fail("native declaration strings must be valid UTF-8");
+  const escaped = [...value].map((character) => {
+    switch (character) {
+      case '"': return '\\"';
+      case "\\": return "\\\\";
+      case "\n": return "\\n";
+      case "\r": return "\\r";
+      case "\t": return "\\t";
+      default: {
+        const scalar = character.codePointAt(0)!;
+        return scalar < 0x20 ? `\\u{${scalar.toString(16)}}` : character;
+      }
+    }
+  }).join("");
+  return `"${escaped}"`;
 }
 
 function pascalCase(id: string): string {
@@ -1033,11 +1074,11 @@ function renderDeclaration(manifest: PluginManifest): string {
   let output = `${HEADER}//\n// The \`${manifest.id}\` plugin's declaration, which \`${manifest.native.adapter}\` implements.\n\n`;
   output += "use std::sync::Arc;\n\n";
   output += "use prisena_format_plugin_contract::grpc_wire::OwnerReference;\n";
-  output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
+  output += `use prisena_format_plugin_contract::{InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity${manifest.native.fileReadLease === null ? "" : ", LocalFileReadLeaseModeV1"}${manifest.recognition.directory === null ? "" : ", RecognitionMarkerKindV1"}};\n`;
   output += `use prisena_format_worker_runtime::{AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext${projections.length > 0 ? ", RetainedProjectionRequest" : ""}};\n`;
   output += `use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile${engine === undefined ? "" : ", QueryTable, QueryTableRequest"}};\n`;
   output += "use prisena_plugin_sdk::catalog::AdapterContribution;\n";
-  output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, ${manifest.recognition.directory === null ? "" : "PluginRecognitionMarker, "}PluginSessions};\n`;
+  output += `use prisena_plugin_sdk::plugin::{DeclaredFunction, ${manifest.native.fileReadLease === null ? "" : "DeclaredFileReadLease, "}${manifest.querySettings.length > 0 ? "DeclaredQuerySetting, " : ""}PluginManifest, PluginRecognition, ${manifest.recognition.directory === null ? "" : "PluginRecognitionMarker, "}PluginSessions};\n`;
   output += "use prisena_plugin_sdk::plugin_support::declared_contribution;\n";
   output += "use prisena_plugin_sdk::session_admission::SessionAdmission;\n\n";
   output += `/// The facts of \`${PLUGIN_ROOT}/${manifest.id}/plugin.json\` the Worker describes.\n`;
@@ -1049,6 +1090,7 @@ function renderDeclaration(manifest: PluginManifest): string {
     + `open_order: ${manifest.open.order},\n`
     + `functions: &[${declared.map((item) => `DeclaredFunction { id: ${rustString(item.functionId)}, class: OperationClassV1::${upperCamel(item.functionClass)} }`).join(", ")}],\n`
     + `source_authorities: &[${manifest.sources.map((source) => `OperationAuthorityKindV1::${SOURCE_AUTHORITIES[source]}`).join(", ")}],\n`
+    + `local_file_read_lease: ${manifest.native.fileReadLease === null ? "None" : `Some(DeclaredFileReadLease { mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile, maximum_source_bytes: ${manifest.native.fileReadLease.maximumSourceBytes}, absent_suffixes: &[${manifest.native.fileReadLease.absentSuffixes.map(rustString).join(", ")}] })`},\n`
     + "recognition: PluginRecognition {\n"
     + `directory_markers: &[${manifest.recognition.directory?.markers.map((marker) => `PluginRecognitionMarker { path: ${rustString(marker.path)}, kind: RecognitionMarkerKindV1::${upperCamel(marker.kind)} }`).join(", ") ?? ""}],\n`
     + `extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`

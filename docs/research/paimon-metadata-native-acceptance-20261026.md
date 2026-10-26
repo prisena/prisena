@@ -2,7 +2,7 @@
 
 The finite local **P3 metadata** slice is implemented and scoped native acceptance is complete at `aa5f78ce9d9b87c34caedfa34b88728d5769bb93`. The [Paimon plan](../PAIMON_PLUGIN_PLAN.md) remains incomplete overall: P4 append Preview/Query, P5 PK/delete/DV/schema-evolution rows and P6 combined/final acceptance are still required. This record grants no Paimon logical rows, whole Query P/W, remote/catalog or release acceptance. At record preparation, [#749](https://github.com/prisena/prisena/pull/749) was Draft pending final review/publication actions; GitHub records its subsequent publication state.
 
-Three cohorts stay distinct:
+A later [main-integration acceptance](paimon-metadata-main-integration-acceptance-20261026.md) records the fresh `2af3261e` source/pair, full refreshed gates and actual native workflow after main’s Host ownership changes. The three historical cohorts below remain distinct:
 
 | Cohort | Bound source/artifact | Evidence scope |
 | --- | --- | --- |
