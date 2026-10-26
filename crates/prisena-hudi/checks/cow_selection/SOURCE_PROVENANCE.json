@@ -38,7 +38,7 @@
   "sourceFiles": [
     {
       "path": "Cargo.lock",
-      "sha256": "4c7d44a2c4b3428626e30de387907e8307be2f920800ad6d175c3a879b89d38b"
+      "sha256": "be9a046b467f80e5f7c6d0676f07ffd0d3b7acd638d3a81d0f04f84c5c43f5c9"
     },
     {
       "path": "Cargo.toml",
@@ -302,12 +302,21 @@
     }
   ],
   "buildInputRequalification": {
-    "previousRecordSha256": "49fb9876c6390861547edac03053a4405251f66d68bbcd9e4b00ca6ef2c4b999",
-    "previousQualifiedMain": "f13ac7d9520c2e6dd485b5b671cedd3a94fe13ed",
-    "inheritedMain": "2e3697e8e4d78b6420736991531e7c71b2be5e03",
+    "previousRecordSha256": "65dde967e0e998e75d50726ddf14a3da68ea4ebb68de0a9d49c2f95ade0f7c70",
+    "previousQualifiedMain": "4ba666f055c4be41321dc9b07d97349639033490",
     "changedInputs": [
       "Cargo.lock"
     ],
-    "reason": "Inherited Paimon native/wire local packages and edges only; external resolved source/version/checksum tuples and every Hudi/JSON runtime/test/verifier input unchanged. Fresh current tests, source/fixture and combined application gates required; prior record remains preserved at its Git commit."
+    "change": "Only prisena-parquet-admission adds its optional direct already-locked miniz_oxide dependency edge for explicit GZIP opt-in. External package version/source/checksum tuples and all other current Hudi/JSON inputs remain exact.",
+    "qualification": "Prior Hudi/JSON test/native facts retain their original source labels. CURRENT source/fixture recheck is separate; no new row/native authority.",
+    "preservedPreviousRequalification": {
+      "previousRecordSha256": "49fb9876c6390861547edac03053a4405251f66d68bbcd9e4b00ca6ef2c4b999",
+      "previousQualifiedMain": "f13ac7d9520c2e6dd485b5b671cedd3a94fe13ed",
+      "inheritedMain": "2e3697e8e4d78b6420736991531e7c71b2be5e03",
+      "changedInputs": [
+        "Cargo.lock"
+      ],
+      "reason": "Inherited Paimon native/wire local packages and edges only; external resolved source/version/checksum tuples and every Hudi/JSON runtime/test/verifier input unchanged. Fresh current tests, source/fixture and combined application gates required; prior record remains preserved at its Git commit."
+    }
   }
 }

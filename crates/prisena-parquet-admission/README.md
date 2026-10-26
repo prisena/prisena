@@ -160,7 +160,7 @@ The initial value subset is BOOLEAN, signed INT32/INT64 and binary/UTF-8
 BYTE_ARRAY; PLAIN, PLAIN_DICTIONARY/RLE_DICTIONARY and BOOLEAN-only RLE.
 A dictionary Page's PLAIN_DICTIONARY header is its admitted PLAIN payload alias.
 Nonzero levels use RLE/hybrid streams; an unused zero-maximum level may retain
-RLE or BIT_PACKED as its tag. GZIP/Brotli/ZSTD/LZ4, DELTA encodings, byte-stream
+RLE or BIT_PACKED as its tag. Brotli/ZSTD/LZ4, DELTA encodings, byte-stream
 split, selected INT96/fixed/decimal/extension/view types, legacy list forms and
 nested repetition are unadmitted. The existing Parquet product retains its own
 independent codec/type scope.
@@ -186,6 +186,64 @@ observed Page at the chunk start is its sole dictionary; the first Data Page
 must follow that validated dictionary exactly. Explicit dictionary/Data Page
 offsets remain exact. The source declaration and observed layout remain
 distinct facts; the helper does not fabricate a declared offset.
+
+### Explicit bounded GZIP option
+
+Existing `prepare`, `prepare_owned` and `prepare_ranges` retain the original
+UNCOMPRESSED/SNAPPY subset and refuse GZIP. The additive `prepare_with_options`,
+`prepare_owned_with_options` and `prepare_ranges_with_options` take
+`PhysicalOptions::gzip_pages()` to opt into one GZIP member per Page. Default
+options preserve the original subset. No codec option changes source authority,
+physical limits/types/collections, Query funding or native policy/acceptance.
+
+The new framing follows [RFC1952](https://www.rfc-editor.org/rfc/rfc1952.html):
+magic/method/reserved flags, bounded FEXTRA/name/comment, optional header CRC16,
+exact declared ISIZE, complete DEFLATE consumption and decoded CRC32.
+Concatenated members are valid GZIP. The
+[Parquet compression specification](https://github.com/apache/parquet-format/blob/master/Compression.md)
+recommends that readers support multiple members and that writers avoid them by
+default. This explicit first option is a deliberate single-member compatibility
+subset, not complete Parquet GZIP support. Where a later member header is
+recognizable after a valid first trailer, it refuses as
+`Unsupported("gzip-multiple-members")`; otherwise exact trailing/size checks can
+refuse before that distinction. Actual CRC/DEFLATE/ISIZE corruption remains
+invalid.
+A V2 uncompressed values segment remains exact raw bytes; the existing empty
+all-null values segment can require no codec operation. Header/framing admission
+and its fixed state work precede the paid Page output allocation. Caller limits
+already fence both stored and decoded Page bytes (2 MiB ceilings), and output is
+one fallible exact reservation under the existing joint scan allowance.
+
+The published miniz_oxide 0.8.9 raw inflate core uses caller output and fixed inline
+Huffman state; it adds no heap/scratch decoder constructor. Its existing locked
+source is an optional direct physical dependency, with defaults disabled; no
+package version/source/checksum or Cargo default feature changes. The unbounded
+published Parquet GZIP convenience decoder is not called. Logical work prepays
+header bytes/FHCRC, `size_of::<DecompressorOxide>()` initialization, per core call
+new-input bytes + available output bytes + 1, and final CRC bytes. The caller
+also pays/initializes output in 64 KiB units. Every core call sees at most 64 KiB
+new input and 64 KiB available output while retaining prior output as its
+dictionary. A full output slice can still consume bounded input containing
+empty DEFLATE blocks; genuine additional output demand refuses without growing
+or replacing that slice. Actual consumption/progress and exact final lengths are
+checked; original callback E
+survives. These are charged work units, not CPU instructions/RSS/stack or a
+wall-clock bound. The fixed codec state is stack storage; allocator probes cover
+heap requests separately.
+
+[The exact fixture record](checks/gzip/README.md) binds 23 real GZIP Page streams
+from all 23 Parquet members in the seven inventoried official v6 COW ZIPs. Those
+are codec tests; full official schemas remain outside the existing
+scalar/collection subset.
+Synthetic trusted-writer tests separately exercise explicit borrowed/owned/range
+APIs, V1/V2 PLAIN/dictionaries, malformed/header/trailer/CRC/size/refusal and
+original cancellation prefixes. Matching source/feature/runtime and native row
+gates remain separate. Existing Delta/checkpoint callers use default options and
+do not acquire GZIP support through this change.
+
+```sh
+python3 crates/prisena-parquet-admission/checks/gzip/verify_fixtures.py --upstream-root /path/to/exact/hudi-rs
+```
 
 ### Physical ceilings and ownership
 

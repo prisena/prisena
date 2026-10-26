@@ -16,6 +16,7 @@ use std::sync::Arc;
 /// source bytes and metadata are never exposed as an unchecked reader handle.
 pub struct PreparedParquet<'a, P> {
     pub(super) source: &'a [u8],
+    pub(super) options: super::PhysicalOptions,
     pub(super) metadata: Arc<ParquetMetaData>,
     pub(super) limits: PhysicalLimits,
     pub(super) metadata_allowance: u64,
@@ -189,11 +190,25 @@ pub fn prepare<'a, C: PhysicalControl>(
     )?;
     Ok(PreparedParquet {
         source,
+        options: super::PhysicalOptions::default(),
         metadata: prepared.metadata,
         limits: prepared.limits,
         metadata_allowance: prepared.metadata_allowance,
         _permit: prepared.permit,
     })
+}
+
+/// Additive opt-in over the same complete metadata preparation and limits.
+/// Default `prepare` preserves its original checked codec subset.
+pub fn prepare_with_options<'a, C: PhysicalControl>(
+    source: &'a [u8],
+    limits: PhysicalLimits,
+    options: super::PhysicalOptions,
+    control: &mut C,
+) -> Result<PreparedParquet<'a, C::Permit>, PhysicalError<C::Error>> {
+    let mut prepared = prepare(source, limits, control)?;
+    prepared.options = options;
+    Ok(prepared)
 }
 
 /// Construct only from the complete footer body and its absolute file interval.

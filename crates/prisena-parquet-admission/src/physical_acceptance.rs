@@ -789,3 +789,62 @@ fn a_visitor_can_refuse_a_semantic_reservation_through_its_current_control() {
     drop(prepared);
     control.assert_drained();
 }
+
+#[test]
+fn gzip_opt_in_v1_v2_plain_and_dictionary_rows_match_independent_expected_values() {
+    let codec = Compression::GZIP(Default::default());
+    for dictionary in [false, true] {
+        for version in [WriterVersion::PARQUET_1_0, WriterVersion::PARQUET_2_0] {
+            let bytes = flat_fixture(codec, dictionary, version);
+            let mut control = Control::new();
+            let prepared = crate::physical::prepare_with_options(
+                &bytes,
+                PhysicalLimits::default(),
+                crate::physical::PhysicalOptions::gzip_pages(),
+                &mut control,
+            )
+            .unwrap();
+            assert_eq!(prepared.schema().num_columns(), 3);
+            let mut row_ordinal = 0;
+            let stats = prepared
+                .visit_batches(&[0, 1, 2], 2, &mut control, |batch, _| {
+                    let ids = batch
+                        .column(0)
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap();
+                    let labels = batch
+                        .column(1)
+                        .as_any()
+                        .downcast_ref::<StringArray>()
+                        .unwrap();
+                    let active = batch
+                        .column(2)
+                        .as_any()
+                        .downcast_ref::<BooleanArray>()
+                        .unwrap();
+                    for row in 0..batch.num_rows() {
+                        let expected_labels = [Some("alpha"), None, Some("βeta"), Some("gamma")];
+                        assert_eq!(ids.value(row), row_ordinal as i64 + 1);
+                        assert_eq!(
+                            (!labels.is_null(row)).then(|| labels.value(row)),
+                            expected_labels[row_ordinal]
+                        );
+                        assert_eq!(active.value(row), [true, false, true, true][row_ordinal]);
+                        row_ordinal += 1;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(row_ordinal, 4);
+            assert_eq!(stats.rows, 4);
+            assert_eq!(stats.row_groups, 2);
+            assert!(stats.pages > 0);
+            assert!(
+                stats.peak_working_bytes_upper_bound <= PhysicalLimits::default().max_working_bytes
+            );
+            drop(prepared);
+            control.assert_drained();
+        }
+    }
+}

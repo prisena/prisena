@@ -232,6 +232,21 @@ fn writer_fixture_columns(
     duplicate_ordinals: bool,
     columns: usize,
 ) -> (Arc<[u8]>, ParquetMetaData) {
+    writer_fixture_codec(
+        groups,
+        dictionary,
+        duplicate_ordinals,
+        columns,
+        Compression::UNCOMPRESSED,
+    )
+}
+fn writer_fixture_codec(
+    groups: &[&[i64]],
+    dictionary: bool,
+    duplicate_ordinals: bool,
+    columns: usize,
+    codec: Compression,
+) -> (Arc<[u8]>, ParquetMetaData) {
     let schema = if columns == 1 {
         "message fixture { REQUIRED INT64 value; }"
     } else {
@@ -242,7 +257,7 @@ fn writer_fixture_columns(
     let properties = Arc::new(
         WriterProperties::builder()
             .set_writer_version(WriterVersion::PARQUET_1_0)
-            .set_compression(Compression::UNCOMPRESSED)
+            .set_compression(codec)
             .set_dictionary_enabled(dictionary)
             .set_statistics_enabled(EnabledStatistics::None)
             .set_data_page_size_limit(1024 * 1024)
@@ -1388,4 +1403,52 @@ fn captured_actual_eight_mib_boundary_reads_rows_and_one_larger_refuses_before_a
     assert_eq!(allocations.calls, 0, "{allocations:?}");
     assert_eq!(allocations.requested_bytes, 0, "{allocations:?}");
     assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
+}
+
+#[test]
+fn range_gzip_requires_opt_in_and_keeps_exact_source_and_batch_contract() {
+    let (bytes, _) = writer_fixture_codec(
+        &[&[11, 22, 33]],
+        false,
+        false,
+        1,
+        Compression::GZIP(Default::default()),
+    );
+    let mut control = Control::default();
+    let standard = prepare_ranges(
+        Source::whole(bytes.clone()),
+        (),
+        RangeLimits::bounded_columns(),
+        &mut control,
+    )
+    .unwrap();
+    assert!(matches!(
+        standard
+            .reader(&[0], 2, control.clone())
+            .unwrap()
+            .next()
+            .unwrap(),
+        Err(PhysicalError::Unsupported("compression"))
+    ));
+    drop(standard);
+    assert_eq!(control.held(), 0);
+    let prepared = super::prepare_ranges_with_options(
+        Source::whole(bytes),
+        (),
+        RangeLimits::bounded_columns(),
+        super::super::PhysicalOptions::gzip_pages(),
+        &mut control,
+    )
+    .unwrap();
+    let mut cursor = prepared.reader(&[0], 2, control.clone()).unwrap();
+    let mut actual = Vec::new();
+    for batch in cursor.by_ref() {
+        actual.extend(values(batch.unwrap().batch()));
+    }
+    assert!(cursor.is_complete());
+    assert_eq!(actual, vec![11, 22, 33]);
+    assert!(prepared.io_stats().column_chunk_requests > 0);
+    drop(cursor);
+    drop(prepared);
+    assert_eq!(control.held(), 0);
 }

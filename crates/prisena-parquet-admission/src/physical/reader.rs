@@ -692,7 +692,14 @@ impl<P> PreparedParquet<'_, P> {
                 0,
                 control,
                 |chunk, text, limits, control| {
-                    pages::scan_column(self.source, chunk, text, limits, control)
+                    pages::scan_column_with_options(
+                        self.source,
+                        chunk,
+                        text,
+                        limits,
+                        self.options,
+                        control,
+                    )
                 },
             )?;
             while let Some(batch) = state.next_in_group(&mut group, control)? {

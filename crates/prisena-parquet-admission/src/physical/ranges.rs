@@ -248,6 +248,7 @@ impl<S> RangeData<S> {
 }
 struct RangeLoader {
     limits: RangeLimits,
+    options: super::PhysicalOptions,
 }
 impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>> ColumnLoader<RangeData<S>, C>
     for RangeLoader
@@ -265,7 +266,7 @@ where
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
-        let scan = ColumnScan::new(chunk, limits, control)?;
+        let scan = ColumnScan::new_with_options(chunk, limits, self.options, control)?;
         if scan.start < 4 || scan.end > source.footer_start || scan.end > source.length {
             return Err(PhysicalError::Invalid("range column extent"));
         }
@@ -310,6 +311,25 @@ pub fn prepare_ranges<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>,
     source: S,
     source_owner: O,
     limits: RangeLimits,
+    control: &mut C,
+) -> Result<RangePreparedParquet<S, C::Permit, O>, C::Error>
+where
+    C::Permit: Send + 'static,
+{
+    prepare_ranges_with_options(
+        source,
+        source_owner,
+        limits,
+        super::PhysicalOptions::default(),
+        control,
+    )
+}
+/// Same exact range and lease contract, with explicit checked codec opt-in.
+pub fn prepare_ranges_with_options<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, O>(
+    source: S,
+    source_owner: O,
+    limits: RangeLimits,
+    options: super::PhysicalOptions,
     control: &mut C,
 ) -> Result<RangePreparedParquet<S, C::Permit, O>, C::Error>
 where
@@ -395,6 +415,7 @@ where
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let meter = initialize_meter(meter)?;
     let inner = Arc::new(PreparedOwner {
+        options,
         source: RangeData {
             source,
             meter,
@@ -437,6 +458,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 control,
                 RangeLoader {
                     limits: self.limits,
+                    options: self.inner.options,
                 },
             )?,
         })

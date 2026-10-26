@@ -4,6 +4,7 @@
 //! Permits remain held for every overlapping preparation/reader allocation.
 
 mod cursor;
+mod gzip;
 mod levels;
 mod owned;
 mod pages;
@@ -14,16 +15,33 @@ mod reader;
 
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
+    prepare_owned_with_options,
 };
-pub use prepared::{PreparedParquet, prepare};
+pub use prepared::{PreparedParquet, prepare, prepare_with_options};
 pub use ranges::{
     ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,
-    RangePreparedParquet, RangePurpose, prepare_ranges,
+    RangePreparedParquet, RangePurpose, prepare_ranges, prepare_ranges_with_options,
 };
 pub use reader::PhysicalReadStats;
 
 use crate::{FooterError, FooterLimits};
 use std::fmt;
+
+/// Explicit checked decoder options. Default retains the existing
+/// UNCOMPRESSED/SNAPPY subset; opting into GZIP grants no source/row authority.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PhysicalOptions {
+    gzip: bool,
+}
+impl PhysicalOptions {
+    /// Add bounded single-member RFC1952 GZIP Pages to the existing subset.
+    pub const fn gzip_pages() -> Self {
+        Self { gzip: true }
+    }
+    pub(super) const fn admits_gzip(self) -> bool {
+        self.gzip
+    }
+}
 
 /// One operation's cooperative lifetime and shared working-memory ledger.
 /// `Permit` must release the corresponding reservation when dropped. A caller

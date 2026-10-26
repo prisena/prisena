@@ -78,9 +78,18 @@ pub(super) struct ColumnScan {
     declared_decoded: usize,
 }
 impl ColumnScan {
+    #[cfg(test)]
     pub(super) fn new<C: PhysicalControl>(
         chunk: &ColumnChunkMetaData,
         limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_with_options(chunk, limits, super::PhysicalOptions::default(), control)
+    }
+    pub(super) fn new_with_options<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        options: super::PhysicalOptions,
         control: &mut C,
     ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
@@ -94,7 +103,8 @@ impl ColumnScan {
         if !matches!(
             chunk.compression_codec(),
             CompressionCodec::UNCOMPRESSED | CompressionCodec::SNAPPY
-        ) {
+        ) && !(options.admits_gzip() && chunk.compression_codec() == CompressionCodec::GZIP)
+        {
             return Err(PhysicalError::Unsupported("compression"));
         }
         let values = usize_value(chunk.num_values(), "column-values")?;
@@ -138,6 +148,7 @@ fn absolute_offset<E>(
 /// bodies never exceed the metadata's admitted uncompressed total (which also
 /// includes headers). Extra scratch is one capped Page, header allocation policy,
 /// temporary dictionary lengths and at most two Page-vector allocations.
+#[cfg(test)]
 pub(super) fn scan_column<C: PhysicalControl>(
     source: &[u8],
     chunk: &ColumnChunkMetaData,
@@ -145,7 +156,24 @@ pub(super) fn scan_column<C: PhysicalControl>(
     limits: &PhysicalLimits,
     control: &mut C,
 ) -> Result<CheckedColumn, C> {
-    let scan = ColumnScan::new(chunk, limits, control)?;
+    scan_column_with_options(
+        source,
+        chunk,
+        text,
+        limits,
+        super::PhysicalOptions::default(),
+        control,
+    )
+}
+pub(super) fn scan_column_with_options<C: PhysicalControl>(
+    source: &[u8],
+    chunk: &ColumnChunkMetaData,
+    text: bool,
+    limits: &PhysicalLimits,
+    options: super::PhysicalOptions,
+    control: &mut C,
+) -> Result<CheckedColumn, C> {
+    let scan = ColumnScan::new_with_options(chunk, limits, options, control)?;
     let start = usize::try_from(scan.start).map_err(|_| invalid("column-extent"))?;
     let end = usize::try_from(scan.end).map_err(|_| invalid("column-extent"))?;
     let bytes = source.get(start..end).ok_or(invalid("column-extent"))?;
@@ -562,27 +590,39 @@ fn decompress<C: PhysicalControl>(
 ) -> Result<Vec<u8>, C> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let snappy = compressed && chunk.compression_codec() == CompressionCodec::SNAPPY;
+    let gzip = compressed && chunk.compression_codec() == CompressionCodec::GZIP;
+    let encoded = snappy || gzip;
     if prefix > expected || prefix > stored.len() {
         return Err(invalid("v2-level-extent"));
     }
     let input = &stored[prefix..];
-    let decode = snappy && (expected != prefix || !input.is_empty());
-    if !snappy && stored.len() != expected {
+    let decode = encoded && (expected != prefix || !input.is_empty() || gzip && prefix == 0);
+    if !encoded && stored.len() != expected {
         return Err(invalid("uncompressed-size"));
     }
     // Snappy's own declared output must agree before reserving the output.
     // A V2 all-null value segment may be empty and need no codec operation.
-    if decode {
+    if decode && snappy {
         let declared = snap::raw::decompress_len(input).map_err(|_| invalid("snappy-payload"))?;
         if declared != expected - prefix {
             return Err(invalid("snappy-output-size"));
         }
     }
+    let gzip_frame = if decode && gzip {
+        Some(super::gzip::preflight(
+            input,
+            expected - prefix,
+            work,
+            control,
+        )?)
+    } else {
+        None
+    };
     let mut result = Vec::new();
     result
         .try_reserve_exact(expected)
         .map_err(|_| PhysicalError::Allocation)?;
-    if !snappy {
+    if !encoded {
         for bytes in stored.chunks(64 * 1024) {
             work.step(bytes.len(), control)?;
             result.extend_from_slice(bytes);
@@ -593,19 +633,37 @@ fn decompress<C: PhysicalControl>(
             result.extend_from_slice(bytes);
         }
         if decode {
-            result.resize(expected, 0);
+            if gzip {
+                while result.len() < expected {
+                    let next = (result.len() + 64 * 1024).min(expected);
+                    work.step(next - result.len(), control)?;
+                    result.resize(next, 0);
+                }
+            } else {
+                result.resize(expected, 0);
+            }
             control.checkpoint().map_err(PhysicalError::Interrupted)?;
-            let decoded = snap::raw::Decoder::new().decompress(input, &mut result[prefix..]);
-            control.checkpoint().map_err(PhysicalError::Interrupted)?;
-            let actual = decoded.map_err(|_| invalid("snappy-payload"))?;
-            if actual != expected - prefix {
-                return Err(invalid("snappy-output-size"));
+            if let Some(frame) = gzip_frame {
+                frame.inflate(&mut result[prefix..], work, control)?;
+            } else {
+                let decoded = snap::raw::Decoder::new().decompress(input, &mut result[prefix..]);
+                control.checkpoint().map_err(PhysicalError::Interrupted)?;
+                let actual = decoded.map_err(|_| invalid("snappy-payload"))?;
+                if actual != expected - prefix {
+                    return Err(invalid("snappy-output-size"));
+                }
             }
         }
         if result.len() != expected {
-            return Err(invalid("snappy-output-size"));
+            return Err(invalid(if gzip {
+                "gzip-output-size"
+            } else {
+                "snappy-output-size"
+            }));
         }
-        work.step(stored.len().saturating_add(expected), control)?;
+        if snappy {
+            work.step(stored.len().saturating_add(expected), control)?;
+        }
     }
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     Ok(result)

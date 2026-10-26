@@ -2,7 +2,8 @@
 //! This finite profile retains its original limits and public ownership API.
 use super::cursor::{self, BatchLease, Cursor, CursorBatch, MemoryLoader, PreparedOwner};
 use super::{
-    PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats, PreparedParquet, prepare,
+    PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats, PreparedParquet,
+    prepare_with_options,
 };
 use arrow_array::RecordBatch;
 use parquet::schema::types::SchemaDescriptor;
@@ -31,7 +32,23 @@ pub fn prepare_owned<C: PhysicalControl, O>(
     limits: PhysicalLimits,
     control: &mut C,
 ) -> Result<OwnedPreparedParquet<C::Permit, O>, C> {
-    let prepared = prepare(source.as_ref(), limits, control)?;
+    prepare_owned_with_options(
+        source,
+        source_owner,
+        limits,
+        super::PhysicalOptions::default(),
+        control,
+    )
+}
+/// Same owned source/lease contract, with explicit checked codec opt-in.
+pub fn prepare_owned_with_options<C: PhysicalControl, O>(
+    source: Arc<[u8]>,
+    source_owner: O,
+    limits: PhysicalLimits,
+    options: super::PhysicalOptions,
+    control: &mut C,
+) -> Result<OwnedPreparedParquet<C::Permit, O>, C> {
+    let prepared = prepare_with_options(source.as_ref(), limits, options, control)?;
     let owner_bytes = cursor::arc_bytes::<OwnedMetadata<C::Permit, O>, C::Error>()?;
     let metadata_allowance = cursor::add(prepared.metadata_allowance, owner_bytes)?;
     if metadata_allowance > limits.max_working_bytes {
@@ -43,6 +60,7 @@ pub fn prepare_owned<C: PhysicalControl, O>(
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let PreparedParquet {
         source: _,
+        options,
         metadata,
         limits,
         metadata_allowance: _,
@@ -50,6 +68,7 @@ pub fn prepare_owned<C: PhysicalControl, O>(
     } = prepared;
     let inner = Arc::new(PreparedOwner {
         source,
+        options,
         metadata,
         limits,
         metadata_allowance,
@@ -77,7 +96,9 @@ impl<P, O> OwnedPreparedParquet<P, O> {
                 selected,
                 batch_rows,
                 control,
-                MemoryLoader,
+                MemoryLoader {
+                    options: self.inner.options,
+                },
             )?,
         })
     }
