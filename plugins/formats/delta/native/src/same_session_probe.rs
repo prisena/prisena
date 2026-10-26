@@ -85,11 +85,9 @@ impl DefaultFormatAdapter for SameSessionProbe {
         current
     }
     fn local_live_read_profile(&self, operation: &str) -> Option<LocalLiveReadProfile> {
-        if operation == OPERATION {
-            Some(self.profile)
-        } else {
-            self.inner.local_live_read_profile(operation)
-        }
+        // Only this explicit fixture callback uses the caller's local profile.
+        // Ordinary Preview/footer profiles belong to the normal factory.
+        (operation == OPERATION).then_some(self.profile)
     }
     fn execute(
         &self,

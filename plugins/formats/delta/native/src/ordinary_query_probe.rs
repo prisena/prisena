@@ -1,5 +1,5 @@
 //! Explicit test-support ordinary Query factory over the actual held Session.
-//! The generated metadata-only declaration and production None stay unchanged.
+//! The generated declaration and production profiles are not modified.
 use super::{DeltaAdapter, declaration, row_source};
 use prisena_format_plugin_contract::{
     OperationClassV1, PlatformIdentity, grpc_wire::OwnerReference,
@@ -99,7 +99,8 @@ impl DefaultFormatAdapter for OrdinaryQueryProbe {
         let query = declared_contribution(&manifest);
         current.functions.extend(query.functions);
         current.operations.extend(query.operations);
-        current.profiles.extend(query.profiles);
+        // The ordinary Query already declares these same format-wide profiles.
+        assert_eq!(current.profiles, query.profiles);
         current
     }
     fn execute(

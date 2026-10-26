@@ -87,7 +87,8 @@ impl DefaultFormatAdapter for ReadyProbe {
         });
         contribution.functions.extend(extras.functions);
         contribution.operations.extend(extras.operations);
-        contribution.profiles.extend(extras.profiles);
+        // The ordinary Query already declares these same format-wide profiles.
+        assert_eq!(contribution.profiles, extras.profiles);
         contribution
     }
     fn execute(

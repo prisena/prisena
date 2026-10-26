@@ -42,7 +42,7 @@ fn native_p_q_and_q_minus_one_use_the_same_actual_pool_then_clear_and_recover() 
     assert!(observed::is_clear());
     let source = body(257);
     let (hosted, seen) = normal();
-    let (session, _) = open_normal(&hosted, &source, "footer-real-P-boundaries");
+    let (session, _) = open_normal(&hosted, &source, "footer-real-p-boundaries");
     let d = links(&hosted, &session).remove(0);
     for minus in [0usize, 1] {
         let trace = Arc::new(Mutex::new(Record::default()));

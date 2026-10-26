@@ -344,16 +344,7 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     // observe that precise first cause at the real Worker's terminal boundary.
     #[cfg(feature = "query")]
     for sql in ["SELECT * FROM data", "SELECT COUNT(*) FROM data"] {
-        let query = hosted
-            .workbench
-            .submit_session_query(
-                "delta.query",
-                &session,
-                PrivateFormatPayload::new(serde_json::to_vec(&json!({"sql":sql})).unwrap())
-                    .unwrap(),
-                HostedPlugin::policy(),
-            )
-            .unwrap();
+        let query = hosted.submit_function_query("delta.query", &session, sql);
         let failed = hosted.wait_terminal(&query);
         assert_eq!(state(&failed), JobState::Failed, "{failed:?}");
         assert_eq!(
