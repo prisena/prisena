@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-22. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-10-26. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -145,6 +145,14 @@ in this selection. Check error recovery, File/Window release and actual Worker
 source-FD retirement. Check system/light/dark, keyboard navigation and 400×270.
 These checks qualify only this Open slice; COW/MOR rows and the full Hudi goal
 remain separate stages.
+
+The [2026-10-26 scoped native record](research/hudi-properties-native-verification-20261026.md)
+binds properties-only acceptance to source `c64fb874` and its exact debug
+app/Worker pair: actual confined Open/refusal/recovery, three appearances,
+native 400×270 scrolling, same-Worker source-FD retirement, Parquet Preview/
+Query/Generate regression and normal Quit. Full workspace and 30-selection
+Worker checks pass separately at that same source. No timeline or Hudi row
+authority follows from this scoped acceptance.
 
 ## Iceberg selected-JSON native workflow
 

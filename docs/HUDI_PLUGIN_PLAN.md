@@ -37,7 +37,7 @@ combined checks pass. The owner requested PRs, not automatic merges.
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Open [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Isolated source/cohort and five fresh-fixture/control tests verified in [#744](https://github.com/prisena/prisena/pull/744); application adoption separate |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a open in [#742](https://github.com/prisena/prisena/pull/742); H2b properties-only Open source integrated, native acceptance pending; timeline/table semantics unfinished |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a open in [#742](https://github.com/prisena/prisena/pull/742); H2b properties-only Open in [#747](https://github.com/prisena/prisena/pull/747) has scoped confined/native acceptance; timeline/table semantics unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -187,3 +187,18 @@ probe or old acceptance is relabelled as new native evidence.
   [Open source record](research/hudi-properties-open-verification-20261026.md).
   The full workspace/Worker matrix and confined/native acceptance remain
   pending. These checks do not complete H2 or Hudi snapshot/Query acceptance.
+- The later source `c64fb874` adds one actual post-Seatbelt spawned Hudi gate;
+  it passes exact inline Open, five refusal classes, same-process recovery and
+  final process reaping. Full workspace 1,626/0 (24 ignored), strict workspace
+  Clippy/format and all 30 Worker test/strict selections pass at the same clean
+  source. The first OS-sandbox setup failures and unchanged-source successful
+  reruns remain distinct. No product code was changed to hide denied setup.
+- The exact paired debug app/Worker at `c64fb874` completes scoped native
+  properties Open, directory-picker cancel, original Bytes, source mutation/
+  missing/refusal/recovery/new Revision, System/Light/Dark and native 400×270
+  scrolling. Both Hudi File Tabs release all source FDs on the same live
+  Worker. Parquet Preview/COUNT/Run and new nation Generate/query 25/300 pass;
+  all source REG FDs drain before normal Quit, then the original Host and both
+  Workers disappear. The [native record](research/hudi-properties-native-verification-20261026.md)
+  binds exact artifacts and limits. H2's timeline/snapshot and H3/H4 row gates
+  remain unfinished; the persistent full read-only goal stays active.

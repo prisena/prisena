@@ -91,9 +91,11 @@ no vendored source was changed to suppress them.
 
 ## Remaining acceptance
 
-The full workspace/Worker feature matrix, fresh actual confined Worker,
-paired macOS native Open/retirement, system/light/dark and native minimum-window
-checks remain required. The [native checklist](../LOCAL_ACCEPTANCE.md#hudi-properties-only-native-workflow)
-does not perform those checks. A draft PR must remain explicit about these
-gaps. H2 is still incomplete: timeline/file-slice capture, COW Preview/SQL and
-MOR merging/deletes remain later stages of the active goal.
+The later source `c64fb874` adds the real spawned test and
+passes the full workspace/30-selection Worker matrix, actual post-Seatbelt
+Worker, paired macOS Open/retirement, System/Light/Dark and native 400×270 checks.
+The [scoped native record](hudi-properties-native-verification-20261026.md)
+binds that new evidence to its actual source/artifacts and preserves this
+earlier preparation history. The [native checklist](../LOCAL_ACCEPTANCE.md#hudi-properties-only-native-workflow)
+itself performs no checks. H2 is still incomplete: timeline/file-slice capture,
+COW Preview/SQL and MOR merging/deletes remain later stages of the active goal.

@@ -1,0 +1,490 @@
+{
+  "recordVersion": "prisena-hudi-properties-native-verification-v1",
+  "sourceCommit": "c64fb8740e88c106ad5255c25ab0ebbcec4495be",
+  "scope": "local properties-only Open; no Hudi table/snapshot/row/Preview/Query or total native C/P/W acceptance",
+  "sourceDeltaFromPriorOpenRecord": [
+    {
+      "path": "crates/prisena-default-worker/src/host_query_tests/hudi_host_tests.rs",
+      "bytes": 30751,
+      "sha256": "2d3d1696c10e7ab6e31ec25f39d75745de98797e3efe65837ad59adf2cf6fda1"
+    }
+  ],
+  "cargoLock": {
+    "path": "Cargo.lock",
+    "bytes": 204464,
+    "sha256": "804adcd7ce32f34f100dfefb13da02e413fca11e326d6e42f854a83a1bc9db31"
+  },
+  "build": {
+    "selection": "build-configs/hudi-development.json",
+    "profile": "debug app and debug Worker",
+    "toolchain": "1.98.1-aarch64-apple-darwin",
+    "environmentOverrides": {
+      "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+      "CARGO_BUILD_JOBS": "2",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_NET_OFFLINE": "true",
+      "PRISENA_BUILD_CONFIG": "build-configs/hudi-development.json"
+    },
+    "commands": [
+      "bun run worker:build",
+      "bun run --bun tauri build --debug --bundles app --config src-tauri/tauri.bundle.conf.json --config '{\"build\":{\"beforeBuildCommand\":\"bun run icon && bun run scripts/build-worker.ts --sidecar && bun run build\"}}'"
+    ],
+    "artifacts": {
+      "sourceHead": "c64fb8740e88c106ad5255c25ab0ebbcec4495be",
+      "app": "/private/tmp/prisena-hudi-cohort-target/debug/bundle/macos/Prisena.app",
+      "files": [
+        {
+          "path": "/private/tmp/prisena-hudi-cohort-target/debug/bundle/macos/Prisena.app/Contents/MacOS/prisena",
+          "sha256": "4857762e18788e91ca7fa2e6ed27a34e226ca049150bc08a05ebf3b18b95bcfd",
+          "bytes": 90336848
+        },
+        {
+          "path": "/private/tmp/prisena-hudi-cohort-target/debug/bundle/macos/Prisena.app/Contents/MacOS/prisena-default-worker",
+          "sha256": "5dd09283b67924df0f5803de8592e6e38c1a7bb6e1e5b2fb1329c5338be73ec8",
+          "bytes": 382812624
+        }
+      ],
+      "workerDescriptionSha256": "f53ca6a01cacc5a337a16a3a58a7eb4aa2d16dba36b632a445b5d66cd85971f3",
+      "builtUtc": "2026-10-26T05:48:54Z"
+    },
+    "buildId": "16088312c72ecdf4",
+    "protocolVersion": "prisena-worker-protocol-v3",
+    "plugins": [
+      "hudi",
+      "parquet"
+    ],
+    "os": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434"
+  },
+  "confinedGate": {
+    "command": "cargo test -p prisena-default-worker --locked --no-default-features --features plugin-hudi,plugin-parquet,query,generate,query-test-controls --lib hudi_spawned_worker -- --ignored --nocapture",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "filteredOut": 122,
+    "workerPid": 64539,
+    "observed": [
+      "post-Seatbelt Ready",
+      "exact inline source bytes",
+      "five refusal classes",
+      "same-PID recovery",
+      "final process reaping"
+    ],
+    "separateGates": [
+      "graceful rather than fallback-kill shutdown",
+      "child source-FD retirement before exit",
+      "native GUI",
+      "total C/P/W"
+    ]
+  },
+  "automated": {
+    "source_head": "c64fb8740e88c106ad5255c25ab0ebbcec4495be",
+    "cwd": "/Users/xunixhuang/.codex/worktrees/hudi-read-only/prisena",
+    "environment_overrides": {
+      "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+      "CARGO_BUILD_JOBS": "2",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_NET_OFFLINE": "true"
+    },
+    "red_record": "/private/tmp/prisena-hudi-rust-checks-sandbox-red.json",
+    "state": "passed",
+    "free_bytes": 14704640000,
+    "stages": [
+      {
+        "name": "fmt",
+        "command": [
+          "cargo",
+          "fmt",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "log": "/private/tmp/prisena-hudi-workspace-fmt.log",
+        "free_bytes_before": 26214400000,
+        "started_utc": "2026-10-26T05:46:21.129536+00:00",
+        "state": "passed",
+        "exit": 0,
+        "elapsed_seconds": 1.998,
+        "free_bytes_after": 26091520000,
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "core_unsandboxed",
+        "command": [
+          "cargo",
+          "test",
+          "-p",
+          "prisena-core",
+          "--lib",
+          "--locked"
+        ],
+        "sandbox_permissions": "require_escalated",
+        "log": "/private/tmp/prisena-hudi-core-unsandboxed.log",
+        "exit": 0,
+        "state": "passed",
+        "totals": {
+          "passed": 216,
+          "failed": 0,
+          "ignored": 0
+        },
+        "log_sha256": "673eeb3e5c0ac9114b559a329bf4b68ba32893da758a1fe63605e6a65ed809f8"
+      },
+      {
+        "name": "workspace_test",
+        "command": [
+          "cargo",
+          "test",
+          "--workspace",
+          "--locked"
+        ],
+        "sandbox_permissions": "require_escalated",
+        "log": "/private/tmp/prisena-hudi-workspace-test-green.log",
+        "exit": 0,
+        "state": "passed",
+        "totals": {
+          "passed": 1626,
+          "failed": 0,
+          "ignored": 24,
+          "measured": 0,
+          "filtered_out": 0,
+          "result_groups": 69
+        },
+        "free_bytes_after": 14704640000,
+        "log_sha256": "f00426f34157df387d615cc1f0e285936e37c001047f2f7015ca6b7a228d7420"
+      },
+      {
+        "name": "workspace_clippy",
+        "command": [
+          "cargo",
+          "clippy",
+          "--workspace",
+          "--all-targets",
+          "--locked",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "sandbox_permissions": "require_escalated",
+        "log": "/private/tmp/prisena-hudi-workspace-clippy.log",
+        "exit": 0,
+        "state": "passed",
+        "free_bytes_after": 23920640000,
+        "log_sha256": "e81340471671212a23ad4bb1fd5108e9d50d13e748428bdf208757a70e8eee42"
+      },
+      {
+        "name": "worker_matrix",
+        "command": [
+          "bun",
+          "run",
+          "default-worker:check"
+        ],
+        "sandbox_permissions": "require_escalated",
+        "log": "/private/tmp/prisena-hudi-worker-matrix.log",
+        "exit": 0,
+        "state": "passed",
+        "expected_worker_selections": 30,
+        "totals": {
+          "passed": 1886,
+          "failed": 0,
+          "ignored": 289,
+          "measured": 0,
+          "filtered_out": 0,
+          "result_groups": 54
+        },
+        "worker_test_selections_completed": 30,
+        "worker_strict_checks_announced": 30,
+        "matrix_success_marker": true,
+        "free_bytes_after": 18595840000,
+        "log_sha256": "518091f017aa67e3f397790075c7384e6f04ffab7dbe1459794e17156518e105"
+      }
+    ],
+    "final_source_head": "c64fb8740e88c106ad5255c25ab0ebbcec4495be",
+    "final_worktree_status": ""
+  },
+  "native": {
+    "hostPid": 95304,
+    "hudiWorkerPid": 95813,
+    "parquetWorkerPid": 16182,
+    "disposableRoot": "/private/tmp/prisena-hudi-native-20261026/Hudi 属性 %2F#?",
+    "properties": {
+      "sourceBytes": 559,
+      "decodedUtf8Bytes": 439,
+      "occurrences": 12,
+      "duplicateValues": [
+        "first",
+        "last"
+      ],
+      "continuedValue": "onetwo",
+      "unicodeValue": "数据",
+      "lastOffset": 558,
+      "lastHex": "0A",
+      "lastUint8": 10
+    },
+    "initialRevision": "hudi-properties-sha256:a60fc7bc44f8a8bcca4fa9f7ed4df6e442fbc6b1ad098a9202257f57bb19f81c",
+    "recoveredRevision": "hudi-properties-sha256:6cf5edd1aa967e231b1f6f829933f320c034515a4e11a6a3bb505be15c5330cd",
+    "refusals": [
+      "hudiInvalidProperties at original byte4",
+      "sourceTreeNotFound"
+    ],
+    "retainedBytesAfterMutation": true,
+    "nativePickerCancelLeftNoFileTab": true,
+    "appearance": [
+      "System",
+      "Light",
+      "Dark"
+    ],
+    "restoredAppearance": "System",
+    "minimumWindowLogical": [
+      400,
+      270
+    ],
+    "minimumScreenshotPixels": [
+      800,
+      540
+    ],
+    "minimumWindowLastUnicodeRowVisibleAfterScroll": true,
+    "keyboardQuickAccessAndEscape": true,
+    "hudiSourceFDsOnOriginalLiveProcessesAfterBothFileTabsClosed": 0,
+    "parquetRegression": {
+      "preview": "0–49 of6,000",
+      "count": 6000,
+      "planPhases": 4,
+      "profileObservations": 255,
+      "operators": 6,
+      "generatedNationRows": 25,
+      "nationQueryCount": 25,
+      "nationQueryKeySum": 300,
+      "nationProfileObservations": 256,
+      "runEvidenceSurvivesFileTabClose": true
+    },
+    "finalFdObservation": {
+      "samePidsStillAlive": [
+        95304,
+        95813,
+        16182
+      ],
+      "sourceRegularFDs": 0,
+      "remainingSelectedParent": [
+        {
+          "pid": 95304,
+          "fd": "39",
+          "kind": "DIR",
+          "path": "/private/tmp/prisena-hudi-native-20261026"
+        }
+      ]
+    },
+    "quitObservation": {
+      "normalQuitRequestedViaNativeMenuShortcut": true,
+      "originalPidsGone": [
+        95304,
+        95813,
+        16182
+      ],
+      "observedUtc": "2026-10-26T06:03:21Z"
+    }
+  },
+  "evidenceFiles": [
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/all-tabs-closed.ax.txt",
+      "bytes": 1471,
+      "sha256": "c4c931a372304fb2be5b4662cdf8ba50b0dd609ec999f31e8a195e12bacea8ef"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/artifacts.json",
+      "bytes": 778,
+      "sha256": "eae0aca194e4f24e8e5f604cc7126f85c34c71d73832d0a7ab39c73b4d3ccec0"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/before-close.ax.txt",
+      "bytes": 16841,
+      "sha256": "aa6ba77935c3bfe49b71f5633b7733b203768ee4883357c207106c1ef75b8424"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/before-quit.ax.txt",
+      "bytes": 794,
+      "sha256": "a09bb26b2faa1fa5dc726cdbd93d4ea7ebefd17d080ac4554bda2ddd32a49cd7"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/dark-properties.png",
+      "bytes": 540192,
+      "sha256": "44878c23920e9d5b47d2e3adb5465d9d06671f262d3c988424ca8e10e4b80abe"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/fd-release.json",
+      "bytes": 256,
+      "sha256": "63b33cfe56d7c549338bacb9fd0ed4bd771f1865144a2eab3a337dfeeb43d04c"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/fds-all-tabs-closed.txt",
+      "bytes": 10091,
+      "sha256": "034ebac1cfb3f3b8f117e2e89373b7b97170c1808b9151b35edf5bcdcbc87af7"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/fds-hudi-closed.txt",
+      "bytes": 8588,
+      "sha256": "70df768717ca9896047a134937af604ec77830c1948ff96a2f1b9fd93d5c2d72"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/fds-open.txt",
+      "bytes": 8226,
+      "sha256": "df9142721c90c5daba5adf023095cfd98b58bbe645f8ffec969e21f031641b8a"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/last-byte.ax.txt",
+      "bytes": 1412,
+      "sha256": "99d67485f77a169f136582beeacd6640e55a86faa1f1314a26cb2f5a08cc6d0e"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/last-byte.png",
+      "bytes": 941936,
+      "sha256": "d84841a6f216d4f85e0a46cfc2b6b3776ca0c09aba7a6cc9ed8497c1a03bde50"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/light-properties.png",
+      "bytes": 569930,
+      "sha256": "04eee26f0d5644da7911aae07a4b1504b8e8634b6bf7cee76b692ca4499583fc"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/malformed.ax.txt",
+      "bytes": 4248,
+      "sha256": "14e8c2f173e3a066bae35cd49dd05ca4c8c2f549566cfffd6de035b2e1c5fd88"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/malformed.png",
+      "bytes": 446586,
+      "sha256": "1b1f70e4241a10fd12e93ae641658b0cf3d7aca01cbaf10fac95cd4303e7ab37"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/minimum-properties-end.png",
+      "bytes": 65809,
+      "sha256": "67dd0f1a7a4619779e3394b15e56454ef968c3db7a29b7c1e5332405ffa4e5d6"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/minimum-properties.png",
+      "bytes": 75112,
+      "sha256": "cec892877e2c4ba61ac0107f01ee11b0ceaab0379927d0c65a37d47610c8c2a9"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/nation-count.ax.txt",
+      "bytes": 13397,
+      "sha256": "eaa02aa7abdbc4fee02a3ac8a98d9fe355ce77acbc30b2d60c6765137e2038e4"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/overview.png",
+      "bytes": 555219,
+      "sha256": "ad72c2561d7b18e4afe95fdb3cff29c2cfdb1fc0da4fd5e8d777e73cb085d6c2"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/parquet-count.ax.txt",
+      "bytes": 14651,
+      "sha256": "5230e1906a29e10e0ccb8deb10f4415aaa573a02df12b799a4e609a646d80cbc"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/parquet-generated.ax.txt",
+      "bytes": 6145,
+      "sha256": "28aa96d473508dcf70089c0179c7841f5dd199092f508c6e32394c4bed38c8ab"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/parquet-generation-done.ax.txt",
+      "bytes": 1750,
+      "sha256": "cba12b8352993e738ff8434248adb2ae35fc962548aba0156e49c2d6c02fec41"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/parquet-preview.ax.txt",
+      "bytes": 18132,
+      "sha256": "ed0a142142c29641d8dcb73fb064a7665080c2b14dd462995c24df48214fd9e9"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/parquet-profile.ax.txt",
+      "bytes": 4264,
+      "sha256": "1a739aa4ac5e1872d8bbfdec74121848605cbed3b22536dfa2aed5a5012a5e13"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/parquet-profile.png",
+      "bytes": 839862,
+      "sha256": "6788a6fb4a1cd2984d94ab01c3884039ca67fffbbf212606fc11b660225b16c7"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/quit.json",
+      "bytes": 157,
+      "sha256": "42c10da57bbc9e7a13895b1c048b6c8c4abb8ab092d3dec8a205683537c102b2"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/recovered.ax.txt",
+      "bytes": 4004,
+      "sha256": "ff5ef6ab3752ea10b01d47b6d454d67b7249a38ede0799d93a25c1711a6cb0c3"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/retained-run.ax.txt",
+      "bytes": 8202,
+      "sha256": "0eb02de318a47c49932fe08f939aa9ae3ec256b2bb1f0bf42d35c3be4864782f"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/system-properties.png",
+      "bytes": 569930,
+      "sha256": "9549bd23be3d14f5c0da5b92d15a2fc1c4a34eeb9dd5d03a3a4bcffbb303ae52"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-20261026/worker-description.bin",
+      "bytes": 13562,
+      "sha256": "f53ca6a01cacc5a337a16a3a58a7eb4aa2d16dba36b632a445b5d66cd85971f3"
+    }
+  ],
+  "logs": [
+    {
+      "path": "/private/tmp/prisena-hudi-worker-paired-build.log",
+      "bytes": 4690,
+      "sha256": "6a098eca6fc27371e9f92df7afd1c427042f26b9fdcc9cf2602d140b21e530ba"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-native-paired-build.log",
+      "bytes": 11890,
+      "sha256": "7d3d8a77dc89dbe25f767eff674d03f0aceb126d5af996db17328639f961b055"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-spawned-gate.log",
+      "bytes": 5888,
+      "sha256": "090141dcd135b4d65a5c95219a2778843617065634eb393a4b3a6799e6392308"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-workspace-fmt.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-workspace-test-sandbox-red.log",
+      "bytes": 56575,
+      "sha256": "c63c0bbe4db99f443b8d82cc50fbec9e064dc207ed3d67c7338f1d90db4ca534"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-core-unsandboxed.log",
+      "bytes": 23951,
+      "sha256": "673eeb3e5c0ac9114b559a329bf4b68ba32893da758a1fe63605e6a65ed809f8"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-workspace-test-green.log",
+      "bytes": 176830,
+      "sha256": "f00426f34157df387d615cc1f0e285936e37c001047f2f7015ca6b7a228d7420"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-workspace-clippy.log",
+      "bytes": 15578,
+      "sha256": "e81340471671212a23ad4bb1fd5108e9d50d13e748428bdf208757a70e8eee42"
+    },
+    {
+      "path": "/private/tmp/prisena-hudi-worker-matrix.log",
+      "bytes": 585718,
+      "sha256": "518091f017aa67e3f397790075c7384e6f04ffab7dbe1459794e17156518e105"
+    }
+  ],
+  "priorFrontendAndComponentEvidence": "hudi-properties-open-checks-20261026.json",
+  "remaining": [
+    "full H2 captured timeline and payload/file-slice semantics",
+    "H3 checked COW Preview/Query",
+    "H4 MOR snapshot merge/deletes",
+    "H5/H6 integrated read-only acceptance"
+  ]
+}
