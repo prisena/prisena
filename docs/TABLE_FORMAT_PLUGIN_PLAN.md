@@ -7,66 +7,77 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 
 ## Current integration status — 2026-10-27
 
-The active integration is [#738](https://github.com/prisena/prisena/pull/738),
-at compiled source checkpoint `75fe97af`, including the controlled `7c7d7f02`
-dependency/main synchronization (`main2e3697e8`). Ordinary generated Delta and
-Iceberg factories implement finite same-Open capture, Document Rows/query hints,
-central read-only Query and actual-Task bounded Preview. The actual seven-package
-all-target/all-feature check and five-format Worker all-target check now both
-pass, including their unit-test targets and new Delta footer Host tests. These
-are typechecks, not executed tests or native row acceptance. Earlier borrow/Send
-and fixture/compiler failures remain recorded below; their repairs preserve the
-original objects, payments, source authority and error/owner order. Current
-runtime, strict/Layout/artifact/closed-Worker and native qualification remain
-required before readiness.
+The active row integration is draft [#738](https://github.com/prisena/prisena/pull/738).
+At frozen source `df6e728b`, the seven affected packages pass the actual
+all-target/all-feature typecheck. The ordinary selected five-format Worker
+actually discovers325 tests and executes268 passed,31 failed and26 ignored.
+The command fails; this is not runtime qualification or native row acceptance.
+The earlier `bf9d36dc` run remains220 passed/79 failed/26 ignored at its own
+source. Source repairs between those runs close48 failures without changing
+production limits or weakening assertions.
 
-Independently reviewed source includes Delta checkpoint/JSON-tail reconciliation,
-multi-file DV, finite flat NoDV Name/Id mapping and evolution; Iceberg position/EQ/
-mixed deletes, flat evolution and stable Identity including missing equality keys;
-and shared source-free result ownership plus original-Task/P encoding funding.
-The main merge preserves815 package identities and3320 resolved dependency edges
-as the exact parent union. A confirmed obsolete `TableRoot.directory` match was
-repaired through the new resource-owned descriptor accessor, retaining all identity,
-liveness and timely-release behavior; its added stale-clone regression is unrun.
-Real generation/locked metadata, format and both source/static-cohort checks pass.
-Main's Accepted0217 and Proposed0218 bodies stay exact; the result proposal is now
-0224 after main15c40d08 allocated0220–0222 and reserved0223 for Paimon;
-main's0219 reservation is preserved.
+The remaining failures are being repaired in parallel:19 Delta test-fixture
+Session/function identifier assertions, three Delta DV `Layout(Profile)`
+failures, five Iceberg capture-probe refusals, one cold raw-Deflate metadata
+failure, one Iceberg nullable-evolution aggregate mismatch, one footer Job
+identity assertion and one format-specific schema-page assertion. In the
+aggregate case, the preceding full row walk verifies null values but
+`COUNT(added_s)` returns384; it is a semantic failure, not a resource-refund
+measurement. The original failing output and all historical evidence remain
+preserved. No cause or fix is accepted merely from this classification.
 
-Dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731) completed
-its own compiler/artifact/confined and fresh scoped native compatibility at frozen
-`e44b5a73` and later `8d80a574`; its eight-process native record comprises a first
-Host/five-Worker cohort and a separate second Host/Worker Parquet Preview supplement,
-with each cohort independently reaching source-FD0 and normal Quit. These historical
-results do not qualify the later shared descriptor/file-lease changes. At new7c,
-12 actual light checks pass, including2405 Bun tests and frontend build. The actual
-workspace run passes1883 cases,0 failures,28 ignored across75 suites in1191.740s.
-The actual engine-free wire check, Host graph and full frontend-selection gate
-also pass. A new workspace strict Clippy run passes in401.931s, with its source
-and evidence guards intact. The original disk-stopped rounds remain non-passes.
-The selected five-format Worker166 tests (22 ignored) and strict Clippy also pass.
-The full96-command Worker matrix passes in4361.713s at that same7c source.
-Four changed independent harness modes,
-current artifact/backend/bundle and fresh native qualification remain pending.
-The [dependency record](research/iceberg-application-dependency-selection-20261025.md)
-retains each source, original stopped attempt and evidence scope.
+Adopted source now uses typed text/link columns for Iceberg EntryDetails and an
+actual `ProviderCreated` test boundary for Delta's final Required check. Shared
+Rows encoding retains its input iterator's original payment through success,
+I/O failure and unwind, and separately prices singleton field vectors and
+rebuilt byte-array Buffer vectors. Independent source review closes the two
+pricing findings; the new SDK and native Iceberg regression suites have not
+executed because the preceding Worker suite failed. Their stages will run
+independently rather than being counted as passes from the typecheck.
 
-Implementation and acceptance remain parallel: qualify the fixed dependency source;
-compile and exercise both ordinary factories and their remaining P4/P5/P6 semantics;
-finish P7 action/CDF and held physical-member inspection plus historical-feature
-reconciliation; then complete combined P8 Document/Run/appearance/minimum-window/
-resource/native acceptance. Delta action/CDF inspection is now adopted source, with original Version/ordinal/
-raw-span identities,100-row windows and8KiB raw windows. Its fixed page IDs retain
-the actual byte-window offset. The new core/model/ordinary conformance test targets compile but have not yet
-executed. Delta held active-Add footer inspection is also adopted and typechecked;
-its real-writer/Host tests still await execution. The actual580 frontend build
-and2406 Bun tests pass, with the four byte-identical generated-file mtime changes
-scoped in the content projection below. Historical CDF rows remain explicitly
-unsupported locally, and
-the separate unadopted checked-range proposal grants no current row authority. No metadata-only or source-only
-slice completes the approved local read-only goal. Remote/catalog/Generate/default-
-product promotion remain the explicitly deferred scope. Detailed entries below
-preserve prior sources and failures as history.
+The shared contracts have a separate main-based draft
+[#798](https://github.com/prisena/prisena/pull/798), source `6eadf76e`:
+canonical early Query result ownership, source-funded Runtime result carriers
+and original-P Rows encoding. Its52-path change preserves main's718 external
+package identities, manifests, generated wire/declarations and production
+profiles. Independent source reviews report no remaining confirmed findings;
+actual718-graph compiler, artifact and native qualification is still required.
+ADR0224 remains Proposed. This shared parent imports no table provider or row
+permission. The row branch still needs semantic integration with fixed main
+before final qualification.
+
+Dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731) is
+separately published at fixed-main source `23d9eb6c`. New checks pass1904 workspace
+tests,175 selected Worker tests, both strict gates, wire/Host checks and full
+frontend selection. Thirteen light commands pass, including2418 Bun tests and
+the frontend build; the original wrapper's false all-pass flag for four
+byte-identical generated-file mtime changes is retained with a separate exact
+content projection. Its full selection matrix is running; the earlier
+resource-stopped matrix remains a non-pass. Four independent harness modes,
+current artifact/backend/bundle and native compatibility remain required for
+this new source.
+
+Historical dependency source `7c7d7f02` separately completed its full96-command
+matrix, four independent harness modes,73-artifact gate,11 fresh compatibility
+tests and scoped native ORC/Avro/Parquet plus Delta checkpoint/Iceberg selected-
+JSON checks, including themes,400×270, retained Runs, source-FD0 and normal Quit.
+Those results do not qualify `23d9eb6c`, the new Complete path or this row
+implementation. The [dependency record](research/iceberg-application-dependency-selection-20261025.md)
+retains exact source and artifact bindings.
+
+Ordinary generated Delta and Iceberg factories implement finite same-Open
+capture, Document Rows/query hints, central read-only Query and actual-Task
+bounded Preview. Source includes Delta checkpoint/JSON-tail reconciliation,
+multi-file DV, finite flat NoDV Name/Id mapping/evolution, action/CDF declarations
+and held active-Add footer inspection; Iceberg includes Complete Null/raw-Deflate
+metadata, position/EQ/mixed deletes, flat evolution, stable Identity partitions
+and held data/delete footer inspection. Implementation is not accepted behavior:
+remaining semantic tests, source/Layout/artifact/closed-Worker qualification,
+historical-feature reconciliation and fresh combined native Open/Preview/SQL/
+cancel/revision/retained-Run/FD/Quit and appearance checks remain open. Historical
+CDF rows are unsupported. Remote/catalog/Generate/default-product promotion
+remains deferred. No metadata-only or source-only slice completes the approved
+local read-only goal. Entries below preserve prior sources and failures.
 
 ## Outcome and boundaries
 
