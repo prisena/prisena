@@ -466,25 +466,20 @@ where
 ///
 /// All geometry, UTF-8, schema/type/null checks and the complete path/output
 /// quote precede either heap constructor. No partial output escapes failures.
-pub fn decode<'a, E, F>(
-    schema: &Schema,
-    serialized: &'a [u8],
+fn plan<'s, 'r, E, F>(
+    schema: &'s Schema,
+    serialized: &'r [u8],
     options: Options<'_>,
-    limits: Limits,
-    checkpoint: F,
-) -> Result<Partition<'a>, Error<E>>
+    budget: &mut Budget<F>,
+) -> Result<(Plan<'s, 'r>, usize), Error<E>>
 where
     F: FnMut() -> Result<(), E>,
 {
+    let limits = budget.limits;
     policy(limits)?;
     if working_storage_bytes() > MAX_WORKING_STORAGE_BYTES {
         return Err(Error::Unsupported("partition workspace Layout"));
     }
-    let mut budget = Budget {
-        limits,
-        remaining: limits.max_work_steps,
-        checkpoint,
-    };
     budget.charge(1)?;
     if schema.fields.len() > limits.max_schema_fields
         || schema.partition_keys.len() > limits.max_fields
@@ -557,10 +552,10 @@ where
         }
         let field = selected.ok_or(Error::Invalid("missing partition field"))?;
         let (kind, nullable) = kind(&field.logical_type)?;
-        let decoded = row.value(index, kind, nullable, &mut budget)?;
-        let rendered = text(decoded, options, &mut budget)?;
-        let value_bytes = escaped_len(rendered.as_str()?, &mut budget)?;
-        let key_bytes = escaped_len(key, &mut budget)?;
+        let decoded = row.value(index, kind, nullable, budget)?;
+        let rendered = text(decoded, options, budget)?;
+        let value_bytes = escaped_len(rendered.as_str()?, budget)?;
+        let key_bytes = escaped_len(key, budget)?;
         let component = key_bytes
             .checked_add(1)
             .and_then(|length| length.checked_add(value_bytes))
@@ -590,6 +585,123 @@ where
         return Err(Error::Limit("output bytes"));
     }
     budget.charge(1)?;
+    Ok((plan, requested))
+}
+
+/// Allocation-free geometry, value and complete path/output measurement.
+/// It validates through the same preflight as `decode`; this quote grants no
+/// source authority or native allocation payment. Rendering has its own work.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Measurement {
+    path_bytes: usize,
+    requested_storage_bytes: usize,
+    work_steps: u64,
+}
+impl Measurement {
+    pub fn path_bytes(&self) -> usize {
+        self.path_bytes
+    }
+    pub fn requested_storage_bytes(&self) -> usize {
+        self.requested_storage_bytes
+    }
+    /// Charged preflight policy steps, not a measured CPU instruction count.
+    /// The shared preflight plus rendering costs at most twice this quote plus
+    /// two steps; callers composing a global policy can reserve that before
+    /// constructing destination storage.
+    pub fn work_steps(&self) -> u64 {
+        self.work_steps
+    }
+}
+pub fn measure<E, F>(
+    schema: &Schema,
+    serialized: &[u8],
+    options: Options<'_>,
+    limits: Limits,
+    checkpoint: F,
+) -> Result<Measurement, Error<E>>
+where
+    F: FnMut() -> Result<(), E>,
+{
+    let mut budget = Budget {
+        limits,
+        remaining: limits.max_work_steps,
+        checkpoint,
+    };
+    let (plan, requested) = plan(schema, serialized, options, &mut budget)?;
+    Ok(Measurement {
+        path_bytes: plan.path_bytes,
+        requested_storage_bytes: requested,
+        work_steps: limits.max_work_steps - budget.remaining,
+    })
+}
+
+fn render<E, F>(
+    plan: &Plan<'_, '_>,
+    options: Options<'_>,
+    relative_path: &mut String,
+    budget: &mut Budget<F>,
+) -> Result<(), Error<E>>
+where
+    F: FnMut() -> Result<(), E>,
+{
+    if relative_path.capacity() - relative_path.len() < plan.path_bytes {
+        return Err(Error::Limit("destination capacity"));
+    }
+    let start = relative_path.len();
+    for index in 0..plan.len {
+        let rendered = text(plan.values[index], options, budget)?;
+        append(relative_path, plan.names[index], budget)?;
+        relative_path.push('=');
+        append(relative_path, rendered.as_str()?, budget)?;
+        relative_path.push('/');
+    }
+    budget.charge(1)?;
+    if relative_path.len() - start != plan.path_bytes {
+        return Err(Error::Invalid("path quote disagreement"));
+    }
+    Ok(())
+}
+
+/// Internal composition seam: render into already paid, sufficient capacity,
+/// using exactly the same allocation-free preflight and renderer as `decode`.
+/// It never grows the destination. On interruption the caller owns and drops
+/// its possibly partial destination; no standalone Partition is constructed.
+pub(crate) fn render_path_into<E, F>(
+    schema: &Schema,
+    serialized: &[u8],
+    options: Options<'_>,
+    limits: Limits,
+    destination: &mut String,
+    checkpoint: F,
+) -> Result<(), Error<E>>
+where
+    F: FnMut() -> Result<(), E>,
+{
+    let mut budget = Budget {
+        limits,
+        remaining: limits.max_work_steps,
+        checkpoint,
+    };
+    let (plan, _) = plan(schema, serialized, options, &mut budget)?;
+    render(&plan, options, destination, &mut budget)
+}
+
+pub fn decode<'a, E, F>(
+    schema: &Schema,
+    serialized: &'a [u8],
+    options: Options<'_>,
+    limits: Limits,
+    checkpoint: F,
+) -> Result<Partition<'a>, Error<E>>
+where
+    F: FnMut() -> Result<(), E>,
+{
+    let mut budget = Budget {
+        limits,
+        remaining: limits.max_work_steps,
+        checkpoint,
+    };
+    let (plan, requested) = plan(schema, serialized, options, &mut budget)?;
     let mut relative_path = String::new();
     relative_path
         .try_reserve_exact(plan.path_bytes)
@@ -601,18 +713,8 @@ where
     if relative_path.capacity() != plan.path_bytes || values.capacity() != plan.len {
         return Err(Error::Allocation);
     }
-    for index in 0..plan.len {
-        let rendered = text(plan.values[index], options, &mut budget)?;
-        append(&mut relative_path, plan.names[index], &mut budget)?;
-        relative_path.push('=');
-        append(&mut relative_path, rendered.as_str()?, &mut budget)?;
-        relative_path.push('/');
-        values.push(plan.values[index]);
-    }
-    budget.charge(1)?;
-    if relative_path.len() != plan.path_bytes {
-        return Err(Error::Invalid("path quote disagreement"));
-    }
+    render(&plan, options, &mut relative_path, &mut budget)?;
+    values.extend_from_slice(&plan.values[..plan.len]);
     Ok(Partition {
         relative_path,
         values,
@@ -622,4 +724,4 @@ where
 
 #[cfg(test)]
 #[path = "partition_tests.rs"]
-mod tests;
+pub(crate) mod tests;

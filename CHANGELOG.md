@@ -5,6 +5,9 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a bounded Paimon append-recipe prerequisite and independent official Java
+  append fixtures. This pure protocol slice does not enable Preview or Query.
+
 - Preserve optional prepaid Query result owners through Arrow consumption,
   including empty payloads, and lend the actual TaskContext Arc for Weak
   execution identity. Original P/W charges remain separate from source drain

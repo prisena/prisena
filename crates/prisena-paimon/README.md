@@ -6,7 +6,9 @@ Arrow/DataFusion, workers and application capabilities. The owning scope and
 execution stages are [the Paimon plan](../../docs/PAIMON_PLUGIN_PLAN.md);
 [PLUGINS.md](../../docs/PLUGINS.md) owns integration and authority.
 
-This P2 source implements metadata protocols. The
+The P2 source implements metadata protocols; the later finite append recipe
+below classifies declarations and constructs relative names without reading
+data. The
 [implementation decision](../../docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects neutral OCF framing plus this leaf's all-field binary scanner and
 optional static-Zstd component. The leaf supplies no plugin declaration, row
@@ -183,6 +185,14 @@ work and grants no descriptor, source, append/PK row or native containment
 admission. Native callers must reject unsupported table options and path aliases
 before binding every selected data member through their delivered root.
 
+`partition::measure` runs the identical allocation-free preflight and returns
+the complete path/output request and charged preflight work. An internal
+composition renderer repeats that preflight before appending into sufficient
+caller-owned String capacity; it never grows that capacity. Geometry, UTF-8
+and capacity refusals precede mutation. A later interruption can leave a
+partial caller-owned string, which the composing operation must discard.
+`decode` shares this renderer and retains its original result/value semantics.
+
 The selected Java 2.1 little-endian profile is the **byte-array**
 `SerializationUtils.serializeBinaryRow` representation: BE i32 arity followed by
 BinaryRow memory. The `DataOutputView` overload adds a length prefix and is not
@@ -250,6 +260,93 @@ commands, complete logs and the retained failure are recorded at
 `/tmp/prisena-paimon-partition-validation-s04ff7p1`. Its Zstd development graph
 is a small unit cohort, not the native artifact/C/ABI qualification. These
 results grant no source authority, full P/W, append or native rows.
+
+## Finite ordinary append recipe prerequisite
+
+`append::plan_append(AppendInput, AppendLimits, checkpoint)` receives the exact
+selected full Schema, an optional real Snapshot and **all** selected base+delta
+entries. It calls `manifest::reconcile` internally; there is no caller-supplied
+active-index subset that can omit a selected file. The caller must already have
+captured every selected list/manifest and established that completeness. Index
+and changelog roles preserve absent versus declared-empty input.
+
+The result is either a successful metadata-only `Unsupported(AppendRefusal)` or
+a borrowed-schema `AppendRecipe` with typed logical column references and owned
+relative file names. Invalid declarations, resource limits, allocation failures
+and original typed interruption remain errors and publish no recipe. The module
+does no filesystem, descriptor, native/SDK, Arrow, data decoding or Query work.
+It does not complete P4 or grant source/P-W/row authority.
+
+The initial profile requires no PK, deletes, DV/index/changelog, row tracking,
+external/extra/index payloads or schema evolution. Every active file binds the
+selected Schema ID. Unknown file sources and unsupported physical declarations
+refuse rows while metadata remains inspectable. `nextRowId=0` is an observed
+ordinary Java writer declaration; positive IDs and per-file row IDs refuse.
+The logical subset is BOOLEAN/INT/BIGINT/STRING and their NOT NULL forms, in the
+actual logical field order with original IDs. Physical fields must still be
+validated later against those IDs, names, types and nullability.
+
+Effective options are a finite explicit policy: required `file.format=parquet`,
+`file.compression=uncompressed`, `write-only=true`; optional nonempty
+`partition.default-name`, canonical true/false `partition.legacy-name`, and
+explicit `format-table.partition-path-only-value=false`. Unknown options or
+other values refuse rows. Missing partition options use the independently
+observed Java defaults. Values-only paths, DATE data, other codecs, evolution
+and PK/delete semantics remain later stages.
+
+Data paths use the exact schema-bound partition prefix, the actual nonnegative
+`bucket-N`, and a normal ASCII basename ending `.parquet`. Percent escapes stay
+literal. The official `total_buckets=-1` unknown-total sentinel is permitted;
+it does not change the actual bucket into -1. Distinct complete identities can
+still alias one rendered path (level promotions or null/blank partition
+folding). The bounded pairwise alias check runs after recipe strings are
+constructed and before any recipe is published or any native file is opened.
+It rejects aliases; it is not native containment or an inode-alias proof.
+
+NoSnapshot with absent selected metadata roles is a zero-file recipe retaining
+the real schema. It never invents Snapshot0 or turns directory files into rows.
+A constructed empty Snapshot is tested as a protocol shape; the actual official
+zero-write commit in the new fixture produced no Snapshot. Declared file row
+count -1 stays `None`, and a known physical count remains a declaration, not an
+answer to COUNT.
+
+| Append axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Active files / logical columns / partition keys | 16 / 32 / 30 |
+| Name and escaped component / complete relative path | 255 B / 4 KiB |
+| Requested owned recipe output | 256 KiB |
+| Global charged work | 32 Mi steps |
+| Prepaid reconciliation + fixed composition/partition workspace | 1 MiB + 4 KiB |
+
+All active file types, geometry, complete path lengths and aggregate requested
+output/work quotes precede this module's Vec/String constructors. The existing
+reconciler's temporary vectors require their separate prepaid 1 MiB. A runtime
+Layout gate bounds the simultaneously live fixed append plan and partition
+workspace by 4 KiB; this is not a native machine-stack or allocator certificate.
+An independent gate bills three overlapping maximum-entry index arrays, four
+limitation slots and the result/control shells inside the 1 MiB term. Opaque
+checkpoint captures and machine frames remain caller obligations.
+The recipe request counts its inline shell once, exact column/file Vec capacity
+and every complete path String capacity. Borrowed input storage and allocator
+controls remain separately paid by the original caller.
+
+Each partition is measured without allocation. Its measured work is charged,
+then twice that work plus two steps is reserved globally for the subsequent
+shared preflight/render pass **before** any owned output construction. This is
+a conservative source-level policy rather than CPU metering. Rendering writes
+the prefix into the exact prepaid complete file-path String; it creates no
+temporary Partition Vec or prefix String and does not reset the global work
+allowance per file. Cooperative stops retain the original generic cause through
+measurement, reconciliation, rendering and final publication.
+
+The new [official Java append corpus](../../test-data/paimon-append-read-v1/README.md)
+contains four complete original tables, 28 table files, six literal row/schema/
+metadata/physical-footer observations and a semantic repeat. It preserves
+non-contiguous field IDs, nulls, cross-commit duplicates, exact numeric extrema,
+escaped STRING partition paths and true schema-only tables. Leaf tests compare
+recipe paths/types/geometry with that independent oracle; the metadata-Zstd
+mode additionally decodes every selected actual base and delta manifest. These
+tests decode no Parquet data and provide no application/native row acceptance.
 
 ## Failure and integration rules
 

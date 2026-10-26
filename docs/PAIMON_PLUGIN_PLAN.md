@@ -42,7 +42,7 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([record](research/paimon-metadata-native-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
-| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Prerequisites implemented/in review below; actual Preview/Query still unadmitted |
 | P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
 | P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
 
@@ -230,3 +230,44 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   P4/P5/P6, Paimon Rows, whole Query P/W and release acceptance remain incomplete.
   No P4 branch tests are counted here. #749 was Draft at record preparation;
   GitHub records subsequent review and publication actions.
+
+## P4 prerequisite follow-up — 2026-10-26
+
+- [#766](https://github.com/prisena/prisena/pull/766) implements the separately
+  prepaid Query result owner, exact Task Arc borrow and settlement unwind order.
+  Its 72 focused lifecycle/funding/source tests and affected strict checks pass;
+  the integration retains the same four Rust files. Broader current-base and
+  native Query qualification remain required before publication is complete.
+- [#767](https://github.com/prisena/prisena/pull/767) implements the finite
+  partition BinaryRow/path protocol with 108 real Java observations (104 inside
+  its finite profile and four deliberately refused DATE cases), plus two actual
+  Java path refusals. Its original isolated 67/84 leaf suites pass; the later
+  append composition below has its own expanded tests and source evidence.
+- The new shell-free `append::plan_append` consumes the exact selected Schema
+  and every selected base+delta entry, then reconciles internally. It produces
+  a finite relative-member recipe or an explicit metadata-only row refusal.
+  Partition measurement/rendering shares the original parser and sizes all
+  recipe vectors/paths and cumulative work before their constructors. It
+  neither opens sources nor adopts a native provider or production P/W policy.
+- New [official Java append reference fixtures](../test-data/paimon-append-read-v1/README.md)
+  contain 28 whole table files and six real official batch-reader observations:
+  two schema-only empty cases, unpartitioned Snapshot1/2 with 6/11 rows and
+  partitioned Snapshot1/2 with 3/6 rows. Actual non-contiguous field IDs/order,
+  escaped paths, duplicate/null values, signed extrema, complete active file
+  identities and physical Parquet footer evidence are preserved. An empty
+  official commit created no Snapshot; no committed-empty fixture is invented.
+- This composition passes 78 no-default and 96 metadata-Zstd leaf tests,
+  both strict all-target Clippy modes and formatting, with no ignored tests.
+  The exact six-source and five-log hash record is
+  `/private/tmp/prisena-paimon-append-leaf.BlW7sa/final-b4ubb9_6/final-verification.json`
+  (`e0495ab5de560430871185cde3875c9571eb0a1fd5e0b55afd146975fe727d22`).
+  The small leaf build and independent Java checks grant no C/ABI, native
+  source, whole Query P/W or row qualification. The separate native Arrow
+  forwarding and held-source modules are still work in progress, outside this
+  component's source/test claims.
+
+The refreshed P3/main integration at `2af3261e` contains the new Host descriptor
+and scratch ownership. Its separate verification is in progress; the earlier
+`aa5f78ce` native record is not relabelled as verification of that integration.
+P4 actual append Preview/Query, P5 primary-key merge/sequence/delete/DV/evolution
+and P6 combined/final acceptance remain required.

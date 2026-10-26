@@ -35,7 +35,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
         unsafe { std::alloc::GlobalAlloc::dealloc(&std::alloc::System, ptr, layout) }
     }
 }
-fn measured<T>(run: impl FnOnce() -> T) -> (T, usize) {
+pub(crate) fn measured<T>(run: impl FnOnce() -> T) -> (T, usize) {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -638,9 +638,16 @@ fn exact_official_java_21_vectors_match_all_paths_and_original_typed_values() {
             legacy_name: case["legacyName"].as_bool().unwrap(),
         };
         assert_eq!(case["onlyValueInPath"], false);
+        let (measurement, measure_allocations) =
+            measured(|| measure(&schema, &bytes, options, Limits::default(), live));
+        assert_eq!(measure_allocations, 0);
         let (result, allocations) =
             measured(|| decode(&schema, &bytes, options, Limits::default(), live));
         if !case["boundedProfile"].as_bool().unwrap() {
+            assert_eq!(
+                measurement.unwrap_err(),
+                Error::Unsupported("DATE outside year 0001..9999")
+            );
             assert_eq!(
                 result.unwrap_err(),
                 Error::Unsupported("DATE outside year 0001..9999"),
@@ -652,6 +659,36 @@ fn exact_official_java_21_vectors_match_all_paths_and_original_typed_values() {
             continue;
         }
         let result = result.unwrap_or_else(|error| panic!("{}: {error}", case["id"]));
+        let measurement = measurement.unwrap();
+        assert_eq!(measurement.path_bytes(), result.relative_path().len());
+        assert_eq!(
+            measurement.requested_storage_bytes(),
+            result.requested_storage_bytes()
+        );
+        let mut destination = String::new();
+        destination
+            .try_reserve_exact(5 + measurement.path_bytes())
+            .unwrap();
+        destination.push_str("head:");
+        let capacity = destination.capacity();
+        let render_work = 2 * measurement.work_steps() + 2;
+        let (rendered, render_allocations) = measured(|| {
+            render_path_into(
+                &schema,
+                &bytes,
+                options,
+                Limits {
+                    max_work_steps: render_work,
+                    ..Limits::default()
+                },
+                &mut destination,
+                live,
+            )
+        });
+        rendered.unwrap();
+        assert_eq!(render_allocations, 0);
+        assert_eq!(destination.capacity(), capacity);
+        assert_eq!(&destination[5..], result.relative_path());
         assert_eq!(
             result.relative_path(),
             case["relativePath"].as_str().unwrap(),
@@ -709,4 +746,117 @@ fn exact_official_java_21_vectors_match_all_paths_and_original_typed_values() {
         );
         assert_eq!(allocations, 0);
     }
+}
+
+#[test]
+fn measurement_limits_and_interruptions_are_allocation_free_and_renderer_refuses_before_mutation() {
+    let schema = schema(&[("p", "STRING")], &["p"]);
+    let bytes = string("中文/%example".as_bytes());
+    let mut calls = 0;
+    let quote = measure(
+        &schema,
+        &bytes,
+        Options::default(),
+        Limits::default(),
+        || {
+            calls += 1;
+            Ok::<_, Stop>(())
+        },
+    )
+    .unwrap();
+    for target in 1..=calls {
+        let mut count = 0;
+        let (result, allocations) = measured(|| {
+            measure(
+                &schema,
+                &bytes,
+                Options::default(),
+                Limits::default(),
+                || {
+                    count += 1;
+                    if count == target {
+                        Err(Stop(target))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+        });
+        assert_eq!(allocations, 0);
+        assert_eq!(result.unwrap_err(), Error::Interrupted(Stop(target)));
+    }
+    let (result, allocations) = measured(|| {
+        measure(
+            &schema,
+            &bytes,
+            Options::default(),
+            Limits {
+                max_work_steps: quote.work_steps() - 1,
+                ..Limits::default()
+            },
+            live,
+        )
+    });
+    assert_eq!(allocations, 0);
+    assert_eq!(result.unwrap_err(), Error::Limit("work"));
+    assert_eq!(
+        measure(
+            &schema,
+            &bytes,
+            Options::default(),
+            Limits {
+                max_work_steps: quote.work_steps(),
+                ..Limits::default()
+            },
+            live
+        )
+        .unwrap(),
+        quote
+    );
+    for limits in [
+        Limits {
+            max_path_bytes: quote.path_bytes() - 1,
+            ..Limits::default()
+        },
+        Limits {
+            max_output_bytes: quote.requested_storage_bytes() - 1,
+            ..Limits::default()
+        },
+    ] {
+        let (result, allocations) =
+            measured(|| measure(&schema, &bytes, Options::default(), limits, live));
+        assert_eq!(allocations, 0);
+        assert!(matches!(result, Err(Error::Limit(_))));
+    }
+    let mut destination = String::with_capacity(quote.path_bytes() - 1);
+    let (result, allocations) = measured(|| {
+        render_path_into(
+            &schema,
+            &bytes,
+            Options::default(),
+            Limits::default(),
+            &mut destination,
+            live,
+        )
+    });
+    assert_eq!(result.unwrap_err(), Error::Limit("destination capacity"));
+    assert_eq!(allocations, 0);
+    assert!(destination.is_empty());
+    let mut malformed = bytes.clone();
+    malformed[0] = 255;
+    let mut destination = String::with_capacity(quote.path_bytes() + 10);
+    destination.push_str("retained");
+    let (result, allocations) = measured(|| {
+        render_path_into(
+            &schema,
+            &malformed,
+            Options::default(),
+            Limits::default(),
+            &mut destination,
+            live,
+        )
+    });
+    assert!(matches!(result, Err(Error::Invalid(_))));
+    assert_eq!(allocations, 0);
+    assert_eq!(destination, "retained");
 }

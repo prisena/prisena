@@ -1,0 +1,30 @@
+{
+  "version" : 3,
+  "id" : 0,
+  "fields" : [ {
+    "id" : 7,
+    "name" : "id",
+    "type" : "INT"
+  }, {
+    "id" : 5,
+    "name" : "flag",
+    "type" : "BOOLEAN"
+  }, {
+    "id" : 31,
+    "name" : "big",
+    "type" : "BIGINT"
+  }, {
+    "id" : 2,
+    "name" : "text",
+    "type" : "STRING"
+  } ],
+  "highestFieldId" : 31,
+  "partitionKeys" : [ ],
+  "primaryKeys" : [ ],
+  "options" : {
+    "write-only" : "true",
+    "file.compression" : "uncompressed",
+    "file.format" : "parquet"
+  },
+  "timeMillis" : 1793010499695
+}

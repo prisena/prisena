@@ -4,6 +4,7 @@
 //! or native authority. Callers must prepay the selected allocation cohort and
 //! retain original owners through every derived value, including failures.
 
+pub mod append;
 pub mod avro;
 pub mod json;
 pub mod manifest;
