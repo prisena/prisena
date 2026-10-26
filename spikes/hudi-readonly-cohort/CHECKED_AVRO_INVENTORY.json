@@ -1,0 +1,303 @@
+[
+  {
+    "path": "Cargo.lock",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 61197,
+    "sha256": "90782168c63a109e0d5708efcead48fd3ffe434e26891ea12f6519cf26a8dfb5"
+  },
+  {
+    "path": "Cargo.toml",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 4515,
+    "sha256": "06bd80330b44824795ba55b0aa21010de9e8ff86e6d058c075df0614b48a9d95"
+  },
+  {
+    "path": "Cargo.toml.orig",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 4166,
+    "sha256": "85331a4d8e18df9abb4719808ac50d3df890f8bcbeec4e8216e8ba023e5683f8"
+  },
+  {
+    "path": "LICENSE.txt",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 11358,
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "path": "NOTICE.txt",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 470,
+    "sha256": "e5b198d7f809311723889814d99a92f808c69e89a847efa7a7b65270f5fdeae6"
+  },
+  {
+    "path": "README.md",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 10794,
+    "sha256": "e6e04e47b931d906736746c702a2f244dc7daef5e2659a0792cd1b3df85e56a5"
+  },
+  {
+    "path": "README.prisena.md",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 8137,
+    "sha256": "44bdf5b8cdf7bc1c42181f3c2ab1f1ccf3e205c6698e23658e93d8e7b9623541"
+  },
+  {
+    "path": "benches",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "benches/avro_reader.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 8783,
+    "sha256": "c641a4c02d96d44828d0ae361ce2f658c243ae174deedb6af8e06072784b5500"
+  },
+  {
+    "path": "benches/avro_writer.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 30098,
+    "sha256": "7539aef69e63fddaf5bdd4d162ab45fb205da7e19ba4eceeb703fc239e33ded3"
+  },
+  {
+    "path": "benches/decoder.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 22561,
+    "sha256": "efe0ae719e0d3a00550964f3cf38fa6c5b29b24bf14014dbe32334c35b0d493c"
+  },
+  {
+    "path": "benches/encoder.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 3149,
+    "sha256": "8ae63ab3d0ea0fc11cefe5af75db25ec3441d7097f8a0808d3c51c7c6b365e8c"
+  },
+  {
+    "path": "benches/project_record.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 8715,
+    "sha256": "b77f012bda166264979860f706ca66597445d98523636db758c128e4e8078d10"
+  },
+  {
+    "path": "checked-reader.patch",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 55521,
+    "sha256": "afaf233dd5a7ecacb8c965afd7dc93bf6d1c89b4bbe27dc31ad038a9e5c35154"
+  },
+  {
+    "path": "checks",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "checks/.gitignore",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 9,
+    "sha256": "306fd52e74fca6746e12acc750f232de15e71da917756a1270d74c91f5eb7368"
+  },
+  {
+    "path": "checks/Cargo.lock",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 22861,
+    "sha256": "98e9d84ce0c76a8453a4c83cf876d2f9910e2e9d8dc3d3a3e81e02b76e40edf8"
+  },
+  {
+    "path": "checks/Cargo.toml",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 503,
+    "sha256": "d6a64c034a4e91dd24978fd97c3cb323313e751ddc6cc849b795a80230096ad1"
+  },
+  {
+    "path": "checks/src",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "checks/src/lib.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 41118,
+    "sha256": "6944abaea8f552e36af16a4427b90068810d57de7f1d87073bb4b16e293ca44b"
+  },
+  {
+    "path": "source-inventory.json",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 5952,
+    "sha256": "0c85c98dae156fc0ae43795b620b1be0d4d736b3fd2ad54b8197d15c52d16711"
+  },
+  {
+    "path": "src",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "src/codec.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 165793,
+    "sha256": "7b4679a74a7cf0c4dcaf348e40a41e7c90c004314253681e40c4344e32339b08"
+  },
+  {
+    "path": "src/compression.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 11235,
+    "sha256": "2ab30775ef86b805b872ca748c698919fe0bf19fa8bb7ecda8682bce37dcf629"
+  },
+  {
+    "path": "src/errors.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 5317,
+    "sha256": "b2188697f658c2b237f7a3d650c27e01db6d6dc2dcb48f80cfcce79a41942446"
+  },
+  {
+    "path": "src/lib.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 11424,
+    "sha256": "9d5b22274abda3843242d60d6e955e5165db55f790b8bfc32d0b749dad32ee5f"
+  },
+  {
+    "path": "src/reader",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "src/reader/async_reader",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "src/reader/async_reader/async_file_reader.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 5009,
+    "sha256": "a40794e7127f71a522c0211f5f6a47242d1354cdb9382b0ff1e5e184c67a809f"
+  },
+  {
+    "path": "src/reader/async_reader/builder.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 10833,
+    "sha256": "6bfeb5d53c95855c62cc82b9988e8b8cef0724f4c299077c79342e11f2b1086f"
+  },
+  {
+    "path": "src/reader/async_reader/mod.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 77326,
+    "sha256": "341a391f7ddb9ba19e2e66c58c780286df89896c5ff46ed1a1c54172c2859a80"
+  },
+  {
+    "path": "src/reader/async_reader/spawn.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 5920,
+    "sha256": "55db4b5de64279d1369449e3ccd5cb6d017bbf857d5f1095e295656623eb7a43"
+  },
+  {
+    "path": "src/reader/async_reader/store.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 4450,
+    "sha256": "33b5fed97a26757107f48775970646f34255fce41e0c301ade038fd58c777b66"
+  },
+  {
+    "path": "src/reader/block.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 9319,
+    "sha256": "51052c64992bdcaaf6261d62bda4f39b56909180158c5de68a7211342f9ebf97"
+  },
+  {
+    "path": "src/reader/cursor.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 9053,
+    "sha256": "036d4851f24488c78b6493f8bec41d54672df716caafa203edc3a1ca42ca73c6"
+  },
+  {
+    "path": "src/reader/header.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 17307,
+    "sha256": "6000a51fd3b62c450175368ca62bd541293866f0d8fba1fef93794d71a484da2"
+  },
+  {
+    "path": "src/reader/mod.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 421761,
+    "sha256": "71be7cc5935538192f6cef449405def35cd18f42cb1157c3322c765f7b72e71d"
+  },
+  {
+    "path": "src/reader/record.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 239278,
+    "sha256": "ea588205ced53a479e6b82054270dec3d72c8d3ba615186d1a5cd1b36c9935fe"
+  },
+  {
+    "path": "src/reader/vlq.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 7023,
+    "sha256": "2e895cabb3ffdcd5ad191a32d00a39de09f775b6f717ad8a7ff3a2f6550dada4"
+  },
+  {
+    "path": "src/schema.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 171067,
+    "sha256": "e38230376ebb4bc4dcd71711b54c105f4df3dbcfb1d60d435e2eabef4b33c2ba"
+  },
+  {
+    "path": "src/writer",
+    "kind": "directory",
+    "mode": "0o755"
+  },
+  {
+    "path": "src/writer/encoder.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 157772,
+    "sha256": "ad99adf33de8607e6291cce9ea1aa0c7b9ecfec0e12d021ab83305c29dcb4897"
+  },
+  {
+    "path": "src/writer/format.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 7620,
+    "sha256": "d7f395d5adfbff6ec6a7b3218316975fc09edd54386d306e9c8d9d7c077740e1"
+  },
+  {
+    "path": "src/writer/mod.rs",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 182046,
+    "sha256": "0df555091c597c2917b1e8fcca54b4eeb92b34776ad8892c6698f49bfb74b5a9"
+  },
+  {
+    "path": "verify-source.py",
+    "kind": "file",
+    "mode": "0o644",
+    "bytes": 3510,
+    "sha256": "c17f2bc08c298d584dd77d935c0d0e423f204ed7e0a32f6e117b8c18260a3d61"
+  }
+]

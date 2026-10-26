@@ -5,6 +5,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an isolated exact-source Hudi dependency probe on DF55.1/Arrow59.3, with
+  complete source inventories, an optional-Lance patch, independent locked
+  graph and five fresh-fixture/control tests. COW and MOR compatibility results
+  do not adopt an application provider or grant native source/row authority.
 - Add a dependency-free bounded Hudi properties prerequisite: Java InputStream
   decoding, ordered duplicate evidence, last-value lookup, exact source ranges,
   typed limits and interruption, and an explicit unpaired-surrogate refusal.
