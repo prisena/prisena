@@ -49,3 +49,15 @@ Rust operational ceilings relative to this main baseline. Encoder scratch still
 needs the separately source-priced companion; no cap becomes memory credit and
 no prior source/native evidence is relabelled as this parent run. The original
 Proposed record and independent SP1 history above are preserved.
+
+
+## Separate source-funded encoding companion in the draft parent
+
+A separately layered S2 source candidate now supplies QueryEncodingScope and the
+closed flat Rows source-request invoice/direct sink. It reuses original P and
+actual Task/W machinery, with no new source driver, account or format opt-in.
+This code and its new Rust tests are UNCOMPILED_UNRUN on the fixed-main718 graph;
+the original Proposed decision/SP1 history and S0/S1 scope above remain intact.
+A source invoice or generic writer signature grants no native encoding or reader
+authority. Actual qualification and consumer-specific P/W/source/lastalias gates
+remain mandatory; no prior Root result is relabelled.

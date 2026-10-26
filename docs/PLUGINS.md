@@ -3668,5 +3668,31 @@ fixture mint does not normalize production returns or qualify source scratch.
 The new Runtime and canonical lifecycle sources/tests are UNCOMPILED_UNRUN in
 this parent candidate. Current graph/artifact/Layout, strict, closed Worker and
 native existing-caller checks remain required; old component/native results are
-not relabelled. Source-funded encoder scope/closed quote is the next companion,
-not implemented or qualified by this S0/S1 slice.
+not relabelled. The separately layered source-funded encoder companion described below does not
+retroactively qualify this S0/S1 slice or a production caller.
+
+
+### Shared original-account encoding companion (source-only)
+
+QueryEncodingScope binds the caller-authenticated exact Arc Task and original P
+without allocation, then consumes one entry attempt through existing real W
+admission/controls. It creates no source driver, account, runtime or thread and
+refuses foreign/equivalent Task, foreign P and finalized reuse. The flat Rows
+quote derives scratch and controls from actual borrowed schema/window geometry;
+no capacity becomes memory credit. The funded sink reserves before the first
+iterator call, and input Arrow aliases retain original P/W independently of the
+separate fixed-result writer permit. Main's query_catalog helper remains.
+
+The first source profile is macOS64, concrete Bool/I32/I64/F64/Utf8/Binary, at most
+16 columns/100 rows, with metadata strings/counts priced from the actual schema.
+Utf8 uses the real character truncation byte upper and Binary the existing4096
+byte rule. Scope/annotations/unavailable/unsupported types refuse. The same old
+retainer/trimming and canonical RetainedRows.encode_to write directly; old Vec
+APIs remain. General allocating writers/compression/dictionaries are not a
+qualified profile. See the [source invoice](research/live-read-rows-encoding-source-invoice.md).
+
+This companion's code/tests are UNCOMPILED_UNRUN in the shared-parent candidate.
+Current718-graph source/artifact/feature/Layout, actual allocator/error/lifetime,
+closed Worker/strict and affected native checks remain required. No production
+format Some profile, Rows capability, source authority or new dependency is
+enabled by this API.

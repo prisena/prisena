@@ -381,6 +381,53 @@ pub fn encode_rows_frame_from_iter(
     window: RowsWindow<'_>,
     payload_limit_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
+    let (header, retained, maximum) =
+        prepare_rows_frame(schema, &mut batches, window, payload_limit_bytes)?;
+    encode_frame(
+        &header,
+        &retained
+            .encode()
+            .map_err(|_| AdapterFailure::new("privateResult", "arrow"))?,
+        maximum,
+    )
+}
+
+/// Same bounded one-pass Rows retention and header, writing the final binary
+/// frame directly into an already funded sink. No full IPC/frame Vec escapes.
+/// This utility grants no memory credit. Native input/model/retainer/IPC/header
+/// scratch requires separate original-account prior payment; only central
+/// engine-owned execution retains its existing framework accounting.
+/// A failed writer must not be minted: the LiveRead sink makes failure sticky.
+pub fn encode_rows_frame_from_iter_to_writer(
+    schema: SchemaRef,
+    mut batches: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+    window: RowsWindow<'_>,
+    payload_limit_bytes: u64,
+    writer: &mut impl std::io::Write,
+) -> Result<(), AdapterFailure> {
+    let (header, retained, maximum) =
+        prepare_rows_frame(schema, &mut batches, window, payload_limit_bytes)?;
+    if body_allowance(&header, maximum).is_none_or(|left| retained.encoded_bytes() > left) {
+        return Err(AdapterFailure::new("resultTooLarge", "rows"));
+    }
+    let length = u32::try_from(header.len())
+        .map_err(|_| AdapterFailure::new("resultTooLarge", "result-header"))?;
+    writer
+        .write_all(&length.to_be_bytes())
+        .and_then(|()| writer.write_all(&header))
+        .map_err(|_| AdapterFailure::new("privateResult", "rows-frame"))?;
+    retained
+        .encode_to(&mut *writer)
+        .map(|_| ())
+        .map_err(|_| AdapterFailure::new("privateResult", "arrow"))
+}
+
+fn prepare_rows_frame(
+    schema: SchemaRef,
+    batches: &mut impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+    window: RowsWindow<'_>,
+    payload_limit_bytes: u64,
+) -> Result<(Vec<u8>, prisena_query::RetainedRows, u64), AdapterFailure> {
     let arrow = |_| AdapterFailure::new("privateResult", "arrow");
     if schema.fields().len() > MAX_ROWS_COLUMNS
         || window.warnings.len() > MAX_WARNINGS
@@ -471,7 +518,7 @@ pub fn encode_rows_frame_from_iter(
         return Err(AdapterFailure::new("resultTooLarge", "rows"));
     }
     let header = header(&retained)?;
-    encode_frame(&header, &retained.encode().map_err(arrow)?, maximum)
+    Ok((header, retained, maximum))
 }
 
 /// What an adapter's tests check a document's drawing against: every icon it
@@ -1019,6 +1066,174 @@ mod tests {
             notes: &[],
             warnings: &[],
         }
+    }
+
+    #[test]
+    fn direct_rows_sink_matches_the_legacy_frame_and_keeps_source_failure_unchanged() {
+        let (schema, batch) = batch(20);
+        let expected = encode_rows_frame_from_iter(
+            schema.clone(),
+            std::iter::once(Ok(batch.clone())),
+            rows_window(10),
+            1_500,
+        )
+        .unwrap();
+        let mut written = Vec::new();
+        encode_rows_frame_from_iter_to_writer(
+            schema.clone(),
+            std::iter::once(Ok(batch)),
+            rows_window(10),
+            1_500,
+            &mut written,
+        )
+        .unwrap();
+        assert_eq!(written, expected);
+        let original = AdapterFailure::new("sourceChanged", "actual-member");
+        let mut empty = Vec::new();
+        let result = encode_rows_frame_from_iter_to_writer(
+            schema,
+            std::iter::once(Err(original.clone())),
+            rows_window(10),
+            1_500,
+            &mut empty,
+        );
+        assert_eq!(result.unwrap_err(), original);
+        assert!(empty.is_empty());
+    }
+
+    // An owning reader may pay for raw Arrow aliases without attaching its owner
+    // to each yielded RecordBatch. The probe belongs only to that reader.
+    struct RowsIteratorOwner(std::rc::Rc<std::cell::Cell<bool>>);
+
+    impl Drop for RowsIteratorOwner {
+        fn drop(&mut self) {
+            assert!(!self.0.replace(true), "iterator owner dropped twice");
+        }
+    }
+
+    fn owner_bearing_rows(
+        rows: RecordBatch,
+        dropped: std::rc::Rc<std::cell::Cell<bool>>,
+    ) -> impl Iterator<Item = Result<RecordBatch, AdapterFailure>> {
+        let owner = RowsIteratorOwner(dropped);
+        let mut rows = Some(rows);
+        std::iter::from_fn(move || {
+            let _owner = &owner;
+            rows.take().map(Ok)
+        })
+    }
+
+    enum RowsWriterFinish {
+        Success,
+        Error,
+        Panic,
+    }
+
+    struct RowsOwnerCheckingWriter {
+        dropped: std::rc::Rc<std::cell::Cell<bool>>,
+        bytes: Vec<u8>,
+        first_write: bool,
+        encoding_end: bool,
+        finish: RowsWriterFinish,
+    }
+
+    impl std::io::Write for RowsOwnerCheckingWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            assert!(
+                !self.dropped.get(),
+                "owning iterator dropped before a final frame write"
+            );
+            self.first_write = true;
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            // Arrow StreamWriter::finish flushes after its actual EOS write.
+            assert!(self.first_write);
+            assert!(
+                !self.dropped.get(),
+                "owning iterator dropped before IPC EOS"
+            );
+            self.encoding_end = true;
+            match self.finish {
+                RowsWriterFinish::Success => Ok(()),
+                RowsWriterFinish::Error => Err(std::io::Error::other("rows-finish-error")),
+                RowsWriterFinish::Panic => std::panic::panic_any("rows-finish-panic"),
+            }
+        }
+    }
+
+    fn rows_owner_writer(
+        finish: RowsWriterFinish,
+    ) -> (std::rc::Rc<std::cell::Cell<bool>>, RowsOwnerCheckingWriter) {
+        let dropped = std::rc::Rc::new(std::cell::Cell::new(false));
+        let writer = RowsOwnerCheckingWriter {
+            dropped: std::rc::Rc::clone(&dropped),
+            bytes: Vec::new(),
+            first_write: false,
+            encoding_end: false,
+            finish,
+        };
+        (dropped, writer)
+    }
+
+    #[test]
+    fn direct_rows_sink_keeps_the_owning_iterator_through_first_write_and_ipc_finish() {
+        let (schema, rows) = batch(10);
+        let (dropped, mut writer) = rows_owner_writer(RowsWriterFinish::Success);
+        encode_rows_frame_from_iter_to_writer(
+            schema,
+            owner_bearing_rows(rows, std::rc::Rc::clone(&dropped)),
+            rows_window(10),
+            100_000,
+            &mut writer,
+        )
+        .unwrap();
+        assert!(writer.first_write && writer.encoding_end);
+        assert!(dropped.get());
+        let (header, _, batches) = decode_frame(&writer.bytes);
+        assert_eq!(header["retainedRows"], 10);
+        assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 10);
+    }
+
+    #[test]
+    fn direct_rows_sink_keeps_the_owning_iterator_until_the_real_finish_error() {
+        let (schema, rows) = batch(10);
+        let (dropped, mut writer) = rows_owner_writer(RowsWriterFinish::Error);
+        let error = encode_rows_frame_from_iter_to_writer(
+            schema,
+            owner_bearing_rows(rows, std::rc::Rc::clone(&dropped)),
+            rows_window(10),
+            100_000,
+            &mut writer,
+        )
+        .unwrap_err();
+        assert_eq!(error, AdapterFailure::new("privateResult", "arrow"));
+        assert!(writer.first_write && writer.encoding_end);
+        assert!(dropped.get());
+    }
+
+    #[test]
+    fn direct_rows_sink_keeps_the_owning_iterator_until_the_original_finish_panic() {
+        let (schema, rows) = batch(10);
+        let (dropped, mut writer) = rows_owner_writer(RowsWriterFinish::Panic);
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            encode_rows_frame_from_iter_to_writer(
+                schema,
+                owner_bearing_rows(rows, std::rc::Rc::clone(&dropped)),
+                rows_window(10),
+                100_000,
+                &mut writer,
+            )
+        }))
+        .unwrap_err();
+        assert_eq!(
+            panic.downcast_ref::<&'static str>(),
+            Some(&"rows-finish-panic")
+        );
+        assert!(writer.first_write && writer.encoding_end);
+        assert!(dropped.get());
     }
 
     #[test]
