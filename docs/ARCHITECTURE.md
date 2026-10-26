@@ -162,6 +162,7 @@ capture and CSV reading for the development `csv` plugin), `prisena-orc`
 `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
 `prisena-avro` (Avro compatibility and fixture generation), `prisena-delta`
 (bounded JSON replay and optional checkpoint state reconstruction),
+`prisena-hudi` (bounded Java-properties evidence; no snapshot or row authority),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -501,6 +502,27 @@ is no TCP listener, socket-path discovery or runtime reconnect. Beside the
 startup stream and those two lanes the Worker inherits a Unix datagram
 socket, which carries the source descriptors the Host opens for local Opens
 ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md)).
+
+Prepared Jobs hold their source/output descriptors locally and bind to the
+original connection. One Submit takes the rights, finishes local/staged/channel
+preflight and only then sends them. An authenticated Worker claim guard owns
+both rights before admission; refusal closes them. Ambiguous delivery fails
+the epoch for supervised reap. Ending the persistent Job channel retires its
+descriptor inbox and epoch. Source release retires the grant's descriptor owner;
+active file aliases remain valid until their last Drop, while terminal records
+retain no released descriptor merely for identity.
+
+The Host also owns one unique 0700 Worker scratch directory through process
+reap. The Worker receives its fixed FD/path pair and verifies identity/uid/mode
+before confinement. After leader reap and an empty process group, Host cleanup
+uses descriptor-relative no-follow traversal with 16,384 work checks, depth 32
+and a two-second cooperative deadline. Replaced/moved roots and cleanup failures
+are reported; Host-crash orphan recovery is not implemented.
+Native exit waits for supervisor completion rather than its initial admission
+fence. The shell joins on final `Exit` as well as a prevented `ExitRequested`,
+because AppKit Quit can bypass the request event and process exit skips owner Drop.
+[ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md) records
+this implementation candidate and its independent acceptance gates.
 
 At application start the Host runs `prisena-default-worker --describe` once
 and admits the result only against its own compiled `BUILD_ID` and protocol

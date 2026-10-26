@@ -29,7 +29,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     format_id: "paimon",
     target_kind: "paimonTable",
     target_shape: InspectionTargetShapeV1::Directory,
-    open_order: 70,
+    open_order: 80,
     functions: &[
         DeclaredFunction {
             id: "paimon.open",

@@ -30,6 +30,7 @@ use prisena_format_plugin_contract::{
 };
 
 use crate::description::{BuildMismatch, DescribedPlugin};
+use crate::scratch_directory::ScratchDirectory;
 use crate::{WorkerConnection, WorkerConnectionConfig, WorkerConnectionError};
 
 static NEXT_PROCESS_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -40,6 +41,7 @@ const CHILD_OPERATION_CONTROL_FD: libc::c_int = 199;
 const CHILD_OPERATION_DATA_FD: libc::c_int = 200;
 const CHILD_DESCRIPTOR_LANE_FD: libc::c_int = 201;
 const CHILD_DIAGNOSTIC_FD: libc::c_int = 202;
+const CHILD_SCRATCH_FD: libc::c_int = 203;
 
 /// Why one start attempt failed: a bounded diagnostic for the capability
 /// directory and a human-readable line for the Host's log.
@@ -155,6 +157,7 @@ impl StartedWorker {
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         let status = self.process.wait_until(deadline)?;
         if exited_successfully(status) && self.process.group_is_empty() {
+            self.process.cleanup_scratch()?;
             Ok(())
         } else {
             Err(io::Error::other("worker exited unsuccessfully"))
@@ -201,6 +204,7 @@ pub(crate) fn start_worker(
         launch_nonce: launch_nonce.clone(),
         process_epoch: process_epoch.clone(),
     };
+    let scratch = ScratchDirectory::create().map_err(|_| launch("scratch creation"))?;
     let (control, child_control) = UnixStream::pair().map_err(|_| launch("no socket pair"))?;
     let (operation_control, child_operation_control) =
         UnixStream::pair().map_err(|_| launch("no socket pair"))?;
@@ -230,12 +234,12 @@ pub(crate) fn start_worker(
             &child_operation_data,
         ],
         &child_descriptor_lane,
+        scratch,
         diagnostic_pair
             .as_ref()
             .filter(|_| diagnostic_endpoint.is_some())
-            .map(|(_, child)| child),
+            .map(|(_, child)| (child, diagnostic_generation)),
         connection_epoch,
-        diagnostic_generation,
     )
     .map_err(|error| launch(&error.to_string()))?;
     if let Some(start) = spawn_start {
@@ -411,6 +415,7 @@ pub(crate) fn check_hello(
 struct ProcessHandle {
     pid: Option<libc::pid_t>,
     process_group: Option<libc::pid_t>,
+    scratch: Option<ScratchDirectory>,
 }
 
 impl ProcessHandle {
@@ -468,7 +473,7 @@ impl ProcessHandle {
     }
 
     fn kill_group_and_reap(&mut self) {
-        if let Some(process_group) = self.process_group.take()
+        if let Some(process_group) = self.process_group
             && unsafe { libc::kill(-process_group, libc::SIGKILL) } < 0
         {
             let error = io::Error::last_os_error();
@@ -476,22 +481,37 @@ impl ProcessHandle {
                 let _ = error;
             }
         }
-        let Some(pid) = self.pid else {
-            return;
-        };
-        let mut status = 0;
-        loop {
-            let result = unsafe { libc::waitpid(pid, &mut status, 0) };
-            if result == pid
-                || (result < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD))
-            {
-                break;
-            }
-            if result < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-                break;
+        if let Some(pid) = self.pid {
+            let mut status = 0;
+            loop {
+                let result = unsafe { libc::waitpid(pid, &mut status, 0) };
+                if result == pid
+                    || (result < 0
+                        && io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD))
+                {
+                    self.pid = None;
+                    break;
+                }
+                if result < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                    break;
+                }
             }
         }
-        self.pid = None;
+        if let Err(error) = self.cleanup_scratch() {
+            eprintln!("prisena format worker: reaped scratch cleanup incomplete ({error})");
+        }
+    }
+
+    fn cleanup_scratch(&mut self) -> io::Result<()> {
+        if self.pid.is_some() || !self.group_is_empty() {
+            return Err(io::Error::other("Worker group termination is unproved"));
+        }
+        if let Some(scratch) = &mut self.scratch {
+            scratch.permit_after_reap();
+            scratch.cleanup()?;
+        }
+        self.scratch = None;
+        Ok(())
     }
 
     fn group_is_empty(&mut self) -> bool {
@@ -561,60 +581,65 @@ impl Drop for SpawnAttributes {
 
 /// Spawn `<executable> --plugin <id>` in its own process group with an empty
 /// environment, `/` as working directory, `/dev/null` standard streams and
-/// exactly the three inherited Unix streams and the descriptor lane at fixed
-/// descriptor numbers.
+/// the three inherited Unix streams, descriptor lane and exact Host-owned
+/// scratch directory at fixed descriptor numbers.
 fn spawn_worker(
     path: &Path,
     plugin_id: &str,
     child_streams: [&UnixStream; 3],
     child_descriptor_lane: &UnixDatagram,
-    child_diagnostics: Option<&UnixDatagram>,
+    mut scratch: ScratchDirectory,
+    child_diagnostics: Option<(&UnixDatagram, u64)>,
     connection_epoch: u64,
-    diagnostic_generation: u64,
 ) -> io::Result<ProcessHandle> {
     let [child_control, child_operation_control, child_operation_data] = child_streams;
     // All sources live above every fixed target before actions overwrite any FD.
-    // Otherwise a parent source at 198..202 can alias a different authority lane.
+    // Otherwise a parent source at 198..203 can alias a different authority lane.
     let sources = [
         child_control.as_raw_fd(),
         child_operation_control.as_raw_fd(),
         child_operation_data.as_raw_fd(),
         child_descriptor_lane.as_raw_fd(),
+        scratch.descriptor().as_raw_fd(),
     ]
     .map(duplicate_spawn_source);
     let sources = sources.into_iter().collect::<io::Result<Vec<_>>>()?;
+    let diagnostic_generation = child_diagnostics.map_or(0, |(_, generation)| generation);
     let diagnostic_source =
-        child_diagnostics.and_then(|s| duplicate_spawn_source(s.as_raw_fd()).ok());
+        child_diagnostics.and_then(|(socket, _)| duplicate_spawn_source(socket.as_raw_fd()).ok());
     let child_diagnostics = diagnostic_source.as_ref();
     let executable = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "worker path contains NUL"))?;
     let mut arguments = [
-        "--plugin".to_owned(),
-        plugin_id.to_owned(),
-        "--startup-fd".to_owned(),
-        CHILD_CONTROL_FD.to_string(),
-        "--operation-control-fd".to_owned(),
-        CHILD_OPERATION_CONTROL_FD.to_string(),
-        "--operation-data-fd".to_owned(),
-        CHILD_OPERATION_DATA_FD.to_string(),
-        "--descriptor-fd".to_owned(),
-        CHILD_DESCRIPTOR_LANE_FD.to_string(),
-        "--connection-epoch".to_owned(),
-        connection_epoch.to_string(),
+        CString::new("--plugin"),
+        CString::new(plugin_id),
+        CString::new("--startup-fd"),
+        CString::new(CHILD_CONTROL_FD.to_string()),
+        CString::new("--operation-control-fd"),
+        CString::new(CHILD_OPERATION_CONTROL_FD.to_string()),
+        CString::new("--operation-data-fd"),
+        CString::new(CHILD_OPERATION_DATA_FD.to_string()),
+        CString::new("--descriptor-fd"),
+        CString::new(CHILD_DESCRIPTOR_LANE_FD.to_string()),
+        CString::new("--connection-epoch"),
+        CString::new(connection_epoch.to_string()),
+        CString::new("--scratch-fd"),
+        CString::new(CHILD_SCRATCH_FD.to_string()),
+        CString::new("--scratch-path"),
+        CString::new(scratch.path().as_os_str().as_bytes()),
     ]
     .into_iter()
     .collect::<Vec<_>>();
     if child_diagnostics.is_some() {
         arguments.extend([
-            "--diagnostic-fd".into(),
-            CHILD_DIAGNOSTIC_FD.to_string(),
-            "--diagnostic-generation".into(),
-            diagnostic_generation.to_string(),
+            CString::new("--diagnostic-fd"),
+            CString::new(CHILD_DIAGNOSTIC_FD.to_string()),
+            CString::new("--diagnostic-generation"),
+            CString::new(diagnostic_generation.to_string()),
         ]);
     }
     let arguments = arguments
         .into_iter()
-        .map(CString::new)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "argument contains NUL"))?;
     let dev_null = CString::new("/dev/null").expect("static path has no NUL");
@@ -640,6 +665,7 @@ fn spawn_worker(
         (sources[1].as_raw_fd(), CHILD_OPERATION_CONTROL_FD),
         (sources[2].as_raw_fd(), CHILD_OPERATION_DATA_FD),
         (sources[3].as_raw_fd(), CHILD_DESCRIPTOR_LANE_FD),
+        (sources[4].as_raw_fd(), CHILD_SCRATCH_FD),
     ] {
         spawn_result(unsafe {
             libc::posix_spawn_file_actions_adddup2(&mut actions.value, socket, target)
@@ -652,7 +678,7 @@ fn spawn_worker(
     }
     if let Some(socket) = child_diagnostics {
         // Failure rebuilding the spawn without optional diagnostics cannot
-        // affect the existing four mandatory descriptor actions.
+        // affect the five mandatory descriptor actions.
         let mut result = unsafe {
             libc::posix_spawn_file_actions_adddup2(
                 &mut actions.value,
@@ -671,9 +697,9 @@ fn spawn_worker(
                 plugin_id,
                 child_streams,
                 child_descriptor_lane,
+                scratch,
                 None,
                 connection_epoch,
-                diagnostic_generation,
             );
         }
     }
@@ -706,14 +732,16 @@ fn spawn_worker(
             envp.as_mut_ptr(),
         )
     })?;
+    scratch.defer_until_reaped();
     Ok(ProcessHandle {
         pid: Some(pid),
         process_group: Some(pid),
+        scratch: Some(scratch),
     })
 }
 
 fn duplicate_spawn_source(fd: libc::c_int) -> io::Result<OwnedFd> {
-    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_DIAGNOSTIC_FD + 1) };
+    let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, CHILD_SCRATCH_FD + 1) };
     if fd < 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -1133,5 +1161,110 @@ mod tests {
             StartupAdmissionDiagnosticCode::WorkerLaunchFailed
         );
         assert!(failure.message.contains(&executable.display().to_string()));
+    }
+
+    #[test]
+    #[ignore = "subprocess fixture invoked by scratch lifetime unit tests"]
+    fn scratch_lifecycle_child() {
+        let Some(path) = std::env::var_os("PRISENA_SCRATCH_LIFECYCLE_PATH") else {
+            return;
+        };
+        let path = std::path::PathBuf::from(path);
+        std::fs::create_dir(path.join("nested")).unwrap();
+        std::fs::write(path.join("nested/private-data"), b"scratch payload").unwrap();
+        std::fs::write(path.join("ready"), b"ready").unwrap();
+        if std::env::var_os("PRISENA_SCRATCH_LIFECYCLE_WAIT").is_some() {
+            loop {
+                std::thread::park();
+            }
+        }
+    }
+
+    fn scratch_child(mut scratch: ScratchDirectory, wait: bool) -> ProcessHandle {
+        use std::os::unix::process::CommandExt;
+
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--ignored",
+                "--exact",
+                "supervision::tests::scratch_lifecycle_child",
+                "--nocapture",
+            ])
+            .env("PRISENA_SCRATCH_LIFECYCLE_PATH", scratch.path())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0);
+        if wait {
+            command.env("PRISENA_SCRATCH_LIFECYCLE_WAIT", "1");
+        }
+        let child = command.spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        // ProcessHandle is the sole waitpid/termination owner from here.
+        drop(child);
+        scratch.defer_until_reaped();
+        ProcessHandle {
+            pid: Some(pid),
+            process_group: Some(pid),
+            scratch: Some(scratch),
+        }
+    }
+
+    #[test]
+    fn host_removes_scratch_after_normal_exit_and_after_sigkill() {
+        for wait in [false, true] {
+            let scratch = ScratchDirectory::create().unwrap();
+            let path = scratch.path().to_owned();
+            let mut process = scratch_child(scratch, wait);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !path.join("ready").exists() {
+                assert!(Instant::now() < deadline, "scratch child did not start");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(process.cleanup_scratch().is_err());
+            assert!(path.join("nested/private-data").exists());
+            if wait {
+                process.kill_group_and_reap();
+            } else {
+                assert!(exited_successfully(process.wait_until(deadline).unwrap()));
+                process.cleanup_scratch().unwrap();
+            }
+            assert!(!path.exists());
+            assert!(process.scratch.is_none());
+        }
+    }
+
+    #[test]
+    fn failed_spawn_and_exited_startup_leave_no_scratch() {
+        for executable in ["/prisena-test-does-not-exist", "/usr/bin/false"] {
+            let scratch = ScratchDirectory::create().unwrap();
+            let path = scratch.path().to_owned();
+            std::fs::write(path.join("private-data"), b"scratch payload").unwrap();
+            let (_host, startup) = UnixStream::pair().unwrap();
+            let (_host_control, control) = UnixStream::pair().unwrap();
+            let (_host_data, data) = UnixStream::pair().unwrap();
+            let (_host_descriptors, descriptors) = UnixDatagram::pair().unwrap();
+            match spawn_worker(
+                Path::new(executable),
+                "fixture",
+                [&startup, &control, &data],
+                &descriptors,
+                scratch,
+                None,
+                1,
+            ) {
+                Ok(mut process) => {
+                    assert!(!exited_successfully(
+                        process
+                            .wait_until(Instant::now() + Duration::from_secs(5))
+                            .unwrap()
+                    ));
+                    process.kill_group_and_reap();
+                }
+                Err(_) => assert_eq!(executable, "/prisena-test-does-not-exist"),
+            }
+            assert!(!path.exists());
+        }
     }
 }

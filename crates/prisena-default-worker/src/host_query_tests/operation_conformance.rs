@@ -60,6 +60,14 @@ fn driver(plugin: &str) -> Driver {
             query_tables: &[],
             cases: vec![case("paimon.page.v1", RetainedProjection, paimon_page)],
         },
+        #[cfg(feature = "plugin-hudi")]
+        "hudi" => Driver {
+            source: "hudi-properties-only",
+            rows: 0, // Unused: this properties-only declaration admits no rows.
+            open: "hudi.open.v1",
+            query_tables: &[],
+            cases: vec![],
+        },
         #[cfg(feature = "plugin-iceberg")]
         "iceberg" => Driver {
             source: "iceberg-json-v2",

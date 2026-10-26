@@ -1,15 +1,18 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixDatagram, UnixStream};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
-    BUILD_ID, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES, OperationAuthorityKindV1, OperationCatalogV1,
-    PlatformIdentity, WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2, WorkerStartupRequestV2,
-    WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    BUILD_ID, MAX_ID_BYTES, MAX_SOURCE_PATH_BYTES, MAX_STARTUP_FRAME_BYTES,
+    OperationAuthorityKindV1, OperationCatalogV1, PlatformIdentity, WORKER_PROTOCOL_VERSION,
+    WorkerStartupHelloV2, WorkerStartupRequestV2, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
     grpc::{valid_sha256_hex, valid_wire_id},
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
     validate_operation_catalog_v1,
@@ -85,17 +88,20 @@ pub fn run_native_worker_process(
     let operation_control = unsafe { UnixStream::from_raw_fd(descriptors.operation_control) };
     let operation_data = unsafe { UnixStream::from_raw_fd(descriptors.operation_data) };
     let descriptor_lane = unsafe { UnixDatagram::from_raw_fd(descriptors.descriptor_lane) };
+    let scratch_descriptor = unsafe { File::from_raw_fd(descriptors.scratch) };
     for stream in [&startup, &operation_control, &operation_data] {
         set_close_on_exec(stream.as_raw_fd())?;
         validate_unix_socket(stream.as_raw_fd(), libc::SOCK_STREAM)?;
     }
     set_close_on_exec(descriptor_lane.as_raw_fd())?;
     validate_unix_socket(descriptor_lane.as_raw_fd(), libc::SOCK_DGRAM)?;
+    set_close_on_exec(scratch_descriptor.as_raw_fd())?;
     let mut inherited = vec![
         descriptors.startup,
         descriptors.operation_control,
         descriptors.operation_data,
         descriptors.descriptor_lane,
+        descriptors.scratch,
     ];
     if let Some(socket) = &diagnostics {
         inherited.push(socket.as_raw_fd());
@@ -104,7 +110,7 @@ pub fn run_native_worker_process(
     // From here the process reaches nothing but its descriptors, its own
     // scratch directory, the system's base services and, for a
     // remote-reading plugin, the network (ADR-0167).
-    let scratch = create_scratch_directory()
+    let scratch = validate_scratch_directory(&descriptors.scratch_path, &scratch_descriptor)
         .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "scratch"))?;
     let sandbox_start = (diagnostics.is_some() && descriptors.diagnostic_generation != 0)
         .then(prisena_worker_diagnostics::monotonic_ns);
@@ -114,7 +120,6 @@ pub fn run_native_worker_process(
     })
     .map_err(|_| NativeWorkerProcessError::new("confinementUnavailable", "sandbox"))?;
     let sandbox_end = sandbox_start.map(|_| prisena_worker_diagnostics::monotonic_ns());
-    let _scratch = ScratchDirectory(scratch);
     // Starting the private thread after confinement proves all replies are
     // from the confined Worker. Optional failure is diagnostic-only.
     let diagnostics = diagnostics.and_then(|socket| {
@@ -223,12 +228,14 @@ fn validate_config(config: &NativeWorkerProcessConfig) -> Result<(), NativeWorke
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct Descriptors {
     startup: i32,
     operation_control: i32,
     operation_data: i32,
     descriptor_lane: i32,
+    scratch: i32,
+    scratch_path: PathBuf,
     connection_epoch: u64,
     diagnostics: Option<i32>,
     diagnostic_generation: u64,
@@ -240,15 +247,27 @@ fn parse_descriptors(
     let descriptor_limit = descriptor_limit()?;
     let text = arguments
         .iter()
-        .map(|value| value.to_str())
+        .enumerate()
+        // Scratch paths retain filesystem bytes; protocol flags and decimal
+        // descriptors remain strict UTF-8 as before.
+        .map(|(index, value)| {
+            if index == 13 {
+                Some("")
+            } else {
+                value.to_str()
+            }
+        })
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| NativeWorkerProcessError::new("invalidArguments", "encoding"))?;
-    if !matches!(text.len(), 10 | 14)
+    if !matches!(text.len(), 14 | 18)
         || text[0] != "--startup-fd"
         || text[2] != "--operation-control-fd"
         || text[4] != "--operation-data-fd"
         || text[6] != "--descriptor-fd"
         || text[8] != "--connection-epoch"
+        || text[10] != "--scratch-fd"
+        || text[11] != "203"
+        || text[12] != "--scratch-path"
     {
         return Err(NativeWorkerProcessError::new("invalidArguments", "shape"));
     }
@@ -264,22 +283,24 @@ fn parse_descriptors(
         operation_control: descriptor(3)?,
         operation_data: descriptor(5)?,
         descriptor_lane: descriptor(7)?,
-        diagnostics: if text.len() == 14 {
-            if text[10] != "--diagnostic-fd"
-                || text[11] != "202"
-                || text[12] != "--diagnostic-generation"
+        scratch: descriptor(11)?,
+        scratch_path: PathBuf::from(&arguments[13]),
+        diagnostics: if text.len() == 18 {
+            if text[14] != "--diagnostic-fd"
+                || text[15] != "202"
+                || text[16] != "--diagnostic-generation"
             {
                 return Err(NativeWorkerProcessError::new(
                     "invalidArguments",
                     "diagnostic",
                 ));
             }
-            Some(descriptor(11)?)
+            Some(descriptor(15)?)
         } else {
             None
         },
-        diagnostic_generation: if text.len() == 14 {
-            text[13].parse::<u64>().map_err(|_| {
+        diagnostic_generation: if text.len() == 18 {
+            text[17].parse::<u64>().map_err(|_| {
                 NativeWorkerProcessError::new("invalidArguments", "diagnostic-generation")
             })?
         } else {
@@ -296,6 +317,7 @@ fn parse_descriptors(
         parsed.operation_control,
         parsed.operation_data,
         parsed.descriptor_lane,
+        parsed.scratch,
     ];
     if let Some(fd) = parsed.diagnostics {
         unique.push(fd);
@@ -409,27 +431,54 @@ fn validate_unix_socket(
 
 /// A new private directory for this process, by its canonical path, beneath
 /// the system's temporary directory: where its Queries spill.
-fn create_scratch_directory() -> io::Result<PathBuf> {
-    use std::os::unix::fs::DirBuilderExt as _;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let directory = std::env::temp_dir()
-        .canonicalize()?
-        .join(format!("prisena-worker-{}-{nanos:x}", std::process::id()));
-    std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
-    Ok(directory)
-}
+/// The Host created and retains this exact private directory. Resolve it
+/// without following any component and bind the profile path to the inherited
+/// descriptor before entering confinement. The Host alone removes it after
+/// the whole Worker process group has stopped; a crashed Worker runs no Drop.
+fn validate_scratch_directory(path: &Path, descriptor: &File) -> io::Result<PathBuf> {
+    use std::ffi::CString;
 
-/// The scratch directory, removed with whatever a Query left in it when the
-/// process stops serving.
-struct ScratchDirectory(PathBuf);
-
-impl Drop for ScratchDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+    let invalid = || io::Error::other("invalid Host scratch directory");
+    if !path.is_absolute() || path.as_os_str().as_bytes().len() > MAX_SOURCE_PATH_BYTES {
+        return Err(invalid());
     }
+    let expected = descriptor.metadata()?;
+    if !expected.is_dir()
+        || expected.mode() & 0o777 != 0o700
+        || expected.uid() != unsafe { libc::geteuid() }
+    {
+        return Err(invalid());
+    }
+    let mut opened = File::open("/")?;
+    for component in path.components() {
+        let Component::Normal(name) = component else {
+            if matches!(component, Component::RootDir) {
+                continue;
+            }
+            return Err(invalid());
+        };
+        let name = CString::new(name.as_bytes()).map_err(|_| invalid())?;
+        let fd = unsafe {
+            libc::openat(
+                opened.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        opened = unsafe { File::from_raw_fd(fd) };
+    }
+    let actual = opened.metadata()?;
+    if actual.dev() != expected.dev()
+        || actual.ino() != expected.ino()
+        || actual.mode() & 0o777 != 0o700
+        || actual.uid() != expected.uid()
+    {
+        return Err(invalid());
+    }
+    Ok(path.to_owned())
 }
 
 /// Whether any operation of the catalog reads remote sources, so the process
@@ -644,6 +693,10 @@ mod tests {
             "201",
             "--connection-epoch",
             "7",
+            "--scratch-fd",
+            "203",
+            "--scratch-path",
+            "/private/tmp/prisena-worker-test",
         ]
         .into_iter()
         .map(Into::into)
@@ -655,6 +708,8 @@ mod tests {
                 operation_control: 199,
                 operation_data: 200,
                 descriptor_lane: 201,
+                scratch: 203,
+                scratch_path: PathBuf::from("/private/tmp/prisena-worker-test"),
                 connection_epoch: 7,
                 diagnostics: None,
                 diagnostic_generation: 0,
@@ -675,6 +730,10 @@ mod tests {
             "200",
             "--connection-epoch",
             "7",
+            "--scratch-fd",
+            "203",
+            "--scratch-path",
+            "/private/tmp/prisena-worker-test",
         ]
         .into_iter()
         .map(Into::into)
@@ -684,5 +743,28 @@ mod tests {
             "duplicate-descriptor"
         );
         assert!(parse_descriptors(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn scratch_path_must_be_the_exact_private_inherited_directory() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let tree = tempfile::tempdir().unwrap();
+        let path = tree.path().canonicalize().unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let descriptor = File::open(&path).unwrap();
+        assert_eq!(
+            validate_scratch_directory(&path, &descriptor).unwrap(),
+            path
+        );
+        let other = tempfile::tempdir().unwrap();
+        assert!(validate_scratch_directory(other.path(), &descriptor).is_err());
+        let alias = other.path().join("alias");
+        symlink(&path, &alias).unwrap();
+        assert!(validate_scratch_directory(&alias, &descriptor).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(validate_scratch_directory(&path, &descriptor).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(validate_scratch_directory(Path::new("relative"), &descriptor).is_err());
     }
 }

@@ -26,6 +26,7 @@ query-test-controls = []
 generate = ["prisena-plugin-parquet?/generate"]
 plugin-csv = ["dep:prisena-plugin-csv"]
 plugin-delta = ["dep:prisena-plugin-delta"]
+plugin-hudi = ["dep:prisena-plugin-hudi"]
 plugin-iceberg = ["dep:prisena-plugin-iceberg"]
 plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-orc = ["dep:prisena-plugin-orc"]
@@ -49,6 +50,7 @@ prisena-generator = { path = "../prisena-generator", optional = true, default-fe
 prisena-model = { path = "../prisena-model", features = ["arrow"] }
 prisena-plugin-csv = { path = "../../plugins/formats/csv/native", optional = true }
 prisena-plugin-delta = { path = "../../plugins/formats/delta/native", optional = true }
+prisena-plugin-hudi = { path = "../../plugins/formats/hudi/native", optional = true }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", optional = true }
 prisena-plugin-avro = { path = "../../plugins/formats/avro/native", optional = true }
 prisena-plugin-orc = { path = "../../plugins/formats/orc/native", optional = true }

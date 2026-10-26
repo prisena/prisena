@@ -14,6 +14,16 @@ interfaces are still experimental.
   in the [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md).
   Typed decoded readings use decoder provenance; only original byte windows
   use source-artifact provenance, while source witnesses retain observed origin.
+  Its Open menu order is 80, following the independently introduced Hudi entry.
+- Retain prepared source/output descriptors in the Host until Submit and own
+  Worker scratch cleanup through actual process reap, including native Quit.
+  Rejected rights and retired source grants release their owners explicitly.
+
+- Add a generic local Hudi properties-only Open plugin with inline decoded
+  occurrences and original hex/Bytes pages, a development selection and bounded
+  descriptor-backed capture. Scoped properties-only native qualification is
+  recorded at `c64fb874`;
+  timeline/snapshot inspection, Preview and Query remain unfinished.
 
 - Add an isolated exact-source Hudi dependency probe on DF55.1/Arrow59.3, with
   complete source inventories, an optional-Lance patch, independent locked
