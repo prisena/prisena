@@ -2293,7 +2293,7 @@ exit.
   descriptors without following links; replacement/moved roots and bounded
   failures remain reported obligations. Each attempt has 16,384 work checks,
   depth 32 and a two-second cooperative deadline. Host-crash orphan recovery
-  is not implemented. [ADR-0214](decisions/0214-own-prepared-descriptors-and-worker-scratch.md)
+  is not implemented. [ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
   records this candidate contract and its separate native gates.
   Shutdown completion follows Worker joins and outstanding tasks, not the
   initial admission fence; concurrent shutdown callers join that completion.

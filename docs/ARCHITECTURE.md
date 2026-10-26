@@ -513,7 +513,7 @@ are reported; Host-crash orphan recovery is not implemented.
 Native exit waits for supervisor completion rather than its initial admission
 fence. The shell joins on final `Exit` as well as a prevented `ExitRequested`,
 because AppKit Quit can bypass the request event and process exit skips owner Drop.
-[ADR-0214](decisions/0214-own-prepared-descriptors-and-worker-scratch.md) records
+[ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md) records
 this implementation candidate and its independent acceptance gates.
 
 At application start the Host runs `prisena-default-worker --describe` once

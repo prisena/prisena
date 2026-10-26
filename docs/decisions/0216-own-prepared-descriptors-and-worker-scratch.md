@@ -1,8 +1,8 @@
-# ADR-0214: Own prepared descriptors and Worker scratch through their lifetimes
+# ADR-0216: Own prepared descriptors and Worker scratch through their lifetimes
 
-- **Status:** Proposed; P2a implementation candidate under review. Workspace,
-  frontend, wire and engine-free Host checks pass; the Worker selection matrix
-  is running and paired native/GUI acceptance remains pending. Exact completed
+- **Status:** Proposed; final integration review. Workspace/frontend/generated
+  and Worker matrix checks pass; scoped paired native acceptance includes
+  ordinary Quit and active-Query final Exit cleanup. Exact source cohorts and
   results are recorded separately in the
   [DuckDB plan](../DUCKDB_PLUGIN_PLAN.md).
 - **Date:** 2026-10-26

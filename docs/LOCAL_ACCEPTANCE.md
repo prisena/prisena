@@ -1536,3 +1536,22 @@ actual excluded Delta60/31/strict/source/cohort gates pass, with the test-only
 mapping/evolution increment distinguished. This accepts no native range-backed
 rows, production funding, metadata/DV/source authority or new appearance/cancel/
 loss/source-change matrix. Delta Preview/SQL, Iceberg and P7/P8 remain required.
+
+## Prepared descriptors and reaped Worker scratch (2026-10-26)
+
+[The scoped native record](research/prepared-descriptor-native-acceptance-20261026.md)
+separates the broad Parquet common regression on `1df845fb`, its failed ordinary
+Quit, the incomplete `75fccb40` fix and final clean production `7c451f22`.
+The final signed debug-Host/release-Worker pair passes fresh Open-only Cmd+Q
+and native Quit while a genuine heavy Query is Running: each original Host
+disappears, its Worker is reaped and its exact scratch directory is removed.
+Manual GUI/AX observations and OS process/result JSON have separate scopes.
+
+The earlier run covers Preview/data and metadata COUNT/Plan/Profile, actual
+Query cancel/recovery, source mutation/Open Latest/rename-over, Generate/reopen,
+retained Run and zero source FDs, plus Worker loss/Retry. Those broader cases
+are not relabelled as rerun on the final pair. Final workspace gates pass
+1,622 tests/27 ignored and strict Clippy on the final production source plus
+two explicitly test-only changes. This qualifies common lifecycle regression,
+not DuckDB support, new full appearance/minimum-window coverage or genuine
+Generator cancellation; Host-crash orphan recovery remains unimplemented.
