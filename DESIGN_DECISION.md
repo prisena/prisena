@@ -33,7 +33,7 @@ DuckDB inspection and read-only Query through the generic path. The
 dependency prerequisites, implementation and native acceptance. It adopts no
 dependency or source-authority exception; the default product remains Parquet.
 
-[Proposed ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+[ADR-0216](docs/decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
 records the P2a prerequisite: connection-bound one-shot descriptor delivery,
 early rejection ownership and Host-owned Worker scratch cleanup after actual
 reap. Its implementation and native acceptance are tracked separately in the

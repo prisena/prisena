@@ -1,10 +1,11 @@
 # ADR-0216: Own prepared descriptors and Worker scratch through their lifetimes
 
-- **Status:** Proposed; final integration review. Workspace/frontend/generated
-  and Worker matrix checks pass; scoped paired native acceptance includes
-  ordinary Quit and active-Query final Exit cleanup. Exact source cohorts and
-  results are recorded separately in the
-  [DuckDB plan](../DUCKDB_PLUGIN_PLAN.md).
+- **Status:** Accepted on 2026-10-26 under the owner's authorization to
+  implement and merge completed DuckDB prerequisites. Integrated workspace,
+  frontend/generated, all 30 Worker selections and scoped paired native
+  Query/final-Exit checks pass. Exact source cohorts and limitations are in the
+  [DuckDB plan](../DUCKDB_PLUGIN_PLAN.md) and
+  [native record](../research/prepared-descriptor-native-acceptance-20261026.md).
 - **Date:** 2026-10-26
 - **Related:** [ADR-0165](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
   [ADR-0166](0166-deliver-generation-output-parents-as-opened-descriptors.md),
@@ -21,7 +22,7 @@ scratch destructors likewise cannot reclaim database snapshots after SIGKILL.
 The [excluded DuckDB probe](../../spikes/duckdb-readonly/README.md) demonstrates
 these ownership requirements; it grants no application read lease or rows.
 
-## Proposed contract
+## Decision
 
 1. A prepared Job has a weak binding to its original Worker connection
    allocation and is consumed by one Submit attempt. Preparation mints bounded

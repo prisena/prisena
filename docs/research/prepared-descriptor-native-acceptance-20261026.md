@@ -127,3 +127,43 @@ Ignored execution artifacts remain under `.scratch/`:
 These ignored logs are execution evidence, not build inputs or receipts. The
 commit, signed binary hashes and explicitly separated source scopes above bind
 the observations; editing this record performs no new GUI acceptance.
+
+## Integrated upstream verification
+
+The reviewed stage was rebased onto upstream `384af331`, preserving its newly
+merged Hudi/Paimon work. Independent review compared all 22 changed Rust files
+with pre-rebase `fe2d7213`: they are byte-identical. The only conflict resolutions
+were additive decision navigation and changelog entries. Proposed P2a ADR-0214
+was renumbered to ADR-0216 before acceptance because upstream owns 0214/0215.
+
+The integrated clean native build is bound to `35eacdd3`. Its signed Host is
+`ae464b6d93e434e469ae72a0edb6ac0e84e6b818405b910731069ac46ad97e82`;
+the signed Worker remains byte-identical to the earlier `2bdb1e70…` cohort.
+The ordinary native picker opened the disposable demo with 6,000 rows/12 Row
+Groups and Preview 0–49. `SELECT COUNT(*) AS integrated_count FROM data`
+returned 6,000, Succeeded/23 ms, four actual plan phases and 255 metric
+observations. A second Query submitted the retained SQL
+`SELECT SUM(a.trip_id + b.trip_id + c.trip_id) AS heavy_sum FROM data a CROSS JOIN data b CROSS JOIN data c`.
+Fresh AX showed Run 2 Running before the isolated native application's Quit
+menu item (`terminate:`) was clicked. The exact captured Host 36670 and Worker
+42440 disappeared and the FD-203 scratch identity was removed. The resulting
+AX server process-not-found after Quit is not itself cleanup evidence: the
+separate OS assertions returned all three true. No other app was quit.
+
+This integrated workspace passes 1,746 tests/27 ignored across 71 result
+suites and full strict Clippy; frontend passes 2,403 tests/37,602 expectations
+across 209 files, production build and all 17 frontend selections. Generated
+98 schemas/two TypeScript outputs and 13 plugin outputs match; both macOS Host
+graphs are engine-free. The expanded Worker matrix also passes all 30 selections and strict
+mode/graph gates: 54 repeated suites total 1,886 passed, zero failed and 289
+ignored. These totals include repeated feature cohorts. Full format, mark and
+import checks pass.
+
+Ignored integrated logs are `.scratch/p2a-integration-*`;
+`p2a-integration-native-20261026/` retains the clean source, build, signing, pair
+hashes and manual AX observations with exact SQL. The process/assertion JSONs
+are named `integrated-active-query-menu-quit-*` under the earlier native evidence
+directory. Finished Cargo caches/executables were selectively removed for disk
+space; cleanup inventories preserve their names/sizes and all logs/native
+artifacts remain. This is a scoped integrated Query/Quit rerun, not a new full
+appearance, Generator cancellation or DuckDB acceptance.

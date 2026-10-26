@@ -125,7 +125,7 @@ qualify an application feature or a native path.
 | P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Merged [#739](https://github.com/prisena/prisena/pull/739); `d1464728` |
 | P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
 | P2 | Proven local snapshot acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated private wire if needed; affected native regression | In progress through P2a; source/snapshot and dependency adoption remain later slices |
-| P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Completed automated and scoped native regression; final Exit joins cleanup; [#748](https://github.com/prisena/prisena/pull/748) under final integration review |
+| P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) ready to merge |
 | P2b | Declarative standalone OFD lease/negative-sibling admission and bounded snapshot owner | Exact source-policy decision; no-follow, lock, witness, quota/copy/error/cleanup tests and native source acquisition | Implemented candidate in a separate worktree; generic wiring and affected checks pass; rebase, review and native integration pending |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Planned, depends on P1; may proceed alongside P2 |
@@ -385,3 +385,14 @@ Paimon ADR-0214/0215. The still-proposed P2a record was administratively
 renumbered to ADR-0216; its former number was never an accepted decision here.
 P2b source admission and P2c dependency/resource policy reserve ADR-0217/0218.
 This does not import another chat's branch or grant DuckDB source/row authority.
+
+Integrated with upstream `384af331`, the final stage passes 1,746 workspace
+tests/27 ignored, strict workspace Clippy, 2,403 Bun tests, production build,
+17 frontend selections, 98 schemas/two TypeScript and 13 plugin outputs,
+engine-free Host graphs, 114 marks/imports/format checks. All 30 Worker selections
+pass, including the added Hudi modes: 54 repeated suites total 1,886 passed,
+zero failed and 289 ignored; strict mode/graph gates pass. A clean `35eacdd3`
+native pair passes actual COUNT 6000/Plan/Profile and native-menu Quit during
+a running triple JOIN, with Host/Worker gone and exact scratch removed.
+Independent integration review reports no open finding. ADR-0216 is accepted;
+this completes P2a, without adopting a DuckDB source or reader.
