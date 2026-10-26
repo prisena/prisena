@@ -1,7 +1,7 @@
 # Retained Query value ownership: component verification
 
 The shared Query/SDK/Worker prerequisite in
-[ADR-0220](../decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
+[ADR-0222](../decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
 keeps an original admitted value-only hold through retained rows, an empty typed
 schema, trimming and Results IPC encoding or failure. Source stop, actual drain,
 Required final verification, original Task/payment and terminal account-zero
@@ -20,7 +20,7 @@ identity (the existing ADR-0202 contract), and settlement establishes its source
 hold before its planned-attempt local so first-stop unwind releases schema/context
 aliases before the source's original payment. No second owner type, result hook,
 late transfer or outer Results wrapper is introduced. The sole interface remains
-`RetainedValueOwner` / `retained_value_owner` / ADR-0220, acquired before planning
+`RetainedValueOwner` / `retained_value_owner` / ADR-0222, acquired before planning
 and stored in RetainedRows through actual consumption.
 The SDK adapter re-exports the identical Query type, with compile-time assignments
 and TypeId/Arc identity checks; there is no wrapper, extra allocation or marker.
@@ -41,15 +41,30 @@ run passed 25/0. The final combined-source gates below passed.
 Original scoped logs and RED source are retained outside the repository.
 
 The published decision bodies are unchanged; ADR-0219 remains reserved for P3,
-ADR-0220 remains canonical, and ADR-0221 is reserved for Paimon signed INT8 work.
-The next unreserved decision is 0222. No Hudi/JSON runtime or engine pin changes.
+ADR-0222 is now centrally published by [#783](https://github.com/prisena/prisena/pull/783),
+and ADR-0223 is reserved for Paimon signed INT8 [#780](https://github.com/prisena/prisena/pull/780).
+The next unreserved decision is ADR-0224. No Hudi/JSON runtime or engine pin changes.
 Main's Paimon addition changes only the leaf verification's Cargo.lock input:
 its CURRENT source record is copied byte-identically from the coordinating
 `4fc02769` source, SHA256
 `65dde967e0e998e75d50726ddf14a3da68ea4ebb68de0a9d49c2f95ade0f7c70`.
 The CURRENT verifier passes all 66; no historical fallback or weaker guard is used.
 
-## Actual post-main component gates
+The later documentation-only forward merge incorporates published main
+`15c40d08269d2a141cb38794db149a01b486b794`, including the HDFS policies and
+canonical Query decision identity. Every one of its 173 decision-directory
+files stays exact. The canonical ADR-0222 adds an identity preface over the
+entire original 5,477-byte accepted body from `989a7836`, preserving its
+provisional heading; original body SHA-256
+`ae235494b5e41ff316517461c197b7348074e124ef274e44ece117563d368ab5`.
+The old provisional Query ADR-0220 filename is removed from this branch;
+HDFS ADR-0220/0221 remain unchanged. Query/SDK/Worker runtime and test logic
+stay exact to the qualified `989a7836` source; the SDK's sole difference is
+its ADR number in one Rustdoc comment. The gate totals below remain actual
+results at that original source, supported by this explicit equivalence proof.
+No new engine, application or native acceptance is claimed by the identity merge.
+
+## Actual component gates at 989a7836
 
 All commands used locked/offline Cargo, jobs2, dev/test debug0 and incremental0.
 
