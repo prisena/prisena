@@ -87,12 +87,17 @@ build contracts; consult the ledger when reviewing that migration.
   Before changing Hudi dependencies, capture, adapters or acceptance, read
   `docs/HUDI_PLUGIN_PLAN.md`; before changing properties parsing or its storage
   quote, read `crates/prisena-hudi/README.md`. The current leaf is only a
-  properties prerequisite; its Open-only adapter is source preparation.
-  Plugin, snapshot and row acceptance stay separate.
+  properties prerequisite; its Open-only adapter has scoped native acceptance
+  recorded in the Hudi plan. Snapshot and row acceptance stay separate.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
   distinguish planned scope from implemented and natively verified behavior.
+  **Paimon reintroduction:** ADR-0214 authorizes a new local read-only
+  development plugin. Before changing its dependencies, capture, adapters,
+  Query or acceptance, read `docs/PAIMON_PLUGIN_PLAN.md`. Metadata-only and
+  append-only stages are intermediate; the plan owns logical-row targets and
+  source-bound acceptance. No Paimon implementation is present at P0.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source
   authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.

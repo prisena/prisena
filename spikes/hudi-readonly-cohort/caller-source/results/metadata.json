@@ -1,0 +1,35 @@
+{
+  "command": [
+    "cargo",
+    "+1.98.1",
+    "metadata",
+    "--format-version",
+    "1",
+    "--locked",
+    "--manifest-path",
+    "/private/tmp/prisena-hudi-caller-source-integrated-01/harness/Cargo.toml",
+    "--offline"
+  ],
+  "cwd": "/private/tmp/prisena-hudi-caller-source-integrated-01",
+  "exit_code": 0,
+  "elapsed_seconds": 0.322,
+  "environment": {
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+    "CARGO_NET_OFFLINE": "true"
+  },
+  "log_sha256": "6db37d688e42cd0864280dfc6cf3799d6c9ee10c05fa469533d89c08110a543c",
+  "source_revision": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "inputs": {
+    "hudi-cc5365b5-caller-source-reader-seams.patch": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a",
+    "hudi-cc5365b5-cohort-and-reader-seams.patch": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d",
+    "source-binding.json": "1c9f1e0088aa65e56914e26c7882d2828052424d4596da8ffb9aba1cbe9493cd",
+    "Cargo.lock": "8dfc20ebe8fb55276184fa663b24b6261ea810dd666f55a4bf22521b2ca5d639",
+    "harness/Cargo.toml.in": "62a4511910e0ba777f546287205f132b39109e3c3fecd6c561ffe321b55bee32",
+    "harness/tests/controlled_source.rs": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+    "verify.py": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe"
+  }
+}

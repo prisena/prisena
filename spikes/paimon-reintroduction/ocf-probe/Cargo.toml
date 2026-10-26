@@ -1,0 +1,19 @@
+[package]
+name = "prisena-paimon-ocf-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+arrow-array = "=59.3.0"
+prisena-ocf = { path = "../../../crates/prisena-ocf", features = ["zstd"] }
+serde_json = "1"
+
+[patch.crates-io]
+arrow-avro = { path = "../../../third_party/arrow-avro" }
+
+[profile.dev]
+debug = 0
+incremental = false

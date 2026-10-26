@@ -48,6 +48,14 @@ The [verification record](research/delta-provider-dependency-adoption-verificati
 separates initial/repaired units, automated/core results, the exact new native
 pair/GUI scope and the final review/publication route.
 
+### Planned DuckDB development selection
+
+[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only
+development selection after dependency/source probes and adoption. There is
+no DuckDB build configuration or application dependency yet. Its reader must
+preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
+dependency policy; the plan does not authorize an engine upgrade.
+
 ## Commands
 
 | Command | What it does |

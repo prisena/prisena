@@ -1,0 +1,106 @@
+[
+  {
+    "check": "patch dry run",
+    "patch": "hudi-cc5365b5-caller-source-reader-seams.patch",
+    "status": "passed",
+    "sha256": "b76d29bc4d11c74b21fe6219f3bb4d7df03a8631a39399f2815b5fb1c0346d3a"
+  },
+  {
+    "check": "patch dry run",
+    "patch": "hudi-cc5365b5-cohort-and-reader-seams.patch",
+    "status": "passed",
+    "sha256": "149dd179166b74e197d3a5a12360243f9861207aed6f818700d4c54d62650f2d"
+  },
+  {
+    "check": "rustfmt parse and check",
+    "status": "passed"
+  },
+  {
+    "check": "candidate manifest/LICENSE/NOTICE unchanged",
+    "status": "passed"
+  },
+  {
+    "check": "same resolved H1 lock graph",
+    "status": "passed"
+  },
+  {
+    "check": "controlled-source",
+    "status": "passed",
+    "command": [
+      "cargo",
+      "+1.98.1",
+      "test",
+      "--locked",
+      "--offline",
+      "--test",
+      "controlled_source"
+    ],
+    "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-controlled-source.log",
+    "environment": {
+      "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+      "CARGO_BUILD_JOBS": "2",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_NET_OFFLINE": "true"
+    }
+  },
+  {
+    "check": "cohort",
+    "status": "passed",
+    "command": [
+      "cargo",
+      "+1.98.1",
+      "test",
+      "--locked",
+      "--offline",
+      "--test",
+      "cohort"
+    ],
+    "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-cohort.log",
+    "environment": {
+      "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+      "CARGO_BUILD_JOBS": "2",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_NET_OFFLINE": "true"
+    }
+  },
+  {
+    "check": "clippy",
+    "status": "passed",
+    "command": [
+      "cargo",
+      "+1.98.1",
+      "clippy",
+      "--locked",
+      "--offline",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142845-clippy.log",
+    "environment": {
+      "CARGO_TARGET_DIR": "/private/tmp/prisena-hudi-cohort-target",
+      "CARGO_BUILD_JOBS": "2",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_NET_OFFLINE": "true"
+    }
+  },
+  {
+    "check": "real MDT regression before source fixes",
+    "status": "reproduced RED then repaired",
+    "log": "/private/tmp/prisena-hudi-reader-seam-preparation/results/mdt-partition-red-before-fix.log",
+    "baselineSourceSha256": "c69099e51ac73f1718d207b83ab5475320eff74bc9174a1e9027cfbb5d6e8cda",
+    "sameRegressionTestSha256": "7d983ddd7f9f6fa8294795397644ca37851f3dcaa7805bac3cfeb98d1e93b55d",
+    "intermediateChildConfigRedLog": "/private/tmp/prisena-hudi-reader-seam-preparation/results/20261026-142615-controlled-source.log"
+  },
+  {
+    "check": "application/native authority",
+    "status": "not claimed"
+  }
+]

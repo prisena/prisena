@@ -31,13 +31,14 @@ Stages are coherent review units, not a requirement to serialize independent
 research, fixtures and implementation. Split a stage for a distinct dependency
 or authority decision, not for each individual budget observation. Dependent
 draft PRs state their base and remain unaccepted until their prerequisites and
-combined checks pass. The owner requested PRs, not automatic merges.
+combined checks pass. On 2026-10-26 the owner additionally authorized merging
+each completed and verified stage PR; merge in dependency order after review.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Open [#741](https://github.com/prisena/prisena/pull/741), reviewed |
-| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Isolated source/cohort and five fresh-fixture/control tests verified in [#744](https://github.com/prisena/prisena/pull/744); application adoption separate |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a open in [#742](https://github.com/prisena/prisena/pull/742); H2b properties-only Open in [#747](https://github.com/prisena/prisena/pull/747) has scoped confined/native acceptance; timeline/table semantics unfinished |
+| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
+| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open in [#747](https://github.com/prisena/prisena/pull/747) has scoped confined/native acceptance at `c64fb874`; timeline/table semantics unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -168,6 +169,35 @@ probe or old acceptance is relabelled as new native evidence.
   The [properties qualification](research/hudi-properties-verification-20261026.md)
   records 21 integrated units, strict Clippy, format/lock checks and the tracked
   14,394-case Java oracle. No native or application integration is claimed.
+
+- The owner authorized merging completed stage PRs on 2026-10-26. H0 merged
+  as `34877bb5`; dependent PRs are retargeted to main and retain both their
+  original verified source and any separately checked merge resolution.
+- H1's [isolated probe](../spikes/hudi-readonly-cohort/README.md) selects the
+  exact official `cc5365b5` archive for investigation, with a complete
+  686-entry source/mode inventory, exact 12-path patch and independent lock.
+  It retains DF55.1.0/Arrow-Parquet59.3.0 without selecting Lance, Arrow58,
+  RocksDB or prost-build. Locked metadata, source check, harness format and
+  strict Clippy pass; five fresh official-fixture/control tests pass, including
+  COW updates/replacement and MOR snapshot rows different from read-optimized.
+  Independent review reproduced source/patch/metadata and checked the oracle
+  rows and final command/log bindings. Its fixture-cache provenance finding was
+  fixed before final qualification. Earlier cache-based results remain labelled
+  historical. The macOS linker warning and all adoption/authority/native limits
+  remain explicit; this does not adopt an application provider or enable rows.
+- H1 compatibility probe merged in [#744](https://github.com/prisena/prisena/pull/744)
+  as `05a80f7c`, preserving its independently reviewed and executed probe inputs.
+- H1b packages the independently reviewed caller-source/reader-hook preparation
+  as a [separate reproducible probe](../spikes/hudi-readonly-cohort/caller-source/README.md).
+  Fresh exact-H1 extraction plus the immutable supplemental patch reproduces
+  all 539 files and 686 path/mode entries; manifests/licenses and the resolved
+  H1 graph remain unchanged. Eight routing regressions, the five original
+  compatibility controls and strict harness Clippy pass. Actual Task identity
+  is tested only on COW; generalized factory temporal semantics, original P/W,
+  frozen membership, checked decoding and application/native adoption remain
+  unqualified. Root engine pins, manifest and lock are unchanged.
+- H1b routing probe merged in [#751](https://github.com/prisena/prisena/pull/751)
+  as `ba3f67ab`; it grants no application provider or row authority.
 - H2b prepares an Open-only plugin over one literal properties member. The
   existing declaration requires a metadata Function for `metadataPreview`, so
   this inline slice declares only Open/recognize and carries all properties,
