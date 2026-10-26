@@ -25,12 +25,26 @@ Numbered navigation notices are not decision bodies.
 | Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md), [ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Semantic marks and application icon source | [Semantic Mark System](docs/SEMANTIC_MARK_SYSTEM.md), [App Icon Specification](docs/APP_ICON_SPEC.md) | [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md), [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md), [ADR-0098](docs/decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md), [ADR-0105](docs/decisions/0105-admit-the-workbench-marks-into-the-registry.md), [ADR-0111](docs/decisions/0111-give-every-outline-concept-its-own-structure-glyph.md) |
 
+## Planned DuckDB development support
+
+[ADR-0210](docs/decisions/0210-add-local-readonly-duckdb-plugin.md) accepts local
+DuckDB inspection and read-only Query through the generic path. The
+[execution plan](docs/DUCKDB_PLUGIN_PLAN.md) separates source/locking and
+dependency prerequisites, implementation and native acceptance. It adopts no
+dependency or source-authority exception; the default product remains Parquet.
+
 ## Partially superseded records that still carry constraints
 
 - [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   authorizes a new local read-only Paimon development plugin through the generic
   path. [The Paimon plan](docs/PAIMON_PLUGIN_PLAN.md) separates scope, staged
   implementation and native evidence. P0 grants no implementation support.
+
+- [ADR-0213](docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
+  authorizes a new local read-only Hudi development plugin through the generic
+  path. The [Hudi plan](docs/HUDI_PLUGIN_PLAN.md) separates implementation and
+  acceptance; no new dependency or application capability is adopted by H0.
+  ADR-0155's architecture and default Parquet product remain in force.
 
 - [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
   authorizes local read-only Delta Lake and Iceberg development plugins;
@@ -139,6 +153,10 @@ successor notes above and the owning contract before applying an older clause.
 - [ADR-0214: Reintroduce local read-only Paimon through the generic plugin path](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
   — owner-authorized scope on 2026-10-26; dependency selection, implementation
   and source-bound native acceptance remain staged in the Paimon plan.
+
+- [ADR-0213: Reintroduce local read-only Hudi through the generic plugin path](docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
+  — accepted scope on 2026-10-26; implementation, dependency decisions and
+  fresh native acceptance remain separate in the Hudi execution plan.
 
 - [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
   — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
@@ -344,10 +362,12 @@ successor notes above and the owning contract before applying an older clause.
 ## Record policy
 
 [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md)
-owns Paimon read-only scope. Concurrent allocations remain reserved:
-ADR-0210 for DuckDB [#739](https://github.com/prisena/prisena/pull/739),
-ADR-0212 for Iceberg [#731](https://github.com/prisena/prisena/pull/731), and
-ADR-0213 for Hudi [#741](https://github.com/prisena/prisena/pull/741).
+owns Paimon read-only scope.
+[ADR-0210](docs/decisions/0210-add-local-readonly-duckdb-plugin.md) accepts
+DuckDB scope, merged in [#739](https://github.com/prisena/prisena/pull/739), and
+[ADR-0213](docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
+accepts Hudi scope, merged in [#741](https://github.com/prisena/prisena/pull/741).
+ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/pull/731).
 ADR-0215 is reserved for the Paimon bounded-reader dependency/decoder decision;
 the next unreserved record is **ADR-0216**. Archived numbers remain reserved.
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;

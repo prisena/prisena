@@ -27,8 +27,12 @@ primary-key profile, subject to exact reader/admission gates.
 
 Each row is a reviewable slice; split further when a source change, dependency
 policy or native gate warrants it. Open dependent PRs against their predecessor
-when it is unmerged; record that dependency in the PR. The owner's current
-request authorizes commits, pushes and PR creation, not automatic merging.
+when it is unmerged; record that dependency in the PR. The owner's subsequent
+instruction authorizes commits, pushes and PR creation, and permits completed,
+verified PRs to be squash-merged in dependency order, including future stages.
+This changes publication procedure only; independent review and every stage's
+applicable automated and native completion gates still apply. The earlier
+no-automatic-merge statement in ADR-0214 remains its original historical body.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
