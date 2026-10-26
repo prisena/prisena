@@ -53,7 +53,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
-| `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only source preparation (`build-configs/hudi-development.json`), application/native qualification pending; no table validity, timeline, snapshot, Preview, Query or Generate |
+| `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); fresh native qualification pending. No table validity, snapshot, Preview, Query or Generate |
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -62,13 +62,39 @@ the Worker's catalog tests), not with extra repository plugins.
 Hudi has an approved local read-only development scope under
 [ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md).
 Its [separate plan](HUDI_PLUGIN_PLAN.md) covers Open, inspection and COW/MOR
-snapshot Preview/Query through this same interface. The current Open-only source
-captures the literal `.hoodie/hoodie.properties` under a local TableRoot and
-preserves decoded duplicate occurrences and original source windows. All pages
-arrive inline, so there are no retained/live callbacks or metadata-preview
-Function. Scoped properties-only application/native qualification at `c64fb874`
-is recorded in the [native record](research/hudi-properties-native-verification-20261026.md). This intermediate source
-establishes no valid Hudi table or snapshot and does not complete the goal.
+snapshot Preview/Query through this same interface. The Open-only source captures
+the literal `.hoodie/hoodie.properties` under a local TableRoot and preserves
+decoded duplicate occurrences and original source windows. For exact declared
+version/layout pairs 6/1, 8/2 and 9/2 it additionally captures the complete bounded
+immediate active namespace: fixed `.hoodie` for layout 1, or fixed
+`.hoodie/timeline` for layout 2 with an absent/default `hoodie.timeline.path`.
+Other declarations remain properties-only; property paths never direct I/O.
+Layout-2 absence is established from the successful parent listing.
+
+Each active namespace has at most 128 retained entries, 255 UTF-8 bytes per name
+and 32,640 aggregate name bytes; SDK raw-work bounds also count `.` and `..`.
+Every name, native kind and original listing ordinal is retained, with basename
+UTF-8 hex for exact evidence. Canonical instant files have at most 32 KiB each
+and 128 KiB total captured raw payload; unknown noncanonical payloads are unread.
+Properties remain bounded by 64 KiB. There are at most two Discovery listings,
+129 held members, 134 descriptor slots including temporary traversal, 192 KiB
+metadata reads and a 2 MiB combined retained allowance. SDK source/listing work,
+leaf parsing, owned names, Document/encoder and bounded errors have original
+prior component reservations; these are not process RSS bounds. Filename states
+are declarations, without transition reduction or legacy mtime interpretation.
+
+Completed canonical payloads are Required; pending payloads and namespace
+observations are Discovery. The original final capture fence verifies both;
+after publication only Required members are rechecked. A metadata Revision binds
+properties, observed namespaces/member witnesses and exact selected raw bytes;
+it is not a snapshot identity. All pages arrive inline, with 16 names and at
+most 8 KiB original raw bytes per window, so there are no retained/live callbacks
+or metadata-preview Function. Scoped properties-only application/native
+qualification at `c64fb874` is recorded in the
+[native record](research/hudi-properties-native-verification-20261026.md).
+The new active capture requires separate confined and paired native acceptance;
+that older record does not qualify it. No archived history, payload semantics,
+schema, file-slice recipe, valid table or snapshot is established.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).

@@ -1,5 +1,5 @@
-//! Properties-only local Hudi through the generic plugin path.
-//! It supplies no timeline, snapshot, rows or Query semantics.
+//! Bounded local Hudi metadata through the generic plugin path.
+//! Active names and raw payloads supply no snapshot, rows or Query semantics.
 use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::mem::size_of;
@@ -16,7 +16,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
-    LocalSourceWitness,
+    LOCAL_TABLE_LISTING_SCRATCH_BYTES, LocalSourceTreeLimits, LocalSourceWitness,
 };
 use prisena_hudi::{
     MAX_DECODED_BYTES, MAX_INPUT_BYTES, MAX_OCCURRENCES, PropertiesError, PropertiesInspection,
@@ -36,6 +36,10 @@ use declaration::HudiFunctions;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+#[cfg(test)]
+#[path = "test_alloc.rs"]
+mod test_alloc;
+mod timeline_capture;
 pub use declaration::{MANIFEST, create};
 
 const MIB: u64 = 1024 * 1024;
@@ -60,6 +64,7 @@ fn error_working_quote() -> u64 {
         + offset_message) as u64
 }
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
+const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
 const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
 
 pub(crate) struct HudiAdapter {
@@ -69,6 +74,7 @@ pub(crate) struct HudiAdapter {
 struct HudiSession {
     source: FrozenTableInput,
     inspection: PropertiesInspection,
+    timeline: timeline_capture::ActiveTimeline,
 }
 
 impl HudiSession {
@@ -86,6 +92,7 @@ impl HudiSession {
         audit.retained_bytes = audit
             .retained_bytes
             .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add(self.timeline.heap_bytes()? as u64))
             .and_then(|bytes| bytes.checked_add(shell))
             .ok_or_else(|| failure("hudiBudgetExceeded", "Session retention overflowed"))?;
         Ok(audit)
@@ -129,7 +136,7 @@ fn capture_failure(error: CaptureFailure) -> AdapterFailure {
         }
         _ => failure(
             "hudiBudgetExceeded",
-            "Hudi properties capture allowance refused",
+            "Hudi metadata capture allowance refused",
         ),
     }
 }
@@ -217,6 +224,20 @@ fn revision(root_label: &[u8], bytes: &[u8], witness: LocalSourceWitness) -> Str
     format!("hudi-properties-sha256:{:x}", digest.finalize())
 }
 
+fn metadata_revision(
+    properties_revision: &str,
+    timeline: &timeline_capture::ActiveTimeline,
+) -> String {
+    if matches!(timeline.scope, timeline_capture::Scope::PropertiesOnly(_)) {
+        return properties_revision.to_owned();
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"prisena-hudi-metadata-revision-v1\0");
+    digest.update(properties_revision.as_bytes());
+    digest.update(timeline.digest);
+    format!("hudi-metadata-sha256:{:x}", digest.finalize())
+}
+
 impl HudiFunctions for HudiAdapter {
     fn open(
         &self,
@@ -258,6 +279,11 @@ impl HudiFunctions for HudiAdapter {
         let parser_maximum = properties_storage_quote(MAX_INPUT_BYTES, &limits)
             .map_err(quote_failure)?
             .peak_requested_bytes as u64;
+        let timeline_maximum = timeline_capture::working_quote()?;
+        let timeline_document_maximum = document::timeline_working_quote(
+            timeline_capture::MAX_ENTRIES,
+            timeline_capture::MAX_PAYLOAD_TOTAL,
+        )?;
         let document_maximum = document::open_working_quote(
             root.as_os_str().len(),
             job.job_id.len(),
@@ -271,18 +297,24 @@ impl HudiFunctions for HudiAdapter {
         let high_water = retained_limit
             .checked_add(parser_maximum)
             .and_then(|bytes| bytes.checked_add(document_maximum))
+            .and_then(|bytes| bytes.checked_add(timeline_maximum))
+            .and_then(|bytes| bytes.checked_add(timeline_document_maximum))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
             .and_then(|bytes| bytes.checked_add(2 * MAX_INPUT_BYTES as u64))
+            .and_then(|bytes| {
+                bytes.checked_add(64 * 1024 + LOCAL_TABLE_LISTING_SCRATCH_BYTES as u64)
+            })
             .ok_or_else(|| failure("hudiBudgetExceeded", "Properties source quote overflowed"))?;
         let runtime = CaptureRuntime::new(
-            "hudi-properties-only-v1",
+            "hudi-active-metadata-v1",
             CaptureLimits {
                 retained_bytes: retained_limit,
                 accounted_high_water_bytes: high_water,
-                metadata_source_read_bytes: MAX_INPUT_BYTES as u64,
-                witnessed_subjects: 1,
-                provider_paths: 1,
-                opaque_handles: 4,
+                metadata_source_read_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL)
+                    as u64,
+                witnessed_subjects: 3 * timeline_capture::MAX_ENTRIES as u64 + 3,
+                provider_paths: 3 * timeline_capture::MAX_ENTRIES as u64 + 3,
+                opaque_handles: timeline_capture::MAX_ENTRIES as u64 + 6,
                 deadline_millis,
                 max_blocking_tasks: 1,
                 max_open_subjects: 1,
@@ -298,11 +330,17 @@ impl HudiFunctions for HudiAdapter {
             runtime.clone(),
             TableInputLimits {
                 max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
-                max_metadata_bytes: MAX_INPUT_BYTES as u64,
-                max_listings: 1,
-                max_raw_entries: 2,
-                max_members: 1,
-                max_descriptors: 4,
+                max_metadata_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL) as u64,
+                max_listings: 2,
+                max_raw_entries: 2 * (timeline_capture::MAX_ENTRIES + 2),
+                max_members: 1 + timeline_capture::MAX_ENTRIES,
+                max_descriptors: timeline_capture::MAX_ENTRIES + 6,
+                directory: LocalSourceTreeLimits {
+                    raw_entries: timeline_capture::MAX_ENTRIES + 2,
+                    retained_bytes: 64 * 1024,
+                    name_bytes: timeline_capture::MAX_NAME_BYTES,
+                    depth: 3,
+                },
                 max_read_bytes: MAX_INPUT_BYTES,
                 ..TableInputLimits::default()
             },
@@ -312,19 +350,34 @@ impl HudiFunctions for HudiAdapter {
             MAX_INPUT_BYTES as u64,
             &mut || context.authorize_read_attempt(),
         )?;
-        let bytes = capture.metadata_bytes(member)?;
+        let bytes = Arc::clone(capture.metadata_bytes(member)?);
         let parser_quote = properties_storage_quote(bytes.len(), &limits)
             .map_err(quote_failure)?
             .peak_requested_bytes as u64;
         let parser_working = runtime
             .reserve(ResourceDelta::default().working_bytes(parser_quote))
             .map_err(capture_failure)?;
-        let inspection = inspect_properties(bytes, &limits, || {
+        let inspection = inspect_properties(&bytes, &limits, || {
             runtime.check_live().map_err(capture_failure)?;
             context.authorize_read_attempt()
         })
         .map_err(leaf_failure)?;
         context.admit_read_completion()?;
+        let timeline_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(timeline_maximum))
+            .map_err(capture_failure)?;
+        let timeline = timeline_capture::capture(&mut capture, &inspection, &runtime, &mut || {
+            context.authorize_read_attempt()
+        })?;
+        context.admit_read_completion()?;
+        let timeline_document_working = runtime
+            .reserve(
+                ResourceDelta::default().working_bytes(document::timeline_working_quote(
+                    timeline.entries.len(),
+                    timeline.payload_bytes,
+                )?),
+            )
+            .map_err(capture_failure)?;
         let stats = inspection.stats();
         let document_working = runtime
             .reserve(
@@ -338,7 +391,8 @@ impl HudiFunctions for HudiAdapter {
             )
             .map_err(capture_failure)?;
         let witness = capture.member_witness(member)?;
-        let source_revision = revision(root.as_os_str().as_encoded_bytes(), bytes, witness);
+        let properties_revision = revision(root.as_os_str().as_encoded_bytes(), &bytes, witness);
+        let source_revision = metadata_revision(&properties_revision, &timeline);
         let id = format!("session-{}", job.job_id);
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
@@ -350,17 +404,36 @@ impl HudiFunctions for HudiAdapter {
             source_revision,
             file_size: None,
             modified_at: None,
-            warnings: vec![WARNING.into()],
+            warnings: vec![
+                match timeline.scope {
+                    timeline_capture::Scope::PropertiesOnly(_) => WARNING,
+                    _ => ACTIVE_WARNING,
+                }
+                .into(),
+            ],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
         };
-        let document = document::open(&inspection, bytes, &overview);
+        let mut document = document::open(&inspection, &bytes, &overview);
+        document::append_timeline(
+            &mut document,
+            &timeline,
+            |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
+            || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            },
+        )?;
         let private_result = result_payload(
             encode_open_document(overview, document)?,
             job.result_policy.payload_bytes,
         )?;
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
-        let session = HudiSession { source, inspection };
+        let session = HudiSession {
+            source,
+            inspection,
+            timeline,
+        };
         let audit = session.retained_audit()?;
         let semantic = audit
             .retained_bytes
@@ -385,6 +458,9 @@ impl HudiFunctions for HudiAdapter {
             .source
             .verify(&runtime, &mut || context.authorize_read_attempt())?;
         let audit = publication.retained_audit(publication.session().retained_audit()?)?;
+        drop(bytes);
+        drop(timeline_document_working);
+        drop(timeline_working);
         drop(document_working);
         drop(parser_working);
         drop(error_working);

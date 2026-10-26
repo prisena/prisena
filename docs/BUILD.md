@@ -366,7 +366,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `hudi-development.json` | `parquet` and the properties-only `hudi` Open preparation; application/native qualification pending. Query, Generate and `testControls` remain available for Parquet only |
+| `hudi-development.json` | `parquet` and the bounded active-metadata `hudi` Open preparation; fresh active-capture native qualification pending. Query, Generate and `testControls` remain available for Parquet only |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 

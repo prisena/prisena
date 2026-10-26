@@ -38,7 +38,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names qualified in #750; directory/table semantics unfinished |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762. Active namespace/raw capture is implemented with focused tests, awaiting full automated and fresh native acceptance; snapshot/table semantics unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -245,3 +245,20 @@ probe or old acceptance is relabelled as new native evidence.
   binds source/logs and the [leaf guide](../crates/prisena-hudi/TIMELINE.md)
   owns the profile. No native directory capture, payload, snapshot selection or
   row authority is added; H2's semantic/capture work remains incomplete.
+
+- H2d adds pure bounded v6 commit/replacecommit JSON declarations in
+  [#762](https://github.com/prisena/prisena/pull/762), source `47281367`,
+  squash merge `384af331` with an identical qualified tree.
+  The fixed staged decoder and neutral shared JSON extensions preserve baseline
+  APIs and tests; Hudi 56, JSON 21 and unchanged Paimon 51 units, strict focused
+  checks, source/fixture bindings and independent review pass. Full locked workspace checks pass: 1,715 tests (including one doc test),
+  zero failures and 24 ignored, strict workspace/all-targets Clippy and format.
+  No source, snapshot or row authority is granted.
+- The next active-metadata source uses only literal `.hoodie` / `.hoodie/timeline`
+  with fixed declared profiles. It retains complete bounded namespace evidence
+  and selected raw payloads, without payload interpretation or state reduction.
+  Initial focused native 25 units pass, including Document shape/window/hex
+  evidence and requested-Layout/cancellation prefixes. Actual factory Host
+  checks cover nonempty v6/v8/v9 sources and unsafe/limit/recovery cases. Full
+  checks, exact-source confined Worker and paired macOS acceptance are pending;
+  the `c64fb874` properties-only record is not reused for this source.

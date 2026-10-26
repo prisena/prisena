@@ -55,7 +55,7 @@ fn driver(plugin: &str) -> Driver {
         #[cfg(feature = "plugin-hudi")]
         "hudi" => Driver {
             source: "hudi-properties-only",
-            rows: 0, // Unused: this properties-only declaration admits no rows.
+            rows: 0, // Unused: this metadata-only declaration admits no rows.
             open: "hudi.open.v1",
             query_tables: &[],
             cases: vec![],

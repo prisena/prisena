@@ -5,6 +5,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Extend the local Hudi development Open source with bounded fixed active
+  namespace capture, original filename declarations and inline raw instant
+  payload windows. This source has no state reduction, archived history,
+  payload/schema interpretation, snapshot or row authority; fresh confined and
+  paired native acceptance remains pending. Properties-only acceptance stays
+  bound to its earlier source.
+- Add source-neutral bounded Hudi v6 commit/replacecommit declarations over the
+  shared JSON grammar, preserving original ranges and unknown nodes without a
+  DOM or heap strings. It enables no application snapshot, Preview or Query.
+
 - Add a generic local Hudi properties-only Open plugin with inline decoded
   occurrences and original hex/Bytes pages, a development selection and bounded
   descriptor-backed capture. Scoped properties-only native qualification is
