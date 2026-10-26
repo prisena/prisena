@@ -25,6 +25,14 @@ Numbered navigation notices are not decision bodies.
 | Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md), [ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Semantic marks and application icon source | [Semantic Mark System](docs/SEMANTIC_MARK_SYSTEM.md), [App Icon Specification](docs/APP_ICON_SPEC.md) | [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md), [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md), [ADR-0098](docs/decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md), [ADR-0105](docs/decisions/0105-admit-the-workbench-marks-into-the-registry.md), [ADR-0111](docs/decisions/0111-give-every-outline-concept-its-own-structure-glyph.md) |
 
+## Planned DuckDB development support
+
+[ADR-0210](docs/decisions/0210-add-local-readonly-duckdb-plugin.md) accepts local
+DuckDB inspection and read-only Query through the generic path. The
+[execution plan](docs/DUCKDB_PLUGIN_PLAN.md) separates source/locking and
+dependency prerequisites, implementation and native acceptance. It adopts no
+dependency or source-authority exception; the default product remains Parquet.
+
 ## Partially superseded records that still carry constraints
 
 - [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
