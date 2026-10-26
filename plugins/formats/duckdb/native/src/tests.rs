@@ -27,6 +27,11 @@ use tempfile::TempDir;
 
 use crate::document::CatalogRequest;
 
+#[path = "preview_tests.rs"]
+mod preview;
+#[path = "query_tests.rs"]
+mod rows;
+
 // The leaf has a process-wide finite native-owner cap. These tests serialize
 // their independent fixture readers rather than racing that unrelated limit.
 static NATIVE_FIXTURE: Mutex<()> = Mutex::new(());

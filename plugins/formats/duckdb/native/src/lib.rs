@@ -29,6 +29,16 @@ use declaration::DuckdbFunctions;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+// The row implementation is exercised before its capabilities are declared.
+// Enabling the production modules/declaration is a separate verified step.
+#[cfg(test)]
+mod preview;
+#[cfg(test)]
+mod query_catalog;
+#[cfg(test)]
+mod query_provider;
+#[cfg(test)]
+mod query_resources;
 #[cfg(test)]
 mod tests;
 pub use declaration::{MANIFEST, create};

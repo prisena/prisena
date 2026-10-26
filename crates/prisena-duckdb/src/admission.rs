@@ -38,7 +38,36 @@ struct Book {
     references: AtomicUsize,
     limit: usize,
     counters: Mutex<Counters>,
+    keeper: ManuallyDrop<Keeper>,
 }
+
+/// Erase an original external payment without retaining a source or runtime.
+/// The typed keeper allocation is freed before its payment payload is dropped.
+struct Keeper {
+    pointer: NonNull<()>,
+    release: unsafe fn(NonNull<()>),
+}
+
+unsafe fn release_keeper<K>(pointer: NonNull<()>) {
+    let pointer = pointer.cast::<K>();
+    // SAFETY: created exclusively by new_retaining with this exact K/Layout.
+    let keeper = unsafe { pointer.as_ptr().read() };
+    if std::mem::size_of::<K>() != 0 {
+        unsafe { dealloc(pointer.as_ptr().cast(), Layout::new::<K>()) };
+    }
+    drop(keeper);
+}
+
+// The pinned macOS64 std Mutex lazily allocates one pthread_mutex_t. Keep its
+// selected-source charge until actual Mutex destruction; no caller can reuse
+// it when merely releasing the protected payload. Row cohort allocator gates
+// must verify this together with the new keeper/control constructors.
+pub(crate) const NATIVE_MUTEX_BYTES: usize =
+    if cfg!(all(target_os = "macos", target_pointer_width = "64")) {
+        64
+    } else {
+        0
+    };
 
 /// Sharing is fallible only at refcount overflow. The account's own allocation
 /// uses an exact Layout and is included in retained capacity at construction.
@@ -51,28 +80,69 @@ unsafe impl Sync for ManagedBudget {}
 
 impl ManagedBudget {
     pub fn new(limit: usize) -> Result<Self> {
+        Self::new_retaining(limit, ())
+    }
+
+    /// Exact Rust layouts plus the selected native Mutex control. This grants
+    /// no parent allowance; the caller must already own the original payment.
+    pub fn control_bytes<K>() -> Result<usize> {
+        Layout::new::<Book>()
+            .size()
+            .checked_add(Layout::new::<K>().size())
+            .and_then(|bytes| bytes.checked_add(NATIVE_MUTEX_BYTES))
+            .ok_or_else(|| Error::new(ErrorCode::InvalidLimits, "managed-account-layout"))
+    }
+
+    /// Keep one prior payment through every managed value/raw Arrow alias.
+    /// A keeper is ownership, not another allocation or source allowance.
+    pub(crate) fn new_retaining<K: Send + Sync + 'static>(limit: usize, keeper: K) -> Result<Self> {
         let layout = Layout::new::<Book>();
-        if limit < layout.size() || limit > 64 * 1024 * 1024 {
+        let retained = Self::control_bytes::<K>()?;
+        if limit < retained || limit > 64 * 1024 * 1024 {
             return Err(Error::new(ErrorCode::InvalidLimits, "managed-capacity"));
         }
         // Admission precedes this first allocation; there is no parent account
         // or process-wide/RSS claim hidden in this finite per-operation limit.
         let raw = NonNull::new(unsafe { alloc(layout) }.cast::<Book>())
             .ok_or_else(|| Error::new(ErrorCode::AllocationFailed, "managed-account"))?;
+        let keeper_pointer = if std::mem::size_of::<K>() == 0 {
+            NonNull::<K>::dangling()
+        } else {
+            match NonNull::new(unsafe { alloc(Layout::new::<K>()) }.cast::<K>()) {
+                Some(pointer) => pointer,
+                None => {
+                    unsafe { dealloc(raw.as_ptr().cast(), layout) };
+                    return Err(Error::new(ErrorCode::AllocationFailed, "managed-keeper"));
+                }
+            }
+        };
         unsafe {
+            keeper_pointer.as_ptr().write(keeper);
             raw.as_ptr().write(Book {
                 references: AtomicUsize::new(1),
                 limit,
                 counters: Mutex::new(Counters {
                     live: 0,
                     allocations: 0,
-                    retained: layout.size(),
-                    peak: layout.size(),
+                    retained,
+                    peak: retained,
                     fenced: false,
+                }),
+                keeper: ManuallyDrop::new(Keeper {
+                    pointer: keeper_pointer.cast(),
+                    release: release_keeper::<K>,
                 }),
             });
         }
-        Ok(Self(raw))
+        let account = Self(raw);
+        // Initialize the already-paid native Mutex before publication.
+        drop(account.book().counters.lock().map_err(|_| {
+            Error::new(
+                ErrorCode::AccountingUnavailable,
+                "managed-account-initialize",
+            )
+        })?);
+        Ok(account)
     }
 
     fn book(&self) -> &Book {
@@ -116,7 +186,7 @@ impl ManagedBudget {
         })
     }
 
-    fn reserve(&self, amount: usize) -> Result<Lease> {
+    pub(crate) fn reserve(&self, amount: usize) -> Result<Lease> {
         let account = self.share()?;
         let b = self.book();
         let mut c = b
@@ -178,10 +248,7 @@ impl ManagedBudget {
         let data_layout = Layout::from_size_align(len, alignment)
             .map_err(|_| Error::new(ErrorCode::InvalidLimits, "managed-layout"))?;
         let owner_layout = Layout::new::<BufferOwner>();
-        let bytes = owner_layout
-            .size()
-            .checked_add(data_layout.size())
-            .ok_or_else(|| Error::new(ErrorCode::CapacityExceeded, "managed-layout"))?;
+        let bytes = Self::allocation_bytes(len, alignment)?;
         let lease = self.reserve(bytes)?;
         let raw = NonNull::new(unsafe { alloc(owner_layout) }.cast::<BufferOwner>())
             .ok_or_else(|| Error::new(ErrorCode::AllocationFailed, "managed-owner"))?;
@@ -212,6 +279,15 @@ impl ManagedBudget {
         Ok(ManagedBytesBuilder(ManagedBytes(raw)))
     }
 
+    pub(crate) fn allocation_bytes(len: usize, alignment: usize) -> Result<usize> {
+        let layout = Layout::from_size_align(len, alignment)
+            .map_err(|_| Error::new(ErrorCode::InvalidLimits, "managed-layout"))?;
+        Layout::new::<BufferOwner>()
+            .size()
+            .checked_add(layout.size())
+            .ok_or_else(|| Error::new(ErrorCode::CapacityExceeded, "managed-layout"))
+    }
+
     pub fn copy(&self, value: &[u8]) -> Result<ManagedBytes> {
         let mut buffer = self.allocate(value.len(), 1)?;
         buffer.as_mut_slice().copy_from_slice(value);
@@ -232,14 +308,18 @@ impl Drop for ManagedBudget {
             fence(Ordering::Acquire);
             // No handle or lease can access the book after its last reference.
             unsafe {
+                let keeper = ManuallyDrop::take(&mut self.0.as_mut().keeper);
                 std::ptr::drop_in_place(self.0.as_ptr());
                 dealloc(self.0.as_ptr().cast(), Layout::new::<Book>());
+                // Book/native Mutex and keeper node are physically gone before
+                // the original parent payment can be returned.
+                (keeper.release)(keeper.pointer);
             }
         }
     }
 }
 
-struct Lease {
+pub(crate) struct Lease {
     account: ManagedBudget,
     amount: usize,
 }
@@ -281,6 +361,10 @@ impl ManagedBytes {
     }
     pub fn as_slice(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(self.owner().data.as_ptr(), self.owner().len) }
+    }
+    #[cfg(feature = "native")]
+    pub(crate) fn belongs_to(&self, account: &ManagedBudget) -> bool {
+        self.owner().lease.account.0 == account.0
     }
     pub fn as_str(&self) -> Result<&str> {
         std::str::from_utf8(self.as_slice())
@@ -387,6 +471,28 @@ impl<T> ManagedVec<T> {
     pub(crate) fn as_slice(&self) -> &[T] {
         unsafe { std::slice::from_raw_parts(self.data.as_ptr(), self.len) }
     }
+
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+        // SAFETY: the vector is uniquely borrowed and len elements are initialized.
+        unsafe { std::slice::from_raw_parts_mut(self.data.as_ptr(), self.len) }
+    }
+
+    pub(crate) fn swap_remove(&mut self, index: usize) -> T {
+        assert!(index < self.len);
+        // SAFETY: both indexed elements are initialized; reduce len before a
+        // returned owner can run its destructor or recursively release credit.
+        unsafe {
+            let value = self.data.as_ptr().add(index).read();
+            self.len -= 1;
+            if index != self.len {
+                self.data
+                    .as_ptr()
+                    .add(index)
+                    .write(self.data.as_ptr().add(self.len).read());
+            }
+            value
+        }
+    }
 }
 // SAFETY: the unique owner mutates only through &mut; all initialized elements
 // follow T's thread guarantees and no reference outlives this storage.
@@ -418,6 +524,8 @@ pub(crate) struct ManagedOwner<T>(NonNull<OwnerNode<T>>);
 #[cfg(feature = "native")]
 struct OwnerNode<T> {
     references: AtomicUsize,
+    /// Includes one collective weak reference while any strong handle exists.
+    weak: AtomicUsize,
     payload: ManuallyDrop<T>,
     lease: ManuallyDrop<Lease>,
 }
@@ -432,6 +540,7 @@ impl<T> ManagedOwner<T> {
         unsafe {
             raw.as_ptr().write(OwnerNode {
                 references: AtomicUsize::new(1),
+                weak: AtomicUsize::new(1),
                 payload: ManuallyDrop::new(value),
                 lease: ManuallyDrop::new(lease),
             });
@@ -452,6 +561,80 @@ impl<T> ManagedOwner<T> {
             .map_err(|_| Error::new(ErrorCode::CounterOverflow, "native-owner-handles"))?;
         Ok(Self(self.0))
     }
+
+    pub(crate) fn downgrade(&self) -> Result<ManagedWeak<T>> {
+        let node = unsafe { self.0.as_ref() };
+        node.weak
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                n.checked_add(1).filter(|n| *n <= isize::MAX as usize)
+            })
+            .map_err(|_| Error::new(ErrorCode::CounterOverflow, "native-weak-handles"))?;
+        Ok(ManagedWeak(self.0))
+    }
+}
+
+/// Unlike a weak-count observer, this actual weak owner keeps the original
+/// node's payment live until the allocation itself is physically freed.
+#[cfg(feature = "native")]
+pub(crate) struct ManagedWeak<T>(NonNull<OwnerNode<T>>);
+#[cfg(feature = "native")]
+unsafe impl<T: Send + Sync> Send for ManagedWeak<T> {}
+#[cfg(feature = "native")]
+unsafe impl<T: Send + Sync> Sync for ManagedWeak<T> {}
+#[cfg(feature = "native")]
+impl<T> ManagedWeak<T> {
+    pub(crate) fn share(&self) -> Result<Self> {
+        // A weak may outlive T. Borrow only the live atomic, never OwnerNode/T.
+        let weak = unsafe { &*std::ptr::addr_of!((*self.0.as_ptr()).weak) };
+        weak.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            n.checked_add(1).filter(|n| *n <= isize::MAX as usize)
+        })
+        .map_err(|_| Error::new(ErrorCode::CounterOverflow, "native-weak-handles"))?;
+        Ok(Self(self.0))
+    }
+    pub(crate) fn upgrade(&self) -> Result<Option<ManagedOwner<T>>> {
+        let references = unsafe { &*std::ptr::addr_of!((*self.0.as_ptr()).references) };
+        let mut strong = references.load(Ordering::Acquire);
+        loop {
+            if strong == 0 {
+                return Ok(None);
+            }
+            let next = strong
+                .checked_add(1)
+                .filter(|n| *n <= isize::MAX as usize)
+                .ok_or_else(|| Error::new(ErrorCode::CounterOverflow, "native-owner-handles"))?;
+            match references.compare_exchange_weak(
+                strong,
+                next,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(Some(ManagedOwner(self.0))),
+                Err(current) => strong = current,
+            }
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+unsafe fn release_owner_weak<T>(pointer: NonNull<OwnerNode<T>>) {
+    // The explicit/implicit weak owns the node, including its lease. The
+    // payload has already dropped before the implicit weak can be released.
+    let weak = unsafe { &*std::ptr::addr_of!((*pointer.as_ptr()).weak) };
+    if weak.fetch_sub(1, Ordering::Release) == 1 {
+        fence(Ordering::Acquire);
+        unsafe {
+            let lease = ManuallyDrop::take(&mut *std::ptr::addr_of_mut!((*pointer.as_ptr()).lease));
+            dealloc(pointer.as_ptr().cast(), Layout::new::<OwnerNode<T>>());
+            drop(lease);
+        }
+    }
+}
+#[cfg(feature = "native")]
+impl<T> Drop for ManagedWeak<T> {
+    fn drop(&mut self) {
+        unsafe { release_owner_weak(self.0) };
+    }
 }
 // SAFETY: handles expose only shared references; mutation is owned by T's own
 // synchronization. The node and original debit live until the last handle.
@@ -470,11 +653,8 @@ impl<T> Drop for ManagedOwner<T> {
         {
             fence(Ordering::Acquire);
             unsafe {
-                let node = self.0.as_mut();
-                ManuallyDrop::drop(&mut node.payload);
-                let lease = ManuallyDrop::take(&mut node.lease);
-                dealloc(self.0.as_ptr().cast(), Layout::new::<OwnerNode<T>>());
-                drop(lease);
+                ManuallyDrop::drop(&mut *std::ptr::addr_of_mut!((*self.0.as_ptr()).payload));
+                release_owner_weak(self.0);
             }
         }
     }
@@ -485,7 +665,9 @@ mod tests {
     use super::*;
     #[test]
     fn exact_and_one_less_precede_allocation_and_aliases_keep_the_same_original_debit() {
-        let quote = Layout::new::<Book>().size() + Layout::new::<BufferOwner>().size() + 100;
+        let quote = ManagedBudget::control_bytes::<()>().unwrap()
+            + Layout::new::<BufferOwner>().size()
+            + 100;
         let exact = ManagedBudget::new(quote).unwrap();
         let bytes = exact.copy(&[7; 100]).unwrap();
         assert_eq!(exact.snapshot().unwrap().remaining, 0);
@@ -574,7 +756,8 @@ mod tests {
                 self.drops.fetch_add(1, Ordering::SeqCst);
             }
         }
-        let quote = Layout::new::<Book>().size() + Layout::new::<OwnerNode<Payload>>().size();
+        let quote = ManagedBudget::control_bytes::<()>().unwrap()
+            + Layout::new::<OwnerNode<Payload>>().size();
         let budget = ManagedBudget::new(quote).unwrap();
         let drops = std::sync::Arc::new(AtomicUsize::new(0));
         let owner = ManagedOwner::new(
@@ -591,6 +774,100 @@ mod tests {
         assert_eq!(budget.snapshot().unwrap().remaining, 0);
         drop(alias);
         assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert_eq!(budget.snapshot().unwrap().live_capacity, 0);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn last_weak_keeps_the_original_keeper_after_payload_and_all_strong_handles_end() {
+        struct KeeperProbe(std::sync::Arc<AtomicUsize>);
+        impl Drop for KeeperProbe {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        struct PayloadProbe(std::sync::Arc<AtomicUsize>);
+        impl Drop for PayloadProbe {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let keeper_drops = std::sync::Arc::new(AtomicUsize::new(0));
+        let payload_drops = std::sync::Arc::new(AtomicUsize::new(0));
+        let budget = ManagedBudget::new_retaining(4096, KeeperProbe(keeper_drops.clone())).unwrap();
+        let owner = ManagedOwner::new(&budget, PayloadProbe(payload_drops.clone())).unwrap();
+        let weak = owner.downgrade().unwrap();
+        let debit = budget.snapshot().unwrap().live_capacity;
+        drop(owner);
+        assert_eq!(payload_drops.load(Ordering::SeqCst), 1);
+        assert!(weak.upgrade().unwrap().is_none());
+        assert_eq!(budget.snapshot().unwrap().live_capacity, debit);
+        drop(budget);
+        assert_eq!(keeper_drops.load(Ordering::SeqCst), 0);
+        drop(weak);
+        assert_eq!(keeper_drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_weak_never_borrows_or_resurrects_a_payload_while_its_drop_is_paused() {
+        struct Payload {
+            entered: std::sync::Arc<std::sync::Barrier>,
+            finish: std::sync::Arc<std::sync::Barrier>,
+        }
+        impl Drop for Payload {
+            fn drop(&mut self) {
+                self.entered.wait();
+                self.finish.wait();
+            }
+        }
+        let entered = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let finish = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let budget = ManagedBudget::new(4096).unwrap();
+        let owner = ManagedOwner::new(
+            &budget,
+            Payload {
+                entered: entered.clone(),
+                finish: finish.clone(),
+            },
+        )
+        .unwrap();
+        let weak = owner.downgrade().unwrap();
+        let debit = budget.snapshot().unwrap().live_capacity;
+        let dropping = std::thread::spawn(move || drop(owner));
+        entered.wait();
+        let shared = weak.share().unwrap();
+        assert!(weak.upgrade().unwrap().is_none());
+        assert!(shared.upgrade().unwrap().is_none());
+        drop(shared);
+        assert_eq!(budget.snapshot().unwrap().live_capacity, debit);
+        finish.wait();
+        dropping.join().unwrap();
+        assert_eq!(budget.snapshot().unwrap().live_capacity, debit);
+        drop(weak);
+        assert_eq!(budget.snapshot().unwrap().live_capacity, 0);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn native_reference_overflow_refuses_without_changing_either_counter() {
+        let budget = ManagedBudget::new(4096).unwrap();
+        let owner = ManagedOwner::new(&budget, ()).unwrap();
+        let weak = owner.downgrade().unwrap();
+        let strong_count = unsafe { &*std::ptr::addr_of!((*owner.0.as_ptr()).references) };
+        let weak_count = unsafe { &*std::ptr::addr_of!((*owner.0.as_ptr()).weak) };
+        strong_count.store(isize::MAX as usize, Ordering::Relaxed);
+        assert!(owner.share().is_err());
+        assert!(weak.upgrade().is_err());
+        assert_eq!(strong_count.load(Ordering::Relaxed), isize::MAX as usize);
+        strong_count.store(1, Ordering::Relaxed);
+        weak_count.store(isize::MAX as usize, Ordering::Relaxed);
+        assert!(owner.downgrade().is_err());
+        assert!(weak.share().is_err());
+        assert_eq!(weak_count.load(Ordering::Relaxed), isize::MAX as usize);
+        weak_count.store(2, Ordering::Relaxed);
+        drop(owner);
+        drop(weak);
         assert_eq!(budget.snapshot().unwrap().live_capacity, 0);
     }
 }

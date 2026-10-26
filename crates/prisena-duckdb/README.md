@@ -2,9 +2,11 @@
 
 This is an **unaccepted implementation candidate** for proposed
 [ADR-0218](../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
-The development Open/MetadataPreview plugin integration is in progress; it has
-no completed native application acceptance. No row scan/provider or product
-promotion is admitted. User SQL remains owned by the shared DataFusion executor.
+The development Open/MetadataPreview plugin is source-wired. A projected
+streaming reader/provider is an implementation candidate; its new managed
+allocation, execution and paired native application gates remain required.
+No row acceptance or product promotion follows from earlier catalog evidence.
+User SQL remains owned by the shared DataFusion executor.
 
 The default feature is empty. Pure limits, identifiers and managed-capacity
 tests compile no C++. Explicit `native` selects exact `libduckdb-sys 1.20000.0`,
@@ -90,18 +92,31 @@ normalized native metadata, not evidence that the original DDL spelled them
 explicitly. Text is a normalized declaration, not raw DDL or observed data
 validity. Views report constraints uncollected rather than an empty declaration.
 
-Every relation currently reports row unavailability: a view, generated column,
-unsupported native type, or `ReaderNotImplemented`. Metadata type recognition
-includes common integer/float/bool/text/blob/date/timestamp families, but it
-does not qualify a conversion or advertise a callable Query relation. Macros
-are not invoked or treated as base-table providers. A future provider must
-admit each callable relation before advertising it through the SDK catalog.
+Whole-table eligibility requires an actual base table, no generated column,
+and supported types for every column. Eligible tables expose their full native-
+ordinal Arrow schema; unsupported tables and views remain explicit metadata.
+`RowAvailability::Available` describes this candidate reader's closed policy,
+not completed native acceptance or automatic SDK Query publication. Macros
+are never invoked or treated as base-table providers.
 
-Future scans need independent connections/cursors and only per-call native
-serialization. Never hold the database mutex while a bounded producer waits
-or a consumer retains batches. Interrupt aliases must strongly upgrade the
-complete FD owner and synchronize the exact connection/operation generation.
-The current leaf implements no interrupt handle or scan promise.
+`Database::scan` accepts only a live opaque `TableId` and admitted original
+column ordinals. Its quoted fixed base-column SQL accepts no native filter,
+user SQL, function or LIMIT. Reordered/repeated projections are supported;
+an empty projection uses literal `SELECT 1` and actual native row counts in
+zero-column batches. Ordinary defaults remain stored declarations rather than
+projected expressions. UTF-8 values preserve embedded NUL; BLOB values copy
+their original byte lengths. Native date/timestamp infinities refuse explicitly.
+There is no full-result materialization or MemTable.
+
+Each cursor owns a fresh connection, with at most eight active cursors per
+database. Excess admission refuses instead of waiting for a slot. Construction
+submits a streaming pending result without executing tasks/fetching; the caller
+can register the weak stop handle before the first `next_batch`. Individual
+native calls hold a short gate released before a returned batch or bounded
+channel wait. Stop upgrades the complete owner and synchronizes its exact
+connection generation with interrupt/disconnect. Chunk/result/pending/prepared/
+connection teardown precedes original database/FD release, including failures.
+EOF, explicit close and Drop are idempotent.
 
 ## Managed capacity and explicit limits
 
@@ -121,15 +136,48 @@ zero. Feature adoption must reject Arrow `pool` until its control shape is
 separately reviewed. This is not a guessed `blocking_source` working allowance;
 the SDK's funding and drain contracts remain unchanged.
 
+The candidate scan account consumes one actual prior working payment as an
+opaque keeper and enforces one cumulative `ScanLimits::working_bytes()` cap.
+Fixed registries strongly anchor original Array and Buffer nodes. Unique nodes
+can be physically freed before reusable control tickets return; a weak Array
+alias prevents that retirement. Raw Buffer slices preserve their data payment.
+UTC datatype strings have separate strong anchors and paid controls: cloning a
+datatype or retaining a weak timezone alias cannot release that debit merely
+because the outer Array becomes unique. Schema-side timezone ownership needs
+the caller's corresponding original planning owner.
+Stop-control weak nodes retain their debit through last-strong payload Drop
+until last-weak physical deallocation. The keeper allocation and paid native
+Mutex storage also retire before releasing the original external payment.
+
+`ScanValueRetirement` contains only values/account state, never source,
+Database, Job or runtime. Source quiescence does not establish value retirement.
+Caller integration must retain this state through actual consumer destruction
+and poison the original account before abandoning a failed retirement. The
+canonical retainer-owned handoff is ADR-0222; its integration with the candidate
+anchor registry remains pending. Earlier draft callback work is not asserted
+as the accepted public contract.
+
+All opaque Schema/Fields/RecordBatch container storage remains an explicit
+bounded framework boundary. Constructor/overlap footprint is withheld before
+construction for the account lifetime; Field payload uniqueness does not prove
+private Fields Arc-slice destruction. This exception contains no source row
+buffers or Array/Buffer controls and supplies no complete opaque-container
+allocator/account-zero proof. Administrative registry storage remains paid
+until the last retirement handle Drop.
+
 Defaults are hard ceilings that a caller may narrow: original file 16 GiB;
 64 schemas; 256 retained tables/views combined; 4,096 base columns total and
 64 per base table; 4,096 retained constraints total and at most 64 native parsed
 constraints per base table before filtering derived backreferences; identifier
 1,024 UTF-8 bytes; other fields at most 4,096 bytes; copied metadata 8 MiB; managed
 Open/catalog capacity 64 MiB. A count/length overflow refuses the entire
-catalog. The scan-limit value type describes a future ceiling of 8,192 rows,
-1 MiB buffers, 4,096 bytes per variable cell and 16 MiB managed capacity per
-scan; no row decoder currently enforces or publishes that path.
+catalog. The candidate decoder enforces at most 8,192 rows, 1 MiB combined
+data/offset/validity buffers, 4,096 bytes per selected variable cell, 4,096 live
+Buffer slots, 4,096 live Array slots and 16 MiB cumulative managed capacity per
+scan. Limits may narrow. Partial native-chunk windows fit the combined buffer
+cap. Unselected columns are not projected into native chunks or copied into
+Arrow; a selected oversized cell refuses. Registry/decoder overlap uses the
+same original working payment, not an additional allowance.
 
 C++ catalog/expression/storage allocations, decompression, native error
 construction, allocator overhead, total RSS and actual physical reads remain

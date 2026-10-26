@@ -707,6 +707,23 @@ or provider-row admission. ADR-0206 remains Proposed. The
 
 ## Query
 
+The current source adopts the canonical value-only `RetainedValueOwner` from
+[accepted ADR-0222](https://github.com/prisena/prisena/blob/main/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md).
+The guard lends an existing admitted Arc once, before planning; the same owner
+is cloned into retention before schema measurement and held by a private bound
+Job continuation until its runtime, providers and encoder consumers have gone,
+including errors and unwind. Retained schema/batches drop before their hold.
+This adds no source, Session, Task or runtime authority and creates no allowance.
+Source shutdown/final verification remains separate and earlier. Escaped bare
+Arrow or schema aliases require their own original covering payment.
+
+The [DuckDB P5 candidate](research/duckdb-row-source-candidate-20261027.md) composes
+that hold with value-only strong retirement anchors and original P/W ownership.
+An invariant refusal retains all original value/payment state, so the real
+Query account cannot report zero or reuse that credit. It does not retain a
+source to extend value life. Its adapter paths are test-only; metadata checks
+are not native row, allocation-completeness or application acceptance.
+
 The neutral SDK Query binding has two closed layouts. Existing adapters retain
 `QueryTable` through the default `query_binding` hook; database adapters return
 `QueryBinding::Schemas(QueryCatalog)` with bounded owned schema/table components.
