@@ -15,9 +15,9 @@ licenses, modes, symlinks and checked patches remain unchanged. The root lock
 adds 56 registry and three inventorypath identities while retaining every prior
 external identity; [BUILD](../../docs/BUILD.md) owns the exact graph and gates.
 
-The current dependency source `e44b5a73` passes its application compiler/strict/
+The frozen dependency source `e44b5a73` passes its application compiler/strict/
 selection and source-bound Complete/backend gates; independent current Null40/
-Deflate41 modes retain their separate 54/60-artifact proofs. The current ordinary
+Deflate41 modes retain their separate 54/60-artifact proofs. Its ordinary
 Host `27877ff8…` / Worker `d59e25dd…` app is bound to the qualified release73
 cohort by `native-postcleanup-current-05-tail`; fresh scoped native compatibility
 on that exact pair passes, including Query/cancel/revision recovery, appearance,
@@ -28,6 +28,14 @@ source/P-C/W, complete capture and row admission remain separate; dependency
 qualification grants no new format/source authority. Production Iceberg still
 reads selected JSON only. The source mechanism and finite fixture boundaries
 below remain unchanged.
+
+The newer dependency synchronization `7c7d7f02` separately passes its actual
+four independent modes, ordinary73-artifact cohort, Saved-app11 compatibility
+cases and scoped native checks on Host `3db6a112…` / Worker `59f47251…`.
+[Its exact record](../../docs/research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27)
+retains all earlier identities, the separate Avro Sample rows Document
+supplement and the unobserved minimum Raw-scroll limit. It grants no
+Complete format/source or table-row authority.
 
 **Historical independent source verification, 2026-10-24.** The expanded locked/offline
 `checks/` library suite passes 40 null-mode tests and 41 native-deflate tests

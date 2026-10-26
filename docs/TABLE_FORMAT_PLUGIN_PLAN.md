@@ -2143,3 +2143,23 @@ startup of the same bundle. Original stopped rounds remain non-passes.
 keeps both parent identities, new lock37c8d213, artifact/Worker chain and native
 process cohorts distinct. This completes the dependency slice, not P4–P8 or
 production Delta/Iceberg rows; those remain separate work in#738.
+
+
+### Iceberg dependency main2e synchronization — verified source7c
+
+Exact `7c7d7f02`, lock5d9093f8, now passes the new combined-source qualification:
+frontend2405/workspace1883, strict/selected Worker166/wire/Host, full Worker
+selection matrix, all frontend selections, four newly executed independent
+Delta43/89 and Iceberg40/41 modes with54/60 artifacts, and a real ordinary
+release73-artifact proof. The new Saved Host `3db6a112…` / Worker `59f47251…`
+is bound through the actual Worker chain. Eleven fresh compatibility tests
+(10 spawned plus one semantic companion) pass with all source/bundle guards.
+Fresh scoped native SQL/Plan/Profile, Parquet Preview, Delta checkpoint Bytes,
+Iceberg wide-ID Properties/Raw, cancel/read-only/revision recovery, three themes,
+400×270, retained Runs, source-FD zero and normal Quit pass. A separate
+same-bundle Avro First rows Document supplement verifies all three rows and15
+columns, Unicode/Union values,400×270 and a second clean Quit. Minimum-window
+Raw scrolling remains unobserved and excluded. [The exact7c record](research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27)
+preserves prior e44/8d and interrupted results; later mainca2114 is outside
+this verified ancestry. This dependency slice adds no
+Complete source/P-C/W or production table-row authority; P4–P8 remain separate.

@@ -92,6 +92,15 @@ new-run label. The selection record preserves exact gates, source scopes,
 stopped attempts and both new native process cohorts. No table-row capability
 is granted by this post-sync dependency qualification.
 
+The subsequent main2e source `7c7d7f02`, root lock815/SHA `5d9093f8…`, now
+passes newly executed application/selection, four independent modes and73-artifact
+qualification. The new Saved Host `3db6a112…` / Worker `59f47251…` passes11
+compatibility tests and scoped native checks, including source-FD zero and
+normal Quit. A separate same-bundle Avro First rows Document supplement also
+passes; minimum-window Raw scrolling remains excluded. [The current-source record](research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27)
+keeps exact commands, hashes and earlier partial results separate; this remains
+dependency compatibility, with production table rows None.
+
 ### Planned DuckDB development selection
 
 [The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only

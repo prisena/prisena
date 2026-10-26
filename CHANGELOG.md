@@ -5,6 +5,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Revalidate Iceberg dependency compatibility at exact main2e source7c with new
+  application, four independent-mode and artifact gates,11 compatibility tests
+  and fresh scoped native checks on the newly bound Saved app. Preserve earlier
+  failed/partial results and record the separate Avro First rows Document
+  supplement; minimum Raw scrolling remains unobserved. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27).
+
 - Complete Iceberg dependency compatibility after source8d synchronization with
   main: retain both parent identity/edge sets, execute the full affected matrix,
   qualify new source/artifacts/backend, and verify the new ordinary app through
