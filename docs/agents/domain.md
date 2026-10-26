@@ -113,14 +113,26 @@ ADR-0212 remains reserved for Iceberg [PR #731](https://github.com/prisena/prise
 selects the bounded Paimon metadata leaf and existing-registry static-Zstandard
 component; native capture and row acceptance remain gated.
 [ADR-0216](../decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
-records Submit-owned rights and reap-bound Worker scratch.
-[ADR-0217](../decisions/0217-admit-declared-standalone-file-read-leases.md)
-accepts the declared standalone lease mechanism; the native DuckDB dependency and
-resource proposal remains [ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
-ADR-0219 remains reserved for P3 neutral database Query bindings.
-[ADR-0220](../decisions/0220-retain-original-query-value-owners-through-result-encoding.md)
-owns the shared retained Query value handoff.
-[ADR-0221](../decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
-selects the named checked flat signed-INT8 range helper, with unchanged default
-policies and no native PK adoption. The next unreserved ID is ADR-0222.
-These statuses add no current row capability.
+records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
+and native dependency proposals reserve ADR-0217/0218 in the active work.
+P3 reserves ADR-0219 for neutral database Query bindings.
+[ADR-0222](../decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+owns the accepted shared Query value-lifetime contract, preserving its originally
+accepted provisional body. Implementation remains in
+[draft #772](https://github.com/prisena/prisena/pull/772); production Some-profile,
+combined application and native adoption remain pending.
+[ADR-0223](../decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
+canonically identifies the checked signed INT8 helper in [PR #780](https://github.com/prisena/prisena/pull/780),
+without native PK adoption. ADR-0224 is reserved for the proposed local LiveRead
+encoded-result ownership contract in active Delta/Iceberg work.
+The next unreserved ID is ADR-0225. These statuses add no current row capability.
+[ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
+owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
+Consult it before changing HDFS client selection, library delivery or protection
+requirements; dependency adoption, algorithm/source contracts and native support
+remain gated.
+[ADR-0221](../decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) owns
+the accepted HDFS keytab/vault and Host-acquired token/Worker TOKEN-only policy.
+Consult it before changing HDFS credential import, acquisition, expiry, delegation
+or cleanup. Both canonical records preserve their provisionally numbered accepted
+bodies verbatim; research and excluded prototypes do not revise either policy.

@@ -3,8 +3,10 @@
 This historical record covers candidate `66ed076e3aeaec9575eeb8b50a739ea46edb7144`
 and its existing Parquet Query caller and Paimon metadata caller. It is not
 Paimon row, Preview, primary-key, a production Some profile, or final P4–P6
-acceptance. The shared owner interface is being unified with #772/ADR-0220;
-this older executable does not verify the resulting unified source.
+acceptance. The shared owner interface is being unified with #772/canonical ADR-0222;
+this older executable does not verify the resulting unified source. Historical
+#772 artifacts used provisional ADR-0220; published main corrected its identity
+to ADR-0222 in #783 without changing the accepted body.
 
 ## Exact source and artifacts
 

@@ -368,7 +368,7 @@ units, not measured CPU instructions; reservation bounds do not mean RSS.
 
 ### Explicit flat signed-INT8 range reader
 
-[ADR-0221](../../docs/decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+[ADR-0223](../../docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
 selects the source-neutral named range method
 `reader_with_flat_signed_int8(selected, batch_rows, control)`. It uses the same
 arguments, current control and return/lease types as `reader`, adding no public
