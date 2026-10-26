@@ -149,7 +149,7 @@ qualify an application feature or a native path.
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
 | P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
-| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Implemented candidate under Proposed ADR-0219; rebase contract/generated/typecheck gates pass; original component results remain historical; integrated broad/presentation/native gates pending |
+| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Implemented candidate under Proposed ADR-0219; integrated workspace/strict, frontend and 12-case browser checks pass at their recorded source cohorts; current Worker matrix and native regression remain pending |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
@@ -261,12 +261,20 @@ The original generator suite passed 15 tests. Frontend typecheck, 117 focused te
 Legacy Open JSON omits absent catalog hints; Browser Mock recordings were not
 edited or re-recorded. No engine cohort, Cargo lock or source/output authority changes.
 
-A disposable synthetic browser fixture passes 9 DOM/AX checks for a 65-table
-catalog in a 400×270 Query pane within a normal light Chrome viewport, including
-32/32/1 pages, quoting, focus and no horizontal overflow. Exact whole-viewport,
-dark/system and empty-catalog browser checks remain unqualified after browser
-control timeouts; the owned tab and Vite server were retired. Component tests
-cover empty/default behavior, but are not substitutes for those visual gates.
+The original synthetic fixture reported nine DOM/AX assertions for a 65-table
+catalog in a 400×270 pane inside normal light Chrome. Follow-up found its
+missing production workarea parent gave the editor zero height; those results
+do not qualify a visible editor or the whole browser viewport. The ignored
+fixture was corrected and that history retained. An actual 400×270 Chrome
+check on `f21c4ee4` then found the catalog's first-page keyboard focus below the
+visible popover. The narrow UI-only fix `48f9af75` keeps the caption and pager
+visible while the names alone scroll. A fresh in-app browser passes all 12
+populated/empty × System/Light/Dark cases at actual 400×270 and default
+1280×720 viewports, including active-focus containment after Enter/Tab,
+Escape return, 32/32/1 pages and no horizontal overflow. The default in-app
+viewport is distinct from historical Chrome's 2560×1323. No source is read
+and no Query executes in this fixture. Exact cohorts, failures and remaining
+gates are recorded in the [P3 verification record](research/session-query-catalog-verification-20261026.md).
 An initial independent backend review reported no concrete findings. A later
 focused review found one P2 issue: declared engine options could override the
 layout's `information_schema` flag before TaskContext construction, with refusal
@@ -287,9 +295,12 @@ wire outputs, 13 plugin outputs and diff checks pass. An independent auto-merge
 audit found no source-policy/lifecycle regression; accepted ADR-0216/0217 bodies
 and the merged Host/source implementation are unchanged. These bounded rebase
 checks do not requalify the historical SDK/Query/Worker execution results.
-Full integrated workspace/selection checks, complete
-presentation smoke and scoped native regression remain separate gates before
-acceptance; ADR-0219 stays Proposed.
+The integrated Rust source `f21c4ee4` subsequently passes 1,814 workspace tests
+with 28 ignored across 71 suites and strict Clippy after normal icon setup;
+the earlier missing-icon setup failure is not counted. The Rust source is
+unchanged by `48f9af75`, whose final frontend suite passes 2,416 tests/37,694
+assertions, build and 17 selections. The fresh Worker matrix and scoped native
+regression remain separate gates before acceptance; ADR-0219 stays Proposed.
 
 - 2026-10-26: P0 starts from clean remote `main` at `21ed0d918a7777f78e4bc76eec1809847a4bef29`
   in the isolated `duckdb-readonly` managed worktree. GitHub API confirms that
