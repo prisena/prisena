@@ -796,6 +796,7 @@ export type HighRefreshRateApplication = ("pending" | "applied" | "unavailable" 
  * via the `definition` "InspectionTargetShapeV1".
  */
 export type InspectionTargetShapeV1 = ("file" | "directory");
+export type LocalFileReadLeaseModeV1 = "sharedOfdWholeFile";
 export type LocalOpenSourceCancelResponse = boolean;
 /**
  * The reply of `pick_local_open_source`.
@@ -943,6 +944,7 @@ export type OperationFailureStage = ("planning" | "execution" | "projection");
  * via the `definition` "OperatorMetricsV1".
  */
 export type OperatorMetricsV1 = ("exposed" | "notExposed");
+export type PaimonPageSection = ("overview" | "schema" | "snapshot" | "manifests" | "files" | "index" | "raw");
 export type PerformanceArchitectureV1 = ("arm64" | "x86_64" | "unknown");
 export type PerformanceBaselineArchitectureV1 = ("arm64" | "x86_64");
 export type PerformanceBaselineBlockV1 = ("a1" | "b1" | "b2" | "a2");
@@ -1793,6 +1795,8 @@ export interface WireRoots {
     readonly NewPluginOperationSelection: NewPluginOperationSelection;
     readonly OpenDocumentResultV1: OpenDocumentResultV1;
     readonly OpenRootDisposition: OpenRootDisposition;
+    readonly PaimonOpenRequest: PaimonOpenRequest;
+    readonly PaimonPageRequest: PaimonPageRequest;
     readonly PerformanceBaselineFileV1: PerformanceBaselineFileV1;
     readonly PerformanceBuildProofV1: PerformanceBuildProofV1;
     readonly PerformanceCaptureControlRequestV1: PerformanceCaptureControlRequestV1;
@@ -3099,6 +3103,20 @@ export interface InspectionDocument {
     readonly title: string;
 }
 /**
+ * Native Open admission only; no source path, descriptor number or secret.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "LocalFileReadLeasePolicyV1".
+ */
+export interface LocalFileReadLeasePolicyV1 {
+    /**
+     * @maxItems 4
+     */
+    readonly absentSuffixes: readonly string[];
+    readonly maximumSourceBytes: number;
+    readonly mode: LocalFileReadLeaseModeV1;
+}
+/**
  * An existing local directory Entry, resolved natively before and after the chooser.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -3309,6 +3327,10 @@ export interface OperationDeclarationV1 {
     readonly cancellable: boolean;
     readonly class: OperationClassV1;
     readonly functionId: string;
+    /**
+     * Optional, closed admission for a standalone local-file Open only.
+     */
+    readonly localFileReadLease?: LocalFileReadLeasePolicyV1;
     readonly maxRequestBytes: number;
     readonly maxResponseBytes: number;
     /**
@@ -3346,6 +3368,17 @@ export interface OperationFailureV1 {
 export interface OperatorParentV1 {
     readonly input: number;
     readonly parent: number;
+}
+export interface PaimonOpenRequest {
+}
+export interface PaimonPageRequest {
+    readonly field?: string;
+    readonly item?: number;
+    readonly member?: number;
+    readonly offset: number;
+    readonly outline: boolean;
+    readonly rawOffset: number;
+    readonly section: PaimonPageSection;
 }
 export interface PerformanceAppVersionV1 {
     readonly buildMetadata: boolean;

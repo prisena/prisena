@@ -51,9 +51,17 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
+| `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); native acceptance pending |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
 | `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only source preparation (`build-configs/hudi-development.json`), application/native qualification pending; no table validity, timeline, snapshot, Preview, Query or Generate |
+
+The `paimon-development.json` configuration selects the intermediate metadata
+`paimon` declaration. It uses one retained `paimon.page`
+Function for section/member/field windows; its requests are generated from the
+engine-free `prisena-plugin-paimon-wire` crate. No frontend module, Preview or
+Query is declared. The [Paimon plan](PAIMON_PLUGIN_PLAN.md) separates its current
+implementation from pending native acceptance and required logical-row stages.
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -515,6 +523,20 @@ authorizes one explicitly chosen root plus one contained metadata file.
 `targetShape` still decides the generated target shape. See
 [ADR-0190](decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md).
 
+An optional native-only `native.fileReadLease` declares an Open admission policy
+for a file target whose only source is `localFile`. Its closed fields are
+`mode: "sharedOfdWholeFile"`, a nonnegative safe-integer `maximumSourceBytes`,
+and `absentSuffixes`: zero to four unique literal suffixes sorted by UTF-8 bytes,
+each nonempty, at most 32 UTF-8 bytes and containing no NUL, `/` or `\`.
+The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
+puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
+validation additionally caps source bytes at `i64::MAX`. The policy is retained
+by validated operation selection and deferred Opening routes. It introduces no
+WebView request flag and no source path or FD number. All seven current repository
+plugins omit it; synthetic declarations test its mechanism only.
+[ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
+[DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
+
 The `csv` declaration needs no frontend module:
 
 ```json
@@ -689,6 +711,31 @@ public plugin interface.
   live reads and Query recheck the Revision and fail with a source failure
   (`sourceChanged`) when the object changed in place. Every read is
   positional, so the Jobs of a Session never move each other's offset.
+- An Open with `localFileReadLease` accepts only the real Host-acquired
+  `FileReadLease` under its exact frozen policy and selected native path; an
+  ordinary `File` cannot satisfy it. File selection preserves the literal final
+  basename, canonicalizes its parent and opens the leaf no-follow with an
+  identity check. The Host requires a read-only regular file with nlink one,
+  a nonblocking whole-file shared OFD lock and the declared byte cap. It probes
+  only exact basename-plus-suffix siblings relative to its pinned parent FD,
+  using no-follow `fstatat`; only ENOENT qualifies absence. Before any right is
+  sent it repeats identity/negative observations under the original absolute
+  Open admission deadline. The full lease/parent stays owned through the send;
+  after taking the lane lock it repeats these checks before every nonblocking
+  attempt and retry, also bounded by the existing two-second send limit. Known
+  local checkpoint refusal commits no right and keeps the epoch; transport or
+  partial-send ambiguity still retires it. Each leased prepared source holds one additional
+  Host-only parent FD within the existing shared 64-right preparation quota;
+  no parent or sibling authority reaches the Worker. The Worker checks the
+  received regular-file/read-only kind and static cap, then observes its own
+  Session Revision. Host metadata is a separate earlier observation. OFD
+  ownership survives queued/received rights and issued aliases until last
+  close; no explicit unlock or successful-Session deadline expiry is added.
+  Open Latest prepares a fresh lease. These observations cover the selected
+  parent/basename namespace, not global WAL absence, historical alias recovery
+  or Complete crash recovery. Unsupported locks, multiple hard links, present
+  siblings and observation errors refuse; no directory scan or path fallback
+  widens authority. No current plugin enables this policy.
 - Table directory observations fence member discovery; they are not a table
   Revision. A format must freeze its selected Version/Snapshot, metadata/member
   witnesses and required negative observations before publication. Root moves
@@ -2260,11 +2307,14 @@ application after rebuilding the Worker.
 
 The first authorized action for an entry, or an explicit Retry, spawns
 `prisena-default-worker --plugin <id> --startup-fd 198 --operation-control-fd
-199 --operation-data-fd 200 --descriptor-fd 201 --connection-epoch <n>` with
+199 --operation-data-fd 200 --descriptor-fd 201 --connection-epoch <n>
+--scratch-fd 203 --scratch-path <private-path>` with
 `posix_spawn`, its own
 process group, an empty environment, `/` as working directory and `/dev/null`
 standard streams; the Worker refuses any other environment, working directory
-or inherited descriptor. On the startup stream the Host sends its build
+or inherited descriptor. Enabled diagnostics additionally supplies
+`--diagnostic-fd 202 --diagnostic-generation <n>`; FD 202 remains optional and
+distinct from mandatory scratch FD 203. On the startup stream the Host sends its build
 identity, protocol version, plugin id, a fresh 32-byte nonce and a process
 epoch; the Worker always answers with its own identity, protocol, plugin,
 provider, operation catalog and the echoed nonce and epoch, and exits without
@@ -2283,8 +2333,20 @@ if it cannot, it exits (`confinementUnavailable`) and the Host sees an early
 exit.
 - First it loads what it can no longer reach afterwards: the system's TLS
   trust roots, for a plugin with the remote transport.
-- It creates a private scratch directory beneath its temporary directory,
-  where Queries spill, and removes it when it stops.
+- The Host creates a unique 0700 scratch directory before spawn and passes
+  its exact path and descriptor. The Worker verifies their no-follow identity,
+  directory kind, uid and mode before confinement. Queries spill only there.
+  The Host retains cleanup ownership until the leader is reaped and the process
+  group is empty, including failed startup and SIGKILL. Cleanup traverses held
+  descriptors without following links; replacement/moved roots and bounded
+  failures remain reported obligations. Each attempt has 16,384 work checks,
+  depth 32 and a two-second cooperative deadline. Host-crash orphan recovery
+  is not implemented. [ADR-0216](decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
+  records this candidate contract and its separate native gates.
+  Shutdown completion follows Worker joins and outstanding tasks, not the
+  initial admission fence; concurrent shutdown callers join that completion.
+  The native shell also joins synchronously on final `Exit`, since AppKit Quit
+  can skip `ExitRequested` and process exit does not run Rust owner Drop.
 - The profile denies by default beyond Apple's `system.sb`. Files are
   readable and writable only in the scratch directory and wherever a sandbox
   extension it holds allows.
@@ -2303,11 +2365,17 @@ streams: the control lane (Hello, lane watch, the
 shutdown) and the bulk lane (Hello, lane watch, staged input, result fetch,
 retained projections). There is no TCP port, socket path or reconnect. The
 fourth inherited descriptor is a Unix datagram socket, the descriptor lane:
-before submitting a local Open the Host sends the source descriptor it opened
+immediately before submitting a local Open the Host sends the source descriptor it opened
 there, as `SCM_RIGHTS` with a fresh 32-hex-digit ticket as the datagram's
-only bytes, and the Open's grant names the ticket. The Worker claims it when
-it decodes the grant and keeps at most 64 unclaimed descriptors; a grant whose
-ticket is missing or unknown is refused. Each
+only bytes, and the Open's grant names the ticket. The Worker claims it when it
+authenticates the Submit, before functional admission, and keeps at most 64
+unclaimed descriptors. Both source/output rights are owned by a move-only
+claim guard, so every early refusal closes them. A grant whose ticket is
+missing or unknown is refused. Preparation retains descriptors only in the
+Host, with already minted bounded tickets; its move-only value is bound to
+the original connection and is consumed by one Submit attempt. Local failures
+and unsubmitted Drop leave no remote right. Ambiguous delivery/Submit failures
+fence the epoch for actual supervised reap. Each
 connection has its own epoch; loss of either lane, the process or a protocol
 invariant fences that epoch with every Job and Session handle bound to it, and
 old-epoch messages stay invalid even when a private id repeats. These checks
@@ -2502,6 +2570,9 @@ bulk lane's `FetchResult`. Neither side keeps a submission ledger.
   reaps it, and a request naming it is answered as for any unknown Job.
 - **Release.** Release, and the end of the channel, give a Job up as an owner
   release does: cancel it if unfinished, discard its available result.
+  Ending the persistent channel also retires the descriptor inbox, including
+  unread rights, and fences the epoch. Ordinary Job refusal/cancel keeps the
+  channel; a new channel does not resume a failed epoch.
 - **Message budget.** Every request, answer and snapshot is one control
   message of at most 64 KiB (`CONTROL_ENCODED_MESSAGE_BYTES`), and one that
   does not fit would end the channel, so the variable fields are budgeted
@@ -2532,8 +2603,9 @@ bulk lane's `FetchResult`. Neither side keeps a submission ledger.
   multi-step observation recovery of
   [ADR-0162](decisions/0162-recover-known-job-observation-timeouts.md) is gone.
   - A connection has at most one open channel.
-  - Request numbers that do not increase end the channel; a wrong call
-    context fences the Worker.
+  - Request numbers that do not increase, a wrong call context or any end of
+    the persistent channel fence the Worker. Fencing is distinct from clean
+    drain; active owners remain subject to process termination/reap.
   - The Host fails the connection when the channel ends while the connection
     is live, when the Worker answers out of order or reports a Job the channel
     does not report, and when a request goes unanswered for the control
@@ -2543,6 +2615,16 @@ bulk lane's `FetchResult`. Neither side keeps a submission ledger.
 `HostChannelJob` once the Job's first snapshot has arrived. The handle reads
 the latest pushed snapshot, waits for the next, and sends the Job's requests;
 dropping it before the Job settles releases the Job.
+`PreparedHostJob::with_source_descriptor` / `with_output_descriptor` attach
+the exact opened rights locally. Submit refreshes staged input and opens the
+channel before delivery. A second attempt is `Conflict`; using another
+connection is `PermissionDenied` before consuming or sending the original
+rights. The connection holds at most 64 prepared source/output rights, shared
+across its preparations; dropping each local descriptor returns that slot. This is
+a retained-right bound, separate from total process FDs and source/memory
+budgets. Releasing a source grant takes its FD/extension ownership away from
+retained terminal Job records; already issued file holds survive until their
+last Drop, while new acquisition fails.
 `WorkerConnection::job_changes` changes with every pushed snapshot and when
 the channel ends; the shell's watch waits on it. The Host crate's
 `src/operation/job_channel/tests.rs` runs it against the real Worker runtime.
@@ -3107,7 +3189,7 @@ for the engine: a panic in a scan fails the Query `queryExecutionFailed`.
 The ignored `spawned_worker` tests run the built binary through the Host's own
 supervision instead of an in-process runtime: `--describe`, `posix_spawn` with
 the inherited startup and lane streams and the descriptor lane, a Worker
-confined by its profile with its scratch directory removed when it stops, the
+confined by its profile with Host-owned scratch removed after actual reap, the
 startup Hello, Open, a retained projection, a Preview window, a Query, an Open
 on the Job channel whose result settles there, a Query after
 another file was renamed over the opened path (it still reads the opened

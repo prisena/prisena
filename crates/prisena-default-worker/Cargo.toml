@@ -31,6 +31,7 @@ plugin-iceberg = ["dep:prisena-plugin-iceberg"]
 plugin-avro = ["dep:prisena-plugin-avro"]
 plugin-orc = ["dep:prisena-plugin-orc"]
 plugin-parquet = ["dep:prisena-plugin-parquet"]
+plugin-paimon = ["dep:prisena-plugin-paimon"]
 
 [[bin]]
 name = "prisena-default-worker"
@@ -54,6 +55,7 @@ prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", option
 prisena-plugin-avro = { path = "../../plugins/formats/avro/native", optional = true }
 prisena-plugin-orc = { path = "../../plugins/formats/orc/native", optional = true }
 prisena-plugin-parquet = { path = "../../plugins/formats/parquet/native", optional = true }
+prisena-plugin-paimon = { path = "../../plugins/formats/paimon/native", optional = true }
 prisena-plugin-sdk = { path = "../prisena-plugin-sdk" }
 prisena-query = { path = "../prisena-query" }
 serde = { version = "1", features = ["derive"] }
@@ -62,6 +64,7 @@ sha2 = "0.10.9"
 tokio.workspace = true
 
 [dev-dependencies]
+prisena-plugin-paimon = { path = "../../plugins/formats/paimon/native", features = ["test-support"] }
 prisena-plugin-delta = { path = "../../plugins/formats/delta/native", features = ["test-support"] }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", features = ["test-support"] }
 prisena-avro = { path = "../prisena-avro", features = ["test-support"] }

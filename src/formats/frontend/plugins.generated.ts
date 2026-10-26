@@ -10,6 +10,7 @@ import {
   PLUGIN_SELECTED_DELTA,
   PLUGIN_SELECTED_ICEBERG,
   PLUGIN_SELECTED_HUDI,
+  PLUGIN_SELECTED_PAIMON,
 } from "../../buildSelection";
 import {
   PLUGIN_MANIFEST_PARQUET,
@@ -19,6 +20,7 @@ import {
   PLUGIN_MANIFEST_DELTA,
   PLUGIN_MANIFEST_ICEBERG,
   PLUGIN_MANIFEST_HUDI,
+  PLUGIN_MANIFEST_PAIMON,
 } from "./manifests.generated";
 import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
@@ -53,5 +55,8 @@ export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
   )] : []),
   ...(PLUGIN_SELECTED_HUDI ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_HUDI, BUILD_QUERY, BUILD_GENERATE),
+  )] : []),
+  ...(PLUGIN_SELECTED_PAIMON ? [defineDocumentPlugin(
+    pluginDeclaration(PLUGIN_MANIFEST_PAIMON, BUILD_QUERY, BUILD_GENERATE),
   )] : []),
 ]);

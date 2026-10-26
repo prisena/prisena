@@ -25,6 +25,40 @@ pub const MAX_OPERATION_AUTHORITIES: usize = 16;
 pub const MAX_OPERATION_ID_BYTES: usize = 96;
 pub const MAX_OPERATION_KEY_BYTES: usize = 128;
 pub const MAX_OPERATION_PRIVATE_PAYLOAD_BYTES: u32 = 64 * 1024 * 1024;
+pub const MAX_LOCAL_FILE_LEASE_SUFFIXES: usize = 4;
+pub const MAX_LOCAL_FILE_LEASE_SUFFIX_BYTES: usize = 32;
+pub const MAX_LOCAL_FILE_LEASE_SOURCE_BYTES: u64 = i64::MAX as u64;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalFileReadLeaseModeV1 {
+    SharedOfdWholeFile,
+}
+
+/// Native Open admission only; no source path, descriptor number or secret.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalFileReadLeasePolicyV1 {
+    pub mode: LocalFileReadLeaseModeV1,
+    #[schemars(range(max = "MAX_LOCAL_FILE_LEASE_SOURCE_BYTES"))]
+    pub maximum_source_bytes: u64,
+    #[schemars(length(max = "MAX_LOCAL_FILE_LEASE_SUFFIXES"))]
+    pub absent_suffixes: Vec<String>,
+}
+
+pub fn valid_local_file_read_lease_policy_v1(policy: &LocalFileReadLeasePolicyV1) -> bool {
+    policy.maximum_source_bytes <= MAX_LOCAL_FILE_LEASE_SOURCE_BYTES
+        && policy.absent_suffixes.len() <= MAX_LOCAL_FILE_LEASE_SUFFIXES
+        && policy.absent_suffixes.iter().all(|suffix| {
+            !suffix.is_empty()
+                && suffix.len() <= MAX_LOCAL_FILE_LEASE_SUFFIX_BYTES
+                && !suffix.bytes().any(|byte| matches!(byte, 0 | b'/' | b'\\'))
+        })
+        && policy
+            .absent_suffixes
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -144,6 +178,10 @@ pub struct OperationDeclarationV1 {
     /// ordinary retained and physical live projections leave it false.
     pub requires_execution_permit: bool,
     pub required_authority: Vec<OperationAuthorityKindV1>,
+    /// Optional, closed admission for a standalone local-file Open only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(default)]
+    pub local_file_read_lease: Option<LocalFileReadLeasePolicyV1>,
     /// The target kind minted by an Open operation. Other operation classes
     /// leave this absent and use an EngineExecution's accepted target kinds.
     #[schemars(default)]
@@ -192,6 +230,7 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
             cancellable,
             requires_execution_permit,
             required_authority,
+            local_file_read_lease: None,
             opened_target_kind: (class == OperationClassV1::Open).then_some(LIFECYCLE_TARGET),
             query: (class == OperationClassV1::EngineExecution)
                 .then(lifecycle_query_implementation_v1),
@@ -419,6 +458,16 @@ pub fn validate_operation_catalog_v1(
                 ));
             }
         }
+        if let Some(lease) = &operation.local_file_read_lease
+            && (operation.class != OperationClassV1::Open
+                || operation.required_authority != [OperationAuthorityKindV1::LocalFileRead]
+                || !valid_local_file_read_lease_policy_v1(lease))
+        {
+            return Err(catalog_error(
+                OperationCatalogErrorCodeV1::InvalidDeclaration,
+                "local-file-read-lease",
+            ));
+        }
         let authority = operation
             .required_authority
             .iter()
@@ -532,11 +581,13 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("constant-size-coalesced-progress", "v2"),
         named_revision("credential-readiness-available-unavailable", "v2"),
         named_revision("dual-inherited-unix-grpc-lanes", "v2"),
+        named_revision("host-owned-worker-scratch-after-process-reap", "v1"),
         named_revision("grpc-rpc-lifetime-independent-job", "v2"),
         named_revision("generation-create-one-child-output-authority", "v1"),
         named_revision("generation-worker-local-publication-claim", "v2"),
         named_revision("generation-result-binding-independent-receipt", "v1"),
         named_revision("job-execution-time-excludes-queue-and-readiness", "v1"),
+        named_revision("job-channel-end-retires-worker-descriptor-epoch", "v1"),
         named_revision("query-engine-neutral-routing-and-run-envelope", "v2"),
         named_revision("query-evidence-independent-availability", "v1"),
         named_revision("query-run-evidence-chunk-fetch", "v1"),
@@ -549,6 +600,11 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("protobuf-presence-enum-and-bound-validation", "v2"),
         named_revision("retained-projection-bulk-admission", "v3"),
         named_revision("session-source-authority-and-job-credentials", "v1"),
+        named_revision("declared-local-file-read-lease-admission", "v1"),
+        named_revision(
+            "submit-owned-descriptor-rights-and-rejected-claim-release",
+            "v1",
+        ),
         named_revision("result-pool-reservation-before-admission", "v1"),
         named_revision("result-envelope-within-one-control-message", "v1"),
         named_revision("result-fetch-receipt-expiry", "v5"),
@@ -664,9 +720,77 @@ mod tests {
                 OperationAuthorityKindV1::RemoteRead,
                 OperationAuthorityKindV1::LocalFileRead,
             ],
+            local_file_read_lease: None,
             opened_target_kind: Some(LIFECYCLE_TARGET),
             query: None,
         }
+    }
+
+    #[test]
+    fn local_file_lease_is_closed_bounded_and_only_a_local_file_open() {
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let mut catalog = lifecycle_test_operation_catalog_v1(&platform);
+        let index = catalog
+            .operations
+            .iter()
+            .position(|op| op.class == OperationClassV1::Open)
+            .unwrap();
+        let lease = LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 20,
+            absent_suffixes: vec![".wal".into()],
+        };
+        catalog.operations[index].required_authority =
+            vec![OperationAuthorityKindV1::LocalFileRead];
+        catalog.operations[index].local_file_read_lease = Some(lease.clone());
+        let identity = catalog.operation_contract.clone();
+        let policy = managed_operation_protocol_policy_v1();
+        validate_operation_catalog_v1(&catalog, &identity, &policy).unwrap();
+        for suffixes in [
+            vec!["a/".into()],
+            vec!["a\\".into()],
+            vec!["a\0".into()],
+            vec!["x".repeat(33)],
+            vec!["β".repeat(17)],
+            vec!["a".into(), "a".into()],
+            vec!["b".into(), "a".into()],
+            vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into()],
+        ] {
+            let mut invalid = catalog.clone();
+            invalid.operations[index]
+                .local_file_read_lease
+                .as_mut()
+                .unwrap()
+                .absent_suffixes = suffixes;
+            assert_eq!(
+                validate_operation_catalog_v1(&invalid, &identity, &policy)
+                    .unwrap_err()
+                    .subject,
+                "local-file-read-lease"
+            );
+        }
+        let mut remote = catalog.clone();
+        remote.operations[index]
+            .required_authority
+            .push(OperationAuthorityKindV1::RemoteRead);
+        assert!(validate_operation_catalog_v1(&remote, &identity, &policy).is_err());
+        let mut projection = catalog.clone();
+        let projection_index = projection
+            .operations
+            .iter()
+            .position(|op| op.class == OperationClassV1::RetainedProjection)
+            .unwrap();
+        projection.operations[projection_index].local_file_read_lease = Some(lease);
+        assert!(validate_operation_catalog_v1(&projection, &identity, &policy).is_err());
+        assert!(
+            serde_json::from_value::<LocalFileReadLeasePolicyV1>(
+                serde_json::json!({"mode":"flock","maximumSourceBytes":20,"absentSuffixes":[]})
+            )
+            .is_err()
+        );
     }
 
     #[test]

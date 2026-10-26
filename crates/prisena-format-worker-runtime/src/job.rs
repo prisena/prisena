@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
+use std::os::fd::OwnedFd;
 use std::sync::{
     Arc, Mutex, MutexGuard,
     atomic::{AtomicU32, AtomicU64, Ordering},
@@ -17,7 +18,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
     ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
     ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
-    SupplyCredentialsRequest, TransferReference, WorkerJobTiming,
+    SupplyCredentialsRequest, TransferReference, WorkerJobTiming, source_authority,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -37,7 +38,7 @@ use tonic::Status;
 use zeroize::Zeroizing;
 
 use crate::{
-    descriptor_lane::DescriptorInbox,
+    descriptor_lane::{DescriptorClaimError, DescriptorInbox},
     evidence::{
         DEFAULT_STAGED_EVIDENCE_LIMIT_BYTES, EvidenceSegmentWriter, QueryRunEvidence,
         RunCaptureControl, RunEvidenceSlot, SealedEvidenceSegment, StagedEvidenceLedger,
@@ -1088,6 +1089,13 @@ struct ResolvedOperation {
     local_profile: Option<LocalExecutionResourceProfile>,
 }
 
+/// Rights claimed by one authenticated submission before any admission check.
+/// Dropping a rejected submission closes every claimed right.
+pub(crate) struct SubmissionDescriptors {
+    source: Option<OwnedFd>,
+    output: Option<OwnedFd>,
+}
+
 pub(crate) struct JobRuntime {
     state: Mutex<RuntimeState>,
     diagnostics: std::sync::OnceLock<prisena_worker_diagnostics::Sampler>,
@@ -1306,10 +1314,71 @@ impl JobRuntime {
     /// Admit a Job submitted on the connection's Job channel `channel`. The
     /// channel reports it until it settles, and the Job is reaped only after
     /// that. Returns the new Job's id.
+    #[cfg(test)]
     pub(crate) fn submit_on_channel(
         self: &Arc<Self>,
         channel: u64,
         request: SubmitJobRequest,
+    ) -> Result<String, Status> {
+        let descriptors = self.claim_submission_descriptors(&request)?;
+        self.submit_claimed_on_channel(channel, request, descriptors)
+    }
+
+    pub(crate) fn claim_submission_descriptors(
+        &self,
+        request: &SubmitJobRequest,
+    ) -> Result<SubmissionDescriptors, Status> {
+        let claim = |ticket: Option<&str>, subject: &str| {
+            // Even a malformed ticket drains malformed lane deliveries, whose
+            // rights must not wait for a later valid Open to be closed.
+            let ticket = ticket.unwrap_or_default();
+            let descriptor = self.descriptors.claim(ticket);
+            if descriptor
+                .as_ref()
+                .is_err_and(|error| *error == DescriptorClaimError::LaneFailed)
+            {
+                self.worker_shutdown.cancel();
+            }
+            if !valid_descriptor_ticket(ticket) {
+                return Err(Status::invalid_argument(format!(
+                    "{subject} descriptor ticket is required"
+                )));
+            }
+            descriptor.map_err(|_| {
+                Status::failed_precondition(format!("delegated {subject} is unavailable"))
+            })
+        };
+        let source = match request
+            .source_authority
+            .as_ref()
+            .and_then(|authority| authority.scope.as_ref())
+        {
+            Some(source_authority::Scope::Local(local)) => {
+                claim(local.descriptor_ticket.as_deref(), "local source").map(Some)
+            }
+            _ => Ok(None),
+        };
+        // Attempt both claims before returning either failure: an invalid
+        // source must also retire an extraneous output delivery, and vice versa.
+        let output = request
+            .output_authority
+            .as_ref()
+            .map(|output| claim(output.descriptor_ticket.as_deref(), "output directory"))
+            .transpose();
+        let source = source?;
+        let output = output?;
+        Ok(SubmissionDescriptors { source, output })
+    }
+
+    pub(crate) fn close_descriptor_lane(&self) {
+        self.descriptors.close();
+    }
+
+    pub(crate) fn submit_claimed_on_channel(
+        self: &Arc<Self>,
+        channel: u64,
+        request: SubmitJobRequest,
+        mut descriptors: SubmissionDescriptors,
     ) -> Result<String, Status> {
         let received_at = Instant::now();
         let (job_id, launches) = {
@@ -1318,7 +1387,7 @@ impl JobRuntime {
             if state.shutting_down {
                 return Err(Status::unavailable("Worker is shutting down"));
             }
-            self.admit_locked(&mut state, &request, channel, received_at)?
+            self.admit_locked(&mut state, &request, &mut descriptors, channel, received_at)?
         };
         self.spawn_launches(launches);
         self.state_changed.notify_waiters();
@@ -1413,6 +1482,7 @@ impl JobRuntime {
         self: &Arc<Self>,
         state: &mut RuntimeState,
         request: &SubmitJobRequest,
+        descriptors: &mut SubmissionDescriptors,
         channel: u64,
         received_at: Instant,
     ) -> Result<(String, Vec<ExecutionLaunch>), Status> {
@@ -1538,12 +1608,12 @@ impl JobRuntime {
                     "Open source correlation must be carried by its authority",
                 ));
             }
-            let source = AdapterSourceAuthority::decode(
+            let source = AdapterSourceAuthority::decode_claimed(
                 request
                     .source_authority
                     .clone()
                     .ok_or_else(|| Status::invalid_argument("Open source is required"))?,
-                &self.descriptors,
+                descriptors.source.take(),
             )?;
             if state.jobs.values().any(|job| {
                 job.source.as_ref().is_some_and(|existing| {
@@ -1604,6 +1674,12 @@ impl JobRuntime {
                 "source authority does not satisfy the operation declaration",
             ));
         }
+        if let Some(policy) = &declaration.local_file_read_lease {
+            source
+                .as_ref()
+                .ok_or_else(|| Status::permission_denied("file read lease source is required"))?
+                .validate_file_read_lease_installation(policy)?;
+        }
         let process_epoch = self
             .context
             .worker_epoch
@@ -1613,14 +1689,7 @@ impl JobRuntime {
             (ScheduleClass::Generate, Some(authority)) => {
                 // The parent directory the Host opened and delivered
                 // ahead of this Job (ADR-0166).
-                let ticket = authority
-                    .descriptor_ticket
-                    .as_deref()
-                    .filter(|ticket| valid_descriptor_ticket(ticket))
-                    .ok_or_else(|| {
-                        Status::invalid_argument("output descriptor ticket is required")
-                    })?;
-                let parent = File::from(self.descriptors.claim(ticket).map_err(|_| {
+                let parent = File::from(descriptors.output.take().ok_or_else(|| {
                     Status::failed_precondition("delegated output directory is unavailable")
                 })?);
                 // A confined Worker writes beneath the parent only under
@@ -5336,6 +5405,8 @@ fn unix_seconds() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
+    mod descriptor_rejection_tests;
     mod local_live_read_tests;
 
     use super::*;

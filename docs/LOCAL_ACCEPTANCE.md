@@ -1,6 +1,8 @@
 # Local Acceptance
 
-Last reconciled: 2026-10-26. Acceptance binds to a Git commit, not a receipt
+Last scoped update: 2026-10-26 (Paimon metadata and prepared descriptor ownership);
+earlier records retain their own source/evidence dates. Acceptance binds to a Git
+commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -176,6 +178,35 @@ acceptance. The later main638-aligned source37454827 now has its own fresh
 Parquet COUNT/Plan/Profile/retained-Run/normal-Quit native smoke. These scoped
 new observations do not relabel the earlier305 full/minimum evidence. Final
 standard-suite results and independent review remain separately recorded.
+
+## Paimon local metadata native workflow
+
+Use `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev`.
+Paimon is an explicit local metadata-only development selection. Use a disposable
+copy of `test-data/paimon-standard-v1`; picker cancellation must publish no
+Session. Ordinary append Open should select Snapshot2/Schema0, two active
+identities and seven captured members. Inspect exact wide declarations, complete
+schema/options, list/file/index declarations and original Raw bytes. Decoded
+facts and original byte windows retain their distinct provenance. Data and DV
+payloads are not read and logical row totals are not fabricated.
+
+Exercise empty/schema-only and selected-schema link refusal, stale LATEST plus
+an unrelated new Schema, retained pages after selected-source corruption, fresh
+Open Latest refusal without fallback and restoration/Retry. An actual minimum
+window is 400×270; check System/Light/Dark Raw and scrolling, using exact app/PID
+identity when automating geometry. Retained runs and source FD release must be
+observed on the same live Workers, then normal Quit. In the paired Parquet
+profile check Preview paging, COUNT 6000, Results/Plan/Profile, native DELETE
+refusal, held cancel and successful recovery. These are checks to execute,
+not results conferred by this checklist.
+
+The [2026-10-26 record](research/paimon-metadata-native-acceptance-20261026.md)
+closes the finite P3 metadata workflow using the complete Eb GUI run, final
+`aa5f78ce` formal/source-artifact checks and new aa5 paired processes. It keeps
+the full executable hashes, actual 400×270 geometry, failures/retries, ignored
+test counts, finite original metadata payment and source cleanup distinct.
+This is no Paimon Preview/Query, PK/delete/DV row, whole Query P/W or release
+acceptance; P4/P5/P6 remain required.
 
 ## Opaque-token path encoding regression (2026-10-25)
 
@@ -1536,3 +1567,37 @@ actual excluded Delta60/31/strict/source/cohort gates pass, with the test-only
 mapping/evolution increment distinguished. This accepts no native range-backed
 rows, production funding, metadata/DV/source authority or new appearance/cancel/
 loss/source-change matrix. Delta Preview/SQL, Iceberg and P7/P8 remain required.
+
+## Prepared descriptors and reaped Worker scratch (2026-10-26)
+
+[The scoped native record](research/prepared-descriptor-native-acceptance-20261026.md)
+separates the broad Parquet common regression on `1df845fb`, its failed ordinary
+Quit, the incomplete `75fccb40` fix and final clean production `7c451f22`.
+The final signed debug-Host/release-Worker pair passes fresh Open-only Cmd+Q
+and native Quit while a genuine heavy Query is Running: each original Host
+disappears, its Worker is reaped and its exact scratch directory is removed.
+Manual GUI/AX observations and OS process/result JSON have separate scopes.
+
+The earlier run covers Preview/data and metadata COUNT/Plan/Profile, actual
+Query cancel/recovery, source mutation/Open Latest/rename-over, Generate/reopen,
+retained Run and zero source FDs, plus Worker loss/Retry. Those broader cases
+are not relabelled as rerun on the final pair. Final workspace gates pass
+1,622 tests/27 ignored and strict Clippy on the final production source plus
+two explicitly test-only changes. This qualifies common lifecycle regression,
+not DuckDB support, new full appearance/minimum-window coverage or genuine
+Generator cancellation; Host-crash orphan recovery remains unimplemented.
+
+## Declared standalone file leases: existing native caller (2026-10-26)
+
+[The scoped verification record](research/standalone-file-lease-native-verification-20261026.md)
+binds clean `5585c5ea` and exact paired hashes to Parquet Open/Preview 0–49,
+data COUNT 6,000, retained metadata COUNT 12 and actual Plan/Profile. Run 1
+stays readable after File Tab closure. The same live Host/Worker release the
+fixture FD after all Tabs close; ordinary Cmd+Q then removes both processes
+and the exact scratch directory. Current workspace 1,776/28 ignored and strict
+checks pass; the earlier 30-selection Worker matrix retains its own cohort.
+Seven fresh real spawned-Worker gates also pass against the signed Worker
+and repaired Host library. All seven
+production lease policies remain None. This verifies the generic mechanism and
+existing caller regression, without DuckDB rows, native resource-profile/C++
+adoption or a new appearance/cancel/Generate/loss/Retry matrix.

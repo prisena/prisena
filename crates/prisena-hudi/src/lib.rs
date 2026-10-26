@@ -1,6 +1,8 @@
-//! Source-neutral Hudi properties and timeline-name declarations. This grants
+//! Source-neutral Hudi properties, timeline/commit declarations and COW selection. This grants
 //! no Hudi table, source, snapshot, row-reader or Query authority.
 
+pub mod commit;
+pub mod cow_selection;
 mod properties;
 #[cfg(test)]
 mod requested_layout;
@@ -245,3 +247,18 @@ pub fn inspect_properties<E>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod commit_layout_tests;
+#[cfg(test)]
+mod commit_tests;
+
+#[cfg(test)]
+mod commit_fixture_sources;
+
+#[cfg(test)]
+mod cow_selection_fixture_sources;
+#[cfg(test)]
+mod cow_selection_layout_tests;
+#[cfg(test)]
+mod cow_selection_tests;

@@ -103,6 +103,19 @@ describe("build selection and the Query test controls", () => {
     expect(selection.generate).toEqual(["parquet"]);
   });
 
+  test("Paimon metadata uses a directory picker and cannot borrow Parquet's row capabilities", () => {
+    const selection = parseBuildSelection(config("paimon-development.json"), PLUGIN_MANIFESTS);
+    expect(workerFeatures(selection, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-paimon", "plugin-parquet", "query", "query-test-controls"]);
+    const paimon = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "paimon");
+    expect(paimon?.capabilities).toEqual(["open", "metadataPreview"]);
+    expect(paimon?.open.picker).toBe("directory");
+    expect(paimon?.functions.some((id) => /\.(query|preview|generate)$/.test(id))).toBe(false);
+    const alone = parseBuildSelection({ ...config("paimon-development.json"), plugins: ["paimon"], generate: [] }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(alone, PLUGIN_MANIFESTS)).toEqual(["plugin-paimon"]);
+    expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
+  });
+
   test("a selection names only plugins that plugins/formats declares", () => {
     const raw = config("default.json");
     // `parquet-second` is a synthetic identity with no declaration.

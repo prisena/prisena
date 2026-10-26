@@ -71,3 +71,57 @@ A match returns `JsonError::KeyRejected { offset }`, independently of syntax
 errors; the offset identifies the original opening quote. No key/source excerpt
 is returned. This can precede a later grammar error. Existing key UTF-8/escape,
 byte/node/item/work checks and original checkpoint failures retain precedence.
+
+## Allocation-free measurement and original-range index
+
+`measure(bytes, limits, checkpoint)` shares the existing complete grammar but
+selects allocation-free duplicate-key detection by rescanning validated object
+prefixes. Every source/decode/comparison step uses the common work meter;
+quadratic object width may exhaust work and refuses rather than allocating an
+unquoted key index. Unicode scalar equality has the same escape/normalization
+policy. A duplicate reports the second key's original opening quote. Existing
+`preflight` and rejected-key APIs retain their original storage, work counters,
+error offsets and checkpoint schedule.
+
+`index_storage_quote(source_bytes, limits)` validates input/depth and computes
+an allocation-free prior Layout upper bound for at most
+`min(source bytes, max_nodes)` actual `Node` slots. Source, caller error/control
+storage, stack, allocator overhead and RSS are excluded. `index` measures fully,
+prepays its second grammar pass within `max_work_steps`, reserves exactly the
+measured node count once, then fills guarded slots from the same immutable bytes.
+There is no growth or string allocation in this path. Returned work counts both
+passes; other stats describe the one source. Limits remain caller-selected with
+the fixed 128-container stack ceiling.
+
+`Index` owns only the node vector and borrows caller bytes. Every key and value,
+including unknown fields, retains kind, original start/end, subtree boundary and
+decoded string length in source order. `Text` tokens can only be obtained from
+validated index strings/keys. `range`, `encoded`, `decoded_len` and allocation-free
+`copy_into(buffer, checkpoint)` preserve original spelling and interruption.
+An insufficient caller buffer returns `OutputTooSmall { offset, required }`.
+No unsafe parser or general JSON DOM is introduced. A schema-looking string
+remains a string; these APIs admit no schema expansion, source or format semantics.
+The Hudi declaration caller has its own fixed narrow-only profile and prior
+component quote, documented in [its guide](../prisena-hudi/COMMIT.md).
+
+The original eighteen tests remain byte-identical. A new 10,070-case regression
+compares original API results, counters, original offsets and checkpoint counts
+with a frozen fingerprint recorded from source SHA-256
+`95fcf76481d918725060e8ba684127ca75c70888a03c0a51dd2a451151346446`, before
+this integration. This is not a comparison with the current parser as its own
+oracle. The corpus, pinned Git commit/source identity, canonical outcome SHA-256
+and stable FNV regression digest live under `checks/index/`.
+Reproduce the independent original-source result without building the engine:
+
+```sh
+python3 crates/prisena-json/checks/index/verify_original_api.py \
+  --rustc "$(rustup which rustc)"
+```
+
+That script reads the exact pinned original blob from local Git into a disposable
+temporary directory, checks its SHA-256 and compiles it directly. No archived
+parser copy or external dependency enters production. Integrated JSON/Hudi/Paimon
+leaf checks and requested-Layout evidence are recorded in the Hudi commit guide.
+The integrated JSON total is 21 tests: eighteen unchanged originals, the frozen
+API differential, exact borrowed Unicode/range/output-error controls, and prior
+index Layout/two-pass-work controls.

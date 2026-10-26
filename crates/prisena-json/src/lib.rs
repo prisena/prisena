@@ -1,10 +1,6 @@
-//! Complete JSON syntax admission before a semantic parser allocates its tree.
-//!
-//! Extracted from the Avro leaf's lexical/string/duplicate-key preflight and
-//! strengthened to validate the entire grammar. This module retains no Values,
-//! schemas, source authority or format semantics. Successful syntax admission
-//! does not admit a later parser's schema/default expansion or numeric range.
-
+//! Complete JSON syntax admission with shared bounded source-range indexing.
+//! Existing preflight paths retain their key storage, work and error behavior;
+//! measure/index share this grammar and select allocation-free source rescans.
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -112,6 +108,10 @@ pub enum JsonError<E> {
     Allocation {
         offset: usize,
     },
+    OutputTooSmall {
+        offset: usize,
+        required: usize,
+    },
     Interrupted(E),
 }
 
@@ -143,6 +143,10 @@ impl<E: fmt::Display> fmt::Display for JsonError<E> {
             Self::Allocation { offset } => {
                 write!(f, "Cannot reserve bounded JSON keys at byte {offset}")
             }
+            Self::OutputTooSmall { offset, required } => write!(
+                f,
+                "JSON decoded output requires {required} bytes at original byte {offset}"
+            ),
             Self::Interrupted(error) => write!(f, "JSON preflight interrupted: {error}"),
         }
     }
@@ -190,6 +194,8 @@ pub fn preflight_with_rejected_keys<E>(
         limits,
         checkpoint,
         rejected_keys,
+        source_rescans: false,
+        output: None,
         checkpoint_at: 0,
         stats: JsonStats {
             input_bytes: bytes.len(),
@@ -214,23 +220,255 @@ pub fn preflight_with_rejected_keys<E>(
     Ok(parser.stats)
 }
 
-struct Parser<'a, F> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Object,
+    Array,
+    Key,
+    String,
+    Number,
+    Null,
+    Bool,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Node {
+    pub start: usize,
+    pub end: usize,
+    pub next: usize,
+    pub kind: Kind,
+    pub decoded_bytes: usize,
+}
+#[derive(Debug, Eq, PartialEq)]
+pub struct Index<'a> {
+    bytes: &'a [u8],
+    nodes: Vec<Node>,
+    pub stats: JsonStats,
+}
+impl<'a> Index<'a> {
+    pub fn bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+    pub fn node(&self, id: usize) -> Node {
+        self.nodes[id]
+    }
+    pub fn text(&self, id: usize) -> Option<Text<'a>> {
+        let n = *self.nodes.get(id)?;
+        matches!(n.kind, Kind::String | Kind::Key).then_some(Text {
+            bytes: self.bytes,
+            start: n.start,
+            end: n.end,
+            decoded_bytes: n.decoded_bytes,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Text<'a> {
+    bytes: &'a [u8],
+    start: usize,
+    end: usize,
+    decoded_bytes: usize,
+}
+impl<'a> Text<'a> {
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.start..self.end
+    }
+    pub fn decoded_len(&self) -> usize {
+        self.decoded_bytes
+    }
+    pub fn encoded(&self) -> &'a [u8] {
+        &self.bytes[self.start..self.end]
+    }
+    /// Walk validated scalars without allocating. Caller work is charged before
+    /// each original encoded byte and original interruption is preserved.
+    pub fn copy_into<E>(
+        &self,
+        out: &mut [u8],
+        mut check: impl FnMut() -> Result<(), E>,
+    ) -> Result<usize, JsonError<E>> {
+        if out.len() < self.decoded_bytes {
+            return Err(JsonError::OutputTooSmall {
+                offset: self.start,
+                required: self.decoded_bytes,
+            });
+        }
+        let limits = JsonLimits {
+            max_work_steps: self.end - self.start,
+            ..JsonLimits::default()
+        };
+        let mut p = Parser::new(self.bytes, &limits, &mut check, None);
+        p.at = self.start + 1;
+        let mut used = 0;
+        p.check()?;
+        while p.at < self.end - 1 {
+            let c = p.character()?;
+            let mut utf8 = [0; 4];
+            let b = c.encode_utf8(&mut utf8).as_bytes();
+            out[used..used + b.len()].copy_from_slice(b);
+            used += b.len();
+        }
+        p.check()?;
+        Ok(used)
+    }
+}
+/// Allocation-free complete validation; duplicate decoded keys are compared by
+/// metered rescans of already validated object prefixes. No string is retained.
+pub fn measure<E>(
+    bytes: &[u8],
+    limits: &JsonLimits,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<JsonStats, JsonError<E>> {
+    parse(bytes, limits, &mut checkpoint, None)
+}
+/// Allocation-free prior upper bound for this neutral index family. Caller
+/// source, error/checkpoint storage, allocator overhead and RSS are separate.
+/// This API retains the generic leaf's caller-selected limits; Hudi's public
+/// projection additionally validates its fixed narrow-only profile.
+pub fn index_storage_quote<E>(
+    source_bytes: usize,
+    limits: &JsonLimits,
+) -> Result<usize, JsonError<E>> {
+    if limits.max_depth > MAX_DEPTH {
+        return Err(JsonError::UnsupportedDepthLimit {
+            limit: limits.max_depth,
+        });
+    }
+    if source_bytes > limits.max_input_bytes {
+        return Err(JsonError::Limit {
+            axis: JsonLimit::InputBytes,
+            offset: 0,
+        });
+    }
+    std::alloc::Layout::array::<Node>(source_bytes.min(limits.max_nodes))
+        .map(|l| l.size())
+        .map_err(|_| JsonError::Allocation { offset: 0 })
+}
+/// Validate without allocation, then reserve exactly the measured node family
+/// once. The second pass uses the same immutable original bytes and grammar.
+pub fn index<'a, E>(
+    bytes: &'a [u8],
+    limits: &JsonLimits,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<Index<'a>, JsonError<E>> {
+    let quote = index_storage_quote::<E>(bytes.len(), limits)?;
+    let stats = measure(bytes, limits, &mut checkpoint)?;
+    let total_work = stats
+        .work_steps
+        .checked_mul(2)
+        .filter(|n| *n <= limits.max_work_steps)
+        .ok_or(JsonError::Limit {
+            axis: JsonLimit::WorkSteps,
+            offset: 0,
+        })?;
+    checkpoint().map_err(JsonError::Interrupted)?;
+    let mut nodes = Vec::new();
+    nodes
+        .try_reserve_exact(stats.nodes)
+        .map_err(|_| JsonError::Allocation { offset: 0 })?;
+    let built = parse(bytes, limits, &mut checkpoint, Some(&mut nodes))?;
+    debug_assert_eq!(built, stats);
+    debug_assert!(nodes.capacity() * std::mem::size_of::<Node>() <= quote);
+    Ok(Index {
+        bytes,
+        nodes,
+        stats: JsonStats {
+            work_steps: total_work,
+            ..stats
+        },
+    })
+}
+fn parse<E>(
+    bytes: &[u8],
+    limits: &JsonLimits,
+    checkpoint: &mut impl FnMut() -> Result<(), E>,
+    output: Option<&mut Vec<Node>>,
+) -> Result<JsonStats, JsonError<E>> {
+    let mut parser = Parser::new(bytes, limits, checkpoint, output);
+    parser.check()?;
+    if limits.max_depth > MAX_DEPTH {
+        return Err(JsonError::UnsupportedDepthLimit {
+            limit: limits.max_depth,
+        });
+    }
+    if bytes.len() > limits.max_input_bytes {
+        return Err(parser.limit(JsonLimit::InputBytes));
+    }
+    parser.value(0)?;
+    parser.whitespace()?;
+    if parser.at != bytes.len() {
+        return Err(parser.syntax(JsonSyntax::TrailingInput));
+    }
+    parser.check()?;
+    Ok(parser.stats)
+}
+struct Parser<'a, 'b, F> {
     bytes: &'a [u8],
     at: usize,
     limits: &'a JsonLimits,
     checkpoint: F,
-    rejected_keys: &'a [&'a str],
     checkpoint_at: usize,
     stats: JsonStats,
+    output: Option<&'b mut Vec<Node>>,
+    rejected_keys: &'a [&'a str],
+    source_rescans: bool,
 }
-
 #[derive(Clone, Copy)]
 struct StringToken {
     quote: usize,
     decoded_bytes: usize,
 }
-
-impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
+impl<E, F: FnMut() -> Result<(), E>> Parser<'_, '_, F> {
+    fn new<'a, 'b>(
+        bytes: &'a [u8],
+        limits: &'a JsonLimits,
+        checkpoint: F,
+        output: Option<&'b mut Vec<Node>>,
+    ) -> Parser<'a, 'b, F> {
+        Parser {
+            bytes,
+            at: 0,
+            limits,
+            checkpoint,
+            checkpoint_at: 0,
+            stats: JsonStats {
+                input_bytes: bytes.len(),
+                ..JsonStats::default()
+            },
+            output,
+            rejected_keys: &[],
+            source_rescans: true,
+        }
+    }
+    fn record(
+        &mut self,
+        start: usize,
+        kind: Kind,
+        decoded_bytes: usize,
+    ) -> Result<usize, JsonError<E>> {
+        let id = self.stats.nodes - 1;
+        if let Some(nodes) = self.output.as_mut() {
+            if nodes.len() == nodes.capacity() {
+                return Err(JsonError::Allocation { offset: self.at });
+            }
+            nodes.push(Node {
+                start,
+                end: self.at,
+                next: id + 1,
+                kind,
+                decoded_bytes,
+            });
+        }
+        Ok(id)
+    }
+    fn finish(&mut self, id: usize, decoded_bytes: usize) {
+        if let Some(nodes) = self.output.as_mut() {
+            nodes[id].end = self.at;
+            nodes[id].next = self.stats.nodes;
+            nodes[id].decoded_bytes = decoded_bytes;
+        }
+    }
     fn limit(&self, axis: JsonLimit) -> JsonError<E> {
         JsonError::Limit {
             axis,
@@ -303,17 +541,47 @@ impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
     fn value(&mut self, depth: usize) -> Result<(), JsonError<E>> {
         self.whitespace()?;
         self.node()?;
-        match self.peek() {
-            Some(b'{') => self.object(depth),
-            Some(b'[') => self.array(depth),
-            Some(b'"') => self.string(true, None).map(|_| ()),
-            Some(b't') => self.literal(b"true"),
-            Some(b'f') => self.literal(b"false"),
-            Some(b'n') => self.literal(b"null"),
-            Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(_) => Err(self.syntax(JsonSyntax::UnexpectedToken)),
-            None => Err(self.syntax(JsonSyntax::UnexpectedEnd)),
-        }
+        let start = self.at;
+        let kind = match self.peek() {
+            Some(b'{') => Kind::Object,
+            Some(b'[') => Kind::Array,
+            Some(b'"') => Kind::String,
+            Some(b'n') => Kind::Null,
+            Some(b't' | b'f') => Kind::Bool,
+            _ => Kind::Number,
+        };
+        let id = self.record(start, kind, 0)?;
+        let decoded = match self.peek() {
+            Some(b'{') => {
+                self.object(depth)?;
+                0
+            }
+            Some(b'[') => {
+                self.array(depth)?;
+                0
+            }
+            Some(b'"') => self.string(true, None)?.decoded_bytes,
+            Some(b't') => {
+                self.literal(b"true")?;
+                0
+            }
+            Some(b'f') => {
+                self.literal(b"false")?;
+                0
+            }
+            Some(b'n') => {
+                self.literal(b"null")?;
+                0
+            }
+            Some(b'-' | b'0'..=b'9') => {
+                self.number()?;
+                0
+            }
+            Some(_) => return Err(self.syntax(JsonSyntax::UnexpectedToken)),
+            None => return Err(self.syntax(JsonSyntax::UnexpectedEnd)),
+        };
+        self.finish(id, decoded);
+        Ok(())
     }
     fn container_depth(&mut self, parent: usize) -> Result<usize, JsonError<E>> {
         let depth = parent + 1;
@@ -326,6 +594,7 @@ impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
     fn object(&mut self, parent: usize) -> Result<(), JsonError<E>> {
         let depth = self.container_depth(parent)?;
         self.take()?;
+        let object_start = self.at;
         self.whitespace()?;
         let mut items = 0;
         let mut keys: Vec<String> = Vec::new();
@@ -340,18 +609,24 @@ impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
                 return Err(self.syntax(JsonSyntax::UnexpectedToken));
             }
             let token = self.string(true, None)?;
-            let key = self.key(token)?;
-            let rejected_keys = self.rejected_keys;
-            for rejected in rejected_keys {
-                // Prepay list traversal, including empty/duplicate entries.
-                self.work(1)?;
-                if self.compare(&key, rejected)? == Ordering::Equal {
-                    return Err(JsonError::KeyRejected {
-                        offset: token.quote,
-                    });
+            if self.source_rescans {
+                let id = self.record(token.quote, Kind::Key, token.decoded_bytes)?;
+                self.finish(id, token.decoded_bytes);
+                self.duplicate_key(object_start, token.quote)?;
+            } else {
+                let key = self.key(token)?;
+                let rejected_keys = self.rejected_keys;
+                for rejected in rejected_keys {
+                    // Prepay list traversal, including empty/duplicate entries.
+                    self.work(1)?;
+                    if self.compare(&key, rejected)? == Ordering::Equal {
+                        return Err(JsonError::KeyRejected {
+                            offset: token.quote,
+                        });
+                    }
                 }
+                self.insert_key(&mut keys, key)?;
             }
-            self.insert_key(&mut keys, key)?;
             self.whitespace()?;
             if self.take()? != b':' {
                 return Err(self.syntax(JsonSyntax::ExpectedColon));
@@ -565,6 +840,96 @@ impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
             decoded_bytes,
         })
     }
+    // Only skips prefixes already validated by this exact parser; not an
+    // independent syntax parser. All reads/rescans enter the same work meter.
+    fn scan_byte(&mut self, p: &mut usize) -> Result<u8, JsonError<E>> {
+        self.work(1)?;
+        let b = self.bytes[*p];
+        *p += 1;
+        Ok(b)
+    }
+    fn scan_ws(&mut self, p: &mut usize) -> Result<(), JsonError<E>> {
+        while matches!(self.bytes.get(*p), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.scan_byte(p)?;
+        }
+        Ok(())
+    }
+    fn scan_string(&mut self, p: &mut usize) -> Result<(), JsonError<E>> {
+        self.scan_byte(p)?;
+        loop {
+            match self.scan_byte(p)? {
+                b'"' => break,
+                b'\\' => {
+                    self.scan_byte(p)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    fn same_key(&mut self, left: usize, right: usize) -> Result<bool, JsonError<E>> {
+        let save = self.at;
+        let mut l = left + 1;
+        let mut r = right + 1;
+        let result = (|| loop {
+            self.work(1)?;
+            let le = self.bytes[l] == b'"';
+            let re = self.bytes[r] == b'"';
+            if le || re {
+                return Ok(le && re);
+            }
+            self.at = l;
+            let a = self.character()?;
+            l = self.at;
+            self.at = r;
+            let b = self.character()?;
+            r = self.at;
+            if a != b {
+                return Ok(false);
+            }
+        })();
+        self.at = save;
+        result
+    }
+    fn duplicate_key(&mut self, start: usize, current: usize) -> Result<(), JsonError<E>> {
+        let mut p = start;
+        loop {
+            self.scan_ws(&mut p)?;
+            if p >= current {
+                return Ok(());
+            }
+            if self.same_key(p, current)? {
+                return Err(JsonError::Syntax {
+                    kind: JsonSyntax::DuplicateKey,
+                    offset: current,
+                });
+            }
+            self.scan_string(&mut p)?;
+            self.scan_ws(&mut p)?;
+            self.scan_byte(&mut p)?;
+            let mut depth = 0;
+            loop {
+                match self.bytes[p] {
+                    b'"' => self.scan_string(&mut p)?,
+                    b'{' | b'[' => {
+                        depth += 1;
+                        self.scan_byte(&mut p)?;
+                    }
+                    b'}' | b']' if depth > 0 => {
+                        depth -= 1;
+                        self.scan_byte(&mut p)?;
+                    }
+                    b',' if depth == 0 => {
+                        self.scan_byte(&mut p)?;
+                        break;
+                    }
+                    _ => {
+                        self.scan_byte(&mut p)?;
+                    }
+                }
+            }
+        }
+    }
     fn key(&mut self, token: StringToken) -> Result<String, JsonError<E>> {
         self.check()?;
         // Admit the entire immutable-key decode before reserving its output.
@@ -623,5 +988,7 @@ impl<E, F: FnMut() -> Result<(), E>> Parser<'_, F> {
     }
 }
 
+#[cfg(test)]
+mod index_tests;
 #[cfg(test)]
 mod tests;

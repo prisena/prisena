@@ -1,16 +1,22 @@
 # prisena-hudi: bounded metadata prerequisites
 
-This source-neutral leaf parses Java `Properties.load(InputStream)` evidence
-and [active-timeline filename declarations](TIMELINE.md).
+This source-neutral leaf parses Java `Properties.load(InputStream)` evidence,
+[active-timeline filename declarations](TIMELINE.md), and bounded
+[v6 commit/replacecommit JSON declarations](COMMIT.md), plus
+[bounded v6 COW selection over caller declarations](COW_SELECTION.md).
 It has no filesystem, SDK, Host, Worker, Hudi provider or engine dependency.
-It does not validate a Hudi table, select an Instant/Snapshot, discover active
-files, or admit Preview/Query. No application plugin is supplied here.
+The COW module reduces the supplied completed write declarations to ordinary owned
+locators. It does not validate a captured Hudi table, discover source files,
+establish an authoritative snapshot or admit Preview/Query. No application
+plugin is supplied here.
 
 The separate [native adapter](../../plugins/formats/hudi/native/README.md)
-currently uses only properties. The timeline module preserves original names,
-states and textual instant identifiers; it reads no directory or payload and
-selects no snapshot. Its bounds, exact official sources/fixture binds and
-remaining capture/semantic gates are owned by the timeline guide.
+owns filesystem capture and its separately recorded native acceptance. The
+timeline module preserves original names, states and textual instant identifiers;
+the commit module preserves original JSON ranges and ordered typed declarations.
+These pure modules read no files or prove capture closure. The linked guides own
+their bounds, fixture binds and remaining semantic/source gates.
+The only production dependency is the local neutral `prisena-json` leaf.
 
 The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):
 ISO-8859-1 bytes, Java whitespace/comments/separators, odd-backslash natural-line
@@ -64,7 +70,8 @@ cargo clippy -p prisena-hudi --all-targets --locked -- -D warnings
 ```
 
 The optional differential check requires Python 3, a JDK 17+ and the selected
-Rust compiler only for this check. It compiles the actual leaf directly with
+Rust compiler only for this check. It compiles the actual leaf and its local
+neutral JSON dependency directly with
 `rustc` and the Java oracle with `javac` into an automatically removed temporary
 directory; no Java dependency, integration-test target or generated fixture
 enters the application. From the repository root, with the intended JDK on PATH:

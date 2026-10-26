@@ -5,6 +5,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 use std::time::UNIX_EPOCH;
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
@@ -53,20 +56,37 @@ pub(crate) struct ResolvedCredential {
 /// One dispatch's inseparable descriptor and native control grant. The token
 /// is never retained on the accepted source or minted again for Session Jobs.
 pub(crate) struct PreparedLocalGrant {
-    descriptor: File,
+    descriptor: PreparedLocalDescriptor,
     wire: SourceAuthority,
 }
 
+pub(crate) enum PreparedLocalDescriptor {
+    Plain(File),
+    Leased(Box<prisena_format_plugin_host::FileReadLease>),
+}
+
 impl PreparedLocalGrant {
+    #[cfg(test)]
     pub(crate) fn descriptor(&self) -> &File {
-        &self.descriptor
+        match &self.descriptor {
+            PreparedLocalDescriptor::Plain(file) => file,
+            PreparedLocalDescriptor::Leased(_) => {
+                panic!("plain-descriptor test helper used with a lease")
+            }
+        }
     }
 
+    #[cfg(test)]
     pub(crate) fn into_wire(mut self, ticket: String) -> SourceAuthority {
         if let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_mut() {
             local.descriptor_ticket = Some(ticket);
         }
         self.wire
+    }
+
+    /// Keep the descriptor local until the prepared Job is actually submitted.
+    pub(crate) fn into_parts(self) -> (SourceAuthority, PreparedLocalDescriptor) {
+        (self.wire, self.descriptor)
     }
 }
 
@@ -245,17 +265,43 @@ impl DelegatedSource {
     /// Prepare a local Open grant once at dispatch. Standalone files carry
     /// only their descriptor; a table additionally receives read-only subtree
     /// authority bound to this exact no-follow root descriptor (ADR-0189).
+    #[cfg(test)]
     pub(crate) fn prepare_local_grant(
         &self,
     ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
-        self.prepare_local_grant_with_issuer(issue_read_only_extension)
+        self.prepare_local_grant_with_policy(None, Instant::now() + Duration::from_secs(60))
     }
 
+    pub(crate) fn prepare_local_grant_with_policy(
+        &self,
+        policy: Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
+        deadline: Instant,
+    ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
+        self.prepare_local_grant_with_policy_and_issuer(policy, deadline, issue_read_only_extension)
+    }
+
+    #[cfg(test)]
     fn prepare_local_grant_with_issuer(
         &self,
         issue: impl FnOnce(&Path) -> std::io::Result<String>,
     ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
+        self.prepare_local_grant_with_policy_and_issuer(
+            None,
+            Instant::now() + Duration::from_secs(60),
+            issue,
+        )
+    }
+
+    fn prepare_local_grant_with_policy_and_issuer(
+        &self,
+        policy: Option<&prisena_format_plugin_contract::LocalFileReadLeasePolicyV1>,
+        deadline: Instant,
+        issue: impl FnOnce(&Path) -> std::io::Result<String>,
+    ) -> Result<Option<PreparedLocalGrant>, SelectedHostError> {
         let Some(source_authority::Scope::Local(local)) = self.wire.scope.as_ref() else {
+            if policy.is_some() {
+                return Err(authority_error("file-read-lease-source"));
+            }
             return Ok(None);
         };
         if local.descriptor_ticket.is_some() || local.sandbox_extension.is_some() {
@@ -269,13 +315,42 @@ impl DelegatedSource {
             LocalSourceForm::Unspecified => return Err(authority_error("local-source")),
         };
         let path = Path::new(OsStr::from_bytes(&local.canonical_path));
-        let descriptor =
-            open_without_links(path, directory).map_err(|_| authority_error("local-source"))?;
+        let descriptor = match policy {
+            Some(policy) if !directory => {
+                let policy =
+                    prisena_format_plugin_host::FileReadLeasePolicy::from_declaration(policy)
+                        .map_err(|error| {
+                            SelectedHostError::from(
+                                prisena_format_plugin_host::WorkerConnectionError::FileReadLease(
+                                    error.kind,
+                                ),
+                            )
+                        })?;
+                PreparedLocalDescriptor::Leased(Box::new(
+                    prisena_format_plugin_host::FileReadLease::open(path, &policy, deadline)
+                        .map_err(|error| {
+                            SelectedHostError::from(
+                                prisena_format_plugin_host::WorkerConnectionError::FileReadLease(
+                                    error.kind,
+                                ),
+                            )
+                        })?,
+                ))
+            }
+            Some(_) => return Err(authority_error("file-read-lease-source")),
+            None => PreparedLocalDescriptor::Plain(
+                open_without_links(path, directory).map_err(|_| authority_error("local-source"))?,
+            ),
+        };
         let mut wire = self.wire.clone();
         if directory {
-            let witness = descriptor
-                .metadata()
-                .map_err(|_| authority_error("local-source"))?;
+            let witness = match &descriptor {
+                PreparedLocalDescriptor::Plain(file) => file.metadata(),
+                PreparedLocalDescriptor::Leased(_) => {
+                    return Err(authority_error("file-read-lease-source"));
+                }
+            }
+            .map_err(|_| authority_error("local-source"))?;
             ensure_same_root(path, &witness)?;
             let token = issue(path).map_err(|_| authority_error("source-read-extension"))?;
             ensure_same_root(path, &witness)?;
@@ -391,6 +466,11 @@ fn canonical_exact(path: &Path, directory: bool) -> Result<Vec<u8>, SelectedHost
 }
 
 fn canonical_exact_path(path: &Path, directory: bool) -> Result<PathBuf, SelectedHostError> {
+    if !directory {
+        return prisena_format_plugin_host::open_selected_standalone_file(path)
+            .map(|(canonical, _)| canonical)
+            .map_err(|_| authority_error("local-source"));
+    }
     let metadata = fs::symlink_metadata(path).map_err(|_| authority_error("local-source"))?;
     if metadata.file_type().is_symlink()
         || directory != metadata.is_dir()
@@ -542,6 +622,80 @@ mod tests {
             local.sandbox_extension = Some("unexpected-native-token".into());
         }
         assert!(source.prepare_local_grant().is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn leased_dispatch_preserves_the_basename_and_reopen_acquires_fresh_admission() {
+        use prisena_format_plugin_contract::{
+            LocalFileReadLeaseModeV1, LocalFileReadLeasePolicyV1,
+        };
+        use prisena_format_plugin_host::FileReadLeaseErrorKind;
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("selected.db");
+        fs::write(&path, b"selected").unwrap();
+        let source = DelegatedSource::local(
+            "source-file".into(),
+            LocalSourceSelection::StandaloneFile(&path),
+        )
+        .unwrap();
+        let policy = LocalFileReadLeasePolicyV1 {
+            mode: LocalFileReadLeaseModeV1::SharedOfdWholeFile,
+            maximum_source_bytes: 1024,
+            absent_suffixes: vec![".wal".into()],
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let prepared = source
+            .prepare_local_grant_with_policy_and_issuer(Some(&policy), deadline, |_| {
+                panic!("standalone must not issue a parent extension")
+            })
+            .unwrap()
+            .unwrap();
+        let (wire, descriptor) = prepared.into_parts();
+        let Some(source_authority::Scope::Local(local)) = wire.scope else {
+            panic!("local fixture")
+        };
+        assert_eq!(local.canonical_path, path.as_os_str().as_bytes());
+        assert!(local.sandbox_extension.is_none());
+        let PreparedLocalDescriptor::Leased(lease) = descriptor else {
+            panic!("real lease required")
+        };
+        fs::rename(&path, root.join("old.db")).unwrap();
+        fs::write(&path, b"replacement").unwrap();
+        assert_eq!(
+            lease.into_file(deadline).unwrap_err().kind,
+            FileReadLeaseErrorKind::SourceChanged
+        );
+        let reopened = source.with_reference("source-latest".into()).unwrap();
+        fs::write(root.join("selected.db.wal"), b"recovery").unwrap();
+        assert!(
+            reopened
+                .prepare_local_grant_with_policy(Some(&policy), deadline)
+                .is_err()
+        );
+        fs::remove_file(root.join("selected.db.wal")).unwrap();
+        let (_, descriptor) = reopened
+            .prepare_local_grant_with_policy(Some(&policy), deadline)
+            .unwrap()
+            .unwrap()
+            .into_parts();
+        let PreparedLocalDescriptor::Leased(lease) = descriptor else {
+            panic!("fresh lease required")
+        };
+        assert_eq!(lease.metadata().len(), 11);
+        drop(lease);
+        fs::hard_link(&path, root.join("hard-link.db")).unwrap();
+        assert!(
+            reopened
+                .prepare_local_grant_with_policy(Some(&policy), deadline)
+                .is_err()
+        );
+        assert!(
+            table_source(&root)
+                .prepare_local_grant_with_policy(Some(&policy), deadline)
+                .is_err()
+        );
     }
 
     #[test]

@@ -8,9 +8,9 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and ten affected
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and twelve affected
 engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query and all seven native plugin crates. Unaffected leaf/Host
+plugin SDK, Query and all eight native plugin crates. Unaffected leaf/Host
 packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
@@ -410,9 +410,10 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `hudi-development.json` | `parquet` and the properties-only `hudi` Open preparation; application/native qualification pending. Query, Generate and `testControls` remain available for Parquet only |
+| `hudi-development.json` | `parquet` and the properties-only `hudi` Open; scoped native qualification is recorded at `c64fb874` in the [Hudi plan](HUDI_PLUGIN_PLAN.md). Query, Generate and `testControls` remain available for Parquet only |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
+| `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
 Representable windows display original JSON; legal DEL/C1 bytes that Code cannot
@@ -622,6 +623,16 @@ and sandbox extension ([ADR-0167](decisions/0167-confine-each-worker-process-wit
 joined v3 before any release. The control-message budget of 2026-10-04
 ([plugin guide](PLUGINS.md#the-job-channel)) changed contract bounds and the
 operation contract's semantic revisions, not the descriptor, so it stayed v3.
+
+Optional native Open `localFileReadLease` policy changes the Rust operation
+catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
+The native source declaration's optional `native.fileReadLease` is generated
+into the SDK manifest; all seven current plugins emit `None`. Regenerate with
+`bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
+WebView request or sandbox profile is widened; protocol stays v3. The exact
+contract/build identity changes, so native acceptance requires a fresh paired
+Host/Worker build. Synthetic lease tests and the excluded descriptor-path
+experiment do not qualify a production DuckDB selection.
 
 Local table-root read-only extensions
 ([ADR-0189](decisions/0189-grant-local-table-roots-read-only-worker-extensions.md))
