@@ -683,3 +683,25 @@ edits use only existing allowlisted core paths and preserve upstream manifests,
 licenses, graph and source identities. Exact inventories/patches are refreshed;
 compiler/artifact/cohort and native gates still need execution. This is no full
 P6, production budget or Rows/Some admission.
+
+
+The following uncompiled source composes those existing position and finite EQ
+programs in ONE task-local DeleteFilter. The original checked position-loading
+block is a private shared helper, so old position-only and mixed Tasks use the
+same parser/index and prior owner callbacks; EQ still uses the original parser/
+binder and a task-local program with slots counted only for EQ files. An
+EQ-bearing Task has at most16 total delete files, preserving its finite bound;
+the at-most16 actual EQ rows/batches and legal key family remain unchanged.
+Original DeleteFileIndex and data ordinal->position->EQ->transform order are
+unchanged. No new shared cache, source/executor or unqualified backend appears.
+Separate position payments remain; prior EQ batch payment uses original raw
+geometry, which bounds its position-filtered subset within the same family.
+
+The [mixed source ledger](../../docs/research/iceberg-mixed-delete-source-binding-20261026.md)
+records the exact source/owner composition and written native/public-reader/
+real Host tests, all UNRUN. Both supplied Task orders are a trusted interface
+differential; real manifests exercise the official EQ-first planner. Actual
+bad-file first causes, schema/P/W last aliases, same-Host recovery and account/
+FD drains still need execution. The earlier source checkpoint's pure-EQ limit
+is superseded only for this finite composition. Wider partitions/evolution/key
+families, full P6, C/artifact/backend qualification and Rows remain pending.

@@ -302,3 +302,43 @@ fn native_direct_recipe_and_each_active_line_scratch_scale_from_actual_counts() 
         "legacy generic member profile is preserved"
     );
 }
+
+#[test]
+fn native_datafusion_recipe_getter_accepts_one_two_sixty_four_and_refuses_zero_sixty_five() {
+    use deltalake_core::delta_datafusion::native_layout::{
+        NativeLayoutError, ReconciledInputLayout,
+    };
+    // Pure public getter on borrowed dimensions. This constructs no Snapshot,
+    // provider, account, runtime, source, Task or row authority. The current
+    // Mac ARM/align16 cohort is still a required external compiled gate.
+    let mut input = ReconciledInputLayout {
+        fields: 2,
+        field_name_bytes: 8,
+        active_adds: 2,
+        recipe_members: 1,
+        schema_json_bytes: 128,
+        source_string_bytes: 512,
+        path_bytes: 20,
+        root_url_bytes: "file:///real-held-root/".len(),
+        recipe_path_bytes: "_delta_log/00000000000000000000.json".len(),
+        ..Default::default()
+    };
+    let one = input.native_metadata_datafusion_components().unwrap();
+    for members in [2, 64] {
+        input.recipe_members = members;
+        input.recipe_path_bytes = members * "_delta_log/00000000000000000000.json".len();
+        assert_eq!(
+            input.native_metadata_datafusion_components().unwrap(),
+            one,
+            "DF has no per-log constructor; direct C/foreign P/source families pay their own N requests"
+        );
+    }
+    for members in [0, 65] {
+        input.recipe_members = members;
+        input.recipe_path_bytes = members * "_delta_log/00000000000000000000.json".len();
+        assert_eq!(
+            input.native_metadata_datafusion_components(),
+            Err(NativeLayoutError::Platform)
+        );
+    }
+}

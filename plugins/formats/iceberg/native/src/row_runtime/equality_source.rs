@@ -41,14 +41,9 @@ pub(super) fn selected_deletes(task: &FileScanTask) -> bool {
         .deletes()
         .iter()
         .any(|delete| delete.file_type() == DataContentType::EqualityDeletes);
-    // Mixed EQ/position composition has a separate index/program bill. Preserve
-    // the complete existing position-only route; do not pretend mixed is proved.
-    if has_equality
-        && task
-            .deletes()
-            .iter()
-            .any(|delete| delete.file_type() != DataContentType::EqualityDeletes)
-    {
+    // Composition does not double the finite per-Task delete-file envelope.
+    // Preserve position-only admission; mixed/EQ Tasks have at most16 total.
+    if has_equality && task.deletes().len() > MAX_EQUALITY_FILES {
         return false;
     }
     if has_equality && !task.case_sensitive() {
@@ -529,6 +524,11 @@ pub(super) fn batch_bytes<H: Send + Sync + 'static>(
     let rows = input.num_rows();
     let owner = super::transform_quote::buffer_control_bytes()?;
     let bitmap = bytes(rows.div_ceil(8))?;
+    // This prior bill uses the original physical batch. In a mixed Task the
+    // separate paid position kernel runs first and can only remove rows/value
+    // bytes; its resulting width/types are unchanged. Every EQ request below
+    // is therefore bounded by this same raw geometry, without borrowing the
+    // independently paid position mask/kernel/forwarding scope.
     // AND/OR evaluation makes one columns Vec clone per actual logical node.
     // Every compare/unary/boolean node has <=3 new bitmap/Bytes requests,
     // including the nullable Kleene intermediate branches.

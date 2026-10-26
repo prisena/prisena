@@ -9,7 +9,7 @@
  use bytes::Bytes;
  use futures::{StreamExt, TryStreamExt};
  use tokio::sync::oneshot::{Receiver, channel};
-@@ -112,8 +112,236 @@
+@@ -112,8 +112,254 @@
          self.basic_delete_file_loader = BasicDeleteFileLoader::new(
              self.basic_delete_file_loader.file_io().clone(),
              scan_metrics,
@@ -75,22 +75,8 @@
 +                if task.file_type() != DataContentType::PositionDeletes {
 +                    return Err(control.position_refusal());
 +                }
-+                let index = match filter.checked_position_index(control)? {
-+                    Some(index) => index,
-+                    None => crate::arrow::CheckedPositionIndex::empty(control)?,
-+                };
-+                let (raw, schema_owner) = self
-+                    .basic_delete_file_loader
-+                    .read_task_with_schema(task)
++                self.load_checked_positions_inline(task, &filter, control)
 +                    .await?;
-+                let index = Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
-+                    raw,
-+                    index,
-+                    control,
-+                    schema_owner,
-+                )
-+                .await?;
-+                filter.set_checked_position_index(index, control)?;
 +            } else {
 +                let context = Self::load_file_for_task(
 +                    task,
@@ -104,6 +90,33 @@
 +            }
 +        }
 +        Ok(filter)
++    }
++
++    /// Same original position parser/index for position-only and mixed tasks.
++    /// The supplied state belongs only to the actual data Task; no stock cache
++    /// or second state is introduced by composing the two delete families.
++    async fn load_checked_positions_inline(
++        &self,
++        task: &FileScanTaskDeleteFile,
++        filter: &DeleteFilter,
++        control: &dyn crate::arrow::CheckedPositionControl,
++    ) -> Result<()> {
++        let index = match filter.checked_position_index(control)? {
++            Some(index) => index,
++            None => crate::arrow::CheckedPositionIndex::empty(control)?,
++        };
++        let (raw, schema_owner) = self
++            .basic_delete_file_loader
++            .read_task_with_schema(task)
++            .await?;
++        let index = Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
++            raw,
++            index,
++            control,
++            schema_owner,
++        )
++        .await?;
++        filter.set_checked_position_index(index, control)
 +    }
 +
 +    /// Actual native checked tasks use their own equality program, not the
@@ -139,19 +152,24 @@
 +                .await
 +                .map(|filter| (filter, None));
 +        }
-+        if data
-+            .deletes()
-+            .iter()
-+            .any(|delete| delete.file_type() != DataContentType::EqualityDeletes)
-+        {
-+            return Err(control.equality_refusal());
-+        }
 +        let mut compilation =
 +            crate::arrow::CheckedEqualityCompilation::prepare(control, task_owner, count)?;
 +        // A real independent state for the actual task, including EQ-only.
 +        // before_task prepays the same typed state Arc before this constructor.
 +        let filter = DeleteFilter::new(self.runtime.clone());
 +        for delete in data.deletes() {
++            // Preserve the original planner's actual per-Task selection and
++            // file order. Each family keeps its own before-constructor owner;
++            // the first real parser failure stops the same inline producer.
++            if delete.file_type() == DataContentType::PositionDeletes {
++                let positions = positions.ok_or_else(|| control.equality_refusal())?;
++                self.load_checked_positions_inline(delete, &filter, positions)
++                    .await?;
++                continue;
++            }
++            if delete.file_type() != DataContentType::EqualityDeletes {
++                return Err(control.equality_refusal());
++            }
 +            let reader = self
 +                .basic_delete_file_loader
 +                .checked_reader()
@@ -247,7 +265,7 @@
      }
  
      /// Initiates loading of all deletes for all the specified tasks
-@@ -228,23 +456,7 @@
+@@ -228,23 +474,7 @@
                      .try_buffer_unordered(concurrency_limit_data_files);
  
                  while let Some(item) = results_stream.next().await {
@@ -272,7 +290,7 @@
                  }
  
                  Ok(del_filter)
-@@ -282,13 +494,7 @@
+@@ -282,13 +512,7 @@
                      }
                      PosDelLoadAction::Load => Ok(DeleteFileContext::PosDels {
                          file_path: task.file_path().to_string(),
@@ -287,7 +305,7 @@
                      }),
                  }
              }
-@@ -305,13 +511,7 @@
+@@ -305,13 +529,7 @@
                  // equality_ids columns, not all table columns.
                  let equality_ids_vec = task.equality_ids().unwrap().to_vec();
                  let evolved_stream = BasicDeleteFileLoader::evolve_schema(
@@ -302,7 +320,7 @@
                      schema,
                      &equality_ids_vec,
                  )
-@@ -404,6 +604,9 @@
+@@ -404,6 +622,9 @@
          task: &FileScanTaskDeleteFile,
          basic_delete_file_loader: BasicDeleteFileLoader,
      ) -> Result<DeleteFileContext> {
@@ -312,7 +330,7 @@
          let (start, len, data_file_path, record_count) = Self::validate_deletion_vector_task(task)?;
  
          let input_file = basic_delete_file_loader
-@@ -493,57 +696,117 @@
+@@ -493,57 +714,117 @@
              debug_assert!(run_positions.is_empty());
  
              let batch = batch?;
@@ -477,7 +495,7 @@
      }
  
      /// Marks every position in `positions` as deleted for `file_path`, merging
-@@ -700,10 +963,12 @@
+@@ -700,10 +981,12 @@
                                  .map(|primitive_literal| {
                                      Datum::new(primitive_type.clone(), primitive_literal)
                                  })
@@ -494,7 +512,7 @@
                          })
                          .transpose()
                      }));
-@@ -905,11 +1170,11 @@
+@@ -905,11 +1188,11 @@
              true,
              "3",
          )]));
@@ -511,7 +529,7 @@
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
          let predicate = CachingDeleteFileLoader::parse_equality_deletes_record_batch_stream(
-@@ -935,9 +1200,10 @@
+@@ -935,9 +1218,10 @@
              true,
              "3",
          )]));
@@ -525,7 +543,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -959,10 +1225,13 @@
+@@ -959,10 +1243,13 @@
              simple_field("id", DataType::Int64, true, "1"),
              simple_field("status", DataType::Utf8, true, "3"),
          ]));
@@ -543,7 +561,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -989,10 +1258,10 @@
+@@ -989,10 +1276,10 @@
              true,
              "3",
          )]));
@@ -558,7 +576,7 @@
          .unwrap();
          let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1066,9 +1335,10 @@
+@@ -1066,9 +1353,10 @@
              Arc::new(arrow_schema::Schema::new(fields))
          };
  
@@ -572,7 +590,7 @@
          .unwrap();
  
          let path = format!("{}/equality-deletes-1.parquet", &table_location);
-@@ -1159,15 +1429,21 @@
+@@ -1159,15 +1447,21 @@
      async fn test_parse_positional_deletes_merges_sorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -602,7 +620,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1190,10 +1466,13 @@
+@@ -1190,10 +1484,13 @@
      async fn test_parse_positional_deletes_merges_spec_noncompliant_unsorted_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -620,7 +638,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1214,15 +1493,21 @@
+@@ -1214,15 +1511,21 @@
      async fn test_parse_positional_deletes_merges_overlapping_cross_batch_runs() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -650,7 +668,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
  
-@@ -1242,10 +1527,13 @@
+@@ -1242,10 +1545,13 @@
      async fn test_parse_positional_deletes_merges_duplicate_positions() {
          let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
  
@@ -668,7 +686,7 @@
          .unwrap();
          let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
  
-@@ -1376,12 +1664,11 @@
+@@ -1376,12 +1682,11 @@
          let file_path_col = Arc::new(StringArray::from_iter_values(&file_path_values));
          let pos_col = Arc::new(Int64Array::from_iter_values(vec![0i64, 1, 2, 3]));
  
@@ -686,7 +704,7 @@
  
          let props = WriterProperties::builder()
              .set_compression(Compression::SNAPPY)
-@@ -1792,3 +2079,125 @@
+@@ -1792,3 +2097,125 @@
          assert!(err.message().contains("expected 2 from record_count"));
      }
  }

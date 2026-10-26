@@ -1046,4 +1046,4 @@ pub fn metadata_fixture_record_counts(root: &Path) -> std::io::Result<(usize, us
 
 #[path = "capture_probe/equality_fixture.rs"]
 mod equality_fixture;
-pub use equality_fixture::write_equality_row_fixture;
+pub use equality_fixture::{add_mixed_position_row_fixture, write_equality_row_fixture};

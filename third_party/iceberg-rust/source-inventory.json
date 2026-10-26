@@ -924,8 +924,8 @@
     "upstream": "1da5356c3cdceb09379c6f9a0356260dc20f541ec1aca240b0008c82a66d0731"
   },
   "crates/iceberg/src/arrow/caching_delete_file_loader.rs": {
-    "bytes": 88250,
-    "checked": "0be85036113724dcdca88fdf8debab09c83a02d2ac67bc94976c090cf3643ba7",
+    "bytes": 89145,
+    "checked": "2cc6dbe57739caaab845a0cd5b1d10a7199847493ff78c6ed8604939901ee6b1",
     "kind": "file",
     "mode": "100644",
     "upstream": "47b6dd01e2dc69cf6c26f67698d9d812630b4dc95e30ffd22c0ccc80d29786d5"

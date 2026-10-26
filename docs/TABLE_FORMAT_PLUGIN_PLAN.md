@@ -2762,3 +2762,31 @@ position-only path/caps remain. Exact source/cohort, compiler/requested-Layout,
 full native/Host and native application gates remain required. No ordinary
 factory, declaration, policy, Rows/Some, new dependency or vendor allowlist path
 is enabled; the explicit32MiB P/64MiB W mechanism subdivisions are unchanged.
+
+
+### P6 source checkpoint — compose finite position and equality deletes
+
+The next uncompiled source composes both existing V2 Parquet delete families
+in one actual Task, with one task-local state and the original official
+position parser/index and EQ parser/binder/Arrow filter. An EQ-bearing Task
+retains16 total selected delete files and16 actual rows/batches per EQ file;
+other finite key/schema limits stay unchanged. Official sequence selection is
+unchanged (EQ strictly greater, position greater-or-equal); original physical
+position filtering precedes EQ and projection/COUNT. Position-only and stock
+unselected-control behavior retain their existing routes.
+
+The [source composition ledger](research/iceberg-mixed-delete-source-binding-20261026.md)
+records the separate original P/W receipts, raw-geometry dominance, first-cause
+and alias DAG, plus one native bound test, one trusted public-reader Task-order
+differential and two real cold-child Host families. All new Rust is UNRUN. The
+Host fixtures cover both manifest orders, applicability/old-Task isolation,
+empty/duplicate/NULL deletes, independent row oracles, key-free COUNT, residual
+filters/windows, actual bad position/EQ causes, same-Host recovery and original
+last-alias/account/FD drains. The official planner always emits EQ before
+position; manually reversed Task tests are explicitly interface fixtures.
+
+This later checkpoint supersedes only the preceding source candidate's mixed
+rejection. Partitions, defaults/type evolution, other key families, full P6,
+complete P/W/C/artifact qualification and normal Rows/Preview/SQL/native
+activation remain unfinished. Declarations, policies, dependencies, source
+allowlists, executor/source authority and ordinary Rows None are unchanged.

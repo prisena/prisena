@@ -21,6 +21,7 @@ fn write_manifest(
     equality_ids: Option<&[i32]>,
     bodies: [(&[u8], u64); 2],
     existing_sequence: Option<i64>,
+    path_prefix: &str,
 ) -> fixtures::Fixture {
     let reader = apache_avro::Reader::new(fixture.bytes.as_slice()).unwrap();
     let mut metadata = reader
@@ -75,13 +76,7 @@ fn write_manifest(
         let file = record(file);
         for (name, value) in file.iter_mut() {
             match name.as_str() {
-                "file_path" => {
-                    *value = Value::String(if equality_ids.is_some() {
-                        format!("delete/equality-{index}.parquet")
-                    } else {
-                        format!("data/part-{index}.parquet")
-                    })
-                }
+                "file_path" => *value = Value::String(format!("{path_prefix}-{index}.parquet")),
                 "file_size_in_bytes" if index < 2 => {
                     *value = Value::Long(bodies[index].0.len().try_into().unwrap())
                 }
@@ -133,6 +128,7 @@ pub fn write_equality_row_fixture(
         None,
         data,
         Some(existing_data_sequence),
+        "data/part",
     );
     let delete_manifest = write_manifest(
         fixtures::local_file_fixture(deletes[0].0, deletes[0].1, [2, 2], false, false),
@@ -140,6 +136,7 @@ pub fn write_equality_row_fixture(
         Some(equality_ids),
         deletes,
         None,
+        "delete/equality",
     );
     std::fs::write(root.join("metadata/manifest.avro"), &data_manifest.bytes)?;
     std::fs::write(
@@ -203,4 +200,60 @@ pub fn write_equality_row_fixture(
         .into();
     metadata["schemas"] = serde_json::json!([schema]);
     std::fs::write(selected, serde_json::to_vec(&metadata)?)
+}
+
+/// Add caller-written position files to a fresh unopened equality fixture.
+/// The data/schema and equality bodies stay unchanged. Only actual additional
+/// V2 manifest/list entries are written; this function grants no reader source.
+pub fn add_mixed_position_row_fixture(
+    root: &Path,
+    deletes: [(&[u8], u64); 2],
+    schema_json: &str,
+    positions_first_in_list: bool,
+) -> std::io::Result<()> {
+    for (index, (body, _)) in deletes.iter().enumerate() {
+        std::fs::write(root.join(format!("delete/positions-{index}.parquet")), body)?;
+    }
+    let positions = write_manifest(
+        fixtures::local_file_fixture(deletes[0].0, deletes[0].1, [1, 1], false, false),
+        schema_json,
+        None,
+        deletes,
+        None,
+        "delete/positions",
+    );
+    std::fs::write(
+        root.join("metadata/positions-manifest.avro"),
+        &positions.bytes,
+    )?;
+    let list_path = root.join("metadata/list.avro");
+    let bytes = std::fs::read(&list_path)?;
+    let reader = apache_avro::Reader::new(bytes.as_slice()).unwrap();
+    let writer = reader.writer_schema().clone();
+    let metadata = reader
+        .user_metadata()
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect::<Vec<_>>();
+    let mut entries = reader.collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(entries.len(), 2);
+    let mut entry = entries[1].clone();
+    for (name, value) in record(&mut entry) {
+        match name.as_str() {
+            "manifest_path" => *value = Value::String("metadata/positions-manifest.avro".into()),
+            "manifest_length" => *value = Value::Long(positions.bytes.len().try_into().unwrap()),
+            "existing_rows_count" | "deleted_rows_count" => {
+                *value = Value::Long(deletes[0].1.try_into().unwrap())
+            }
+            "added_rows_count" => *value = Value::Long(deletes[1].1.try_into().unwrap()),
+            _ => (),
+        }
+    }
+    entries.insert(if positions_first_in_list { 1 } else { 2 }, entry);
+    let refs = metadata
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.clone()))
+        .collect::<Vec<_>>();
+    let list = fixtures::body(writer, entries, &refs, Codec::Null);
+    std::fs::write(list_path, list.bytes)
 }

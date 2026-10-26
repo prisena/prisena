@@ -872,3 +872,6 @@ fn actual_equality_wrong_physical_id_keeps_original_error_schema_and_w_to_last_a
         );
     }
 }
+
+#[path = "iceberg_mixed_read_tests.rs"]
+mod mixed_read_tests;

@@ -160,3 +160,28 @@ Vec/URL/filename/suffix counts are unchanged. Its newer latest/CRC validation
 adds no successful request for this genuine latest=last and CRC=None family.
 This clarification supplies source attribution, not compiler, C/P/W or native
 acceptance. All new test functions still await actual execution.
+
+
+## Follow-up source repair: DataFusion native recipe gate
+
+Independent review found one missed native guard in the original d524 source:
+`native_layout_datafusion::native_components` still required exactly one recipe
+member. Real multi-log Query planning reaches that getter through
+`metadata_planning_parts_for` / `prepay_metadata_scan`, so the earlier tail
+source could be refused before the official scan even though the direct and
+foreign constructor guards already admitted1..64. The original packet and its
+unrun-test status remain historical; no successful runtime claim is retagged.
+
+The narrow follow-up changes this third existing added source file to the SAME
+1..64 native range, with0/65 refused. Its DF component formula contains no
+recipe-member term and is unchanged; no per-log cost is moved into another fee.
+The separate direct C/foreign P/log source invoices still cover their real N
+requests. `components_with_classes` and the legacy public `datafusion_components`
+interface/guard remain byte-identical. No dependency, pin, manifest, source
+allowlist, source authority, policy or ordinary Rows activation changes.
+
+One direct public-getter regression is written for the native Mac ARM cohort:
+1/2/64 all return the same six DF source components, and0/65 reject. This tests
+the exact previously missed entry, not a surrogate boolean. It constructs no
+provider/source/Task. The regression, real ordinary multi-log Host cases and
+compiler/artifact/runtime/native gates remain UNRUN for this source repair.

@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Prepare finite mixed Iceberg position/equality deletes through the same
+  official Task-local parsers/filter pipeline and existing original payments.
+  Add source-only bounds, both Task/manifest order checks and real Host
+  row/error/alias/recovery tests; runtime and native qualification remain open.
+  Other P6 partition/evolution/key families and ordinary Rows remain pending.
+
 - Prepare Iceberg V2 equality deletes through the actual held NativeReader and
   original official parser/binder/filter, with same-account stage payments.
   The finite flat Boolean/Int/Long/String key family includes NULL, duplicate

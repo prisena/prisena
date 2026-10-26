@@ -40,7 +40,8 @@ pub(super) fn canonical_id(value: Option<&String>, id: i32) -> bool {
 /// V2 ordinary Parquet position or the finite legal equality family. The ORIGINAL planner chooses
 /// which files apply to this actual task, including sequence/partition rules.
 /// Exact held role/path/extent remains the concrete NativeReader's authority;
-/// no path here may open another member. Puffin/DV, encryption and mixed EQ/position are later.
+/// no path here may open another member. Position and EQ may share this actual Task;
+/// their original parser/index/program/kernel payments remain separate. Puffin/DV and encryption are later.
 fn selected_deletes(task: &FileScanTask) -> bool {
     super::equality_source::selected_deletes(task)
 }

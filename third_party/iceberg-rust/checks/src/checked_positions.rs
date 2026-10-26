@@ -374,3 +374,213 @@ fn public_reader_sorted_and_stock_preserve_null_negative_and_original_path_diagn
     assert_eq!(undriven.metrics().num_alive_tasks(), 0);
     assert_eq!((denied.reads(), denied.denied_reads()), (0, 0));
 }
+
+// Trusted predecoded interface differential only. Unlike the actual Host tests,
+// these supplied owners are caller fixture storage, not a native P/W grant.
+impl iceberg::arrow::CheckedEqualityControl for FixtureControl {
+    fn before_file(
+        &self,
+        _: &CheckedWorkOwner,
+        _: &FileScanTaskDeleteFile,
+        _: &CheckedParquetFile,
+        _: &iceberg::spec::SchemaRef,
+        _: Layout,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        Ok(Arc::new(()))
+    }
+    fn before_parse(
+        &self,
+        _: &CheckedWorkOwner,
+        _: &FileScanTaskDeleteFile,
+        _: &[RecordBatch],
+        _: &iceberg::spec::SchemaRef,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        Ok(Arc::new(()))
+    }
+    fn before_compilation(
+        &self,
+        _: &CheckedWorkOwner,
+        _: Layout,
+        _: Layout,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        Ok(Arc::new(()))
+    }
+    fn before_compile(
+        &self,
+        _: &CheckedWorkOwner,
+        _: &iceberg::arrow::CheckedEqualityCompilation,
+        _: &FileScanTask,
+        _: &CheckedParquetFile,
+    ) -> iceberg::Result<CheckedWorkOwner> {
+        Ok(Arc::new(()))
+    }
+    fn own_equality_error(&self, cause: iceberg::Error, _: CheckedWorkOwner) -> iceberg::Error {
+        cause
+    }
+    fn equality_refusal(&self) -> iceberg::Error {
+        iceberg::Error::new(
+            iceberg::ErrorKind::PreconditionFailed,
+            "trusted mixed fixture refused",
+        )
+    }
+}
+#[derive(Debug)]
+struct MixedReader {
+    inner: TrustedPhysical,
+    control: Arc<FixtureControl>,
+}
+impl CheckedParquetReader for MixedReader {
+    fn open(
+        &self,
+        path: &str,
+        extent: u64,
+        role: DataContentType,
+        key: Option<&[u8]>,
+        metrics: &ScanMetrics,
+    ) -> iceberg::Result<CheckedParquetFile> {
+        self.inner.open(path, extent, role, key, metrics)
+    }
+    fn expected_schema(&self) -> &arrow_schema::SchemaRef {
+        self.inner.expected_schema()
+    }
+    fn refusal(&self, reason: CheckedReadRefusal) -> iceberg::Error {
+        self.inner.refusal(reason)
+    }
+    fn processing_control(&self) -> Option<Arc<dyn CheckedProcessingControl>> {
+        Some(self.control.clone())
+    }
+    fn position_control(&self) -> Option<Arc<dyn CheckedPositionControl>> {
+        Some(self.control.clone())
+    }
+    fn equality_control(&self) -> Option<Arc<dyn iceberg::arrow::CheckedEqualityControl>> {
+        Some(self.control.clone())
+    }
+}
+#[test]
+fn public_checked_mixed_loader_both_actual_task_orders_keep_positions_physical_and_task_local() {
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+    let setup = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let fixture = setup.block_on(build_fixture());
+    let inventory = freeze_fixture(fixture._temp.path());
+    let undriven = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let denied = crate::frozen_storage::FrozenInventory::new(Default::default());
+    let table = table(fixture.metadata, &undriven, &denied);
+    for positions_first in [false, true] {
+        let sorted = Arc::new(FixtureControl::default());
+        let mut physical = physical(
+            &inventory,
+            vec![position_batch(
+                vec![
+                    Some("data/a"),
+                    Some("data/a"),
+                    Some("data/a"),
+                    Some("data/b"),
+                ],
+                vec![Some(9), Some(1), Some(9), Some(i64::MAX)],
+            )],
+            Some(sorted.clone()),
+        )
+        .inner;
+        let template = physical.files["data/a"].clone();
+        let equality = RecordBatch::try_new(
+            template.arrow_schema.clone(),
+            vec![
+                Arc::new(Int64Array::from(vec![2, 8, 101])),
+                Arc::new(StringArray::from(vec!["original"; 3])),
+            ],
+        )
+        .unwrap();
+        physical.files.insert(
+            "delete/equality".into(),
+            TrustedPhysicalFile {
+                batches: vec![(equality, 0)],
+                ..template
+            },
+        );
+        let reader = Arc::new(MixedReader {
+            inner: physical,
+            control: sorted.clone(),
+        });
+        let delete = |path: &str, kind| {
+            let builder = FileScanTaskDeleteFile::builder()
+                .with_file_path(path.into())
+                .with_file_size_in_bytes(reader.inner.files[path].extent)
+                .with_file_type(kind)
+                .with_file_format(DataFileFormat::Parquet)
+                .with_partition_spec_id(0);
+            if kind == DataContentType::EqualityDeletes {
+                builder.with_equality_ids(Some(vec![1])).build().unwrap()
+            } else {
+                builder.build().unwrap()
+            }
+        };
+        let position = delete("delete/positions", DataContentType::PositionDeletes);
+        let equality = delete("delete/equality", DataContentType::EqualityDeletes);
+        let tasks = ["data/a", "data/b"]
+            .into_iter()
+            .map(|path| {
+                FileScanTask::builder()
+                    .with_data_file_path(path.into())
+                    .with_data_file_format(DataFileFormat::Parquet)
+                    .with_file_size_in_bytes(reader.inner.files[path].extent)
+                    .with_start(0)
+                    .with_length(reader.inner.files[path].extent)
+                    .with_schema(table.metadata().current_schema().clone())
+                    .with_project_field_ids(vec![1])
+                    .with_case_sensitive(true)
+                    .with_deletes(if positions_first {
+                        vec![position.clone(), equality.clone()]
+                    } else {
+                        vec![equality.clone(), position.clone()]
+                    })
+                    .build()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let scan = table.scan().select(["id"]).build().unwrap();
+        let read = scan
+            .read_planned_checked_inline(tasks, reader.clone())
+            .unwrap();
+        let mut future = std::pin::pin!(read.stream().try_collect::<Vec<_>>());
+        let batches = match future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(result) => result.unwrap(),
+            Poll::Pending => panic!("mixed checked producer introduced external work"),
+        };
+        assert_eq!(ids(&batches), vec![0, 3, 4, 5, 6, 7, 100, 102]);
+        let calls = reader.inner.calls.lock().unwrap();
+        let actual = calls
+            .iter()
+            .filter(|(_, kind)| *kind != DataContentType::Data)
+            .map(|(_, kind)| *kind)
+            .collect::<Vec<_>>();
+        let one = if positions_first {
+            [
+                DataContentType::PositionDeletes,
+                DataContentType::EqualityDeletes,
+            ]
+        } else {
+            [
+                DataContentType::EqualityDeletes,
+                DataContentType::PositionDeletes,
+            ]
+        };
+        assert_eq!(
+            actual,
+            [one, one].concat(),
+            "each Task loads both original families in its supplied order"
+        );
+        assert_eq!(sorted.selected.lock().unwrap().len(), 3);
+    }
+    assert_eq!(undriven.metrics().num_alive_tasks(), 0);
+    assert_eq!((denied.reads(), denied.denied_reads()), (0, 0));
+}

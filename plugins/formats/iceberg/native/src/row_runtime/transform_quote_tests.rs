@@ -1292,3 +1292,74 @@ fn equality_projection_unions_real_key_ids_and_refuses_float_key_before_construc
     assert_eq!(answer, Err(Refusal::ScalarProfile));
     assert_eq!((sample.count, sample.requested), (0, 0));
 }
+
+#[test]
+fn mixed_projection_keeps_one_state_and_union_fee_but_refuses_seventeenth_delete_without_allocating()
+ {
+    use crate::row_runtime::projection_source::task_bytes;
+    use iceberg::scan::FileScanTaskDeleteFile;
+    use iceberg::spec::{DataContentType, DataFileFormat};
+    let (original, file, _) = identity_fixture();
+    let expected = file.arrow_schema.project(&[4, 1]).unwrap();
+    let equality = FileScanTaskDeleteFile::builder()
+        .with_file_path("delete/equality.parquet".into())
+        .with_file_size_in_bytes(100)
+        .with_file_type(DataContentType::EqualityDeletes)
+        .with_file_format(DataFileFormat::Parquet)
+        .with_partition_spec_id(0)
+        .with_equality_ids(Some(vec![1, 2, 3, 5]))
+        .build()
+        .unwrap();
+    let position = FileScanTaskDeleteFile::builder()
+        .with_file_path("delete/positions.parquet".into())
+        .with_file_size_in_bytes(100)
+        .with_file_type(DataContentType::PositionDeletes)
+        .with_file_format(DataFileFormat::Parquet)
+        .with_partition_spec_id(0)
+        .build()
+        .unwrap();
+    let task = |deletes| {
+        iceberg::scan::FileScanTask::builder()
+            .with_file_size_in_bytes(100)
+            .with_start(0)
+            .with_length(100)
+            .with_data_file_path("data/identity.parquet".into())
+            .with_data_file_format(DataFileFormat::Parquet)
+            .with_schema(original.schema_ref())
+            .with_project_field_ids(vec![5, 2])
+            .with_case_sensitive(true)
+            .with_deletes(deletes)
+            .build()
+            .unwrap()
+    };
+    let pure = task(vec![equality.clone()]);
+    let q = task_bytes(&pure, &file, &expected).unwrap();
+    for deletes in [
+        vec![equality.clone(), position.clone()],
+        vec![position.clone(), equality.clone()],
+    ] {
+        let mixed = task(deletes);
+        let (answer, sample) = observed(|| task_bytes(&mixed, &file, &expected));
+        assert_eq!(
+            answer,
+            Ok(q),
+            "same one task-local state and output/key union; parsers pay separately"
+        );
+        assert_eq!((sample.count, sample.requested), (0, 0));
+    }
+    for count in [16, 17] {
+        let mut deletes = vec![position.clone(); count - 1];
+        deletes.push(equality.clone());
+        let mixed = task(deletes);
+        let (answer, sample) = observed(|| task_bytes(&mixed, &file, &expected));
+        assert_eq!(
+            answer,
+            if count == 16 {
+                Ok(q)
+            } else {
+                Err(Refusal::ScalarProfile)
+            }
+        );
+        assert_eq!((sample.count, sample.requested), (0, 0));
+    }
+}

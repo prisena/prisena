@@ -173,22 +173,8 @@ impl CachingDeleteFileLoader {
                 if task.file_type() != DataContentType::PositionDeletes {
                     return Err(control.position_refusal());
                 }
-                let index = match filter.checked_position_index(control)? {
-                    Some(index) => index,
-                    None => crate::arrow::CheckedPositionIndex::empty(control)?,
-                };
-                let (raw, schema_owner) = self
-                    .basic_delete_file_loader
-                    .read_task_with_schema(task)
+                self.load_checked_positions_inline(task, &filter, control)
                     .await?;
-                let index = Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
-                    raw,
-                    index,
-                    control,
-                    schema_owner,
-                )
-                .await?;
-                filter.set_checked_position_index(index, control)?;
             } else {
                 let context = Self::load_file_for_task(
                     task,
@@ -202,6 +188,33 @@ impl CachingDeleteFileLoader {
             }
         }
         Ok(filter)
+    }
+
+    /// Same original position parser/index for position-only and mixed tasks.
+    /// The supplied state belongs only to the actual data Task; no stock cache
+    /// or second state is introduced by composing the two delete families.
+    async fn load_checked_positions_inline(
+        &self,
+        task: &FileScanTaskDeleteFile,
+        filter: &DeleteFilter,
+        control: &dyn crate::arrow::CheckedPositionControl,
+    ) -> Result<()> {
+        let index = match filter.checked_position_index(control)? {
+            Some(index) => index,
+            None => crate::arrow::CheckedPositionIndex::empty(control)?,
+        };
+        let (raw, schema_owner) = self
+            .basic_delete_file_loader
+            .read_task_with_schema(task)
+            .await?;
+        let index = Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
+            raw,
+            index,
+            control,
+            schema_owner,
+        )
+        .await?;
+        filter.set_checked_position_index(index, control)
     }
 
     /// Actual native checked tasks use their own equality program, not the
@@ -237,19 +250,24 @@ impl CachingDeleteFileLoader {
                 .await
                 .map(|filter| (filter, None));
         }
-        if data
-            .deletes()
-            .iter()
-            .any(|delete| delete.file_type() != DataContentType::EqualityDeletes)
-        {
-            return Err(control.equality_refusal());
-        }
         let mut compilation =
             crate::arrow::CheckedEqualityCompilation::prepare(control, task_owner, count)?;
         // A real independent state for the actual task, including EQ-only.
         // before_task prepays the same typed state Arc before this constructor.
         let filter = DeleteFilter::new(self.runtime.clone());
         for delete in data.deletes() {
+            // Preserve the original planner's actual per-Task selection and
+            // file order. Each family keeps its own before-constructor owner;
+            // the first real parser failure stops the same inline producer.
+            if delete.file_type() == DataContentType::PositionDeletes {
+                let positions = positions.ok_or_else(|| control.equality_refusal())?;
+                self.load_checked_positions_inline(delete, &filter, positions)
+                    .await?;
+                continue;
+            }
+            if delete.file_type() != DataContentType::EqualityDeletes {
+                return Err(control.equality_refusal());
+            }
             let reader = self
                 .basic_delete_file_loader
                 .checked_reader()
