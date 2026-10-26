@@ -120,8 +120,12 @@ leaf recipe and native binding construction. Retained audit counts actual
 Vec/String capacities and validates SDK-minted IDs, exact witnesses, entry
 identities, declarations and the new append Revision domain.
 
-The initial Query profile admits ordinary append with explicit uncompressed
-Parquet, fixed supported bucket/options and unchanged selected data schema.
+The initial Query profile requires ordinary append with explicit
+`file.format=parquet` and `file.compression=uncompressed` writer-option declarations,
+fixed supported bucket/options and unchanged selected data schema. These options
+are not physical-byte evidence: the shared checked helper independently validates
+selected chunks and admits its bounded UNCOMPRESSED/SNAPPY subset. Other selected
+codecs refuse before decoding. Matching native row acceptance remains pending.
 It has at most 16 active data files and 32 flat Boolean, Int32, Int64 or UTF-8
 columns. Nullability and Parquet field IDs must agree with the exact selected
 Paimon schema. Duplicate rows remain duplicates. No-Snapshot empty tables have

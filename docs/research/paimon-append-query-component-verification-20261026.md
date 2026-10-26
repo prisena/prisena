@@ -14,7 +14,10 @@ JSON, before/after source hashes, original lock records and final artifact hashe
   All 718 complete external package records and lock bytes remain unchanged.
 
 The [adapter guide](../../plugins/formats/paimon/native/README.md) owns the finite
-profile, original source/Session/Task authority and numeric ceilings.
+profile, original source/Session/Task authority and numeric ceilings. Its
+`file.compression=uncompressed` gate checks the writer-option declaration; actual
+selected chunk codecs are checked independently by the helper's bounded
+UNCOMPRESSED/SNAPPY route. Metadata option strings are not physical-byte proof.
 
 ## Executed checks
 
