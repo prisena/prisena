@@ -1,0 +1,125 @@
+from pathlib import Path
+import os,subprocess,time,json,hashlib,stat,zipfile
+ROOT=Path(__file__).resolve().parent
+REPO=Path('/Users/xunixhuang/.codex/worktrees/paimon-pk-int8/prisena')
+JAVA=Path('/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle')
+CLASSPATH=(ROOT/'classpath.txt').read_text().strip().split(':')
+SOURCE=ROOT/'PaimonP5WideningReference.java'
+REPORT={'scope':'One DISTINCT fourth official Java2.1 lossless widening reference writer case; no native/source-to-JAR/PW/adoption claim','status':'running','commands':[],'clarificationFile':'resource-clarification.json'}
+def sha(p):
+ h=hashlib.sha256()
+ with p.open('rb') as f:
+  for b in iter(lambda:f.read(65536),b''):h.update(b)
+ return h.hexdigest()
+def inventory(root):
+ out=[]
+ for p in sorted(root.rglob('*')):
+  if p.is_symlink():raise RuntimeError('symlink in bounded ordinary output')
+  if p.is_file():out.append({'path':str(p.relative_to(root)),'bytes':p.stat().st_size,'sha256':sha(p)})
+ return out
+PRE=json.loads((ROOT/'preflight.json').read_text());EXPECTED={x['file']:x for x in PRE['jars']}
+def check_jars():
+ for name in CLASSPATH:
+  p=Path(name);x=EXPECTED[p.name]
+  if p.stat().st_size!=x['bytes'] or sha(p)!=x['sha256']:raise RuntimeError('runtime JAR differs')
+check_jars()
+SOURCE_SHA=sha(SOURCE)
+FROZEN=Path('/private/tmp/prisena-paimon-p5-research.bGNMJB')
+SOURCE_ID=json.loads((REPO/'test-data/paimon-pk-oracle-v1/source-identity.json').read_text())
+# Read the inventory shape without mutating its48 exact files.
+source_entries=SOURCE_ID.get('files',SOURCE_ID.get('sourceFiles',[]))
+if not isinstance(source_entries,list):raise RuntimeError('source identity shape')
+def frozen_sources():
+ entries=[]
+ for e in source_entries:
+  p=FROZEN/'source'/e['path'];b=p.read_bytes()
+  got=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
+  if len(b)!=e['bytes'] or hashlib.sha256(b).hexdigest()!=e['sha256'] or got!=e['gitBlobSha1']:raise RuntimeError('frozen source differs')
+  entries.append({'path':e['path'],'bytes':len(b),'sha256':e['sha256'],'gitBlobSha1':got})
+ if len(entries)!=48 or sum(e['bytes'] for e in entries)!=420130:raise RuntimeError('frozen48 source count')
+ return entries
+REPORT['frozen48Sources']=frozen_sources()
+# Bound/fence all canonical Paimon reference directories without modifying them.
+CORPORA=[REPO/'test-data/paimon-standard-v1',REPO/'test-data/paimon-pk-oracle-v1',REPO/'test-data/paimon-append-oracle-v1',REPO/'test-data/paimon-partition-v1',REPO/'spikes/paimon-reintroduction/fixtures']
+CORPORA=[p for p in CORPORA if p.exists()]
+BEFORE={str(p.relative_to(REPO)):inventory(p) for p in CORPORA}
+(ROOT/'input-fence-before.json').write_text(json.dumps(BEFORE,indent=2)+'\n')
+BLOCKED={'JAVA_TOOL_OPTIONS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS','JDK_JAVAC_OPTIONS','CLASSPATH'}
+ENV={k:v for k,v in os.environ.items() if not k.lower().endswith('_proxy') and k not in BLOCKED and not k.startswith(('AWS_','HADOOP_','YARN_','AZURE_','GCS_','GOOGLE_'))}
+TMP=ROOT/'jvm-tmp';HOME=ROOT/'java-home';CLASSES=ROOT/'classes'
+for p in(TMP,HOME,CLASSES):p.mkdir(exist_ok=False)
+ENV['HOME']=str(HOME)
+ENV['TMPDIR']=str(TMP)
+ENV['AWS_EC2_METADATA_DISABLED']='true'
+
+def bounds():
+ files=[]
+ for table in('pk_widening',):
+  p=ROOT/table/'warehouse'
+  if p.exists():files.extend(x for x in p.rglob('*') if x.is_file() or x.is_symlink())
+ data=sum(str(p).endswith('.parquet') for p in files);other=len(files)-data
+ total=0
+ for p in files:
+  s=p.lstat()
+  if not stat.S_ISREG(s.st_mode):raise RuntimeError('nonordinary warehouse output')
+  if s.st_size>1048576:raise RuntimeError('one warehouse file exceeds1MiB')
+  total+=s.st_size
+ if data>8 or other>32 or len(files)>40 or total>4194304:raise RuntimeError('combined warehouse cap')
+ logs=sum(p.stat().st_size for p in ROOT.glob('*.log'))
+ if logs>1048576:raise RuntimeError('combined logs exceed1MiB')
+ if SOURCE.stat().st_size+(ROOT/'run.py').stat().st_size>1048576:raise RuntimeError('source cap')
+ if sum(p.stat().st_size for p in CLASSES.rglob('*') if p.is_file())>8388608:raise RuntimeError('compiled classes cap')
+ return {'dataFiles':data,'otherFiles':other,'allWarehouseFiles':len(files),'warehouseBytes':total,'combinedLogsBytes':logs}
+
+def execute(name,argv,timeout):
+ item={'name':name,'argv':[str(x) for x in argv],'timeoutSeconds':timeout,'log':name+'.log'};REPORT['commands'].append(item)
+ print('RUN',name,flush=True);started=time.monotonic()
+ with (ROOT/(name+'.log')).open('xb') as log:
+  process=subprocess.Popen([str(x) for x in argv],cwd=ROOT,env=ENV,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+  try:
+   while process.poll() is None:
+    item['lastBounds']=bounds()
+    if time.monotonic()-started>timeout:raise RuntimeError(name+' timeout')
+    time.sleep(.1)
+   item['exitCode']=process.returncode
+  except BaseException:
+   import signal
+   os.killpg(process.pid,signal.SIGKILL);process.wait();item['exitCode']=process.returncode;raise
+ item['elapsedSeconds']=round(time.monotonic()-started,3);item['bounds']=bounds()
+ if process.returncode:
+  print((ROOT/(name+'.log')).read_text(errors='replace')[-10000:],flush=True)
+  raise RuntimeError(name+' failed exit'+str(process.returncode))
+ print('PASS',name,'seconds',item['elapsedSeconds'],json.dumps(item['bounds']),flush=True)
+
+try:
+ execute('compile',[JAVA/'bin/javac','-J-Xmx64m','-J-Djava.io.tmpdir='+str(TMP),'-J-Duser.home='+str(HOME),'-g:none','--release','17','-encoding','UTF-8','-cp',':'.join(CLASSPATH),'-d',CLASSES,SOURCE],60)
+ compiled=inventory(CLASSES)
+ REPORT['compiledClasses']=compiled
+ reports=[]
+ for table in('pk_widening',):
+  execute(table,[JAVA/'bin/java','-Xmx512m','-Djava.io.tmpdir='+str(TMP),'-Duser.home='+str(HOME),'-cp',str(CLASSES)+':'+':'.join(CLASSPATH),'PaimonP5WideningReference',table,ROOT/table,SOURCE],120)
+  p=ROOT/table/'report.json';report=json.loads(p.read_text())
+  if report['status']!='passed' or report['sourceSha256']!=SOURCE_SHA:raise RuntimeError('reference report/source failed')
+  if sum(len(x.read_bytes()) for x in ROOT.glob('*/report.json'))>131072:raise RuntimeError('report bytes exceed128KiB')
+  reports.append(report)
+  if sum(x['physicalRows'] for x in reports)>16 or sum(x['inputRows'] for x in reports)>16:raise RuntimeError('physical/input rows exceed16')
+  check_jars()
+  if sha(SOURCE)!=SOURCE_SHA or inventory(CLASSES)!=compiled:raise RuntimeError('source/classes changed during reference run')
+ REPORT['referenceReports']=[{'table':x['mode'],'status':x['status'],'inputRows':x['inputRows'],'physicalRows':x['physicalRows'],'snapshots':len(x['observations']),'physicalFiles':len(x['physicalFiles'])} for x in reports]
+ REPORT['status']='passed'
+except BaseException as error:
+ REPORT['status']='failed';REPORT['failure']=type(error).__name__+': '+str(error)
+ print('FAIL',REPORT['failure'],flush=True)
+finally:
+ try:
+  check_jars();REPORT['frozen48ReverifiedAfter']=len(frozen_sources())==48
+  AFTER={str(p.relative_to(REPO)):inventory(p) for p in CORPORA}
+  REPORT['canonicalInputsUnchanged']=AFTER==BEFORE
+  (ROOT/'input-fence-after.json').write_text(json.dumps(AFTER,indent=2)+'\n')
+  REPORT['sourceSha256']=sha(SOURCE);REPORT['sourceUnchanged']=REPORT['sourceSha256']==SOURCE_SHA
+  REPORT['finalBounds']=bounds();REPORT['allOutputFiles']=inventory(ROOT)
+ except BaseException as error:
+  REPORT['status']='failed';REPORT['fenceFailure']=type(error).__name__+': '+str(error)
+ (ROOT/'verification.json').write_text(json.dumps(REPORT,indent=2)+'\n')
+ print('RESULT',REPORT['status'],'EVIDENCE',ROOT/'verification.json',flush=True)
+raise SystemExit(0 if REPORT['status']=='passed' else 1)

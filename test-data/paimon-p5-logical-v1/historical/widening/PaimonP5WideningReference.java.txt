@@ -1,0 +1,334 @@
+import org.apache.hadoop.conf.Configuration;
+import org.apache.paimon.Snapshot;
+import org.apache.paimon.catalog.Catalog;
+import org.apache.paimon.catalog.CatalogContext;
+import org.apache.paimon.catalog.CatalogFactory;
+import org.apache.paimon.catalog.Identifier;
+import org.apache.paimon.data.BinaryRow;
+import org.apache.paimon.data.BinaryString;
+import org.apache.paimon.data.GenericRow;
+import org.apache.paimon.data.InternalRow;
+import org.apache.paimon.disk.IOManager;
+import org.apache.paimon.disk.IOManagerImpl;
+import org.apache.paimon.format.parquet.ParquetInputFile;
+import org.apache.paimon.fs.FileIO;
+import org.apache.paimon.fs.FileIOLoader;
+import org.apache.paimon.fs.local.LocalFileIO;
+import org.apache.paimon.io.DataFileMeta;
+import org.apache.paimon.manifest.FileEntry;
+import org.apache.paimon.manifest.ManifestEntry;
+import org.apache.paimon.options.Options;
+import org.apache.paimon.reader.RecordReader;
+import org.apache.paimon.schema.Schema;
+import org.apache.paimon.schema.SchemaChange;
+import org.apache.paimon.schema.TableSchema;
+import org.apache.paimon.table.FileStoreTable;
+import org.apache.paimon.table.sink.BatchTableCommit;
+import org.apache.paimon.table.sink.BatchTableWrite;
+import org.apache.paimon.table.sink.BatchWriteBuilder;
+import org.apache.paimon.table.source.DataSplit;
+import org.apache.paimon.table.source.ReadBuilder;
+import org.apache.paimon.table.source.Split;
+import org.apache.paimon.table.source.TableScan;
+import org.apache.paimon.types.DataField;
+import org.apache.paimon.types.DataTypes;
+import org.apache.paimon.types.RowKind;
+import org.apache.paimon.utils.JsonSerdeUtil;
+import org.apache.paimon.utils.SerializationUtils;
+import org.apache.paimon.shade.org.apache.parquet.ParquetReadOptions;
+import org.apache.paimon.shade.org.apache.parquet.column.page.PageReadStore;
+import org.apache.paimon.shade.org.apache.parquet.example.data.Group;
+import org.apache.paimon.shade.org.apache.parquet.example.data.simple.convert.GroupRecordConverter;
+import org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader;
+import org.apache.paimon.shade.org.apache.parquet.io.ColumnIOFactory;
+import org.apache.paimon.shade.org.apache.parquet.schema.MessageType;
+import org.apache.paimon.shade.org.apache.parquet.schema.Type;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+
+/** Temporary official-Java reference writer only; never native/application code. */
+public final class PaimonP5WideningReference {
+    private static final long MIB = 1024 * 1024;
+    private static Path output, warehouse, scratch;
+    private static String mode;
+    private static int inputRows, physicalRows;
+    private static final List<Map<String,Object>> inputs = new ArrayList<>();
+    private static final List<Map<String,Object>> schemas = new ArrayList<>();
+    private static final List<Map<String,Object>> observations = new ArrayList<>();
+    private static final Map<String,Map<String,Object>> physical = new LinkedHashMap<>();
+    private static final List<Map<String,Object>> literalExpected = new ArrayList<>();
+    private static final List<Long> selectedSnapshots = new ArrayList<>();
+    private static Map<String,Object> map(Object... pairs) {
+        Map<String,Object> result = new LinkedHashMap<>();
+        for (int i=0;i<pairs.length;i+=2) result.put((String)pairs[i],pairs[i+1]);
+        return result;
+    }
+    private static String sha(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+    private static String fileSha(Path path) throws Exception {
+        MessageDigest hash = MessageDigest.getInstance("SHA-256");
+        try (InputStream input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)) {
+            byte[] buffer=new byte[65536]; int size;
+            while ((size=input.read(buffer))!=-1) hash.update(buffer,0,size);
+        }
+        return HexFormat.of().formatHex(hash.digest());
+    }
+    private static String classSha(Class<?> type) throws Exception {
+        try (InputStream in=type.getResourceAsStream("/"+type.getName().replace('.','/')+".class")) {
+            if(in==null) throw new IllegalStateException("missing API class");
+            byte[] b=in.readNBytes(2*1024*1024+1);
+            if(b.length>2*1024*1024) throw new IllegalStateException("API class bound");
+            return sha(b);
+        }
+    }
+    private static void writeJson(Path path,Object value) throws Exception {
+        byte[] bytes=(JsonSerdeUtil.toJson(value)+"\n").getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>128*1024) throw new IllegalStateException("report exceeds128KiB");
+        Files.write(path,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS);
+    }
+    private static String hex(BinaryRow row) throws Exception {
+        return HexFormat.of().formatHex(SerializationUtils.serializeBinaryRow(row));
+    }
+    private static Path local(String value) throws Exception {
+        URI uri=new org.apache.paimon.fs.Path(value).toUri();
+        Path path=uri.getScheme()==null?Path.of(uri.getPath()):Path.of(uri);
+        if(uri.getScheme()!=null&&!uri.getScheme().equals("file")) throw new IllegalStateException("file scheme only");
+        path=path.toAbsolutePath().normalize();
+        if(!path.startsWith(warehouse)||Files.isSymbolicLink(path)) throw new IllegalStateException("outside local warehouse");
+        return path;
+    }
+    private static void caps() throws Exception {
+        int files=0,dataFiles=0; long bytes=0;
+        try(Stream<Path> walk=Files.walk(warehouse)) {
+            for(Path p:walk.toList()) {
+                if(Files.isSymbolicLink(p)) throw new IllegalStateException("generated symlink refused");
+                if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)) continue;
+                long n=Files.size(p); if(n>MIB) throw new IllegalStateException("one file exceeds1MiB");
+                bytes+=n;files++;if(p.toString().endsWith(".parquet")) dataFiles++;
+            }
+        }
+        if(files>40||dataFiles>8||(files-dataFiles)>32||bytes>4*MIB||inputRows>16||physicalRows>16)
+            throw new IllegalStateException("finite warehouse/input/physical bound");
+    }
+    private static void checkIO(FileStoreTable table) {
+        if(table.fileIO().getClass()!=LocalFileIO.class) throw new IllegalStateException("LocalFileIO required");
+    }
+    private static Schema.Builder ordinary() {
+        return Schema.newBuilder().option("file.format","parquet")
+            .option("file.compression","uncompressed").option("bucket","1")
+            .option("merge-engine","deduplicate").option("write-only","true");
+    }
+    private static Object cell(InternalRow row,int index,DataField field) {
+        if(row.isNullAt(index)) return null;
+        return switch(field.type().getTypeRoot()) {
+            case BOOLEAN -> row.getBoolean(index);
+            case INTEGER -> row.getInt(index);
+            case BIGINT -> row.getLong(index);
+            case VARCHAR,CHAR -> row.getString(index).toString();
+            default -> throw new IllegalStateException("finite logical scalar");
+        };
+    }
+    private static Map<String,Object> schema(TableSchema schema,String stage) {
+        List<Map<String,Object>> fields=new ArrayList<>();
+        for(DataField f:schema.fields()) fields.add(map("id",f.id(),"name",f.name(),"type",f.type().asSQLString(),"nullable",f.type().isNullable()));
+        return map("stage",stage,"schemaId",schema.id(),"version",schema.version(),"highestFieldId",schema.highestFieldId(),
+            "fields",fields,"primaryKeys",schema.primaryKeys(),"partitionKeys",schema.partitionKeys(),
+            "trimmedPrimaryKeys",schema.trimmedPrimaryKeys(),"bucketKeys",schema.bucketKeys(),"numBuckets",schema.numBuckets(),"options",schema.options());
+    }
+    private static void rememberSchema(FileStoreTable table,String stage) {
+        checkIO(table);schemas.add(schema(table.schema(),stage));
+    }
+    private static void batch(FileStoreTable table,String stage,List<Map<String,Object>> values,RowKind... kinds) throws Exception {
+        if(values.size()!=kinds.length||inputRows+values.size()>16) throw new IllegalStateException("input bound");
+        inputRows+=values.size();
+        BatchWriteBuilder builder=table.newBatchWriteBuilder();
+        try(IOManager io=new IOManagerImpl(scratch.toString());BatchTableWrite write=builder.newWrite().withIOManager(io);BatchTableCommit commit=builder.newCommit()) {
+            for(int r=0;r<values.size();r++) {
+                Map<String,Object> plain=values.get(r);Object[] fields=new Object[table.schema().fields().size()];
+                if(!plain.keySet().equals(new TreeSet<>(table.schema().fieldNames()))) throw new IllegalStateException("literal input arity/name mismatch");
+                for(int c=0;c<fields.length;c++) {
+                    Object v=plain.get(table.schema().fields().get(c).name());
+                    fields[c]=v instanceof String?BinaryString.fromString((String)v):v;
+                }
+                inputs.add(map("stage",stage,"schemaId",table.schema().id(),"rowKind",kinds[r].name(),"values",plain));
+                write.write(GenericRow.ofKind(kinds[r],fields));
+            }
+            commit.commit(write.prepareCommit());
+        }
+        caps();
+    }
+    private static String rowKey(Map<String,Object> row) { return String.valueOf(row.getOrDefault("p",""))+":"+row.get("id"); }
+    private static List<Map<String,Object>> rows(Map<String,Object>... values) { return new ArrayList<>(Arrays.asList(values)); }
+    private static RowKind[] inserts(int n) { RowKind[] kinds=new RowKind[n];Arrays.fill(kinds,RowKind.INSERT);return kinds; }
+    private static Map<String,Object> file(BinaryRow partition,int bucket,DataFileMeta f) throws Exception {
+        if(f.externalPath().isPresent()||f.firstRowId()!=null||f.writeCols()!=null||f.writeColsSequences()!=null||!f.extraFiles().isEmpty())
+            throw new IllegalStateException("ordinary finite physical file required");
+        return map("partitionHex",hex(partition),"bucket",bucket,"level",f.level(),"fileName",f.fileName(),"fileSize",f.fileSize(),"rowCount",f.rowCount(),
+            "schemaId",f.schemaId(),"minSequenceNumber",f.minSequenceNumber(),"maxSequenceNumber",f.maxSequenceNumber(),"extraFiles",f.extraFiles(),
+            "externalPath",f.externalPath().orElse(null),"embeddedIndexHex",f.embeddedIndex()==null?null:HexFormat.of().formatHex(f.embeddedIndex()),
+            "fileSource",f.fileSource().map(Enum::name).orElse(null));
+    }
+    private static String identity(Map<String,Object> f) {
+        return f.get("partitionHex")+":"+f.get("bucket")+":"+f.get("level")+":"+f.get("fileName");
+    }
+    private static Map<String,Object> physical(Path path) throws Exception {
+        path=path.toRealPath(LinkOption.NOFOLLOW_LINKS);
+        if(!path.startsWith(warehouse)||!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||Files.size(path)>MIB) throw new IllegalStateException("physical bound");
+        String key=output.relativize(path).toString();
+        Map<String,Object> existing=physical.get(key);if(existing!=null)return existing;
+        long size=Files.size(path);String before=fileSha(path);
+        try(LocalFileIO io=LocalFileIO.create();ParquetFileReader reader=new ParquetFileReader(
+                ParquetInputFile.fromPath(io,new org.apache.paimon.fs.Path(path.toUri().toString()),size),ParquetReadOptions.builder().build(),null)) {
+            MessageType schema=reader.getFileMetaData().getSchema();
+            if(schema.getFieldCount()>32||reader.getRecordCount()>64)throw new IllegalStateException("physical shape bound");
+            List<Map<String,Object>> fields=new ArrayList<>();
+            for(Type f:schema.getFields()) {
+                if(!f.isPrimitive())throw new IllegalStateException("flat physical fields required");
+                fields.add(map("name",f.getName(),"id",f.getId()==null?null:f.getId().intValue(),"repetition",f.getRepetition().name(),
+                    "physical",f.asPrimitiveType().getPrimitiveTypeName().name(),"logical",f.getLogicalTypeAnnotation()==null?null:f.getLogicalTypeAnnotation().toString()));
+            }
+            List<Map<String,Object>> rows=new ArrayList<>();PageReadStore next;
+            while((next=reader.readNextRowGroup())!=null)try(PageReadStore pages=next) {
+                if(pages.getRowCount()>64||physicalRows+pages.getRowCount()>16)throw new IllegalStateException("physical rows bound");
+                var records=new ColumnIOFactory().getColumnIO(schema).getRecordReader(pages,new GroupRecordConverter(schema));
+                for(long n=0;n<pages.getRowCount();n++) {
+                    Group row=records.read();Map<String,Object> values=new LinkedHashMap<>();
+                    for(int c=0;c<schema.getFieldCount();c++) {
+                        Object v=null;
+                        if(row.getFieldRepetitionCount(c)>0)v=switch(schema.getType(c).asPrimitiveType().getPrimitiveTypeName()) {
+                            case INT32 -> row.getInteger(c,0);case INT64 -> row.getLong(c,0);case BOOLEAN -> row.getBoolean(c,0);
+                            case BINARY -> row.getBinary(c,0).toStringUsingUTF8();default -> throw new IllegalStateException("physical scalar");
+                        };
+                        values.put(schema.getFieldName(c),v);
+                    }
+                    rows.add(map("physicalFileOrdinal",rows.size(),"values",values));physicalRows++;
+                }
+            }
+            if(!before.equals(fileSha(path))||Files.size(path)!=size)throw new IllegalStateException("physical source changed");
+            Map<String,Object> result=map("path",key,"bytes",size,"sha256",before,"schemaText",schema.toString(),"fields",fields,"rows",rows);
+            physical.put(key,result);return result;
+        }
+    }
+    private static void observe(FileStoreTable original,String stage,List<Map<String,Object>> expected) throws Exception {
+        checkIO(original);Snapshot latest=original.latestSnapshot().orElseThrow();
+        FileStoreTable table=original.copy(Map.of("scan.snapshot-id",Long.toString(latest.id())));checkIO(table);
+        Snapshot snapshot=table.snapshot(latest.id());
+        if(snapshot.id()!=latest.id()||snapshot.schemaId()!=original.schema().id()||table.schema().id()!=snapshot.schemaId()||snapshot.indexManifest()!=null)
+            throw new IllegalStateException("selected Snapshot/schema/ordinary index binding");
+        List<ManifestEntry> entries=new ArrayList<>();List<Map<String,Object>> manifests=new ArrayList<>();
+        for(String role:List.of("base","delta")) {
+            String list=role.equals("base")?snapshot.baseManifestList():snapshot.deltaManifestList();
+            for(var mf:table.manifestListReader().read(list)) {
+                List<ManifestEntry> records=table.manifestFileReader().read(mf.fileName());
+                if(entries.size()+records.size()>128)throw new IllegalStateException("manifest entry cap");
+                manifests.add(map("role",role,"list",list,"manifest",mf.fileName(),"decodedEntries",records.size()));entries.addAll(records);
+            }
+        }
+        List<Map<String,Object>> active=new ArrayList<>();Set<String> activeKeys=new TreeSet<>();
+        for(ManifestEntry e:FileEntry.mergeEntries(entries)) {
+            Map<String,Object> f=file(e.partition(),e.bucket(),e.file());
+            if(!activeKeys.add(identity(f)))throw new IllegalStateException("duplicate active identity");active.add(f);
+        }
+        ReadBuilder builder=table.newReadBuilder();TableScan.Plan plan=builder.newScan().plan();
+        List<Map<String,Object>> splits=new ArrayList<>();Set<String> plannedKeys=new TreeSet<>();Set<Long> activeSchemas=new TreeSet<>();
+        for(Split split:plan.splits()) {
+            if(!(split instanceof DataSplit data)||data.snapshotId()!=snapshot.id()||data.bucket()!=0)throw new IllegalStateException("fixed local split binding");
+            List<Map<String,Object>> files=new ArrayList<>();
+            for(DataFileMeta f:data.dataFiles()) {
+                Map<String,Object> item=file(data.partition(),data.bucket(),f);String key=identity(item);
+                if(!plannedKeys.add(key))throw new IllegalStateException("duplicate planned identity");
+                Path p=local(data.bucketPath()).resolve(f.fileName());Map<String,Object> raw=physical(p);
+                item.put("physicalPath",raw.get("path"));files.add(item);activeSchemas.add(f.schemaId());
+            }
+            splits.add(map("partitionHex",hex(data.partition()),"bucket",data.bucket(),"bucketPath",data.bucketPath(),"totalBuckets",data.totalBuckets(),"dataFiles",files));
+        }
+        if(!activeKeys.equals(plannedKeys))throw new IllegalStateException("metadata/plan complete membership differs");
+        List<Map<String,Object>> actual=new ArrayList<>();
+        try(RecordReader<InternalRow> reader=builder.newRead().executeFilter().createReader(plan)) {
+            reader.forEachRemaining(row->{
+                if(actual.size()>=64)throw new IllegalStateException("logical rows cap");
+                Map<String,Object> values=new LinkedHashMap<>();
+                for(int c=0;c<table.schema().fields().size();c++)values.put(table.schema().fields().get(c).name(),cell(row,c,table.schema().fields().get(c)));
+                actual.add(values);
+            });
+        }
+        actual.sort(Comparator.comparing(PaimonP5WideningReference::rowKey));expected.sort(Comparator.comparing(PaimonP5WideningReference::rowKey));
+        boolean equal=JsonSerdeUtil.OBJECT_MAPPER_INSTANCE.valueToTree(actual).equals(JsonSerdeUtil.OBJECT_MAPPER_INSTANCE.valueToTree(expected));
+        Map<String,Object> observation=map("stage",stage,"snapshotId",snapshot.id(),"schemaId",snapshot.schemaId(),"selectedSchema",schema(table.schema(),stage),
+            "literalExpected",expected,"officialLogicalRows",actual,"literalRowsPassed",equal,"manifestOccurrences",manifests,
+            "officialMetadataActiveFiles",active,"officialBatchSplits",splits,"activeDataSchemaIds",activeSchemas);
+        observations.add(observation);selectedSnapshots.add(snapshot.id());literalExpected.add(map("stage",stage,"rows",expected));caps();
+        if(!equal)throw new AssertionError("literal official rows differ at "+stage+" expected="+JsonSerdeUtil.toJson(expected)+" actual="+JsonSerdeUtil.toJson(actual));
+        System.out.println("PASS "+mode+" stage="+stage+" Snapshot="+snapshot.id()+" Schema="+snapshot.schemaId()+" logicalRows="+actual.size()+" activeSchemas="+activeSchemas);
+    }
+    private static Map<String,Object> quantity(int id,Object value) {return map("id",id,"quantity",value);}
+    private static void widening(Catalog catalog,Identifier id) throws Exception {
+        Schema initial=ordinary().column("id",DataTypes.INT().notNull()).column("quantity",DataTypes.INT()).primaryKey("id").build();
+        catalog.createTable(id,initial,false);FileStoreTable table=(FileStoreTable)catalog.getTable(id);rememberSchema(table,"W0");
+        TableSchema before=table.schema();int quantityId=before.nameToFieldMap().get("quantity").id();
+        List<Map<String,Object>> first=rows(quantity(1,Integer.MIN_VALUE),quantity(2,Integer.MAX_VALUE),quantity(3,null));
+        batch(table,"W0",first,inserts(3));observe(table,"W0",new ArrayList<>(first));
+        catalog.alterTable(id,List.of(SchemaChange.updateColumnType("quantity",DataTypes.BIGINT())),false);
+        table=(FileStoreTable)catalog.getTable(id);TableSchema after=table.schema();
+        DataField oldQuantity=before.nameToFieldMap().get("quantity"),newQuantity=after.nameToFieldMap().get("quantity");
+        if(quantityId!=newQuantity.id()||!oldQuantity.type().isNullable()||!newQuantity.type().isNullable()
+                ||oldQuantity.type().getTypeRoot()!=org.apache.paimon.types.DataTypeRoot.INTEGER
+                ||newQuantity.type().getTypeRoot()!=org.apache.paimon.types.DataTypeRoot.BIGINT
+                ||before.nameToFieldMap().get("id").id()!=after.nameToFieldMap().get("id").id()
+                ||!before.nameToFieldMap().get("id").type().equals(after.nameToFieldMap().get("id").type())
+                ||!before.primaryKeys().equals(after.primaryKeys())||!before.partitionKeys().equals(after.partitionKeys())
+                ||!before.bucketKeys().equals(after.bucketKeys())||before.numBuckets()!=after.numBuckets()
+                ||after.highestFieldId()<before.highestFieldId())throw new IllegalStateException("lossless widening identity invariant");
+        rememberSchema(table,"W1");
+        List<Map<String,Object>> second=rows(quantity(1,1L<<40),quantity(4,Long.MAX_VALUE));
+        batch(table,"W1",second,RowKind.UPDATE_AFTER,RowKind.INSERT);
+        observe(table,"W1",rows(quantity(1,1L<<40),quantity(2,(long)Integer.MAX_VALUE),quantity(3,null),quantity(4,Long.MAX_VALUE)));
+        Map<String,Object> last=observations.get(observations.size()-1);
+        if(((Set<?>)last.get("activeDataSchemaIds")).size()!=2)throw new IllegalStateException("widening requires active old+new schemas");
+    }
+    public static void main(String[] args) throws Exception {
+        if(args.length!=3||!Set.of("pk_widening").contains(args[0]))throw new IllegalArgumentException("mode new-output source");
+        mode=args[0];output=Path.of(args[1]).toAbsolutePath().normalize();
+        if(!output.startsWith(Path.of("/tmp"))&&!output.startsWith(Path.of("/private/tmp")))throw new IllegalArgumentException("temporary output only");
+        Files.createDirectory(output);warehouse=Files.createDirectory(output.resolve("warehouse"));scratch=Files.createDirectory(output.resolve("scratch"));
+        String sourceHash=fileSha(Path.of(args[2]));boolean success=false;String failure=null;
+        Map<String,Object> classes=new LinkedHashMap<>();
+        for(Class<?> type:List.of(PaimonP5WideningReference.class,CatalogFactory.class,CatalogContext.class,LocalFileIO.class,SchemaChange.class,TableSchema.class,ParquetFileReader.class,FileStoreTable.class))classes.put(type.getName(),classSha(type));
+        final String warehouseURI=warehouse.toUri().toString();
+        FileIOLoader loader=new FileIOLoader(){public String getScheme(){return "file";}public FileIO load(org.apache.paimon.fs.Path p){
+            URI u=p.toUri();if(!"file".equals(u.getScheme())||!Path.of(u).toAbsolutePath().normalize().startsWith(warehouse))throw new IllegalArgumentException("file temporary warehouse only");return LocalFileIO.create();}};
+        CatalogContext context=CatalogContext.create(Options.fromMap(Map.of("warehouse",warehouseURI,"metastore","filesystem")),new Configuration(false),loader,loader);
+        try(Catalog catalog=CatalogFactory.createCatalog(context)) {
+            catalog.createDatabase("fixture",false);Identifier id=Identifier.create("fixture",mode);
+            classes.put(catalog.getClass().getName(),classSha(catalog.getClass()));
+            widening(catalog,id);
+            caps();success=true;
+        } catch(Exception|AssertionError ex) {failure=ex.getClass().getName()+": "+ex.getMessage();throw ex;}
+        finally {
+            if(!sourceHash.equals(fileSha(Path.of(args[2]))))throw new IllegalStateException("helper source changed");
+            writeJson(output.resolve("report.json"),map("scope","Official Java2.1 temporary writer/reference only; no native/source-to-JAR/PW/adoption claim",
+                "mode",mode,"status",success?"passed":"failed","failure",failure,"sourceSha256",sourceHash,"loadedClassSha256",classSha(PaimonP5WideningReference.class),
+                "apiClassSha256",classes,"javaVersion",System.getProperty("java.runtime.version"),"javaVendor",System.getProperty("java.vendor"),
+                "fileIO","Explicit file-scheme LocalFileIO loader and Configuration(false); no external configuration",
+                "promotions","Official lossless INT-to-BIGINT observation only; application/native promotions remain unadmitted","inputRows",inputRows,"physicalRows",physicalRows,"inputEvents",inputs,"schemaHistory",schemas,
+                "selectedSnapshots",selectedSnapshots,"observations",observations,"physicalFiles",new ArrayList<>(physical.values())));
+        }
+    }
+}

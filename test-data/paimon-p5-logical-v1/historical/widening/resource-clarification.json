@@ -1,0 +1,20 @@
+{
+  "authorization": "Root explicitly authorized one DISTINCT fourth reference case pk_widening via parent; prior immutable outputs may not be edited",
+  "limits": {
+    "physicalRows": 16,
+    "dataFiles": 8,
+    "otherWarehouseFiles": 32,
+    "warehouseFiles": 40,
+    "oneFileBytes": 1048576,
+    "warehouseBytes": 4194304,
+    "reportBytes": 131072,
+    "sourceBytes": 1048576,
+    "combinedLogsBytes": 1048576,
+    "classesBytes": 8388608,
+    "runtimeHeap": "512MiB",
+    "compilerHeap": "64MiB",
+    "tableTimeoutSeconds": 120,
+    "javaHomeAndTmp": "inside exclusive new attempt directory"
+  },
+  "scope": "Official INT-to-BIGINT reference only; initial native route unchanged-schema/default-sequence/unpartitioned/noDV; no production oracle/repository edit"
+}

@@ -1,0 +1,785 @@
+{
+  "schemaVersion": "prisena-paimon-p5-logical-provenance-v1",
+  "scope": "Official 2.1 reference corpus only; no native, source authority, P/W, DV, source-to-JAR rebuild or complete P5 qualification",
+  "firstSuccessfulObservations": [
+    {
+      "group": "three-table",
+      "observedRootLabel": "/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy",
+      "checkpointSha256": "e097702c8b8359b5f6f3d674c4e380d7f4de7b4443218f7e1e5e5a76bb9bb59a",
+      "summary": {
+        "tables": 3,
+        "snapshotsLiteralPasses": 11,
+        "inputRows": 41,
+        "physicalRows": 41,
+        "dataFiles": 12,
+        "otherWarehouseFiles": 54,
+        "allWarehouseFiles": 66,
+        "warehouseBytes": 83637,
+        "combinedReportBytes": 124967,
+        "combinedLogsBytes": 57386,
+        "sourceBytes": 37532,
+        "compiledClassBytes": 41856,
+        "maxWarehouseFileBytes": 2285,
+        "source48Unchanged": true,
+        "canonicalInputsUnchanged": true,
+        "uniqueLoadedClassesMatchCompiledOrJar": 9
+      }
+    },
+    {
+      "group": "widening",
+      "observedRootLabel": "/tmp/prisena-paimon-p5-widening-reference-oywu2jiv",
+      "checkpointSha256": "3cb2d31c5a4fe93c31280649ca86048af7703eb66c2b97977161686086e50ec9",
+      "summary": {
+        "tables": 1,
+        "literalSnapshotChecks": 2,
+        "inputRows": 5,
+        "physicalRows": 5,
+        "dataFiles": 2,
+        "otherWarehouseFiles": 11,
+        "allWarehouseFiles": 13,
+        "warehouseBytes": 13684,
+        "reportBytes": 15021,
+        "logsBytes": 4278,
+        "classesBytes": 36385,
+        "sourceBytes": 32373,
+        "priorThreeTablesUnchanged": true
+      }
+    }
+  ],
+  "historicalEvidence": [
+    {
+      "path": "historical/three-table/checkpoint.json",
+      "bytes": 20130,
+      "sha256": "e097702c8b8359b5f6f3d674c4e380d7f4de7b4443218f7e1e5e5a76bb9bb59a",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/three-table/verification.json",
+      "bytes": 40523,
+      "sha256": "2367c507e353281c6107ad2fa89c5a22915d18792cf8f44b325a6fc42e733855",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/three-table/crosscheck.json",
+      "bytes": 38260,
+      "sha256": "9bcecbaded5d2af9b14de684de87c13d52e772d5ea648a302e6184fa0860874a",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/three-table/preflight.json",
+      "bytes": 3538,
+      "sha256": "0a4864cbda31982c96741dd3b1e27e4d01c119a71b95dca2e982fc8163ed6ddf",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/three-table/resource-clarification.json",
+      "bytes": 877,
+      "sha256": "ebd4b3b7d60fa88272ceeb8d866d6de38a5160ea41a8afb009ed93c3c8aad7f1",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "observed/seq_asc.json",
+      "bytes": 29660,
+      "sha256": "055ec3b26ea7f245623b01607d334a27d4f1a8ccc4e3f7ebaf41cff8e644750c",
+      "scope": "unedited actual published Java report; historical paths are labels"
+    },
+    {
+      "path": "observed/seq_desc.json",
+      "bytes": 29636,
+      "sha256": "cee30f2b9d9879bc220ff675fa915a9190bda2eb8e29cad2146595debb4ec270",
+      "scope": "unedited actual published Java report; historical paths are labels"
+    },
+    {
+      "path": "observed/pk_evolution.json",
+      "bytes": 65671,
+      "sha256": "170b70666455c0887a6b2e1f6552df0c72719cb0d03c72c8d1620526071de6a6",
+      "scope": "unedited actual published Java report; historical paths are labels"
+    },
+    {
+      "path": "historical/widening/checkpoint.json",
+      "bytes": 4457,
+      "sha256": "3cb2d31c5a4fe93c31280649ca86048af7703eb66c2b97977161686086e50ec9",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/widening/verification.json",
+      "bytes": 23527,
+      "sha256": "7654a6598ecdffcb009653f20b4219c035f5c71b3682b942a64fd103cb60c47f",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/widening/crosscheck.json",
+      "bytes": 7601,
+      "sha256": "e11b17d51987f501835a3fd027ee1293a4141ae9dde25026c06a88a038d57299",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/widening/preflight.json",
+      "bytes": 3975,
+      "sha256": "67b47e3df9ecd99c967ec080fc5df3474dc727273c6be0dfe8f7af1a5ce815ed",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "historical/widening/resource-clarification.json",
+      "bytes": 769,
+      "sha256": "b28ddfda7870f03674680887f8d628ee44a845ed6ed7a02bc3fc1fd54bcd736b",
+      "scope": "unedited historical observation record; paths are labels"
+    },
+    {
+      "path": "observed/pk_widening.json",
+      "bytes": 15021,
+      "sha256": "6d2b5fa50f537ede6e5c43da80951a8b6c09ae0d82bc91006e40be758e68bcf7",
+      "scope": "unedited actual published Java report; historical paths are labels"
+    }
+  ],
+  "historicalSources": [
+    {
+      "path": "historical/three-table/PaimonP5WriterReference.java.txt",
+      "observedPathLabel": "/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/PaimonP5WriterReference.java",
+      "bytes": 29882,
+      "mode": "0o644",
+      "sha256": "6dca7cbf49ff169411b5671d29eac10958ce5e90be983563371a5828ee202c80",
+      "scope": "non-executable historical source transcript; not the replay surface"
+    },
+    {
+      "path": "historical/three-table/run.py.txt",
+      "observedPathLabel": "/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/run.py",
+      "bytes": 7650,
+      "mode": "0o644",
+      "sha256": "5e932c59ba7f52f1b86f03e1545772d18c0356d00cf0423740dee56db29c41e6",
+      "scope": "non-executable historical source transcript; not the replay surface"
+    },
+    {
+      "path": "historical/widening/PaimonP5WideningReference.java.txt",
+      "observedPathLabel": "/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/PaimonP5WideningReference.java",
+      "bytes": 24773,
+      "mode": "0o644",
+      "sha256": "47f36f954d4823071aab2a1823aac6a991fbeff1d29dad9df5f85b75bec3edc1",
+      "scope": "non-executable historical source transcript; not the replay surface"
+    },
+    {
+      "path": "historical/widening/run.py.txt",
+      "observedPathLabel": "/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/run.py",
+      "bytes": 7600,
+      "mode": "0o644",
+      "sha256": "abf04776454e8e546e975e9722957e04677b43920948b04ef44c56143d039c68",
+      "scope": "non-executable historical source transcript; not the replay surface"
+    }
+  ],
+  "runtimeJars": [
+    {
+      "file": "paimon-bundle-2.1.0.jar",
+      "bytes": 51065260,
+      "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+    },
+    {
+      "file": "snappy-java-1.1.10.8.jar",
+      "bytes": 2445419,
+      "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+    },
+    {
+      "file": "lz4-java-1.10.4.jar",
+      "bytes": 792420,
+      "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+    },
+    {
+      "file": "jsr305-1.3.9.jar",
+      "bytes": 33015,
+      "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+    },
+    {
+      "file": "hadoop-client-api-3.3.4.jar",
+      "bytes": 19458635,
+      "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+    },
+    {
+      "file": "hadoop-client-runtime-3.3.4.jar",
+      "bytes": 30085504,
+      "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+    },
+    {
+      "file": "commons-logging-1.1.3.jar",
+      "bytes": 62050,
+      "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+    },
+    {
+      "file": "slf4j-api-1.7.36.jar",
+      "bytes": 41125,
+      "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+    },
+    {
+      "file": "slf4j-simple-1.7.36.jar",
+      "bytes": 15333,
+      "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+    }
+  ],
+  "sourceInventoryReference": "../paimon-pk-oracle-v1/source-identity.json",
+  "sourceInventoryScope": "48 exact Git blobs, not full archive/rebuild; partial tar failure with zero extracted files remains separate",
+  "replayQualification": {
+    "scope": "reference-only default reader; no native/source/PW/DV/adoption claim",
+    "canonical": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/verification.json",
+      "bytes": 28957,
+      "sha256": "29aaad09f2a6359bc76079fe1d7a0ca5a8bfbbe9c3cd1b40a137c490ac58c4c7"
+    },
+    "poisoned": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/verification.json",
+      "bytes": 28957,
+      "sha256": "276fd6b3610b3324c69a2852f897513f91a2b7ae3fb330069021b4f250cac618"
+    },
+    "poisonDriver": {
+      "path": "/tmp/prisena-p5-logical-projection-fix-poison-result.json",
+      "bytes": 765,
+      "sha256": "a84a86c20af304391f7d901fae2f98f48322fb332a5dac687bd2aee1ffb8a3ba"
+    },
+    "safety": {
+      "path": "/private/tmp/prisena-p5-logical-safety-ud7vq4zu/verification.json",
+      "bytes": 2235,
+      "sha256": "f9feeddd46bd6ff6df61b9c8f0ace9e4047716392009971596ca635dbab7fa26"
+    },
+    "safetySource": {
+      "path": "/tmp/prisena-p5-logical-safety.py",
+      "bytes": 3003,
+      "sha256": "f6f8f8c18706d8e594332f1154a615f110cf3684d50ef88dff4caddd70db2cab"
+    },
+    "passedSnapshotChecks": 13,
+    "physicalRowsObserved": 46,
+    "freshWriterBranch": "statically reviewed; NOT EXECUTED; original four successful writer observations remain separate evidence",
+    "comparisonRepair": "initial actual RED retained; typed literal INT/BIGINT conversion only, no actual row/schema mutation",
+    "initialReplayRed": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-webhdtof/verification.json",
+      "bytes": 16738,
+      "sha256": "1e109faf8242e157d6298231f3400a4d8e9f86510a43f1112360481a22e96c2f"
+    },
+    "initialSource": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-webhdtof/PaimonLogicalReference.java",
+      "bytes": 35796,
+      "sha256": "315bbd8ca0209ee478c8f0a26c9600c891844e4297eda8282e6d96bd79831205"
+    },
+    "initialFailureLog": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-webhdtof/seq_asc.log",
+      "bytes": 1551,
+      "sha256": "3e3ff52359db10d86a8f0840198161bbb589b570a101cb4bf137af060020ca02"
+    },
+    "expectationsSha256": "17b69a0de6a21c367b9abdee98c258c44e7160f008f4b1fc53ed02e5d453516b"
+  },
+  "oldFixtureFenceCount": 126,
+  "curatedWarehouse": {
+    "files": 79,
+    "dataFiles": 14,
+    "metadataFiles": 65,
+    "bytes": 97321,
+    "physicalRowsObserved": 46,
+    "literalSnapshotChecks": 13,
+    "noOriginalFileRewritten": true,
+    "modePolicy": "inventory modes describe original source; exact copied bytes with ordinary repository file modes"
+  },
+  "currentReplaySource": {
+    "scripts/paimon-p5-logical-oracle.py": {
+      "path": "/Users/xunixhuang/.codex/worktrees/paimon-readonly/prisena/scripts/paimon-p5-logical-oracle.py",
+      "bytes": 19712,
+      "sha256": "8e68857d0d90367871c30193515b15b3bb1c43cdfdd9c55039ca1e1b221ff9dd"
+    },
+    "test-data/paimon-p5-logical-v1/PaimonLogicalReference.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/paimon-readonly/prisena/test-data/paimon-p5-logical-v1/PaimonLogicalReference.java",
+      "bytes": 37413,
+      "sha256": "c37e2c917e022712cf1cc18c6006f261d052c4b89f87ef2b0c70e123da7de8e0"
+    }
+  },
+  "runtimeVerification": {
+    "jdkExecutables": {
+      "java": {
+        "bytes": 69968,
+        "sha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026"
+      },
+      "javac": {
+        "bytes": 69872,
+        "sha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1"
+      }
+    },
+    "javaRuntime": "Oracle Corporation 17.0.12+8-LTS-286",
+    "compiledObserverClasses": {
+      "PaimonLogicalReference.class": {
+        "bytes": 43860,
+        "sha256": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a"
+      },
+      "PaimonLogicalReference$2.class": {
+        "bytes": 1452,
+        "sha256": "2954ec9f39ff1e9234e828669dcdaa43de3fc208305cf27eb21b0936661928d0"
+      },
+      "PaimonLogicalReference$1.class": {
+        "bytes": 1265,
+        "sha256": "dbaafbc5f38dbb4349bc18f55b6d3842bfeef628d5cdc0eb54bb0a87cb9a2b3b"
+      }
+    },
+    "actualApiClassHashesByTable": {
+      "seq_asc": {
+        "PaimonLogicalReference": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a",
+        "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+        "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+        "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+        "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+        "org.apache.paimon.schema.SchemaChange": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+        "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+        "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548"
+      },
+      "seq_desc": {
+        "PaimonLogicalReference": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a",
+        "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+        "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+        "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+        "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+        "org.apache.paimon.schema.SchemaChange": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+        "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+        "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548"
+      },
+      "pk_evolution": {
+        "PaimonLogicalReference": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a",
+        "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+        "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+        "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+        "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+        "org.apache.paimon.schema.SchemaChange": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+        "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+        "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548"
+      },
+      "pk_widening": {
+        "PaimonLogicalReference": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a",
+        "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+        "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+        "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+        "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+        "org.apache.paimon.schema.SchemaChange": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+        "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+        "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548"
+      }
+    },
+    "canonicalAndPoisonedClassHashesEqual": true,
+    "environmentPolicy": "minimal allowlist; no inherited Java/classpath/proxy/Hadoop/AWS/cloud hints",
+    "source48": {
+      "count": 48,
+      "commit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "identitiesSource": "../paimon-pk-oracle-v1/source-identity.json"
+    },
+    "partialArchiveHistory": {
+      "status": "failed partial archive; not qualified or used",
+      "extractedFiles": 0,
+      "extractionCountSource": "root-retained earlier attempt context; not replayed here",
+      "originalVerification": {
+        "path": "/private/tmp/prisena-paimon-p5-research.bGNMJB/verification.json",
+        "bytes": 4728,
+        "sha256": "37ea3f19482b343c2b581beebbe93829619fdc5f27ce29adfdeaf05965ef055f"
+      },
+      "qualification": "48 individual exact Git blobs only; no full archive/source-to-JAR/signature claim"
+    }
+  },
+  "temporaryReplayEvidence": [
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/PaimonLogicalReference.java",
+      "bytes": 37413,
+      "sha256": "c37e2c917e022712cf1cc18c6006f261d052c4b89f87ef2b0c70e123da7de8e0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/classes/PaimonLogicalReference$1.class",
+      "bytes": 1265,
+      "sha256": "dbaafbc5f38dbb4349bc18f55b6d3842bfeef628d5cdc0eb54bb0a87cb9a2b3b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/classes/PaimonLogicalReference$2.class",
+      "bytes": 1452,
+      "sha256": "2954ec9f39ff1e9234e828669dcdaa43de3fc208305cf27eb21b0936661928d0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/classes/PaimonLogicalReference.class",
+      "bytes": 43860,
+      "sha256": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/compile.log",
+      "bytes": 170,
+      "sha256": "4038a286465494000dfcc9c0aa3cfb05cdbb14ba74c48b6cd3fda895c2083363"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/expectations.json",
+      "bytes": 141642,
+      "sha256": "e6295f928d0e9ae3b83428ecae5def57096c1ef17225b9a18742e8a4cf47cd37"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/pk_evolution/report.json",
+      "bytes": 57535,
+      "sha256": "57ca577fa73a1ccac5d4442690a98539081d7673f7852861e5672ec6064ec112"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/pk_evolution.log",
+      "bytes": 3499,
+      "sha256": "00aeb5c32daf54a0f756f57be79008ffb09edc787755513152700e5a32482cc9"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/pk_widening/report.json",
+      "bytes": 12494,
+      "sha256": "4851149a466f5e83527e2a613a21e4138b3068e8d2519267e350c73e645fa691"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/pk_widening.log",
+      "bytes": 893,
+      "sha256": "b115db533630cf6c031cc5d749849dc9d4d089f54f4f72d62a039bbe150e1460"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/seq_asc/report.json",
+      "bytes": 25659,
+      "sha256": "c6036c52969390717c34c6dde8c882409995c460e063ba583c0a5363fe1affcb"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/seq_asc.log",
+      "bytes": 1569,
+      "sha256": "4bf463805eef837d02c8290398c58670c77e1655c409c13da0641b389edff3df"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/seq_desc/report.json",
+      "bytes": 25632,
+      "sha256": "0f430f768699e6e547022b7231410fdc4d238961361130128eae53f85fa58835"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/seq_desc.log",
+      "bytes": 1573,
+      "sha256": "45b3d04383d55988c9dbb7699bea81011889f460675cb607fc57deb881c26a4a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/verification.json",
+      "bytes": 28957,
+      "sha256": "96556d8ad3bdbebdfca73772a9be9fb1f8bfdd8cd1605ea67d389768749ae34e"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/PaimonLogicalReference.java",
+      "bytes": 37413,
+      "sha256": "c37e2c917e022712cf1cc18c6006f261d052c4b89f87ef2b0c70e123da7de8e0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/classes/PaimonLogicalReference$1.class",
+      "bytes": 1265,
+      "sha256": "dbaafbc5f38dbb4349bc18f55b6d3842bfeef628d5cdc0eb54bb0a87cb9a2b3b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/classes/PaimonLogicalReference$2.class",
+      "bytes": 1452,
+      "sha256": "2954ec9f39ff1e9234e828669dcdaa43de3fc208305cf27eb21b0936661928d0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/classes/PaimonLogicalReference.class",
+      "bytes": 43860,
+      "sha256": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/compile.log",
+      "bytes": 170,
+      "sha256": "1bede51360190423a3b9e023db15b2d8bbc8102177faa2b9c9aca448a3ec5558"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/expectations.json",
+      "bytes": 141642,
+      "sha256": "e6295f928d0e9ae3b83428ecae5def57096c1ef17225b9a18742e8a4cf47cd37"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/pk_evolution/report.json",
+      "bytes": 57535,
+      "sha256": "b3a29353f809ebce9b662a25342e89a7f62701ad4c4c14fd5c7dcb27aa0ac309"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/pk_evolution.log",
+      "bytes": 3499,
+      "sha256": "aa694eac1ec76d9f8fe224de446deb6cd2387c5bb2b5319fee00719ce743f51f"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/pk_widening/report.json",
+      "bytes": 12494,
+      "sha256": "a7113c12aeda9f74d5566755d424d0d4530a0895d05c2332bc0e4dcbb18bd66b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/pk_widening.log",
+      "bytes": 892,
+      "sha256": "ded8b1a8018816dcf7c02023ba22623b5e39d756c6da9425a7967ca27f64e9e0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/seq_asc/report.json",
+      "bytes": 25659,
+      "sha256": "654c6ce7f3b10653a7da7713785072c32941bc79d45fceba1809a9a578e62774"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/seq_asc.log",
+      "bytes": 1569,
+      "sha256": "ae81b4399713c45ffedaf062fac761f5ab8e1fa84a0b911937df2a4b9cb037b4"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/seq_desc/report.json",
+      "bytes": 25632,
+      "sha256": "993422252c9a7ebaa993f0f96fd5b832987946fc8fe7ba27ffc56c63586a3d71"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/seq_desc.log",
+      "bytes": 1572,
+      "sha256": "df46524c6fa519272ce5c70e0908c84bec0d6b455219cd35e1b83f7109d9c122"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/verification.json",
+      "bytes": 28955,
+      "sha256": "c23c720f75af9b675418dcec870d5e93d568c99880f18b99e7f291888f8adb77"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/PaimonLogicalReference.java",
+      "bytes": 37413,
+      "sha256": "c37e2c917e022712cf1cc18c6006f261d052c4b89f87ef2b0c70e123da7de8e0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/classes/PaimonLogicalReference$1.class",
+      "bytes": 1265,
+      "sha256": "dbaafbc5f38dbb4349bc18f55b6d3842bfeef628d5cdc0eb54bb0a87cb9a2b3b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/classes/PaimonLogicalReference$2.class",
+      "bytes": 1452,
+      "sha256": "2954ec9f39ff1e9234e828669dcdaa43de3fc208305cf27eb21b0936661928d0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/classes/PaimonLogicalReference.class",
+      "bytes": 43860,
+      "sha256": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/compile.log",
+      "bytes": 170,
+      "sha256": "26b168d8d63ced13f9b186a6e2648f877c036361e91150ca10260e1e690bff4a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/expectations.json",
+      "bytes": 142039,
+      "sha256": "17b69a0de6a21c367b9abdee98c258c44e7160f008f4b1fc53ed02e5d453516b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/pk_evolution/report.json",
+      "bytes": 57535,
+      "sha256": "a73d73939d071afb56f4d9abb9991302925de50b84b0c9a81c9968c15d0e2054"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/pk_evolution.log",
+      "bytes": 3498,
+      "sha256": "fd831d02561af6925c1828682a5fe6ab80b295444bbaaf1dd238d1eeb216e133"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/pk_widening/report.json",
+      "bytes": 12494,
+      "sha256": "efaab402a541949e59368d275916c0f7db02e9bd7e4f32d59108ca1df8f32148"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/pk_widening.log",
+      "bytes": 893,
+      "sha256": "b115db533630cf6c031cc5d749849dc9d4d089f54f4f72d62a039bbe150e1460"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/seq_asc/report.json",
+      "bytes": 25659,
+      "sha256": "7d6844416fac8390e524cd25d1b2108d4f2315186a9d2a073e1db4935586249a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/seq_asc.log",
+      "bytes": 1569,
+      "sha256": "0b9038ae98d89b058095217f8a39228ccf30f69b45fa56bd61bc50e8a8ea9db1"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/seq_desc/report.json",
+      "bytes": 25632,
+      "sha256": "e23c4da3bb78ea84d9499a6822dbc29bfac9875395c04bae0c8e51d90e62673d"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/seq_desc.log",
+      "bytes": 1572,
+      "sha256": "67512e4172b548e4e2e8b61590ed363c38237d9dc063c526ea70623be957c267"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/verification.json",
+      "bytes": 28957,
+      "sha256": "29aaad09f2a6359bc76079fe1d7a0ca5a8bfbbe9c3cd1b40a137c490ac58c4c7"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/PaimonLogicalReference.java",
+      "bytes": 37413,
+      "sha256": "c37e2c917e022712cf1cc18c6006f261d052c4b89f87ef2b0c70e123da7de8e0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/classes/PaimonLogicalReference$1.class",
+      "bytes": 1265,
+      "sha256": "dbaafbc5f38dbb4349bc18f55b6d3842bfeef628d5cdc0eb54bb0a87cb9a2b3b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/classes/PaimonLogicalReference$2.class",
+      "bytes": 1452,
+      "sha256": "2954ec9f39ff1e9234e828669dcdaa43de3fc208305cf27eb21b0936661928d0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/classes/PaimonLogicalReference.class",
+      "bytes": 43860,
+      "sha256": "d107bd15be477aa3699e89ae1cd18644f7aa5499c71bd0fa8f6d5c2a64be191a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/compile.log",
+      "bytes": 170,
+      "sha256": "ec75727c1a334a15516eb01a792b2dca0fad28f80215889b93e22c924850274a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/expectations.json",
+      "bytes": 142039,
+      "sha256": "17b69a0de6a21c367b9abdee98c258c44e7160f008f4b1fc53ed02e5d453516b"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/pk_evolution/report.json",
+      "bytes": 57535,
+      "sha256": "7a753eadb3d7812ae035d8c90629e97a86f8795fbaaa9a1f1eae088a791a4a84"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/pk_evolution.log",
+      "bytes": 3498,
+      "sha256": "2adece9ee18be2dd944e77fa8b7b1cce28f8188bae2869b04ae6afa0455f74ca"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/pk_widening/report.json",
+      "bytes": 12494,
+      "sha256": "aef4a630d250f6bd83110e4b4cf69b2a67ffaedc79225b83224b3f5414a7d081"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/pk_widening.log",
+      "bytes": 892,
+      "sha256": "bc6bbc83722eb4a927288117f613093f766a8f2bbee2c143bc74cea1086ced39"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/seq_asc/report.json",
+      "bytes": 25659,
+      "sha256": "7f41c8d81313d03a971e95c6ead9fd831a855d0935d5218b3cdf6c2f1db8ce35"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/seq_asc.log",
+      "bytes": 1569,
+      "sha256": "3a2a17a87b6b6f6f01d051989eddeb7d38f000e29f71abb8e6ae00014929f1fb"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/seq_desc/report.json",
+      "bytes": 25632,
+      "sha256": "2fac403797537f8a5cb13500ca4143d77caf38398b07e81f4dd6a5a102aa38c0"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/seq_desc.log",
+      "bytes": 1572,
+      "sha256": "a338f439297dc3cd49b0c88e3e823b4a1534798d2cfc9cb3bb4276bcdc0307cb"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/verification.json",
+      "bytes": 28957,
+      "sha256": "276fd6b3610b3324c69a2852f897513f91a2b7ae3fb330069021b4f250cac618"
+    }
+  ],
+  "priorReplayQualifications": [
+    {
+      "scope": "passed preceding candidate before projection-description correction; old observations/input hashes preserved",
+      "replayQualification": {
+        "scope": "reference-only default reader; no native/source/PW/DV/adoption claim",
+        "canonical": {
+          "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/verification.json",
+          "bytes": 28957,
+          "sha256": "96556d8ad3bdbebdfca73772a9be9fb1f8bfdd8cd1605ea67d389768749ae34e"
+        },
+        "poisoned": {
+          "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/verification.json",
+          "bytes": 28955,
+          "sha256": "c23c720f75af9b675418dcec870d5e93d568c99880f18b99e7f291888f8adb77"
+        },
+        "poisonDriver": {
+          "path": "/tmp/prisena-p5-logical-poison-final-result.json",
+          "bytes": 676,
+          "sha256": "06643cafa36b00abf29a8a20ccb4b0405f837fec3157fb984f504e92ae2dba64"
+        },
+        "safety": {
+          "path": "/private/tmp/prisena-p5-logical-safety-bh0s7jiv/verification.json",
+          "bytes": 2237,
+          "sha256": "74e2835689c86cfa0b14ab41784fdc5760107c3c76faa2166ff6cb783e975321"
+        },
+        "safetySource": {
+          "path": "/tmp/prisena-p5-logical-safety.py",
+          "bytes": 3003,
+          "sha256": "f6f8f8c18706d8e594332f1154a615f110cf3684d50ef88dff4caddd70db2cab"
+        },
+        "passedSnapshotChecks": 13,
+        "physicalRowsObserved": 46,
+        "freshWriterBranch": "statically reviewed; NOT EXECUTED; original four successful writer observations remain separate evidence",
+        "comparisonRepair": "initial actual RED retained; typed literal INT/BIGINT conversion only, no actual row/schema mutation",
+        "initialReplayRed": {
+          "path": "/private/tmp/prisena-paimon-p5-logical-webhdtof/verification.json",
+          "bytes": 16738,
+          "sha256": "1e109faf8242e157d6298231f3400a4d8e9f86510a43f1112360481a22e96c2f"
+        },
+        "initialSource": {
+          "path": "/private/tmp/prisena-paimon-p5-logical-webhdtof/PaimonLogicalReference.java",
+          "bytes": 35796,
+          "sha256": "315bbd8ca0209ee478c8f0a26c9600c891844e4297eda8282e6d96bd79831205"
+        },
+        "initialFailureLog": {
+          "path": "/private/tmp/prisena-paimon-p5-logical-webhdtof/seq_asc.log",
+          "bytes": 1551,
+          "sha256": "3e3ff52359db10d86a8f0840198161bbb589b570a101cb4bf137af060020ca02"
+        }
+      },
+      "currentReplaySource": {
+        "scripts/paimon-p5-logical-oracle.py": {
+          "path": "/Users/xunixhuang/.codex/worktrees/paimon-readonly/prisena/scripts/paimon-p5-logical-oracle.py",
+          "bytes": 19712,
+          "sha256": "54f83341ead6e436f6a2958d14ef5d2afc595f17923e2a41c39ecdd716e6d60d"
+        },
+        "test-data/paimon-p5-logical-v1/PaimonLogicalReference.java": {
+          "path": "/Users/xunixhuang/.codex/worktrees/paimon-readonly/prisena/test-data/paimon-p5-logical-v1/PaimonLogicalReference.java",
+          "bytes": 37413,
+          "sha256": "c37e2c917e022712cf1cc18c6006f261d052c4b89f87ef2b0c70e123da7de8e0"
+        }
+      },
+      "reviewIndex": {
+        "path": "/tmp/prisena-p5-logical-curation-review-candidate.json",
+        "bytes": 22695,
+        "sha256": "9a0c2bb87eb4f320221e1530cf77c1a539617805828d8103dd1dbcde99b94554"
+      },
+      "expectationsSha256": "e6295f928d0e9ae3b83428ecae5def57096c1ef17225b9a18742e8a4cf47cd37"
+    }
+  ],
+  "projectionDescriptionCorrection": {
+    "scope": "Independent Spec finding corrected in descriptions only; whole officialBatchSplits list is excluded from the strict projection. Membership equality and copied-warehouse bucket containment are separate checks. No Java/parser/comparison-logic/table-expectation/warehouse/raw-report change.",
+    "preRebindRecord": {
+      "path": "/tmp/prisena-p5-logical-projection-fix-pre-rebind.json",
+      "bytes": 909,
+      "sha256": "9d199976d7c90c99e05449d7e1cf58e568ed6678037dbfb08e54f85ceded9eb9"
+    },
+    "priorSourceBackup": "/tmp/prisena-p5-logical-pre-projection-fix-7ypjrabp",
+    "oldExpectationsSha256": "e6295f928d0e9ae3b83428ecae5def57096c1ef17225b9a18742e8a4cf47cd37",
+    "newExpectationsSha256": "17b69a0de6a21c367b9abdee98c258c44e7160f008f4b1fc53ed02e5d453516b",
+    "oldDriverSha256": "54f83341ead6e436f6a2958d14ef5d2afc595f17923e2a41c39ecdd716e6d60d",
+    "newDriverSha256": "8e68857d0d90367871c30193515b15b3bb1c43cdfdd9c55039ca1e1b221ff9dd",
+    "oldCanonicalCopiedInput": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-8yfg3y6z/expectations.json",
+      "bytes": 141642,
+      "sha256": "e6295f928d0e9ae3b83428ecae5def57096c1ef17225b9a18742e8a4cf47cd37"
+    },
+    "oldPoisonedCopiedInput": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-vrig1xlb/expectations.json",
+      "bytes": 141642,
+      "sha256": "e6295f928d0e9ae3b83428ecae5def57096c1ef17225b9a18742e8a4cf47cd37"
+    },
+    "newCanonicalCopiedInput": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-6_9yhmc6/expectations.json",
+      "bytes": 142039,
+      "sha256": "17b69a0de6a21c367b9abdee98c258c44e7160f008f4b1fc53ed02e5d453516b"
+    },
+    "newPoisonedCopiedInput": {
+      "path": "/private/tmp/prisena-paimon-p5-logical-rkxrk6q3/expectations.json",
+      "bytes": 142039,
+      "sha256": "17b69a0de6a21c367b9abdee98c258c44e7160f008f4b1fc53ed02e5d453516b"
+    }
+  }
+}
