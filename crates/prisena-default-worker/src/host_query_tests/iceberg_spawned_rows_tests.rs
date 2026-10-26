@@ -82,7 +82,7 @@ fn query(hosted: &HostedPlugin, session: &str) {
     assert_eq!((scalar(0), scalar(1), scalar(2)), (514, 65792, 384));
     assert_profile(&result);
 }
-fn footer_request(hosted: &HostedPlugin, session: &str) -> Json {
+fn footer_request(hosted: &HostedPlugin, session: &str) -> serde_json::Value {
     let page: DocumentPageResultV1 = serde_json::from_value(hosted.project(
         "iceberg.metadata.v1",
         session,

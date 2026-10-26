@@ -100,7 +100,7 @@ impl View<'_> {
             .checked_sub(pool.reserved())
             .and_then(|n| n.checked_sub(bytes))
             .ok_or("actual pool already below boundary")?;
-        let mut loan = MemoryConsumer::new("FooterBoundaryObservation").register(pool);
+        let loan = MemoryConsumer::new("FooterBoundaryObservation").register(pool);
         loan.try_grow(hold)
             .map_err(|_| "actual pool loan refused")?;
         *self.pool_loan = Some(loan);
