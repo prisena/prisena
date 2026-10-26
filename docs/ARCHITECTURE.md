@@ -27,12 +27,44 @@ crate owns its request types. Data/deletion-vector payloads, Preview and Query
 are not admitted; [the plan](PAIMON_PLUGIN_PLAN.md) tracks native acceptance and
 the remaining logical-table implementation.
 
+The Hudi development source now declares Open, Data Preview and read-only
+Query. Open retains a bounded SDK table capture and, for its narrow v6 COW
+profile, an owned selected-member recipe; no Parquet rows are read during Open.
+Raw 6/1, 8/2 and 9/2 inspection keeps its original metadata scope. Actual Required
+descriptors, complete Discovery witnesses and an empty Required archive close
+the recipe; unsupported semantics keep labelled raw evidence. The Session
+retains original C and source identity/Revision, never its Open Job/runtime.
+
+For each candidate row operation, the private binder admits source controls,
+physical schema and original latest-schema comparison under the actual Task's
+planning P. It exports one no-stats StreamingTable with the observed schema.
+Actual funded producers receive W from that same Task/P; ranges carry Weak
+operational state and pure payment. Bare buffers retain their original W lease,
+and the canonical value owner retains original schema P without a source-capable
+Session/Task/runtime. Required changes refuse; later ordinary commits cannot
+advance the frozen recipe. There is no schema evolution/default fill or virtual
+metadata-column constructor.
+
+Only Hudi Preview selects the source-only 512 MiB local Some profile (one active
+Job/thread/partition, batch size 1,024). It authenticates ordinary read_table Snapshot
+origin, dispatches/polls on the same runtime and passes the original Task Arc.
+The pre-existing pure ProviderPayment Arc enters the actual unwind slot before
+source work. Stream/plan aliases drop before source drain/final verification;
+typed-empty/schema values remain held through encoding. Worker runtime join,
+owning-payload-before-slot release and authoritative account-zero are separate
+central gates. Query continues through shared read-only SQL and Run settlement.
+All new H3 Rust/provider/Some/Layout/native paths are uncompiled/unrun; the
+`4fc02769` metadata-only native record does not qualify them. The
+[native guide](../plugins/formats/hudi/native/README.md) owns finite source/read/
+schema/ownership limits; the [plan](HUDI_PLUGIN_PLAN.md) keeps H3/H4/H6 incomplete.
+
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
 [BUILD](BUILD.md) owns prerequisites, lock identity and verification sources.
-The metadata adapter does not invoke the provider. All six production local
-profiles remain None and Delta remains Open+MetadataPreview only.
+The metadata adapter does not invoke the provider. The six local profiles in
+that qualification remain None and Delta remains Open+MetadataPreview only.
+Hudi's later candidate Some Preview path has separate pending gates below.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
 shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
@@ -162,8 +194,9 @@ capture and CSV reading for the development `csv` plugin), `prisena-orc`
 `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
 `prisena-avro` (Avro compatibility and fixture generation), `prisena-delta`
 (bounded JSON replay and optional checkpoint state reconstruction),
-`prisena-hudi` (bounded Java-properties, timeline names and borrowed v6 commit
-JSON declarations; no snapshot or row authority),
+`prisena-hudi` (bounded Java-properties, timeline/commit declarations, owned
+v6 COW declaration selection and latest-schema type arena; source-neutral inputs
+and locators confer no native source/payment/row authority),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -527,7 +560,8 @@ leaf basename. The Worker independently checks received kind/mode/static cap;
 its later Session Revision is distinct from Host admission metadata. The same
 OFD survives transfer and aliases to last close, while the parent stays Host-only.
 This opt-in selected-namespace mechanism is implemented and tested with synthetic
-declarations; all seven repository plugins leave it absent. It grants no complete
+declarations; current repository plugins leave this file-lease policy absent.
+It grants no complete
 recovery or DuckDB reader authority.
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) owns the
 boundary and separate native gates.
@@ -658,8 +692,9 @@ focused10 and standard13 observations retain their identities. Fresh89f3befd
 on main586a724a repeats Snapshot18/focused10 and passes five-format existing-
 caller native compatibility, including retained Runs, source FD0 on the same
 live Workers before normal Quit and process reaping. Current-parent13 standard
-gates also pass at89f; the historical638 totals are not relabelled. All production adapters remain None; this
-native regression does not activate a Some profile. The test-only partial quote
+gates also pass at89f; the historical638 totals are not relabelled. Those
+recorded production adapters used None; that native regression does not qualify
+Hudi's later candidate Some profile. The test-only partial quote
 retains4 required evidence items and supplies no complete Preview allocation
 or provider-row admission. ADR-0206 remains Proposed. The
 [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
@@ -2091,7 +2126,9 @@ Iceberg refuses before semantic funding and preserves generic caller causes.
 The shared OCF entry refuses before schema funding: legacy retains String reasons;
 Complete retains typed causes and prior owners, using an owning Invalid for policy refusal.
 Comparisons consume existing cumulative work; ordinary work/checkpoints may increase.
-Limits, source/Raw authority, capabilities and production None profiles stay unchanged.
+Those caller-local key guards left limits, source/Raw authority, capabilities
+and the then-accepted None profiles unchanged. Hudi's later source-only Some
+candidate has separate pending qualification.
 Complete's raw/AP exclusion remains. Existing Header.errors covers the policy
 message; the failed capture acquires no Schema payment. Consumer tests and
 requested-Layout checks, full standard/Worker checks and fresh affected native

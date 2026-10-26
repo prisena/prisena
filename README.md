@@ -22,12 +22,16 @@ Its [scoped local metadata acceptance](docs/research/paimon-metadata-native-acce
 is complete at `aa5f78ce`. Preview and logical-table SQL, including primary-key
 merge/delete semantics, remain required implementation stages.
 
-Local read-only Hudi is now planned through that same plugin path
-([execution plan](docs/HUDI_PLUGIN_PLAN.md)). The `hudi-development.json` source
-adds bounded active filename/raw metadata inspection, with scoped local native
-qualification at `4fc02769` ([record](docs/research/hudi-active-metadata-native-verification-20261027.md)).
-The earlier properties-only acceptance at `c64fb874` remains separate. Snapshot
-inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate
+The local Hudi development source now declares Open, Data Preview and read-only
+Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md)).
+Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
+a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
+validate the latest captured schema and checked physical subset per operation.
+These new Rust paths, their resource ownership and native behavior remain
+uncompiled/unrun. Scoped native acceptance at `4fc02769` covers active metadata
+only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
+the earlier properties-only `c64fb874` record remains separate. COW acceptance,
+MOR reads and integrated acceptance are unfinished. No Hudi write or Generate
 capability is planned.
 
 > [!NOTE]

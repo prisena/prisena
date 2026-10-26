@@ -9,7 +9,7 @@ mod policy;
 mod query;
 mod ranges;
 mod scan;
-pub(super) use query::bind;
+pub(super) use query::{bind, bind_local};
 mod read_allocation;
 mod value_alias;
 #[cfg(test)]

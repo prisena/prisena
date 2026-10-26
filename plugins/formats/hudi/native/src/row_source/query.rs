@@ -7,7 +7,7 @@ use arrow_schema::SchemaRef;
 use datafusion::catalog::streaming::StreamingTable;
 use datafusion::execution::TaskContext;
 use datafusion::physical_plan::{SendableRecordBatchStream, streaming::PartitionStream};
-use prisena_format_worker_runtime::{AdapterFailure, AdapterLocalSourceForm};
+use prisena_format_worker_runtime::{AdapterFailure, AdapterLocalSourceForm, LocalExecutionHandle};
 use prisena_parquet_admission::physical::{
     PhysicalError, PhysicalOptions, RangeLimits, prepare_ranges_with_options,
 };
@@ -429,6 +429,27 @@ pub(crate) fn bind(
     session_id: &str,
     request: QueryTableRequest<'_>,
 ) -> Result<QueryTable, AdapterFailure> {
+    bind_inner(adapter, session_id, request, None)
+}
+
+/// Same source/policy constructor for the actual local LiveRead Job. The handle
+/// is borrowed only to install the existing original payment in its one unwind
+/// slot; no source/Job/Task/runtime is retained in that data-only payment.
+pub(crate) fn bind_local(
+    adapter: &HudiAdapter,
+    session_id: &str,
+    request: QueryTableRequest<'_>,
+    local: &LocalExecutionHandle,
+) -> Result<QueryTable, AdapterFailure> {
+    bind_inner(adapter, session_id, request, Some(local))
+}
+
+fn bind_inner(
+    adapter: &HudiAdapter,
+    session_id: &str,
+    request: QueryTableRequest<'_>,
+    local: Option<&LocalExecutionHandle>,
+) -> Result<QueryTable, AdapterFailure> {
     let session = adapter
         .sessions
         .owned(session_id, Some(&request.window_id), "session")?;
@@ -472,6 +493,28 @@ pub(crate) fn bind(
     // not only after successful planning. Wire/framework error delivery keeps
     // its existing separate ownership; this is the native construction scope.
     let failure_copy = planning.reserve(2 * 96).map_err(|_| refusal())?;
+    // This is the SAME originally quoted ProviderPayment Arc used below by
+    // partition/provider/guard. Admit it before any source/read/schema work so
+    // the local outcome can retain original P through an owning panic payload.
+    let wrapper_bytes = add(
+        add(
+            arc_bytes::<OnePartition>().map_err(|_| refusal())?,
+            arc_bytes::<StreamingTable>().map_err(|_| refusal())?,
+        )?,
+        add(
+            size_of::<Arc<dyn PartitionStream>>(),
+            arc_bytes::<ProviderPayment>().map_err(|_| refusal())?,
+        )?,
+    )?;
+    let wrapper_permit = planning.reserve(wrapper_bytes).map_err(|_| refusal())?;
+    let payment = Arc::new(ProviderPayment {
+        _original: wrapper_permit,
+    });
+    if let Some(local) = local {
+        local
+            .retain_unwind_payment(payment.clone())
+            .map_err(|_| AdapterFailure::new("hudiPreviewUnwindUnavailable", "local-account"))?;
+    }
     let state = ReadState::new(
         session,
         request.context,
@@ -492,17 +535,6 @@ pub(crate) fn bind(
     let values = schema(&scope)?;
     super::logical_schema::admit(&scope, values.schema()).map_err(schema_failure)?;
     let revision_len = scope.get().session.source_revision.len();
-    let wrapper_bytes = add(
-        add(
-            arc_bytes::<OnePartition>().map_err(|_| refusal())?,
-            arc_bytes::<StreamingTable>().map_err(|_| refusal())?,
-        )?,
-        add(
-            size_of::<Arc<dyn PartitionStream>>(),
-            arc_bytes::<ProviderPayment>().map_err(|_| refusal())?,
-        )?,
-    )?;
-    let wrapper_permit = planning.reserve(wrapper_bytes).map_err(|_| refusal())?;
     // Guard Arc, eagerly initialized macOS native Mutex64B, two bounded returned
     // Revision copies and one current bounded failure's code/subject overlap.
     let guard_bytes = add(
@@ -523,9 +555,6 @@ pub(crate) fn bind(
         &planning,
         final_validation(scope.clone(), drain.clone(), planning.clone()),
     )?;
-    let payment = Arc::new(ProviderPayment {
-        _original: wrapper_permit,
-    });
     let partition: Arc<dyn PartitionStream> = Arc::new(OnePartition {
         source,
         schema: values.schema().clone(),

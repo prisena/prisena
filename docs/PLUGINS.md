@@ -54,7 +54,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); native acceptance pending |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
-| `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
+| `hudi` | Open, candidate Data Preview and Query; inline metadata/frozen COW recipe, no frontend module | Local development (`build-configs/hudi-development.json`); new v6 COW row paths uncompiled/unrun. Scoped `4fc02769` [native record](research/hudi-active-metadata-native-verification-20261027.md) covers metadata only; MOR/Generate unavailable |
 
 The `paimon-development.json` configuration selects the intermediate metadata
 `paimon` declaration. It uses one retained `paimon.page`
@@ -69,41 +69,53 @@ the Worker's catalog tests), not with extra repository plugins.
 
 Hudi has an approved local read-only development scope under
 [ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md).
-Its [separate plan](HUDI_PLUGIN_PLAN.md) covers Open, inspection and COW/MOR
-snapshot Preview/Query through this same interface. The Open-only source captures
-the literal `.hoodie/hoodie.properties` under a local TableRoot and preserves
-decoded duplicate occurrences and original source windows. For exact declared
-version/layout pairs 6/1, 8/2 and 9/2 it additionally captures the complete bounded
-immediate active namespace: fixed `.hoodie` for layout 1, or fixed
-`.hoodie/timeline` for layout 2 with an absent/default `hoodie.timeline.path`.
-Other declarations remain properties-only; property paths never direct I/O.
-Layout-2 absence is established from the successful parent listing.
+Its [plan](HUDI_PLUGIN_PLAN.md) separates implemented source, qualification and
+remaining COW/MOR acceptance. Current development source declares `open`,
+`dataPreview` and `query`. Open captures literal `.hoodie/hoodie.properties`;
+fixed declared profiles 6/1, 8/2 and 9/2 also capture bounded active names and raw
+payloads. Property paths never direct I/O. Completed canonical metadata is
+Required; pending payloads and namespaces are Discovery. Inline properties,
+catalog and original-byte pages need no metadata callback. Open reads no Parquet
+rows and derives no row schema/count from declarations.
 
-Each active namespace has at most 128 retained entries, 255 UTF-8 bytes per name
-and 32,640 aggregate name bytes; SDK raw-work bounds also count `.` and `..`.
-Every name, native kind and original listing ordinal is retained, with basename
-UTF-8 hex for exact evidence. Canonical instant files have at most 32 KiB each
-and 128 KiB total captured raw payload; unknown noncanonical payloads are unread.
-Properties remain bounded by 64 KiB. There are at most two Discovery listings,
-129 held members, 134 descriptor slots including temporary traversal, 192 KiB
-metadata reads and a 2 MiB combined retained allowance. SDK source/listing work,
-leaf parsing, owned names, Document/encoder and bounded errors have original
-prior component reservations; these are not process RSS bounds. Filename states
-are declarations, without transition reduction or legacy mtime interpretation.
+The narrow v6/1 COW path additionally captures a complete bounded Discovery
+tree, a Required empty `.hoodie/archived` directory and selected Required held
+base members. The owned reduction freezes an actual completed instant and
+recipe; unsupported semantics remain labelled raw metadata, while actual unsafe,
+failed or limited source operations refuse Open. Later ordinary commits do not
+advance that Session. Required changes fail subsequent verification; Open Latest
+captures a new recipe/Revision. The [native guide](../plugins/formats/hudi/native/README.md)
+owns its exact capture bounds and source/quote contracts. The raw 8/2 and 9/2
+profiles remain metadata-only for row operations.
 
-Completed canonical payloads are Required; pending payloads and namespace
-observations are Discovery. The original final capture fence verifies both;
-after publication only Required members are rechecked. A metadata Revision binds
-properties, observed namespaces/member witnesses and exact selected raw bytes;
-it is not a snapshot identity. All pages arrive inline, with 16 names and at
-most 8 KiB original raw bytes per window, so there are no retained/live callbacks
-or metadata-preview Function. Scoped properties-only application/native
-qualification at `c64fb874` is recorded in the
-[native record](research/hudi-properties-native-verification-20261026.md).
-The active capture has separate exact-source confined and paired native
-qualification at `4fc02769` in the [active-metadata record](research/hudi-active-metadata-native-verification-20261027.md);
-that older record does not qualify it. No archived history, payload semantics,
-schema, file-slice recipe, valid table or snapshot is established.
+Candidate Preview/Query use the same private held-source binder, original
+planning P and actual producer W. Before table binding, every selected physical
+schema must agree and satisfy the original latest commit's bounded logical
+declaration, including ordered names/types/nullability and the property-selected
+five Hudi metadata columns. There is no missing-field fill, virtual column,
+cast or schema evolution. Binding admits complete topology; executed scans check
+full rows before projection. The StreamingTable supplies no admitted row statistics. Empty
+recipes lack an admitted physical schema and refuse rows. The helper's explicit
+[v6 physical subset](../crates/prisena-parquet-admission/README.md#explicit-inventoried-hudi-v6-physical-option-source-implementation-unbuilt)
+and [logical subset](../crates/prisena-hudi/COW_SCHEMA.md) bound compatibility.
+
+Only `hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
+Job, one thread/partition and batch size 1,024. It uses the actual context/Task/runtime
+and ordinary read_table Snapshot. Rows windows accept limit 1–100 within the Job
+allowance, with offset+limit at most 2,097,152 and total None; the actual reader,
+work or result bound can refuse earlier. A nonempty recipe page offers the Rows
+operation without fabricated columns/counts. Query uses the shared read-only
+SQL/Run path and `data` binding. Stop/drain/final Required verification, original
+schema/buffer last-Drop and central account-zero remain separate obligations.
+
+All new H3 Rust, Layout, Some/backend, provider and confined/native row paths
+remain **uncompiled/unrun**. Declared capabilities and source conformance cases
+are not runtime acceptance. Scoped active-metadata native qualification at
+`4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md))
+and properties-only `c64fb874`
+([record](research/hudi-properties-native-verification-20261026.md)) remain
+historical, separately scoped evidence. They qualify neither this frozen recipe
+nor Preview/SQL. H3/H4/H6 remain incomplete; Generate and writes are absent.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
@@ -3353,9 +3365,11 @@ scope.
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 owns the runtime-minted account and terminal retirement.
 [Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
-adds the optional actual local engine context/callback mechanism. Every current
-production adapter remains None; no existing Preview receives a new profile or
-row authority from this mechanism.
+adds the optional actual local engine context/callback mechanism. Existing
+accepted callers retain their None profiles. Hudi's development candidate now
+selects Some only for `hudi.preview.v1` (512 MiB, one active Job, one
+thread/partition, batch size 1,024); its new Rust, controls/backend Layout and actual
+Some/native gates remain unrun. The mechanism alone grants no row authority.
 
 The generated Functions hook `local_live_read_profile(&self, operation_key)`
 returns `Option<LocalLiveReadProfile>`. The SDK profile combines
@@ -3428,8 +3442,9 @@ ordinary results or arbitrary panic destructors. Open/LiveRead have no execution
 timeout; the real Tokio timeout/discard unit probe is framework evidence only.
 The new slot/control/handle/backend Layout remains unqualified for native P/W
 admission. The clean 122ef scoped native run checks existing Query/metadata/
-Parquet Generate callers, retained Runs and normal Quit; production None hooks
-do not exercise the new installer. [Source and actual probes](research/local-unwind-payment-proof-20261025.md).
+Parquet Generate callers, retained Runs and normal Quit; those recorded None
+hooks do not exercise the new installer or qualify Hudi's new Some candidate.
+[Source and actual probes](research/local-unwind-payment-proof-20261025.md).
 
 The producer still owns nonblocking stop-on-Drop before source activity, stop on
 failure/cancel/unwind, actual producer drain and final Required source validation
@@ -3661,7 +3676,9 @@ caller-local restrictions on legal JSON; neutral defaults remain unrestricted.
 Comparisons use existing cumulative work and may increase work/checkpoints or
 reach the existing limit earlier. Original caller errors/Complete typed causes
 and prior owners remain covered. Source/Raw authority, ceilings, capabilities
-and production None profiles stay unchanged; Complete still excludes raw/AP.
+and the then-accepted None profiles were unchanged by those caller-local key
+guards; Complete still excludes raw/AP. Hudi's later source-only Some candidate
+has separate pending qualification and does not change that recorded scope.
 Leaf/source/cohort, consumer/requested-Layout, full standard/Worker and fresh
 five-format native checks pass at their recorded sources; the new Avro/Iceberg
 reserved-key refusals recover in the same Workers. File closure retains three

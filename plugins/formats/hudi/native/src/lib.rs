@@ -37,6 +37,7 @@ mod cow_capture;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod preview;
 mod row_source;
 #[cfg(test)]
 #[path = "test_alloc.rs"]
@@ -87,7 +88,7 @@ fn table_input_limits() -> TableInputLimits {
 
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
 const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
-const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Schema compatibility, checked Parquet values and row results remain unqualified. Preview and Query are not admitted. Later ordinary commits do not advance this recipe; required source changes fail verification.";
+const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Open does not read Parquet rows. Preview and Query validate independently against the latest captured schema and checked physical subset; unsupported profiles refuse. Later ordinary commits do not advance this recipe; required source changes fail verification.";
 const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
 
 pub(crate) struct HudiAdapter {
@@ -297,6 +298,42 @@ fn metadata_revision(
 }
 
 impl HudiFunctions for HudiAdapter {
+    fn local_live_read_profile(
+        &self,
+        operation: &str,
+    ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
+        preview::profile(operation)
+    }
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        preview::execute(self, job, context, actual)
+    }
+    fn preview(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // A missing actual local context is a refusal, never a stock reader or a
+        // newly constructed Session/task/runtime fallback. Normal selected Worker
+        // dispatch routes the cached Some profile to execute_local_live_read.
+        Err(AdapterFailure::new(
+            "localExecutionUnavailable",
+            "hudi-preview",
+        ))
+    }
+
+    fn query(
+        &self,
+        session_id: &str,
+        request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
+        row_source::bind(self, session_id, request)
+    }
+
     fn open(
         &self,
         job: AdapterJob,

@@ -1,4 +1,4 @@
-//! Retained inline projection of a real held-member recipe; no live read or rows.
+//! Retained held-member evidence with an explicit independently admitted row operation.
 use super::*;
 use crate::cow_capture::{self, CowScope};
 
@@ -62,7 +62,7 @@ pub(crate) fn append(
                         }
                         if row.label == "Snapshot" {
                             row.value = Value::absent(
-                                "Base-member recipe only; schema, physical values and rows remain unqualified",
+                                "Open retained the base-member recipe; row operations validate schema and physical values separately",
                             );
                         }
                     }
@@ -125,7 +125,7 @@ pub(crate) fn append(
                     KeyValueRow::new(
                         "Schema and rows",
                         Value::absent(
-                            "Outer declarations only; schema reconciliation, checked Parquet and rows are not admitted",
+                            "Open does not read rows; Preview and Query validate the latest schema and physical values per operation",
                         ),
                     ),
                 ],
@@ -157,6 +157,17 @@ pub(crate) fn append(
             },
         ],
     );
+    if !recipe.selected_members.is_empty() {
+        result.blocks.push(Block::Rows {
+            title: Some("First rows".into()),
+            operation: prisena_model::document::OperationRef::new("hudi.preview"),
+            columns_hint: None,
+            tool: Some(BlockTool::None),
+            icon: Some("preview".into()),
+            tone: None,
+            provenance: None,
+        });
+    }
     result.kind = Some("Hudi COW recipe".into());
     document.outline.push(OutlineNode {
         id: result.id.clone(),

@@ -1,5 +1,6 @@
 //! One actual post-Seatbelt COW metadata recipe over an original bound ZIP.
-//! No observer, row decoder, Query or synthetic source/payment constructor.
+//! No observer, row decoder or synthetic source/payment constructor is invoked
+//! by this Open/source gate. Declared Preview/Query have separate row gates.
 use super::*;
 use crate::host_query_tests::spawned_worker;
 use prisena_format_plugin_contract::worker_diagnostics::Kind;
@@ -180,6 +181,7 @@ impl OfficialSource {
             ]]
         );
         assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
+        hudi_preview_links(open, true);
         assert!(matches!(
             fact(page(open, "overview"), "Snapshot"),
             Value::Absent { .. }
@@ -193,7 +195,8 @@ impl OfficialSource {
                 .warnings
                 .iter()
                 .any(|warning| warning.contains("Frozen v6 COW")
-                    && warning.contains("Preview and Query are not admitted"))
+                    && warning.contains("Open does not read Parquet rows")
+                    && warning.contains("Preview and Query validate independently"))
         );
     }
 }
@@ -290,6 +293,7 @@ fn raw(open: &OpenDocumentResultV1, reason: &str) {
         matches!(fact(page(open, "overview"), "Frozen COW recipe"), Value::Absent { reason: actual } if actual.contains(reason))
     );
     assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
+    hudi_preview_links(open, false);
 }
 fn recover(
     hosted: &HostedPlugin,
@@ -315,7 +319,7 @@ impl Drop for RestorePermissions {
 }
 
 #[test]
-#[ignore = "requires exact hudi-development Worker and PRISENA_HUDI_UPSTREAM_ROOT; actual confined original-ZIP COW recipe, no rows"]
+#[ignore = "requires exact hudi-development Worker and PRISENA_HUDI_UPSTREAM_ROOT; actual confined original-ZIP COW Open recipe/source-FDs; row operations verified separately"]
 fn hudi_cow_spawned_worker_binds_original_selected_members_refuses_and_recovers() {
     let _serialized = spawned_worker::one_spawned_worker_at_a_time();
     let fixture = official_source();
@@ -342,8 +346,7 @@ fn hudi_cow_spawned_worker_binds_original_selected_members_refuses_and_recovers(
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(endpoint.set_generation(0));
-    assert!(hosted.live_reads.is_empty());
-    assert!(!hosted.describes_function("hudi.query") && !hosted.describes_function("hudi.preview"));
+    hudi_row_operation_catalog(&hosted);
 
     let selected = fixture.source.root.join(fixture.selected());
     let selected_metadata = std::fs::metadata(&selected).unwrap();
@@ -364,7 +367,7 @@ fn hudi_cow_spawned_worker_binds_original_selected_members_refuses_and_recovers(
         }
     }
     // A later Open must not fall back to the older physical base. The retained
-    // inline document is evidence only; there is no live row/read operation here.
+    // inline document is evidence only; this gate does not invoke the separate row operations.
     let backup = outside.root.join("selected-base-backup");
     std::fs::rename(&selected, &backup).unwrap();
     assert!(held(&worker_fds(pid), &selected_metadata, "REG", None) > 0);
@@ -491,7 +494,7 @@ fn hudi_cow_spawned_worker_binds_original_selected_members_refuses_and_recovers(
     assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
     assert_eq!(spawned_worker::worker_children(&binary), vec![pid]);
     eprintln!(
-        "Hudi COW post-Seatbelt Worker {pid}: original v6_nonpartitioned ZIP, exact selected path/size/T and dev/inode, Required archive, no older-file fallback, four semantic raw controls, archive/data source refusals and same-PID recovery; source FDs zero while alive; no rows"
+        "Hudi COW post-Seatbelt Worker {pid}: original v6_nonpartitioned ZIP, exact selected path/size/T and dev/inode, Required archive, no older-file fallback, four semantic raw controls, archive/data source refusals and same-PID recovery; source FDs zero while alive; Open does not read rows, separate row gates required"
     );
     hosted.workbench.shutdown().unwrap();
     drop(endpoint);
@@ -504,3 +507,8 @@ fn hudi_cow_spawned_worker_binds_original_selected_members_refuses_and_recovers(
         Some(libc::ESRCH)
     );
 }
+
+// H3 companion: real rows/Preview require their separately qualified build.
+#[cfg(feature = "query")]
+#[path = "hudi_cow_rows_spawned_tests.rs"]
+mod rows_gate;

@@ -1,11 +1,13 @@
-# Hudi local metadata and frozen COW recipe source
+# Hudi local capture and candidate COW row operations
 
-The `hudi-development.json` selection uses this Open-only adapter; default
-Parquet and its Query/Generate remain unchanged. This source adds a real held
-base-member recipe for the narrow reviewed v6 COW declaration profile. It grants
-no checked schema/Parquet, Preview, Query or MOR row support. Focused tests,
-independent review, full automated checks and actual confined/native acceptance
-are separate; earlier properties/raw Open acceptance is not reused.
+The `hudi-development.json` source now declares Open, Data Preview and read-only
+Query. Open captures metadata and a real held base-member recipe for the narrow
+v6 COW profile; it reads no Parquet rows. Candidate row operations separately
+validate latest-schema and checked physical evidence through the actual SDK and
+shared Query runtime. All new H3 Rust, original P/W/Layout, Some/backend, provider
+and confined/native row paths remain **uncompiled/unrun**. H3/H4/H6 are incomplete;
+MOR, writes and Generate are unavailable. Default Parquet remains unchanged.
+Earlier properties/raw native acceptance is not reused for this candidate.
 
 Every Open captures literal `.hoodie/hoodie.properties` through the original
 Host-delivered local table descriptor. Fixed declared profiles 6/1, 8/2, 9/2 retain
@@ -82,9 +84,11 @@ Later ordinary commits do not re-list Discovery or advance captured T. Required
 properties/completed metadata/selected data and empty archive still verify with
 the next operation's current scope; source changes fail. Open Latest captures a
 new actual recipe/Revision. Retained inline projections use only paid original
-evidence, including after source changes/removal. The recipe page reports T,
-base-member inventory and unqualified schema/physical/rows; no table row count,
-query columns/tables, deferred source operation or row capability is fabricated.
+evidence, including after source changes/removal. The recipe page reports T and
+base-member inventory. A nonempty recipe offers a Rows operation, with no
+inferred column hint/total. Open still publishes no row schema/count and does not
+perform the later logical/physical admission. Metadata-only and empty recipes
+refuse row binding; an actual empty physical-schema constructor is not supplied.
 
 ## Finite native policy and original ownership
 
@@ -126,6 +130,80 @@ Caller callback/E storage, native/framework bookkeeping, allocator internals and
 RSS remain separate. Result encoding retains the existing prepaid framework
 allowance and capacity-equals-length handoff. No old runtime enters Session.
 
+## Candidate COW Preview and Query
+
+Only declared v6/layout 1/COPY_ON_WRITE with the closed captured recipe can bind
+rows. The [selector profile](../../../../crates/prisena-hudi/COW_SELECTION.md)
+admits UPSERT commits and INSERT_OVERWRITE_TABLE replacements, an empty fixed
+archive, no bootstrap source or dropped partition columns, and exact Parquet
+base declarations. Rollback/restore, unknown controls/operations, MOR/log merging,
+unexplained files or incomplete history refuse the recipe. Raw 8/2 and 9/2
+inspection remains available without row binding.
+
+The private binder checks original source reference/root and Required members,
+then reads every selected footer through held SDK ranges under original planning
+P. All physical schemas must agree and satisfy the actual latest captured commit
+schema. The [logical arena](../../../../crates/prisena-hudi/COW_SCHEMA.md) admits
+its finite record/scalar/array/map subset, null-first nullable unions and
+absent/null defaults; named references, aliases, recursion, non-null defaults and
+unknown schema semantics refuse. Field order/name/type and nullability must
+match; a required physical field may satisfy a nullable logical field. There is
+no cast, missing-field fill, evolution or virtual column. An absent or exact true
+`hoodie.populate.meta.fields` requires the exact five UTF-8 Hudi columns first;
+exact false omits that prefix, and malformed values refuse.
+
+The explicit [v6 physical option](../../../../crates/prisena-parquet-admission/README.md#explicit-inventoried-hudi-v6-physical-option-source-implementation-unbuilt)
+adds FLOAT/DOUBLE, DATE, UTC timestamp-micros and exactly five-byte DECIMAL(10,5),
+plus the inventoried legacy `List<Struct>`/`Map<Struct>` forms with one repeated
+ancestor. UNCOMPRESSED/SNAPPY and bounded one-member GZIP are candidate codecs;
+valid concatenated GZIP members are deliberately unsupported. Unsupported
+types/collections/codecs refuse before projection can bypass topology admission.
+Every selected scan reads full checked rows; the no-stats StreamingTable supplies
+no footer row count as a Query result. Stored partition fields are read as stored;
+path-derived or missing partition columns are not synthesized.
+
+| Row-operation axis | Candidate ceiling |
+| --- | --- |
+| Selected members / actual file extent | 128 / 64 GiB per member |
+| Footer input / individual and aggregate binary metadata | 512 KiB each, Hudi-only profile |
+| Root rows per member / raw columns / physical batch rows | 16,384 / 512 leaves / 256 |
+| Range request / Column Chunk / prepared-source cumulative I/O | 64 KiB / 8 MiB / 1,024 requests and 32 MiB requested |
+| Helper joint storage / work | 64 MiB / 64 Mi steps per component call |
+| Schema encoded token / decoded schema / semantic nodes | 256 KiB / 64 KiB / 1,024; captured commit still at most 32 KiB |
+| Schema fields / depth / owned names / work | 512 / 8 / 64 KiB / 16 Mi steps per schema component |
+| Buffer bridge control quote / buffers / graph depth | 8 MiB / 8,192 / 8; actual narrow limits additionally apply |
+| Preview local profile | 512 MiB, one active Job, one thread/partition, batch size 1,024; spill disabled |
+| Preview window / scanned endpoint / detached frame | limit 1–100 within Job policy / offset+limit ≤ 2,097,152 / min(Job bytes, 2 MiB) |
+
+For N selected members, F = N×(512 KiB+12) and S = N×32 MiB. One shared actual
+TableReads ledger caps metadata at 3F, data at 2S and total at F+2S across planning
+and all executions. This permits two full scan windows, including a two-sided
+self-join, within other real limits; extra scans can refuse without fresh credit.
+The source P quote sums actual controls, two helper overlaps, request/error/
+verification/listing storage and the logical-schema quote. Each actual W sums
+SDK/native controls, one helper, bridge and request/error terms. These are
+component contributions to original ledgers, not independent replacement pools,
+an all-engine allocation proof or an RSS bound. Refusal can occur before a
+population/window ceiling is reached.
+
+Query uses the ordinary read-only SQL/Run path and one `data` binding. Preview's
+closed private request is `{}` inside the standard offset/limit envelope. Only
+`hudi.preview.v1` selects Some; it authenticates the actual local context and
+ordinary read_table Snapshot, then executes with the original Task Arc/runtime.
+Windows return total None, including typed empty after a skip. The pre-existing
+P-only ProviderPayment Arc is installed in the real local unwind slot before
+source work, without retaining operational source/Session/Task/runtime state.
+
+Schema P enters the canonical value-only owner; raw/sliced/zero-visible buffers
+retain their original W bridge. Range facades retain Weak operational allocation
+identity with original payment. Ordinary success/error/cancel drops stream/plan,
+drains actual producers/activity and checks final Required sources. Unwind signals
+stop; the central Worker joins the actual runtime and drops an owning panic
+payload before releasing the same slot payment. Central account-zero precedes
+terminal result preparation. Source quiescence, value last-Drop and account-zero
+are distinct gates; this source ordering is not evidence that any new Some or
+native row gate passed.
+
 ## Focused checks and remaining gates
 
 The one native allocator observes real requests and has test-only failure
@@ -165,10 +243,13 @@ source retirement and supervised reap do not grant row or P/W authority. See the
 `test-support` adds only a caller-owned stage observer on this same generated
 adapter/capture path; it exposes no source/Job/runtime/grant constructor. Normal
 production factory carries no observer. It is not source, payment or row proof.
-Registration remains generated; no new declaration/capability/wire/schema or
-engine/provider pin is added. At frozen source `ffd7350`, full workspace 1,870/0
-(28 ignored), strict workspace/all-targets and format pass with unchanged source.
-The Worker feature matrix is pending coordinated resources; exact-source confined
-Worker and paired GUI/retirement/source/cancel qualification remain required.
-Checked schema/physical Parquet, actual original Query P/W, source/producer drain,
-Arrow alias lifetime/account-zero and COW/MOR Preview/Query remain future stages.
+Registration remains generated. Current H3 source adds Data Preview and Query
+declarations and ordinary success-conformance cases; it adds no private DTO,
+source grant or alternate engine/provider pin. At historical source `ffd7350`,
+full workspace 1,870/0 (28 ignored), strict workspace/all-targets and format passed.
+That result predates the new H3 reader/schema/Preview/Query source. All new Rust
+tests, actual source/value original P/W and requested-Layout/alias/error/panic
+tests, both helper feature modes and GZIP RED/GREEN, Some-slot/backend/retirement
+tests, current full automated/Worker matrix and real closed-Worker/paired GUI
+SQL/Preview/change/cancel/FD/reap gates remain unrun. The closed-Worker row/Preview
+gate is a separate draft, not an executed result. H3/H4/H6 remain incomplete.

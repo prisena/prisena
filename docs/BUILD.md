@@ -102,7 +102,9 @@ reference in the local handle. Prior component/control Layout witnesses do not
 qualify those additions or their selected backend. Require their source/artifact
 cohort and requested-Layout evidence before native P/W admission; test-profile
 lifecycle success and fresh existing-caller compatibility do not substitute for
-that proof. Current production profiles stay None. The
+that proof. Existing accepted callers retain None profiles; Hudi's candidate
+Preview now selects Some, with its actual controls/backend, original P/W and
+account-zero gates still unrun. The
 [execution record](research/local-unwind-payment-proof-20261025.md) separates these gates.
 The clean 122ef ordinary debug-Host/release-Worker build completes in 238.413 s;
 its actual bundled Worker passes confined 7/1/2, with conformance 1 separately
@@ -139,9 +141,11 @@ fresh current-parent standards or the explicit Snapshot feature unit. Fresh
 Worker selections/strict; its complete record retains exact source/pair guards. A fresh
 89f five-format pair builds in227.370s; confined Parquet7/Delta1/Iceberg2 and
 separate operation conformance1 pass. Existing-caller native regression and
-retained-Run/source-FD/normal-Quit cleanup pass. Current production adapters
-remain None; partial Snapshot evidence enables no complete Preview budget or
-Some-profile/provider admission. ADR-0206 remains Proposed.
+retained-Run/source-FD/normal-Quit cleanup pass. Those recorded production
+adapters used None; their partial Snapshot evidence qualifies neither Hudi's
+new Some candidate nor a complete Preview budget/provider. ADR-0206 remains
+Proposed; Hudi's current source and pending gates are in the
+[Hudi plan](HUDI_PLUGIN_PLAN.md).
 
 The `bun run dev:browser` server also serves the
 [design-system reference](../design/design-system/README.md) at
@@ -389,7 +393,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
-| `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
+| `hudi-development.json` | `parquet` and Hudi Open with candidate Data Preview/read-only Query for the narrow v6 COW profile; new Rust/provider/Some/native gates unrun. `4fc02769` [qualification](research/hudi-active-metadata-native-verification-20261027.md) remains metadata-only; `c64fb874` remains properties-only. Generate is Parquet-only; development `testControls` remain selected |
 | `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
@@ -606,7 +610,8 @@ operation contract's semantic revisions, not the descriptor, so it stayed v3.
 Optional native Open `localFileReadLease` policy changes the Rust operation
 catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
 The native source declaration's optional `native.fileReadLease` is generated
-into the SDK manifest; all seven current plugins emit `None`. Regenerate with
+into the SDK manifest; current plugins emit `None` for this separate file-lease
+field. Regenerate with
 `bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
 WebView request or sandbox profile is widened; protocol stays v3. The exact
 contract/build identity changes, so native acceptance requires a fresh paired

@@ -1,5 +1,5 @@
-//! Every page is carried by Open. There are no deferred requests or source
-//! reads, and no property value is interpreted as an I/O reference.
+//! Metadata pages are carried inline by Open. A nonempty frozen COW recipe can
+//! offer an explicit Rows operation; no property value grants an I/O reference.
 use std::mem::size_of;
 
 use prisena_format_worker_runtime::AdapterFailure;

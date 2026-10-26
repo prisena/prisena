@@ -14,7 +14,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
@@ -35,6 +35,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         DeclaredFunction {
             id: "hudi.open",
             class: OperationClassV1::Open,
+        },
+        DeclaredFunction {
+            id: "hudi.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "hudi.query",
+            class: OperationClassV1::EngineExecution,
         },
         DeclaredFunction {
             id: "hudi.recognize",
@@ -82,6 +90,21 @@ pub(crate) trait HudiFunctions: PluginSessions {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `hudi.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `hudi.query`: bind one owned Session's declared Query layout;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 }
 
 /// Serves a [`HudiFunctions`] implementation as the declared operations.
@@ -117,8 +140,17 @@ impl<T: HudiFunctions> DefaultFormatAdapter for HudiPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "hudi.open.v1" => self.0.open(job, context),
+            "hudi.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.query(session_id, request)
     }
 
     fn release_session(&self, session_id: &str) {

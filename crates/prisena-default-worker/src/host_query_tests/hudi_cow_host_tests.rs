@@ -1,4 +1,6 @@
-//! Actual generated adapter/Host/runtime membership and publication tests. No row reader.
+//! Actual generated adapter/Host/runtime membership and publication tests.
+//! Open retains the recipe and lazy row operation; it does not decode rows.
+//! Physical Preview/Query correctness is qualified by separate row gates.
 use super::*;
 use prisena_plugin_hudi::CowCaptureStage;
 use std::os::unix::fs::PermissionsExt;
@@ -52,14 +54,18 @@ fn recipe(open: &OpenDocumentResultV1, instant: &str, path: &str) {
         vec![Value::text(path), Value::bytes(4), Value::text(instant)]
     );
     assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
+    hudi_preview_links(open, true);
     assert!(matches!(
         fact(page(open, "overview"), "Snapshot"),
         Value::Absent { .. }
     ));
     assert!(
-        open.overview.warnings.iter().any(
-            |w| w.contains("Frozen v6 COW") && w.contains("Preview and Query are not admitted")
-        )
+        open.overview
+            .warnings
+            .iter()
+            .any(|w| w.contains("Frozen v6 COW")
+                && w.contains("Open does not read Parquet rows")
+                && w.contains("Preview and Query validate independently"))
     );
 }
 #[test]
@@ -90,6 +96,7 @@ fn actual_factory_missing_or_wrong_kind_archive_keeps_raw_without_a_poisoned_att
             Value::Absent { .. }
         ));
         assert!(!captured.document.pages.iter().any(|p| p.id == "cow-recipe"));
+        hudi_preview_links(&captured, false);
         assert!(captured.overview.query_tables.is_empty());
         release(&h, &id);
     }
@@ -121,6 +128,7 @@ fn actual_factory_unsupported_action_and_missing_current_stay_labelled_raw_not_e
     std::fs::remove_file(s.root.join("p/f_t_1.parquet")).unwrap();
     let (id, captured) = open(&h, &s, "cow-missing-current");
     assert!(!captured.document.pages.iter().any(|p| p.id == "cow-recipe"));
+    hudi_preview_links(&captured, false);
     assert!(captured.overview.query_tables.is_empty());
     release(&h, &id);
 }
@@ -282,6 +290,7 @@ fn hudi_cow_official_archive_held_recipes() {
         assert!(
             captured.overview.query_columns.is_empty() && captured.overview.query_tables.is_empty()
         );
+        hudi_preview_links(&captured, !expected.is_empty());
         release(&h, &id);
     }
 }
@@ -394,6 +403,7 @@ fn actual_factory_unqualified_extra_discovery_still_binds_original_witnesses_int
         "additional physical observation changed without active metadata changes"
     );
     assert!(!new.document.pages.iter().any(|p| p.id == "cow-recipe"));
+    hudi_preview_links(&new, false);
     release(&h, &first);
     release(&h, &second);
 }
