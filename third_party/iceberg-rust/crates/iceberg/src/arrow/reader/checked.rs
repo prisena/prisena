@@ -37,6 +37,7 @@ use super::{
 use crate::arrow::ScanMetrics;
 use crate::arrow::caching_delete_file_loader::CachingDeleteFileLoader;
 use crate::arrow::record_batch_transformer::RecordBatchTransformerBuilder;
+use crate::expr::Bind;
 use crate::metadata_columns::is_metadata_field;
 use crate::scan::{ArrowRecordBatchStream, FileScanTask};
 use crate::spec::{DataContentType, DataFileFormat};
@@ -431,13 +432,90 @@ impl CheckedEqualityCompilation {
         for predicate in this.predicates() {
             combined = combined.and(predicate.clone());
         }
-        let bound =
-            crate::arrow::delete_filter::DeleteFilter::bind_equality_predicate(task, combined)?;
+        // Native before_compile has already paid this exact temporary view's
+        // fields/indexes/accessors. Keep the logical names/IDs but bind legal
+        // Long keys against actual physical Int32 domains. The original binder
+        // then applies Datum::to and AboveMax/BelowMin constant folding; no
+        // safe-cast-to-NULL comparison or new expression semantics is used.
+        let bound = if combined == crate::expr::Predicate::AlwaysTrue {
+            None
+        } else {
+            let schema = equality_binding_schema(task, file, control)?;
+            Some(combined.bind(schema, task.case_sensitive())?)
+        };
         Arc::get_mut(this)
             .expect("unpublished equality compilation")
             .bound = bound;
         Ok(())
     }
+}
+// This private checked-consumer view is created only after before_compile
+// returns and its original working owner is installed on the compilation.
+// Unchanged fields are original Arcs. Changed fields retain their logical ID,
+// name, requiredness and doc; only the actual physical Int32 domain changes.
+// It is not a selected-schema replacement and never leaves the compiler.
+fn equality_binding_schema(
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+    control: &dyn CheckedEqualityControl,
+) -> Result<crate::spec::SchemaRef> {
+    use crate::spec::{NestedField, PrimitiveType, Schema, Type};
+    use arrow_schema::DataType;
+    let affected = |field: &NestedField| {
+        matches!(
+            field.field_type.as_ref(),
+            Type::Primitive(PrimitiveType::Long)
+        ) && task.deletes().iter().any(|delete| {
+            delete.file_type() == DataContentType::EqualityDeletes
+                && delete
+                    .equality_ids()
+                    .is_some_and(|ids| ids.contains(&field.id))
+        }) && file.arrow_schema.fields().iter().any(|physical| {
+            physical.data_type() == &DataType::Int32
+                && physical
+                    .metadata()
+                    .get(PARQUET_FIELD_ID_META_KEY)
+                    .is_some_and(|id| id.parse::<i32>() == Ok(field.id))
+        })
+    };
+    if !task
+        .schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .any(|f| affected(f))
+    {
+        return Ok(task.schema_ref());
+    }
+    // No deep default clone/conversion is silently introduced by this finite
+    // domain view. Native quote checks the same precondition before payment.
+    if task.schema().as_struct().fields().iter().any(|field| {
+        affected(field) && (field.initial_default.is_some() || field.write_default.is_some())
+    }) {
+        return Err(control.equality_refusal());
+    }
+    let fields = task.schema().as_struct().fields().iter().map(|field| {
+        if affected(field) {
+            Arc::new(NestedField {
+                id: field.id,
+                name: field.name.clone(),
+                required: field.required,
+                field_type: Box::new(Type::Primitive(PrimitiveType::Int)),
+                doc: field.doc.clone(),
+                initial_default: None,
+                write_default: None,
+            })
+        } else {
+            field.clone()
+        }
+    });
+    Ok(Arc::new(
+        Schema::builder()
+            .with_schema_id(task.schema().schema_id())
+            .with_identifier_field_ids(task.schema().identifier_field_ids())
+            .with_fields(fields)
+            .build()?,
+    ))
 }
 /// Same-account prior payments for the actual official equality loader/parser/
 /// binder/Arrow program. No source, profile or native authority is supplied.

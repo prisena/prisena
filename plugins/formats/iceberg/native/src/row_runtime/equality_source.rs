@@ -550,10 +550,10 @@ fn name_field<'a>(task: &'a FileScanTask, name: &str) -> Option<&'a iceberg::spe
         })
         .map(AsRef::as_ref)
 }
-/// Pure actual parsed tree/file guard. Logical-Long binding does not apply
-/// Datum's original physical Int32 AboveMax/BelowMin normalization. Until the
-/// physical-domain binder view is installed, reject out-of-range scalar casts
-/// BEFORE compiler/kernel entry rather than allow a NULL comparison to drop rows.
+/// Pure actual parsed tree/file guard. The checked compiler's paid temporary
+/// view binds affected logical Long keys to physical Int32. The original binder
+/// normalizes in-range values to Int and folds out-of-range NotEq to true;
+/// therefore this path makes no per-batch safe scalar cast requests.
 pub(crate) fn scalar_cast_count(
     predicate: &Predicate,
     task: &FileScanTask,
@@ -577,19 +577,107 @@ pub(crate) fn scalar_cast_count(
                 (target.field_type.as_ref(), physical.map(|f| f.data_type())),
                 (Type::Primitive(PrimitiveType::Long), Some(DataType::Int32))
             ) {
-                let PrimitiveLiteral::Long(value) = v.literal().literal() else {
-                    return Err(Refusal::ScalarProfile);
-                };
-                if i32::try_from(*value).is_err() {
+                if !matches!(v.literal().literal(), PrimitiveLiteral::Long(_)) {
                     return Err(Refusal::ScalarProfile);
                 }
-                Ok(1)
+                Ok(0) // Every i64 is normalized by the original binder.
             } else {
                 Ok(0)
             }
         }
         _ => Err(Refusal::ScalarProfile),
     }
+}
+fn physical_binding_field(
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+    field: &iceberg::spec::NestedField,
+) -> bool {
+    matches!(
+        field.field_type.as_ref(),
+        Type::Primitive(PrimitiveType::Long)
+    ) && task.deletes().iter().any(|delete| {
+        delete.file_type() == DataContentType::EqualityDeletes
+            && delete
+                .equality_ids()
+                .is_some_and(|ids| ids.contains(&field.id))
+    }) && file.arrow_schema.fields().iter().any(|physical| {
+        physical.data_type() == &DataType::Int32
+            && super::projection_source::canonical_id(
+                physical
+                    .metadata()
+                    .get(datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY),
+                field.id,
+            )
+    })
+}
+/// Actual NEW temporary SchemaBuilder requests before original predicate bind.
+/// No schema/field/cache/accessor is built or warmed by this borrowed quote.
+pub(crate) fn binding_schema_bytes(
+    task: &FileScanTask,
+    file: &CheckedParquetFile,
+) -> Result<usize, Refusal> {
+    let fields = task.schema().as_struct().fields();
+    if !fields.iter().any(|f| physical_binding_field(task, file, f)) {
+        return Ok(0);
+    }
+    let n = fields.len();
+    let layouts = iceberg::arrow::checked_reader_layouts();
+    let mut q = sum(&[
+        // with_fields extends directly from the exact-size Map iterator: one
+        // builder Vec, no separately collected caller Vec or field-type Vec.
+        vector::<Arc<iceberg::spec::NestedField>>(n)?,
+        arc::<iceberg::spec::Schema>()?,
+        math(m::hash(
+            task.schema().identifier_field_ids().len(),
+            Layout::new::<i32>(),
+        ))?,
+        mul(n, math(m::arc(layouts.accessor()))?)?,
+        math(m::hash(n, layouts.accessor_entry()))?,
+        math(m::hash(
+            n,
+            Layout::new::<(i32, Arc<iceberg::spec::NestedField>)>(),
+        ))?,
+        math(m::hash(n, Layout::new::<(String, i32)>()))?, // full name
+        math(m::hash(mul(2, n)?, Layout::new::<(String, i32)>()))?, // short reserve(n)
+        math(m::hash(n, Layout::new::<(i32, String)>()))?, // into_iter collects reversed map
+        math(m::hash(n, Layout::new::<(String, i32)>()))?, // lowercase map
+        vector::<i32>(1)?, // flat index_parents push/pop; its result map stays empty
+        mul(2, vector::<String>(1)?)?, // flat name visitor's two reused stacks
+    ])?;
+    for field in fields {
+        if !matches!(field.field_type.as_ref(), Type::Primitive(_)) {
+            return Err(Refusal::ScalarProfile);
+        }
+        let name = field.name.len();
+        q = math(m::add(
+            q,
+            sum(&[
+                mul(2, name)?,                         // before_struct_field's two String copies
+                mul(2, Layout::new::<&str>().size())?, // chain(vec![name]) twice
+                mul(8, name.max(8))?, // both join String allocation/growth histories
+                name,                 // indexes() short-map key clone
+                // Locked str::to_lowercase can expand Unicode;12x source bytes
+                // plus geometric String requests covers the exact flat name path.
+                mul(4, mul(12, name)?.max(8))?,
+            ])?,
+        ))?;
+        if physical_binding_field(task, file, field) {
+            if field.initial_default.is_some() || field.write_default.is_some() {
+                return Err(Refusal::ScalarProfile);
+            }
+            q = math(m::add(
+                q,
+                sum(&[
+                    arc::<iceberg::spec::NestedField>()?,
+                    Layout::new::<Type>().size(), // actual new Box<Type::Primitive(Int)>
+                    name,
+                    field.doc.as_ref().map_or(0, String::len),
+                ])?,
+            ))?;
+        }
+    }
+    Ok(q)
 }
 fn compiler_bytes<H>(
     facts: Facts,
@@ -608,6 +696,7 @@ fn compiler_bytes<H>(
         + 'static;
     let mut q = sum(&[
         payment_bytes::<H>(false)?,
+        binding_schema_bytes(task, file)?,
         // Clone original unbound tree, combine files, then bind its real
         // logical nodes. No rewrite_not constructor runs on this source path.
         mul(mul(2, facts.logical)?, Layout::new::<Predicate>().size())?,

@@ -21,7 +21,7 @@ struct Case {
     null_partition_a: bool,
     physical_region: bool,
     region_key: bool,
-    wide_key: bool,
+    out_of_range_key: Option<i64>,
     sequence_a: i64,
     sequence_b: i64,
 }
@@ -62,8 +62,10 @@ fn equality_keys(file: usize, case: Case) -> Vec<(Option<i64>, Option<String>)> 
             vec![(None, Some("physical-1-002".into())), (None, None)]
         };
     }
-    if case.wide_key && file == 0 {
-        return vec![(Some(i64::from(i32::MAX) + 1), None)];
+    if let Some(value) = case.out_of_range_key
+        && file == 0
+    {
+        return vec![(Some(value), None)];
     }
     if file == 0 {
         vec![
@@ -199,7 +201,7 @@ fn fixture(case: Case) -> CompleteSource {
                     2,
                 );
             }
-            let wide = case.wide_key;
+            let wide = case.out_of_range_key.is_some();
             let fields = vec![
                 field("old_extra", DataType::Utf8, 3),
                 field(
@@ -594,7 +596,7 @@ fn case(family: Family, identity: bool) -> Case {
         null_partition_a: false,
         physical_region: !identity,
         region_key: false,
-        wide_key: false,
+        out_of_range_key: None,
         sequence_a: 4,
         sequence_b: 7,
     }
@@ -763,17 +765,15 @@ fn actual_mixed_evolution_promoted_values_and_missing_eq_key_null_last_alias_kee
     release(&hosted, &capture, &admission, &fixture, &session);
 }
 #[test]
-fn out_of_range_physical_literal_and_missing_nonnull_identity_eq_key_refuse_truthfully_then_same_host_recovers()
- {
-    let mut wide = case(Family::Equality, false);
-    wide.wide_key = true;
+fn missing_nonnull_identity_eq_key_refuses_truthfully_then_same_host_recovers() {
     let mut missing = case(Family::Mixed, true);
     missing.region_key = true;
     missing.physical_region = false;
     missing.sequence_b = 6;
     let records = Arc::new(Mutex::new(Vec::new()));
     let (hosted, capture, admission) = start_ready(read_callback(), ordinary(records.clone()));
-    for invalid in [wide, missing] {
+    {
+        let invalid = missing;
         let invalid_source = fixture(invalid);
         let session = open_ready(&hosted, &invalid_source);
         let job = hosted.submit_function_query(ready_read::QUERY, &session, "SELECT * FROM data");
@@ -806,5 +806,27 @@ fn out_of_range_physical_literal_and_missing_nonnull_identity_eq_key_refuse_trut
         assert_eq!(scalar(&batches[0], 0), oracle(valid).len() as i64);
         assert_retired(&records);
         release(&hosted, &capture, &admission, &valid_source, &session);
+    }
+}
+
+#[test]
+fn ordinary_logical_long_eq_keys_bind_in_original_physical_int_domain_above_and_below_limits() {
+    for value in [
+        i64::MIN,
+        i64::from(i32::MIN) - 1,
+        i64::from(i32::MAX) + 1,
+        i64::MAX,
+    ] {
+        let mut case = case(Family::Equality, false);
+        case.out_of_range_key = Some(value);
+        let fixture = fixture(case);
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let (hosted, capture, admission) = start_ready(read_callback(), ordinary(records.clone()));
+        let session = open_ready(&hosted, &fixture);
+        // Genuine actual selected schema/field IDs, private checked compiler,
+        // same registered Task/Fn4, real footer/old Int32 values and NULLs.
+        assert_rows(&hosted, &session, case);
+        assert_retired(&records);
+        release(&hosted, &capture, &admission, &fixture, &session);
     }
 }

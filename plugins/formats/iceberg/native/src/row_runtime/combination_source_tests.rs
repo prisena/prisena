@@ -54,7 +54,7 @@ fn data_task() -> (
     (task, file, expected)
 }
 #[test]
-fn actual_data_ids_allow_optional_missing_eq_key_and_legal_long_promotion_but_guard_literal_domain_without_allocating()
+fn actual_data_ids_allow_optional_missing_eq_key_and_original_physical_domain_bind_without_allocating()
  {
     let (task, file, expected) = data_task();
     let (answer, sample) = observed(|| projection_source::task_bytes(&task, &file, &expected));
@@ -65,7 +65,7 @@ fn actual_data_ids_allow_optional_missing_eq_key_and_legal_long_promotion_but_gu
             .is_null()
             .or(Reference::new("i").not_equal_to(Datum::long(value)));
         let (answer, sample) = observed(|| eq::scalar_cast_count(&predicate, &task, &file));
-        assert_eq!(answer, Ok(1));
+        assert_eq!(answer, Ok(0));
         assert_eq!((sample.count, sample.requested), (0, 0));
     }
     for value in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
@@ -73,10 +73,10 @@ fn actual_data_ids_allow_optional_missing_eq_key_and_legal_long_promotion_but_gu
             .is_null()
             .or(Reference::new("i").not_equal_to(Datum::long(value)));
         let (answer, sample) = observed(|| eq::scalar_cast_count(&predicate, &task, &file));
-        assert_eq!(answer, Err(Refusal::ScalarProfile));
+        assert_eq!(answer, Ok(0));
         assert_eq!((sample.count, sample.requested), (0, 0));
         // Genuine Arrow safe-cast oracle outside any paid production branch:
-        // NULL proves why executing the old visitor would be the wrong domain.
+        // NULL proves why the actual compiler must normalize at bind time.
         let scalar = Int64Array::from(vec![value]);
         let cast = datafusion::arrow::compute::cast(&scalar, &DataType::Int32).unwrap();
         assert!(cast.is_null(0));
@@ -181,5 +181,125 @@ async fn original_w_delete_side_evolution_casts_real_old_key_before_original_par
             assert_eq!((sample.count, sample.requested), (0, 0))
         }
         assert_eq!(pool.reserved(), 0);
+    }
+}
+
+// Exact public SchemaBuilder route used by the core private view, for source
+// request corroboration only. Actual CheckedEqualityCompilation invocation is
+// covered by the ordinary registered Host out-of-range tests, not this helper.
+fn builder_view(task: &iceberg::scan::FileScanTask) -> iceberg::spec::SchemaRef {
+    Arc::new(
+        iceberg::spec::Schema::builder()
+            .with_schema_id(task.schema().schema_id())
+            .with_identifier_field_ids(task.schema().identifier_field_ids())
+            .with_fields(task.schema().as_struct().fields().iter().map(|field| {
+                if field.id == 2 {
+                    Arc::new(NestedField {
+                        id: field.id,
+                        name: field.name.clone(),
+                        required: field.required,
+                        field_type: Box::new(Type::Primitive(PrimitiveType::Int)),
+                        doc: field.doc.clone(),
+                        initial_default: None,
+                        write_default: None,
+                    })
+                } else {
+                    field.clone()
+                }
+            }))
+            .build()
+            .unwrap(),
+    )
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn physical_domain_schema_builder_has_original_w_prior_q_one_less_and_original_datum_boundaries()
+ {
+    use iceberg::expr::{Bind, BoundPredicate};
+    let (task, file, _) = data_task();
+    let (quote, sample) = observed(|| eq::binding_schema_bytes(&task, &file));
+    let quote = quote.unwrap();
+    assert!(quote > 0);
+    assert_eq!((sample.count, sample.requested), (0, 0));
+    // Pure official binder oracle outside an allocation observation/source Job.
+    // The actual Host case below invokes the paid core private compiler itself.
+    let schema = builder_view(&task);
+    for value in [
+        i64::MIN,
+        i64::from(i32::MIN) - 1,
+        i64::from(i32::MAX) + 1,
+        i64::MAX,
+    ] {
+        assert_eq!(
+            Reference::new("i")
+                .not_equal_to(Datum::long(value))
+                .bind(schema.clone(), true)
+                .unwrap(),
+            BoundPredicate::AlwaysTrue
+        );
+    }
+    for value in [i64::from(i32::MIN), 0, i64::from(i32::MAX)] {
+        let bound = Reference::new("i")
+            .not_equal_to(Datum::long(value))
+            .bind(schema.clone(), true)
+            .unwrap();
+        let BoundPredicate::Binary(binary) = bound else {
+            panic!("in-domain NotEq must remain bound")
+        };
+        assert_eq!(binary.term().field().id, 2);
+        assert_eq!(binary.term().field().name, "i");
+        assert_eq!(
+            binary.term().field().field_type.as_ref(),
+            &Type::Primitive(PrimitiveType::Int)
+        );
+        assert_eq!(
+            binary.literal().literal(),
+            &iceberg::spec::PrimitiveLiteral::Int(value as i32)
+        );
+    }
+    drop(schema);
+    for short in [true, false] {
+        let task = task.clone();
+        let ((held, reservation_sample, constructor_sample), pool, total) =
+            in_original_w(quote - usize::from(short), move |original| {
+                let (fee, sample) = observed(|| original.reserve(quote));
+                match fee {
+                    Ok(fee) => {
+                        let (schema, constructor) = observed(|| builder_view(&task));
+                        (Some((schema, fee)), sample, constructor)
+                    }
+                    Err(FundingError::Capacity) => {
+                        (None, sample, super::super::Requests::default())
+                    }
+                    Err(other) => panic!("{other:?}"),
+                }
+            })
+            .await;
+        assert_eq!(
+            (reservation_sample.count, reservation_sample.requested),
+            (0, 0)
+        );
+        if let Some((schema, fee)) = held {
+            assert!(!short);
+            assert!(
+                constructor_sample.requested <= quote,
+                "{}>{quote}",
+                constructor_sample.requested
+            );
+            assert_eq!(pool.reserved(), total);
+            let field = schema.field_by_name("i").unwrap().clone();
+            drop(schema);
+            assert_eq!(field.id, 2);
+            assert_eq!(pool.reserved(), total);
+            drop(field);
+            drop(fee);
+            assert_eq!(pool.reserved(), 0);
+        } else {
+            assert!(short);
+            assert_eq!(
+                (constructor_sample.count, constructor_sample.requested),
+                (0, 0)
+            );
+            assert_eq!(pool.reserved(), 0);
+        }
     }
 }
