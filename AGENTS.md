@@ -48,6 +48,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
   `prisena-avro` (Avro compatibility surface and fixture generator),
   `prisena-iceberg` (bounded selected-JSON metadata declarations),
+  `prisena-hudi` (bounded Java-properties preparation; no table/row authority),
   `prisena-delta` (bounded JSON and optional checkpoint metadata replay), and
   `prisena-capture`/`prisena-csv` (bounded capture and
   CSV reading for the development `csv` plugin).
@@ -79,10 +80,20 @@ build contracts; consult the ledger when reviewing that migration.
   Git branch `archive/v1-formats-20260926` with their adoption decisions
   (ADR-0022, ADR-0066, ADR-0082 through ADR-0086, ADR-0090). Do not resurrect
   their V1 adapters, frontend, fixtures or documentation as current.
+  **Hudi reintroduction:** ADR-0213 authorizes a new local read-only plugin.
+  Before changing Hudi dependencies, capture, adapters or acceptance, read
+  `docs/HUDI_PLUGIN_PLAN.md`; before changing properties parsing or its storage
+  quote, read `crates/prisena-hudi/README.md`. The current leaf is only a
+  properties prerequisite; plugin, snapshot and row acceptance stay separate.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
   distinguish planned scope from implemented and natively verified behavior.
+  **Paimon reintroduction:** ADR-0214 authorizes a new local read-only
+  development plugin. Before changing its dependencies, capture, adapters,
+  Query or acceptance, read `docs/PAIMON_PLUGIN_PLAN.md`. Metadata-only and
+  append-only stages are intermediate; the plan owns logical-row targets and
+  source-bound acceptance. No Paimon implementation is present at P0.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source
   authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.
