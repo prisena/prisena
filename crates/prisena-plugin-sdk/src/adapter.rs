@@ -63,7 +63,7 @@ pub trait QueryTableGuard: Send + Sync {
     /// schema/results, acquired before SQL/planning and kept through IPC encoding.
     /// Clone the original payment/value allocation; do not return the guard or a
     /// source, TaskContext, Session or runtime. This neither waits for sources
-    /// nor funds arbitrary escaped bare Arrow aliases (ADR-0220).
+    /// nor funds arbitrary escaped bare Arrow aliases (ADR-0222).
     fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
         None
     }
