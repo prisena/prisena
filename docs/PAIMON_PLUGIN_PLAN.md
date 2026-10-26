@@ -271,3 +271,31 @@ and scratch ownership. Its separate verification is in progress; the earlier
 `aa5f78ce` native record is not relabelled as verification of that integration.
 P4 actual append Preview/Query, P5 primary-key merge/sequence/delete/DV/evolution
 and P6 combined/final acceptance remain required.
+
+## P5 oracle prerequisite — 2026-10-26
+
+The new [official Java PK reference oracle](../test-data/paimon-pk-oracle-v1/README.md)
+and its [record](research/paimon-pk-reference-oracle-20261026.md) are prepared as
+an isolated source slice above the append prerequisite #768. They record actual
+official2.1 reads of eight existing PK Parquets/14 physical rows, two original
+Bitmap32 DV frames and32 sort/merge cases with literal inputs, engine/options
+and actual outputs. All77 original table files remain byte-identical.
+
+The current nonblocking-input runner has fresh source-fenced canonical and
+five-variable poison replays matching the frozen JSON byte-for-byte; all nine
+JARs,14 loaded API resources and48 exact source blobs are checked. Fifteen
+refusals preserve inputs/sentinels and existing output. FIFO preflight now
+refuses immediately without child/FD leaks. Earlier observer/compiler-env
+replays and independent RED findings remain historical evidence, distinct from
+the current source. Source facts, actual JAR
+observations, derived retract projections and the proposed finite-profile
+`UnsupportedAmbiguousEqualSequence` annotation remain explicitly distinct.
+DV associations are read from official Snapshot/index-manifest APIs, not copied
+from the previous metadata-oracle summary. Current Bitmap32's true stored span
+includes its4-byte prefix and4-byte CRC beyond the declared length.
+
+This source slice changes no checked INT8 reader, lock/dependency, ABI, native
+implementation, Query capability or original P/W policy. It runs no Cargo or
+native acceptance. The oracle is a prerequisite, not P5 application behavior;
+bounded MOR, required DV application, admitted schema evolution, all original
+source/payment/fence gates and P6 combined acceptance remain incomplete.

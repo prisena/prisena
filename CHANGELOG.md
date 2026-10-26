@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a replayable official Java Paimon PK reference oracle with32 literal
+  sort/merge cases, eight physical Parquet readings and two real DV spans/CRCs.
+  Ambiguous unequal-add sequence ties explicitly refuse the proposed finite
+  profile. This oracle prerequisite changes no INT8 reader, application
+  dependency, native/Query capability or P/W admission; P5/P6 remain incomplete.
+
 - Add a bounded Paimon append-recipe prerequisite and independent official Java
   append fixtures. This pure protocol slice does not enable Preview or Query.
 
