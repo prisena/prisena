@@ -27,6 +27,12 @@ Numbered navigation notices are not decision bodies.
 
 ## Partially superseded records that still carry constraints
 
+- [ADR-0213](docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
+  authorizes a new local read-only Hudi development plugin through the generic
+  path. The [Hudi plan](docs/HUDI_PLUGIN_PLAN.md) separates implementation and
+  acceptance; no new dependency or application capability is adopted by H0.
+  ADR-0155's architecture and default Parquet product remain in force.
+
 - [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)
   authorizes local read-only Delta Lake and Iceberg development plugins;
   [the migration plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) records implementation
@@ -130,6 +136,10 @@ claim that every historical clause remains implemented or in force. Read the
 successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
+
+- [ADR-0213: Reintroduce local read-only Hudi through the generic plugin path](docs/decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
+  — accepted scope on 2026-10-26; implementation, dependency decisions and
+  fresh native acceptance remain separate in the Hudi execution plan.
 
 - [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
   — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
