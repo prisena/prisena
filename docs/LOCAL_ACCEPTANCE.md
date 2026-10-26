@@ -1645,3 +1645,34 @@ and repaired Host library. All seven
 production lease policies remain None. This verifies the generic mechanism and
 existing caller regression, without DuckDB rows, native resource-profile/C++
 adoption or a new appearance/cancel/Generate/loss/Retry matrix.
+
+
+## Neutral Session Query catalogs: current native caller (2026-10-27)
+
+[The scoped verification record](research/session-query-catalog-verification-20261026.md)
+binds clean `08fc484f` to the fresh signed macOS 27 ARM debug-Host/release-Worker
+pair. Host SHA-256 is
+`d1dc676b6690d36ebb3723ab9ee9b6f69d41b584dddd70e794085b6a011296a5`;
+Worker SHA-256 is
+`aff38624496fbcf57270bfcac6e26a9c9f6ee50875fabcfbae7c209f6483e18b`.
+The selected Worker is bit-identical to its older build; new native observations
+still qualify this integrated source separately.
+
+Actual Open/Preview shows 6,000 rows/12 Row Groups and 0–49. Native SQL observes
+data COUNT 6,000 (26 ms, four phases/255 metric observations), row_groups COUNT
+12 (17 ms/seven observations), four public information-schema bindings
+(9 ms/297 observations) and CROSS JOIN COUNT 72,000 (21 ms/270 observations)
+with exact tablesRead `data,row_groups`. Run 1 remains readable after File
+closure; all four Runs closing releases the same live Host/Worker's source
+FDs from one to zero. Native Cmd+Q leaves Host 51486 and Worker 59219 absent and
+removes the exact scratch (dev 16777232, ino 538189474), with no terminal kill.
+The earlier stale accessibility-helper failure occurred before SQL dispatch
+and is excluded from SQL evidence.
+
+Current workspace 1,861/28 ignored, strict checks, the full 34-selection Worker
+matrix (2,303/319 ignored), frontend 2,417/37,709 assertions, 18 selections and
+generated/graph checks pass. The unchanged presentation has a separate actual
+400×270/1280×720 System/Light/Dark 12-case browser record. ADR-0219 accepts only
+the neutral component. This run adds no native SchemaQualified DuckDB reader,
+source/allocation profile, DuckDB rows, or new native appearance/cancel/loss/
+Retry coverage; later DuckDB stages remain required.

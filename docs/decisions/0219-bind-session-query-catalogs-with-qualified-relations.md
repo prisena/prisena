@@ -1,10 +1,10 @@
 # ADR-0219: Bind bounded Session Query catalogs with qualified relations
 
-- **Status:** Proposed implementation candidate. Original component automated
-  and in-process Query checks pass; bounded rebase checks and the remaining
-  integrated execution, presentation and native gates are recorded separately
-  in the plan. This accepts no DuckDB reader or row capability.
-- **Date:** 2026-10-26
+- **Status:** Accepted. Current integrated automated checks, scoped browser
+  presentation and fresh existing-caller native Query/retention/Quit regression
+  pass at the source cohorts in the [verification record](../research/session-query-catalog-verification-20261026.md).
+  This accepts the neutral catalog contract, with no DuckDB reader or row capability.
+- **Date:** 2026-10-27
 - **Related:** [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md),
   [ADR-0202](0202-prepare-one-actual-query-context-before-provider-binding.md),
   [ADR-0210](0210-add-local-readonly-duckdb-plugin.md). The prerequisite

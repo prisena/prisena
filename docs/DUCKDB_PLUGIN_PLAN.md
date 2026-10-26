@@ -149,7 +149,7 @@ qualify an application feature or a native path.
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
 | P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Planned; no application DuckDB dependency yet |
-| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Implemented candidate under Proposed ADR-0219; integrated workspace/strict, frontend and 12-case browser checks pass at their recorded source cohorts; current Worker matrix and native regression remain pending |
+| P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; current workspace/strict, 34-selection matrix and frontend gates pass; 12-case browser evidence and fresh current-source legacy native Query/retention/Quit regression pass at their recorded scopes; PR #777 awaits final merge review |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Planned, depends on P2 |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
@@ -228,7 +228,7 @@ cohort, not qualification of the subsequently integrated source. Integration
 now uses main `3b216dc4`, including merged P2a [#748](https://github.com/prisena/prisena/pull/748),
 P2b [#765](https://github.com/prisena/prisena/pull/765) and the independent Hudi
 leaf-caller change [#770](https://github.com/prisena/prisena/pull/770).
-[Proposed ADR-0219](decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
+[ADR-0219](decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
 records the cross-cutting layout/wire decision. No application DuckDB reader,
 dependency, plugin selection or native row support is introduced here.
 
@@ -312,9 +312,21 @@ A later rebase preserves main `2e3697e8`'s independent Paimon metadata plugin
 and current acceptance records. Its absent catalog compatibility fields,
 legacy layout and retained-overview audit refusal are explicit; official
 outputs now include eight declarations and 100 Rust-owned schemas. Historical
-`800ff94d` results do not qualify this newer integration. Current workspace,
-34-selection Worker matrix, frontend and paired native gates remain pending;
-ADR-0219 stays Proposed and no DuckDB row capability is inferred.
+`800ff94d` results do not qualify this newer integration. At clean `08fc484f`,
+current workspace tests pass 1,861 with 28 ignored across 75 suites and strict
+Clippy passes. The canonical 34-selection matrix passes 2,303 with 319 ignored
+across 62 suites; all 48 test commands, graph and strict checks complete.
+Frontend tests pass 2,417/37,709 assertions, build and 18 selections; generated
+plugin/wire, imports, marks, format and engine-free Host graphs pass. The
+independent narrow integration audit reports no concrete findings. Exact
+source/log/cleanup scopes are in the verification record. A fresh signed debug
+Host/release Worker pair on clean `08fc484f` passes native Open/Preview,
+data/metadata/information-schema SQL and JOIN, retained Runs, same-process
+source-FD release and ordinary Quit/exact scratch cleanup. The Worker is
+bit-identical to the older selected Worker; the new GUI/process observations
+remain independently recorded. ADR-0219 is accepted on 2026-10-27. P3 is complete
+as a neutral component, without a DuckDB row capability; publication is tracked
+in [#777](https://github.com/prisena/prisena/pull/777).
 
 - 2026-10-26: P0 starts from clean remote `main` at `21ed0d918a7777f78e4bc76eec1809847a4bef29`
   in the isolated `duckdb-readonly` managed worktree. GitHub API confirms that

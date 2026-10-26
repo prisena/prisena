@@ -26,7 +26,10 @@ interfaces are still experimental.
   the existing shared Query lifecycle and source guards remain authoritative.
   Catalog help keeps its caption, paging controls and keyboard focus visible
   while only the bounded relation-name list scrolls.
-  No DuckDB dependency or native row support is selected by this change.
+  [ADR-0219](docs/decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
+  is accepted after the integrated automated, scoped browser and fresh existing
+  native-caller regression gates. No DuckDB dependency or native row support is
+  selected by this change.
 
 - Retain prepared source/output descriptors in the Host until Submit and own
   Worker scratch cleanup through actual process reap, including native Quit.

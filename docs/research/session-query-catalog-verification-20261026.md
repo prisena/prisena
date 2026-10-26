@@ -1,7 +1,7 @@
 # Session Query catalogs: scoped verification — 2026-10-26
 
-This verifies the neutral binding, Document and presentation candidate under
-[Proposed ADR-0219](../decisions/0219-bind-session-query-catalogs-with-qualified-relations.md).
+This records the neutral binding, Document and presentation under
+[ADR-0219](../decisions/0219-bind-session-query-catalogs-with-qualified-relations.md).
 The generic executor receives bounded owned relations from one Session and
 retains its actual TaskContext, original funding, aggregate source guard,
 drain and final-account rules. It introduces no DuckDB declaration, dependency,
@@ -120,7 +120,73 @@ Rust-owned schemas. Accepted ADR-0216/0217 bodies and the merged Host/source
 implementation remain unchanged.
 
 The completed `800ff94d` matrix/native results are historical qualification of
-that source, not of this later integration. Current full workspace/strict,
-34-selection Worker matrix, frontend and paired native regressions remain
-required. ADR-0219 stays Proposed until those gates complete. No result in this
-record establishes application DuckDB rows or a SchemaQualified native reader.
+that source, not of this later integration. Current automated qualification is
+recorded below, together with the new paired native regression. ADR-0219 is
+Accepted on 2026-10-27. No result in this record establishes application DuckDB
+rows or a SchemaQualified native reader.
+
+## Current automated qualification, 2026-10-27
+
+Clean `08fc484f40370f30cd7f920430cba92a191781a9` passes locked/offline jobs-1
+workspace tests: 1,861 passed, zero failed and 28 ignored across 75 suites.
+All-target workspace Clippy with warnings denied passes. The canonical
+34-selection Worker gate also completes: 62 suites, 2,303 passed, zero failed
+and 319 ignored. All 48 Cargo test commands, isolated/combined dependency
+graphs and strict checks succeed. The exact-success cleanup ledger records 48
+completed executables retired after command exit and lock/process checks;
+no age/glob deletion or graph substitution is used. Its summary and hashes
+are `.scratch/p3-paimon-matrix-summary.json`.
+
+The same clean source passes 2,417 frontend tests/37,709 assertions across
+210 files, typecheck, build/no-recordings, all 18 frontend selection profiles,
+plugin import boundaries and semantic marks. Rust format, 14 generated plugin
+outputs, 100 Rust-owned schemas/two generated TypeScript outputs and engine-free
+Host/schema graphs on both macOS targets pass. Existing dependency notices
+remain in the logs. These checks introduce no new native reader authority.
+
+The independent integration audit reports zero concrete findings: the earlier
+Host/runtime/Core sources are unchanged, Paimon compatibility/refusal is
+preserved, and the accepted decision bodies remain byte-identical. This narrow
+rebase audit is distinct from the earlier Standards/Spec reviews. The 12-case
+browser evidence covers unchanged presentation source from the recorded UI
+cohort; it is not relabelled as a new browser run. The current-source native
+regression below closes that gate. Final publication/merge review remains in
+[PR #777](https://github.com/prisena/prisena/pull/777).
+
+## Current paired native regression, 2026-10-27
+
+A freshly built and signed pair at clean
+`08fc484f40370f30cd7f920430cba92a191781a9` runs on macOS 27 ARM, with a debug
+Host and release Worker. Host SHA-256 is
+`d1dc676b6690d36ebb3723ab9ee9b6f69d41b584dddd70e794085b6a011296a5`;
+Worker SHA-256 is
+`aff38624496fbcf57270bfcac6e26a9c9f6ee50875fabcfbae7c209f6483e18b`.
+The rebuilt selected Worker is bit-identical to the earlier `800ff94d` Worker;
+this new paired GUI run qualifies the current integration rather than assuming
+qualification from that identity.
+
+Actual native Open shows 6,000 rows/12 Row Groups and Preview 0–49. The SQL and
+observed evidence are:
+
+| Query | Observed result | Time and observations |
+| --- | --- | --- |
+| COUNT(data) | 6,000 | 26 ms; four plan phases; 255 metric observations |
+| COUNT(row_groups) | 12 | 17 ms; seven metric observations |
+| Public information-schema bindings | Four bindings | 9 ms; 297 metric observations |
+| data CROSS JOIN row_groups COUNT | 72,000; exact tablesRead `data,row_groups` | 21 ms; 270 metric observations |
+
+Closing File leaves Run 1 readable at 6,000 and the same Worker's source FD at
+one. Closing all four Runs leaves the same Host 51486 and Worker 59219 alive
+with zero source FDs. Native Cmd+Q then leaves both PIDs absent and removes the
+exact scratch directory (dev 16777232, ino 538189474), without a terminal kill.
+Local proof is `.scratch/p3-native-20261026/current08fc/`: clean-source pair
+hashes, before/after source-FD JSON, normal-Quit identity and native UI captures.
+The first automation attempt reused old accessibility state and reported a
+missing SQL input before dispatch; the corrected attempt uses an explicit app
+and fresh self-contained accessibility state. It is not a native SQL failure.
+
+This completes the neutral P3 component's automated, scoped presentation and
+existing-caller native regression gates. ADR-0219 is accepted on 2026-10-27.
+No new native appearance/cancel/loss/Retry matrix is claimed from this run.
+Actual native SchemaQualified DuckDB rows, reader allocation/source authority
+and DuckDB Open/Preview/Query remain separate later stages.
