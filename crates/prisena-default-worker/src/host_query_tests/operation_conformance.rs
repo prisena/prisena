@@ -429,7 +429,14 @@ fn table_local_limit_refusals_recover_same_session(
             .unwrap();
         let recovered: DocumentPageResultV1 = serde_json::from_slice(payload.as_bytes()).unwrap();
         recovered.validate().unwrap();
-        assert_eq!(recovered.page.id, "schema");
+        assert_eq!(
+            recovered.page.id,
+            match plugin {
+                "delta" => "schema",
+                "iceberg" => "schemas",
+                other => panic!("unexpected local table recovery plugin {other}"),
+            }
+        );
         assert!(hosted.connection.is_live());
     }
 }

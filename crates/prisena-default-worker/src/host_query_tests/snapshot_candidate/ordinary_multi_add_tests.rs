@@ -36,14 +36,16 @@ impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for ObserveMulti {
     }
     fn table_provider(
         &self,
-        id: &str,
+        session_id: &str,
         request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
     ) -> Result<
         prisena_plugin_sdk::adapter::QueryTable,
         prisena_format_worker_runtime::AdapterFailure,
     > {
-        assert_eq!(id, ordinary_query_probe::FUNCTION);
         let witness = request.query_job.as_ref().unwrap();
+        // The binder receives the retained Session, not the operation's
+        // Function id (checked by submit_ordinary_query_with_settings).
+        assert_eq!(session_id, witness.session_id());
         witness
             .validate(request.task_context, &request.context)
             .unwrap();
@@ -55,7 +57,7 @@ impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for ObserveMulti {
         let job_id = witness.job_id().to_owned();
         let account = witness.account().clone();
         let task = Arc::downgrade(request.task_context);
-        let table = self.inner.table_provider(id, request)?;
+        let table = self.inner.table_provider(session_id, request)?;
         assert!(table.guard.retained_value_owner().is_some());
         self.jobs.lock().unwrap().push(CompletedJob {
             id: job_id,
