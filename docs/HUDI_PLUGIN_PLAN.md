@@ -1,0 +1,157 @@
+# Hudi read-only plugin
+
+Approved scope on 2026-10-26: the owner requested Hudi through the current
+plugin path, with opening, inspection and read-only Query, delivered through
+incremental PRs. [ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)
+owns this scope. [PLUGINS.md](PLUGINS.md) owns the implementation contract.
+This plan distinguishes planned work, implemented source, automated results
+and native acceptance. A metadata-only plugin does not complete the request.
+
+## Outcome and scope
+
+Deliver a local read-only `hudi` development plugin with bounded Inspection
+Documents, Preview and SQL through the existing Worker and Query/Run runtime.
+Keep Parquet as the default and only product format. Generate, writes, table
+maintenance, remote stores, catalogs and default-product inclusion are deferred.
+Application runtime remains Rust; no Java/JVM helper is introduced.
+
+The target includes Copy-on-Write (COW) and Merge-on-Read (MOR) snapshot reads.
+Implement and qualify COW first, then MOR log merging and deletes. A MOR
+base-file-only scan must never be presented as a snapshot; a future explicit
+read-optimized mode would need its own truthful mode label and tests. Supported
+table versions, timeline layouts, codecs, schemas and merge strategies are
+fixed by the H1 evidence matrix and advertised only after their acceptance.
+Unsupported semantic profiles fail closed for rows with actionable reasons;
+their safely captured metadata can remain inspectable. Finite limits are part
+of the declared support, not evidence of unrestricted Hudi compatibility.
+
+## Stages and PRs
+
+Stages are coherent review units, not a requirement to serialize independent
+research, fixtures and implementation. Split a stage for a distinct dependency
+or authority decision, not for each individual budget observation. Dependent
+draft PRs state their base and remain unaccepted until their prerequisites and
+combined checks pass. The owner requested PRs, not automatic merges.
+
+| Stage | Deliverable | Completion gate | State |
+| --- | --- | --- | --- |
+| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Reviewed; PR publication pending |
+| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Research recorded; isolated probe in progress |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | Planned |
+| H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
+| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
+| H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
+| H6 | Integrated acceptance and final documentation | Full affected automated/selection checks; fresh confined and native Open/inspection/Preview/SQL/Run/cancel/change/release checks; system/light/dark and minimum window | Planned |
+
+H2 may begin with an explicitly labelled properties-only intermediate slice;
+it cannot claim a completed timeline, schema, active file inventory or rows.
+H3 and H4 must produce ordinary generated-factory behavior, not a permanent
+test-only provider. The goal remains active until H6 accepts the implemented
+read-only scope and the remaining limitations are explicit.
+
+## H1 evidence matrix
+
+Use official Hudi specifications and exact `apache/hudi-rs` source, retaining
+citations in [the research record](research/hudi-read-only-plugin-research-20261026.md).
+The old [DF54 spike](../spikes/hudi-df54-route/README.md) and
+`archive/v1-formats-20260926` are historical algorithm/regression references;
+their adapters, dependency patches, UI and native acceptance are not restored.
+
+Record these independently before row admission:
+
+- Table versions and timeline layouts; active versus archived history;
+  requested/inflight/completed instants; completion/request ordering and
+  timestamp ties; missing history and unsupported metadata serialization.
+- Commits, delta commits, replace commits/clustering, compaction, rollback,
+  restore and clean; empty tables, partition discovery and metadata-table use.
+- COW/MOR file-group and file-slice selection; base/log ordering, log blocks,
+  deletes, record keys, precombine/merge strategies and schema evolution.
+- Parquet physical profiles, partition values, Hudi metadata columns,
+  schema/type mappings, codecs and independent row-result oracles.
+- Exact provider/core/source identities, licenses, features, build prerequisites
+  and engine graph. A compatible version number or a successful upstream test
+  does not establish containment, bounded parsing or application adoption.
+
+Do not change the application engine pin or root lock to make an upstream
+provider compile. Test candidate routes outside the workspace first. Any
+adopted external source/pin/patch or new shared feature cohort needs a separate
+dependency decision, complete source inventory and reproducible checks.
+
+## Implementation seams and invariants
+
+`crates/prisena-hudi` owns pure bounded properties, timeline and file-slice
+semantics. `plugins/formats/hudi/native` adapts Host-delivered local table
+authority through `prisena-plugin-sdk`, never through a raw path reopened by a
+provider. `plugin.json`, one Worker feature/dependency, generated registration
+and `build-configs/hudi-development.json` select the plugin. Prefer existing
+generic Document blocks; no private Query executor, Workbench format branch,
+per-plugin binary or hand-written WebView DTO mirror is introduced.
+
+Use SDK descriptor-relative, no-follow table capture and covered Session
+publication. Capture required metadata once, freeze an actual completed instant
+and complete selected member recipe, and hash the source witnesses/bytes and
+recipe into the Revision. Discovery is not row authority. Later commits do not
+silently advance an open Session; Open Latest makes a new Session. Required
+source changes fail later reads. Retained projections read only paid captured
+evidence, even after source removal. Display paths grant no I/O authority.
+External/absolute/traversal/aliased member references refuse before member I/O.
+
+Properties parsing follows the selected actual Java-properties encoding and
+escape/continuation rules, preserving original bytes and decoded declarations.
+Duplicate/default/checksum policy must be explicit; splitting UTF-8 lines on
+`=` is insufficient. All source/member counts, source/decoded/string/value
+bytes, nesting, work, descriptors, retained and transient accounts are bounded
+before construction. Metadata declarations are labelled as declarations;
+absent history, row counts and physical evidence remain absent.
+
+Preview/Query bind to the central actual Task/runtime/account. Admit source-owned
+metadata/provider/schema/error/closure planning P before constructors, and
+reader/merge/value/error working W for each actual execution. Preserve payment
+through the final alias and actual cleanup. Central SQL parsing, ordinary
+Analyzer/optimizer and opaque runtime bookkeeping keep their engine ownership;
+do not repeat the historical whole-logical-plan allocation experiment as extra
+Hudi gates. Use the SDK stop/join/Required fence and read-only SQL guard; source
+quiescence, producer drain, value last-Drop and Job account-zero are separate
+facts. Preserve the exact executed physical-plan Arc for Run evidence.
+
+Reuse the checked Parquet helper within its admitted physical subset. If Hudi
+uses shared OCF Complete or an official materializer, qualify its exact source,
+artifact/backend/Layout and every owning Arrow alias/error; the word Complete
+is not a substitute for Hudi snapshot semantics. Existing Delta/Iceberg fixture
+hooks and test-support profiles grant Hudi no production row authority.
+
+## Verification and delivery
+
+Use a separate worktree from the concurrent Delta/Iceberg work. Preserve both
+root lockfiles, unrelated changes and the tracked canonical Parquet fixture.
+Check disk before heavy builds; remove only identified disposable build output
+when needed, preserving active builds and evidence. The owner explicitly permits
+cleaning `target` for space.
+
+Each PR records its tested source, exact commands, results, independent review,
+dependency/base and material limits. Documentation checks include local links
+and `git diff --check`. Leaf parser changes need Rust format, meaningful unit
+tests and strict Clippy. Dependency changes need locked builds/tests and joint
+manifest/lock review. Application/plugin changes need the repository's full
+affected Rust/frontend/wire/registration/import/selection/Host/Worker gates.
+
+Bridge/backend and user-visible changes need fresh native acceptance from
+[LOCAL_ACCEPTANCE.md](LOCAL_ACCEPTANCE.md), including the real confined Worker.
+Browser Mock proves presentation only. Check all appearance modes and the
+400×270 window. Test denied writes, malformed/budget/unsupported failures,
+source-change/new-Open recovery, cancellation, retained evidence, actual
+File/Run/FD/Session release and unchanged Parquet behavior. No CI run, fixture
+probe or old acceptance is relabelled as new native evidence.
+
+## Execution ledger
+
+- 2026-10-26: H0 starts from `main` at `21ed0d91` in a managed Hudi worktree.
+  The owner's existing Delta/Iceberg checkout is kept separate. Approximately
+  108 GiB was available; no cache deletion was necessary. Official-source
+  research and independent plugin/source design reviews run in parallel.
+  This checkpoint introduces no application capability or dependency.
+- H0: all local Markdown links in the eight changed/new documents resolve;
+  `git diff --check` passes. Independent review found no actionable correction
+  and spot-checked the research's exact official metadata/loader/manifests.
+  No earlier ADR body changed. The persistent goal covers H0–H6; no Rust,
+  application or native result is claimed for this documentation slice.
