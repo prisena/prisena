@@ -31,13 +31,14 @@ Stages are coherent review units, not a requirement to serialize independent
 research, fixtures and implementation. Split a stage for a distinct dependency
 or authority decision, not for each individual budget observation. Dependent
 draft PRs state their base and remain unaccepted until their prerequisites and
-combined checks pass. The owner requested PRs, not automatic merges.
+combined checks pass. On 2026-10-26 the owner additionally authorized merging
+each completed and verified stage PR; merge in dependency order after review.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Reviewed; PR publication pending |
+| H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Research recorded; isolated probe in progress |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | Planned |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf prepared; plugin/table semantics remain planned |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -155,3 +156,20 @@ probe or old acceptance is relabelled as new native evidence.
   and spot-checked the research's exact official metadata/loader/manifests.
   No earlier ADR body changed. The persistent goal covers H0–H6; no Rust,
   application or native result is claimed for this documentation slice.
+- H0 published as [#741](https://github.com/prisena/prisena/pull/741), source
+  `7c265d80`, exact tree `4a1573ef`. Git transport failed on this host; the
+  authenticated Git-data API published the identical local commit/tree.
+- H2a adds the dependency-free `prisena-hudi` workspace leaf. It parses bounded
+  Java InputStream properties evidence, preserving ordered duplicates, original
+  source spans and caller interruption. Unpaired UTF-16 surrogate code units
+  are an explicit refusal. This source is not a Hudi table validator or plugin;
+  it reads no filesystem, chooses no instant and enables no Preview/Query.
+  The root lock changes only by this new local package; no external identity
+  or feature changes. Focused qualification is recorded with the code PR.
+  The [properties qualification](research/hudi-properties-verification-20261026.md)
+  records 21 integrated units, strict Clippy, format/lock checks and the tracked
+  14,394-case Java oracle. No native or application integration is claimed.
+
+- The owner authorized merging completed stage PRs on 2026-10-26. H0 merged
+  as `34877bb5`; dependent PRs are retargeted to main and retain both their
+  original verified source and any separately checked merge resolution.

@@ -15,6 +15,7 @@ members = [
     "crates/prisena-default-worker",
     "crates/prisena-delta",
     "crates/prisena-generator",
+    "crates/prisena-hudi",
     "crates/prisena-json",
     "crates/prisena-iceberg",
     "crates/prisena-parquet",
