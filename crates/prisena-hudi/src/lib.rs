@@ -1,7 +1,10 @@
-//! Source-neutral Java-properties parsing. This grants no Hudi table, source,
-//! snapshot, row-reader or Query authority.
+//! Source-neutral Hudi properties and timeline-name declarations. This grants
+//! no Hudi table, source, snapshot, row-reader or Query authority.
 
 mod properties;
+#[cfg(test)]
+mod requested_layout;
+pub mod timeline;
 
 use std::convert::Infallible;
 use std::fmt;
