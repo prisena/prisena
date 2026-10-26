@@ -37,7 +37,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
-| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | Isolated exact-cohort and five fixture/control tests verified; application adoption separate |
+| H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
 | H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; plugin/table semantics remain planned |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
@@ -185,3 +185,14 @@ probe or old acceptance is relabelled as new native evidence.
   fixed before final qualification. Earlier cache-based results remain labelled
   historical. The macOS linker warning and all adoption/authority/native limits
   remain explicit; this does not adopt an application provider or enable rows.
+- H1 compatibility probe merged in [#744](https://github.com/prisena/prisena/pull/744)
+  as `05a80f7c`, preserving its independently reviewed and executed probe inputs.
+- H1b packages the independently reviewed caller-source/reader-hook preparation
+  as a [separate reproducible probe](../spikes/hudi-readonly-cohort/caller-source/README.md).
+  Fresh exact-H1 extraction plus the immutable supplemental patch reproduces
+  all 539 files and 686 path/mode entries; manifests/licenses and the resolved
+  H1 graph remain unchanged. Eight routing regressions, the five original
+  compatibility controls and strict harness Clippy pass. Actual Task identity
+  is tested only on COW; generalized factory temporal semantics, original P/W,
+  frozen membership, checked decoding and application/native adoption remain
+  unqualified. Root engine pins, manifest and lock are unchanged.

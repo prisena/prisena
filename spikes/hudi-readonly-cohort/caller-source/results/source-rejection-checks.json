@@ -1,0 +1,26 @@
+{
+  "verifier_sha256": "97429bed358bf464c152a8758f8b3f13169611994ae990faa9e0fada767aeabe",
+  "checks": [
+    {
+      "check": "source-bytes",
+      "status": "mutation refused",
+      "exit_code": 1,
+      "log_sha256": "3ea23db3b71e3ec7be1fab7dc5e36daa52844fa67fa1d379cc48082571e02c43",
+      "restored": true
+    },
+    {
+      "check": "source-mode",
+      "status": "mutation refused",
+      "exit_code": 1,
+      "log_sha256": "3ea23db3b71e3ec7be1fab7dc5e36daa52844fa67fa1d379cc48082571e02c43",
+      "restored": true
+    },
+    {
+      "check": "harness-lock",
+      "status": "mutation refused",
+      "exit_code": 1,
+      "log_sha256": "02bc0ce422ed831c033602e8e4b08ca33a9ae88288d41e9f20cb1eaba74eda88",
+      "restored": true
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+[workspace]
+
+[package]
+name = "prisena-hudi-readonly-cohort-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+rust-version = "1.95"
+
+[dependencies]
+serde_json = "=1.0.154"
+async-trait = "0.1"
+futures = "0.3"
+arrow-array = "=59.3.0"
+arrow-schema = "=59.3.0"
+parquet = "=59.3.0"
+object_store = "=0.13.2"
+datafusion = "=55.1.0"
+# Prevent compatible transitive 55.2 helper releases from changing this cohort.
+datafusion-common-runtime = "=55.1.0"
+datafusion-doc = "=55.1.0"
+datafusion-macros = "=55.1.0"
+hudi-core = { path = "../upstream/crates/core", default-features = false }
+hudi-datafusion = { path = "../upstream/crates/datafusion", default-features = false }
+hudi-test = { path = "../upstream/crates/test", default-features = false }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[patch.crates-io]
+arrow-avro = { path = "@CHECKED_AVRO@" }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false
