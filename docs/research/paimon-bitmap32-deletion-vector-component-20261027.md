@@ -156,27 +156,52 @@ constructor/membership calls. Input construction/assertion formatting is outside
 that observed interval. Full-size stored/cardinality/container and worst lookup
 geometries are real valid vectors, not estimates or malformed stand-ins.
 
-Detailed commands, source/input hashes, failures, protection fences and final
-source/artifact stamps stay in
-`/tmp/prisena-paimon-dv-validation-67tqdd9w/`. Initial failures are retained:
+Initial commands, source/input hashes, failures and protection fences stay in
+`/tmp/prisena-paimon-dv-validation-67tqdd9w/`. Final exact-source compiler JSON,
+executables/depfiles/fingerprints and summary stay separately in
+`/tmp/prisena-paimon-dv-final-rebind-df2gvjqg/`. Initial failures are retained:
 a test-only integer needed an explicit type; malformed-offset/trailing-span tests
 had incorrect expectations; the Java origin label assertion omitted its explicit
 framing explanation. No production parser correction resulted from those runs.
 The separate mechanical source review found no actionable correctness gap;
-it clarified32 probes versus up to64 scalar comparisons. Full Standards/Spec
-review and a tightly scoped component PR remain separate publication work.
+it clarified32 probes versus up to64 scalar comparisons. Independent Standards
+and Spec reviews both returned zero findings at the exact15-file commit
+`984d3e1abfaf5beba1ea1045db68788208c75687`. A tightly scoped component PR remains
+separate publication work.
 
-The passed parser source SHA-256 is
+The initial passed parser source SHA-256 is
 `2b1a3bd9e3dcaf93f120ca54b3fa86f0f72b0123ab94baf0a9362dbfc65ed3c0`.
 A subsequent documentation-only comment clarifies32 search probes versus64 scalar
 comparisons; replacing just those comment lines reproduces that passed file hash.
 The final file SHA-256 is
 `765b9a688e1506474ef29e05d07890782c6f5cfbb8fd9547f7cad2be556b5394`.
-An exact-final-source test/artifact rebind has **not started**: the8GiB precommand
-gate refused before Cargo, followed by an explicit cross-chat Cargo queue hold.
-`candidate-pending-final-rebind.json` retains this distinction, actual preceding
-executables/depfiles/fingerprints and the required rerun. There is no final-source
-artifact qualification claim while that gate remains pending.
+The initial8GiB precommand refusal and subsequent cross-chat Cargo hold remain
+preserved in `010-precommand-refused.json` and
+`candidate-pending-final-rebind.json`; those historical artifacts are not
+relabelled as a later source cohort.
+
+After explicit release of only the already-cached pure leaf, all four commands
+ran successfully at clean committed source
+`984d3e1abfaf5beba1ea1045db68788208c75687`:91/109 tests, including13 DV tests in
+each mode, and both all-target warnings-denied Clippy checks. The actual compiler
+is Rust1.98.1, with jobs1/offline/incremental0, no custom flags and the8GiB gate.
+The new manifest records the c378-to-984 source transition and fixed review index.
+Compiler JSON selects the actual executables; every local depfile input matches
+that commit's exact Git blob. Both test executables, depfiles and fingerprints
+are copied/readback-checked in `actual-artifacts/`, with the final parser hash
+above. The executed test binary SHA-256 values are:
+
+- No-default: `165be045f0f8a961f886422af59b1a46d3ab4d3b7c64909336d837285f8ef3af`.
+- Metadata-Zstd: `5fb27c4035cc47d20061d2a30fe8377bf8ff2d5b5ee132a377e97844947c37db`.
+
+Every selected Zstd C/native-wrapper compiler artifact reports `fresh:true`;
+all118 existing cache files retain exact bytes, modes and mtimes. No new C build
+or engine/SDK/Worker/Native/app build occurred. The complete
+`final-source-artifact-summary.json` SHA-256 is
+`eb20a3fedc8a4beb3dbaada5d67a575caaae7f0267dffc38c84258999ebdba63`.
+This paragraph is a documentation-only follow-up after verification; it changes
+no qualified Rust source, reference vector or dependency. The result qualifies
+only this pure protocol component, with no native source/resource adoption.
 
 The84 original standard/PK files and718 external lock records remain unchanged.
 No root/native/provider/SDK/ABI selection is changed, and no successful DV-aware
