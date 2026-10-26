@@ -36,8 +36,8 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
-| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | In progress |
-| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Planned |
+| P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes reviewed; open [#743](https://github.com/prisena/prisena/pull/743); remaining P1 gates pending |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | Planned |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Planned |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
@@ -145,3 +145,24 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   conflicting research-stage table; it now links this canonical plan and the
   reviewer confirmed the finding resolved. No application or native check
   is claimed for this documentation-only slice.
+- P0 was first published as [#740](https://github.com/prisena/prisena/pull/740)
+  at `9353dd45`, then squash-merged on 2026-10-26 as
+  `d2a13ec2630c5f60a8ecbadef68a92fd12c37393`. Initial probes remain open in
+  [#743](https://github.com/prisena/prisena/pull/743), now based on main, as a
+  partial P1 delivery: [source candidate report](../spikes/paimon-reintroduction/SOURCE_PROBE_REPORT.md),
+  complete archived fixture identities/literal oracles, and
+  [current OCF compatibility](../spikes/paimon-reintroduction/ocf-probe/README.md).
+  Both official source archives match across938 files/17,639,161 bytes.
+  Original source no-deps metadata succeeds; full metadata does not resolve
+  and no official provider compile is claimed. The separate89-package OCF
+  probe passes two tests and strict Clippy over 50 Zstandard files/79 decoded
+  records. It uses the existing legacy checked reader, not Complete admission.
+  An [independent official Java2.1 writer](../spikes/paimon-reintroduction/java-writer/README.md)
+  also passes ten literal per-commit append/PK/delete/DV oracles while preserving
+  default Zstandard metadata. Default Zstandard Complete admission, finite
+  application table semantics and native acceptance remain explicit next gates.
+  Independent cross-review covers the source probe, historical fixtures,
+  checked OCF tests and current Java writer. Findings on scratch-path writes,
+  lock-change exit status and malformed oracle evidence are fixed and
+  rechecked. This P1 probe slice changes neither root manifests/locks nor
+  production sources.
