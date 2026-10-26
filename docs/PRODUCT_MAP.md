@@ -97,8 +97,10 @@ matrix passes by explicit source composition, with final review/publication pend
 On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
 through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
 and the [execution plan](DUCKDB_PLUGIN_PLAN.md) define the staged development
-scope and prerequisites. No DuckDB application dependency, plugin or native
-support is implemented at the plan stage; Parquet remains the default product.
+scope and prerequisites. Its first plugin source candidate selects Open and
+paged catalog/column/constraint metadata in `duckdb-development.json`; locked
+application/Worker and native acceptance remain pending. Preview and Query
+still require P5 implementation, and Parquet remains the default product.
 
 ## Product focus
 

@@ -21,6 +21,7 @@ fn main() {
         .flag(&include)
         .file("native/catalog_flags.cpp")
         .file("native/fd_locator.cpp")
+        .file("native/constraints.cpp")
         .flag_if_supported("-std=c++17")
         .warnings(true)
         .warnings_into_errors(true);
@@ -41,6 +42,7 @@ fn main() {
     build.compile("prisena_duckdb_catalog_flags");
     println!("cargo:rerun-if-changed=native/catalog_flags.cpp");
     println!("cargo:rerun-if-changed=native/fd_locator.cpp");
+    println!("cargo:rerun-if-changed=native/constraints.cpp");
     println!("cargo:rerun-if-env-changed=DEP_DUCKDB_INCLUDE");
     println!("cargo:rerun-if-env-changed=CXX");
     println!("cargo:rerun-if-env-changed=CXXFLAGS");

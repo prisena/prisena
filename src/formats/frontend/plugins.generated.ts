@@ -11,6 +11,7 @@ import {
   PLUGIN_SELECTED_ICEBERG,
   PLUGIN_SELECTED_HUDI,
   PLUGIN_SELECTED_PAIMON,
+  PLUGIN_SELECTED_DUCKDB,
 } from "../../buildSelection";
 import {
   PLUGIN_MANIFEST_PARQUET,
@@ -21,6 +22,7 @@ import {
   PLUGIN_MANIFEST_ICEBERG,
   PLUGIN_MANIFEST_HUDI,
   PLUGIN_MANIFEST_PAIMON,
+  PLUGIN_MANIFEST_DUCKDB,
 } from "./manifests.generated";
 import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
@@ -58,5 +60,8 @@ export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
   )] : []),
   ...(PLUGIN_SELECTED_PAIMON ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_PAIMON, BUILD_QUERY, BUILD_GENERATE),
+  )] : []),
+  ...(PLUGIN_SELECTED_DUCKDB ? [defineDocumentPlugin(
+    pluginDeclaration(PLUGIN_MANIFEST_DUCKDB, BUILD_QUERY, BUILD_GENERATE),
   )] : []),
 ]);

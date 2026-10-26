@@ -77,6 +77,10 @@ mod delta_dv_fixtures;
 #[path = "host_query_tests/hudi_host_tests.rs"]
 mod hudi_documents;
 
+#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+#[path = "host_query_tests/duckdb_documents.rs"]
+mod duckdb_documents;
+
 #[cfg(feature = "plugin-iceberg")]
 #[path = "host_query_tests/iceberg_host_tests.rs"]
 mod iceberg_documents;

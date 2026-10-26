@@ -1,8 +1,9 @@
 # ADR-0218: Select bundled DuckDB with an explicit native resource boundary
 
 - **Status:** Proposed on 2026-10-26. Dependency and resource-risk review is
-  pending. This record changes no application dependency, selection, capability
-  or release acceptance and does not supersede an accepted decision body.
+  pending. A metadata-only implementation candidate now adds the optional
+  bundled dependency and development selection; this proposal does not accept
+  its application/native or release gates and supersedes no accepted body.
 - **Related:** [DuckDB scope](0210-add-local-readonly-duckdb-plugin.md),
   [descriptor authority](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
   [Worker confinement](0167-confine-each-worker-process-with-a-seatbelt-profile.md),
@@ -131,14 +132,19 @@ NUL in the original native column name before the description C-string getter
 is used. A malformed name must fail admission rather than silently identify a
 different object.
 
-The target-only bounded metadata boundary may later include normalized declared
+The target-only bounded metadata boundary also admits normalized declared
 NOT NULL, grouped UNIQUE/PRIMARY KEY, FOREIGN KEY and CHECK constraints from the
 same typed table's parsed `GetConstraints()`. Preserve each constraint and its
 column associations; group membership is not per-column uniqueness. Serialize
 declarations without binding/evaluating them, admit caller-owned bounded UTF-8
 storage, and label it normalized metadata rather than raw source DDL or observed
-data. The current candidate exposes generated/default flags only; it does not
-yet collect those constraints.
+data. The P4 source candidate now wires this extension through two sizing/copy
+passes with caller-managed POD/text buffers, 64 raw native constraints per table
+(before derived-backreference filtering), 4,096 retained declarations overall,
+4 KiB fields and the existing 8 MiB aggregate copied-metadata ceiling. CHECK
+column dependencies remain uncollected. Scoped native leaf and in-process
+Host/Worker metadata tests now pass; they do not replace the pending paired
+artifact/application workflow or accept this proposal.
 
 ### Source and native ownership
 

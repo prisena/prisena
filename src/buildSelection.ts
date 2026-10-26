@@ -12,6 +12,7 @@ import {
   PLUGIN_MANIFEST_ICEBERG,
   PLUGIN_MANIFEST_HUDI,
   PLUGIN_MANIFEST_PAIMON,
+  PLUGIN_MANIFEST_DUCKDB,
   type FormatId,
   type PluginId,
   type PluginManifest,
@@ -26,6 +27,7 @@ declare const __PRISENA_PLUGIN_SELECTED_DELTA__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_ICEBERG__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_HUDI__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PAIMON__: boolean;
+declare const __PRISENA_PLUGIN_SELECTED_DUCKDB__: boolean;
 declare const __PRISENA_QUERY__: boolean;
 declare const __PRISENA_GENERATE__: boolean;
 
@@ -37,6 +39,7 @@ export const PLUGIN_SELECTED_DELTA: boolean = typeof __PRISENA_PLUGIN_SELECTED_D
 export const PLUGIN_SELECTED_ICEBERG: boolean = typeof __PRISENA_PLUGIN_SELECTED_ICEBERG__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_ICEBERG__;
 export const PLUGIN_SELECTED_HUDI: boolean = typeof __PRISENA_PLUGIN_SELECTED_HUDI__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_HUDI__;
 export const PLUGIN_SELECTED_PAIMON: boolean = typeof __PRISENA_PLUGIN_SELECTED_PAIMON__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_PAIMON__;
+export const PLUGIN_SELECTED_DUCKDB: boolean = typeof __PRISENA_PLUGIN_SELECTED_DUCKDB__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_DUCKDB__;
 export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === "undefined" ? true : __PRISENA_QUERY__;
 export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === "undefined" ? true : __PRISENA_GENERATE__;
 
@@ -53,6 +56,7 @@ export const SELECTED_PLUGIN_MANIFESTS: readonly PluginManifest[] = Object.freez
   ...(PLUGIN_SELECTED_ICEBERG ? [PLUGIN_MANIFEST_ICEBERG] : []),
   ...(PLUGIN_SELECTED_HUDI ? [PLUGIN_MANIFEST_HUDI] : []),
   ...(PLUGIN_SELECTED_PAIMON ? [PLUGIN_MANIFEST_PAIMON] : []),
+  ...(PLUGIN_SELECTED_DUCKDB ? [PLUGIN_MANIFEST_DUCKDB] : []),
 ]);
 
 export const BUILT_PLUGIN_IDS: readonly PluginId[] = Object.freeze(
