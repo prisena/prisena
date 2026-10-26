@@ -15,12 +15,14 @@ Numbered navigation notices are not decision bodies.
 
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
+| HDFS credential ownership and per-operation tokens (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#planned-hdfs-keytab-and-token-boundary), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); implementation, token-only proof, cipher policy and native adoption remain gated |
+| HDFS client route and first compatibility cohort (policy only) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0220](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md); application adoption, cipher policy, credentials, source semantics and native acceptance remain gated |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md), [ADR-0194](docs/decisions/0194-inventory-delta-provider-read-context-source.md) |
 | Plugin declaration, admission and generated wire types | [Plugin guide](docs/PLUGINS.md) | [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0153](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
 | Jobs, Query and generation | [Plugin operations](docs/PLUGINS.md), [Generator](docs/DATA_GENERATOR.md) | [ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md), [ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md), [ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md), [ADR-0166](docs/decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md), [ADR-0162](docs/decisions/0162-recover-known-job-observation-timeouts.md), [ADR-0163](docs/decisions/0163-transfer-claimed-result-ownership-to-the-workbench.md), [ADR-0164](docs/decisions/0164-preserve-bounded-operation-diagnostics.md), [ADR-0168](docs/decisions/0168-carry-each-connections-jobs-on-one-ordered-channel.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md), [ADR-0181](docs/decisions/0181-deliver-a-runs-complete-metric-evidence-to-the-workbench.md), [ADR-0183](docs/decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) |
 | Credentials, settings and S3 access | [Credential Vault](docs/CREDENTIAL_VAULT.md), [S3 remote reading](docs/S3_REMOTE_READING.md), [Application Settings](docs/APPLICATION_SETTINGS.md) | [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md), [ADR-0053](docs/decisions/0053-persist-connections-and-issue-native-access-capabilities.md), [ADR-0054](docs/decisions/0054-guard-remote-objects-at-one-native-capability-boundary.md), [ADR-0102](docs/decisions/0102-adopt-application-settings-across-three-domains.md), [ADR-0176](docs/decisions/0176-support-a-persisted-high-refresh-preference-on-macos.md), [ADR-0183](docs/decisions/0183-hold-a-runs-staged-evidence-to-its-limit.md) |
-| Capture, budgets and evidence | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0193](docs/decisions/0193-allow-retained-byte-window-projections.md), [ADR-0050](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md), [ADR-0191](docs/decisions/0191-share-bounded-json-allocation-admission.md), [ADR-0192](docs/decisions/0192-share-bounded-parquet-protocol-primitives.md), [ADR-0221](docs/decisions/0221-admit-explicit-flat-signed-int8-range-reading.md) |
+| Capture, budgets and evidence | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0193](docs/decisions/0193-allow-retained-byte-window-projections.md), [ADR-0050](docs/decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](docs/decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](docs/decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md), [ADR-0191](docs/decisions/0191-share-bounded-json-allocation-admission.md), [ADR-0192](docs/decisions/0192-share-bounded-parquet-protocol-primitives.md), [ADR-0223](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md) |
 | Workbench, Tabs, Tools and Windows | [Inspection contracts](docs/agents/inspection-contracts.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md), [ADR-0034](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md), [ADR-0035](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md), [ADR-0040](docs/decisions/0040-split-preview-and-run-result-tool-views.md), [ADR-0119](docs/decisions/0119-detach-tabs-into-workspace-owned-editor-windows.md), [ADR-0124](docs/decisions/0124-manage-workspace-editor-windows-as-independent-native-windows.md), [ADR-0172](docs/decisions/0172-close-an-editor-windows-tabs-with-the-window.md), [ADR-0173](docs/decisions/0173-remember-the-workbench-layout-and-presentation-choices.md), [ADR-0174](docs/decisions/0174-let-every-workbench-boundary-follow-the-pointer.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0180](docs/decisions/0180-give-every-accepted-query-run-its-own-run-tab.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md) |
 | Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md), [ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Semantic marks and application icon source | [Semantic Mark System](docs/SEMANTIC_MARK_SYSTEM.md), [App Icon Specification](docs/APP_ICON_SPEC.md) | [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md), [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md), [ADR-0098](docs/decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md), [ADR-0105](docs/decisions/0105-admit-the-workbench-marks-into-the-registry.md), [ADR-0111](docs/decisions/0111-give-every-outline-concept-its-own-structure-glyph.md) |
@@ -45,14 +47,6 @@ tests cover exact policy/path binding, OFD lifetime and selected-namespace
 negative observations. All seven existing plugin policies remain absent.
 [Proposed ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 separately drafts the native dependency/resource boundary; it is not adopted.
-
-## Reserved identifiers in external work
-
-ADR-0219 remains reserved for P3 neutral database Query bindings. ADR-0220 is
-reserved by the open [Query value-owner PR #772](https://github.com/prisena/prisena/pull/772);
-its external body is not merged behavior or verification of this checkout.
-ADR-0221 records the explicit flat signed-INT8 range helper below. The next
-unreserved identifier is ADR-0222.
 
 ## Partially superseded records that still carry constraints
 
@@ -171,9 +165,20 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
-- [ADR-0221: Admit explicit flat signed INT8 range reading](docs/decisions/0221-admit-explicit-flat-signed-int8-range-reading.md)
+- [ADR-0223: Admit explicit flat signed INT8 range reading](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
   — one named checked range-reader addition; ordinary/captured/borrowed policies
   and numerical ceilings stay unchanged. Native Paimon PK adoption is separate.
+
+- [ADR-0221: Own HDFS keytabs in the vault and delegate per-Job tokens](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
+  — owner-accepted on 2026-10-26 for native keytab/vault input, Host-only
+  Kerberos and token-only Worker delivery, with actual frozen expiry and
+  best-effort cleanup. Runtime implementation and adoption remain gated.
+
+- [ADR-0220: Choose a checked native HDFS client and bundled Kerberos route](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
+  — owner-accepted on 2026-10-26 for controlled Rust source/MIT delivery,
+  arm64/Hadoop 3.5.0/single-NameNode/replicated-file first acceptance and
+  dual privacy policy. Dependencies, credential sources, sandbox grants,
+  cipher admission and native support remain unadopted.
 
 - [ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
   — selects the pure metadata leaf and a direct optional edge to the existing
@@ -209,6 +214,11 @@ successor notes above and the owning contract before applying an older clause.
   and complete native budgeting remain separate.
 
 - [ADR-0205: Bind a gated Delta active-data source closure at Open](docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
+
+- [ADR-0222: Retain original Query value owners through result encoding](docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+  — accepted shared value-lifetime contract; implementation remains in
+  [draft #772](https://github.com/prisena/prisena/pull/772). This documentation-only
+  identity allocation admits no production Some profile or native rows.
 
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
@@ -400,7 +410,21 @@ ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/
 [ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
 component; native capture and row acceptance remain separate gates.
-The next unreserved record is **ADR-0216**. Archived numbers remain reserved.
+[ADR-0222](docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+canonically identifies the accepted shared Query value-lifetime contract;
+implementation remains in [draft #772](https://github.com/prisena/prisena/pull/772),
+with production Some-profile and native adoption pending.
+[ADR-0223](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
+canonically identifies the checked signed INT8 helper in [PR #780](https://github.com/prisena/prisena/pull/780),
+without native PK adoption. ADR-0224 is reserved for the proposed local LiveRead
+encoded-result ownership contract in active Delta/Iceberg work.
+The next unreserved record is **ADR-0225**. Archived numbers remain reserved.
+ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
+DuckDB dependency boundary, and ADR-0219 is reserved for neutral database Query bindings.
+ADR-0220/0221 canonically identify the accepted HDFS route/cohort and credential
+policies; their provisional 0210/0213 bodies remain verbatim behind navigation notices.
+HDFS application dependencies, source/crypto decisions, implementation and native
+acceptance remain gated in the [decision map](https://github.com/prisena/prisena/issues/752).
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/

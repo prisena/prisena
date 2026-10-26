@@ -592,6 +592,20 @@ and result claims continue. Pure terminal results do not block activation.
 After finalization and zero-account cleanup, the scheduler atomically activates
 the latest target. Withdrawal to effective values cancels the barrier.
 
+Query retained values have a separate opt-in original hold
+([ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)).
+The SDK guard lends an already-admitted value-only Arc before SQL/planning;
+Query retention moves its hold into the result, including an empty typed schema,
+and keeps it through final bounded IPC encoding or errors. Source stop/drain and
+final verification still precede publication; schemas/batches release before
+payment, and all value/error aliases precede original account-zero. This hold
+contains no source/guard/Task/runtime and grants neither new credit nor source
+or row authority. Binding borrows the one actual Task Arc and records only
+Weak identity. At settlement, the source hold is established before the planned
+attempt so a first-stop unwind drops plan/context values before the source's
+original payment. Public bare Arrow/schema extraction needs independent covering
+owners; retainer lifetime is not a buffer-attached W proof.
+
 Weighted Query heads retain Window FIFO. The first head unable to fit receives
 fixed max(P−1,0) successful-start bypass credits for the then-pending P Windows.
 Later arrivals do not renew them. When credits run out, starts wait for that
@@ -691,19 +705,7 @@ same context, with the exact TaskContext Arc. An all-outcome synchronous source
 stop precedes runtime cleanup; table Drop is a fallback, and a pre-return native
 binding attempt owns its own stop obligation. Stop/final validation/runtime join
 and last paid value/error release remain distinct fences. No new runtime, pool,
-Query weight or source/RSS account is created. The borrowed Query task is
-`&Arc<TaskContext>`, allowing a Weak identity for the exact executing allocation;
-this changes neither resource funding nor native Session/source validation.
-
-A guard may expose a separately prepaid `QueryResultOwner` Arc for immutable
-schema/value payloads and their original P/W debits. It contains no active
-source/guard, Job/Task, provider/plan or runtime. Worker-private Results storage
-retains that same payment after source/runtime retirement until the consuming
-Arrow encoder drops every schema/batch input, including empty payloads; payload
-fields drop before payment on early return and unwind. The optional getter only
-clones an existing paid Arc. Native callers still prepay owner/container/alias
-storage and prove full P/W and final fences; this mechanism admits no table rows
-or production budget and leaves ordinary None guards unchanged.
+Query weight or source/RSS account is created.
 
 SDK synchronous scans share one producer/account/drain module. The direct
 `blocking_batch_source` variant admits working bytes in the supplied actual

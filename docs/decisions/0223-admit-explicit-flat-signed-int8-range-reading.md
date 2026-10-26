@@ -1,3 +1,18 @@
+**ADR-0223: Canonical checked flat signed INT8 record identity**
+
+> **Identity correction — 2026-10-27.** This accepted helper record was first
+> written under provisional ADR-0221. Published main assigned that number to
+> the HDFS keytab/token decision and reserved ADR-0223 for this helper in #783.
+> ADR-0223 is the canonical identity. The complete originally accepted body below
+> remains byte for byte, including its provisional heading and links. This
+> correction changes no accepted decoding, dependency or resource policy.
+> [PR #780](https://github.com/prisena/prisena/pull/780) remains the component
+> implementation; native Paimon PK adoption is a separate required gate.
+
+Original accepted body SHA-256: `1d8dc06289cbe61722a8da37888ca1b4f0badf29bc3d8a4af646a70ae9879076`.
+
+---
+
 # ADR-0221: Admit explicit flat signed INT8 range reading
 
 - **Date:** 2026-10-26

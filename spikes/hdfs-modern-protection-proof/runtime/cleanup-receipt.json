@@ -1,0 +1,52 @@
+{
+  "completedAtUtc": "2026-10-26T12:45:27.303948+00:00",
+  "runs": [
+    {
+      "runtimeRoot": "/private/tmp/prisena-hdfs-modern-proof-20261026.f1pwpz25",
+      "containerName": "prisena-hdfs-modern-f1pwpz25",
+      "containerRemoved": true,
+      "exactOwnershipLabelQueryEmpty": true,
+      "privateDockerConfigRemoved": true,
+      "dummyKrbProfileRemoved": true,
+      "credentialFileMatches": 0,
+      "state": {
+        "Status": "exited",
+        "ExitCode": 0,
+        "OOMKilled": false,
+        "Error": "",
+        "StartedAt": "2026-10-26T12:39:06.077512669Z",
+        "FinishedAt": "2026-10-26T12:39:11.682510755Z"
+      },
+      "realCredentialsUsed": false,
+      "callbackState": "synthetic memory-only; Java processes exited",
+      "preserved": "sanitized result/cohort/artifact records and local compiled probe outputs"
+    },
+    {
+      "runtimeRoot": "/private/tmp/prisena-hdfs-modern-proof-20261026.qgilb1j3",
+      "containerName": "prisena-hdfs-modern-qgilb1j3",
+      "containerRemoved": true,
+      "exactOwnershipLabelQueryEmpty": true,
+      "privateDockerConfigRemoved": true,
+      "dummyKrbProfileRemoved": true,
+      "credentialFileMatches": 0,
+      "state": {
+        "Status": "exited",
+        "ExitCode": 0,
+        "OOMKilled": false,
+        "Error": "",
+        "StartedAt": "2026-10-26T12:42:11.127496838Z",
+        "FinishedAt": "2026-10-26T12:42:11.69632438Z"
+      },
+      "realCredentialsUsed": false,
+      "callbackState": "synthetic memory-only; Java processes exited",
+      "preserved": "sanitized result/cohort/artifact records and local compiled probe outputs"
+    }
+  ],
+  "volumesCreated": false,
+  "networkCreated": false,
+  "portsPublished": false,
+  "newImagesPulledOrBuilt": false,
+  "retainedCachedImage": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+  "targetDirectoriesDeleted": [],
+  "scope": "only owned one-shot containers and private generated config removed; no global prune/user config/system settings changes"
+}
