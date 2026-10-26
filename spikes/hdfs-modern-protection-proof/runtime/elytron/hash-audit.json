@@ -1,0 +1,37 @@
+{
+  "scope": "added Elytron SCRAM 2.6.0.Final synthetic in-memory provider experiment on exact cached Hadoop/Temurin base; no TLS, HDFS, GSS authentication or application acceptance",
+  "sourceFiles": {
+    "ElytronScramProbe.java": "21c78d73e9ba4deaf130651e9df743539f1026d2a56826444fdf7fd329ccbec2",
+    "README.md": "a558cd6f75332e48938d8bc97262b0d3121da34427ad92ea5d803ff17a498d11",
+    "run.sh": "b12678e55f758f9fe6f7b6cd179f85334068661fab818c546dfff9d2fd6c5319"
+  },
+  "runtimeFiles": {
+    "resolve_maven.py": "96b3d47e3d4b8c2e42651932a3bf9902101346e8d2bdc82fcf9b4f5e083c02c1",
+    "run_container.py": "89e9866edf4eec0e67344fd3d9ac248c2478a0117e1fde7366fb2c8ff9b70192",
+    "run-in-container.sh": "89a064639b7f72a8488d949cf11a4d82ec8e346df1b6a7a1870f7a10b4284c52"
+  },
+  "outputFiles": {
+    "classes/ElytronScramProbe$SyntheticHandler.class": "b0a01dbd696eddac7fcd1afbe3781540a5eab3976678b03f5633ce535eda4ac1",
+    "classes/ElytronScramProbe$Trace.class": "5aa629d18f38f86e7f7210a6ad085830ceadf18886241c445202e2611a5e2fe7",
+    "classes/ElytronScramProbe.class": "b0225786243a9b7eb5232f79943b21f1c66bce2cbf90bb2515b50771f3c9c268",
+    "credential-adapter-positive-auth-conf.jsonl": "3641662a888d40e1c3f76daba653bfeed48dc728d9ac4435b9434c6f7e09e5b1",
+    "credential-adapter-positive-auth.jsonl": "a33ab6316036dae14d6771fc4974a5994940cc41852a9e45377a5f957ebbce66",
+    "credential-adapter-wrong-authn-auth.jsonl": "07e2b846a9503067aec7152960cdf6e13cafd64125e218070f5ac5f46c82d7d0",
+    "credential-adapter-wrong-authz-auth.jsonl": "958850fa6e2c3f8b375556aeb27755facd0e04aa453996aeb114ae2cc59b87b8",
+    "credential-adapter-wrong-password-auth.jsonl": "8fa88235475c138f7548d2654f39c248509f4be4bf6c5a2f8c2e8889bad6b1ba",
+    "hadoop-original-grouping-only-positive-auth.jsonl": "e7a05e6bd5ff1a2b61c6ebfe2987426b92589479f1ace6779b75435ba4b75aa0",
+    "hadoop-version.txt": "18f86fc1f6197a91310fcb273f52d55e242ff44792c3cb995bdb2d13df8a35bb",
+    "java-version.txt": "897ca3099a5cf7ff7ad599a63f46d1fab6eacaafd2ad1352b24137b4d862043e",
+    "plain-password-positive-auth-conf.jsonl": "6476c5d8a2a3ae9a912b34c1ca3768b3994a72343b75e60de14f45bae3f9b280",
+    "plain-password-positive-auth.jsonl": "3f65dae2a703319c116b23eb0b787ceea4b4282f803e5a0bed27df9eeb32dcc8",
+    "plain-password-wrong-authn-auth.jsonl": "63befdc56da97830434dbb28f153755b33242fbd15c1e289fb0986e2273803df",
+    "plain-password-wrong-authz-auth.jsonl": "6f0f9310dca6dcb6b7fc472e84f61624d1d462689899e7495415cd65ae1daab5",
+    "plain-password-wrong-password-auth.jsonl": "d1bc6b3ab4c072076235dc5f80d884ffc572b277922c79b501b6fad6e5eea2b4",
+    "probe-sha256.txt": "bbbe80db57037a398acc9006ab45ee889039db07277fb89cc4608d826e61470f",
+    "provider-artifact-sha256.json": "0fa0ac31aede6849a22b6933489b44ca01e17e42baf5270372b9de426d0956ae"
+  },
+  "selectedDependencyJars": 21,
+  "caseFiles": 11,
+  "caseRows": 11,
+  "status": "passed"
+}

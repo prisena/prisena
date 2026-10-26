@@ -116,4 +116,14 @@ component; native capture and row acceptance remain gated.
 records Submit-owned rights and reap-bound Worker scratch. DuckDB source-lease
 and native dependency proposals reserve ADR-0217/0218 in the active work.
 P3 reserves ADR-0219 for neutral database Query bindings. The next unreserved
-ID is ADR-0220. These statuses add no current row capability.
+ID is ADR-0222. These statuses add no current row capability.
+[ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
+owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
+Consult it before changing HDFS client selection, library delivery or protection
+requirements; dependency adoption, algorithm/source contracts and native support
+remain gated.
+[ADR-0221](../decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) owns
+the accepted HDFS keytab/vault and Host-acquired token/Worker TOKEN-only policy.
+Consult it before changing HDFS credential import, acquisition, expiry, delegation
+or cleanup. Both canonical records preserve their provisionally numbered accepted
+bodies verbatim; research and excluded prototypes do not revise either policy.
