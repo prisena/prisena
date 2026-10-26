@@ -24,9 +24,11 @@ merge/delete semantics, remain required implementation stages.
 
 Local read-only Hudi is now planned through that same plugin path
 ([execution plan](docs/HUDI_PLUGIN_PLAN.md)). The `hudi-development.json` source
-adds bounded active filename/raw metadata inspection, awaiting separate native
-acceptance. The earlier properties-only Open has scoped native qualification at
-`c64fb874` ([native record](docs/research/hudi-properties-native-verification-20261026.md)). Snapshot inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate capability is planned.
+adds bounded active filename/raw metadata inspection, with scoped local native
+qualification at `4fc02769` ([record](docs/research/hudi-active-metadata-native-verification-20261027.md)).
+The earlier properties-only acceptance at `c64fb874` remains separate. Snapshot
+inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate
+capability is planned.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet

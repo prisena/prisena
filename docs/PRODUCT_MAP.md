@@ -33,7 +33,8 @@ The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
 COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
 The intermediate Open-only source presents literal local `hoodie.properties`,
 bounded active filename declarations and original-byte pages. The new fixed
-active namespace/raw capture is implemented but awaits fresh native acceptance;
+active namespace/raw capture has scoped native qualification at `4fc02769`
+([record](research/hudi-active-metadata-native-verification-20261027.md));
 it performs no transition or payload-semantic reduction. The older properties-only
 native qualification at `c64fb874` remains separately scoped
 ([native record](research/hudi-properties-native-verification-20261026.md)).
@@ -319,7 +320,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); fresh native qualification pending, no table validity, snapshot, Preview, Query or Generate |
+| `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); scoped local native qualification at `4fc02769`, no table validity, snapshot, Preview, Query or Generate |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 | `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 

@@ -54,7 +54,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); native acceptance pending |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
-| `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); fresh native qualification pending. No table validity, snapshot, Preview, Query or Generate |
+| `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
 
 The `paimon-development.json` configuration selects the intermediate metadata
 `paimon` declaration. It uses one retained `paimon.page`
@@ -100,7 +100,8 @@ most 8 KiB original raw bytes per window, so there are no retained/live callback
 or metadata-preview Function. Scoped properties-only application/native
 qualification at `c64fb874` is recorded in the
 [native record](research/hudi-properties-native-verification-20261026.md).
-The new active capture requires separate confined and paired native acceptance;
+The active capture has separate exact-source confined and paired native
+qualification at `4fc02769` in the [active-metadata record](research/hudi-active-metadata-native-verification-20261027.md);
 that older record does not qualify it. No archived history, payload semantics,
 schema, file-slice recipe, valid table or snapshot is established.
 

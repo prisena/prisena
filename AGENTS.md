@@ -48,7 +48,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
   `prisena-avro` (Avro compatibility surface and fixture generator),
   `prisena-iceberg` (bounded selected-JSON metadata declarations),
-  `prisena-hudi` (bounded Java-properties preparation; no table/row authority),
+  `prisena-hudi` (bounded properties/timeline/COW declarations; no source/row authority),
   `prisena-delta` (bounded JSON and optional checkpoint metadata replay),
   `prisena-paimon` (bounded JSON/OCF metadata protocols and file reconciliation), and
   `prisena-capture`/`prisena-csv` (bounded capture and
@@ -90,10 +90,10 @@ build contracts; consult the ledger when reviewing that migration.
   their V1 adapters, frontend, fixtures or documentation as current.
   **Hudi reintroduction:** ADR-0213 authorizes a new local read-only plugin.
   Before changing Hudi dependencies, capture, adapters or acceptance, read
-  `docs/HUDI_PLUGIN_PLAN.md`; before changing properties parsing or its storage
-  quote, read `crates/prisena-hudi/README.md`. The current leaf is only a
-  properties prerequisite; its Open-only adapter has scoped native acceptance
-  recorded in the Hudi plan. Snapshot and row acceptance stay separate.
+  `docs/HUDI_PLUGIN_PLAN.md`; before changing leaf parsing, selection or storage
+  quotes, read `crates/prisena-hudi/README.md`. The source-neutral leaf grants no
+  source or row authority. Its active-metadata Open adapter has scoped native
+  acceptance recorded in the Hudi plan; COW/MOR row acceptance stays separate.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages
