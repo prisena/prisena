@@ -304,6 +304,34 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "levels": []
 } as const);
 
+export const PLUGIN_MANIFEST_HUDI = Object.freeze({
+  "id": "hudi",
+  "providerId": "prisena.plugin.hudi.v1",
+  "formatId": "hudi",
+  "targetKind": "hudiTable",
+  "targetShape": "directory",
+  "capabilities": [
+    "open"
+  ],
+  "functions": [
+    "hudi.open",
+    "hudi.recognize"
+  ],
+  "open": {
+    "label": "app.hudiTable",
+    "hint": "app.hudiLocalHint",
+    "icon": "folder",
+    "order": 70,
+    "picker": "directory",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": []
+} as const);
+
 /**
  * Every declared plugin in `open.order`, for build tooling and types. The
  * application reads the selected subset from `src/buildSelection.ts`.
@@ -315,6 +343,7 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_AVRO,
   PLUGIN_MANIFEST_DELTA,
   PLUGIN_MANIFEST_ICEBERG,
+  PLUGIN_MANIFEST_HUDI,
 ] as const);
 
 export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];

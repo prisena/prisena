@@ -61,7 +61,7 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Six `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Seven `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v10`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
@@ -70,7 +70,10 @@ build contracts; consult the ledger when reviewing that migration.
   corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
   `delta` is an intermediate local metadata-only table plugin
   (`build-configs/delta-development.json`); `iceberg` is the intermediate
-  selected-JSON-only table plugin (`build-configs/iceberg-development.json`).
+  selected-JSON-only table plugin (`build-configs/iceberg-development.json`);
+  `hudi` is a properties-only local Open preparation
+  (`build-configs/hudi-development.json`), with application/native acceptance
+  pending and no timeline, snapshot, Preview or Query admission.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -85,7 +88,8 @@ build contracts; consult the ledger when reviewing that migration.
   Before changing Hudi dependencies, capture, adapters or acceptance, read
   `docs/HUDI_PLUGIN_PLAN.md`; before changing properties parsing or its storage
   quote, read `crates/prisena-hudi/README.md`. The current leaf is only a
-  properties prerequisite; plugin, snapshot and row acceptance stay separate.
+  properties prerequisite; its Open-only adapter has scoped native acceptance
+  recorded in the Hudi plan. Snapshot and row acceptance stay separate.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages

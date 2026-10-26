@@ -1,0 +1,420 @@
+//! Properties-only local Hudi through the generic plugin path.
+//! It supplies no timeline, snapshot, rows or Query semantics.
+use std::convert::Infallible;
+use std::fmt::Write as _;
+use std::mem::size_of;
+use std::path::Path;
+use std::sync::Arc;
+
+use prisena_capture::{
+    CaptureFailure, CaptureLimits, CaptureRuntime, ResourceDelta, RetainedAudit,
+};
+use prisena_format_plugin_contract::grpc_wire::OwnerReference;
+use prisena_format_plugin_contract::{
+    MAX_OPERATION_DIAGNOSTIC_BYTES, MAX_OPERATION_FAILURE_VALUE_BYTES, OperationDiagnosticV1,
+    OperationFailureStage,
+};
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
+    LocalSourceWitness,
+};
+use prisena_hudi::{
+    MAX_DECODED_BYTES, MAX_INPUT_BYTES, MAX_OCCURRENCES, PropertiesError, PropertiesInspection,
+    PropertiesLimits, inspect_properties, properties_storage_quote,
+};
+use prisena_model::document::DocumentOverviewV1;
+use prisena_plugin_sdk::document_support::encode_open_document;
+use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
+use prisena_plugin_sdk::plugin::PluginSessions;
+use prisena_plugin_sdk::plugin_support::decode;
+use prisena_plugin_sdk::session_admission::SessionAdmission;
+use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, SessionStore};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+use declaration::HudiFunctions;
+#[path = "declaration.generated.rs"]
+mod declaration;
+mod document;
+pub use declaration::{MANIFEST, create};
+
+const MIB: u64 = 1024 * 1024;
+const RETAINED_CEILING: u64 = 2 * MIB;
+const OFFSET_DIGITS: usize = usize::MAX.ilog10() as usize + 1;
+const UNICODE_PREFIX: &str = "Malformed properties Unicode escape at original source byte ";
+const SURROGATE_PREFIX: &str = "Unpaired UTF-16 surrogate at original source byte ";
+const SURROGATE_SUFFIX: &str = " is outside the scalar-only properties profile";
+
+/// The leaf excludes the caller's E. Price the actual SDK first-failure family:
+/// one returned error and one cached clone can overlap, each with code/subject
+/// at the existing 96-byte bound and one 2KiB diagnostic. Their inline shells
+/// are included once per owner. The native Unicode formatter additionally
+/// requests one fixed-capacity prefix/usize-digits/suffix String. No arbitrary
+/// margin, source excerpt, allocator overhead or total native-C claim is added.
+fn error_working_quote() -> u64 {
+    let offset_message = (UNICODE_PREFIX.len() + OFFSET_DIGITS)
+        .max(SURROGATE_PREFIX.len() + OFFSET_DIGITS + SURROGATE_SUFFIX.len());
+    (2 * (size_of::<AdapterFailure>()
+        + 2 * MAX_OPERATION_FAILURE_VALUE_BYTES
+        + MAX_OPERATION_DIAGNOSTIC_BYTES)
+        + offset_message) as u64
+}
+const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
+const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
+
+pub(crate) struct HudiAdapter {
+    sessions: SessionStore<CoveredSession<HudiSession>>,
+}
+
+struct HudiSession {
+    source: FrozenTableInput,
+    inspection: PropertiesInspection,
+}
+
+impl HudiSession {
+    fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
+        let mut audit = self.source.retained_audit();
+        let semantic = self
+            .inspection
+            .retained_storage_bytes()
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .ok_or_else(|| failure("hudiBudgetExceeded", "Properties retention overflowed"))?;
+        let shell = size_of::<Self>()
+            .checked_sub(size_of::<FrozenTableInput>() + size_of::<PropertiesInspection>())
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .ok_or_else(|| failure("hudiBudgetExceeded", "Session retention overflowed"))?;
+        audit.retained_bytes = audit
+            .retained_bytes
+            .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add(shell))
+            .ok_or_else(|| failure("hudiBudgetExceeded", "Session retention overflowed"))?;
+        Ok(audit)
+    }
+}
+
+impl HudiAdapter {
+    fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self {
+            sessions: SessionStore::new(admission),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRequest {}
+
+fn request(bytes: &[u8]) -> Result<OpenRequest, AdapterFailure> {
+    if bytes
+        .iter()
+        .find(|byte| !matches!(byte, b' ' | b'\r' | b'\n' | b'\t'))
+        != Some(&b'{')
+    {
+        return Err(AdapterFailure::new("privateSchemaMismatch", "hudi-open"));
+    }
+    decode(bytes, "hudi-open")
+}
+
+fn failure(code: &str, reason: &str) -> AdapterFailure {
+    AdapterFailure::new(code, "hudi-properties").with_diagnostic(
+        OperationDiagnosticV1::public_message(OperationFailureStage::Execution, reason),
+    )
+}
+
+fn capture_failure(error: CaptureFailure) -> AdapterFailure {
+    match error {
+        CaptureFailure::Canceled => AdapterFailure::canceled(),
+        CaptureFailure::DeadlineExceeded { .. } => {
+            AdapterFailure::new("openDeadlineExceeded", "hudi")
+        }
+        _ => failure(
+            "hudiBudgetExceeded",
+            "Hudi properties capture allowance refused",
+        ),
+    }
+}
+
+fn offset_failure(code: &str, prefix: &str, suffix: &str, offset: usize) -> AdapterFailure {
+    let mut message = String::with_capacity(prefix.len() + OFFSET_DIGITS + suffix.len());
+    message.push_str(prefix);
+    // fmt::Write for String is infallible; the prior decimal-digit ceiling
+    // includes every usize and prevents any String growth here.
+    let _ = write!(&mut message, "{offset}");
+    message.push_str(suffix);
+    failure(code, &message)
+}
+
+fn leaf_failure(error: PropertiesError<AdapterFailure>) -> AdapterFailure {
+    match error {
+        PropertiesError::Interrupted(error) => error,
+        PropertiesError::InvalidLimits => failure(
+            "hudiInvalidPolicy",
+            "Properties limits exceed their fixed ceiling",
+        ),
+        PropertiesError::Limit(_) | PropertiesError::Allocation => failure(
+            "hudiBudgetExceeded",
+            "Properties input, decoded storage or work exceeds its finite allowance",
+        ),
+        PropertiesError::MalformedUnicode { offset } => {
+            offset_failure("hudiInvalidProperties", UNICODE_PREFIX, "", offset)
+        }
+        PropertiesError::UnpairedSurrogate { offset } => offset_failure(
+            "hudiUnsupportedProperties",
+            SURROGATE_PREFIX,
+            SURROGATE_SUFFIX,
+            offset,
+        ),
+    }
+}
+
+fn quote_failure(error: PropertiesError<Infallible>) -> AdapterFailure {
+    match error {
+        PropertiesError::Interrupted(never) => match never {},
+        _ => failure(
+            "hudiBudgetExceeded",
+            "Properties prior storage quote refused",
+        ),
+    }
+}
+
+fn publication_failure(error: CoveredSessionError) -> AdapterFailure {
+    match error {
+        CoveredSessionError::Capture(error) => capture_failure(error),
+        CoveredSessionError::Admission(error) => error,
+    }
+}
+
+fn result_payload(bytes: Vec<u8>, allowance: u64) -> Result<Vec<u8>, AdapterFailure> {
+    if bytes.len() as u64 > allowance {
+        return Err(AdapterFailure::new("resultTooLarge", "hudi-document"));
+    }
+    // The framework reserved this Job's result allowance before invoking the
+    // adapter. Remove encoder spare capacity while original Document working
+    // admission still covers any shrink/move overlap. The returned Vec's full
+    // allocation then fits that same existing result reservation.
+    Ok(bytes.into_boxed_slice().into_vec())
+}
+
+fn revision(root_label: &[u8], bytes: &[u8], witness: LocalSourceWitness) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"prisena-hudi-properties-v1\0");
+    digest.update((root_label.len() as u64).to_le_bytes());
+    digest.update(root_label);
+    digest.update(PROPERTIES_MEMBER.as_bytes());
+    digest.update((bytes.len() as u64).to_le_bytes());
+    digest.update(bytes);
+    for value in [
+        witness.device,
+        witness.inode,
+        witness.length,
+        witness.modified_seconds as u64,
+        witness.modified_nanoseconds as u64,
+        witness.changed_seconds as u64,
+        witness.changed_nanoseconds as u64,
+    ] {
+        digest.update(value.to_le_bytes());
+    }
+    format!("hudi-properties-sha256:{:x}", digest.finalize())
+}
+
+impl HudiFunctions for HudiAdapter {
+    fn open(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let _: OpenRequest = request(&job.private_request)?;
+        let authority = job
+            .source
+            .as_ref()
+            .filter(|source| {
+                !source.is_remote()
+                    && source.local_form() == Some(AdapterLocalSourceForm::TableRoot)
+            })
+            .ok_or_else(|| failure("unsupportedSource", "Select one local Hudi table root"))?;
+        let root = authority
+            .local_table_root_path()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "table-root"))?;
+        let owner = job
+            .owner
+            .window_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let retained_limit = RETAINED_CEILING
+            .min(
+                job.read_policy
+                    .session_retained_mib
+                    .checked_mul(MIB)
+                    .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "retention"))?,
+            )
+            .min(self.sessions.retained_headroom(job.read_policy)?);
+        let deadline_millis = job
+            .read_policy
+            .open_deadline_seconds
+            .checked_mul(1000)
+            .filter(|millis| *millis > 0)
+            .ok_or_else(|| AdapterFailure::new("invalidReadPolicy", "deadline"))?;
+        let limits = PropertiesLimits::default();
+        let parser_maximum = properties_storage_quote(MAX_INPUT_BYTES, &limits)
+            .map_err(quote_failure)?
+            .peak_requested_bytes as u64;
+        let document_maximum = document::open_working_quote(
+            root.as_os_str().len(),
+            job.job_id.len(),
+            MAX_INPUT_BYTES,
+            MAX_OCCURRENCES,
+            MAX_DECODED_BYTES,
+        )?;
+        // These are named overlapping source components. The policy is not a
+        // claimed total process-C/RSS allowance. SDK input reads use their own
+        // original runtime reservations within the same high-water ceiling.
+        let high_water = retained_limit
+            .checked_add(parser_maximum)
+            .and_then(|bytes| bytes.checked_add(document_maximum))
+            .and_then(|bytes| bytes.checked_add(error_working_quote()))
+            .and_then(|bytes| bytes.checked_add(2 * MAX_INPUT_BYTES as u64))
+            .ok_or_else(|| failure("hudiBudgetExceeded", "Properties source quote overflowed"))?;
+        let runtime = CaptureRuntime::new(
+            "hudi-properties-only-v1",
+            CaptureLimits {
+                retained_bytes: retained_limit,
+                accounted_high_water_bytes: high_water,
+                metadata_source_read_bytes: MAX_INPUT_BYTES as u64,
+                witnessed_subjects: 1,
+                provider_paths: 1,
+                opaque_handles: 4,
+                deadline_millis,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .map_err(capture_failure)?;
+        context.authorize_read_attempt()?;
+        let error_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(error_working_quote()))
+            .map_err(capture_failure)?;
+        let mut capture = TableInputCapture::new(
+            authority.clone(),
+            runtime.clone(),
+            TableInputLimits {
+                max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
+                max_metadata_bytes: MAX_INPUT_BYTES as u64,
+                max_listings: 1,
+                max_raw_entries: 2,
+                max_members: 1,
+                max_descriptors: 4,
+                max_read_bytes: MAX_INPUT_BYTES,
+                ..TableInputLimits::default()
+            },
+        )?;
+        let member = capture.capture_metadata(
+            Path::new(PROPERTIES_MEMBER),
+            MAX_INPUT_BYTES as u64,
+            &mut || context.authorize_read_attempt(),
+        )?;
+        let bytes = capture.metadata_bytes(member)?;
+        let parser_quote = properties_storage_quote(bytes.len(), &limits)
+            .map_err(quote_failure)?
+            .peak_requested_bytes as u64;
+        let parser_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(parser_quote))
+            .map_err(capture_failure)?;
+        let inspection = inspect_properties(bytes, &limits, || {
+            runtime.check_live().map_err(capture_failure)?;
+            context.authorize_read_attempt()
+        })
+        .map_err(leaf_failure)?;
+        context.admit_read_completion()?;
+        let stats = inspection.stats();
+        let document_working = runtime
+            .reserve(
+                ResourceDelta::default().working_bytes(document::open_working_quote(
+                    root.as_os_str().len(),
+                    job.job_id.len(),
+                    bytes.len(),
+                    stats.occurrences,
+                    stats.decoded_bytes,
+                )?),
+            )
+            .map_err(capture_failure)?;
+        let witness = capture.member_witness(member)?;
+        let source_revision = revision(root.as_os_str().as_encoded_bytes(), bytes, witness);
+        let id = format!("session-{}", job.job_id);
+        let overview = DocumentOverviewV1 {
+            session_id: id.clone(),
+            source_name: root
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Hudi table".into()),
+            source_path: root.display().to_string(),
+            source_revision,
+            file_size: None,
+            modified_at: None,
+            warnings: vec![WARNING.into()],
+            query_columns: Vec::new(),
+            query_tables: Vec::new(),
+        };
+        let document = document::open(&inspection, bytes, &overview);
+        let private_result = result_payload(
+            encode_open_document(overview, document)?,
+            job.result_policy.payload_bytes,
+        )?;
+        let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        let session = HudiSession { source, inspection };
+        let audit = session.retained_audit()?;
+        let semantic = audit
+            .retained_bytes
+            .checked_sub(session.source.retained_audit().retained_bytes)
+            .ok_or_else(|| {
+                failure(
+                    "hudiBudgetExceeded",
+                    "Properties retention audit overflowed",
+                )
+            })?;
+        runtime
+            .reserve(ResourceDelta::default().retained_bytes(semantic))
+            .map_err(capture_failure)?
+            .commit()
+            .map_err(capture_failure)?;
+        let publication = self
+            .sessions
+            .prepare_covered(&runtime, &id, owner, audit, job.read_policy, session)
+            .map_err(publication_failure)?;
+        publication
+            .session()
+            .source
+            .verify(&runtime, &mut || context.authorize_read_attempt())?;
+        let audit = publication.retained_audit(publication.session().retained_audit()?)?;
+        drop(document_working);
+        drop(parser_working);
+        drop(error_working);
+        runtime.seal(audit).map_err(capture_failure)?;
+        runtime.check_live().map_err(capture_failure)?;
+        context.admit_read_completion()?;
+        self.sessions.publish_covered(publication)?;
+        // The inline model has dropped, and result_payload made capacity equal
+        // to length under original Document working admission. The framework's
+        // pre-dispatch result reservation covers these returned bytes through
+        // actual PreparedResult ownership/settlement; no Open runtime or Job
+        // back-reference is retained by the Session or response.
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: Some(id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+}
+
+impl PluginSessions for HudiAdapter {
+    fn release_session(&self, session_id: &str) {
+        self.sessions.release_session(session_id);
+    }
+
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.sessions.release_owner(owner);
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -5,6 +5,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a generic local Hudi properties-only Open plugin with inline decoded
+  occurrences and original hex/Bytes pages, a development selection and bounded
+  descriptor-backed capture. Scoped properties-only native qualification is
+  recorded at `c64fb874`;
+  timeline/snapshot inspection, Preview and Query remain unfinished.
+
 - Add an isolated exact-source Hudi dependency probe on DF55.1/Arrow59.3, with
   complete source inventories, an optional-Lance patch, independent locked
   graph and five fresh-fixture/control tests. COW and MOR compatibility results

@@ -67,6 +67,10 @@ mod avro_documents;
 #[path = "host_query_tests/delta_host_tests.rs"]
 mod delta_documents;
 
+#[cfg(feature = "plugin-hudi")]
+#[path = "host_query_tests/hudi_host_tests.rs"]
+mod hudi_documents;
+
 #[cfg(feature = "plugin-iceberg")]
 #[path = "host_query_tests/iceberg_host_tests.rs"]
 mod iceberg_documents;
@@ -1693,6 +1697,8 @@ struct OutcomeStatements {
 ///   --features plugin-avro,query record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-iceberg record_browser_mock_payloads -- --ignored
+/// cargo test -p prisena-default-worker --lib --no-default-features \
+///   --features plugin-hudi record_browser_mock_payloads -- --ignored
 /// ```
 #[cfg(any(
     feature = "plugin-parquet",
@@ -1700,11 +1706,26 @@ struct OutcomeStatements {
     feature = "plugin-orc",
     feature = "plugin-avro",
     feature = "plugin-delta",
+    feature = "plugin-hudi",
     feature = "plugin-iceberg"
 ))]
 #[test]
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
+    #[cfg(feature = "plugin-hudi")]
+    {
+        let hosted = HostedPlugin::start("hudi");
+        let (session, open) = hudi_documents::recording_payload(&hosted);
+        record_open_document_payloads(
+            &hosted,
+            "hudi",
+            "hudi-properties-only",
+            ("hudi.open.v1", session, open),
+            "",
+            None,
+            |_| {},
+        );
+    }
     #[cfg(feature = "plugin-iceberg")]
     {
         let (root, metadata) = iceberg_documents::recording();

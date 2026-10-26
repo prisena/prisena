@@ -20,9 +20,10 @@ currently selectable in the application. Its bounded metadata protocol
 [leaf](crates/prisena-paimon/README.md) is an implemented prerequisite.
 
 Local read-only Hudi is now planned through that same plugin path
-([execution plan](docs/HUDI_PLUGIN_PLAN.md)). Its Open/inspection and COW/MOR
-Preview/SQL stages are not implemented or accepted yet. No Hudi write or
-Generate capability is planned.
+([execution plan](docs/HUDI_PLUGIN_PLAN.md)). A properties-only Open source
+slice in `hudi-development.json` has scoped local native qualification at
+`c64fb874` ([native record](docs/research/hudi-properties-native-verification-20261026.md)). Timeline/snapshot inspection and COW/MOR Preview/SQL remain
+unfinished. No Hudi write or Generate capability is planned.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
