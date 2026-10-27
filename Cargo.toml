@@ -15,6 +15,7 @@ members = [
     "crates/prisena-csv",
     "crates/prisena-default-worker",
     "crates/prisena-delta",
+    "crates/prisena-duckdb",
     "crates/prisena-generator",
     "crates/prisena-hudi",
     "crates/prisena-json",
