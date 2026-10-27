@@ -1703,9 +1703,7 @@ fn exact_source_header_payment_refuses_one_less_before_any_capture_and_keeps_ori
             assert_eq!(ledger.used.load(Ordering::Acquire), 256);
             drop(error);
         } else {
-            let captured = captured
-                .ok()
-                .expect("exact prior Header payment admits real capture");
+            let captured = captured.expect("exact prior Header payment admits real capture");
             assert_eq!(captured.admitted.header_permit._requested as u64, q);
             assert_eq!(control.inner.requests[1], q);
             drop(captured);
