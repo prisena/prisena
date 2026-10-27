@@ -9085,7 +9085,7 @@ mod tests {
                     None
                 }
             })
-            .filter(|stat| stat.st_dev == id.0 as _ && stat.st_ino == id.1 as _)
+            .filter(|stat| stat.st_dev == id.0 as libc::dev_t && stat.st_ino == id.1 as libc::ino_t)
             .count()
     }
 
