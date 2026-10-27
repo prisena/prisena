@@ -156,6 +156,16 @@ exit0 and are waited; private state is removed afterward, and Docker wait/remove
 explicit absence completes. The122 source/artifact inputs, core14, tools and
 emitted consumer classes remain stable. Compact hashes and limits are in the
 [verification record](../../spikes/hdfs-jdk-metadata/positive/healthy-red-verification.json).
-The harness passes only its expected failing-query observation. No handler,
-metadata GREEN, protected exchange, SASL/HDFS or full authentication is qualified;
-the successful case must be implemented next in a separate frozen cohort.
+The harness passes only its expected failing-query observation. The handler was
+absent at that RED; metadata GREEN, protected exchange, SASL/HDFS and full
+authentication remain unqualified by that run.
+
+The selected31-line provider case is now implemented after the real RED and
+passes its [separate compile-only cohort](../../spikes/hdfs-jdk-metadata/metadata-build-verification.json).
+Removing the exact insertion restores every original context byte. Original and
+derivative compiles preserve all138 original diagnostic tuples under the exact
+line map; nested classes and the enum are unchanged. Final replay B has stable
+source14, classes/JARs and actual owned-container retirement, and matches the
+prior run's artifact bytes. It constructs no GSS context or successful metadata
+inquiry. Step5's genuine same-context metadata/freshness and confidential-message
+observations remain open before this finite prototype can be resolved.

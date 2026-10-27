@@ -84,8 +84,9 @@ with exact identities/mechanism and required effective services, then the new
 acceptor inquiry refuses with UNAVAILABLE while its provider case remains absent.
 The source-bound122-input cohort, actual loopback KDC sockets, eight child waits
 and owned Docker removal are verified. This is a missing-feature observation,
-not successful metadata, SASL/HDFS or application qualification; the provider case
-and same-context positive metadata/protected-message checks remain unfinished.
+not successful metadata, SASL/HDFS or application qualification. The provider
+case is now implemented and passes its [source-bound compile checks](../spikes/hdfs-jdk-metadata/metadata-build-verification.json).
+The same-context successful metadata/protected-message checks remain unfinished.
 
 ## Staged implementation
 

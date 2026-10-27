@@ -6,7 +6,7 @@
     "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
     "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3"
   },
-  "scope": "phase A only: original/enum-only JDK patch compilation and public enum/module-resource probes; no GSS provider/context/authentication",
+  "scope": "explicit metadata-build source/compiler/enum-resource mode after genuine healthy UNAVAILABLE RED; successful case compiled only, no GSS context/authentication in this builder",
   "javaModulesSha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a",
   "javaReleaseSha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e",
   "jdkSourceCommit": "20a272cada273ceeec432dc027ddb62a93304143",
@@ -33,6 +33,44 @@
     "onlyCategory": "internal proprietary API and may be removed in a future release",
     "derivativeMustMatchExactNormalizedSourceBoundBaseline": true,
     "enumAndOwnConsumerKeepWerror": true,
-    "upstreamWarningExceptionReviewedByRoot": true
+    "upstreamWarningExceptionReviewedByRoot": true,
+    "normalizedTextSha256": "036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e"
+  },
+  "allowedBuildPhases": [
+    "metadata-build"
+  ],
+  "reviewedMetadataCompilerException": {
+    "phase": "metadata-build",
+    "sourceSha256": "3956f1e6b2951d8673196a706da9336ad900465c3e89c2d97dc85bc99bb78811",
+    "originalSourceSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+    "insertion": {
+      "modulePath": "java.security.jgss/sun/security/jgss/krb5/Krb5Context.java",
+      "originalLine": 1483,
+      "addedLines": 31,
+      "bytes": 1804,
+      "sha256": "034a9bfac1d82b56eb132976a9a99e73250b3877349cb980dc4bdf16cde07a60",
+      "originalSourceSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+      "modifiedSourceSha256": "3956f1e6b2951d8673196a706da9336ad900465c3e89c2d97dc85bc99bb78811",
+      "originalPrefixSha256": "f8553448037172ac924440bc2627113e230df0b368ed3a010b571b193c098dce",
+      "originalSuffixSha256": "eaae3c22082d4da6408dc83a64cda9f7bb632e037d6230bfd74a430c56ace76b"
+    },
+    "originalNormalizedTextSha256": "036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e",
+    "requiredCompleteDiagnosticCount": 138,
+    "allOriginalTupleOrderSourceLinesColumnsMessagesPreserved": true,
+    "inverseLineMapMustMatchExactOriginalBaseline": true,
+    "insertedOrAdditionalDiagnosticsRefused": true,
+    "lintRetained": "all",
+    "maxWarnings": 1000,
+    "omitWerrorOnlyForThisReviewedDerivative": true,
+    "newDiagnosticsRequireExplicitSourceBoundReview": true,
+    "enumAndOwnConsumerKeepWerror": true,
+    "rootSelectedSourcePlanSha256": "5c10e2305554b3933c66d1dae7e0aa027f9ed67fc1e8c215bbdc3e5245272539",
+    "genuineHealthyRedParentAuditSha256": "275f8aa97da120fc0af9153b6177a4f36a73f14d28ebc88dc23ca7b3069005f9"
+  },
+  "unchangedEnumDerivative": {
+    "sourceSha256": "04ff6267c6c90e1a485647ccab77bf2e71d0d85da210f4e45557ee94a764ebfb",
+    "classSha256": "91e2dc6ac1c17b331080e71b31e053050c5ef1312ee33fef48735cc8aefd8a01",
+    "moduleJarSha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+    "observedInPriorEnumOnlyParentReplay": true
   }
 }

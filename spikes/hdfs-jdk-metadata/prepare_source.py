@@ -8,10 +8,10 @@ from pathlib import Path
 import stat
 
 COMMIT = "20a272cada273ceeec432dc027ddb62a93304143"
-STAGE = "enum-only-after-public-missing-selector-red"
+STAGE = "metadata-case-after-genuine-healthy-unavailable-red"
 SELECTOR = "PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1"
 SELECTOR_IMPLEMENTED = True
-METADATA_CASE_IMPLEMENTED = False
+METADATA_CASE_IMPLEMENTED = True
 MODULE_PATHS = (
     "java.security.jgss/sun/security/jgss/krb5/Krb5Context.java",
     "jdk.security.jgss/com/sun/security/jgss/InquireType.java",
@@ -127,9 +127,70 @@ ENUM_DECLARATION = """    /**
     PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1,
 """
 
+CONTEXT_INSERTION_LINE = 1483
+CONTEXT_CASE = """            case "PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1": {
+                if (initiator || key == null || cipherHelper == null
+                        || keySrc < SESSION_KEY
+                        || keySrc > ACCEPTOR_SUBKEY) {
+                    throw new GSSException(GSSException.UNAVAILABLE, -1,
+                            "Prisena prototype context metadata unavailable");
+                }
+                final int metadataEnctype = key.getEType();
+                final byte[] metadataKeyBytes = key.getBytes();
+                if (metadataEnctype <= 0 || metadataKeyBytes == null
+                        || metadataKeyBytes.length == 0
+                        || cipherHelper.getEType() != metadataEnctype) {
+                    throw new GSSException(GSSException.UNAVAILABLE, -1,
+                            "Prisena prototype context metadata unavailable");
+                }
+                final int metadataStoredFlags = (credDelegState ? 0x01 : 0)
+                        | (mutualAuthState ? 0x02 : 0)
+                        | (replayDetState ? 0x04 : 0)
+                        | (sequenceDetState ? 0x08 : 0)
+                        | (confState ? 0x10 : 0)
+                        | (integState ? 0x20 : 0);
+                final int metadataDelegatedPresent = delegatedCred != null ? 1 : 0;
+                final int metadataEffectiveFlags = (metadataStoredFlags & 0x33)
+                        | ((metadataStoredFlags & 0x0c) != 0 ? 0x0c : 0)
+                        | (metadataDelegatedPresent == 1 ? 0x01 : 0);
+                return new int[] {
+                    1, 1, 1, metadataEnctype, metadataKeyBytes.length,
+                    keySrc, metadataStoredFlags, metadataEffectiveFlags,
+                    metadataDelegatedPresent
+                };
+            }
+"""
+CONTEXT_ANCHOR = '                    throw gsse;\n                }\n        }\n        throw new GSSException(GSSException.UNAVAILABLE, -1,\n                "Inquire type not supported.");'
+CONTEXT_ANCHOR_PREFIX = '                    throw gsse;\n                }\n'
+
+
+def metadata_insertion(originals, modified):
+    original = originals[MODULE_PATHS[0]].decode("utf-8")
+    if original.count(CONTEXT_ANCHOR) != 1:
+        raise ValueError("exact original context insertion anchor required")
+    at = original.index(CONTEXT_ANCHOR) + len(CONTEXT_ANCHOR_PREFIX)
+    if original[:at].count("\n") + 1 != CONTEXT_INSERTION_LINE:
+        raise ValueError("selected original insertion line differs")
+    expected = (original[:at] + CONTEXT_CASE + original[at:]).encode("utf-8")
+    if modified[MODULE_PATHS[0]] != expected or CONTEXT_CASE.count("\n") != 31:
+        raise ValueError("exact selected metadata insertion differs")
+    return {"modulePath": MODULE_PATHS[0], "originalLine": CONTEXT_INSERTION_LINE,
+            "addedLines": CONTEXT_CASE.count("\n"), "bytes": len(CONTEXT_CASE.encode("utf-8")),
+            "sha256": digest(CONTEXT_CASE.encode("utf-8")),
+            "originalSourceSha256": digest(originals[MODULE_PATHS[0]]),
+            "modifiedSourceSha256": digest(modified[MODULE_PATHS[0]]),
+            "originalPrefixSha256": digest(original[:at].encode("utf-8")),
+            "originalSuffixSha256": digest(original[at:].encode("utf-8"))}
+
 
 def modified_sources(originals):
     modified = dict(originals)
+    context = originals[MODULE_PATHS[0]].decode("utf-8")
+    if context.count(CONTEXT_ANCHOR) != 1:
+        raise ValueError("exact original context insertion anchor required")
+    at = context.index(CONTEXT_ANCHOR) + len(CONTEXT_ANCHOR_PREFIX)
+    modified[MODULE_PATHS[0]] = (context[:at] + CONTEXT_CASE + context[at:]).encode("utf-8")
+    metadata_insertion(originals, modified)
     path = MODULE_PATHS[1]
     original = originals[path].decode("utf-8")
     anchor = "    KRB5_GET_KRB_CRED,\n}"
@@ -164,6 +225,7 @@ def changes_manifest(originals, modified, patch):
             "stage": STAGE, "selectedPrototypeSelector": SELECTOR,
             "selectorImplemented": SELECTOR_IMPLEMENTED,
             "metadataCaseImplemented": METADATA_CASE_IMPLEMENTED,
+            "metadataCaseInsertion": metadata_insertion(originals, modified),
             "changedFileCount": sum(i["changed"] for i in files), "files": files,
             "patch": {"path": "controlled-source.patch", "bytes": len(patch), "sha256": digest(patch)},
             "preparedSourceFiles": prepared}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase A: two JDK source overlays and public enum/resources, never a context."""
+"""Explicit metadata-build source overlays and public enum/resources; successful metadata case is never executed here."""
 import hashlib
 import json
 import os
@@ -23,6 +23,8 @@ EXPECTED_CLASSES={
  ['Krb5Context','Krb5Context$1','Krb5Context$2','Krb5Context$3','Krb5Context$KerberosSessionKey']}
 EXPECTED_CLASSES.add('jdk.security.jgss/com/sun/security/jgss/InquireType.class')
 commands=[]
+PRISTINE_CONTEXT_SHA='035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64'
+REVIEWED_BASELINE_SHA='036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e'
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def save(name,value):
@@ -72,8 +74,17 @@ def inventory():
  source=files(SRC)
  if sum(v['bytes'] for v in source.values())>4194304:raise RuntimeError('input snapshot exceeds4MiB')
  declared=json.loads((SRC/'source-changes.json').read_text())
- if declared['metadataCaseImplemented'] or declared['selectedPrototypeSelector']!='PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1':
-  raise RuntimeError('phase A forbids a metadata case or a different selector')
+ if declared['selectedPrototypeSelector']!='PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1':
+  raise RuntimeError('different prototype selector refused')
+ if phase not in cohort.get('allowedBuildPhases',['control-red','enum-green']):
+  raise RuntimeError('phase not admitted by this exact source/compiler cohort')
+ if phase=='metadata-build':
+  if not declared['metadataCaseImplemented'] or declared['stage']!='metadata-case-after-genuine-healthy-unavailable-red':
+   raise RuntimeError('metadata-build requires its exact post-healthy-RED source stage')
+  if declared.get('metadataCaseInsertion')!=cohort['reviewedMetadataCompilerException']['insertion']:
+   raise RuntimeError('declared metadata insertion differs from reviewed compiler cohort')
+ elif declared['metadataCaseImplemented']:
+  raise RuntimeError('phase A forbids a metadata case')
  prepared=SRC/'prepared'
  allowed=set(declared['preparedSourceFiles'])|{'preparation-manifest.json'}
  if set(files(prepared))!=allowed:raise RuntimeError('prepared exact-source allowlist mismatch')
@@ -82,46 +93,99 @@ def inventory():
   if (sha(q),q.stat().st_size,oct(stat.S_IMODE(q.stat().st_mode)))!=(item['sha256'],item['bytes'],item['mode']):
    raise RuntimeError('prepared source bytes/mode differ')
  context=MODULE_FILES['java.security.jgss']
- if (prepared/'control'/'java.security.jgss'/context).read_bytes()!=(prepared/'modified'/'java.security.jgss'/context).read_bytes():
+ if phase=='metadata-build':
+  context_source_policy('control',prepared/'control'/'java.security.jgss'/context)
+  context_source_policy('modified',prepared/'modified'/'java.security.jgss'/context)
+  enum=prepared/'modified'/'jdk.security.jgss'/MODULE_FILES['jdk.security.jgss']
+  if sha(enum)!=cohort['unchangedEnumDerivative']['sourceSha256']:
+   raise RuntimeError('metadata-build must preserve the already-appended enum source')
+ elif (prepared/'control'/'java.security.jgss'/context).read_bytes()!=(prepared/'modified'/'java.security.jgss'/context).read_bytes():
   raise RuntimeError('phase A forbids changing Krb5Context')
  return {'sourceFiles':source,'toolsSha256':tools,'javaModulesSha256':cohort['javaModulesSha256'],
          'javaReleaseSha256':cohort['javaReleaseSha256'],'jdkLegalFiles':legal,'classpathExternalJars':[]}
 
+def context_source_policy(kind,source):
+ cohort=json.loads((SRC/'cohort.json').read_text())
+ actual=sha(source)
+ if kind=='control' or phase!='metadata-build':
+  if actual!=PRISTINE_CONTEXT_SHA:
+   raise RuntimeError('pristine context diagnostic exception source differs')
+  return {'sourceSha256':actual,'insertionLine':None,'addedLines':0}
+ policy=cohort['reviewedMetadataCompilerException']
+ if (policy['phase']!='metadata-build' or actual!=policy['sourceSha256']
+     or policy['originalSourceSha256']!=PRISTINE_CONTEXT_SHA
+     or policy['originalNormalizedTextSha256']!=REVIEWED_BASELINE_SHA
+     or policy['requiredCompleteDiagnosticCount']!=138):
+  raise RuntimeError('exact reviewed derivative diagnostic source/policy differs')
+ mapping=policy['insertion']
+ if (mapping['modulePath']!='java.security.jgss/'+MODULE_FILES['java.security.jgss']
+     or mapping['originalLine']!=1483 or mapping['addedLines']!=31
+     or mapping['originalSourceSha256']!=PRISTINE_CONTEXT_SHA
+     or mapping['modifiedSourceSha256']!=actual):
+  raise RuntimeError('exact reviewed derivative insertion mapping differs')
+ original=SRC/'prepared'/'control'/'java.security.jgss'/MODULE_FILES['java.security.jgss']
+ if sha(original)!=PRISTINE_CONTEXT_SHA:raise RuntimeError('exact pristine source control differs')
+ original_bytes=original.read_bytes();derived=source.read_bytes()
+ lines=derived.splitlines(keepends=True);start=mapping['originalLine']-1;count=mapping['addedLines']
+ inserted=b''.join(lines[start:start+count]);prefix=b''.join(lines[:start]);suffix=b''.join(lines[start+count:])
+ if (len(inserted)!=mapping['bytes'] or hashlib.sha256(inserted).hexdigest()!=mapping['sha256']
+     or hashlib.sha256(prefix).hexdigest()!=mapping['originalPrefixSha256']
+     or hashlib.sha256(suffix).hexdigest()!=mapping['originalSuffixSha256']
+     or prefix+suffix!=original_bytes or inserted.count(b'\n')!=count):
+  raise RuntimeError('removing exact reviewed insertion did not reproduce pristine source')
+ return {'sourceSha256':actual,'insertionLine':mapping['originalLine'],'addedLines':count,
+         'insertion':mapping,'exactInsertionRemovalRestoresPristine':True}
+
 def context_diagnostics(kind,module_source,result):
  text=(OUT/(kind+'-java.security.jgss-compile.stderr')).read_text()
  source=module_source/MODULE_FILES['java.security.jgss']
- if sha(source)!='035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64':
-  raise RuntimeError('reviewed diagnostic exception is only for unchanged pristine context')
+ policy=context_source_policy(kind,source)
  prefix=str(source)
  pattern=re.compile(r'^'+re.escape(prefix)+r':(\d+): warning: (.+)$',re.MULTILINE)
  matches=list(pattern.finditer(text));summary=re.search(r'^(\d+) warnings\s*$',text,re.MULTILINE)
  if result['exitCode'] or result['stdoutBytes'] or len(matches)!=138 or not summary or int(summary.group(1))!=138:
-  raise RuntimeError('full pristine warning baseline count/status unknown or changed')
+  raise RuntimeError('full reviewed warning baseline count/status unknown or changed')
  if not text.startswith(prefix+':') or bool(text[summary.end():].strip()) or 'only showing the first' in text:
-  raise RuntimeError('pristine diagnostics truncated or contain trailing output')
+  raise RuntimeError('reviewed diagnostics truncated or contain trailing output')
  if re.search(r'^(?:Note:|error:|warning:)|: error:',text,re.MULTILINE):
   raise RuntimeError('unreviewed diagnostic category or error')
- source_lines=source.read_text().splitlines();items=[]
+ source_lines=source.read_text().splitlines();items=[];mapped_items=[]
+ def original_line(line):
+  boundary=policy['insertionLine'];count=policy['addedLines']
+  if boundary is None or line<boundary:return line
+  if line<boundary+count:raise RuntimeError('new diagnostic in metadata insertion requires source-bound review')
+  return line-count
  for index,match in enumerate(matches):
   message=match.group(2)
   if not re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_.$]* is internal proprietary API and may be removed in a future release',message):
-   raise RuntimeError('new pristine warning category')
+   raise RuntimeError('new reviewed-source warning category')
   end=matches[index+1].start() if index+1<len(matches) else summary.start()
   lines=text[match.end():end].strip('\n').splitlines()
   if len(lines)!=2 or '^' not in lines[1] or lines[1].strip()!='^':
    raise RuntimeError('unexpected diagnostic source/caret shape')
   line=int(match.group(1))
   if line<1 or line>len(source_lines) or lines[0]!=source_lines[line-1]:
-   raise RuntimeError('warning is not bound to exact pristine source line')
-  items.append({'line':line,'column':lines[1].index('^')+1,'message':message,'sourceLine':source_lines[line-1]})
+   raise RuntimeError('warning is not bound to exact actual source line')
+  item={'line':line,'column':lines[1].index('^')+1,'message':message,'sourceLine':source_lines[line-1]}
+  items.append(item);mapped_items.append({**item,'line':original_line(line)})
  normalized=text.replace(prefix,'PRISTINE_Krb5Context.java')
+ mapped=pattern.sub(lambda m:prefix+':'+str(original_line(int(m.group(1))))+': warning: '+m.group(2),text)
+ mapped=mapped.replace(prefix,'PRISTINE_Krb5Context.java')
+ mapped_sha=hashlib.sha256(mapped.encode()).hexdigest()
+ if mapped_sha!=REVIEWED_BASELINE_SHA:
+  raise RuntimeError('mapped full diagnostic text differs from fixed reviewed pristine baseline')
+ if kind=='modified':
+  control=record['originalDiagnosticBaseline']
+  if mapped!=control['normalizedText'] or mapped_items!=control['warnings']:
+   raise RuntimeError('derivative changed original warning order/source/caret/message after exact line mapping')
  baseline={'module':'java.security.jgss','sourceSha256':sha(source),'warnings':items,'count':len(items),
            'normalizedText':normalized,'normalizedTextSha256':hashlib.sha256(normalized.encode()).hexdigest(),
            'stderrSha256':sha(OUT/(kind+'-java.security.jgss-compile.stderr')),
-           'onlyReviewedInternalProprietaryCategory':True,'completeNoTruncation':True}
+           'onlyReviewedInternalProprietaryCategory':True,'completeNoTruncation':True,
+           'sourceDiagnosticPolicy':policy,'mappedOriginalWarnings':mapped_items,
+           'mappedOriginalNormalizedText':mapped,'mappedOriginalNormalizedTextSha256':mapped_sha,
+           'all138OriginalDiagnosticTuplesPreserved':True,'newDiagnosticsAccepted':False}
  save(kind+'-java.security.jgss-diagnostic-baseline.json',baseline)
- if kind=='modified' and normalized!=record['originalDiagnosticBaseline']['normalizedText']:
-  raise RuntimeError('derivative introduced unexplained source-bound compiler diagnostics')
  return baseline
 
 def compile_overlay(kind):
@@ -139,7 +203,7 @@ def compile_overlay(kind):
   if module=='java.security.jgss':
    baseline=context_diagnostics(kind,module_source,result)
    record['originalDiagnosticBaseline' if kind=='control' else 'modifiedDiagnosticBaseline']=baseline
-  elif result['stderrBytes']:
+  elif result['stderrBytes'] or result['stdoutBytes']:
    raise RuntimeError('unexplained enum compiler diagnostics')
   if result['exitCode']:
    record['compileBlockedVariant']=kind;record['compileBlockedModule']=module
@@ -176,15 +240,18 @@ def probe(label,kind,require):
          'contextResourcesReadNotContextConstruction':True}
 
 phase=sys.argv[1]
-record={'scope':'phase A selector-only JDK module prototype; no successful metadata/context path',
+record={'scope':('metadata-build source/compiler/enum-resource prototype; successful case compiled but not executed'
+                 if phase=='metadata-build' else 'phase A selector-only JDK module prototype; no successful metadata/context path'),
  'phase':phase,'commands':commands,'providerOrContextConstructedByConsumer':False,
  'authenticationExecuted':False,'credentialApiExecuted':False,'gssSaslExecuted':False,
  'servicesStarted':False,'dataNetworkTrafficExecuted':False,'metadataCaseSuccessQualified':False,
  'sourceTemurinBinaryEquivalenceClaimed':False,'fullJdkSourceOrNativeClosureQualified':False,
+ 'metadataCaseCompiledButNotExecuted':False,
+ 'successfulMetadataRuntimeBranchExecuted':False,
  'passed':False,'expectedPublicSelectorRedObserved':False}
 before=None
 try:
- if phase not in ['control-red','enum-green']:raise RuntimeError('finite phase required')
+ if phase not in ['control-red','enum-green','metadata-build']:raise RuntimeError('finite phase required')
  Path('/tmp/metadata-home').mkdir(mode=0o700)
  before=inventory();save('artifact-before.json',before)
  version=command('java-version',[str(JAVA/'java'),'-version'])
@@ -195,7 +262,8 @@ try:
    '--system','/opt/java/openjdk','--add-modules','jdk.security.jgss','-proc:none','-implicit:none',
    '-encoding','UTF-8','-g:source,lines','-Xlint:all','-Werror','-classpath',str(consumer),
    '-d',str(consumer),str(SRC/'tests/MetadataPreconditions.java')])
- if compiled['exitCode']:raise RuntimeError('public consumer compilation failed')
+ if compiled['exitCode'] or compiled['stdoutBytes'] or compiled['stderrBytes']:
+  raise RuntimeError('public consumer compilation failed or emitted unexplained diagnostics')
  record['consumerBefore']=files(consumer)
  if set(record['consumerBefore'])!={'MetadataPreconditions.class'}:raise RuntimeError('exact public consumer class allowlist')
  record['rawInstalled']=probe('raw-installed',None,False)
@@ -215,7 +283,21 @@ try:
   if record['modified']['command']['exitCode']:raise RuntimeError('modified public selector still missing or invalid')
   record['modifiedClassesAfter']=class_files(OUT/'modified')
   if record['modifiedClassesBefore']!=record['modifiedClassesAfter']:raise RuntimeError('modified class bytes changed')
-  if any(record['controlClassesBefore'][n]!=record['modifiedClassesBefore'][n] for n in EXPECTED_CLASSES if n.startswith('java.security.jgss/')):
+  if phase=='metadata-build':
+   context_classes={n for n in EXPECTED_CLASSES if n.startswith('java.security.jgss/')}
+   outer='java.security.jgss/sun/security/jgss/krb5/Krb5Context.class'
+   if any(record['controlClassesBefore'][n]!=record['modifiedClassesBefore'][n] for n in context_classes-{outer}):
+    raise RuntimeError('metadata insertion changed an original nested/anonymous context class')
+   if record['controlClassesBefore'][outer]==record['modifiedClassesBefore'][outer]:
+    raise RuntimeError('metadata derivative did not change the outer context class')
+   enum='jdk.security.jgss/com/sun/security/jgss/InquireType.class'
+   expected=json.loads((SRC/'cohort.json').read_text())['unchangedEnumDerivative']['classSha256']
+   if record['modifiedClassesBefore'][enum]['sha256']!=expected:
+    raise RuntimeError('already-appended enum class changed from source-bound phase-A artifact')
+   record['metadataCaseCompiledButNotExecuted']=True
+   record['metadataBuildClassChecks']={'exactSixClassSet':True,'fourNestedContextClassesUnchanged':True,
+     'outerContextClassChanged':True,'alreadyAppendedEnumClassUnchanged':True}
+  elif any(record['controlClassesBefore'][n]!=record['modifiedClassesBefore'][n] for n in EXPECTED_CLASSES if n.startswith('java.security.jgss/')):
    raise RuntimeError('unchanged phase-A context classes differ')
   record['productionJars']={}
   for module in MODULE_FILES:
@@ -228,6 +310,9 @@ try:
    allowed={n.removeprefix(module+'/') for n in EXPECTED_CLASSES if n.startswith(module+'/')}|{'META-INF/MANIFEST.MF'}
    if set(entries)!=allowed:raise RuntimeError('overlay JAR exact class allowlist')
    record['productionJars'][module]={'sha256':sha(jar),'entries':entries}
+   if phase=='metadata-build' and module=='jdk.security.jgss':
+    expected=json.loads((SRC/'cohort.json').read_text())['unchangedEnumDerivative']['moduleJarSha256']
+    if sha(jar)!=expected:raise RuntimeError('already-appended enum module JAR changed')
   record['passed']=True
  record['consumerAfter']=files(consumer)
  if record['consumerBefore']!=record['consumerAfter']:raise RuntimeError('public consumer class changed during probes')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One owned network-none exact-image compiler; only the explicit JDK phase-A source set is snapshotted."""
+"""One owned network-none exact-image compiler; explicit source-only metadata-build phase, never authentication."""
 import argparse
 import datetime
 import hashlib
@@ -70,7 +70,7 @@ def main():
     parser.add_argument('--docker-cli', required=True, type=Path)
     parser.add_argument('--docker-socket', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--phase',required=True,choices=['control-red','enum-green'])
+    parser.add_argument('--phase',required=True,choices=['control-red','enum-green','metadata-build'])
     args = parser.parse_args()
     if not args.docker_cli.is_absolute() or not args.docker_socket.is_absolute():
         parser.error('explicit absolute local Docker CLI and Unix socket required')
@@ -92,6 +92,9 @@ def main():
     if snapshot.exists():
         parser.error('fresh independent source snapshot path required')
     before = source_state(root)
+    cohort = json.loads((root / 'cohort.json').read_text())
+    if args.phase not in cohort.get('allowedBuildPhases', ['control-red','enum-green']):
+        parser.error('phase not admitted by this exact source/compiler cohort; historical phase A requires its original source commit')
     out.mkdir(mode=0o700)
     config = out / 'docker-config'
     cli = [str(docker_path), '--config', str(config), '--host', host]
@@ -101,9 +104,11 @@ def main():
         return subprocess.run(cli + parts, env=environment, capture_output=True,
                               text=True, timeout=timeout)
 
-    name = 'prisena-jdk-phase-a-' + uuid.uuid4().hex[:12]
-    label = 'org.prisena.jdk.phase-a.owner'
-    record = {'scope': 'phase-A original/enum-only JDK compiler/public-resource probes; no provider/context/authentication',
+    name = 'prisena-jdk-metadata-build-' + uuid.uuid4().hex[:12]
+    label = 'org.prisena.jdk.metadata-build.owner'
+    record = {'scope': ('metadata-build original/metadata-derivative compiler/public-enum-resource probes; no provider/context/authentication'
+                        if args.phase == 'metadata-build' else
+                        'historical phase-A original/enum-only compiler/public-resource probes; no provider/context/authentication'),
               'phase':args.phase,
               'startedAtUtc': stamp(), 'containerName': name, 'ownershipLabel': label,
               'imageRequested': IMAGE, 'dockerHost': host, 'dockerCli': str(docker_path),
