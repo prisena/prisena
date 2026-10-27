@@ -60,7 +60,7 @@ impl Drop for Runtime {
 }
 fn output() -> AdapterResult {
     AdapterResult {
-        private_result: vec![42],
+        private_result: vec![42].into(),
         published_session_id: None,
         query_run: None,
         generation_result: None,
