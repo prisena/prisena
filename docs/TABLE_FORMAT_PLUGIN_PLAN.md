@@ -3554,3 +3554,24 @@ Validation failures retain the original whole owning error. No budget ceiling
 or invoice amount changes, and the earlier Header/key-slot alternative is not
 implemented. New checkpoint/alias and numeric q/q-minus-one tests remain
 UNCOMPILED_UNRUN; the actual three Opens and full qualification must rerun.
+
+
+#### Delta error-control layout source repair (2026-10-27)
+
+The candidate source narrows pure quote/EOF-refusal error domains and moves only
+the two large official owning causes into source-free paid error Boxes. Mapping
+projection, read-plan and fixup each prepay the actual kernel-error Box Layout;
+DV reserves its actual kernel-error Box Layout within the original decoder quote
+before the official decoder. Cause-Box-before-receipt field order preserves the
+original W through both error payload destruction and Box deallocation, and
+through all aliases. No source policy,
+scalar/profile limit, C/P/W capacity, dependency or row permission changes.
+
+New tests cover allocation-free quote refusal, preserved typed quote causes,
+q−1 refusal before each error Box request, exact allocator-request size, original
+cause identity in the error chain, cause-before-W drop, actual Box deallocation before refund and last-alias account
+zero, plus independent plan/batch error-owner terms and small native error
+controls. At source preparation these tests are **UNCOMPILED_UNRUN**. Existing
+actual f32 selected Worker/Iceberg successes and its failed strict output remain
+historical; they are not relabelled as qualification of these layouts. Fresh
+compiled tests/strict and applicable source/artifact/native gates remain due.

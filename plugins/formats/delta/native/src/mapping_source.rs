@@ -175,7 +175,7 @@ pub(super) fn validate_history<'a>(
 }
 
 pub(super) fn paid(cause: delta_kernel::Error, fee: WorkingLease) -> RangeError {
-    RangeError::Mapping { cause, _fee: fee }
+    RangeError::mapping(cause, fee)
 }
 /// Pure result owner. No HeldRangeScope, Task or engine backedge. Actual
 /// metadata helper owner and original W remain until the last forwarded alias.
@@ -292,6 +292,9 @@ pub(super) fn prepare(
     let amount = native_layout::mapped_projection_bytes(physical)
         .and_then(|n| {
             n.checked_add(native_layout::arc_bytes::<ReadPlan>()?)
+                // StructType::project can fail before the plan quote. Its
+                // original projection lease pays this exact owning Box too.
+                .and_then(|n| n.checked_add(super::range_reader::mapping_failure_owner_bytes()))
                 .ok_or(native_layout::NativeLayoutError::Arithmetic)
         })
         .map_err(|_| RangeError::Invalid("mapped projection Layout"))?;

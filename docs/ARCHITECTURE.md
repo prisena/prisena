@@ -2298,3 +2298,20 @@ flat Rows invoice is paid before asking the bounded iterator; input buffers keep
 their original ownership and the final fixed sink keeps a distinct pure-result
 permit. This CPU path mints no source/Job/account authority or production profile.
 New companion Rust tests remain UNCOMPILED_UNRUN on the shared718 graph.
+
+
+### Delta source-free owning error controls (2026-10-27 source change)
+
+Pure DV/range/file-error quotation returns only its static refusal or Layout
+error; the actual caller restores the same typed native cause. Official mapping
+and DV errors box only the original kernel cause. Original W receipts remain
+in the outer native error, after the cause Box field, covering both payload
+Drop and the subsequent Box allocation deallocation. Each mapping projection,
+read-plan and batch-fixup prefix independently prepays the actual kernel-error
+Box Layout. DV replaces its old native-error control term with that actual
+Box Layout before official decoding. The error carries no source callback,
+Task, scope or new account. `Display` and `source()` still expose the original
+kernel cause; SDK checkpoint `Shared` identities and existing first-error
+owners are unchanged. Native range/error wrapper quotes use their actual
+resulting types. Fresh compiled Layout, unit and strict evidence is required;
+prior artifact/native results do not qualify this changed owner layout.

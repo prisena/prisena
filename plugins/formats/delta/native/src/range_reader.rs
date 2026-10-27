@@ -51,7 +51,8 @@ pub enum RangeError {
     Invalid(&'static str),
     Funding(FundingError),
     Mapping {
-        cause: delta_kernel::Error,
+        // The Box is fully deallocated before its original W receipt drops.
+        cause: Box<delta_kernel::Error>,
         _fee: WorkingLease,
     },
     Source(TableReadError),
@@ -62,6 +63,19 @@ pub enum RangeError {
         cause: Box<dyn std::error::Error + Send + Sync>,
         payment: RangePayment,
     },
+}
+/// Only the actual kernel cause is boxed. Original W stays outside this Box,
+/// so it pays both payload Drop and the subsequent allocation deallocation.
+pub(super) fn mapping_failure_owner_bytes() -> usize {
+    std::alloc::Layout::new::<delta_kernel::Error>().size()
+}
+impl RangeError {
+    pub(super) fn mapping(cause: delta_kernel::Error, fee: WorkingLease) -> Self {
+        Self::Mapping {
+            cause: Box::new(cause),
+            _fee: fee,
+        }
+    }
 }
 /// Opaque original fixture owner; cloning extends the same payment only.
 #[derive(Clone)]
@@ -87,7 +101,7 @@ impl std::error::Error for RangeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Funding(e) => Some(e),
-            Self::Mapping { cause, .. } => Some(cause),
+            Self::Mapping { cause, .. } => Some(cause.as_ref()),
             Self::Source(e) => Some(e),
             Self::Checkpoint(e) => Some(e),
             Self::Paid { cause, .. } => Some(cause.as_ref()),
@@ -232,7 +246,11 @@ impl HeldTableInput {
             job,
             held: _,
         } = funding;
-        let storage = planning.reserve(range_scope_control_parts()?.total)?;
+        let storage = planning.reserve(
+            range_scope_control_parts()
+                .map_err(RangeError::Invalid)?
+                .total,
+        )?;
         let reads = QueryTableReads::new(
             &self.session.source,
             planning.clone(),
@@ -309,11 +327,10 @@ pub struct RangeScopeControlParts {
     pub engine_error_box: usize,
     pub total: usize,
 }
-pub fn range_scope_control_parts() -> Result<RangeScopeControlParts, RangeError> {
+pub fn range_scope_control_parts() -> Result<RangeScopeControlParts, &'static str> {
     use deltalake_core::delta_datafusion::native_layout;
     use std::mem::size_of;
-    let payment_arc = native_layout::arc_bytes::<Payment>()
-        .map_err(|_| RangeError::Invalid("range control Layout"))?;
+    let payment_arc = native_layout::arc_bytes::<Payment>().map_err(|_| "range control Layout")?;
     let job_error_box = size_of::<JobFailure>();
     let canceled_strings = "canceled".len() + "job".len();
     // PhysicalError/FooterError have fixed classifications; only Interrupted
@@ -330,7 +347,7 @@ pub fn range_scope_control_parts() -> Result<RangeScopeControlParts, RangeError>
     ]
     .into_iter()
     .try_fold(0usize, |n, next| n.checked_add(next))
-    .ok_or(RangeError::Invalid("range control arithmetic"))?;
+    .ok_or("range control arithmetic")?;
     Ok(RangeScopeControlParts {
         payment_arc,
         job_error_box,
@@ -346,7 +363,11 @@ pub(super) fn admit_joined_range_controls(
     planning: &QueryPlanningOwner,
 ) -> Result<JoinedRangeAdmission, RangeError> {
     Ok(JoinedRangeAdmission(
-        planning.reserve(range_scope_control_parts()?.total)?,
+        planning.reserve(
+            range_scope_control_parts()
+                .map_err(RangeError::Invalid)?
+                .total,
+        )?,
     ))
 }
 impl ReconciledProvider {

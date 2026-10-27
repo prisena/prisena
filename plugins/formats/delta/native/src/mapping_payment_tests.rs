@@ -13,7 +13,7 @@ use deltalake_core::parquet::arrow::{
 };
 use prisena_plugin_sdk::{
     blocking_source::{funded_blocking_batch_source, funded_source_execution_control_bytes},
-    query_funding::QueryPlanningOwner,
+    query_funding::{FundingError, QueryPlanningOwner},
 };
 use std::{
     collections::HashMap,
@@ -263,4 +263,140 @@ fn actual_partition_only_output_metadata_quote_does_not_depend_on_input_cm_field
     let (empty, requests) = observed(|| projection_metadata(&empty_schema).unwrap());
     assert_eq!(requests, Requests::default());
     assert_eq!(empty, 0); // COUNT has no target metadata to materialize.
+}
+
+// Caller-owned probe setup is outside the measured native Box request. Its Drop
+// observes the real pool while the original cause still owns its W receipts.
+struct ErrorCauseDrop(Box<dyn Fn() + Send + Sync>);
+impl std::fmt::Debug for ErrorCauseDrop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OriginalKernelCause")
+    }
+}
+impl std::fmt::Display for ErrorCauseDrop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("original kernel cause")
+    }
+}
+impl std::error::Error for ErrorCauseDrop {}
+impl Drop for ErrorCauseDrop {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+#[tokio::test]
+async fn actual_mapping_error_box_is_prepaid_and_cause_drops_before_original_w() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const P: usize = 32 * 1024;
+    for short in [true, false] {
+        let current = SessionContext::new();
+        let task = current.task_ctx();
+        let pool = task.memory_pool().clone();
+        let planning = QueryPlanningOwner::admit(&task, P).unwrap();
+        let at_cause_drop = Arc::new(AtomicUsize::new(0));
+        let seen = at_cause_drop.clone();
+        let same_pool = pool.clone();
+        let original = delta_kernel::Error::GenericError {
+            source: Box::new(ErrorCauseDrop(Box::new(move || {
+                seen.store(same_pool.reserved(), Ordering::Release);
+            }))),
+        };
+        let original = Mutex::new(Some(original));
+        let q = super::super::range_reader::mapping_failure_owner_bytes();
+        let w = funded_source_execution_control_bytes().unwrap() + q - usize::from(short);
+        let slot = Arc::new(Mutex::new(None));
+        let captured = slot.clone();
+        let schema = Arc::new(Schema::new(vec![Field::new("row", DataType::Int64, false)]));
+        let source =
+            funded_blocking_batch_source(schema, w, planning.clone(), move |_, _, working| {
+                let cause = original.lock().unwrap().take().expect("one actual factory");
+                let result = observed(|| working.reserve(q).map(|fee| paid(cause, fee)));
+                *captured.lock().unwrap() = Some(result);
+                Ok(Box::new(std::iter::empty()))
+            })
+            .unwrap();
+        let mut stream = source.execute(task.clone());
+        assert!(
+            std::future::poll_fn(|cx| stream.as_mut().poll_next(cx))
+                .await
+                .is_none()
+        );
+        source.drain.close_and_wait().await.unwrap();
+        let (result, requests): (Result<RangeError, FundingError>, Requests) =
+            slot.lock().unwrap().take().unwrap();
+        drop(stream);
+        drop(source);
+        drop(planning);
+        if short {
+            assert!(matches!(result, Err(FundingError::Capacity)));
+            assert_eq!(
+                requests,
+                Requests::default(),
+                "q-1 must precede Box allocation"
+            );
+            drop(result);
+            assert!(at_cause_drop.load(Ordering::Acquire) > 0);
+        } else {
+            let error = result.unwrap();
+            assert_eq!(requests, Requests { count: 1, bytes: q });
+            let cause = std::error::Error::source(&error).unwrap();
+            let pointer = cause as *const dyn std::error::Error as *const () as *const u8;
+            let original = cause
+                .downcast_ref::<delta_kernel::Error>()
+                .expect("same typed kernel cause");
+            assert!(
+                std::error::Error::source(original)
+                    .unwrap()
+                    .is::<ErrorCauseDrop>()
+            );
+            assert_eq!(error.to_string(), "Generic error: original kernel cause");
+            // This caller-paid Arc only tests aliases of the same actual error;
+            // production uses its existing first-error payment/Shared identity.
+            let error = Arc::new(error);
+            let alias = error.clone();
+            assert_eq!(pool.reserved(), P + w);
+            drop(error);
+            assert_eq!(pool.reserved(), P + w);
+            assert_eq!(at_cause_drop.load(Ordering::Acquire), 0);
+            let (_, at_box_deallocation) =
+                super::super::query_validation::tests::observed_deallocation(
+                    pointer,
+                    pool.as_ref(),
+                    || drop(alias),
+                );
+            assert_eq!(
+                at_box_deallocation,
+                Some(P + w),
+                "the actual kernel Box must deallocate before original W refunds"
+            );
+            assert_eq!(
+                at_cause_drop.load(Ordering::Acquire),
+                P + w,
+                "kernel payload must drop before either original receipt"
+            );
+        }
+        assert_eq!(pool.reserved(), 0);
+    }
+}
+
+#[test]
+fn plan_and_batch_each_quote_the_actual_mapping_failure_box_separately() {
+    let (requested, metadata) = fixture(true, "col-v");
+    let raw = RecordBatch::try_new(
+        metadata.schema().clone(),
+        vec![Arc::new(Int64Array::from(vec![7, 9]))],
+    )
+    .unwrap();
+    let ((plan, batch), requests) = observed(|| {
+        (
+            super::super::mapping_quote::plan(&requested, &metadata).unwrap(),
+            super::super::mapping_quote::batch(&requested, &raw).unwrap(),
+        )
+    });
+    assert_eq!(requests, Requests::default());
+    let exact = super::super::range_reader::mapping_failure_owner_bytes();
+    assert_eq!(plan.error_owner, exact);
+    assert_eq!(batch.error_owner, exact);
+    assert!(plan.total().unwrap() >= exact);
+    assert!(batch.total().unwrap() >= exact);
 }

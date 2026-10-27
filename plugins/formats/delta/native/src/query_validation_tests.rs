@@ -1,5 +1,8 @@
 //! Exact private helper requests on original P; no replacement source/account.
 use super::*;
+use deltalake_core::datafusion::execution::memory_pool::{
+    GreedyMemoryPool, MemoryPool, UnboundedMemoryPool,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -13,6 +16,79 @@ pub(in crate::checked_rows) struct Requests {
 }
 thread_local! {
     static REQUESTS: Cell<Option<Requests>> = const { Cell::new(None) };
+    static DEALLOCATION: Cell<*const DeallocationWatch<'static>> = const { Cell::new(std::ptr::null()) };
+}
+// Stack-only, synchronous and thread-scoped. Only these locked concrete pools
+// are accepted: both reserved() implementations are non-panicking atomic reads.
+// An arbitrary MemoryPool callback must never run inside GlobalAlloc::dealloc.
+enum ObservedPool<'a> {
+    Unbounded(&'a UnboundedMemoryPool),
+    Greedy(&'a GreedyMemoryPool),
+}
+impl ObservedPool<'_> {
+    fn reserved(&self) -> usize {
+        match self {
+            Self::Unbounded(pool) => pool.reserved(),
+            Self::Greedy(pool) => pool.reserved(),
+        }
+    }
+}
+struct DeallocationWatch<'a> {
+    pointer: *const u8,
+    pool: ObservedPool<'a>,
+    reserved: Cell<Option<usize>>,
+}
+fn deallocated(pointer: *const u8) {
+    let _ = DEALLOCATION.try_with(|slot| {
+        let watch = slot.get();
+        if !watch.is_null() {
+            // SAFETY: observed_deallocation installs a live stack borrow only
+            // on this thread and its RAII guard clears it before any unwind
+            // can drop that stack frame. No pointer escapes the callback.
+            let watch = unsafe { &*watch };
+            if pointer == watch.pointer {
+                watch.reserved.set(Some(watch.pool.reserved()));
+            }
+        }
+    });
+}
+/// Observe the real same-pool charge immediately before System deallocates
+/// one actual native cause Box. This never retains a payer or source itself.
+pub(in crate::checked_rows) fn observed_deallocation<T>(
+    pointer: *const u8,
+    pool: &dyn MemoryPool,
+    action: impl FnOnce() -> T,
+) -> (T, Option<usize>) {
+    struct Disarm;
+    impl Drop for Disarm {
+        fn drop(&mut self) {
+            DEALLOCATION.with(|slot| slot.set(std::ptr::null()));
+        }
+    }
+    let pool = if let Some(pool) = pool.downcast_ref::<UnboundedMemoryPool>() {
+        ObservedPool::Unbounded(pool)
+    } else {
+        ObservedPool::Greedy(
+            pool.downcast_ref::<GreedyMemoryPool>()
+                .expect("dealloc observation requires a locked atomic reserved() implementation"),
+        )
+    };
+    let watch = DeallocationWatch {
+        pointer,
+        pool,
+        reserved: Cell::new(None),
+    };
+    // Erase only the scoped borrow's lifetime; the guard below cannot outlive
+    // this stack frame, including action's panic path. Nested arms fail before
+    // replacing the outer pointer.
+    DEALLOCATION.with(|slot| {
+        assert!(slot.get().is_null());
+        slot.set((&watch as *const DeallocationWatch<'_>).cast());
+    });
+    let disarm = Disarm;
+    let result = action();
+    drop(disarm);
+    (result, watch.reserved.get())
 }
 struct RequestedAllocator;
 fn requested(bytes: usize) {
@@ -49,6 +125,7 @@ unsafe impl GlobalAlloc for RequestedAllocator {
         result
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        deallocated(ptr);
         unsafe { System.dealloc(ptr, layout) };
     }
 }
@@ -179,4 +256,26 @@ fn final_validation_exact_original_p_precedes_box_and_last_drop_and_one_use_take
         drop(planning);
         assert_eq!(task.memory_pool().reserved(), 0);
     }
+}
+
+#[test]
+fn native_box_deallocation_watch_disarms_on_unwind_and_nested_refusal_keeps_outer() {
+    let task = deltalake_core::datafusion::execution::TaskContext::default();
+    let pool = task.memory_pool().clone();
+    let first = Box::new(7u8);
+    let pointer = (&*first) as *const u8;
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        observed_deallocation(pointer, pool.as_ref(), || panic!("original observer probe"));
+    }));
+    assert!(panic.is_err());
+    DEALLOCATION.with(|slot| assert!(slot.get().is_null()));
+    let (_, before) = observed_deallocation(pointer, pool.as_ref(), || {
+        let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            observed_deallocation(pointer, pool.as_ref(), || ());
+        }));
+        assert!(nested.is_err());
+        drop(first);
+    });
+    assert_eq!(before, Some(0));
+    DEALLOCATION.with(|slot| assert!(slot.get().is_null()));
 }

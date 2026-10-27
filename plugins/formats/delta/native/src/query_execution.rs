@@ -1652,16 +1652,31 @@ struct FileErrorPayment {
     _original_c: Arc<super::ConstructorValuePayment>,
     _lease: PlanningLease,
 }
+// This quote cannot produce an owning native/kernel/source error. Adapt the
+// same closed cause only at the actual opener, after this allocation-free sum.
+#[derive(Debug)]
+enum FileErrorQuoteError {
+    RangeControl(&'static str),
+    Layout(native_layout::NativeLayoutError),
+}
+impl FileErrorQuoteError {
+    fn into_cause(self) -> NativeFailureCause {
+        match self {
+            Self::RangeControl(reason) => super::range_reader::RangeError::Invalid(reason).into(),
+            Self::Layout(cause) => cause.into(),
+        }
+    }
+}
 impl FileErrorPayment {
-    fn bytes() -> std::result::Result<usize, NativeFailureCause> {
-        let source =
-            super::range_reader::range_scope_control_parts().map_err(NativeFailureCause::from)?;
+    fn bytes() -> std::result::Result<usize, FileErrorQuoteError> {
+        let source = super::range_reader::range_scope_control_parts()
+            .map_err(FileErrorQuoteError::RangeControl)?;
         // PhysicalError/FooterError are fixed enums; only Interrupted carries
         // its already-paid cause. The outer native callback can additionally
         // own JobFailure+canceled Strings, PhysicalError and RangeError Boxes.
         // The SDK retains/quotes its own typed source/working failures.
         [
-            native_layout::arc_bytes::<Self>().map_err(NativeFailureCause::from)?,
+            native_layout::arc_bytes::<Self>().map_err(FileErrorQuoteError::Layout)?,
             std::mem::size_of::<FileFailure>(),
             source.job_error_box,
             source.canceled_strings,
@@ -1671,7 +1686,7 @@ impl FileErrorPayment {
         ]
         .into_iter()
         .try_fold(0usize, |n, term| {
-            n.checked_add(term).ok_or(NativeFailureCause::Layout(
+            n.checked_add(term).ok_or(FileErrorQuoteError::Layout(
                 native_layout::NativeLayoutError::Arithmetic,
             ))
         })
@@ -1717,7 +1732,9 @@ impl FileOpener for Opener {
         // simultaneous failed streams cannot borrow another file's payment.
         let error_fee = scope
             .planning
-            .reserve(FileErrorPayment::bytes().map_err(|cause| scope.typed_error(cause))?)
+            .reserve(
+                FileErrorPayment::bytes().map_err(|cause| scope.typed_error(cause.into_cause()))?,
+            )
             .map_err(|cause| scope.typed_error(cause))?;
         let errors = Arc::new(FileErrorPayment {
             _original_c: scope.payment._original_c.clone(),
@@ -1981,7 +1998,11 @@ impl Iterator for FileRows {
                 if let Some(mask) = &self.dv_mask
                     && let Err(cause) = mask.validate_complete(self.rows.actual_rows())
                 {
-                    return Some(Err(self.errors.retain(self.source.scope.dv_error(cause))));
+                    return Some(Err(self.errors.retain(
+                        self.source
+                            .scope
+                            .dv_error(super::dv_source::Error::Profile(cause)),
+                    )));
                 }
                 return None;
             }
@@ -2179,5 +2200,34 @@ mod value_payment_tests {
         drop(planning.reserve(metadata_bytes).unwrap());
         drop(planning);
         assert_eq!(task.memory_pool().reserved(), 0);
+    }
+    #[test]
+    fn file_error_quote_stays_static_and_preserves_the_callers_typed_cause() {
+        use super::super::query_validation::tests::{Requests, observed};
+        let (quote, requests) = observed(FileErrorPayment::bytes);
+        assert!(quote.unwrap() > 0);
+        assert_eq!(requests, Requests::default());
+        let cause = FileErrorQuoteError::RangeControl("range control arithmetic").into_cause();
+        assert!(matches!(
+            cause,
+            NativeFailureCause::Range(super::super::range_reader::RangeError::Invalid(
+                "range control arithmetic"
+            ))
+        ));
+        let cause =
+            FileErrorQuoteError::Layout(native_layout::NativeLayoutError::Arithmetic).into_cause();
+        assert!(matches!(
+            cause,
+            NativeFailureCause::Layout(native_layout::NativeLayoutError::Arithmetic)
+        ));
+    }
+
+    #[test]
+    fn native_owning_error_enums_keep_small_result_controls() {
+        // The owned kernel cause remains in its paid Box, not inline in every
+        // successful range/DV Result. Clippy and this test use actual Layout.
+        assert!(std::alloc::Layout::new::<super::super::range_reader::RangeError>().size() < 128);
+        assert!(std::alloc::Layout::new::<super::super::dv_source::Error>().size() < 128);
+        assert!(std::alloc::Layout::new::<NativeFailureCause>().size() < 128);
     }
 }

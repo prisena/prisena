@@ -30,25 +30,23 @@ mod preflight;
 pub(super) const MAX_PAYLOAD_BYTES: u64 = 32 * 1024;
 pub(super) const MAX_ROWS: u64 = 16384;
 const MAX_DV_TEXT: usize = 32 * 1024;
-fn add(a: usize, b: usize) -> Result<usize, Error> {
-    a.checked_add(b)
-        .ok_or(Error::Profile("DV quote arithmetic"))
+fn add(a: usize, b: usize) -> Result<usize, &'static str> {
+    a.checked_add(b).ok_or("DV quote arithmetic")
 }
-fn mul(a: usize, b: usize) -> Result<usize, Error> {
-    a.checked_mul(b)
-        .ok_or(Error::Profile("DV quote arithmetic"))
+fn mul(a: usize, b: usize) -> Result<usize, &'static str> {
+    a.checked_mul(b).ok_or("DV quote arithmetic")
 }
-fn sum(parts: impl IntoIterator<Item = usize>) -> Result<usize, Error> {
+fn sum(parts: impl IntoIterator<Item = usize>) -> Result<usize, &'static str> {
     parts.into_iter().try_fold(0, add)
 }
-fn align8(n: usize) -> Result<usize, Error> {
+fn align8(n: usize) -> Result<usize, &'static str> {
     Ok(add(n, 7)? & !7)
 }
 // Source-only upper from exact Rust field-placement rules, not measured ABI.
-fn aggregate(fields: usize, count: usize) -> Result<usize, Error> {
+fn aggregate(fields: usize, count: usize) -> Result<usize, &'static str> {
     align8(add(fields, mul(7, count + 1)?)?)
 }
-fn vector_peak(initial: usize, end: usize) -> Result<usize, Error> {
+fn vector_peak(initial: usize, end: usize) -> Result<usize, &'static str> {
     // Selected RawVec growth uses max(required,2*old,min8): before the last
     // growth old<end and new<2*max(end,8), so old+new<=3*max(end,8).
     if end <= initial {
@@ -139,7 +137,8 @@ pub(super) enum Error {
         _bridge: WorkingLease,
     },
     Kernel {
-        cause: delta_kernel::Error,
+        // Field order covers the kernel Box through its actual deallocation.
+        cause: Box<delta_kernel::Error>,
         _decoder: WorkingLease,
         _bridge: WorkingLease,
     },
@@ -147,6 +146,22 @@ pub(super) enum Error {
         reason: &'static str,
         _bridge: WorkingLease,
     },
+}
+// The original W receipts stay outside the Box, after its cause field. They
+// cover both the kernel payload Drop and the Box allocation deallocation.
+fn kernel_failure_owner_bytes() -> usize {
+    std::alloc::Layout::new::<delta_kernel::Error>().size()
+}
+fn kernel_failure(
+    cause: delta_kernel::Error,
+    decoder: WorkingLease,
+    bridge: WorkingLease,
+) -> Error {
+    Error::Kernel {
+        cause: Box::new(cause),
+        _decoder: decoder,
+        _bridge: bridge,
+    }
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -164,7 +179,7 @@ impl std::error::Error for Error {
         match self {
             Self::Funding(cause) => Some(cause),
             Self::Source { cause, .. } => Some(cause),
-            Self::Kernel { cause, .. } => Some(cause),
+            Self::Kernel { cause, .. } => Some(cause.as_ref()),
             Self::Interrupted(cause) => Some(cause),
             _ => None,
         }
@@ -212,14 +227,12 @@ impl PaidMask {
             physical_rows_allocation_bound: self.allocation_rows,
         }
     }
-    pub(super) fn validate_complete(&self, decoded_rows: u64) -> Result<(), Error> {
+    pub(super) fn validate_complete(&self, decoded_rows: u64) -> Result<(), &'static str> {
         if decoded_rows != self.allocation_rows
             || self.highest.is_some_and(|highest| highest >= decoded_rows)
             || self.cardinality > decoded_rows
         {
-            return Err(Error::Profile(
-                "DV contradicts complete actual physical rows",
-            ));
+            return Err("DV contradicts complete actual physical rows");
         }
         Ok(())
     }
@@ -298,8 +311,8 @@ impl StorageHandler for MaskStorage {
 }
 /// Exact entered one-bucket/container families. These are source uppers;
 /// compiled ABI/allocator tests remain separate and cannot derive this sum.
-fn decoder_bytes(summary: preflight::Summary) -> Result<usize, Error> {
-    let s = |n: u64| usize::try_from(n).map_err(|_| Error::Profile("DV quoted extent"));
+fn decoder_bytes(summary: preflight::Summary) -> Result<usize, &'static str> {
+    let s = |n: u64| usize::try_from(n).map_err(|_| "DV quoted extent");
     // Rust BTree leaf fields: parent8,index2,len2,11keys*u32,11values*Vec24.
     let leaf = aggregate(8 + 2 + 2 + 11 * 4 + 11 * 24, 5)?;
     // Store max Vec24 plus tag<=8; container adds u16 key. All exact selected
@@ -319,16 +332,17 @@ fn decoder_bytes(summary: preflight::Summary) -> Result<usize, Error> {
             add(mul(4, runs)?, mul(4, 4usize.max(mul(3, runs)?))?)?
         },
         s(summary.highest.map_or(0, |highest| highest + 1))?,
-        native_layout::arc_bytes::<PaidMask>()
-            .map_err(|_| Error::Profile("DV mask owner Layout"))?,
-        size_of::<Error>(),
+        native_layout::arc_bytes::<PaidMask>().map_err(|_| "DV mask owner Layout")?,
+        // This one actual Box replaces the old inline native-error control
+        // term. It is not borrowed from mask/roaring/formatting source terms.
+        kernel_failure_owner_bytes(),
     ])
 }
 fn bridge_bytes(
     root: &Url,
     dv: &DeltaDeletionVector,
     relative: Option<&str>,
-) -> Result<usize, Error> {
+) -> Result<usize, &'static str> {
     let prefix = dv.identity.path_or_inline.len().saturating_sub(20);
     let literal = "deletion_vector_".len() + ".bin".len() + usize::from(prefix != 0);
     let relative_len = sum([prefix, literal, 36])?;
@@ -363,9 +377,8 @@ fn bridge_bytes(
     .max()
     .unwrap_or(0);
     sum([
-        native_layout::arc_bytes::<MaskEngine>().map_err(|_| Error::Profile("DV engine Layout"))?,
-        native_layout::arc_bytes::<MaskStorage>()
-            .map_err(|_| Error::Profile("DV storage Layout"))?,
+        native_layout::arc_bytes::<MaskEngine>().map_err(|_| "DV engine Layout")?,
+        native_layout::arc_bytes::<MaskStorage>().map_err(|_| "DV storage Layout")?,
         root.as_str().len(),
         relative.map_or(0, str::len),
         dv.identity.path_or_inline.len(),
@@ -453,7 +466,7 @@ pub(super) fn load(
                 .ok_or(Error::Profile("DV original UTF8 member"))
         })
         .transpose()?;
-    let bridge = working.reserve(bridge_bytes(root, dv, relative)?)?;
+    let bridge = working.reserve(bridge_bytes(root, dv, relative).map_err(Error::Profile)?)?;
     (checkpoint)().map_err(Error::Interrupted)?;
     let bytes = match member {
         None => None,
@@ -549,7 +562,7 @@ fn decode_checked(
             _bridge: bridge,
         });
     }
-    let decoder = working.reserve(decoder_bytes(summary)?)?;
+    let decoder = working.reserve(decoder_bytes(summary).map_err(Error::Profile)?)?;
     let descriptor = KernelDescriptor {
         storage_type: match dv.identity.storage {
             DeltaDvStorage::Inline => DeletionVectorStorageType::Inline,
@@ -577,11 +590,7 @@ fn decode_checked(
             });
         }
         Err(cause) => {
-            return Err(Error::Kernel {
-                cause,
-                _decoder: decoder,
-                _bridge: bridge,
-            });
+            return Err(kernel_failure(cause, decoder, bridge));
         }
     };
     // Independent consistency checks do not authorize the earlier allocation:
@@ -627,14 +636,14 @@ pub(crate) fn observe_path(
         return Ok(None);
     }
     let root_text = super::original_input::canonical_root_text(root).ok_or_else(error)?;
-    let amount = (|| -> Result<usize, Error> {
+    let amount = (|| -> Result<usize, &'static str> {
         let root_url = add(mul(3, root_text.len())?, 8)?;
         let prefix = dv
             .identity
             .path_or_inline
             .len()
             .checked_sub(20)
-            .ok_or(Error::Profile("DV UUID suffix"))?;
+            .ok_or("DV UUID suffix")?;
         let literal = "deletion_vector_".len() + ".bin".len() + usize::from(prefix != 0);
         let relative_len = sum([prefix, literal, 36])?;
         let absolute = add(root_url, mul(3, relative_len)?)?;

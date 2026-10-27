@@ -240,6 +240,8 @@ pub(super) struct Parts {
     pub field_metadata: usize,
     pub output_schema: usize,
     pub first_error: usize,
+    // First official error's source-free Box; strings are the separate family.
+    pub error_owner: usize,
 }
 impl Parts {
     pub(super) fn total(self) -> Result<usize> {
@@ -259,6 +261,7 @@ impl Parts {
             self.field_metadata,
             self.output_schema,
             self.first_error,
+            self.error_owner,
         ])
     }
 }
@@ -325,6 +328,7 @@ pub(super) fn plan(requested: &StructType, actual: &ArrowReaderMetadata) -> Resu
     let s = shape(requested, fields)?;
     let n = requested.num_fields();
     let mut q = Parts {
+        error_owner: super::range_reader::mapping_failure_owner_bytes(),
         indices: growing::<usize>(s.matched)?,
         ordering: exact::<ReorderIndex>(n)?,
         lookup_maps: hash::<&String>(n)?,
@@ -436,6 +440,7 @@ pub(super) fn batch(requested: &StructType, raw: &RecordBatch) -> Result<Parts> 
     }
     let n = requested.num_fields();
     let mut q = Parts {
+        error_owner: super::range_reader::mapping_failure_owner_bytes(),
         // Caller explicitly invokes fixup(raw.clone()) while retaining original
         // HeldRangeBatch. Its new columns Vec is distinct from batch.into's Vec.
         input_clone: exact::<ArrayRef>(raw.num_columns())?,

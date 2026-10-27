@@ -321,8 +321,9 @@ impl HeldTableInput {
         let source = self
             .constructor_source_planning_for(diagnostics)
             .map_err(QueryInputFailure::Constructor)?;
-        let bridge =
-            super::range_reader::range_scope_control_parts().map_err(QueryInputFailure::Ranges)?;
+        let bridge = super::range_reader::range_scope_control_parts().map_err(|reason| {
+            QueryInputFailure::Ranges(super::range_reader::RangeError::Invalid(reason))
+        })?;
         let total = constructor_sum([constructor, source.total, bridge.total])
             .map_err(QueryInputFailure::Constructor)?;
         Ok(JoinedInputPlanning {
