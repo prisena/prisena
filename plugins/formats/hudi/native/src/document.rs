@@ -433,3 +433,35 @@ pub(super) use timeline::{append as append_timeline, working_quote as timeline_w
 #[path = "document_cow.rs"]
 mod cow;
 pub(super) use cow::{append as append_cow, working_quote as cow_working_quote};
+
+/// MOR candidate-only Open projection. Existing COW document working upper is
+/// already reserved and exceeds this fixed replacement-only scope: no new page,
+/// block, collection, row count or physical/schema value is constructed here.
+pub(super) fn append_mor(
+    document: &mut InspectionDocumentV1,
+    mut check: impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<(), AdapterFailure> {
+    check()?;
+    if let Some(overview) = document.pages.first_mut() {
+        for block in &mut overview.blocks {
+            match block {
+                Block::KeyValues { rows, .. } => {
+                    for row in rows {
+                        check()?;
+                        if row.label == "Evidence scope" {
+                            row.value = Value::text("Frozen MOR candidate members only");
+                        }
+                        if row.label == "Snapshot" {
+                            row.value = Value::absent(
+                                "Base/log members and observed witnesses are retained; framing, schemas and merged records remain unadmitted",
+                            );
+                        }
+                    }
+                }
+                Block::Warnings { items, .. } => *items = vec![crate::MOR_WARNING.into()],
+                _ => {}
+            }
+        }
+    }
+    check()
+}

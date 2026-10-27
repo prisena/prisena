@@ -1,0 +1,85 @@
+# MOR ordinary Open source integration (UNRUN)
+
+The native tree now connects the reviewed member-capture component to the
+ordinary generated Open factory. This source delta is based on assembled leaf/
+SDK commit `0f3b6e8aa80b13d89c3f4c7dd20b95d28f34ae76` (initial native import began
+at `cd2ff7038562441eea7e691eeda3ea064f8eab7e`; its full native tree was byte-
+identical to H3 `2cdc54a3742c0f1607c78e6c5f44ef3eff98936d`). Native-only source
+binding, before/after hashes and patch evidence are recorded separately by the
+integration task. This is implemented source, not an executed native result.
+Existing exact-source active-metadata/COW/pure-leaf results are not relabelled.
+
+## Source/payment and lifetime
+
+The closed Open constructs exactly one TableInputCapture from its actual existing
+CaptureRuntime clone. Only exact decoded v6/layout1/MERGE_ON_READ calls the MOR
+capture branch. Before any candidate attempt, all other declarations take the old
+COW function. For non-v6/layout1 MOR or unsupported/missing declarations, its
+original checks return metadata-only before Tree or data-member discovery. This
+preserves v8/layout2 and v9/layout2 MOR raw metadata and unsupported/missing-version
+properties-only behavior. Admitted v6/layout1 COW retains its original recipe
+path. One unchanged shared Tree discovery runs only in an eligible candidate
+branch. The same opaque properties ID is observed
+again, original properties are reparsed under prior quote, and complete metadata/
+namespace/member checks stay in that original account. Any error after an eligible
+MOR attempt starts moves out and aborts the entire attempt; no extended-input/raw/base-only fallback remains.
+
+Open high-water composes max(original COW component, MOR component) with the
+existing overlapping retained/parser/SDK/Document/error/binding families. Global
+retention/output/source/FD/page/outline caps are unchanged. HudiSession retains
+its one original FrozenTableInput and independent mor:Option<FrozenMorCandidate>.
+The candidate's actual Vec/String capacities are audited once; the real Session
+shell counts its inline storage. The separate revision domain states candidate
+coverage, not a merged Snapshot. The existing generic Properties/Timeline/Raw
+Document only replaces fixed scope/warning values and adds no Rows page/catalog.
+
+Actual payloads precede original working guards on every construction error or
+unwind. Their same test-only after-payload probe moves with them into HudiSession,
+so an empty partially moved shell cannot emit a phantom event. After semantic
+retention commits, covered preparation and source verification, Open re-audits,
+drops original construction guards, seals, checks the current Job and publishes.
+CoveredSession still destroys the entire Session before its original global
+admission token. No runtime/observer/source authority is retained in a data-only
+value owner. Actual FD/account-zero/source retirement are separate pending gates.
+
+## Scope and remaining gates
+
+Both common Query and local Preview/Rows binders inspect actual owner/source
+identity, then explicitly refuse a retained MOR candidate before P/provider/
+reader construction. No MOR Some profile, base-only provider, P/W producer,
+physical/schema/record-key/deletion admission or merge is enabled. The native
+profile-identity packet is not installed. Actual P/W consumers remain the next
+source slice; no dummy reads or lint suppressions stand in for their use of the
+retained evidence. The now-present leaf inner-schema,
+range-framing and typed-delete extensions are not invoked by native Open.
+[MOR_CANDIDATE.md](MOR_CANDIDATE.md) maps the real held IDs, observed lengths,
+metadata source spans and missing planning/working evidence without an SDK getter.
+
+The imported ten capture tests and ten Open ownership/document/revision/
+eligibility/refusal unit drafts are UNCOMPILED/UNRUN. Two additional real-factory
+raw-compatibility test functions remain unregistered under
+checks/mor_raw_compatibility. This task does not modify the DefaultWorker harness. Seven capture hosted contract bodies remain
+unwired, and six actual-Open obligations require the real generated factory:
+complete discovery/member binding, every error/cancel/source-mutation prefix,
+Document/retention/publication failures, last-readable-alias admission/FD cleanup,
+MOR refusals including scan-bypassing SQL, and actual allocator/ABI/native cohort
+limits plus COW regressions. The after-payload observers use real Tree/Vec/String
+payloads, the actual CaptureRuntime and original SessionAdmission headroom; generic
+covered tests do not fabricate a native source/Job or qualify ordinary Open.
+
+No Cargo, rustc, App or GUI test ran for this integration. The native manifest,
+SDK/funding constructors, generated declaration, Root Cargo/lock and leaf source
+were not changed by this native delta. The owning Hudi plan remains authoritative
+for later source-bound automated, closed-Worker, ABI and paired native acceptance.
+
+## Raw compatibility review correction (source-only)
+
+Independent actual-source review found that dispatching every MOR type into the
+finite v6/layout1 component rejected previously supported v8/v9 raw metadata.
+The router now checks exactly three existing decoded declarations before the
+attempt. Other declarations use the old raw/COW function with no candidate Tree/
+member observation. Once an eligible candidate attempt begins, errors still
+abort the whole attempt; there is no after-error fallback. A source unit draft
+checks decoded last-wins/escaped keys and zero allocations; real ordinary-Open
+hosted drafts cover v8/v9, missing/unsupported versions/layouts, no candidate/
+Rows and no candidate discovery. All new Rust/hosted execution remains UNRUN.

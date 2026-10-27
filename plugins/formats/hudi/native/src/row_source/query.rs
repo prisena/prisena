@@ -467,6 +467,7 @@ fn bind_inner(
     {
         return Err(AdapterFailure::new("sourceChanged", "hudi-query-binding"));
     }
+    crate::source_capture::refuse_mor_rows(session.mor.as_ref())?;
     match &session.cow {
         cow_capture::CowScope::MetadataOnly { .. } => {
             return Err(AdapterFailure::new(

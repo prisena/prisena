@@ -1639,3 +1639,7 @@ fn hudi_host_active_listing_pages_and_empty_payloads_stay_inline_and_cross_refer
 
 #[path = "hudi_cow_host_tests.rs"]
 mod cow_recipe;
+
+// Ordinary generated-factory/Host regressions; compiled with this real harness.
+#[path = "../../../../plugins/formats/hudi/native/checks/mor_raw_compatibility/ordinary_open_hosted_tests.rs"]
+mod mor_raw_compatibility;

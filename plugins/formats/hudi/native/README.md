@@ -1,12 +1,23 @@
 # Hudi local capture and candidate COW row operations
 
+Current source additionally wires finite MOR candidate capture through ordinary
+Open under its existing original C/input and covered Session. This new native
+source and its new test drafts are UNCOMPILED/UNRUN. Only exact declared
+v6/layout1 MERGE_ON_READ selects that finite branch. Other MOR versions/layouts
+preserve the old raw metadata path without a candidate attempt. After an eligible
+attempt starts, any error aborts it; no raw/COW fallback follows. The MOR candidate
+supplies held members/witnesses,
+not a Snapshot or rows. MOR Rows/Preview/Query explicitly refuse before P. See
+[MOR integration scope](MOR_OPEN_INTEGRATION.md) and the
+[actual read-only P/W seam](MOR_CANDIDATE.md).
+
 The `hudi-development.json` source now declares Open, Data Preview and read-only
 Query. Open captures metadata and a real held base-member recipe for the narrow
 v6 COW profile; it reads no Parquet rows. Candidate row operations separately
 validate latest-schema and checked physical evidence through the actual SDK and
 shared Query runtime. All new H3 Rust, original P/W/Layout, Some/backend, provider
 and confined/native row paths remain **uncompiled/unrun**. H3/H4/H6 are incomplete;
-MOR, writes and Generate are unavailable. Default Parquet remains unchanged.
+MOR rows, writes and Generate are unavailable. Default Parquet remains unchanged.
 Earlier properties/raw native acceptance is not reused for this candidate.
 
 Every Open captures literal `.hoodie/hoodie.properties` through the original
@@ -253,3 +264,23 @@ tests, both helper feature modes and GZIP RED/GREEN, Some-slot/backend/retiremen
 tests, current full automated/Worker matrix and real closed-Worker/paired GUI
 SQL/Preview/change/cancel/FD/reap gates remain unrun. The closed-Worker row/Preview
 gate is a separate draft, not an executed result. H3/H4/H6 remain incomplete.
+
+## MOR ordinary-Open candidate source (unqualified)
+
+The source uses the same original Open C/input and one shared complete Tree
+Discovery per selected branch. It retains independent actual Required MOR
+base/log IDs, observed witnesses, BaseWrite origins and candidate digest under
+covered Session audit/admission. A candidate is not a Snapshot, framed log,
+writer/physical schema, stored record identity or row admission. Every MOR error
+aborts the whole attempt without raw/base-only fallback. Retention/output/page/
+source/FD limits and SDK/funding/capability/dependency contracts are not widened.
+The actual common Query binder explicitly refuses MOR Rows/Preview/Query until
+real P/W/checked-record/merge integration; COW continues through its old path.
+
+All ten capture unit drafts, ten ownership/document/revision/eligibility/refusal
+unit drafts, and real ordinary-Open source/drop/native gates remain UNCOMPILED/
+UNRUN. Two additional real generated-factory compatibility test functions are
+unregistered drafts under checks/mor_raw_compatibility; see its README. Source/hash/patch checks
+are not acceptance. [MOR_CANDIDATE.md](MOR_CANDIDATE.md) identifies exact read-only private fields
+and missing P/W metadata framing/schema/record stages; no authorization getter
+or caller-supplied row permission is introduced.

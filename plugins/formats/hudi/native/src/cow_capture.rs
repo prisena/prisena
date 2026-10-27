@@ -347,6 +347,94 @@ fn select_original(
     Ok(result)
 }
 
+// Shared actual descriptor-relative Discovery tree. Caller retains the original
+// begin() C reservation; false means the actually Required archive was nonempty.
+fn discover(
+    input: &mut TableInputCapture,
+    timeline: &ActiveTimeline,
+    tree: &mut Tree,
+    hash: &mut Sha256,
+    check: &mut dyn FnMut() -> Result<(), AdapterFailure>,
+) -> Result<bool, AdapterFailure> {
+    let root = input.list(
+        LocalSourceDirectory::Root,
+        ObservationVerification::Discovery,
+        &mut *check,
+    )?;
+    hash_namespace(hash, "", root, tree, &mut *check)?;
+    for entry in &root.entries {
+        tree.append("", entry, &mut *check)?;
+    }
+    let metadata_parent = tree
+        .physical
+        .iter()
+        .find(|p| p.relative == ".hoodie")
+        .ok_or_else(changed)?;
+    if metadata_parent.kind != LocalSourceEntryKind::Directory
+        || Some(metadata_parent.witness) != timeline.namespace_witness
+    {
+        return Err(changed());
+    }
+    let mut cursor = 0;
+    let mut archive_empty = false;
+    while cursor < tree.directories.len() {
+        check()?;
+        let ordinal = tree.directories[cursor];
+        cursor += 1;
+        // Stack copy permits guarded Vec writes without self-borrows or a heap path clone.
+        let mut name = [0u8; 4096];
+        let n = tree.physical[ordinal].relative.len();
+        tree.charge(n)?;
+        name[..n].copy_from_slice(tree.physical[ordinal].relative.as_bytes());
+        let relative = std::str::from_utf8(&name[..n]).map_err(|_| changed())?;
+        hash_text(hash, relative);
+        hash_witness(hash, tree.physical[ordinal].witness);
+        if relative == ".hoodie" {
+            for entry in &timeline.entries {
+                let source = LocalSourceDirectoryEntry {
+                    name: String::new(),
+                    kind: entry.kind,
+                    witness: entry.witness,
+                };
+                // Borrow the captured name; no temporary owned String is constructed.
+                tree.append_name(relative, &entry.name, &source, &mut *check)?;
+            }
+        } else {
+            let role = if relative == cow::ARCHIVE_DIRECTORY {
+                ObservationVerification::Required
+            } else {
+                ObservationVerification::Discovery
+            };
+            let listing = input.list(
+                LocalSourceDirectory::Descendant(Path::new(relative)),
+                role,
+                &mut *check,
+            )?;
+            hash_namespace(hash, relative, listing, tree, &mut *check)?;
+            if listing.witness != tree.physical[ordinal].witness {
+                return Err(changed());
+            }
+            if relative == cow::ARCHIVE_DIRECTORY {
+                if !listing.entries.is_empty() {
+                    return Ok(false);
+                }
+                archive_empty = true;
+            }
+            for entry in &listing.entries {
+                tree.append(relative, entry, &mut *check)?;
+            }
+        }
+    }
+    if !archive_empty {
+        return Err(changed());
+    }
+    for entry in &tree.physical {
+        check()?;
+        hash_entry(hash, entry);
+    }
+    Ok(true)
+}
+
 pub(super) fn capture(
     input: &mut TableInputCapture,
     properties: &[u8],
@@ -404,85 +492,12 @@ pub(super) fn capture(
     let mut hash = Sha256::new();
     hash.update(b"prisena-hudi-cow-source-recipe-v1\0");
     hash.update(timeline.digest);
-    let root = input.list(
-        LocalSourceDirectory::Root,
-        ObservationVerification::Discovery,
-        &mut check,
-    )?;
-    hash_namespace(&mut hash, "", root, &mut tree, &mut check)?;
-    for entry in &root.entries {
-        tree.append("", entry, &mut check)?;
-    }
-    let metadata_parent = tree
-        .physical
-        .iter()
-        .find(|p| p.relative == ".hoodie")
-        .ok_or_else(changed)?;
-    if metadata_parent.kind != LocalSourceEntryKind::Directory
-        || Some(metadata_parent.witness) != timeline.namespace_witness
-    {
-        return Err(changed());
-    }
-    let mut cursor = 0;
-    let mut archive_empty = false;
-    while cursor < tree.directories.len() {
-        check()?;
-        let ordinal = tree.directories[cursor];
-        cursor += 1;
-        // Stack copy permits guarded Vec writes without self-borrows or a heap path clone.
-        let mut name = [0u8; 4096];
-        let n = tree.physical[ordinal].relative.len();
-        tree.charge(n)?;
-        name[..n].copy_from_slice(tree.physical[ordinal].relative.as_bytes());
-        let relative = std::str::from_utf8(&name[..n]).map_err(|_| changed())?;
-        hash_text(&mut hash, relative);
-        hash_witness(&mut hash, tree.physical[ordinal].witness);
-        if relative == ".hoodie" {
-            for entry in &timeline.entries {
-                let source = LocalSourceDirectoryEntry {
-                    name: String::new(),
-                    kind: entry.kind,
-                    witness: entry.witness,
-                };
-                // Borrow the captured name; no temporary owned String is constructed.
-                tree.append_name(relative, &entry.name, &source, &mut check)?;
-            }
-        } else {
-            let role = if relative == cow::ARCHIVE_DIRECTORY {
-                ObservationVerification::Required
-            } else {
-                ObservationVerification::Discovery
-            };
-            let listing = input.list(
-                LocalSourceDirectory::Descendant(Path::new(relative)),
-                role,
-                &mut check,
-            )?;
-            hash_namespace(&mut hash, relative, listing, &mut tree, &mut check)?;
-            if listing.witness != tree.physical[ordinal].witness {
-                return Err(changed());
-            }
-            if relative == cow::ARCHIVE_DIRECTORY {
-                if !listing.entries.is_empty() {
-                    return Ok(metadata(
-                        "Archived records require separate history admission",
-                        working,
-                        Some(hash.finalize().into()),
-                    ));
-                }
-                archive_empty = true;
-            }
-            for entry in &listing.entries {
-                tree.append(relative, entry, &mut check)?;
-            }
-        }
-    }
-    if !archive_empty {
-        return Err(changed());
-    }
-    for entry in &tree.physical {
-        check()?;
-        hash_entry(&mut hash, entry);
+    if !discover(input, timeline, &mut tree, &mut hash, &mut check)? {
+        return Ok(metadata(
+            "Archived records require separate history admission",
+            working,
+            Some(hash.finalize().into()),
+        ));
     }
     observe(CaptureStage::DiscoveryComplete);
     check()?;
@@ -613,3 +628,7 @@ pub(super) fn capture(
 #[cfg(test)]
 #[path = "cow_capture_tests.rs"]
 mod tests;
+
+// Shared discovery is called by exactly one ordinary-Open branch.
+#[path = "cow_capture/mor.rs"]
+pub(crate) mod mor;
