@@ -1,0 +1,38 @@
+{
+  "image": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+  "classpath": [],
+  "toolsSha256": {
+    "/opt/java/openjdk/bin/java": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4",
+    "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
+    "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3"
+  },
+  "scope": "phase A only: original/enum-only JDK patch compilation and public enum/module-resource probes; no GSS provider/context/authentication",
+  "javaModulesSha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a",
+  "javaReleaseSha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e",
+  "jdkSourceCommit": "20a272cada273ceeec432dc027ddb62a93304143",
+  "limits": {
+    "inputBytes": 4194304,
+    "spoolBytes": 62914560,
+    "hostControllerBytes": 4194304,
+    "ownedOutputBytes": 67108864,
+    "containerMemoryMiB": 768,
+    "tmpMiB": 64,
+    "cpus": 2,
+    "pids": 128,
+    "timeoutSeconds": 120,
+    "killAfterSeconds": 5
+  },
+  "reviewedPristineCompilerException": {
+    "module": "java.security.jgss",
+    "sourceSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+    "source": "sun/security/jgss/krb5/Krb5Context.java",
+    "lintRetained": "all",
+    "maxWarnings": 1000,
+    "omitWerrorOnlyForThisPristineSource": true,
+    "requiredCompleteDiagnosticCount": 138,
+    "onlyCategory": "internal proprietary API and may be removed in a future release",
+    "derivativeMustMatchExactNormalizedSourceBoundBaseline": true,
+    "enumAndOwnConsumerKeepWerror": true,
+    "upstreamWarningExceptionReviewedByRoot": true
+  }
+}

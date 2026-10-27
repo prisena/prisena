@@ -225,9 +225,12 @@ approved metadata-only workaround.
 describes a controlled JDK/provider seam or a new scoped server MIT acceptor
 bridge. These add runtime/artifact or native credential-lifetime boundaries
 beyond a DataNode-only Java patch. [The owner choice](https://github.com/prisena/prisena/issues/830)
-remains open before such a prototype; no new runtime, JNI key handoff, provider
-change or policy relaxation is selected here. Existing strict policy and all
-actual context/record/source/native qualification gates remain unchanged.
+now records permission for a limited controlled-JDK/provider metadata prototype.
+The [finite plan](research/hdfs-controlled-jdk-metadata-prototype-plan-20261027.md)
+and [prototype task](https://github.com/prisena/prisena/issues/832) govern its
+source/API/build and genuine positive checks. This is no production-runtime,
+JNI key-handoff or application adoption. Existing strict policy and all actual
+context/record/source/native qualification gates remain unchanged.
 
 ## Excluded component prerequisites
 
