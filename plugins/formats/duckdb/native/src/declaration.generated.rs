@@ -14,7 +14,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
@@ -81,6 +81,16 @@ pub(crate) trait DuckdbFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
+    /// Optional Session table hook; no Query Function/capability is declared here.
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        let _ = (session_id, request);
+        Err(AdapterFailure::new("unsupported", "query"))
+    }
+
     /// `duckdb.catalog`: a projection of one retained Session; no source read.
     fn catalog(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -127,6 +137,14 @@ impl<T: DuckdbFunctions> DefaultFormatAdapter for DuckdbPlugin<T> {
             "duckdb.open.v1" => self.0.open(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.table_provider(session_id, request)
     }
 
     fn project_retained(
