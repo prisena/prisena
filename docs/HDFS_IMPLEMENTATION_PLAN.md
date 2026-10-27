@@ -129,6 +129,20 @@ Reader/Host/source/application qualification remain open. This removes one
 observed dependency in an isolated component, not Stage B/C completion or a
 retry of the interrupted validation.
 
+The [borrowed keytab v2 kernel](../spikes/hdfs-credential-kernel/keytab/README.md)
+now validates a complete bounded byte inventory with private borrowed principal/
+key views and strict version/record/field/kvno/padding rules.18 public unit tests,
+5 compile-fail contracts, format/Clippy and10 allowlisted fictional zero-key
+fixtures through the pinned public MIT FILE reader pass, including parent
+replay with47 installed headers,5 libraries and12 symbol origins. Current test
+copies are removed after actual helper reap;20 earlier retained public copies
+were cleaned later, without claiming timely historical cleanup. This is format
+agreement only: the parser may retain unused other-enctype metadata but selects
+no identity or used key. Complete64KiB vault-envelope admission, native sheet/
+OCC and principal/key-role confirmation, actual MEMORY/TGT/AS/TGS ownership,
+funding/transport/drain and Reader/application gates remain unimplemented.
+The selected raw45KiB cap is not an encoded-envelope capacity proof.
+
 The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
 allocation-free borrowed framing/schema/count checks before any downstream
 materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
