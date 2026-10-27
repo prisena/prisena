@@ -35,3 +35,16 @@ The [implementation plan](../../docs/HDFS_IMPLEMENTATION_PLAN.md) owns the
 remaining stages. Keep the historical service-ticket proof and its immutable
 source/artifact evidence separate from new qualified code. All test output is
 private temporary build output; no credentials or services are used here.
+
+## Offline owned GSS first step
+
+[The scoped GSS slice](scoped-gss/README.md) implements opaque per-owner
+construction, exact service-slot channels, a real first AP-REQ and partial
+context cleanup. Independent profiles/identities, mixed and stale handles,
+concurrent owners, input lifetime, deadline-second refusal and sequential
+cross-thread close pass nine public checks in normal and full-library
+ASan/UBSan builds. The complete original inventory and exact controlled patch
+bind those artifacts. Synthetic Tickets prove no authenticated peer or privacy.
+Full call-graph/loading closure, actual issuer/NN/DN protection, native funding,
+fault injection and application integration remain unqualified; task804 stays
+open. The recorded macOS library also links the system Kerberos framework.
