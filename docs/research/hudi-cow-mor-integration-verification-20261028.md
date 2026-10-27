@@ -1,16 +1,14 @@
-# Hudi finite COW/MOR integration — qualification in progress
+# Hudi finite COW/MOR integration — scoped acceptance
 
-This draft keeps baseline `213dda2158e88dc1e9e505329700eff19a3c5cda`
-(tree `b1032c04b0965e0d9779b6a51a4b89cd3333ca77`) separate from repair
-`94e41b7fc68957187b44c9a29990c1603638e89f`
-(tree `27b8674b299cee8f6896bd6c8c734663d53d6bfb`) and merged candidate `def41336` after main66f integration. **The213 matrix failed four tests. Its scoped native workflow and
-the94 matched-pair native delta are complete. All34 source94 Worker test
-selections pass4,557/0/379ignored, but two strict test-only assertions leave
-the official gate failed101. Latest-main affected qualification and final review
-remain pending; H6 is incomplete.** Earlier runs retain their actual source,
-feature/profile and artifact labels. #772 is closed as superseded: #738
-incorporates its shared runtime and #836 preserves its7393 history; those
-existing-None observations do not qualify this Hudi row source.
+Final scoped delivery is bound to source
+`83ae34f3e58f03cb8292a7d6f81d68b5a232aeca`, tree
+`2602262f8ff5719c8414ef958ac431336e4ec487`. Actual Rust/workspace/Worker/native
+executions remain source752c;83 changes only documentIcons.ts and its regression.
+All173 selected Worker input hashes remain identical. The83 frontend checks and
+BrowserMock appearance retain their source label; native evidence stays752c. The213/94
+failures and observations stay historical, not relabelled. This accepts the
+finite local v6 COW/MOR subset, not general Hudi compatibility. #772 remains
+closed as superseded; #738/#836 retain its shared runtime/history prerequisite.
 
 ## Source and finite behavior
 
@@ -231,8 +229,9 @@ prior213 debug construction. It changes no product default or WT source.
 Authoritative progress is /private/tmp/prisena-hudi-94-final-gates-debug/RUN.json;
 the new preserved pair target is /private/tmp/prisena-hudi-94e41-native/Prisena.app.
 The authoritative debug pipeline records App build0, selected test build0 and
-actual Some/COW/MOR gates1/0 each. Its eight-plugin matrix completes all34
-Worker test selections:4,557 passed,0 failed,379 ignored. The high-level command
+actual Some/COW/MOR gates1/0 each. Its eight-plugin command covers34 Worker
+selections plus isolated SDK/native/generator checks. The command aggregate is
+4,557 passed,0 failed,379 ignored; it is not a Worker-only subtotal. The command
 exits101 after1,059.249s on two strict cfg-dependent constant assertions;
 therefore the full gate is not PASS. The two test-only repairs and merged-source
 requalification remain separate pending work. Do not treat the canceled attempt
@@ -268,46 +267,100 @@ review passes in the independently sealed RESULTS.json. It confirms the scoped
 chain and preserves the matrix-failed boundary; final merged-source
 qualification/review remain pending.
 
-## Latest-main integration boundary — merged candidate def41336
+## Final delivery composition —752c runtime and83 frontend
 
-Published main66f617eee1e894b8477233b52e4c0c010b7ef686 adds DuckDB leaf#779,
-HDFS excluded-spike#845 and DuckDB plugin#789. Its shared registration/generated/
-build inputs, root Cargo/lock and owning-document facts are real changes. Root
-has completed candidate `def41336a1bd7146c69af3a363f231ad1cb4c7bd`, preserving
-DuckDB/HDFS and Hudi intent. Its tree is `e1f2da0374131518ee9fb740ef593b19f69d39a5`.
-This merged source is not94 and is not qualified merely because Git merged a file. Affected checks must bind to its
-actual source/registration/feature cohort; derive its selection count from its
-own script rather than calling the new surface34.
+Main66f integration retains DuckDB/HDFS and Hudi intent; candidate def41336 and
+the owning-doc CURRENT151 commit produce actual source752c. Root manifests,
+lock, registration and selected factory changes are part of this real source.
+The752c selected normal Worker has173 compiled paths;172 match94 exactly and
+the remaining change is the explicitly gated factory. Native document_schema
+remains the94 repaired b34 input. This is an explicit source bridge, not a claim
+that all application inputs or earlier matrix/native executions were identical.
 
-The proposal rebases only Hudi documentation hunks onto those resolved files.
-CURRENT151 changes exactly five hashes: three leaf guides plus the actual merged
-root Cargo.toml and Cargo.lock. Its unchanged default-current verifier is tested
-in an exact proposed-source shadow, followed by a required real-WT check after
-application. The old151/213/94 evidence remains preserved with original labels.
+| Actual current gate | Result |
+| --- | --- |
+| Locked workspace |2945/0;32 ignored|
+| Workspace all-target strict, wire, Host graph, frontend |PASS, actual terminal records|
+| DuckDB leaf pure/native tests and all-target strict |PASS, separately recorded modes|
+| Official gate |38 Worker selections plus isolated SDK/native/generator; command aggregate4779/0/398 ignored; exit0|
+| Fresh Some/COW/MOR |Each1/0; actual source752c|
+| Matched752c App/native |Completed scoped workflow and normal closure, exact artifacts below|
+| Frontend83/BrowserMock appearance |Focused97/full2422/build/selection/BrowserMock PASS;BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed|
 
-### Native audit precision
+Preserved source752c paired Worker SHA: `d6f4096c3031519282193b40a7079c273ed7a8472ab76402500423c4ac3037f4`; Host SHA: `24808734af13a108821701221b9153a0f27467cb24c2fbc98acd3cf0186688ab`.
+The preserved752c Host and Worker are each byte-identical to94; Assets.car is
+regenerated and bound separately, so the whole bundles are not called identical.
+Actual source752c native observations: update filter Carol/Diana2 and COUNT4; available declared-schema Properties; five Delete survivors across30cells and COUNT5; complex COW4; ParquetCOUNT6000/realPlan. Host91263/Hudi92450 has12positive Hudi source FDs, then the same Host/Hudi/Parquet95437 stay alive with matching sourceFD0 after all close. Normal Quit has2absence samples and2scratch directories gone. The independent752c native audit reports0mismatch. The752c Host/Worker Mach-O bytes equal94; Assets.car differs and is separately bound. No83 native run is claimed.
 
-The independent94 audit confirms the bundle, actual production feature/source
-records, Some/COW/MOR gates and native observations, with zero actionable chain
-findings. The saved screenshot names ending .png contain JPEG bytes; the names
-are preserved and this record calls them screenshots, not PNG-encoded evidence.
-The actual bundle Info.plist minimum is26.0. Observation94/15 proves positive
-Parquet source FDs, not a separate positive Hudi sample; the broader213 record
-contains the actual positive Hudi47 observation. Observation94/25 proves the
-same three processes alive with0matching source FDs. No fourth source process
-or unobserved shutdown mechanism is invented.
 
-## Remaining delivery reconciliation
+### Preserved failures and83 production repair
 
-- Source213 official matrix: **FAILED**, preserved; scoped native workflow **finished**.
-- Source94 focused native212/Hudi-only70/strict/frontend: **PASS**, separately labelled.
-- Source94 debug pair/Some/COW/MOR/native delta: **complete**, independently reviewed.
-- Source94 official matrix: all34 test selections **PASS**,4,557/0/379ignored;
-  high-level **FAILED101** on two strict test-only assertions.
-- Main66f integration and affected registration/source/selection checks: **PENDING**.
-- Final CURRENT151 real-WT check, owning docs, final review/publication/merge: **PENDING**.
+The first source752c workspace attempt stopped before tests because immutable
+libduckdb-sys1.20000.0 was absent from the offline source cache. The authorized
+locked fetch adds that source and tar0.4.46 without changing Cargo.lock; the
+source gate and later actual continuation are recorded separately.
 
-The [Hudi plan](../HUDI_PLUGIN_PLAN.md) owns remaining scope and
-[LOCAL_ACCEPTANCE](../LOCAL_ACCEPTANCE.md) owns the native workflow. Writes,
-Generate, remote stores and general Hudi compatibility remain outside this
-finite read-only scope; no new authority or dependency policy is recorded here.
+The first selected-environment Bun run has2418/3 failures. Exactly one is the
+ambient Hudi selection versus a default-product Vite expectation. Removing that
+environment leaves2419/2: both failures expose a real shared icon-role bug, not
+mere expectation drift. A DuckDB target icon declaration for `dataFile` replaced
+the existing Workbench binding, incorrectly switching Properties Source tone
+from data to file and metric tone from data-file to file across plugins.
+
+Source83 fixes the production role resolution and adds its combination regression:
+focused97/0/4334expects, fullBun2422/0/37784expects/211files, build0 and selection0.
+BrowserMock DuckDB+Parquet shows Source is-data in Light/Dark/System/400×270;
+viewport/System are restored and owned tab/server close. This is presentation
+proof only. BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed
+The existing semantic contract is restored; no mark meaning/role/Color Owner,
+source graph or generated marks change. Preserve both Bun RED cohorts and raw
+outputs; RUN.complete alone is never the final all-required-gates predicate.
+
+Native evidence distinguishes real .png filenames containing JPEG bytes,
+effective Info.plist minimum26.0,94 positive Parquet FDs and213 positive Hudi47.
+Current evidence must state its actual own samples; do not inherit those FD
+counts or invent a fourth source process/ShutdownAck. Original matching pair,
+source/origin manifests, raw logs, screenshot bytes, fixture seals, source
+mutation/restoration and two-sample normal-Quit/reclamation records stay raw.
+
+CURRENT151 changes only the final three guide hashes in this documentation
+follow-up; the remaining148 recorded inputs, including root Cargo/lock, remain unchanged.
+Run the unchanged default-current verifier on the real applied tree. No historic
+fallback, new runtime qualification or accepted ADR-body change is introduced
+by this documentation commit.
+
+## Standards
+
+The original source94 Standards review reported one P3 documentation group.
+The three pure-leaf guides now identify their actual native callers without
+claiming independent source/payment/row authority; the narrow source752c
+closure reports0remaining findings. The94→83 continuation reports0new
+documented-standard violations and no retained optional heuristics, within its
+142-path continuation/source-preservation scope. It does not claim a fresh
+line-by-line review of all imported code or accepted main C++ internals. The83
+TS proposal's author also wrote that continuation; Json's separate cross-review
+is retained rather than calling that author check independent.
+
+Reports: `/private/tmp/prisena-hudi-94-standards-review/REVIEW.md`,
+`CLOSURE-752.md`, and
+`/private/tmp/prisena-hudi-83-standards-continuation/REVIEW.md`.
+
+## Spec
+
+The independent static Spec review reports0actionable findings at source94
+against main02f73822. It checks ADR-0213's finite generic-plugin Open/inspection/
+Preview/shared Query scope, frozen source/fences, full-input MOR/no-fallback,
+original funding and truthful qualification boundaries. That result retains
+its94 source binding; it is not a fresh83 or whole-import54k-line proof and
+creates no execution/native acceptance. Later source-preservation, actual752c
+runtime/native and83 BrowserMock appearance evidence remain separate records.
+
+Report: `/private/tmp/prisena-hudi-pr844-spec-review-94e41b7f/REVIEW.md`.
+
+## Final documentation recheck
+
+The original Standards review had one P3 documentation group, closed at752c; the83 continuation found0new violations. Independent Spec review at94 found0actionable scope findings, with its original static/source limitations retained. Separate83 semantic-role cross-review and source/evidence audits found0remaining runtime mismatches. The final template review corrected false83-native labels and current/historical status contradictions; source752c native,83 BrowserMock presentation and the older213/94 observations stay distinct. These reviews do not replace execution gates or claim a line-by-line review of the complete imported source.
+
+The [Hudi plan](../HUDI_PLUGIN_PLAN.md) and [LOCAL_ACCEPTANCE](../LOCAL_ACCEPTANCE.md)
+route the finite accepted scope and evidence. Writes/Generate/remote stores,
+unlisted schemas/actions/merge/history families remain deferred/refused.

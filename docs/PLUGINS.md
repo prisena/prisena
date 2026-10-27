@@ -60,7 +60,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview, finite logical Data Preview/Query; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps four Functions including Preview; unlisted profiles retain explicit shortfalls. |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
-| `hudi` | Open, finite COW/MOR Data Preview and Query; no frontend module | Local development (`build-configs/hudi-development.json`); scoped source213 Worker/native and source94 repair/native-delta checks pass. All 34 source94 Worker test selections pass; two strict test-only assertions keep the official gate failed. Latest-main integration/final qualification pending; writes/Generate unavailable |
+| `hudi` | Open, finite local v6 COW/MOR Preview and Query; no frontend module | Development (`hudi-development.json`), scoped source752c automated/Worker/Some/matched-native verification; explicit refusals/limits in source record; writes/Generate unavailable |
 | `duckdb` | Open and paged retained Metadata Preview; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); scoped ARM native metadata workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)); no Preview, Query or Generate |
 
 Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
@@ -193,23 +193,16 @@ minting. Panic requests stop and follows central owning-error/runtime cleanup;
 it claims no successful final fence. Original schema/buffer last-Drop and central
 account-zero remain separate obligations.
 
-At `213dda21`, five-library tests pass 892/0
-(Hudi282/JSON21/helper212/native-plugin211/SDK166), helper default29/strict and
-full workspace 2905/0 with 30 ignored; strict/wire/Host graph/frontend selection
-pass. Some and spawned COW/MOR gates each pass1/0; H5 has 375 actual recording
-files with independent audit0. Source94 adds focused native212/Hudi-only70,
-strict/frontend and a matched-pair native delta. Its 34 Worker test selections
-pass 4,557/0 (379 ignored), while two strict test-only assertions leave the
-official gate at exit101. Latest-main integration/final qualification remain
-pending. [The source record](research/hudi-cow-mor-integration-verification-20261028.md)
-keeps these scoped checks separate from broader compatibility and unbounded
-provider/alias authority.
+The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+
 Declared capabilities and source conformance cases are not runtime acceptance. Scoped active-metadata native qualification at
 `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md))
 and properties-only `c64fb874`
 ([record](research/hudi-properties-native-verification-20261026.md)) remain
 historical, separately scoped evidence. They qualify neither this frozen recipe
-nor Preview/SQL. H3/H4/H6 remain incomplete; Generate and writes are absent.
+nor Preview/SQL. H3/H4/H6 were incomplete at those historical metadata-only
+checkpoints; current finite qualification is recorded separately above.
+Generate and writes remain absent.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
@@ -3801,9 +3794,11 @@ remain unchanged; that earlier None checkpoint is not the current Paimon status.
 Hudi's development candidate selects Some only for `hudi.preview.v1`
 (512 MiB, one active Job, one thread/partition, batch size1,024). Its real
 in-process callback gate passes success, typed empty, checked-data failure and
-recovery with original-account/Task/pool retirement. Combined Worker/backend
-and matched App/native row qualification remain pending in the
-[Hudi plan](HUDI_PLUGIN_PLAN.md). The mechanism alone grants no row authority.
+recovery with original-account/Task/pool retirement. Later actual source752c
+Some/closed-Worker and matched-App/native evidence qualifies the finite scope;
+83 adds separate BrowserMock appearance evidence. The
+[Hudi plan](HUDI_PLUGIN_PLAN.md) retains each source and explicit limit. The
+mechanism alone grants no row authority.
 
 The generated Functions hook `local_live_read_profile(&self, operation_key)`
 returns `Option<LocalLiveReadProfile>`. The SDK profile combines

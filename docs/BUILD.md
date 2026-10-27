@@ -201,11 +201,9 @@ qualify those additions or their selected backend. Require their source/artifact
 cohort and requested-Layout evidence before native P/W admission; test-profile
 lifecycle success and fresh existing-caller compatibility do not substitute for
 that proof. The historical existing-caller checks below used None profiles;
-Hudi Preview selects Some. Source213 passes its actual Some callback retirement
-and spawned COW/MOR gates and a matched-App workflow. Source94 separately passes
-the repair/native delta and all 34 Worker test selections, while two strict
-test-only assertions keep the official gate failed. Latest-main integration
-remains pending in [the source record](research/hudi-cow-mor-integration-verification-20261028.md). The
+Hudi Preview selects Some. The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+
+The
 [execution record](research/local-unwind-payment-proof-20261025.md) separates these gates.
 The clean 122ef ordinary debug-Host/release-Worker build completes in 238.413 s;
 its actual bundled Worker passes confined 7/1/2, with conformance 1 separately
@@ -494,7 +492,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
-| `hudi-development.json` | `parquet` and Hudi Open/finite COW/MOR Preview/read-only Query. Source213 and94 have scoped Worker/native evidence; source94 all 34 test selections pass, while strict/final integrated qualification remain pending. `4fc02769` remains metadata-only and `c64fb874` properties-only. Generate is Parquet-only; development `testControls` remain selected |
+| `hudi-development.json` | `parquet` and finite local Hudi v6 COW/MOR Open/Preview/Query, with scoped source752c automated/Some/Worker/matched-native verification. Generate stays Parquet-only; development controls selected; older metadata-only sources remain historical |
 | `duckdb-development.json` | `parquet` and Host-leased DuckDB Open/Metadata Preview; historical scoped ARM native workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)). Current rebased composition is unqualified. Query and Generate remain Parquet-only; DuckDB P5/resource gates remain separate |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |

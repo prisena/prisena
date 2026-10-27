@@ -3,12 +3,10 @@
 `row_source/mor_scan.rs` implements the W producer over the actual installed
 `mor_plan::Plan`, same TaskContext, QueryWorkingOwner and SDK held-member range
 facades. The common Query/Preview factory and original-row module are now
-integrated source. Current coherent components03 passes868/0 across five
-libraries, including native-plugin211/helper195, with all-target strict03.
-Earlier component checks retain their separate sources. Later source213
-Some/COW/MOR Worker and finite matched-App checks, and the94 native delta, have
-completed. Strict/latest-main integrated qualification and broader MOR coverage
-remain open. This implementation grants no authority beyond its admitted inputs.
+integrated source. The historical components03 checkpoint recorded868/0 across
+five libraries, including native-plugin211/helper195, with all-target strict03.
+The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+
 
 `start(scope, values, batch_rows, checkpoint, original_w, &actual_task)` verifies
 the same actual Task and SDK execution lineage, then creates a paid iterator.
@@ -150,7 +148,8 @@ physical corruption, late fail/no-prefix, cancellation and recovery, source
 mutation/final Required/FD cleanup, retained last-alias P/W, real account-zero,
 blocking/source retirement and spawned Worker termination. These acceptance
 gates have source213 scoped Worker/native observations and a narrower94 delta;
-latest-main integrated qualification remains pending. Earlier component results
+current finite source752c runtime and83 frontend/BrowserMock presentation qualification are
+recorded separately. Earlier component results
 retain their narrower source scope.
 
 A source-review correction preserves leaf policy/compatibility failure classes:
@@ -160,8 +159,9 @@ remain malformed/schema failures. Original-row errors expose only a borrowed
 private kind plus static axis, preserving their S+B/payment and original E.
 No dynamic cause or permit is extracted. The new enum/actual-zero-work mapping
 regressions are included in coherent native-plugin211/0. Later source213
-actual Some/account tests pass. Source94 test selections and matched native delta are complete; strict/latest-main
-integrated qualification remains separate and pending.
+actual Some/account tests pass. Source94 keeps its native delta and failed
+strict result. The later source752c runtime and83 frontend/BrowserMock appearance
+qualify the finite combined delivery, with distinct original source labels.
 
 The existing spawned COW row harness now registers the ignored child
 `hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers`. It uses
@@ -177,4 +177,5 @@ passes1/0 at source213 with the matched selected Worker and independently
 checked update/delete/full-row oracles. The actual Some callback gate separately
 checks account/Task/pool retirement. Separate source213 App lifecycle and94
 native-delta evidence is recorded; neither the component nor spawned checks
-alone qualify the latest-main integrated delivery.
+alone qualify a combined delivery; source752c actual gates and83
+frontend/BrowserMock appearance provide the separate recorded finite qualification.

@@ -135,11 +135,8 @@ before emitting a surviving original row. Query-wide reads share P metadata plus
 two ordinary execution windows; actual P+sum(live W) use one Task pool. Each
 row's exact slice+alias constructor payment follows buffers/errors; a bare schema
 still requires the canonical original-P owner. No failed gate falls back to COW.
-Source213 passes 892 component tests, workspace 2905/0/30 ignored and strict,
-plus real COW/MOR Worker and Some callback gates. Its finite matched-App
-workflow and the94 Properties repair/native delta are recorded separately.
-The94 Worker test selections pass, but strict/final integrated qualification
-remain pending; source, value and account lifetimes stay separate.
+The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+
 
 Only Hudi Preview selects the 512 MiB local Some profile (one active
 Job/thread/partition, batch size 1,024). It authenticates ordinary read_table Snapshot

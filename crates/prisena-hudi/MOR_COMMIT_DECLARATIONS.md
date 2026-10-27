@@ -7,10 +7,8 @@ That `2f6cc97b` result remains a pure-leaf checkpoint. Current native `mor_plan`
 uses `commit_mor::decode` on the actual captured completed JSON and
 `metadata::visit` on its admitted metadata ranges under original P. The module
 itself adds no filesystem/source right, independent payment, dependency/lock or
-row authority. Source213 native results and current94 focused qualification are
-separate from the94 test-selection/native-delta results and pending strict/
-latest-main integration in
-[the integration record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md).
+row authority. The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+
 
 ## Primary shape and semantic boundaries
 

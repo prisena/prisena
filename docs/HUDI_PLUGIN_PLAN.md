@@ -38,11 +38,11 @@ each completed and verified stage PR; merge in dependency order after review.
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2e active namespace/raw capture has scoped exact-source full automated/confined/native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)); H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). H2g native held-member recipe source has focused/independent review in [#781](https://github.com/prisena/prisena/pull/781), now superseded by the combined COW candidate [#797](https://github.com/prisena/prisena/pull/797), bound by the [component record](research/hudi-frozen-cow-recipe-verification-20261026.md). Frozen source `ffd7350` passes full workspace 1,870/0 (28 ignored), strict workspace/all-targets and format; the remaining Worker matrix, confined/paired native acceptance and row stages remain pending |
-| H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact rows/schema/refusals, change/cancel/drain/native Run | Source213 scoped Worker/Some/native and94 repair/native delta complete. All34 source94 test selections pass; official gate101 on two strict test-only assertions. Latest-main integration/requalification pending; not accepted |
-| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracles; supported merge/schema/log/codec matrix; refusal and original alias/error/source lifetimes | Finite original-P/W update/delete/full-row path has source213 closed/native and94 delta observations. Broader MOR semantics stay bounded; final integrated qualification pending |
-| H5 | Complete inspection presentation and historical feature reconciliation | Real paged evidence/Raw links, Worker recordings and historical disposition | Source213 has375 real recording files/audit0 and scoped native catalogs/schema/Raw/paging/lifecycle. The94 Properties repair has actual RED then focused/native delta PASS. Strict/latest-main integration/final review pending |
-| H6 | Integrated acceptance and final documentation | Affected automated/selection, confined and native read/change/cancel/release/appearance checks | Source213 workflow and94 native delta complete. Source94 all34 test selections pass4557/0/379ignored, two strict test-only checks fail. Latest-main integration, affected requalification and final review pending; incomplete |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2e active namespace/raw capture has scoped exact-source full automated/confined/native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)); H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). H2g native held-member recipe source has focused/independent review in [#781](https://github.com/prisena/prisena/pull/781), now superseded by the combined COW candidate [#797](https://github.com/prisena/prisena/pull/797), bound by the [component record](research/hudi-frozen-cow-recipe-verification-20261026.md). Frozen source `ffd7350` passes full workspace 1,870/0 (28 ignored), strict workspace/all-targets and format; those Worker/native/row gates were pending at that historical checkpoint; the later finite combined delivery is qualified under H3–H6 below |
+| H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results/refusals and native lifecycle | Accepted finite source83 delivery scope with explicit source752c runtime evidence after current affected automated, source752c Some/closed-Worker/native and source83 frontend/BrowserMock-appearance checks; broader profiles remain refused/deferred |
+| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle/full-input/original-row/error/source checks | Accepted finite v6 overwrite/typed-delete source83 delivery profile with no fallback; broader MOR families remain explicitly refused/deferred |
+| H5 | Complete finite inspection presentation and historical reconciliation | Real bounded catalogs/schema/Raw, recordings and disposition matrix | Accepted finite source83 delivery presentation with recorded213/94/current evidence; historical unsupported/deferred features remain labelled |
+| H6 | Integrated acceptance and final documentation | Current affected automated, confined/Some and matched-native lifecycle/appearance checks | Completed source83 scoped delivery with source752c runtime qualification; official gate with38 Worker selections plus isolated SDK/native/generator checks and workspace/strict and native closure; exact results/artifacts in integration record |
 
 H2 may begin with an explicitly labelled properties-only intermediate slice;
 it cannot claim a completed timeline, schema, active file inventory or rows.
@@ -518,7 +518,7 @@ This classifies every row of the existing [H1 archived V1 matrix](../spikes/hudi
 | Generator | **Retired/out of scope.** Archived declaration already had no Generator; ADR-0147 retired Hudi generation. Current declaration offers Open, Preview, Query and recognition only. Writes and maintenance remain absent. | ADR-0147 historical classification; ADR-0213; [declaration](../plugins/formats/hudi/plugin.json). |
 | DF54/Arrow58 vendor/source packaging | **Superseded reference.** Current application remains DataFusion55.1/Arrow-Parquet59.3. H1's inventoried official Hudi-Rust compatibility probes are research, not a production provider selection; current Hudi native code uses repository-owned bounded leaf/checked helpers and SDK. No V1 dependency or old native result is restored. | [H1 cohort](../spikes/hudi-readonly-cohort/README.md), application Cargo/lock policy, ADR-0155/0213. |
 
-Historical classification is complete for this finite implementation: each original feature has a current replacement, partial boundary or explicit deferred/out-of-scope disposition. This does not claim complete Hudi compatibility or restoration of every archived feature. Source213 has375 actual Worker recording files with independent audit0 and completed scoped native navigation/Bytes/themes/minimum-window/lifecycle observations. Its failed matrix exposed the schema Properties routing omission, fixed at94 with native212/Hudi-only70/strict/frontend PASS. Source94 test selections and matched native delta are complete; strict/latest-main integration and final review remain pending; H5/H6 are not yet accepted for the delivery source. The current joint256-page/1024-outline/2MiB Document ceiling is unchanged, with bounded16-row catalogs and captured raw windows; maxima do not promise all maximum text products fit.
+Historical classification is complete for this finite implementation: each original feature has a current replacement, partial boundary or explicit deferred/out-of-scope disposition. This does not claim complete Hudi compatibility or restoration of every archived feature. Source213 has375 actual Worker recording files with independent audit0 and completed scoped native navigation/Bytes/themes/minimum-window/lifecycle observations. Its failed matrix exposed the schema Properties routing omission, fixed at94 with native212/Hudi-only70/strict/frontend PASS. Source94 retains its own native delta and failed strict result. Later source752c runtime checks and83 BrowserMock appearance qualify the current finite H5/H6 scope after final review, without relabelling the earlier results. The current joint256-page/1024-outline/2MiB Document ceiling is unchanged, with bounded16-row catalogs and captured raw windows; maxima do not promise all maximum text products fit.
 
 ### Prepared-delete declaration correction
 
@@ -538,27 +538,21 @@ strict test-only failures and latest-main integrated qualification remain open.
 Scoped213 native lifecycle is closed.
 
 
-### Current delivery checkpoint:213 baseline,94 repair and latest-main integration
+### Current accepted delivery —752c runtime and83 frontend
 
-Source `213dda2158e88dc1e9e505329700eff19a3c5cda` passes892 component tests,
-workspace2905/0/30 ignored, strict, wire, Host graph and frontend selection.
-Some and spawned COW/MOR gates each pass1/0; 375 recordings pass H5 audit0.
-Its matched App completes the finite COW/MOR update/delete, cancel/revision,
-retention, appearance, Parquet and normal-Quit workflow. Its four matrix
-failures remain preserved as the original result.
-
-Source `94e41b7f` repairs Properties routing and fixture setup, passes focused
-native212/Hudi-only70/strict/frontend and a fresh matched debug pair with
-Some/COW/MOR1/0 and27 native observations. Its eight-plugin matrix executes
-all34 test selections successfully:4,557/0,379 ignored. The official command
-still exits101 on two strict test-only assertions; their fixes and new actual
-qualification are separate obligations. The earlier failed/canceled App
-attempt is not acceptance.
-
-Main `66f617ee` adds actual DuckDB/shared registration/build inputs and HDFS
-material. Merged candidate `def41336` preserves those facts and changes root
-Cargo/lock; source94 results do not automatically qualify it. Rebind only the
-three changed leaf-guide hashes and actual merged Cargo/lock in CURRENT151,
-then run the unchanged current-source verifier. Final affected checks/review
-and disposition remain open; H6 is incomplete. See
+Source83 changes only the shared documentIcons production fix and its test;
+173 selected Worker inputs remain exact to752c. Actual Rust/Worker executions
+at `752cbaf9241fe9d89425f5e950161acef1305dcc` pass
+2945 workspace tests (32 ignored), workspace
+all-target strict, wire, Host graph, frontend and both DuckDB leaf modes. The official gate covers
+38 Worker selections plus isolated SDK/native/generator
+checks; its command aggregate is4779/0 (398 ignored). Fresh Some/COW/MOR gates and the exact matched
+Hudi+Parquet App complete the source752c finite native workflow;83 adds its
+separately qualified frontend/BrowserMock appearance. Both are described in
 [the integration record](research/hudi-cow-mor-integration-verification-20261028.md).
+
+Original213/94 failed/canceled checks and native observations retain their
+source labels; no old cohort is relabelled as a new execution. This accepts the
+implemented finite local v6 COW/MOR scope only. Deferred/refused historical
+families, remote/write/Generate and broader schema/history semantics stay
+outside this acceptance.

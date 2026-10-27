@@ -41,12 +41,9 @@ the finite basename grammar for ordinary declarations. The finite native
 `mor_plan` now decodes actual captured completed JSON and visits its original
 metadata; `mor_scan` visits complete original-W Delete V3 and typed selection
 before row output. Framing/envelopes, JSON declarations and key indices alone
-grant no physical/schema/record/source/payment authority. Source213 has scoped
-closed/native update/delete/lifecycle results; current94 focused212/70/strict/
-frontend checks pass, and its matched native delta is complete. All34 source94
-test selections pass; strict/latest-main integration remain pending.
-See [the integration record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md). The 67 added cases are included in the actual Hudi151 / JSON21 passing
-units and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
+grant no physical/schema/record/source/payment authority. The finite source752c integration has scoped qualification;
+[the current record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps all earlier pure/component results separately labelled.
+
 This pure-leaf result does not qualify a native MOR caller.
 
 Current source and original fixture checks (no Cargo):

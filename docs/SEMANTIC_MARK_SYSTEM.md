@@ -1,5 +1,14 @@
 # Semantic Mark System
 
+**2026-10-28 preserve shared data-file role:** a plugin target declaration that
+uses the existing `dataFile` binding no longer replaces its shared Workbench
+data/storage role. The source83 resolution fix and combination regression
+restore the contract below after DuckDB's declaration exposed an override of
+Properties/metric tones across plugins. No mark meaning, Semantic Role, Color
+Owner, source graph or generated mark is changed; regeneration is unnecessary.
+The [Hudi integration record](research/hudi-cow-mor-integration-verification-20261028.md)
+keeps source752c runtime/native checks separate from83 frontend/BrowserMock appearance.
+
 **2026-10-21 shared ORC structure:** the Stripe, its Column and its Stream
 reuse `structure.row-group`, `structure.column-chunk` and
 `structure.stored-payload` for the same physical-group, field-segment and

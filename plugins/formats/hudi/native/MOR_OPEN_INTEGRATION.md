@@ -61,8 +61,8 @@ See
 [MOR_PLANNING.md](MOR_PLANNING.md), [MOR_ROWS.md](MOR_ROWS.md) and
 [MOR_CANDIDATE.md](MOR_CANDIDATE.md). The native-plugin211 component tests
 pass in coherent components03/strict03; actual Some/Worker/App admission
-remains pending for the latest-main merged delivery;213 and94 scoped actual
-closed/native lifecycle observations are recorded separately.
+is covered by the source752c scoped qualification in
+[the integration record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md). Earlier import/component checkpoints retain their source labels.
 
 The imported capture and Open ownership/document/revision/eligibility/refusal
 unit cases are included in native-plugin211/0. Two additional real-factory
@@ -95,5 +95,6 @@ checks decoded last-wins/escaped keys and zero allocations; real ordinary-Open
 hosted drafts cover v8/v9, missing/unsupported versions/layouts, no candidate/
 Rows and no candidate discovery. The native unit cases are included in the
 coherent component result; actual213 closed/native execution is now recorded. Those finite observations
-retain separate sources and do not relabel earlier import checkpoints or
-qualify the latest-main merged source.
+retain separate sources and do not relabel earlier import checkpoints. The
+current finite qualification separately composes source752c runtime and83
+frontend/BrowserMock appearance.

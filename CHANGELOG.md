@@ -6,13 +6,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Verify finite Hudi COW/MOR inspection, Preview and Query at source213 with
-  892 component tests, workspace2905/0/30 ignored, strict, scoped Some/COW/MOR
-  Worker gates and 375 audited real recordings. Its matched App completes the
-  scoped update/delete/cancel/revision/retention/Parquet/FD/normal-Quit workflow.
-  Source94 repairs Properties routing and has a fresh matched-pair native delta;
-  all 34 Worker test selections pass (4,557/0; 379 ignored), but two strict
-  test-only assertions and latest-main integration keep final qualification open.
+- Restore the shared `dataFile` icon's existing data/storage role when a plugin
+  declares it as its target icon. DuckDB's declaration no longer overrides the
+  Workbench binding or changes unrelated Properties/metric tones. The source83
+  fix has focused97/full2422 tests, build/selection and BrowserMock appearance
+  checks; its BrowserMock appearance is presentation-only; native evidence remains
+  source752c. No mark
+  meaning, Semantic Role, Color Owner or generated source graph changes.
+
+- Complete scoped local v6 Hudi COW/MOR integration at `752cbaf9`: original
+  source fences/P/W, same-P Preview staging/encoding and shared read-only Query,
+  with full affected automated/Worker checks and matched native verification.
+  The213/94 failures and earlier native observations retain their source labels.
   [Source-bound record](docs/research/hudi-cow-mor-integration-verification-20261028.md).
 
 - Add paged Hudi COW declarations/observations, MOR held-member associations and

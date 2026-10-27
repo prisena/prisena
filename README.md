@@ -35,11 +35,9 @@ Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md))
 Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
 a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
 validate the latest captured schema and checked physical subset per operation.
-Source `213dda21` has scoped COW/MOR Worker and native verification. The
-`94e41b7f` repair has a fresh matched-pair native delta and all 34 Worker test
-selections pass; two strict test-only assertions still fail the official gate.
-Latest-main integration remains under qualification; [the source record](docs/research/hudi-cow-mor-integration-verification-20261028.md)
-keeps each result bound to its source. Scoped native acceptance at `4fc02769` covers active
+The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+
+Scoped native acceptance at `4fc02769` covers active
 metadata only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
 the earlier properties-only `c64fb874` record remains separate. No Hudi write or
 Generate capability is planned.
@@ -160,8 +158,8 @@ Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.
 
-Eight plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon` and `hudi` plugins.
+Nine plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon`, `hudi` and `duckdb` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and

@@ -2,14 +2,8 @@
 
 Open retains only its original C→covered Session source owner chain. The common
 Query/Preview binder now consumes those same private fields through original-P
-planning and a complete original-W snapshot producer. The later Hudi275/JSON21
-leaf checks and prior helper187 result retain their source scope. Current
-coherent components03 passes868/0 (including helper195/native-plugin211/SDK166)
-and all five libraries pass strict03. Some/backend, closed Worker and matched
-App/native execution were unqualified at that checkpoint. Source213 now has
-actual closed/native update/delete/cancel/revision/retention/normal-Quit results;
-source94 focused checks/native delta and all34 test selections pass; two strict
-test-only assertions and latest-main integration remain open. This is a borrowing map, not an
+planning and a complete original-W snapshot producer. Earlier leaf/helper source records retain their scope. The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+This remains a borrowing map, not an
 executed result or a new authorization getter; the Session stores no Query P/W,
 parsed schema, reader, Plan or row token.
 
