@@ -501,12 +501,13 @@ fn private_preview_late_required_change_never_mints_rows_and_fresh_open_recovers
     let eofs = Arc::new(AtomicUsize::new(0));
     let seen = eofs.clone();
     let observer: FileObserver = Arc::new(move |event| {
-        if let PrivatePkTestEvent::FileEof { .. } = event {
-            if seen.fetch_add(1, Ordering::SeqCst) == 3 && flag.swap(false, Ordering::SeqCst) {
-                let mut bytes = std::fs::read(&path).unwrap();
-                bytes[0] ^= 1;
-                std::fs::write(&path, bytes).unwrap();
-            }
+        if let PrivatePkTestEvent::FileEof { .. } = event
+            && seen.fetch_add(1, Ordering::SeqCst) == 3
+            && flag.swap(false, Ordering::SeqCst)
+        {
+            let mut bytes = std::fs::read(&path).unwrap();
+            bytes[0] ^= 1;
+            std::fs::write(&path, bytes).unwrap();
         }
     });
     let entered = Entered::new();
