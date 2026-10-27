@@ -539,7 +539,26 @@ mod tests {
     #[test]
     fn json_v1_and_unqualified_v2_compatibility_mode_is_a_borrowed_pre_source_decision() {
         for version in [1, 2] {
-            let raw = serde_json::to_vec(&serde_json::json!({"format-version":version,"current-snapshot-id":99,"snapshots":[{"snapshot-id":99,"manifest-list":"missing.avro"}]})).unwrap();
+            let mut metadata = serde_json::json!({
+                "format-version":version,
+                "current-snapshot-id":99,
+                "snapshots":[{"snapshot-id":99,"timestamp-ms":1,"manifest-list":"missing.avro"}]
+            });
+            if version == 1 {
+                metadata["schema"] = serde_json::json!({"type":"struct","fields":[]});
+            } else {
+                metadata["schemas"] =
+                    serde_json::json!([{"type":"struct","schema-id":0,"fields":[]}]);
+                metadata["current-schema-id"] = 0.into();
+                metadata["partition-specs"] = serde_json::json!([{"spec-id":0,"fields":[]}]);
+                metadata["default-spec-id"] = 0.into();
+                metadata["sort-orders"] = serde_json::json!([{"order-id":0,"fields":[]}]);
+                metadata["default-sort-order-id"] = 0.into();
+                metadata["snapshots"][0]["sequence-number"] = 0.into();
+            }
+            // Deliberately omit official Complete prerequisites such as the
+            // table location: valid declarations still select JSON mode.
+            let raw = serde_json::to_vec(&metadata).unwrap();
             let inspection =
                 prisena_iceberg::inspect(&raw, || Ok::<_, std::convert::Infallible>(())).unwrap();
             let (selected, requested, allocations) =

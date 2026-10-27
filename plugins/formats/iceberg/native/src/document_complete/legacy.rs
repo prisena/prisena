@@ -124,9 +124,17 @@ mod tests {
                 }),
             );
         }
-        let raw =
-            serde_json::to_vec(&serde_json::json!({"format-version":2,"properties":properties}))
-                .unwrap();
+        let raw = serde_json::to_vec(&serde_json::json!({
+            "format-version":2,
+            "schemas":[{"type":"struct","schema-id":0,"fields":[]}],
+            "current-schema-id":0,
+            "partition-specs":[{"spec-id":0,"fields":[]}],
+            "default-spec-id":0,
+            "sort-orders":[{"order-id":0,"fields":[]}],
+            "default-sort-order-id":0,
+            "properties":properties
+        }))
+        .unwrap();
         assert!(raw.len() <= prisena_iceberg::MAX_METADATA_BYTES);
         raw
     }
