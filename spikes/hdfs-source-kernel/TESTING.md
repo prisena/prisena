@@ -69,3 +69,71 @@ not network traffic, file identity or verified payload bytes.
 No real credentials, KDC, NN, DN, production endpoint or application Worker was
 used. All application, source witness, range, revision, GSS, funding, terminal
 drain and native acceptance gates remain unrun here. Task 788 remains open.
+
+
+## Borrowed semantic slice, 2026-10-27
+
+The primary agent selected the recommended public seam under standing owner
+implementation/configuration delegation: caller scratch quote, consumed immutable
+wire token, and borrowed closed-file content/access views. This is not a new
+literal human answer specifying Rust names. No allocator-backed materializer,
+authority or transport seam was tested or added.
+
+Actual vertical red/green records were captured outside the repo with the
+`/private/tmp/prisena-hdfs-shape-{red,green}-N-20261027.txt` prefix:
+
+1. Absent successful response returned not-implemented; adding only Absent made
+   the public test pass.
+2. The strict semantic-empty golden returned file-shape-not-implemented; adding
+   explicit type/presence/flags/replication/blocksize/closed-empty checks made it
+   pass, including lastComplete=false.
+3. The independently worked/protoc-checked two-block golden failed at its first
+   located block. Adding bounded block/access/coverage/tail/duplicate semantics
+   and ordered content views made it pass. Its separate tail has different
+   dummy token bytes and never becomes a third vector element.
+4. Content equality was not implemented and refused equal content with different
+   valid token bytes; implementing only non-secret tuple comparison made it pass.
+5. The private access view returned None; adding the checked borrowed token and
+   replica projection made its public pointer/value test pass.
+6. A field-order permutation test exposed a real defect: a location appearing
+   after the parallel arrays overwrote their stored values. The public view
+   incorrectly returned no storage type. Preserving already parsed parallel
+   values when inserting node identity made the same test pass.
+
+The remaining public boundary/refusal cases qualify existing behavior, not
+additional invented red cycles. The first boundary-suite compilation needed a
+no_std test ToString trait import and an explicit local binding for a borrowed
+access view; those were test-harness mistakes, not semantic red/green evidence.
+No private implementation callback/mocks, introspected private fields or expected
+semantic values recomputed through the kernel were used. Fixture mutation helpers
+only construct protobuf input; expected tuples and refusal rules are literal,
+source-backed examples. Slot-layout output records actual compiler layout rather
+than claiming a portable allocator size.
+
+Completed local verification:32 unit tests (15 existing wire +17 semantic),
+4 compile-fail doctests (wire lifetime plus semantic wire/scratch lifetime and
+absence of Debug), rustfmt and strict all-target Clippy pass offline/locked on
+Rust1.98.1. The4095 main-vector+tail boundary passes and4096+tail fails the unchanged
+wire-occurrence cap. Exact/short scratch and outside-order-slice sentinel checks,
+empty/nonempty/coverage/identity/opaque high bits, flags/presence, token/replica/
+parallel-array failures, all-field-order permutation, replica order/absent storage
+and content-vs-access comparison are covered through public interfaces.
+
+Pinned official protoc33.4 plus all five schema hashes and all six consulted
+Java input hashes independently check all four worked synthetic golden frames.
+No authentic Java encoder, NN reply, credentials, KDC, DN or application Worker
+was used. Synthetic golden/token data is public and has no authentication claim.
+Old fixture bytes and Cargo.lock/manifest remain unchanged.
+
+The compiled macOS arm64 BlockShapeSlot is360 bytes/alignment8, order element2
+bytes/alignment2. Quote output for three occurrences is1086 element bytes; the
+maximum4096-occurrence caller slices total1482752 element bytes, excluding owner/
+allocator metadata, padding and extra capacity. The module has no allocator,
+unsafe code, runtime dependency, I/O or background work. This is source/compile
+and finite unit evidence, not a dynamic all-allocation proof. The original wire
+buffer, caller scratch, future decoded copies and their actual funding/lifetimes
+remain the caller's unimplemented source-controller obligation.
+
+No source/budget/native/drain/mutation/application qualification is gained.
+Task788 stays open. The distinct interrupted SASL validation remains stopped
+and unqualified; parser tests do not resume or substitute for it.

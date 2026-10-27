@@ -767,5 +767,10 @@ fn visit_message(
     )
 }
 
+mod shape;
+pub use shape::*;
+
+#[cfg(test)]
+mod shape_tests;
 #[cfg(test)]
 mod tests;
