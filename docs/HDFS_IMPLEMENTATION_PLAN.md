@@ -93,6 +93,17 @@ Rust owns every WebView type; regenerate schemas/wire rather than hand-writing T
 
 Run the repository's change-specific checks from AGENTS.md, including root locked dependency checks when adopting dependencies, wire generation/checks for boundary changes, and native smoke when backend/bridge behavior changes. Complete light/dark/system/minimum-window and keyboard checks for UI changes. Report remote CI absence as absence. Keep raw credentials/logs/build products out of commits. Review each PR against both standards and its originating scope; merge only the inspected head.
 
+## Isolated implementation slices
+
+The [native credential kernel's immutable profile adapter](../spikes/hdfs-credential-kernel/profile/README.md)
+implements bounded non-secret configuration snapshots through official MIT
+profile/context interfaces. Its eleven public-consumer cases and two fresh
+source/artifact-bound normal/sanitizer runs cover this slice. It selects no
+product policy keys and qualifies neither GSS ownership nor full credentials,
+source funding/drain, application integration or distribution. The
+[scoped GSS source design](research/hdfs-scoped-gss-interface-20261027.md) remains
+unimplemented. Stage C and all application stages remain unfinished.
+
 ## Current completion status
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. Exact cipher #763, source #758, Connection #759 and handoff/native #760 remain open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
