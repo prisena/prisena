@@ -232,6 +232,13 @@ source/API/build and genuine positive checks. This is no production-runtime,
 JNI key-handoff or application adoption. Existing strict policy and all actual
 context/record/source/native qualification gates remain unchanged.
 
+A separately frozen [healthy-context RED fixture](../spikes/hdfs-jdk-metadata/positive/FIXTURE.md)
+has now established genuine public Kerberos contexts and observed UNAVAILABLE
+from that same acceptor's new inquiry. Exact source/module artifacts, actual
+loopback KDC sockets and child/container retirement are recorded. The successful
+metadata case is still absent; no ordinary-client, SASL, DataNode listener,
+production credential handoff or native application result follows.
+
 ## Excluded component prerequisites
 
 The [component source tree](../spikes/hdfs-dn-coexistence/README.md) now contains
