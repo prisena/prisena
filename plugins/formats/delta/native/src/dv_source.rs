@@ -388,18 +388,26 @@ fn bridge_bytes(
     ])
 }
 
+pub(super) struct FileRows {
+    pub(super) active_index: usize,
+    pub(super) allocation_rows: u64,
+}
+
 /// Actual original Fn4 is the sole caller. The original W is borrowed here;
 /// helper metadata uses original P and Data/decoder work uses only this W.
 pub(super) fn load(
     held: &HeldTableInput,
     ranges: &HeldRangeScope,
-    index: usize,
-    allocation_rows: u64,
+    file: FileRows,
     working: &QueryWorkingOwner,
     checkpoint: &ScanCheckpoint,
     base: Arc<dyn Engine>,
     root: &Url,
 ) -> Result<Option<Arc<PaidMask>>, Error> {
+    let FileRows {
+        active_index: index,
+        allocation_rows,
+    } = file;
     let input = &held.session.inspection;
     let add = input
         .active_files

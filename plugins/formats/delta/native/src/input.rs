@@ -201,11 +201,10 @@ impl<'a> NativeInput<'a> {
         if let DeltaSourceCandidate::Unsupported(reason) = eligibility {
             return Ok(RowSources::Unadmitted { _reason: reason });
         }
-        if policy.normal_profile() {
-            if let Err(reason) = super::checked_rows::ordinary_source_profile(inspection, self.root)
-            {
-                return Ok(RowSources::NativeUnadmitted(reason));
-            }
+        if policy.normal_profile()
+            && let Err(reason) = super::checked_rows::ordinary_source_profile(inspection, self.root)
+        {
+            return Ok(RowSources::NativeUnadmitted(reason));
         }
         let metadata_count = self
             .selected

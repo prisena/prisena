@@ -144,10 +144,10 @@ fn requested_profile(requested: &StructType) -> Result<()> {
         {
             return Err(invalid());
         }
-        if let Some(value) = f.get_config_value(&ColumnMetadataKey::ParquetFieldId) {
-            if !matches!(value,MetadataValue::Number(n) if *n>0 && *n<=i64::from(i32::MAX)) {
-                return Err(invalid());
-            }
+        if let Some(value) = f.get_config_value(&ColumnMetadataKey::ParquetFieldId)
+            && !matches!(value,MetadataValue::Number(n) if *n>0 && *n<=i64::from(i32::MAX))
+        {
+            return Err(invalid());
         }
         if f.metadata().iter().any(|(key, value)| {
             matches!(value, MetadataValue::Other(_))
@@ -462,12 +462,12 @@ pub(super) fn batch(requested: &StructType, raw: &RecordBatch) -> Result<Parts> 
         ..Parts::default()
     };
     for (i, f) in requested.fields().enumerate() {
-        let ty = match f.data_type() {
-            &KernelType::BOOLEAN => DataType::Boolean,
-            &KernelType::INTEGER => DataType::Int32,
-            &KernelType::LONG => DataType::Int64,
-            &KernelType::STRING => DataType::Utf8,
-            &KernelType::BINARY => DataType::Binary,
+        let ty = match *f.data_type() {
+            KernelType::BOOLEAN => DataType::Boolean,
+            KernelType::INTEGER => DataType::Int32,
+            KernelType::LONG => DataType::Int64,
+            KernelType::STRING => DataType::Utf8,
+            KernelType::BINARY => DataType::Binary,
             _ => return Err(invalid()),
         };
         if s.missing[i] {

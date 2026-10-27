@@ -1821,9 +1821,11 @@ impl FileFactory {
             })?;
             super::dv_source::load(
                 &scope.input.fixture._payment.held,
-                &scope.input.ranges(),
-                self.active_index,
-                bound,
+                scope.input.ranges(),
+                super::dv_source::FileRows {
+                    active_index: self.active_index,
+                    allocation_rows: bound,
+                },
                 &working,
                 &checkpoint,
                 scope.engine.clone(),

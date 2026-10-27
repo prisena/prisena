@@ -566,7 +566,7 @@ pub(super) fn original_inputs_from_recipe<'a>(
             deletion_vector: a
                 .deletion_vector
                 .as_ref()
-                .map(|dv| super::dv_source::core_descriptor(dv))
+                .map(super::dv_source::core_descriptor)
                 .transpose()?,
             base_row_id: None,
             default_row_commit_version: None,

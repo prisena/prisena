@@ -137,18 +137,18 @@ pub(super) fn validate_history<'a>(
     held: &mut impl FnMut(original_input::RecipeMember) -> deltalake_core::DeltaResult<&'a [u8]>,
 ) -> deltalake_core::DeltaResult<()> {
     let expected = mode(i);
-    if let Some(base) = &i.recipe.base {
-        if !same_mode(
+    if let Some(base) = &i.recipe.base
+        && !same_mode(
             base.state
                 .configuration
                 .get("delta.columnMapping.mode")
                 .and_then(Option::as_deref),
             expected,
-        ) {
-            return Err(deltalake_core::DeltaTableError::Generic(
-                "original mapping mode transition is outside flat profile".into(),
-            ));
-        }
+        )
+    {
+        return Err(deltalake_core::DeltaTableError::Generic(
+            "original mapping mode transition is outside flat profile".into(),
+        ));
     }
     for (index, log) in i.captured_logs.iter().enumerate() {
         let bytes = held(original_input::RecipeMember::Json(index))?;

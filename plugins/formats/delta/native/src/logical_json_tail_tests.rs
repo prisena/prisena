@@ -19,7 +19,15 @@ impl DeltaInput for MemoryLogs {
             .collect())
     }
     fn capture(&mut self, name: &str, max: usize) -> Result<Arc<[u8]>, Self::Error> {
-        let index: usize = name.strip_suffix(".json").unwrap().parse().unwrap();
+        // The leaf requests the exact root-relative recipe member, while
+        // list_log advertises only its immediate _delta_log filename.
+        let index: usize = name
+            .strip_prefix("_delta_log/")
+            .and_then(|name| name.strip_suffix(".json"))
+            .expect("the fixture receives an original JSON recipe path")
+            .parse()
+            .expect("the fixture JSON Version is decimal");
+        assert_eq!(name, format!("_delta_log/{index:020}.json"));
         assert!(self.0[index].len() <= max);
         Ok(self.0[index].clone())
     }

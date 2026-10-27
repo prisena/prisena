@@ -23,6 +23,11 @@ use std::{
     sync::{Arc, Weak, atomic::AtomicUsize},
 };
 
+struct FileBatchOptions {
+    physical_position: bool,
+    mapping: Option<Arc<super::super::mapping_source::ReadPlan>>,
+}
+
 struct MappedBatch {
     batch: RecordBatch,
     _plan: Arc<super::super::mapping_source::ReadPlan>,
@@ -264,7 +269,17 @@ impl HeldRangeScope {
         file_id: &str,
         payment: Arc<super::super::query_execution::PlanningPayment>,
     ) -> Result<ForwardedFileBatch, RangeError> {
-        self.forward_file_batch_inner(original, schema, file_id, payment, None, false, None)
+        self.forward_file_batch_inner(
+            original,
+            schema,
+            file_id,
+            payment,
+            None,
+            FileBatchOptions {
+                physical_position: false,
+                mapping: None,
+            },
+        )
     }
     pub(in crate::checked_rows) fn forward_dv_file_batch(
         &self,
@@ -274,7 +289,17 @@ impl HeldRangeScope {
         payment: Arc<super::super::query_execution::PlanningPayment>,
         mask: Option<Arc<super::super::dv_source::PaidMask>>,
     ) -> Result<ForwardedFileBatch, RangeError> {
-        self.forward_file_batch_inner(original, schema, file_id, payment, mask, true, None)
+        self.forward_file_batch_inner(
+            original,
+            schema,
+            file_id,
+            payment,
+            mask,
+            FileBatchOptions {
+                physical_position: true,
+                mapping: None,
+            },
+        )
     }
     pub(in crate::checked_rows) fn forward_mapped_file_batch(
         &self,
@@ -284,7 +309,17 @@ impl HeldRangeScope {
         payment: Arc<super::super::query_execution::PlanningPayment>,
         plan: Arc<super::super::mapping_source::ReadPlan>,
     ) -> Result<ForwardedFileBatch, RangeError> {
-        self.forward_file_batch_inner(original, schema, file_id, payment, None, false, Some(plan))
+        self.forward_file_batch_inner(
+            original,
+            schema,
+            file_id,
+            payment,
+            None,
+            FileBatchOptions {
+                physical_position: false,
+                mapping: Some(plan),
+            },
+        )
     }
     fn forward_file_batch_inner(
         &self,
@@ -293,9 +328,12 @@ impl HeldRangeScope {
         file_id: &str,
         payment: Arc<super::super::query_execution::PlanningPayment>,
         mask: Option<Arc<super::super::dv_source::PaidMask>>,
-        physical_position: bool,
-        mapping: Option<Arc<super::super::mapping_source::ReadPlan>>,
+        options: FileBatchOptions,
     ) -> Result<ForwardedFileBatch, RangeError> {
+        let FileBatchOptions {
+            physical_position,
+            mapping,
+        } = options;
         // Authenticate the genuine helper input before any normalization. No
         // caller can stamp an unrelated RecordBatch with this original origin.
         if !Arc::ptr_eq(&self.payment.0, &original.origin.0)

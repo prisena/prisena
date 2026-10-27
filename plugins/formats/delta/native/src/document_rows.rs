@@ -147,15 +147,15 @@ pub(super) fn install(
         let first = document.pages.first_mut().ok_or_else(failure)?;
         first.blocks.try_reserve_exact(1).map_err(|_| failure())?;
         for block in &mut first.blocks {
-            if let Block::Warnings { items, scope, .. } = block {
-                if scope.as_deref() == Some("Replay coverage") {
-                    // Existing single-element Vec remains; only this actual
-                    // replacement String is newly paid, not a guessed delta.
-                    if items.len() != 1 {
-                        return Err(failure());
-                    }
-                    items[0] = ROW_COVERAGE.to_owned();
+            if let Block::Warnings { items, scope, .. } = block
+                && scope.as_deref() == Some("Replay coverage")
+            {
+                // Existing single-element Vec remains; only this actual
+                // replacement String is newly paid, not a guessed delta.
+                if items.len() != 1 {
+                    return Err(failure());
                 }
+                items[0] = ROW_COVERAGE.to_owned();
             }
         }
         first.blocks.push(Block::Rows {

@@ -83,7 +83,7 @@ fn id(r: &Request) -> String {
         "delta-held-data-{}-{}-rg-{}-window-{}",
         r.active_file,
         r.section.name(),
-        r.row_group.map_or(u32::MAX, |v| v),
+        r.row_group.unwrap_or(u32::MAX),
         r.offset
     )
 }
@@ -385,7 +385,7 @@ impl Budget {
                 + 4 * (96 + 128 + 32)
                 + size_of::<std::io::Error>()
                 + size_of::<Box<str>>()
-                + 8 * size_of::<usize>(),
+                + size_of::<[usize; 8]>(),
         )?;
         Ok(Quote {
             model: self.model,

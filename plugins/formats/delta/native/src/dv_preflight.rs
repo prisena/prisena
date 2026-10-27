@@ -158,7 +158,7 @@ impl<'a> Z85View<'a> {
         } else {
             0
         };
-        for (index, group) in encoded.chunks_exact(5).enumerate() {
+        for (index, group) in encoded.as_chunks::<5>().0.iter().enumerate() {
             // Includes a conservative full-alphabet lookup allowance per octet.
             meter.charge(5 * 86)?;
             let skip = if index + 1 == encoded.len() / 5 {
@@ -449,17 +449,26 @@ impl<C: Control> Scanner<'_, '_, C> {
     }
 }
 
-fn scan_view<C: Control>(
-    view: View<'_>,
+struct ScanExtent {
     start: usize,
     end: usize,
+    source_bytes: u64,
+    decoded_capacity: u64,
+}
+fn scan_view<C: Control>(
+    view: View<'_>,
+    extent: ScanExtent,
     expected_cardinality: u64,
     allocation_rows_upper_bound: u64,
     limits: Limits,
-    source_bytes: u64,
-    decoded_capacity: u64,
     meter: Meter<'_, C>,
 ) -> Result<Summary, Error<C::Error>> {
+    let ScanExtent {
+        start,
+        end,
+        source_bytes,
+        decoded_capacity,
+    } = extent;
     let length = end
         .checked_sub(start)
         .filter(|_| end <= view.len())
@@ -540,13 +549,15 @@ pub fn preflight_inline<C: Control>(
     let decoded_capacity = product((encoded.len() / 5) as u64, 4, "Z85 capacity")?;
     scan_view(
         View::Z85(view),
-        4,
-        end,
+        ScanExtent {
+            start: 4,
+            end,
+            source_bytes: encoded.len() as u64,
+            decoded_capacity,
+        },
         cardinality,
         allocation_rows_upper_bound,
         limits,
-        encoded.len() as u64,
-        decoded_capacity,
         meter,
     )
 }
@@ -628,13 +639,15 @@ pub fn preflight_external<C: Control>(
     }
     scan_view(
         View::Bytes(bytes),
-        payload_start + 4,
-        payload_end,
+        ScanExtent {
+            start: payload_start + 4,
+            end: payload_end,
+            source_bytes: bytes.len() as u64,
+            decoded_capacity: 0,
+        },
         cardinality,
         allocation_rows_upper_bound,
         limits,
-        bytes.len() as u64,
-        0,
         meter,
     )
 }

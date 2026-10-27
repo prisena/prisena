@@ -174,16 +174,21 @@ fn facts(m: &mut Model<'_>, title: &str, rows: Vec<KeyValueRow>) -> Result<Block
 fn fact(m: &mut Model<'_>, label: &str, value: Value) -> Result<KeyValueRow, AdapterFailure> {
     Ok(KeyValueRow::new(m.text(label)?, value))
 }
+/// The position of one page in its original captured collection.
+struct TablePosition {
+    offset: usize,
+    total: usize,
+}
 fn table(
     m: &mut Model<'_>,
     title: &str,
     columns: Vec<TableColumn>,
     rows: Vec<Vec<Value>>,
-    offset: usize,
-    total: usize,
+    position: TablePosition,
     function: &str,
     version: Option<u64>,
 ) -> Result<Block, AdapterFailure> {
+    let TablePosition { offset, total } = position;
     let next = offset + rows.len();
     let more = if next < total {
         let req = request(m, version, None, next)?;
@@ -307,8 +312,7 @@ pub(super) fn actions(
         "Captured JSON actions",
         cols,
         rows,
-        at,
-        total,
+        TablePosition { offset: at, total },
         "delta.actions",
         version,
     )?);
@@ -608,8 +612,7 @@ pub(super) fn cdf(
         "Declared CDC members",
         cols,
         rows,
-        at,
-        total,
+        TablePosition { offset: at, total },
         "delta.cdf",
         None,
     )?);

@@ -237,7 +237,7 @@ fn genuine_leaf_missing_metadata_is_refused_before_official_conversion() {
     ));
     assert_eq!(
         borrowed_profile(&admitted),
-        Err("flat explicit unique ASCII field profile")
+        Err("flat unique logical/physical field and original CM metadata profile")
     );
     // Missing nullable is already rejected by the leaf; it is not a newly
     // discovered gap in the held-source chain or constructor guard authority.
