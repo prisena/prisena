@@ -1,0 +1,66 @@
+{
+  "scope": "additional source downloads for ordinary-file/path audit; not a dependency inventory or executed mutation proof",
+  "commit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "files": [
+    {
+      "name": "BlockIdManager.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/blockmanagement/BlockIdManager.java",
+      "sha256": "3bc2b8473bde8aafbbdf225da6d81e5293c01049ce29aec4ecf5e3599ed50817",
+      "bytes": 11101
+    },
+    {
+      "name": "SequentialBlockIdGenerator.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/blockmanagement/SequentialBlockIdGenerator.java",
+      "sha256": "b36c11aa5fcf051df663ba96933f93dcd13959471df0738b967065aa931657dc",
+      "bytes": 2658
+    },
+    {
+      "name": "GenerationStamp.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/common/GenerationStamp.java",
+      "sha256": "7812592e34e546dfd888f37f1116befcfab8f93b9b0fb96d16c86d11373606ad",
+      "bytes": 1509
+    },
+    {
+      "name": "INodeId.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/INodeId.java",
+      "sha256": "588aff3fde3d2345421d74baced6251254612ea34ba2d663a92634205f22f963",
+      "bytes": 1652
+    },
+    {
+      "name": "FsDatasetImpl.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/fsdataset/impl/FsDatasetImpl.java",
+      "sha256": "83f9c821b2311162b6c608f75cce6b78b4c783a169d3e67c3b45286d377233ca",
+      "bytes": 147354
+    },
+    {
+      "name": "LocalReplica.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/LocalReplica.java",
+      "sha256": "f6e18bfce99166ead03acb0b2dc8877e08c534a9d4550468e89c52ca750262b1",
+      "bytes": 17544
+    },
+    {
+      "name": "SequentialNumber.java",
+      "path": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/util/SequentialNumber.java",
+      "sha256": "eed2317514f003b292921c396d964aa78d865a2802869a6461725a47443590b5",
+      "bytes": 2997
+    },
+    {
+      "name": "FSPermissionChecker.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSPermissionChecker.java",
+      "sha256": "7d75c78b4423a297b1dec550bca50b5c19da104b597f33fdc4ccd16860a1cf73",
+      "bytes": 37851
+    },
+    {
+      "name": "NameNodeRpcServer.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeRpcServer.java",
+      "sha256": "f83e12d20e8f241612a04960c9eb3c4bb79ddd55e3456ab17ba09ddbb58ebd7d",
+      "bytes": 101153
+    },
+    {
+      "name": "ClientNamenodeProtocolServerSideTranslatorPB.java",
+      "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocolPB/ClientNamenodeProtocolServerSideTranslatorPB.java",
+      "sha256": "c936e6b568ef19ceaeb94513cb77c8d8915b99df659751198a7b78ee5cfd07e5",
+      "bytes": 89956
+    }
+  ]
+}

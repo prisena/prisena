@@ -591,7 +591,7 @@ One opaque, process-local, Session- and Revision-scoped reference to a complete 
 _Avoid_: File Reference, source offset, lazy source value, payload cache key
 
 **Target Revision**:
-The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit. A remote Target Revision includes its Connection Revision and the Object Revisions needed to distinguish the bytes and table state admitted into that Session.
+The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit. A remote Target Revision includes its Connection Revision and the protocol-qualified source witnesses needed to distinguish the state admitted into that Session; their guarantees remain explicit.
 _Avoid_: Content digest, source version
 
 **Revision Witness**:
@@ -601,6 +601,14 @@ _Avoid_: content identity, immutable bytes, filesystem snapshot
 **Object Revision**:
 The exact native read identity of one remote object within a Connection Revision, bucket, and normalized key: a non-null provider Version ID when available, otherwise an explicitly weaker ETag-conditioned observation with size and last-modified evidence. It is neither a content digest nor the Target Revision that may compose several objects.
 _Avoid_: checksum, content hash, Target Revision, latest object
+
+**HDFS File Observation**:
+A bounded observation of one HDFS file's namespace identity, closure state, visible extent and complete ordered block descriptors at an observation point. It grants no read lease, snapshot, conditional-read guarantee or new source authority.
+_Avoid_: immutable file, content digest, HDFS writer lease
+
+**HDFS Revision Witness**:
+The retained content-relevant identity from an HDFS File Observation against which later source observations are compared. Replica locations and bearer tokens are separate access material; a match is not proof that every intermediate change was detected.
+_Avoid_: Object Revision, ETag, cryptographic content version, immutable bytes
 
 **File-or-Query Route**:
 One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.
