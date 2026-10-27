@@ -110,3 +110,23 @@ symbol images. These are synthetic MEMORY operations with public dummy keys,
 not authentication or new AS/TGS/GSS/SASL functional qualification. Full Host
 principal/key selection and ownership, allocator/release-failure/erasure, actual
 funding/drain, runtime closure and Reader/application gates remain open.
+
+
+## Non-acquiring keytab owner
+
+[The native owner](keytab-owner/README.md) privately holds one explicit principal,
+one immutable-profile context and one freshly created MEMORY keytab reference.
+Its create/retire seam imports only one admitted ordinary client type1 and one
+exact matching20/32-byte/nonzero-kvno key, refusing eligible duplicates or wrong
+used-role lengths. These conservative constructor rules were selected under
+standing owner configuration delegation; raw keytab name-type hints grant no
+host/enterprise identity. The native cursor supplies bounded safe confirmation,
+without a key getter, locator or raw native-handle escape. Constructor descriptors
+still require the future strict-parser adapter's provenance and stable storage.
+
+This finite component leaves native-sheet/vault/OCC, real operation reservation,
+all attributable native backing/copies/failure paths and actual AS/TGS acquisition
+unqualified. Ordinary retirement and source review cannot prove key usability,
+erasure or complete account-zero. No authentication, private Reader delivery,
+confinement or application source capability follows from this owner alone.
+The interrupted separate SASL validation remains stopped.
