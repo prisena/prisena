@@ -287,7 +287,15 @@ pub(super) fn estimate<C: PhysicalControl>(
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
-    estimate_profile(schema, selected, limits, scalar_policy, work, control, false)
+    estimate_profile(
+        schema,
+        selected,
+        limits,
+        scalar_policy,
+        work,
+        control,
+        false,
+    )
 }
 pub(super) fn estimate_flat_owned<C: PhysicalControl>(
     schema: &SchemaDescriptor,
