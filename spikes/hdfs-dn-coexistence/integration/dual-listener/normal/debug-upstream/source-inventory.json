@@ -1,0 +1,363 @@
+{
+  "schema": "prisena-normal-nn-public-frame-debug-source-v1",
+  "scope": "Finite original source mapping for recorded normal-B/C/D/E/G symbols and fixture configuration contracts, not runtime acceptance",
+  "origin": {
+    "repository": "apache/hadoop",
+    "commit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+    "releaseOrSignatureTrustVerified": false
+  },
+  "files": [
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/http/HttpServer2.java",
+      "upstreamPath": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/http/HttpServer2.java",
+      "bytes": 75532,
+      "sha256": "fc4dcd606577c70322eb40b5b300e6dc3d97f7bf996b5b0ba7e724c427e5b994",
+      "gitBlobSha1": "c4f2162efc5ef33cb716e164e45f933cc3a5605b",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/http/HttpServer2.java",
+      "modeEvidenceTreeSha": "a1a214e7b1b5361ace35f207539948b94ad063cc"
+    },
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/metrics2/impl/MetricsSystemImpl.java",
+      "upstreamPath": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/metrics2/impl/MetricsSystemImpl.java",
+      "bytes": 21759,
+      "sha256": "63c413ffcafdbc1c2e9892795cf46f0e6229552d6caa3819437a72e91936ecfe",
+      "gitBlobSha1": "09390f46194728f538dc65efa067d1f3f7bdb468",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/metrics2/impl/MetricsSystemImpl.java",
+      "modeEvidenceTreeSha": "aad5361fa9cb14e2420a25b622d50e4a5a152640"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeHttpServer.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeHttpServer.java",
+      "bytes": 12008,
+      "sha256": "f5c363a079c7d4273297ec58aa292e0a9cb5684621612d8b4aaddc622b8f7646",
+      "gitBlobSha1": "af527df28bf7c531ad21ce0091e2d9978e00983c",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeHttpServer.java",
+      "modeEvidenceTreeSha": "74cb95d1a6a9d3459220da0562dafe310d44cbe7"
+    },
+    {
+      "path": "hadoop/LICENSE.txt",
+      "originKey": "hadoop",
+      "upstreamPath": "LICENSE.txt",
+      "bytes": 15886,
+      "sha256": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "gitBlobSha1": "836887e93cd2786a25a2fe27b09fc8af79667505",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/LICENSE.txt",
+      "modeEvidence": {
+        "directory": "",
+        "treeRequestRef": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0"
+      },
+      "pristineCompileInput": false,
+      "previousFramingBytesMatch": true,
+      "copiedFromRepositoryPath": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/LICENSE.txt"
+    },
+    {
+      "path": "hadoop/NOTICE.txt",
+      "originKey": "hadoop",
+      "upstreamPath": "NOTICE.txt",
+      "bytes": 1541,
+      "sha256": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "gitBlobSha1": "f6715f7beb085eeea1e4fc5f6175da47eebefb48",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/NOTICE.txt",
+      "modeEvidence": {
+        "directory": "",
+        "treeRequestRef": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0"
+      },
+      "pristineCompileInput": false,
+      "previousFramingBytesMatch": true,
+      "copiedFromRepositoryPath": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/NOTICE.txt"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/DFSUtil.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/DFSUtil.java",
+      "bytes": 76298,
+      "sha256": "0b3fcdf394149a894a0026c42abd91463155cf780572618e44ad13699d590606",
+      "gitBlobSha1": "4d9c547d5e9412d0878a558551496772fb653c0e",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/DFSUtil.java",
+      "modeEvidenceTreeSha": "5f2366f35c0c4c60344e758a7187df1085dcd6b8"
+    },
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/server/KerberosAuthenticationHandler.java",
+      "upstreamPath": "hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/server/KerberosAuthenticationHandler.java",
+      "bytes": 14569,
+      "sha256": "52e8eb7ca0d91ca34e0d8a8d326ee9bdde74bc396de84db034459ff24a5bae41",
+      "gitBlobSha1": "110d706008acd72d8e7133c5def2fc8ef6b7f1ab",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/server/KerberosAuthenticationHandler.java",
+      "modeEvidenceTreeSha": "5be9a7e66eeff4bf643a5ba8df839b6b38bfad29"
+    },
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/server/AuthenticationFilter.java",
+      "upstreamPath": "hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/server/AuthenticationFilter.java",
+      "bytes": 26428,
+      "sha256": "0bb78da318cf2e83234d34f1d16e13c89a84e4c296a9dc31f7db6a42389a54df",
+      "gitBlobSha1": "7cc70c493c0f66708936ce6c570bfa9c41b78556",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/server/AuthenticationFilter.java",
+      "modeEvidenceTreeSha": "5be9a7e66eeff4bf643a5ba8df839b6b38bfad29"
+    },
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilter.java",
+      "upstreamPath": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilter.java",
+      "bytes": 6763,
+      "sha256": "88689d5519bf3e46b337efc7fc6186b5ea3efa7133ea0f2d70a570e3cc4717e6",
+      "gitBlobSha1": "bd04efeed2202b53e733cc7b2bea8df28f8d4078",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilter.java",
+      "modeEvidenceTreeSha": "678ac9414fd93052f525c827713be31579fa4d31"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/web/AuthFilterInitializer.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/web/AuthFilterInitializer.java",
+      "bytes": 2569,
+      "sha256": "824d352a417a7a142dc8f61968d5a1b4917ef8537c334293c1adad97ca0ff150",
+      "gitBlobSha1": "c1a13bf182a50cd35885de5ee8e87d297bba217d",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/web/AuthFilterInitializer.java",
+      "modeEvidenceTreeSha": "a4472738a0c7d7d8e80cd437688fcfa85958045a"
+    },
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/AuthenticationFilterInitializer.java",
+      "upstreamPath": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/AuthenticationFilterInitializer.java",
+      "bytes": 3641,
+      "sha256": "b048e1b61a4fc6af1520ec45f9d23eaf85cc4888dd61eb8175b198b792fddedf",
+      "gitBlobSha1": "0b9a56692b670961db301abdce8c574f5f0e5fa8",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/AuthenticationFilterInitializer.java",
+      "modeEvidenceTreeSha": "edad30616987b907c350a59d830636c2eb21558f"
+    },
+    {
+      "path": "hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilterInitializer.java",
+      "upstreamPath": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilterInitializer.java",
+      "bytes": 2292,
+      "sha256": "88c38c243c9c2196de480f8efe6ab1e62a115a26ccf920db46dd5fbd53a53d4f",
+      "gitBlobSha1": "ad79742aeb5285985b62c3b49e01ae8326098d1f",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilterInitializer.java",
+      "modeEvidenceTreeSha": "678ac9414fd93052f525c827713be31579fa4d31"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/web/AuthFilter.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/web/AuthFilter.java",
+      "bytes": 2194,
+      "sha256": "d13b1e9322d98824eb3f428b39dc60f32ce45ca468ef268daadc37630b6f2666",
+      "gitBlobSha1": "b7f4d8389378bc7fc0402df729a36716f85633cc",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/web/AuthFilter.java",
+      "modeEvidenceTreeSha": "a4472738a0c7d7d8e80cd437688fcfa85958045a"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSImage.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSImage.java",
+      "bytes": 61680,
+      "sha256": "35124113944d88a02a016ed5ae98a1fcc8aef7840bfc5b974cc95f78db9110bf",
+      "gitBlobSha1": "e6a6fbfc0a8ee29953ec3ce58141ddcfceb97ffb",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSImage.java",
+      "modeEvidenceTreeSha": "74cb95d1a6a9d3459220da0562dafe310d44cbe7"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSNamesystem.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSNamesystem.java",
+      "bytes": 350024,
+      "sha256": "5bc1642af6ace1d30c28c7a3acf08faa371fcf71cc012e16d497366a8f5ad9b7",
+      "gitBlobSha1": "5938cd466846d06b0577366d78726b1279ed6e1b",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSNamesystem.java",
+      "modeEvidenceTreeSha": "74cb95d1a6a9d3459220da0562dafe310d44cbe7"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/common/Storage.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/common/Storage.java",
+      "bytes": 49485,
+      "sha256": "e0f9926bacd44c52295b142a6bf7eed58d906fb1a457c846b6874d50bf041e04",
+      "gitBlobSha1": "738eded1730a4887cff1f5139f99c57fb4369c80",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/common/Storage.java",
+      "modeEvidenceTreeSha": "152a3abaf80b2f3642a81e49261d5073912b6f10"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSEditLog.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSEditLog.java",
+      "bytes": 65736,
+      "sha256": "3d70f655f447371385837cb66e785ca95f76a899005a9c382f772346958f9395",
+      "gitBlobSha1": "52ff2773456cecd8a3a50761369f119a55a0407c",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSEditLog.java",
+      "modeEvidenceTreeSha": "74cb95d1a6a9d3459220da0562dafe310d44cbe7"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/web/DatanodeHttpServer.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/web/DatanodeHttpServer.java",
+      "bytes": 15477,
+      "sha256": "1ebd3df6d8e26a73efc58cbb513a7e72045e2f9d4a5d00be0f7773b2b23fdef4",
+      "gitBlobSha1": "bd8c7378e8a326200b02b69a8016fae064ca5961",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/web/DatanodeHttpServer.java",
+      "modeEvidenceTreeSha": "b5b7c7632bcb5febb0a9eeb0fcd11e986e41d005"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/BPServiceActor.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/BPServiceActor.java",
+      "bytes": 54855,
+      "sha256": "e46bfc15dac62b6b41a9b78270a3e5617b3fdc4abf97fb8e665dde21a45caea2",
+      "gitBlobSha1": "9af3c39b33d7b363dd4a9b361107f62642eaa6ad",
+      "upstreamGitMode": "100755",
+      "mode": "0o755",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/BPServiceActor.java",
+      "modeEvidenceTreeSha": "85969ca7d3e26b5ed09f916f084d3c37a90d704a"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/fsdataset/RoundRobinVolumeChoosingPolicy.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/fsdataset/RoundRobinVolumeChoosingPolicy.java",
+      "bytes": 5057,
+      "sha256": "47157f7352cb18d8c7f4b50baa188661adea828f56120c69f3ffb94ffeda3778",
+      "gitBlobSha1": "fcf07a820dace58a768ab39552c882d42e6aecd8",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/fsdataset/RoundRobinVolumeChoosingPolicy.java",
+      "modeEvidenceTreeSha": "8c2ef83bd0a510971b3b203bd7a2b03ea46f4830"
+    },
+    {
+      "path": "hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/DFSConfigKeys.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/DFSConfigKeys.java",
+      "bytes": 129467,
+      "sha256": "2ded24cd701da168823e08bd77bfbad2b123186b679a911a1b4b1e53dc290717",
+      "gitBlobSha1": "96226f45f6a489b3fa2a3764de0b12ede9c788ab",
+      "upstreamGitMode": "100755",
+      "mode": "0o755",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/DFSConfigKeys.java",
+      "modeEvidenceTreeSha": "5f2366f35c0c4c60344e758a7187df1085dcd6b8"
+    }
+  ],
+  "borrowedLegalInventory": {
+    "repositoryPath": "spikes/hdfs-dn-coexistence/integration/source-inventory.json",
+    "sha256": "a9bf9c7a9c2ceb0ce7975da4c3289ca43b406649e2facc76dbae7f0474a7ff83"
+  },
+  "sourceBuildExecuted": false,
+  "authenticationOrServicesExecuted": false,
+  "hostnameCorrectionExecuted": false,
+  "fullSourceNativeClosureQualified": false,
+  "modeEvidence": {
+    "path": "mode-evidence.json",
+    "sha256": "bce1504aa1194f038fe6328dd1e856fb92d7816c5bf901e1041861845a0efc5a",
+    "bytes": 132110,
+    "scope": "Complete nonrecursive selected Git trees with independently reconstructed object SHA1, plus prior immutable directory-response identities/entries; no recursive archive retrieval"
+  },
+  "fileCount": 21,
+  "sourceAndLegalBytes": 993261,
+  "borrowedConfigurationReference": {
+    "repositoryPath": "spikes/hdfs-dn-coexistence/integration/dual-listener/normal/config-upstream/core-default.xml",
+    "upstreamCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+    "upstreamPath": "hadoop-common-project/hadoop-common/src/main/resources/core-default.xml",
+    "gitBlobSha1": "9859b8b94a4f84a280a236c7dedca34562f39c0a",
+    "upstreamGitMode": "100644",
+    "sha256": "aecc613c77518c78796748cdffd3e26a1e4a1ac6823311272ad6908e32f3b793",
+    "bytes": 160654,
+    "mode": "0o644",
+    "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/resources/core-default.xml",
+    "scope": "Reference bytes only; not loaded or executed by the normal wrapper"
+  },
+  "previousInventoryArchive": {
+    "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v1-files",
+    "packet": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028.json",
+    "packetSha256": "dab62bc51e37e531821d9bbf1ec15447411d99fd29c8b7424a8a2a897e049298"
+  },
+  "diagnosticCases": {
+    "normalB": {
+      "scope": "Builder missing core HTTP type; metrics hostname exception catches/fallback separately"
+    },
+    "normalC": {
+      "scope": "Separate HDFS AuthFilter core-prefix principal requirement at KerberosAuthenticationHandler.init148, before keytab/wildcard checks",
+      "flatSymbolsAreCauseTree": false
+    },
+    "normalD": {
+      "scope": "NON_EXISTENT storage state at FSImage394; independent edits.dir selection under explicitly default-free service config",
+      "failedRuntimeDirectoryObserved": false,
+      "proposedSingleSetting": "dfs.namenode.edits.dir=file:///state/fixture/namenode",
+      "correctionExecuted": false,
+      "requiredEditsReview": {
+        "configurationCheckSkipsDefaultRequiredUri": true,
+        "fsEditLogOnlyIteratesSelectedEditsUris": true,
+        "requiredSetUsedAsMembershipFlagOnly": true,
+        "requiresAdditionalConfigurationChangeProved": false
+      }
+    },
+    "normalE": {
+      "scope": "One-shot endpoint predicate refused before DN snapshot retention; exact source starts internal Jetty independently of HTTPS_ONLY",
+      "actualDnSocketSnapshotRetained": false,
+      "extraInternalListenerObservedInE": false,
+      "bp278SpecificRpcFailureObserved": false,
+      "normalStopMarkersObserved": false,
+      "proposedObservationOnly": "Retain existing bounded PID-owned socket snapshot before unchanged endpoint predicates",
+      "runtimeConfigurationChangeRecommendedNow": false
+    },
+    "normalG": {
+      "scope": "Ordinary write reached real stock volume selection; default additional-space threshold exceeds finite private state capacity",
+      "javaDefaultAdditionalSpaceBytes": 1073741824,
+      "finiteStateTmpfsBytes": 402653184,
+      "actualAvailableBytesObserved": false,
+      "proposedExplicitAdditionalSpaceBytes": 67108864,
+      "resourceCapsChanged": false,
+      "diskPressureExperiment": false,
+      "correctionExecuted": false
+    }
+  },
+  "configurationModified": false,
+  "sourceFilesOnly": true,
+  "previousAuthInventoryArchive": {
+    "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v2-auth-files",
+    "packet": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v2-auth.json",
+    "packetSha256": "69d3fdf1c8fb1336d93184b95b481495a3b44640f860121edb5b22f8df8bd510"
+  },
+  "borrowedHdfsConfigurationReference": {
+    "repositoryPath": "spikes/hdfs-dn-coexistence/integration/dual-listener/normal/config-upstream/hdfs-default.xml",
+    "upstreamCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+    "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/resources/hdfs-default.xml",
+    "gitBlobSha1": "7d7e53773ff0758e1876a27575ef1a94a0250395",
+    "upstreamGitMode": "100755",
+    "sha256": "e43c26678cb6317fbc4d301ef8d02f177e273273f6621e1fd7c33aa8aa927b56",
+    "bytes": 234105,
+    "mode": "0o755",
+    "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/resources/hdfs-default.xml",
+    "scope": "Reference XML selection relationship only, no runtime loading/execution by source import"
+  },
+  "previousStorageInventoryArchive": {
+    "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v3-storage-files",
+    "packet": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v3-storage.json",
+    "packetSha256": "5b4818aea9b70592bc552e3f11ad176890fe5f22ad21895f6912e0033446fed3"
+  },
+  "previousRequiredInventoryArchive": {
+    "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v4-required-files",
+    "packet": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v4-required.json",
+    "packetSha256": "53c4f26a7f0c2a4ece58094e222d8fa13776ec791e1cf9a6e3bae7a8bfc26194"
+  },
+  "previousEndpointInventoryArchive": {
+    "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v5-endpoints-files",
+    "packet": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v5-endpoints.json",
+    "packetSha256": "cbed310d02aeb5c23ca60ee9963e4ca3c0af201584ac1c42ad8bce1e6ccc186c"
+  }
+}

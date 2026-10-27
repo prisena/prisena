@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify the first finite real shared-storage HDFS dual-listener normal cohort:
+  ordinary Java write/close/readback and positioned reads, seven same-connection
+  GSS block READ/ACKs, exact runtime class origins and normal owned shutdown.
+  Preserve failed-first bootstrap/configuration results in the
+  [normal ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md).
+  Native NN20, ordinary TCP reuse, complete credential/source/funding and
+  application HDFS remain unfinished; this historical Java cohort is not shipping.
+
 - Retire a Query binding's providers before its guard after requesting source
   stop, including admission refusal and unwind. This preserves original schema
   payment until the binding releases every provider; the complete Job's
