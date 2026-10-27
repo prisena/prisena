@@ -263,7 +263,7 @@ fn policy_refuses_before_user_checkpoint_or_visitor() {
 fn each_reached_checkpoint_moves_original_error_and_stops() {
     let base = [row("a", "p", 1, 3)];
     let logs = [row("a", "p", 1, 1), row("b", "p", 1, 4)];
-    let mut total = 0;
+    let mut total = 0usize;
     visit(
         &base,
         &logs,

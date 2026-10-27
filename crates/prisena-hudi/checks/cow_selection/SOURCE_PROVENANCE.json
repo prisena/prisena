@@ -402,7 +402,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/commit/mor_tests.rs",
-      "sha256": "5b307254ba9379d783227df8ca7f589d597e75112baece9aacf710e8b0f13c2c"
+      "sha256": "f81969731d952e4da73633ba33f9b5630a7a3d48eb31698aa765739c274b4d21"
     },
     {
       "path": "crates/prisena-hudi/src/commit.rs",
@@ -454,7 +454,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/merge_selection_tests.rs",
-      "sha256": "97d100541f2611bc2dac5f7fa9441df6ede435acbbf3f146d45d603677f7bcf9"
+      "sha256": "f9188da206e25d7ff38f1f51b4d938c0429af2b84d3f37d7f9b7380d4d926fdd"
     },
     {
       "path": "crates/prisena-hudi/src/mor_parquet_declarations.rs",
@@ -553,6 +553,7 @@
     "previousCurrentRecordSha256": "76fc0b63e998432ed68288b75e432df6b62e2f1d3cda460c4af7ee2a15f5a887",
     "currentInputCount": 123,
     "scope": "Adds bounded per-payload MOR JSON declarations and finite legacy key-index selection; shared finite basename getter, no native caller/dependency/SDK/DTO change",
-    "expectedTests": "Hudi151/JSON21 static inventory, UNCOMPILED/UNRUN; earlier accepted results remain historical"
+    "expectedTests": "Hudi151/JSON21 static inventory, UNCOMPILED/UNRUN; earlier accepted results remain historical",
+    "testTypeCorrection": "Explicit usize checkpoint counters in two original-error identity unit tests; runtime/API unchanged. First source1b48 compile failed4E0606, no test execution; corrected-source tests/strict pending."
   }
 }

@@ -521,7 +521,7 @@ fn every_reached_checkpoint_moves_original_heap_error_and_stops_immediately() {
     let bytes = root(
         r#"{"fileId":"f","path":"p/.f_100.log.1_0-0-1","prevCommit":"100","logVersion":1,"logFiles":[".f_100.log.1_0-0-1"],"unknown":true}"#,
     );
-    let calls = Cell::new(0);
+    let calls = Cell::new(0usize);
     decode(&bytes, "200", Limits::default(), || {
         calls.set(calls.get() + 1);
         Ok::<_, Box<usize>>(())
