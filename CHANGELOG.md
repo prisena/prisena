@@ -23,6 +23,11 @@ interfaces are still experimental.
   bindings and producer-issued block labels. General status tags keep their
   existing presentation.
 
+- Retire a Query binding's providers before its guard after requesting source
+  stop, including admission refusal and unwind. This preserves original schema
+  payment until the binding releases every provider; the complete Job's
+  canonical value hold still spans runtime and encoding cleanup.
+
 - Preserve established Workbench evidence tones when a plugin reuses a shared
   Open icon. Target-file inference now fills only an unassigned icon role;
   explicit declared structural levels keep their palette-slot precedence.
