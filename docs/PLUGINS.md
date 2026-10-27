@@ -111,6 +111,16 @@ columns/count. [The native planning and producer guides](../plugins/formats/hudi
 own source, work, shared read and alias limits. All combined MOR paths remain
 UNCOMPILED/UNRUN; earlier pure/native metadata results do not qualify them.
 
+Candidate H5 inspection adds generic paged COW partition/group/slice/inventory/
+transition catalogs and a strict latest declared logical-schema TreeTable.
+Every value remains labelled as a declaration, selection or observed source
+fact; original Raw links retain source-member/token offsets. Unsupported schema
+syntax remains inspectable as unavailable plus Raw, while source, cancellation,
+allocation and budget failures fail Open. The same original Open C pays the
+projection and one whole-result count-before-encode pass within the existing
+2 MiB/256-page/1,024-outline ceilings. These changes are uncompiled/unrun;
+real Worker recordings and native presentation remain required.
+
 Only `hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
 Job, one thread/partition and batch size 1,024. It uses the actual context/Task/runtime
 and ordinary read_table Snapshot. Rows windows accept limit 1–100 within the Job

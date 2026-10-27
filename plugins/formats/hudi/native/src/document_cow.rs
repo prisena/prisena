@@ -4,7 +4,7 @@ use crate::cow_capture::{self, CowScope};
 
 const SIZE_NOTE_MAX: usize =
     "Observed native length ".len() + 20 + " bytes is outside exact numeric display range".len();
-fn observed_bytes(bytes: u64) -> Value {
+pub(super) fn observed_bytes(bytes: u64) -> Value {
     if bytes <= prisena_model::document::MAX_EXACT_INTEGER {
         Value::bytes(bytes)
     } else {

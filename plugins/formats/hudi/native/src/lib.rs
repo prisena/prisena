@@ -23,7 +23,6 @@ use prisena_hudi::{
     PropertiesLimits, inspect_properties, properties_storage_quote,
 };
 use prisena_model::document::DocumentOverviewV1;
-use prisena_plugin_sdk::document_support::encode_open_document;
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -424,6 +423,9 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(timeline_document_maximum))
             .and_then(|bytes| bytes.checked_add(source_capture::high_water_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::cow_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::cow_evidence_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::schema_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::encoding_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
             // Exact source grant ID (wire<=96) and this revision family's
             // longest prefix plus one SHA256 hex. The original capture pays
@@ -510,6 +512,13 @@ impl HudiFunctions for HudiAdapter {
         let cow_document_working = runtime
             .reserve(ResourceDelta::default().working_bytes(document::cow_working_quote()?))
             .map_err(capture_failure)?;
+        // H5a: original Open C precedes all catalog constructors and
+        // outlives their model plus the one shared H5b encoder.
+        let cow_evidence_working = runtime
+            .reserve(
+                ResourceDelta::default().working_bytes(document::cow_evidence_working_quote()?),
+            )
+            .map_err(capture_failure)?;
         let timeline_document_working = runtime
             .reserve(
                 ResourceDelta::default().working_bytes(document::timeline_working_quote(
@@ -529,6 +538,14 @@ impl HudiFunctions for HudiAdapter {
                     stats.decoded_bytes,
                 )?),
             )
+            .map_err(capture_failure)?;
+        // H5b: original Open C covers the metadata Index/strict arena/new
+        // model and both common encoding passes; these guards outlive them.
+        let schema_document_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(document::schema_working_quote()?))
+            .map_err(capture_failure)?;
+        let encoding_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(document::encoding_working_quote()?))
             .map_err(capture_failure)?;
         let witness = capture.member_witness(member)?;
         let properties_revision = revision(root.as_os_str().as_encoded_bytes(), &bytes, witness);
@@ -593,8 +610,46 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             })?;
         }
+        document::append_schema(
+            &mut document,
+            &captured_sources.cow,
+            captured_sources.mor.as_ref(),
+            &timeline,
+            |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
+            || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            },
+        )?;
+        document::append_cow_evidence(
+            &mut document,
+            &captured_sources.cow,
+            timeline.entries.len(),
+            |ordinal| {
+                let member = timeline
+                    .entries
+                    .get(ordinal)
+                    .and_then(|entry| entry.payload)
+                    .ok_or_else(|| {
+                        AdapterFailure::new("hudiDocumentEvidenceMismatch", "captured-metadata")
+                    })?;
+                capture.metadata_bytes(member).map(|bytes| bytes.as_ref())
+            },
+            || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            },
+        )?;
         let private_result = result_payload(
-            encode_open_document(overview, document)?,
+            document::encode_open_bounded(
+                overview,
+                document,
+                job.result_policy.payload_bytes,
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?,
             job.result_policy.payload_bytes,
         )?;
         self.observe(cow_capture::CaptureStage::BeforeFinish);
@@ -638,11 +693,14 @@ impl HudiFunctions for HudiAdapter {
         let audit = publication.retained_audit(publication.session().retained_audit()?)?;
         drop(bytes);
         drop(cow_document_working);
+        drop(cow_evidence_working);
         drop(captured_sources.working);
         drop(timeline_document_working);
         drop(timeline_working);
         drop(binding_working);
         drop(document_working);
+        drop(schema_document_working);
+        drop(encoding_working);
         drop(parser_working);
         drop(error_working);
         runtime.seal(audit).map_err(capture_failure)?;

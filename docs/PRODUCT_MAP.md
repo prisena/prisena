@@ -44,6 +44,10 @@ admission and a full original-W typed-delete/legacy-overwrite snapshot to the
 same Preview/SQL factory. Complete input selection precedes every full original
 output row. This combined Rust/Some/closed/native source is uncompiled/unrun;
 implemented source does not establish accepted MOR compatibility.
+Inspection source also adds paged COW declaration/observed-source catalogs
+and a latest declared logical-schema TreeTable with original Raw links. These
+use existing generic Document blocks and one bounded whole-result encoder;
+new Rust, Worker recording and native presentation gates remain unrun.
 The active metadata-only native qualification at `4fc02769`
 ([record](research/hudi-active-metadata-native-verification-20261027.md)) and older
 properties-only `c64fb874` qualification

@@ -289,3 +289,25 @@ functions are registered in the existing DefaultWorker Hudi Host module; see
 checks/mor_raw_compatibility. Registration/source/hash checks are not execution.
 [MOR_CANDIDATE.md](MOR_CANDIDATE.md) maps existing private evidence; no SDK
 constructor, authorization getter or caller-supplied row permission is added.
+
+
+H5 source candidate: the focused `document_schema` producer may add a
+`logicalSchema` page from the original frozen COW schema-source token or the
+actual MOR candidate's latest completed captured deltacommit. This is a bounded
+strict **declaration** view under original Open C. Unsupported/invalid schema
+declarations retain linked original Raw evidence and an explicit unavailable
+status. Cancellation, SDK/source, allocation and budget errors fail the attempt.
+No physical schema, file agreement, row count, default/evolution or source/Query
+authority comes from this page; create.schema is never a latest fallback. The
+common count-before-encode seam keeps the whole result within the existing
+256-page/1024-outline/2MiB limits. These changes and their tests are SOURCE
+CANDIDATES, UNCOMPILED/UNRUN, not native acceptance or H5 completion.
+
+The `document_evidence` producer also adds five generic 16-row COW catalogs for
+partitions, file groups, selected slices, observed members and selection
+transitions. These use the same original captured evidence and Open C; no
+additional source I/O, retained Session arena or row authority is introduced.
+MOR has an explicit unavailable COW-catalog scope. The conservative combined
+COW catalog/schema shape is at most 243 pages; actual complete output can still
+refuse the 2 MiB result bound. All 33 new presentation/encoding tests and real
+Worker/native presentation gates remain uncompiled/unrun.

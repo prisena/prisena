@@ -478,3 +478,19 @@ pub(super) fn append_mor(
     }
     check()
 }
+
+#[path = "document_schema.rs"]
+mod schema;
+pub(super) use schema::{append as append_schema, working_quote as schema_working_quote};
+
+#[path = "document_encoding.rs"]
+mod encoding;
+pub(super) use encoding::{
+    encode_open as encode_open_bounded, working_quote as encoding_working_quote,
+};
+
+#[path = "document_evidence.rs"]
+mod evidence;
+pub(super) use evidence::{
+    append as append_cow_evidence, working_quote as cow_evidence_working_quote,
+};

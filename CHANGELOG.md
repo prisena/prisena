@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add candidate Hudi inspection pages for COW partitions, file groups/slices,
+  observed members, selection transitions and the latest declared logical
+  schema, retaining original Raw links and evidence labels. One original-C
+  encoder checks the complete result size before output allocation. New Rust,
+  actual Worker recordings and native presentation remain uncompiled/unrun;
+  this does not complete H5 acceptance.
+
 - Connect candidate Hudi MOR Open to original-P metadata/schema planning and a
   complete original-W legacy overwrite snapshot producer, including typed Delete
   V3 and full surviving original rows through shared Preview/SQL. Keep candidate
