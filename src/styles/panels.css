@@ -281,6 +281,7 @@
 /* Here the seams the identifier already has are the ones worth breaking at. */
 .structure-ledger__value .sorting-direction-label__field wbr { display: inline; }
 .structure-ledger__chips { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.structure-ledger__chips .tag { text-transform: none; }
 .structure-ledger__missing { color: var(--text-faint); font-style: italic; }
 
 .structure-ledger__row.is-rank-lead > .structure-ledger__term { color: var(--text-primary); font-weight: 620; }

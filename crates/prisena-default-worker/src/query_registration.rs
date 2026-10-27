@@ -31,8 +31,9 @@ pub(super) struct BoundQueryBinding {
     pub source_revision: String,
     pub revision_id: String,
     pub binding_profile_id: &'static str,
+    // Providers retain original schemas and must retire before the guard can
+    // return their payment. Drop still requests stop before either field drops.
     providers: Providers,
-    // Provider/schema owners must retire before the guard refunds original funding.
     pub guard: Arc<dyn QueryTableGuard>,
 }
 

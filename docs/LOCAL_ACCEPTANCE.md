@@ -1826,6 +1826,10 @@ its new Some bindings or Hudi physical W/COW/MOR rows.
 
 ## DuckDB metadata native workflow (2026-10-27)
 
+This is the historical P4 workflow and result at `b99d1001`. The later P5
+Preview/Query candidate has scoped automated results and separate native gates in the
+[source record](research/duckdb-row-source-candidate-20261027.md).
+
 Use the explicit DuckDB Start action with a disposable closed fixture and the
 `duckdb-development.json` selection. Check schemas, tables/view, complete quoted
 names, columns and grouped constraints through the generic Document; rows,
@@ -1856,3 +1860,34 @@ device 16777232) are gone. Fixture hashes are unchanged. The Host's separate
 Generator destination DIR grant remains until Quit and is not counted as a
 source FD. P4 metadata verification does not accept ADR-0218's whole resource
 boundary or P5 DuckDB rows/Query; its automated cohorts remain separately bound.
+
+
+## DuckDB rows: scoped automated checkpoint (2026-10-27)
+
+Clean `fe0bce50` passes the selected natural five-package batch: 304 component
+tests/four ignored, ten actual in-process DuckDB Hosted Jobs and seven unique
+neutral lifecycle tests (321 total), plus all-target strict. The
+[source record](research/duckdb-row-source-candidate-20261027.md#scoped-automated-completion-at-fe0bce50)
+binds exact features, artifacts, terminal logs and process-group retirement.
+These are automated/in-process results, not a new native application acceptance.
+
+The P4 `b99d1001` signed metadata workflow remains historical. P6 still needs a
+matching confined Host/Worker row workflow, actual File/Run and source ownership,
+cancellation/source-change/recovery, minimum-window/all appearances, Worker loss/
+Retry/ordinary Quit and FD/OFD/scratch cleanup. Remaining matrices, platform,
+release and recordings retain their own gates. ADR-0218 stays Proposed; native
+C++ heap/RSS/read-volume bounds are unqualified.
+
+
+## DuckDB local read-only development rows
+
+[The source-bound record](research/duckdb-local-readonly-development-verification-20261027.md) owns the actual `5f7b5c47` signed ARM
+Open/catalog, selected-table Preview, shared Query/Plan/Profile, source
+refusal/revision/lifetime/loss/retry, Parquet regression and actual
+400×270 System/Light/Dark/normal-Quit observations. The final acceptance source
+is `cf2f1997b94702d893e80ba73150305c37620d65`; current integrated automation remains labelled `cf2f1997`.
+Different App/source identities are not relabelled. ADR-0218 accepts only the
+local native C++ funding exception, preserving managed/source/Job rules; Intel
+runtime, native macOS 26 execution, whole-native memory and release/product
+promotion remain separate. Recording/consumer publication adds presentation
+proof only. Earlier excluded attempts remain excluded in the record.

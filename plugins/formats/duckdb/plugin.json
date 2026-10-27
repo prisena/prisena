@@ -4,12 +4,15 @@
   "formatId": "duckdb",
   "targetKind": "duckdbFile",
   "targetShape": "file",
-  "capabilities": ["open", "metadataPreview"],
+  "capabilities": ["open", "metadataPreview", "dataPreview", "query"],
   "functions": {
     "duckdb.catalog": "retainedProjection",
     "duckdb.open": "open",
+    "duckdb.preview": "liveRead",
+    "duckdb.query": "engineExecution",
     "duckdb.recognize": "control"
   },
+  "queryTableLayout": "schemaQualified",
   "sources": ["localFile"],
   "recognition": { "extensions": [".ddb", ".duckdb"] },
   "open": {

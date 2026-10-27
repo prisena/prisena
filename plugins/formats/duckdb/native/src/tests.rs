@@ -27,6 +27,11 @@ use tempfile::TempDir;
 
 use crate::document::CatalogRequest;
 
+#[path = "preview_tests.rs"]
+mod preview;
+#[path = "query_tests.rs"]
+mod rows;
+
 // The leaf has a process-wide finite native-owner cap. These tests serialize
 // their independent fixture readers rather than racing that unrelated limit.
 static NATIVE_FIXTURE: Mutex<()> = Mutex::new(());
@@ -272,7 +277,7 @@ fn overview(session: &DuckDbSession) -> DocumentOverviewV1 {
         warnings: vec![WARNING.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
-        query_catalog: None,
+        query_catalog: Some(super::query_catalog::query_catalog_hints(&session.database).unwrap()),
     }
 }
 fn open_document(session: &DuckDbSession) -> OpenDocumentResultV1 {
@@ -406,7 +411,7 @@ fn actual_leaf_documents_page_native_names_and_bound_every_metadata_window() {
     let fixture = Fixture::new(&populated_sql(&long_name));
     let session = fixture.open();
     let opened = open_document(&session);
-    assert!(opened.overview.query_catalog.is_none());
+    assert!(opened.overview.query_catalog.is_some());
     assert!(opened.overview.query_columns.is_empty());
     assert!(opened.overview.query_tables.is_empty());
     assert!(
@@ -579,7 +584,8 @@ fn empty_and_view_documents_do_not_fabricate_rows_or_callable_query_relations() 
     let empty_fixture = Fixture::new("CREATE SCHEMA \"empty.\"\"schema\"");
     let empty = empty_fixture.open();
     let opened = open_document(&empty);
-    assert!(opened.overview.query_catalog.is_none());
+    let hints = opened.overview.query_catalog.as_ref().unwrap();
+    assert!(hints.tables.is_empty() && hints.default_table.is_none());
     assert_eq!(empty.database.catalog().tables().len(), 0);
     let page = project(
         &empty,
@@ -812,4 +818,53 @@ fn noncooperating_source_change_refuses_live_fences_but_retained_projection_is_i
         retained, before,
         "retained metadata projections do not perform live source I/O"
     );
+}
+
+#[test]
+fn only_whole_eligible_table_pages_offer_the_typed_preview_action() {
+    let _serial = NATIVE_FIXTURE.lock().unwrap();
+    let fixture = Fixture::new(
+        "CREATE TABLE stored(i INTEGER); CREATE TABLE generated(i INTEGER,g INTEGER GENERATED ALWAYS AS(i+1)); CREATE TABLE unsupported(i INTEGER[]); CREATE VIEW view_only AS SELECT i FROM stored;",
+    );
+    let session = fixture.open();
+    for (name, available) in [
+        ("stored", true),
+        ("generated", false),
+        ("unsupported", false),
+        ("view_only", false),
+    ] {
+        let ordinal = relation(&session, name);
+        let page = project(&session, CatalogRequest::Table { table: ordinal });
+        let operations = page
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Rows { operation, .. } => Some(operation),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(page.blocks.iter().any(|block| matches!(
+            block,
+            Block::KeyValues {
+                tool: Some(prisena_model::document::BlockTool::Properties),
+                ..
+            }
+        )));
+        if available {
+            assert_eq!(operations.len(), 1);
+            assert_eq!(operations[0].function_id, "duckdb.preview");
+            assert_eq!(operations[0].request, serde_json::json!({"table":ordinal}));
+            match page.actions.as_slice() {
+                [
+                    Value::Link {
+                        target: prisena_model::document::LinkTarget::Rows { operation },
+                        ..
+                    },
+                ] => assert_eq!(operation, operations[0]),
+                _ => panic!("eligible table owns one matching Preview action"),
+            }
+        } else {
+            assert!(operations.is_empty() && page.actions.is_empty());
+        }
+    }
 }

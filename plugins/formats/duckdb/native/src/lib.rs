@@ -13,11 +13,14 @@ use prisena_format_plugin_contract::{
     OperationDiagnosticV1, OperationFailureStage, grpc_wire::OwnerReference,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
-    RetainedProjectionRequest,
+    AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, AdapterSourceAuthority,
+    JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_model::document::DocumentOverviewV1;
-use prisena_plugin_sdk::document_support::{encode_document_page, encode_open_document};
+use prisena_plugin_sdk::adapter::{QueryBinding, QueryTableRequest};
+use prisena_plugin_sdk::document_support::{
+    decode_rows_request, encode_document_page, encode_open_document,
+};
 use prisena_plugin_sdk::local_source::LocalSource;
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::{decode, source_access_failure};
@@ -29,13 +32,17 @@ use declaration::DuckdbFunctions;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod preview;
+mod query_catalog;
+mod query_provider;
+mod query_resources;
 #[cfg(test)]
 mod tests;
 pub use declaration::{MANIFEST, create};
 
 const MIB: u64 = 1024 * 1024;
 const MANAGED_OPEN: u64 = 32 * MIB;
-pub(crate) const WARNING: &str = "Read-only development metadata. Host admission covers the selected basename and its three exact WAL siblings, not global alias recovery. Catalog counts cover schemas and base-table/view declarations; macros and external objects are not collected or executed. Declarations do not establish row counts or data validity. Views are never bound. Preview and Query are not implemented in this stage. Managed Rust capacity is bounded; native C++ heap, RSS and physical read volume are unqualified. Native calls can exceed cooperative deadlines.";
+pub(crate) const WARNING: &str = "Read-only development. Preview and Query read stored base tables only when every column has a supported primitive type and none is generated. Views, macros and external objects are not executed. Catalog declarations do not establish whole row counts or data validity. Host admission covers the selected basename and its three exact WAL siblings, not global alias recovery. Managed Rust capacity has stated framework boundaries; native C++ heap, RSS and physical read volume are unqualified. Native calls can exceed cooperative deadlines.";
 
 pub(crate) struct DuckDbAdapter {
     sessions: SessionStore<CoveredSession<DuckDbSession>>,
@@ -71,6 +78,27 @@ impl DuckDbAdapter {
         Self {
             sessions: SessionStore::new(admission),
         }
+    }
+
+    fn session_for_read(
+        &self,
+        id: &str,
+        window: Option<&str>,
+        authority: Option<&AdapterSourceAuthority>,
+        subject: &str,
+    ) -> Result<Arc<CoveredSession<DuckDbSession>>, AdapterFailure> {
+        let window = window.ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let session = self.sessions.owned(id, Some(window), subject)?;
+        let authority =
+            authority.ok_or_else(|| AdapterFailure::new("sourceUnavailable", subject))?;
+        if authority.is_remote()
+            || authority.local_form() != Some(AdapterLocalSourceForm::StandaloneFile)
+            || authority.source_reference() != session.source_reference
+        {
+            return Err(AdapterFailure::new("sessionSourceMismatch", subject));
+        }
+        session.source.ensure_unchanged()?;
+        Ok(session)
     }
 }
 #[derive(Deserialize)]
@@ -172,6 +200,10 @@ impl DuckdbFunctions for DuckDbAdapter {
         let working = managed_limit
             .checked_add(caller_bytes)
             .ok_or_else(|| failure("duckdbBudgetExceeded", "Open quote overflowed"))?;
+        // Freeze the closed hint-constructor ceiling before creating capture
+        // state. The actual complete catalog is quoted only after native Open.
+        let hint_ceiling = u64::try_from(query_catalog::maximum_query_catalog_hint_bytes()?)
+            .map_err(|_| failure("duckdbBudgetExceeded", "Hint quote overflowed"))?;
         // Managed capture counters do not measure the native engine's reads or
         // heap. They are never exported as physical-byte/account-zero evidence.
         let runtime = CaptureRuntime::new(
@@ -181,6 +213,7 @@ impl DuckdbFunctions for DuckDbAdapter {
                 accounted_high_water_bytes: working
                     .checked_add(retained_limit)
                     .and_then(|n| n.checked_add(document::WORKING_BYTES))
+                    .and_then(|n| n.checked_add(hint_ceiling))
                     .ok_or_else(|| {
                         failure("duckdbBudgetExceeded", "Open high-water quote overflowed")
                     })?,
@@ -250,6 +283,18 @@ impl DuckdbFunctions for DuckDbAdapter {
         let document_work = runtime
             .reserve(ResourceDelta::default().working_bytes(document::WORKING_BYTES))
             .map_err(capture_failure)?;
+        let hint_bytes = u64::try_from(query_catalog::query_catalog_hint_bytes(&session.database)?)
+            .map_err(|_| failure("duckdbBudgetExceeded", "Hint quote overflowed"))?;
+        if hint_bytes > hint_ceiling {
+            return Err(failure(
+                "duckdbBudgetExceeded",
+                "Hint quote exceeds frozen ceiling",
+            ));
+        }
+        let hint_work = runtime
+            .reserve(ResourceDelta::default().working_bytes(hint_bytes))
+            .map_err(capture_failure)?;
+        let hints = query_catalog::query_catalog_hints(&session.database)?;
         let id = format!("session-{}", job.job_id);
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
@@ -267,7 +312,8 @@ impl DuckdbFunctions for DuckDbAdapter {
             modified_at: None,
             query_columns: Vec::new(),
             query_tables: Vec::new(),
-            query_catalog: None,
+            // Some(empty) states a complete catalog with no callable relation.
+            query_catalog: Some(hints),
             warnings: vec![WARNING.into()],
         };
         let document = document::open(&session, &overview)?;
@@ -303,6 +349,7 @@ impl DuckdbFunctions for DuckDbAdapter {
                     .take()
                     .unwrap_or_else(|| leaf_failure(error))
             })?;
+        drop(hint_work);
         drop(document_work);
         drop(opening_work);
         runtime.seal(measured).map_err(capture_failure)?;
@@ -316,6 +363,72 @@ impl DuckdbFunctions for DuckDbAdapter {
             generation_result: None,
         })
     }
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        if job.private_request.len() > prisena_model::document::MAX_REQUEST_BYTES {
+            return Err(AdapterFailure::new("invalidRequest", "duckdb-preview"));
+        }
+        let (own, window) =
+            decode_rows_request::<preview::PreviewRequest>(&job.private_request, "duckdb-preview")?;
+        context.authorize_read_attempt()?;
+        let id = job
+            .session_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingSession", "duckdb-preview"))?;
+        let session = self.session_for_read(
+            id,
+            job.owner.window_id.as_deref(),
+            job.source.as_ref(),
+            "duckdb-preview",
+        )?;
+        let private_result = preview::read_window(
+            &session,
+            own,
+            preview::Window {
+                offset: window.offset,
+                limit: window.limit,
+                payload_bytes: job.result_policy.payload_bytes,
+            },
+            &|| context.authorize_read_attempt(),
+            &|| context.admit_read_completion(),
+        )?;
+        Ok(AdapterResult {
+            private_result: private_result.into(),
+            published_session_id: None,
+            query_run: None,
+            generation_result: None,
+        })
+    }
+
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryBinding, AdapterFailure> {
+        request.context.authorize_read_attempt()?;
+        // Borrow the original Worker's Job identity only for admission. The
+        // Session, providers and value-only hold never retain this witness.
+        let witness = request
+            .query_job
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "binding"))?;
+        witness.validate(request.task_context, &request.context)?;
+        if witness.session_id() != session_id || witness.window_id() != request.window_id.as_str() {
+            return Err(AdapterFailure::new("sessionOwnerMismatch", "duckdb-query"));
+        }
+        let session = self.session_for_read(
+            session_id,
+            Some(&request.window_id),
+            request.source.as_ref(),
+            "duckdb-query",
+        )?;
+        query_provider::catalog(session, request.context, request.task_context.as_ref())
+            .map(QueryBinding::Schemas)
+    }
+
     fn catalog(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
         if request.private_request.len() > prisena_model::document::MAX_REQUEST_BYTES {
             return Err(AdapterFailure::new("invalidRequest", "duckdb-catalog"));

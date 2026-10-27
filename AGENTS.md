@@ -49,7 +49,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-avro` (Avro compatibility surface and fixture generator),
   `prisena-iceberg` (bounded selected-JSON metadata declarations),
   `prisena-hudi` (bounded properties/timeline/COW declarations; no source/row authority),
-  `prisena-duckdb` (descriptor-owned native metadata candidate),
+  `prisena-duckdb` (descriptor-owned local native storage reader),
   `prisena-delta` (bounded JSON and optional checkpoint metadata replay),
   `prisena-paimon` (bounded JSON/OCF metadata protocols and file reconciliation), and
   `prisena-capture`/`prisena-csv` (bounded capture and
@@ -83,10 +83,12 @@ build contracts; consult the ledger when reviewing that migration.
   (`build-configs/hudi-development.json`); its current source and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
   Snapshot, Preview and Query admission remain separate.
-  `duckdb` is the local metadata development plugin
-  (`build-configs/duckdb-development.json`), with scoped ARM native metadata
-  acceptance at `b99d1001` in `docs/research/duckdb-metadata-native-verification-20261027.md`.
-  Preview/Query and native resource adoption remain separate gates.
+  `duckdb` is the explicit local read-only development plugin
+  (`build-configs/duckdb-development.json`) for catalog, selected-table Preview
+  and shared schema-qualified SQL. ADR-0218 accepts only its named native C++
+  funding exception after final `cf2f1997b94702d893e80ba73150305c37620d65` gates; original managed/source/Job
+  ownership remains mandatory. Read the source-bound native/automated scopes in
+  `docs/research/duckdb-local-readonly-development-verification-20261027.md`.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -95,10 +97,9 @@ build contracts; consult the ledger when reviewing that migration.
 - **DuckDB:** before changing its native dependency, descriptor locator,
   metadata/constraint bridge, adapters, rows or acceptance, read
   `docs/DUCKDB_PLUGIN_PLAN.md` and `crates/prisena-duckdb/README.md`.
-  Proposed ADR-0218 owns the exact bundled/private-C++ candidate and explicit
-  unqualified native heap/read boundary. Consult the source-bound native
-  metadata record for completed application checks; Preview/Query and full
-  resource acceptance remain separate.
+  ADR-0218 owns the exact bundled/private-C++ selection and local-development
+  funding exception. It grants no native heap/RSS/read-volume or hard-call bound,
+  broader reader exception, writes/remote scope or release/product promotion.
 - **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
   Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
   Git branch `archive/v1-formats-20260926` with their adoption decisions
