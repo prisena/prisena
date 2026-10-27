@@ -442,6 +442,16 @@ fn open_ready_with_probe(
                 "{terminal:?}; original capture failure: {cause}"
             );
         }
+        if let Some(cause) = held_failure
+            .as_ref()
+            .and_then(|held| held.publication_failure())
+        {
+            assert_eq!(
+                state(&terminal),
+                JobState::Succeeded,
+                "{terminal:?}; original publication failure: {cause}"
+            );
+        }
     }
     assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
     let _ = hosted.workbench.fetch_result(&id).unwrap().unwrap();

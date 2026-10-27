@@ -732,7 +732,7 @@ fn ordinary_evolution_position_eq_mixed_and_real_identity_scope_follow_original_
         let fixture = fixture(case);
         let records = Arc::new(Mutex::new(Vec::new()));
         let (hosted, capture, admission) = start_ready(read_callback(), ordinary(records.clone()));
-        let session = open_ready(&hosted, &fixture);
+        let session = open_ready_with_probe(&hosted, &fixture, Some(&capture));
         assert_rows(&hosted, &session, case);
         // Repeat the actual same provider/Session scan: no per-task set or
         // partition/sequence program may leak from the preceding invocation.
@@ -769,7 +769,7 @@ fn actual_mixed_evolution_promoted_values_and_missing_eq_key_null_last_alias_kee
                 None,
             ),
         );
-        let session = open_ready(&hosted, &fixture);
+        let session = open_ready_with_probe(&hosted, &fixture, Some(&capture));
         let result = hosted.claim_function_query(
             ready_read::QUERY,
             &session,
@@ -804,7 +804,7 @@ fn absent_identity_eq_key_uses_actual_typed_nonnull_empty_null_and_required_cons
     let (hosted, capture, admission) = start_ready(read_callback(), ordinary(records.clone()));
     for case in [nonnull, empty, null_equal, required] {
         let fixture = fixture(case);
-        let session = open_ready(&hosted, &fixture);
+        let session = open_ready_with_probe(&hosted, &fixture, Some(&capture));
         assert_rows(&hosted, &session, case);
         let result = hosted.claim_function_query(
             ready_read::QUERY,
