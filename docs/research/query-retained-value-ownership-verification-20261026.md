@@ -135,7 +135,11 @@ to `ce0f6045`. Resumed validation must cover the new combined source; this merge
 does not relabel the earlier component, workspace or metadata native results as
 acceptance of the combined Query API/artifact cohort.
 
-## Pending application and row acceptance
+That historical ce0 matrix remains pending at its own source. The later
+[`7393e45b` record](query-retained-value-native-verification-20261027.md) completes
+the newly combined application checklist without relabelling that earlier run.
+
+## Later application qualification and remaining row acceptance
 
 The separate #766 native observations, including three-way count parity, bind
 that external historical source and are not qualification for this unified code.
@@ -144,12 +148,18 @@ separate public-Host cancellation still pending at 10 seconds (healthy baseline
 about 1 second) remain unresolved separately tracked Paimon observations. This
 change neither attributes nor claims to fix them.
 
-Fresh full workspace/selection gates and a matching app/Worker build at the final
-source, plus native Query/cancel/recovery/retained-Run smoke, are **PENDING**.
-These component results are not native acceptance and do not relabel any older
-native source. The draft PR remains gated on fresh application qualification.
+At frozen `7393e45b`, the fresh combined-source workspace (1,891/0/28 ignored),
+strict workspace/all-targets, generated/closed-Worker checks and complete official
+96-command Worker checklist are qualified. The new matched Hudi+Parquet App
+completes scoped existing-None Parquet Query/cancel/recovery/retained-Run and Hudi
+active-metadata native acceptance, including same-process source-FD release and
+normal Quit. The [2026-10-27 application/native record](query-retained-value-native-verification-20261027.md)
+binds exact source/artifacts, actual93 matrix commands plus three explicit
+covered components, the real App-cache failure/repair and all exclusions. Earlier
+ce0/7e and external Paimon results retain their original labels; no native Some
+profile or Hudi row authority is introduced.
 
-This hold does not attach original W to arbitrary escaped bare Arrow/SchemaRef
+This original value hold does not attach original W to arbitrary escaped bare Arrow/SchemaRef
 aliases or fund a physical reader. Public raw extraction needs independent
 covering owners. Original C/P/W construction/overlap, complete actual source and
 history closure, held member/revision identity, schema/physical readers, provider

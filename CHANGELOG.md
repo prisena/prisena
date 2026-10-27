@@ -10,7 +10,9 @@ interfaces are still experimental.
   empty schemas and final IPC encoding, while preserving source shutdown and
   final verification order. The optional shared SDK handoff and focused component
   checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
-  fresh native Query and full application acceptance remain pending. Shared
+  fresh combined-source application checks and scoped native Parquet Query/Hudi
+  metadata regression pass at `7393e45b` ([record](docs/research/query-retained-value-native-verification-20261027.md)).
+  Production guards remain None; native Some/physical W and Hudi rows remain separate. Shared
   binding now borrows the exact Task Arc for Weak identity; settlement preserves
   payload-before-payment cleanup even if its first source stop unwinds.
 

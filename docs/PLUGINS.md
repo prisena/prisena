@@ -901,8 +901,10 @@ future readers still need that separate last-buffer-alias bridge, complete
 allocation/control/error admission and actual closed-source qualification. This
 shared prerequisite grants no application table-provider, Preview or row authority.
 Its [component verification record](research/query-retained-value-ownership-verification-20261026.md)
-keeps actual focused gates separate from pending fresh native Query and full
-application qualification.
+retains original focused-source labels. The later [application/native record](research/query-retained-value-native-verification-20261027.md)
+qualifies combined source `7393e45b` and existing production None behavior,
+including Parquet Query/Run and Hudi active metadata. Native Some/provider
+adoption, original physical W and Hudi rows remain separate.
 
 A plugin that declares Query writes no Query handler. Its legacy `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
