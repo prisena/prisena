@@ -79,16 +79,15 @@ build contracts; consult the ledger when reviewing that migration.
   `paimon` provides bounded local inspection and finite logical Preview/Query
   (`build-configs/paimon-development.json`). Read `docs/PAIMON_PLUGIN_PLAN.md`
   for supported profiles and source-bound Rust, confined and native status.
-  `hudi` is a bounded local active-metadata Open plugin
-  (`build-configs/hudi-development.json`); its current source and separate
+  `hudi` selects bounded local Open, COW/MOR Preview and read-only Query
+  (`build-configs/hudi-development.json`); implemented subsets and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
   Snapshot, Preview and Query admission remain separate.
-  `duckdb` is the explicit local read-only development plugin
-  (`build-configs/duckdb-development.json`) for catalog, selected-table Preview
-  and shared schema-qualified SQL. ADR-0218 accepts only its named native C++
-  funding exception after final `cf2f1997b94702d893e80ba73150305c37620d65` gates; original managed/source/Job
-  ownership remains mandatory. Read the source-bound native/automated scopes in
-  `docs/research/duckdb-local-readonly-development-verification-20261027.md`.
+  `duckdb` provides local catalog inspection, selected-table Preview and shared
+  schema-qualified SQL (`build-configs/duckdb-development.json`). Read
+  `docs/DUCKDB_PLUGIN_PLAN.md` for ADR-0218's narrow native C++ funding exception
+  and source-bound qualified cohorts; original managed/source/Job ownership
+  remains mandatory.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -109,8 +108,10 @@ build contracts; consult the ledger when reviewing that migration.
   Before changing Hudi dependencies, capture, adapters or acceptance, read
   `docs/HUDI_PLUGIN_PLAN.md`; before changing leaf parsing, selection or storage
   quotes, read `crates/prisena-hudi/README.md`. The source-neutral leaf grants no
-  source or row authority. Its active-metadata Open adapter has scoped native
-  acceptance recorded in the Hudi plan; COW/MOR row acceptance stays separate.
+  source or row authority. Before changing Preview staging or nested frame
+  funding, read `plugins/formats/hudi/native/PREVIEW_FUNDING.md` and
+  `crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md`. Acceptance stays
+  source-bound in the Hudi plan.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages

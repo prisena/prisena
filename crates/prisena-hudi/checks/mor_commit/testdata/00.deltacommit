@@ -1,0 +1,44 @@
+{
+  "partitionToWriteStats" : {
+    "" : [ {
+      "numInserts" : 4,
+      "numUpdates" : 0,
+      "numDeletes" : 0,
+      "totalLogReadTimeMs" : 0,
+      "totalLogRecords" : 0,
+      "totalLogFilesCompacted" : 0,
+      "totalLogSizeCompacted" : 0,
+      "totalUpdatedRecordsCompacted" : 0,
+      "totalLogBlocks" : 0,
+      "totalValidLogBlocks" : 0,
+      "totalLogBlocksSize" : 0,
+      "totalLogBlocksScanTimeMs" : 0,
+      "totalCorruptLogBlock" : 0,
+      "totalRollbackBlocks" : 0,
+      "fileId" : "a32d33be-9a1c-493a-9880-23eb95bc0abf-0",
+      "path" : "a32d33be-9a1c-493a-9880-23eb95bc0abf-0_0-3-6_20260815174505835.parquet",
+      "cdcStats" : null,
+      "prevCommit" : "null",
+      "numWrites" : 4,
+      "numUpdateWrites" : 0,
+      "totalWriteBytes" : 435143,
+      "totalWriteErrors" : 0,
+      "tempPath" : null,
+      "partitionPath" : "",
+      "fileSizeInBytes" : 435143,
+      "minEventTime" : null,
+      "maxEventTime" : null,
+      "prevBaseFile" : null,
+      "runtimeStats" : {
+        "totalScanTime" : 0,
+        "totalUpsertTime" : 0,
+        "totalCreateTime" : 758
+      }
+    } ]
+  },
+  "compacted" : false,
+  "extraMetadata" : {
+    "schema" : "{\"type\":\"record\",\"name\":\"table_uncommitted_log_v6_record\",\"namespace\":\"hoodie.table_uncommitted_log_v6\",\"fields\":[{\"name\":\"ts\",\"type\":[\"null\",\"long\"],\"default\":null},{\"name\":\"uuid\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"rider\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"fare\",\"type\":[\"null\",\"double\"],\"default\":null}]}"
+  },
+  "operationType" : "INSERT"
+}

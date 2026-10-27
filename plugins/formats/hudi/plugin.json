@@ -4,14 +4,29 @@
   "formatId": "hudi",
   "targetKind": "hudiTable",
   "targetShape": "directory",
-  "capabilities": ["open"],
+  "capabilities": [
+    "open",
+    "dataPreview",
+    "query"
+  ],
   "functions": {
     "hudi.open": "open",
+    "hudi.preview": "liveRead",
+    "hudi.query": "engineExecution",
     "hudi.recognize": "control"
   },
-  "sources": ["localDirectory"],
+  "sources": [
+    "localDirectory"
+  ],
   "recognition": {
-    "directory": { "markers": [{"path": ".hoodie", "kind": "directory"}] }
+    "directory": {
+      "markers": [
+        {
+          "path": ".hoodie",
+          "kind": "directory"
+        }
+      ]
+    }
   },
   "open": {
     "label": "app.hudiTable",
@@ -20,6 +35,11 @@
     "order": 70,
     "picker": "directory"
   },
-  "messages": {"entry": "i18n/en.ts", "moduleExport": "hudiMessages"},
-  "native": {"adapter": "HudiAdapter"}
+  "messages": {
+    "entry": "i18n/en.ts",
+    "moduleExport": "hudiMessages"
+  },
+  "native": {
+    "adapter": "HudiAdapter"
+  }
 }

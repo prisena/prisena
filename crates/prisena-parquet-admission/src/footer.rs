@@ -36,8 +36,9 @@ pub enum FooterLimit {
     ColumnValues,
 }
 
-/// This conservative table-metadata profile may only be narrowed. It is not
-/// the default Parquet product's file policy or a decoder/RSS allocation bound.
+/// Neutral preflight's conservative table-metadata profile may only be narrowed.
+/// A separate crate-private physical Hudi profile selects its own fixed ceilings.
+/// Neither is the default Parquet product's policy or a decoder/RSS bound.
 /// Zero limits are meaningful, including zero rows/values and root depth zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FooterLimits {
@@ -211,7 +212,12 @@ pub fn preflight_footer<E>(
 }
 
 fn validate_limits<E>(limits: &FooterLimits) -> Result<(), FooterError<E>> {
-    let cap = FooterLimits::default();
+    validate_limits_against(limits, &FooterLimits::default())
+}
+fn validate_limits_against<E>(
+    limits: &FooterLimits,
+    cap: &FooterLimits,
+) -> Result<(), FooterError<E>> {
     macro_rules! ceiling {
         ($($field:ident => $axis:ident),+ $(,)?) => {$(
             if limits.$field > cap.$field {
@@ -1002,12 +1008,51 @@ where
 #[path = "footer_tests.rs"]
 mod tests;
 
+/// Closed physical-only ceiling selection; neutral preflight always retains
+/// its original default caps. No caller can supply an arbitrary larger ceiling.
+#[cfg(feature = "physical")]
+#[derive(Clone, Copy)]
+pub(crate) enum PhysicalFooterProfile {
+    Standard,
+    HudiV6,
+}
+#[cfg(feature = "physical")]
+impl PhysicalFooterProfile {
+    pub(crate) fn limits(self) -> FooterLimits {
+        let mut limits = FooterLimits::default();
+        if matches!(self, Self::HudiV6) {
+            // Exact official v6 inventory: largest footer438774, KV value431380.
+            // This is a named finite compatibility profile, not a memory quote.
+            limits.max_input_bytes = 512 * 1024;
+            limits.max_binary_bytes = 512 * 1024;
+            limits.max_total_binary_bytes = 512 * 1024;
+        }
+        limits
+    }
+}
+
 #[cfg(feature = "physical")]
 pub(crate) fn physical_footer<'a, 'l, E>(
     bytes: &'a [u8],
     limits: &'l FooterLimits,
     capture: Option<&'l mut FooterCapture<'a>>,
     checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<FooterStats, FooterError<E>> {
+    physical_footer_profile(
+        bytes,
+        limits,
+        capture,
+        checkpoint,
+        PhysicalFooterProfile::Standard,
+    )
+}
+#[cfg(feature = "physical")]
+pub(crate) fn physical_footer_profile<'a, 'l, E>(
+    bytes: &'a [u8],
+    limits: &'l FooterLimits,
+    capture: Option<&'l mut FooterCapture<'a>>,
+    checkpoint: impl FnMut() -> Result<(), E>,
+    profile: PhysicalFooterProfile,
 ) -> Result<FooterStats, FooterError<E>> {
     let mut parser = Parser {
         bytes,
@@ -1026,7 +1071,7 @@ pub(crate) fn physical_footer<'a, 'l, E>(
         },
     };
     parser.check()?;
-    validate_limits(limits)?;
+    validate_limits_against(limits, &profile.limits())?;
     parser.bound(FooterLimit::InputBytes, bytes.len(), limits.max_input_bytes)?;
     parser.structure(NodeKind::File, 0)?;
     if parser.at != bytes.len() {

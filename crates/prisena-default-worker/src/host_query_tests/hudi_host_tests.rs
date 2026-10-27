@@ -8,7 +8,7 @@ use prisena_model::document::{
 };
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +16,53 @@ const MEMBER: &str = ".hoodie/hoodie.properties";
 const SOURCE: &[u8] =
     include_bytes!("../../../../test-data/hudi-properties-only/.hoodie/hoodie.properties");
 static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
+static NEXT_GATE_RECORDING: AtomicU64 = AtomicU64::new(1);
+
+/// Optional Host-side test recording of payloads already fetched and settled.
+/// The explicit output directory is separate from every table namespace.
+/// Nothing is written, fetched or reconstructed when the opt-in is absent.
+struct GateRecording(PathBuf);
+impl GateRecording {
+    fn begin(kind: &'static str) -> Option<Self> {
+        let root = PathBuf::from(std::env::var_os("PRISENA_HUDI_GATE_RECORDINGS")?);
+        assert!(matches!(kind, "open" | "preview" | "query"));
+        let metadata = std::fs::symlink_metadata(&root).unwrap();
+        assert!(metadata.is_dir() && !metadata.file_type().is_symlink());
+        let sequence = NEXT_GATE_RECORDING
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
+            .expect("finite gate recording sequence");
+        let directory = root.join(format!("{sequence:04}-{kind}"));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        Some(Self(directory))
+    }
+    fn write(&self, name: &'static str, bytes: &[u8]) {
+        use std::io::Write;
+        assert!(matches!(
+            name,
+            "open.json"
+                | "rows.bin"
+                | "query-run.bin"
+                | "query-envelope.decoded.json"
+                | "query-evidence.bin"
+                | "query.sql"
+                | "host-job.txt"
+                | "host-session.txt"
+        ));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(self.0.join(name))
+            .unwrap();
+        file.write_all(bytes).unwrap();
+        file.sync_all().unwrap();
+    }
+}
 
 struct Source {
     root: PathBuf,
@@ -112,6 +159,11 @@ fn claim(hosted: &HostedPlugin, job: &str) -> (String, Vec<u8>, OpenDocumentResu
         (0, 0)
     );
     assert!(hosted.workbench.job_worker(job).is_none());
+    if let Some(recording) = GateRecording::begin("open") {
+        recording.write("open.json", &result.private_result);
+        recording.write("host-job.txt", job.as_bytes());
+        recording.write("host-session.txt", session.as_bytes());
+    }
     (session, result.private_result, open)
 }
 
@@ -307,7 +359,8 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
                 block,
                 Block::KeyValues { rows, tool: Some(BlockTool::Properties), .. } if !rows.is_empty()
             )),
-            "every inline page supplies actual facts to its routed Properties Tool"
+            "inline page {} supplies actual facts to its routed Properties Tool",
+            page.id
         );
         assert!(page.load.is_none());
         assert!(page.detail.is_none());
@@ -325,6 +378,116 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
                 _ => {}
             }
         }
+    }
+}
+
+// The effective Worker catalog retains Preview in both feature modes, and
+// retains Query only when the Worker's real engineExecution feature is enabled.
+fn hudi_row_operation_catalog(hosted: &HostedPlugin) {
+    let mut functions = hosted.functions.clone();
+    functions.sort();
+    let mut expected = vec!["hudi.open", "hudi.preview", "hudi.recognize"];
+    if cfg!(feature = "query") {
+        expected.push("hudi.query");
+        expected.sort();
+    }
+    assert_eq!(functions, expected);
+    assert_eq!(hosted.live_reads, ["hudi.preview"]);
+    assert!(hosted.describes_function("hudi.preview"));
+    assert_eq!(
+        hosted.describes_function("hudi.query"),
+        cfg!(feature = "query")
+    );
+    let compiled = crate::plugin_factories::COMPILED
+        .iter()
+        .find(|compiled| compiled.manifest.id == "hudi")
+        .unwrap();
+    let adapter = (compiled.create)(Arc::new(
+        prisena_plugin_sdk::session_admission::SessionAdmission::default(),
+    ));
+    assert!(adapter.local_live_read_profile("hudi.preview.v1").is_some());
+    for operation in ["hudi.open.v1", "hudi.query.v1", "parquet.preview.v1"] {
+        assert!(adapter.local_live_read_profile(operation).is_none());
+    }
+}
+
+// Open publishes a lazy row operation only for a nonempty Frozen recipe; it
+// does not read Parquet/schema values or claim a row population in this block.
+fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
+    let links = open
+        .document
+        .pages
+        .iter()
+        .flat_map(|page| &page.blocks)
+        .filter_map(|block| match block {
+            Block::Rows {
+                operation,
+                columns_hint,
+                ..
+            } => Some((operation, columns_hint)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(links.len(), usize::from(nonempty_frozen));
+    for (operation, columns_hint) in links {
+        assert_eq!(operation.function_id, "hudi.preview");
+        assert_eq!(operation.request, serde_json::json!({}));
+        assert!(
+            columns_hint.is_none(),
+            "Open does not materialize a row schema"
+        );
+    }
+}
+
+// A retained metadata-only Session remains valid after an admitted row request
+// fails. The failure is produced by the real binder, not a missing catalog op.
+fn metadata_row_operations_refuse(hosted: &HostedPlugin, session: &str) {
+    let finish = |job: &str| {
+        let terminal = hosted.wait_terminal(job);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("hudiCowRecipeUnavailable"),
+            "{terminal:?}"
+        );
+        assert!(terminal.result.is_none());
+        assert!(hosted.workbench.fetch_result(job).unwrap().is_none());
+        let worker = hosted.workbench.job_worker(job).unwrap();
+        assert_eq!(hosted.workbench.forget_settled_jobs(&worker).unwrap(), 1);
+        assert!(hosted.workbench.job_worker(job).is_none());
+        assert!(hosted.workbench.session_presentation(session).is_ok());
+        let ownership = hosted.workbench.ownership_snapshot();
+        assert_eq!((ownership.jobs, ownership.fetched_result_bytes), (0, 0));
+    };
+    let preview = hosted
+        .workbench
+        .submit_job(
+            "hudi.preview.v1",
+            &FormatJobTarget::Session {
+                session_handle: session.into(),
+            },
+            PrivateFormatPayload::new(br#"{"request":{},"offset":0,"limit":1}"#.to_vec()).unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    finish(&preview);
+    #[cfg(feature = "query")]
+    {
+        let query = hosted.submit_function_query("hudi.query", session, "SELECT * FROM data");
+        finish(&query);
+    }
+    #[cfg(not(feature = "query"))]
+    {
+        let absent = hosted
+            .workbench
+            .submit_session_query(
+                "hudi.query",
+                session,
+                PrivateFormatPayload::new(br#"{"sql":"SELECT * FROM data"}"#.to_vec()).unwrap(),
+                HostedPlugin::policy(),
+            )
+            .unwrap_err();
+        assert_eq!(absent.code, SelectedHostErrorCode::UnknownOperation);
     }
 }
 
@@ -452,9 +615,7 @@ fn hudi_spawned_worker_captures_active_metadata_refuses_unsafe_members_and_recov
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(endpoint.set_generation(0));
-    assert!(hosted.live_reads.is_empty());
-    assert!(!hosted.describes_function("hudi.query"));
-    assert!(!hosted.describes_function("hudi.preview"));
+    hudi_row_operation_catalog(&hosted);
     let (session, document) = open(&hosted, &source, "spawned-properties");
     properties_fixture_scope(&document);
     assert_eq!(raw_bytes(&document), SOURCE);
@@ -763,23 +924,9 @@ fn hudi_host_open_preserves_exact_properties_and_settles_then_releases_its_real_
     assert_eq!(raw_bytes(&captured), SOURCE);
     assert!(descriptors(inode.dev(), inode.ino()) > baseline);
     assert_eq!(hosted.workbench.ownership_snapshot().sessions, 1);
-    assert!(hosted.live_reads.is_empty());
-    let mut functions = hosted.functions.clone();
-    functions.sort();
-    assert_eq!(functions, ["hudi.open", "hudi.recognize"]);
-    for function in ["hudi.query", "hudi.preview"] {
-        assert!(!hosted.describes_function(function));
-    }
-    let refused = hosted
-        .workbench
-        .submit_session_query(
-            "hudi.query",
-            &session,
-            PrivateFormatPayload::new(br#"{"sql":"SELECT * FROM data"}"#.to_vec()).unwrap(),
-            HostedPlugin::policy(),
-        )
-        .unwrap_err();
-    assert_eq!(refused.code, SelectedHostErrorCode::UnknownOperation);
+    hudi_row_operation_catalog(&hosted);
+    hudi_preview_links(&captured, false);
+    metadata_row_operations_refuse(&hosted, &session);
     release(&hosted, &session);
     released(inode.dev(), inode.ino(), baseline);
     assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
@@ -1272,6 +1419,8 @@ fn hudi_host_active_v6_v8_v9_keep_nonempty_names_and_exact_inline_payloads_witho
             if title.contains("basename UTF-8 bytes") && text == &prisena_model::document::hex_of(control.as_bytes())
         )));
         assert!(descriptors(inode.dev(), inode.ino()) > 0);
+        hudi_preview_links(&captured, false);
+        metadata_row_operations_refuse(&hosted, &session);
         // Existing inline values do not reread a replaced source. A fresh Open
         // captures the new literal payload and must issue a different Revision.
         std::fs::write(directory.join(completed), b"changed").unwrap();
@@ -1540,3 +1689,10 @@ fn hudi_host_active_listing_pages_and_empty_payloads_stay_inline_and_cross_refer
     }
     release(&hosted, &session);
 }
+
+#[path = "hudi_cow_host_tests.rs"]
+mod cow_recipe;
+
+// Ordinary generated-factory/Host regressions; compiled with this real harness.
+#[path = "../../../../plugins/formats/hudi/native/checks/mor_raw_compatibility/ordinary_open_hosted_tests.rs"]
+mod mor_raw_compatibility;

@@ -5567,6 +5567,8 @@ dependencies = [
  "arrow-schema",
  "bytes",
  "crc32fast",
+ "flate2",
+ "miniz_oxide 0.8.9",
  "parquet",
  "polars-parquet-format",
  "snap",
@@ -5653,15 +5655,26 @@ dependencies = [
 name = "prisena-plugin-hudi"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-schema",
+ "bytes",
+ "datafusion",
+ "parquet",
  "prisena-capture",
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
  "prisena-hudi",
+ "prisena-json",
  "prisena-model",
+ "prisena-parquet-admission",
  "prisena-plugin-sdk",
+ "prisena-query",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
 ]
 
 [[package]]

@@ -236,6 +236,21 @@ fn writer_fixture_columns(
     duplicate_ordinals: bool,
     columns: usize,
 ) -> (Arc<[u8]>, ParquetMetaData) {
+    writer_fixture_codec(
+        groups,
+        dictionary,
+        duplicate_ordinals,
+        columns,
+        Compression::UNCOMPRESSED,
+    )
+}
+fn writer_fixture_codec(
+    groups: &[&[i64]],
+    dictionary: bool,
+    duplicate_ordinals: bool,
+    columns: usize,
+    codec: Compression,
+) -> (Arc<[u8]>, ParquetMetaData) {
     let schema = if columns == 1 {
         "message fixture { REQUIRED INT64 value; }"
     } else {
@@ -246,7 +261,7 @@ fn writer_fixture_columns(
     let properties = Arc::new(
         WriterProperties::builder()
             .set_writer_version(WriterVersion::PARQUET_1_0)
-            .set_compression(Compression::UNCOMPRESSED)
+            .set_compression(codec)
             .set_dictionary_enabled(dictionary)
             .set_statistics_enabled(EnabledStatistics::None)
             .set_data_page_size_limit(1024 * 1024)
@@ -1394,6 +1409,53 @@ fn captured_actual_eight_mib_boundary_reads_rows_and_one_larger_refuses_before_a
     assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
 }
 
+#[test]
+fn range_gzip_requires_opt_in_and_keeps_exact_source_and_batch_contract() {
+    let (bytes, _) = writer_fixture_codec(
+        &[&[11, 22, 33]],
+        false,
+        false,
+        1,
+        Compression::GZIP(Default::default()),
+    );
+    let mut control = Control::default();
+    let standard = prepare_ranges(
+        Source::whole(bytes.clone()),
+        (),
+        RangeLimits::bounded_columns(),
+        &mut control,
+    )
+    .unwrap();
+    assert!(matches!(
+        standard
+            .reader(&[0], 2, control.clone())
+            .unwrap()
+            .next()
+            .unwrap(),
+        Err(PhysicalError::Unsupported("compression"))
+    ));
+    drop(standard);
+    assert_eq!(control.held(), 0);
+    let prepared = super::prepare_ranges_with_options(
+        Source::whole(bytes),
+        (),
+        RangeLimits::bounded_columns(),
+        super::super::PhysicalOptions::gzip_pages(),
+        &mut control,
+    )
+    .unwrap();
+    let mut cursor = prepared.reader(&[0], 2, control.clone()).unwrap();
+    let mut actual = Vec::new();
+    for batch in cursor.by_ref() {
+        actual.extend(values(batch.unwrap().batch()));
+    }
+    assert!(cursor.is_complete());
+    assert_eq!(actual, vec![11, 22, 33]);
+    assert!(prepared.io_stats().column_chunk_requests > 0);
+    drop(cursor);
+    drop(prepared);
+    assert_eq!(control.held(), 0);
+}
 #[path = "int8_tests.rs"]
 mod int8;
 
@@ -1757,4 +1819,87 @@ fn footer_evidence_indices_are_local_and_do_not_rebind_another_preparation() {
     drop(second);
     assert!(second_dropped.load(Ordering::Acquire));
     assert_eq!(second_control.held(), 0);
+}
+
+#[test]
+fn explicit_gzip_options_survive_flat_owned_and_both_schema_range_loaders() {
+    let (bytes, _) = writer_fixture_codec(
+        &[&[11, 22, 33]],
+        false,
+        false,
+        1,
+        Compression::GZIP(Default::default()),
+    );
+    let mut control = Control::default();
+    let standard = prepare_ranges(
+        Source::whole(bytes.clone()),
+        (),
+        RangeLimits::bounded_columns(),
+        &mut control,
+    )
+    .unwrap();
+    assert!(matches!(
+        standard
+            .reader_flat_owned(&[0], 2, control.clone())
+            .unwrap()
+            .next()
+            .unwrap(),
+        Err(PhysicalError::Unsupported("compression"))
+    ));
+    drop(standard);
+    assert_eq!(control.held(), 0);
+
+    let source = Source::whole(bytes);
+    let dropped = Arc::new(AtomicBool::new(false));
+    let owner = SourceOwner {
+        _permit: control.reserve(source.stored_bytes() as u64).unwrap(),
+        dropped: Arc::clone(&dropped),
+    };
+    let prepared = super::prepare_ranges_with_options(
+        source,
+        owner,
+        RangeLimits::bounded_columns(),
+        super::super::PhysicalOptions::gzip_pages(),
+        &mut control,
+    )
+    .unwrap();
+    let mut flat = prepared
+        .reader_flat_owned(&[0], 2, control.clone())
+        .unwrap();
+    let mut actual = Vec::new();
+    for batch in flat.by_ref() {
+        actual.extend(values(batch.unwrap().batch()));
+    }
+    assert!(flat.is_complete());
+    assert_eq!(actual, vec![11, 22, 33]);
+    drop(flat);
+
+    let schema = prepared.schema_only(&mut control).unwrap();
+    let mut reader = prepared
+        .reader_with_schema(schema, &[0], 2, control.clone())
+        .unwrap();
+    actual.clear();
+    for batch in reader.by_ref() {
+        actual.extend(values(batch.unwrap().batch()));
+    }
+    assert!(reader.is_complete());
+    assert_eq!(actual, vec![11, 22, 33]);
+    drop(reader);
+
+    let schema = prepared.schema_only_flat_owned(&mut control).unwrap();
+    let mut reader = prepared
+        .reader_with_schema_flat_owned(schema, &[0], 2, control.clone())
+        .unwrap();
+    actual.clear();
+    for batch in reader.by_ref() {
+        actual.extend(values(batch.unwrap().batch()));
+    }
+    assert!(reader.is_complete());
+    assert_eq!(actual, vec![11, 22, 33]);
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(prepared);
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(reader);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
 }

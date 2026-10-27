@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::mem::size_of;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use prisena_capture::{
@@ -23,7 +23,6 @@ use prisena_hudi::{
     PropertiesLimits, inspect_properties, properties_storage_quote,
 };
 use prisena_model::document::DocumentOverviewV1;
-use prisena_plugin_sdk::document_support::encode_open_document;
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -33,9 +32,15 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use declaration::HudiFunctions;
+mod cow_capture;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+#[cfg(test)]
+mod drop_observers;
+mod preview;
+mod row_source;
+mod source_capture;
 #[cfg(test)]
 #[path = "test_alloc.rs"]
 mod test_alloc;
@@ -63,18 +68,53 @@ fn error_working_quote() -> u64 {
         + MAX_OPERATION_DIAGNOSTIC_BYTES)
         + offset_message) as u64
 }
+/// Exact capture/Required-verification limits shared by Open and Query policy.
+fn table_input_limits() -> TableInputLimits {
+    TableInputLimits {
+        max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
+        max_metadata_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL) as u64,
+        max_listings: cow_capture::MAX_DIRECTORIES,
+        max_raw_entries: cow_capture::MAX_RAW_ENTRIES,
+        max_members: cow_capture::MAX_MEMBERS,
+        max_descriptors: cow_capture::MAX_DESCRIPTORS,
+        directory: LocalSourceTreeLimits {
+            raw_entries: timeline_capture::MAX_ENTRIES + 2,
+            retained_bytes: 64 * 1024,
+            name_bytes: timeline_capture::MAX_NAME_BYTES,
+            depth: cow_capture::MAX_DEPTH,
+        },
+        max_read_bytes: MAX_INPUT_BYTES,
+        ..TableInputLimits::default()
+    }
+}
+
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
 const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
+const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Open does not read Parquet rows. Preview and Query validate independently against the latest captured schema and checked physical subset; unsupported profiles refuse. Later ordinary commits do not advance this recipe; required source changes fail verification.";
+const MOR_WARNING: &str = "Frozen MOR candidate members only: Open observed the complete bounded namespace and empty Required archive, and holds actual base/log members with observed witnesses. Open admits no merged Snapshot or row count. Preview and Query separately validate the finite legacy overwrite profile, complete log framing, writer/physical schemas and stored identities before the complete merge; unsupported or failed admission refuses the operation without base-only fallback.";
 const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
 
 pub(crate) struct HudiAdapter {
+    #[cfg(test)]
+    test_admission: Arc<SessionAdmission>,
     sessions: SessionStore<CoveredSession<HudiSession>>,
+    #[cfg(feature = "test-support")]
+    observer: Option<Arc<dyn Fn(cow_capture::CaptureStage) + Send + Sync>>,
 }
 
 struct HudiSession {
+    source_root: PathBuf,
+    source_reference: String,
+    source_revision: String,
     source: FrozenTableInput,
     inspection: PropertiesInspection,
     timeline: timeline_capture::ActiveTimeline,
+    cow: cow_capture::CowScope,
+    // Independent actual held-member candidate, not a COW/row snapshot.
+    mor: Option<cow_capture::mor::FrozenMorCandidate>,
+    // CoveredSession's admission field is later than the WHOLE HudiSession.
+    #[cfg(test)]
+    _after_payloads: drop_observers::AfterPayloads,
 }
 
 impl HudiSession {
@@ -92,7 +132,15 @@ impl HudiSession {
         audit.retained_bytes = audit
             .retained_bytes
             .checked_add(semantic)
+            .and_then(|bytes| bytes.checked_add(self.source_root.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(self.source_revision.capacity() as u64))
             .and_then(|bytes| bytes.checked_add(self.timeline.heap_bytes()? as u64))
+            .and_then(|bytes| {
+                bytes.checked_add(
+                        source_capture::captured_heap(&self.cow, self.mor.as_ref())? as u64
+                    )
+            })
             .and_then(|bytes| bytes.checked_add(shell))
             .ok_or_else(|| failure("hudiBudgetExceeded", "Session retention overflowed"))?;
         Ok(audit)
@@ -100,9 +148,23 @@ impl HudiSession {
 }
 
 impl HudiAdapter {
+    fn observe(&self, stage: cow_capture::CaptureStage) {
+        #[cfg(feature = "test-support")]
+        if let Some(observer) = &self.observer {
+            observer(stage);
+        }
+        #[cfg(not(feature = "test-support"))]
+        let _ = stage;
+    }
     fn new(admission: Arc<SessionAdmission>) -> Self {
+        #[cfg(test)]
+        let test_admission = admission.clone();
         Self {
+            #[cfg(test)]
+            test_admission,
             sessions: SessionStore::new(admission),
+            #[cfg(feature = "test-support")]
+            observer: None,
         }
     }
 }
@@ -227,7 +289,17 @@ fn revision(root_label: &[u8], bytes: &[u8], witness: LocalSourceWitness) -> Str
 fn metadata_revision(
     properties_revision: &str,
     timeline: &timeline_capture::ActiveTimeline,
+    cow: &cow_capture::CowScope,
+    mor: Option<&cow_capture::mor::FrozenMorCandidate>,
 ) -> String {
+    if let Some(candidate) = mor {
+        let mut digest = Sha256::new();
+        digest.update(b"prisena-hudi-mor-candidate-revision-v1\0");
+        digest.update(properties_revision.as_bytes());
+        digest.update(timeline.digest);
+        digest.update(candidate.digest);
+        return format!("hudi-mor-candidate-sha256:{:x}", digest.finalize());
+    }
     if matches!(timeline.scope, timeline_capture::Scope::PropertiesOnly(_)) {
         return properties_revision.to_owned();
     }
@@ -235,10 +307,60 @@ fn metadata_revision(
     digest.update(b"prisena-hudi-metadata-revision-v1\0");
     digest.update(properties_revision.as_bytes());
     digest.update(timeline.digest);
-    format!("hudi-metadata-sha256:{:x}", digest.finalize())
+    if let cow_capture::CowScope::Frozen(recipe) = cow {
+        digest.update(b"prisena-hudi-frozen-cow-recipe-v1\0");
+        digest.update(recipe.digest);
+        format!("hudi-cow-recipe-sha256:{:x}", digest.finalize())
+    } else {
+        if let cow_capture::CowScope::MetadataOnly {
+            observed_digest: Some(observed),
+            ..
+        } = cow
+        {
+            digest.update(b"prisena-hudi-cow-unqualified-evidence-v1\0");
+            digest.update(observed);
+        }
+        format!("hudi-metadata-sha256:{:x}", digest.finalize())
+    }
 }
 
 impl HudiFunctions for HudiAdapter {
+    fn local_live_read_profile(
+        &self,
+        operation: &str,
+    ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
+        preview::profile(operation)
+    }
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        preview::execute(self, job, context, actual)
+    }
+    fn preview(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // A missing actual local context is a refusal, never a stock reader or a
+        // newly constructed Session/task/runtime fallback. Normal selected Worker
+        // dispatch routes the cached Some profile to execute_local_live_read.
+        Err(AdapterFailure::new(
+            "localExecutionUnavailable",
+            "hudi-preview",
+        ))
+    }
+
+    fn query(
+        &self,
+        session_id: &str,
+        request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
+        row_source::bind(self, session_id, request)
+    }
+
     fn open(
         &self,
         job: AdapterJob,
@@ -299,7 +421,26 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(document_maximum))
             .and_then(|bytes| bytes.checked_add(timeline_maximum))
             .and_then(|bytes| bytes.checked_add(timeline_document_maximum))
+            .and_then(|bytes| bytes.checked_add(source_capture::high_water_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::cow_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::cow_evidence_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::mor_evidence_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::schema_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::encoding_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
+            // Exact source grant ID (wire<=96) and this revision family's
+            // longest prefix plus one SHA256 hex. The original capture pays
+            // these new Session binding values before either String clone.
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    (root.as_os_str().len()
+                        + 96
+                        + "hudi-properties-sha256:"
+                            .len()
+                            .max("hudi-mor-candidate-sha256:".len())
+                        + 64) as u64,
+                )
+            })
             .and_then(|bytes| bytes.checked_add(2 * MAX_INPUT_BYTES as u64))
             .and_then(|bytes| {
                 bytes.checked_add(64 * 1024 + LOCAL_TABLE_LISTING_SCRATCH_BYTES as u64)
@@ -312,39 +453,23 @@ impl HudiFunctions for HudiAdapter {
                 accounted_high_water_bytes: high_water,
                 metadata_source_read_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL)
                     as u64,
-                witnessed_subjects: 3 * timeline_capture::MAX_ENTRIES as u64 + 3,
-                provider_paths: 3 * timeline_capture::MAX_ENTRIES as u64 + 3,
-                opaque_handles: timeline_capture::MAX_ENTRIES as u64 + 6,
+                witnessed_subjects: cow_capture::MAX_OBSERVATIONS as u64,
+                provider_paths: cow_capture::MAX_OBSERVATIONS as u64,
+                opaque_handles: cow_capture::MAX_DESCRIPTORS as u64,
                 deadline_millis,
                 max_blocking_tasks: 1,
                 max_open_subjects: 1,
             },
         )
         .map_err(capture_failure)?;
+        #[cfg(test)]
+        drop_observers::actual_open(&runtime, &self.test_admission, job.read_policy);
         context.authorize_read_attempt()?;
         let error_working = runtime
             .reserve(ResourceDelta::default().working_bytes(error_working_quote()))
             .map_err(capture_failure)?;
-        let mut capture = TableInputCapture::new(
-            authority.clone(),
-            runtime.clone(),
-            TableInputLimits {
-                max_metadata_file_bytes: MAX_INPUT_BYTES as u64,
-                max_metadata_bytes: (MAX_INPUT_BYTES + timeline_capture::MAX_PAYLOAD_TOTAL) as u64,
-                max_listings: 2,
-                max_raw_entries: 2 * (timeline_capture::MAX_ENTRIES + 2),
-                max_members: 1 + timeline_capture::MAX_ENTRIES,
-                max_descriptors: timeline_capture::MAX_ENTRIES + 6,
-                directory: LocalSourceTreeLimits {
-                    raw_entries: timeline_capture::MAX_ENTRIES + 2,
-                    retained_bytes: 64 * 1024,
-                    name_bytes: timeline_capture::MAX_NAME_BYTES,
-                    depth: 3,
-                },
-                max_read_bytes: MAX_INPUT_BYTES,
-                ..TableInputLimits::default()
-            },
-        )?;
+        let mut capture =
+            TableInputCapture::new(authority.clone(), runtime.clone(), table_input_limits())?;
         let member = capture.capture_metadata(
             Path::new(PROPERTIES_MEMBER),
             MAX_INPUT_BYTES as u64,
@@ -370,6 +495,44 @@ impl HudiFunctions for HudiAdapter {
             context.authorize_read_attempt()
         })?;
         context.admit_read_completion()?;
+        // The aggregate drops scope before its original guards on every error.
+        // After moving scope into Session, the remaining guards still outlive it.
+        let captured_sources = source_capture::capture(
+            &mut capture,
+            source_capture::PropertiesEvidence {
+                member,
+                bytes: &bytes,
+                inspection: &inspection,
+            },
+            &timeline,
+            &runtime,
+            &mut || context.authorize_read_attempt(),
+            &mut |stage| self.observe(stage),
+        )?;
+        context.admit_read_completion()?;
+        let cow_document_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(document::cow_working_quote()?))
+            .map_err(capture_failure)?;
+        // H5a: original Open C precedes all catalog constructors and
+        // outlives their model plus the one shared H5b encoder.
+        let cow_evidence_working = runtime
+            .reserve(
+                ResourceDelta::default().working_bytes(document::cow_evidence_working_quote()?),
+            )
+            .map_err(capture_failure)?;
+        // Independent H5c original-C contribution, never unpaid COW credit.
+        let mor_evidence_working = if captured_sources.mor.is_some() {
+            Some(
+                runtime
+                    .reserve(
+                        ResourceDelta::default()
+                            .working_bytes(document::mor_evidence_working_quote()?),
+                    )
+                    .map_err(capture_failure)?,
+            )
+        } else {
+            None
+        };
         let timeline_document_working = runtime
             .reserve(
                 ResourceDelta::default().working_bytes(document::timeline_working_quote(
@@ -390,9 +553,32 @@ impl HudiFunctions for HudiAdapter {
                 )?),
             )
             .map_err(capture_failure)?;
+        // H5b: original Open C covers the metadata Index/strict arena/new
+        // model and both common encoding passes; these guards outlive them.
+        let schema_document_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(document::schema_working_quote()?))
+            .map_err(capture_failure)?;
+        let encoding_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(document::encoding_working_quote()?))
+            .map_err(capture_failure)?;
         let witness = capture.member_witness(member)?;
         let properties_revision = revision(root.as_os_str().as_encoded_bytes(), &bytes, witness);
-        let source_revision = metadata_revision(&properties_revision, &timeline);
+        let source_revision = metadata_revision(
+            &properties_revision,
+            &timeline,
+            &captured_sources.cow,
+            captured_sources.mor.as_ref(),
+        );
+        let binding_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(
+                (root.as_os_str().len()
+                    + authority.source_reference().len()
+                    + source_revision.len()) as u64,
+            ))
+            .map_err(capture_failure)?;
+        let source_root = root.to_path_buf();
+        let source_reference = authority.source_reference().to_owned();
+        let retained_revision = source_revision.clone();
         let id = format!("session-{}", job.job_id);
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
@@ -405,8 +591,10 @@ impl HudiFunctions for HudiAdapter {
             file_size: None,
             modified_at: None,
             warnings: vec![
-                match timeline.scope {
-                    timeline_capture::Scope::PropertiesOnly(_) => WARNING,
+                match (&captured_sources.mor, &captured_sources.cow, timeline.scope) {
+                    (Some(_), _, _) => MOR_WARNING,
+                    (_, cow_capture::CowScope::Frozen(_), _) => COW_WARNING,
+                    (_, _, timeline_capture::Scope::PropertiesOnly(_)) => WARNING,
                     _ => ACTIVE_WARNING,
                 }
                 .into(),
@@ -425,15 +613,86 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             },
         )?;
+        if let Some(candidate) = &captured_sources.mor {
+            document::append_mor(&mut document, !candidate.origins.is_empty(), || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            })?;
+        } else {
+            document::append_cow(&mut document, &captured_sources.cow, || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            })?;
+        }
+        document::append_schema(
+            &mut document,
+            &captured_sources.cow,
+            captured_sources.mor.as_ref(),
+            &timeline,
+            |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
+            || {
+                runtime.check_live().map_err(capture_failure)?;
+                context.authorize_read_attempt()
+            },
+        )?;
+        if let Some(candidate) = &captured_sources.mor {
+            document::append_mor_evidence(
+                &mut document,
+                candidate,
+                &timeline,
+                |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?;
+        } else {
+            document::append_cow_evidence(
+                &mut document,
+                &captured_sources.cow,
+                timeline.entries.len(),
+                |ordinal| {
+                    let member = timeline
+                        .entries
+                        .get(ordinal)
+                        .and_then(|entry| entry.payload)
+                        .ok_or_else(|| {
+                            AdapterFailure::new("hudiDocumentEvidenceMismatch", "captured-metadata")
+                        })?;
+                    capture.metadata_bytes(member).map(|bytes| bytes.as_ref())
+                },
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?;
+        }
         let private_result = result_payload(
-            encode_open_document(overview, document)?,
+            document::encode_open_bounded(
+                overview,
+                document,
+                job.result_policy.payload_bytes,
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?,
             job.result_policy.payload_bytes,
         )?;
+        self.observe(cow_capture::CaptureStage::BeforeFinish);
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        self.observe(cow_capture::CaptureStage::AfterFinish);
         let session = HudiSession {
+            source_root,
+            source_reference,
+            source_revision: retained_revision,
             source,
             inspection,
             timeline,
+            cow: captured_sources.cow,
+            mor: captured_sources.mor,
+            #[cfg(test)]
+            _after_payloads: captured_sources._after_payloads.into_session(),
         };
         let audit = session.retained_audit()?;
         let semantic = audit
@@ -460,9 +719,16 @@ impl HudiFunctions for HudiAdapter {
             .verify(&runtime, &mut || context.authorize_read_attempt())?;
         let audit = publication.retained_audit(publication.session().retained_audit()?)?;
         drop(bytes);
+        drop(cow_document_working);
+        drop(cow_evidence_working);
+        drop(mor_evidence_working);
+        drop(captured_sources.working);
         drop(timeline_document_working);
         drop(timeline_working);
+        drop(binding_working);
         drop(document_working);
+        drop(schema_document_working);
+        drop(encoding_working);
         drop(parser_working);
         drop(error_working);
         runtime.seal(audit).map_err(capture_failure)?;
@@ -495,3 +761,25 @@ impl PluginSessions for HudiAdapter {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cow_selection {
+    pub use prisena_hudi::cow_selection::*;
+}
+#[cfg(test)]
+#[path = "../../../../../crates/prisena-hudi/src/cow_selection_fixture_sources.rs"]
+mod cow_original_fixtures;
+
+/// Test-only stages on the actual generated adapter path. The caller owns the
+/// observer/control storage; it receives no source, Job, runtime or read grant.
+#[cfg(feature = "test-support")]
+pub use cow_capture::CaptureStage as CowCaptureStage;
+#[cfg(feature = "test-support")]
+pub fn create_with_capture_observer(
+    admission: Arc<SessionAdmission>,
+    observer: Arc<dyn Fn(CowCaptureStage) + Send + Sync>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = HudiAdapter::new(admission);
+    adapter.observer = Some(observer);
+    Arc::new(declaration::HudiPlugin(adapter))
+}

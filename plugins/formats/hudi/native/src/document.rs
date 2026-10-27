@@ -1,5 +1,5 @@
-//! Every page is carried by Open. There are no deferred requests or source
-//! reads, and no property value is interpreted as an I/O reference.
+//! Metadata pages are carried inline by Open. A nonempty frozen COW recipe can
+//! offer an explicit Rows operation; no property value grants an I/O reference.
 use std::mem::size_of;
 
 use prisena_format_worker_runtime::AdapterFailure;
@@ -429,3 +429,74 @@ pub(super) fn open(
 #[path = "document_timeline.rs"]
 mod timeline;
 pub(super) use timeline::{append as append_timeline, working_quote as timeline_working_quote};
+
+#[path = "document_cow.rs"]
+mod cow;
+pub(super) use cow::{append as append_cow, working_quote as cow_working_quote};
+
+/// Open candidate evidence plus a separate bounded row operation. The already
+/// reserved disjoint COW document upper includes eight Block shells and bounded
+/// copy, exceeding these replacements plus one fixed Rows shell. No additional
+/// page, source read, row count, physical/schema value or Snapshot is invented.
+pub(super) fn append_mor(
+    document: &mut InspectionDocumentV1,
+    has_base_origins: bool,
+    mut check: impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<(), AdapterFailure> {
+    check()?;
+    if let Some(overview) = document.pages.first_mut() {
+        for block in &mut overview.blocks {
+            match block {
+                Block::KeyValues { rows, .. } => {
+                    for row in rows {
+                        check()?;
+                        if row.label == "Evidence scope" {
+                            row.value = Value::text("Frozen MOR candidate members only");
+                        }
+                        if row.label == "Snapshot" {
+                            row.value = Value::absent(
+                                "Open retains base/log members and observed witnesses; Preview and Query separately validate framing, schemas, all admitted records and the complete merge",
+                            );
+                        }
+                    }
+                }
+                Block::Warnings { items, .. } => *items = vec![crate::MOR_WARNING.into()],
+                _ => {}
+            }
+        }
+        if has_base_origins {
+            overview.blocks.push(Block::Rows {
+                title: Some("First snapshot rows".into()),
+                operation: prisena_model::document::OperationRef::new("hudi.preview"),
+                columns_hint: None,
+                tool: Some(BlockTool::None),
+                icon: Some("preview".into()),
+                tone: None,
+                provenance: None,
+            });
+        }
+    }
+    check()
+}
+
+#[path = "document_schema.rs"]
+mod schema;
+pub(super) use schema::{append as append_schema, working_quote as schema_working_quote};
+
+#[path = "document_encoding.rs"]
+mod encoding;
+pub(super) use encoding::{
+    encode_open as encode_open_bounded, working_quote as encoding_working_quote,
+};
+
+#[path = "document_evidence.rs"]
+mod evidence;
+pub(super) use evidence::{
+    append as append_cow_evidence, working_quote as cow_evidence_working_quote,
+};
+
+#[path = "document_mor_evidence.rs"]
+mod mor_evidence;
+pub(super) use mor_evidence::{
+    append as append_mor_evidence, working_quote as mor_evidence_working_quote,
+};

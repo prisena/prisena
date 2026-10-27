@@ -3,7 +3,8 @@
 This source-neutral leaf parses Java `Properties.load(InputStream)` evidence,
 [active-timeline filename declarations](TIMELINE.md), and bounded
 [v6 commit/replacecommit JSON declarations](COMMIT.md), plus
-[bounded v6 COW selection over caller declarations](COW_SELECTION.md).
+[bounded v6 COW selection over caller declarations](COW_SELECTION.md), and
+[bounded latest-schema declarations](COW_SCHEMA.md).
 It has no filesystem, SDK, Host, Worker, Hudi provider or engine dependency.
 The COW module reduces the supplied completed write declarations to ordinary owned
 locators. It does not validate a captured Hudi table, discover source files,
@@ -17,6 +18,46 @@ the commit module preserves original JSON ranges and ordered typed declarations.
 These pure modules read no files or prove capture closure. The linked guides own
 their bounds, fixture binds and remaining semantic/source gates.
 The only production dependency is the local neutral `prisena-json` leaf.
+
+The current MOR assembly additionally imports borrowed inner writer-schema
+admission, metadata-only range framing, [dedicated Delete V3 declarations](DELETE_V3.md)
+and typed dedicated-delete selection. It now also adds the distinct
+[metadata-only mixed Parquet/Delete declaration view](MOR_PARQUET_DECLARATIONS.md#metadata-only-mixed-declarations-current-uncompiled-candidate)
+over actual captured range metadata, using one private Whole/Meta semantic core.
+That view has no body accessor and defers all payload/version/row admission to W.
+These combined modules are compiled and exercised by the later Hudi282/0
+component result; prior `2f6cc97b` results retain their original source.
+[The import record](checks/mor_integration/SOURCE_IMPORTS.json) binds the immutable
+prepared inputs. The native MOR planner/scan now consumes these APIs under
+its separate actual held-source/P/W/schema/record gates; the leaf grants none
+of those rights by itself.
+
+The main-based H4 foundation candidate also adds pure
+[format-1 log framing](LOG_FRAMING.md),
+[finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md),
+[bounded deltacommit JSON projections](MOR_COMMIT_DECLARATIONS.md), and
+[finite legacy key selection](MOR_KEY_SELECTION.md). The filename getter reuses
+the finite basename grammar for ordinary declarations. The finite native
+`mor_plan` now decodes actual captured completed JSON and visits its original
+metadata; `mor_scan` visits complete original-W Delete V3 and typed selection
+before row output. Framing/envelopes, JSON declarations and key indices alone
+grant no physical/schema/record/source/payment authority. Current c0/f7 qualification is recorded in [the source record](../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+This pure-leaf result does not qualify a native MOR caller.
+
+Current source and original fixture checks (no Cargo):
+
+```sh
+python3 -B crates/prisena-hudi/checks/cow_selection/verify_sources.py
+python3 -B crates/prisena-hudi/checks/log_framing/fixtures.py verify
+python3 -B crates/prisena-hudi/checks/mor_parquet/fixture.py verify --archive /path/to/v6_nonpartitioned.zip
+python3 -B crates/prisena-hudi/checks/mor_commit/verify_fixtures.py --original-root /path/to/original
+```
+
+The last command requires the exact original archive from the recorded official
+source. Unit tests use the tracked bounded member copies. See
+`checks/mor_foundation/SOURCE_PROVENANCE.json` for the candidate source identity.
 
 The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):
 ISO-8859-1 bytes, Java whitespace/comments/separators, odd-backslash natural-line

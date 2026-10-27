@@ -1,0 +1,377 @@
+{
+  "schema": "prisena-hudi-original-format1-framing-fixtures-v1",
+  "scope": "Original Hudi source bytes for tests only; no rows, source, payment or native authority",
+  "official_commit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "official_source_archive_sha256": "59f28c314c9557bdcd992cc1444d9f116d8464f07c33aa66fc086d8dfeaca084",
+  "archives": {
+    "crates/test/data/quickstart_trips_table/mor/avro/table_uncommitted_log_v6.zip": {
+      "bytes": 24847,
+      "sha256": "c89e2213390f4969a0b406b293e804aef6127481f6459acf22241bdb05ba89e4"
+    },
+    "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i1u.zip": {
+      "bytes": 43668,
+      "sha256": "97ab55fe7cf23dd3640221a0e40258cf9dd846429ee06944ef3b9d8ad7d97a44"
+    },
+    "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip": {
+      "bytes": 42817,
+      "sha256": "f0db33e7368f9a1ab07ae0cdd73dfd54ff7810fb9883418e5991969979148708"
+    },
+    "crates/test/data/sample_table/mor/parquet/v6_complexkeygen_hivestyle.zip": {
+      "bytes": 41107,
+      "sha256": "c8d9b2009c50375a87b4342a20f96f4c35e5e13bb1e4062ed60006b96c31a4a5"
+    },
+    "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned.zip": {
+      "bytes": 28935,
+      "sha256": "3f94b2b1ffd21485ea3f3a0c0c7dfa8fd298fa83694c8d7a7b64d7c849d32bd1"
+    },
+    "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip": {
+      "bytes": 32214,
+      "sha256": "1c8b1cc895c07bb8b0ec76c28ae101eac065e5ca19769558694d815c39bf5eb6"
+    },
+    "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.zip": {
+      "bytes": 37180,
+      "sha256": "e9a9ae0e486f7086e269a0727e8ad00bf76d80df09d72cac7fbf7cbd1e6991c0"
+    },
+    "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle_overwritetable.zip": {
+      "bytes": 46787,
+      "sha256": "7aa5436b7ecddfd505ec695626dd7b614594fc7fdf6a4ad8f62f4c67fb59bcf6"
+    }
+  },
+  "fixtures": [
+    {
+      "local": "00.hudi-log",
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/table_uncommitted_log_v6.zip",
+      "member": "table_uncommitted_log_v6/.a32d33be-9a1c-493a-9880-23eb95bc0abf-0_20260815174505835.log.2_0-8-11",
+      "bytes": 943,
+      "sha256": "eb0bd7b89d28a67101fbd1b356de182172ae29cd22a8f08cde4da8596a172fd9",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 929,
+          "format": 1,
+          "type": 3,
+          "instant": "20260815174512044",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 737,
+          "schema_sha256": "fafed5ade9cdc939c7305de898e6bcbd3fe6bfed953f4088bbd95b555824471c",
+          "content_bytes": 127,
+          "content_sha256": "7a67aaffa360bcb542005cd00abc0a069d32b5b68d0b16fcd9fe648798767f59",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 935,
+          "content_version": 3,
+          "records": 1,
+          "max_record_bytes": 115
+        }
+      ]
+    },
+    {
+      "local": "01.hudi-log",
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/table_uncommitted_log_v6.zip",
+      "member": "table_uncommitted_log_v6/.a32d33be-9a1c-493a-9880-23eb95bc0abf-0_20260815174505835.log.1_0-8-11",
+      "bytes": 942,
+      "sha256": "8ebf3c430c54a20d0dec624241e294766171721633f1088811eb8ff57b04b465",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 928,
+          "format": 1,
+          "type": 3,
+          "instant": "20260815174509450",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 737,
+          "schema_sha256": "fafed5ade9cdc939c7305de898e6bcbd3fe6bfed953f4088bbd95b555824471c",
+          "content_bytes": 126,
+          "content_sha256": "a6f5600548077ba2e970e03d5986732c4fe0593f6b77597b30703e4f07700001",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 934,
+          "content_version": 3,
+          "records": 1,
+          "max_record_bytes": 114
+        }
+      ]
+    },
+    {
+      "local": "02.hudi-log",
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i1u.zip",
+      "member": "v6_trips_8i1u/city=san_francisco/.d0304c53-6fd2-4b7a-a9d6-5ff632f79224-0_20250331030642808.log.1_0-26-85",
+      "bytes": 1148,
+      "sha256": "669b3b4bc69d755cb82e8901853df1a63de64f8608390339cd00f5b489533267",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 1134,
+          "format": 1,
+          "type": 3,
+          "instant": "20250331030645735",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 829,
+          "schema_sha256": "ddaca9c971d5801c4b2cd84a0b10fc74cfdb37754dc339678c97fd9bfaeb55c3",
+          "content_bytes": 240,
+          "content_sha256": "e35835b305174a7d6a0ecc9fc015837309908ff7df6b8270b69c3c6e6c4d9eea",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 1140,
+          "content_version": 3,
+          "records": 1,
+          "max_record_bytes": 228
+        }
+      ]
+    },
+    {
+      "local": "03.hudi-log",
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip",
+      "member": "v6_trips_8i3d/city=san_francisco/.6d3d1d6e-2298-4080-a0c1-494877d6f40a-0_20250618054711154.log.1_0-26-85",
+      "bytes": 1098,
+      "sha256": "4eef3f9d850db4f6626334826874c4d5ea15c7c4ac4bd95a50b6b343e4403ecf",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 1084,
+          "format": 1,
+          "type": 1,
+          "instant": "20250618054714114",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 829,
+          "schema_sha256": "bf1f51eaba2721d29902ea4f72d2bf2dc47a945c2d209b932a15ee779a949984",
+          "content_bytes": 190,
+          "content_sha256": "e0318bde299683326e3510823e311abca054ab802f0b8616f5c0d16563c7aa84",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 1090,
+          "content_version": 3,
+          "delete_datum_bytes": 182
+        }
+      ]
+    },
+    {
+      "local": "04.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_complexkeygen_hivestyle.zip",
+      "member": "v6_complexkeygen_hivestyle/byteField=10/shortField=300/.238de231-c807-4c22-8a6c-ca5619abe374-0_20250118044623136.log.1_0-33-47",
+      "bytes": 12117,
+      "sha256": "193f946d5a890ed9b66fdb7b52397097b19aa8620ad3ff33a5732c1e6a390aa1",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 12103,
+          "format": 1,
+          "type": 5,
+          "instant": "20250118044632401",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 2882,
+          "schema_sha256": "25e2943c46e3901c3d55e843044e58b5230ecf183f55e167f316982961d683dc",
+          "content_bytes": 9156,
+          "content_sha256": "38c0e013d9bd302e43b4e2553600aa0f603e783f70dacf86c2f8dc9d4980b79d",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 12109
+        }
+      ]
+    },
+    {
+      "local": "05.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned.zip",
+      "member": "v6_nonpartitioned/.d206069c-22c8-4532-b9ea-3cf4282342c4-0_20250117083125837.log.1_0-33-43",
+      "bytes": 11721,
+      "sha256": "5840a5ae100345946fd66a5e3b276833831db602c3be740a017ecd5b84f806ba",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 11707,
+          "format": 1,
+          "type": 5,
+          "instant": "20250117083136333",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 2774,
+          "schema_sha256": "87ecf33260d78651e766f2e3839a491dfc5fee449d769497bbafe94ad0fc36f9",
+          "content_bytes": 8868,
+          "content_sha256": "1c37d2275f42fe4217bddd624bc37da19b195f5e5d09eb74301f718678142033",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 11713
+        }
+      ]
+    },
+    {
+      "local": "06.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip",
+      "member": "v6_nonpartitioned_rollback/.0712b9f9-d2d5-4cae-bcf4-8fd7146af503-0_20250126040823628.log.3_0-13-9",
+      "bytes": 11835,
+      "sha256": "a110ab756e1c5fbee8ce7a30663b40b67e5f991788566d794e5139d979362e59",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 11821,
+          "format": 1,
+          "type": 5,
+          "instant": "20250126060846931",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 2882,
+          "schema_sha256": "3b644d38042ddc11651d7d13d80ec8411c5fd92712131b841e8c95e165cb7536",
+          "content_bytes": 8874,
+          "content_sha256": "c621f8654a2c9113815e3ea9046da1239fbf65d05476ae3f49a2ef80413357c5",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 11827
+        }
+      ]
+    },
+    {
+      "local": "07.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip",
+      "member": "v6_nonpartitioned_rollback/.0712b9f9-d2d5-4cae-bcf4-8fd7146af503-0_20250126040823628.log.1_0-33-43",
+      "bytes": 11828,
+      "sha256": "85e96a5b97a4423dbd045b0a4a27cbed8348220f4ad0ec5dd644f63ca25b1aeb",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 11814,
+          "format": 1,
+          "type": 5,
+          "instant": "20250126040826878",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 2882,
+          "schema_sha256": "3b644d38042ddc11651d7d13d80ec8411c5fd92712131b841e8c95e165cb7536",
+          "content_bytes": 8867,
+          "content_sha256": "bf665312e77fb4e7a7483aa5953ef37e58b4c25e9c29f15010097db703ed4fdb",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 11820
+        }
+      ]
+    },
+    {
+      "local": "08.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip",
+      "member": "v6_nonpartitioned_rollback/.0712b9f9-d2d5-4cae-bcf4-8fd7146af503-0_20250126040823628.log.2_1-0-1",
+      "bytes": 105,
+      "sha256": "ac621876b2edc6df01db96579b04dfdc0acb6344219d44f736f092e293f06145",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 91,
+          "format": 1,
+          "type": 0,
+          "instant": "20250126040936578",
+          "target": "20250126040826878",
+          "metadata_keys": [
+            0,
+            1,
+            3
+          ],
+          "schema_bytes": 0,
+          "schema_sha256": null,
+          "content_bytes": 0,
+          "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 97
+        }
+      ]
+    },
+    {
+      "local": "09.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.zip",
+      "member": "v6_simplekeygen_nonhivestyle/10/.26e33b7b-aa9f-4f2e-b683-a90ef0d5861d-0_20250121000547796.log.1_0-33-47",
+      "bytes": 11868,
+      "sha256": "5f0085a57fff822ab340b3a4c8237ea7e36415666c9a673aeb5df351a9766bb1",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 11854,
+          "format": 1,
+          "type": 5,
+          "instant": "20250121000557095",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 2906,
+          "schema_sha256": "275de508255721eb26db1aaa67b7e9a943f586b32a6753d666abcb3aa5bfaac1",
+          "content_bytes": 8883,
+          "content_sha256": "7c3715da3baa7c9822f5fca2225f1c9a8ab69de118d8490cf7fe38373fbee0ca",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 11860
+        }
+      ]
+    },
+    {
+      "local": "10.hudi-log",
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "member": "v6_simplekeygen_nonhivestyle_overwritetable/10/.92e64357-e4d1-4639-a9d3-c3535829d0aa-0_20250121000647668.log.1_0-73-101",
+      "bytes": 12048,
+      "sha256": "3614a5dc62438d351e07a39e8784979debbe5bb94e6d1c50d70f28af57512425",
+      "blocks": [
+        {
+          "offset": 0,
+          "length": 12034,
+          "format": 1,
+          "type": 5,
+          "instant": "20250121000656060",
+          "target": null,
+          "metadata_keys": [
+            0,
+            2
+          ],
+          "schema_bytes": 3086,
+          "schema_sha256": "69957047240dd445d38af34e726c50442e785141cffcb797b48c5576eb9d159e",
+          "content_bytes": 8883,
+          "content_sha256": "eaf824c4e7f18eca6b30744cd68161d8f298495b282410f3fd2fa5bfe56ebd7d",
+          "compacted": null,
+          "footer_keys": [],
+          "reverse": 12040
+        }
+      ]
+    }
+  ],
+  "expected_files": 11,
+  "expected_blocks": 11,
+  "expected_block_types": [
+    3,
+    3,
+    3,
+    1,
+    5,
+    5,
+    5,
+    5,
+    0,
+    5,
+    5
+  ]
+}

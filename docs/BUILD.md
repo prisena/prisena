@@ -203,7 +203,11 @@ reference in the local handle. Prior component/control Layout witnesses do not
 qualify those additions or their selected backend. Require their source/artifact
 cohort and requested-Layout evidence before native P/W admission; test-profile
 lifecycle success and fresh existing-caller compatibility do not substitute for
-that proof. Current production profiles stay None. The
+that proof. The historical existing-caller checks below used None profiles;
+Hudi Preview selects Some. Current c0/f7 qualification is recorded in [the source record](research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+The
 [execution record](research/local-unwind-payment-proof-20261025.md) separates these gates.
 The clean 122ef ordinary debug-Host/release-Worker build completes in 238.413 s;
 its actual bundled Worker passes confined 7/1/2, with conformance 1 separately
@@ -240,9 +244,11 @@ fresh current-parent standards or the explicit Snapshot feature unit. Fresh
 Worker selections/strict; its complete record retains exact source/pair guards. A fresh
 89f five-format pair builds in227.370s; confined Parquet7/Delta1/Iceberg2 and
 separate operation conformance1 pass. Existing-caller native regression and
-retained-Run/source-FD/normal-Quit cleanup pass. Current production adapters
-remain None; partial Snapshot evidence enables no complete Preview budget or
-Some-profile/provider admission. ADR-0206 remains Proposed.
+retained-Run/source-FD/normal-Quit cleanup pass. Those recorded production
+adapters used None; their partial Snapshot evidence qualifies neither Hudi's
+new Some candidate nor a complete Preview budget/provider. ADR-0206 remains
+Proposed; Hudi's current source and pending gates are in the
+[Hudi plan](HUDI_PLUGIN_PLAN.md).
 
 The `bun run dev:browser` server also serves the
 [design-system reference](../design/design-system/README.md) at
@@ -490,7 +496,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
-| `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
+| `hudi-development.json` | `parquet` and finite local Hudi v6 COW/MOR Open/Preview/Query. Currentc0/f7 checks are [complete and reviewed](research/hudi-mainf7-integration-verification-20261028.md); prior752c/83 acceptance stays source-labelled. Generate is Parquet-only; development controls remain selected |
 | `duckdb-development.json` | `parquet` and Host-leased local read-only DuckDB catalog/selected-table Preview/schema-qualified shared Query. Final qualified scope `cf2f1997b94702d893e80ba73150305c37620d65` and source-bound ARM/native + integrated automated records are in the [verification record](research/duckdb-local-readonly-development-verification-20261027.md); native C++ funding exception is local-development only. No native RSS/read-volume bound or Intel runtime/release claim. Generate stays Parquet-only. |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |

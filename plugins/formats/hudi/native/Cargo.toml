@@ -1,21 +1,36 @@
 [package]
 name = "prisena-plugin-hudi"
 version = "0.1.0"
-description = "Bounded local Hudi active metadata preparation through the generic plugin path"
+description = "Bounded local Hudi capture, COW Preview and read-only Query through the generic plugin path"
 edition = "2024"
 rust-version = "1.95"
 publish = false
 
+[features]
+# Real-factory deterministic source-fence probes; no Job/source constructor.
+test-support = []
+
 [dependencies]
+arrow-array.workspace = true
+arrow-buffer = "59.3.0"
+arrow-data = "59.3.0"
+arrow-schema.workspace = true
+bytes = "1"
+datafusion.workspace = true
+prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission", features = ["physical"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
 prisena-hudi = { path = "../../../../crates/prisena-hudi" }
+prisena-json = { path = "../../../../crates/prisena-json" }
 prisena-model = { path = "../../../../crates/prisena-model" }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
+tokio.workspace = true
 
 [dev-dependencies]
+prisena-query = { path = "../../../../crates/prisena-query" }
+parquet.workspace = true
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }

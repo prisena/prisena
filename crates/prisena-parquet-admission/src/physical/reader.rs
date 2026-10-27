@@ -425,9 +425,9 @@ impl<P> ReadState<P> {
         }
         let mut work = Work::new(prepared.limits.max_work_steps);
         let estimate = if flat_owned {
-            levels::estimate_flat_owned
+            levels::estimate_flat_owned_with_options
         } else {
-            levels::estimate
+            levels::estimate_with_options
         };
         let shape = estimate(
             prepared.schema(),
@@ -436,6 +436,7 @@ impl<P> ReadState<P> {
             scalar_policy,
             &mut work,
             control,
+            prepared.options,
         )?;
         let scan = scan_size(prepared, selected_leaves, shape, &mut work, control)?;
         let peak = joint(
@@ -448,9 +449,9 @@ impl<P> ReadState<P> {
             .reserve(scan.allowance)
             .map_err(PhysicalError::Interrupted)?;
         let build = if flat_owned {
-            levels::build_flat_owned
+            levels::build_flat_owned_with_options
         } else {
-            levels::build
+            levels::build_with_options
         };
         let projection = build(
             prepared.schema(),
@@ -459,6 +460,7 @@ impl<P> ReadState<P> {
             scalar_policy,
             &mut work,
             control,
+            prepared.options,
         )?;
         Ok(Self {
             work,
@@ -799,8 +801,15 @@ impl<P> PreparedParquet<'_, P> {
                 group_index,
                 0,
                 control,
-                |chunk, text, limits, control| {
-                    pages::scan_column(self.source, chunk, text, limits, control)
+                |chunk, layout, limits, control| {
+                    pages::scan_column_with_options(
+                        self.source,
+                        chunk,
+                        layout,
+                        limits,
+                        self.options,
+                        control,
+                    )
                 },
             )?;
             while let Some(batch) = state.next_in_group(&mut group, control)? {

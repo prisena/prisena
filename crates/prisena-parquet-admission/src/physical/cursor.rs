@@ -28,6 +28,7 @@ pub(super) fn arc_bytes<T, E>() -> std::result::Result<u64, PhysicalError<E>> {
 pub(super) struct PreparedOwner<S, P, O> {
     // Actual objects precede their guards in drop order.
     pub(super) source: S,
+    pub(super) options: super::PhysicalOptions,
     pub(super) metadata: Arc<ParquetMetaData>,
     pub(super) limits: PhysicalLimits,
     pub(super) metadata_allowance: u64,
@@ -38,6 +39,7 @@ pub(super) struct PreparedOwner<S, P, O> {
 impl<S, P, O> PreparedOwner<S, P, O> {
     pub(super) fn view(&self) -> PreparedView<'_> {
         PreparedView {
+            options: self.options,
             metadata: &self.metadata,
             limits: self.limits,
             metadata_allowance: self.metadata_allowance,
@@ -72,7 +74,9 @@ pub(super) trait ColumnLoader<S, C: PhysicalControl> {
         self.load(source, chunk, layout, limits, control)
     }
 }
-pub(super) struct MemoryLoader;
+pub(super) struct MemoryLoader {
+    pub(super) options: super::PhysicalOptions,
+}
 impl<C: PhysicalControl> ColumnLoader<Arc<[u8]>, C> for MemoryLoader {
     fn load(
         &mut self,
@@ -82,7 +86,14 @@ impl<C: PhysicalControl> ColumnLoader<Arc<[u8]>, C> for MemoryLoader {
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C> {
-        pages::scan_column(source.as_ref(), chunk, layout, limits, control)
+        pages::scan_column_with_options(
+            source.as_ref(),
+            chunk,
+            layout,
+            limits,
+            self.options,
+            control,
+        )
     }
 }
 struct LeaseAccount<P> {

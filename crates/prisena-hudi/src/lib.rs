@@ -2,7 +2,12 @@
 //! no Hudi table, source, snapshot, row-reader or Query authority.
 
 pub mod commit;
+pub mod cow_schema;
 pub mod cow_selection;
+pub mod delete_v3;
+pub mod log_framing;
+pub mod merge_selection;
+pub mod mor_parquet_declarations;
 mod properties;
 #[cfg(test)]
 mod requested_layout;

@@ -76,11 +76,14 @@ impl Drop for SourceOwner {
 }
 
 fn source(groups: &[&[i64]], duplicate_ordinals: bool) -> Arc<[u8]> {
+    source_with_codec(groups, duplicate_ordinals, Compression::UNCOMPRESSED)
+}
+fn source_with_codec(groups: &[&[i64]], duplicate_ordinals: bool, codec: Compression) -> Arc<[u8]> {
     let schema = Arc::new(parse_message_type("message fixture { REQUIRED INT64 value; }").unwrap());
     let props = Arc::new(
         WriterProperties::builder()
             .set_writer_version(WriterVersion::PARQUET_1_0)
-            .set_compression(Compression::UNCOMPRESSED)
+            .set_compression(codec)
             .set_dictionary_enabled(false)
             .set_statistics_enabled(EnabledStatistics::None)
             .build(),
@@ -416,7 +419,8 @@ fn independent_allocator_peak_covers_retained_cross_group_batches_and_owner_arcs
 fn empty_file_owned_and_borrowed_routes_finish_without_an_arrow_constructor() {
     let bytes = source(&[], false);
     let mut control = Control::default();
-    let borrowed = prepare(bytes.as_ref(), PhysicalLimits::default(), &mut control).unwrap();
+    let borrowed =
+        crate::physical::prepare(bytes.as_ref(), PhysicalLimits::default(), &mut control).unwrap();
     let before = arrow_handoffs();
     let borrowed_stats = borrowed
         .visit_batches(&[0], 1, &mut control, |_, _| {
@@ -449,5 +453,50 @@ fn empty_file_owned_and_borrowed_routes_finish_without_an_arrow_constructor() {
     drop(reader);
     drop(prepared);
     assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
+}
+
+#[test]
+fn owned_gzip_requires_explicit_opt_in_and_keeps_original_batch_lease() {
+    let bytes = source_with_codec(
+        &[&[11, 22, 33]],
+        false,
+        Compression::GZIP(Default::default()),
+    );
+    let mut control = Control::default();
+    let standard =
+        prepare_owned(bytes.clone(), (), PhysicalLimits::default(), &mut control).unwrap();
+    assert!(matches!(
+        standard
+            .reader(&[0], 2, control.clone())
+            .unwrap()
+            .next()
+            .unwrap(),
+        Err(PhysicalError::Unsupported("compression"))
+    ));
+    drop(standard);
+    assert_eq!(control.held(), 0);
+    let prepared = super::prepare_owned_with_options(
+        bytes,
+        (),
+        PhysicalLimits::default(),
+        super::super::PhysicalOptions::gzip_pages(),
+        &mut control,
+    )
+    .unwrap();
+    let mut cursor = prepared.reader(&[0], 2, control.clone()).unwrap();
+    let first = cursor.next().unwrap().unwrap();
+    let (batch, _, lease) = first.into_parts();
+    assert_eq!(value(&batch), vec![11, 22]);
+    drop(batch);
+    let second = cursor.next().unwrap().unwrap();
+    assert_eq!(value(second.batch()), vec![33]);
+    drop(second);
+    assert!(cursor.next().is_none());
+    assert!(cursor.is_complete());
+    drop(cursor);
+    drop(prepared);
+    assert!(control.held() > 0);
+    drop(lease);
     assert_eq!(control.held(), 0);
 }

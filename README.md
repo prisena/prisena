@@ -30,13 +30,18 @@ and paired App evidence remain separate. Unlisted profiles and release
 distribution are not qualified; Parquet remains the default product. The [adapter guide](plugins/formats/paimon/native/README.md)
 states the exact supported profiles, refusals and qualification limits.
 
-Local read-only Hudi is now planned through that same plugin path
-([execution plan](docs/HUDI_PLUGIN_PLAN.md)). The `hudi-development.json` source
-adds bounded active filename/raw metadata inspection, with scoped local native
-qualification at `4fc02769` ([record](docs/research/hudi-active-metadata-native-verification-20261027.md)).
-The earlier properties-only acceptance at `c64fb874` remains separate. Snapshot
-inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate
-capability is planned.
+The local Hudi development source now declares Open, Data Preview and read-only
+Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md)).
+Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
+a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
+validate the latest captured schema and checked physical subset per operation.
+Current c0/f7 qualification is recorded in [the source record](docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+Scoped native acceptance at `4fc02769` covers active
+metadata only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
+the earlier properties-only `c64fb874` record remains separate. No Hudi write or
+Generate capability is planned.
 
 The explicit local read-only `duckdb-development.json` selection supports
 Host-leased DuckDB catalog inspection, selected-table Preview and multi-table
@@ -161,8 +166,8 @@ Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.
 
-Eight plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon` and `hudi` plugins.
+Nine plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon`, `hudi` and `duckdb` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and

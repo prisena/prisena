@@ -193,3 +193,57 @@ fn incomplete_map_and_unproved_nested_collection_shapes_are_refused_before_plan_
         assert!(matches!(result, Err(PhysicalError::Unsupported(_))));
     }
 }
+
+#[path = "hudi_v6_levels_tests.rs"]
+mod hudi_v6;
+
+#[test]
+fn hudi_scalar_profile_is_exact_and_does_not_admit_other_units_or_widths() {
+    let good = "message root { REQUIRED FLOAT f; REQUIRED DOUBLE d; REQUIRED INT32 day (DATE); REQUIRED INT64 stamp (TIMESTAMP(MICROS,true)); REQUIRED FIXED_LEN_BYTE_ARRAY(5) amount (DECIMAL(10,5)); REQUIRED INT64 stored_amount (DECIMAL(10,5)); }";
+    let schema = SchemaDescriptor::new(Arc::new(parse_message_type(good).unwrap()));
+    for options in [
+        crate::physical::PhysicalOptions::default(),
+        crate::physical::PhysicalOptions::gzip_pages(),
+    ] {
+        assert!(
+            estimate_all(
+                &schema,
+                &PhysicalLimits::default(),
+                &mut Work::new(100000),
+                &mut Control,
+                options
+            )
+            .is_err()
+        );
+    }
+    estimate_all(
+        &schema,
+        &PhysicalLimits::default(),
+        &mut Work::new(100000),
+        &mut Control,
+        crate::physical::PhysicalOptions::hudi_v6_cow(),
+    )
+    .unwrap();
+    for declaration in [
+        "REQUIRED INT64 ts (TIMESTAMP(MICROS,false));",
+        "REQUIRED INT64 ts (TIMESTAMP(MILLIS,true));",
+        "REQUIRED FIXED_LEN_BYTE_ARRAY(6) amount (DECIMAL(10,5));",
+        "REQUIRED FIXED_LEN_BYTE_ARRAY(5) amount (DECIMAL(10,4));",
+        "REQUIRED INT64 amount (DECIMAL(10,4));",
+        "REQUIRED INT64 amount (DECIMAL(11,5));",
+    ] {
+        let schema = SchemaDescriptor::new(Arc::new(
+            parse_message_type(&format!("message root {{ {declaration} }}")).unwrap(),
+        ));
+        assert!(matches!(
+            estimate_all(
+                &schema,
+                &PhysicalLimits::default(),
+                &mut Work::new(100000),
+                &mut Control,
+                crate::physical::PhysicalOptions::hudi_v6_cow()
+            ),
+            Err(PhysicalError::Unsupported(_))
+        ));
+    }
+}

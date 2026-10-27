@@ -1,0 +1,86 @@
+{
+  "schema": "prisena-hudi-finite-mor-parquet-declarations-fixture-v1",
+  "scope": "test-only original declaration bytes; no row/source/native acceptance",
+  "official_commit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "archive": {
+    "path": "/private/tmp/prisena-hudi-cohort-run-03/upstream/crates/test/data/sample_table/mor/parquet/v6_nonpartitioned.zip",
+    "bytes": 28935,
+    "sha256": "3f94b2b1ffd21485ea3f3a0c0c7dfa8fd298fa83694c8d7a7b64d7c849d32bd1"
+  },
+  "table_prefix": "v6_nonpartitioned",
+  "timeline_names": [
+    "20250117083125837.deltacommit",
+    "20250117083125837.deltacommit.inflight",
+    "20250117083125837.deltacommit.requested",
+    "20250117083136333.deltacommit",
+    "20250117083136333.deltacommit.inflight",
+    "20250117083136333.deltacommit.requested"
+  ],
+  "members": [
+    {
+      "member": "v6_nonpartitioned/d206069c-22c8-4532-b9ea-3cf4282342c4-0_0-13-23_20250117083125837.parquet",
+      "bytes": 440981,
+      "sha256": "ade4f940afc0e56be74053f8a90b08324998dc7fe5e01e757d835ebc719d3404",
+      "read_cap": 1048576
+    },
+    {
+      "member": "v6_nonpartitioned/d5c0b12d-088d-48e8-9683-3f0c1eabcaf0-0_1-33-44_20250117083136333.parquet",
+      "bytes": 440618,
+      "sha256": "e266a667a5f2463980111f00d3998fb9e025e9a864c11f2f6bace0c3e6013add",
+      "read_cap": 1048576
+    },
+    {
+      "member": "v6_nonpartitioned/.d206069c-22c8-4532-b9ea-3cf4282342c4-0_20250117083125837.log.1_0-33-43",
+      "bytes": 11721,
+      "sha256": "5840a5ae100345946fd66a5e3b276833831db602c3be740a017ecd5b84f806ba",
+      "read_cap": 32768,
+      "local": "fixtures/05.hudi-log"
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/hoodie.properties",
+      "bytes": 2895,
+      "sha256": "1978eadcf07adedeb6fe036434421adeae3093afcbcb40df44416f80678538e0",
+      "read_cap": 32768
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/20250117083125837.deltacommit.requested",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "read_cap": 32768
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/20250117083136333.deltacommit.requested",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "read_cap": 32768
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/20250117083136333.deltacommit.inflight",
+      "bytes": 1520,
+      "sha256": "15f38b29696bf0ff78b3d4978b0daa432f9f0e7dfd73ad86c1378184c5dbacea",
+      "read_cap": 32768
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/20250117083136333.deltacommit",
+      "bytes": 5002,
+      "sha256": "6223017730c19c167fd0838768c64f6039454aac9f834485f4628ca626ab7358",
+      "read_cap": 32768
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/20250117083125837.deltacommit",
+      "bytes": 3814,
+      "sha256": "1ec464dcafc9a6d5d69c4e706d9a02b2385cc22f3abf58e4ad0f7fe893726ae7",
+      "read_cap": 32768
+    },
+    {
+      "member": "v6_nonpartitioned/.hoodie/20250117083125837.deltacommit.inflight",
+      "bytes": 798,
+      "sha256": "94d68f90b1d3ee6f1f837e9b56a3a33b7230e3a97cc55a43bd1b7d7742cb50a8",
+      "read_cap": 32768
+    }
+  ],
+  "local_fixture_names": [
+    "05.hudi-log"
+  ],
+  "origin_framer_inventory_sha256": "fab7eecf9435dd9e0a38bbbce384e3bee7aec237936f413c270604dd82edad32"
+}

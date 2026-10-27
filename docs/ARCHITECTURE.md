@@ -106,6 +106,61 @@ Paired Preview/Query and lifecycle acceptance at `4719ae70` closes the listed
 finite P4/P5/P6 scope. The engine-free wire crate owns Open, retained projection
 and the closed empty Preview request; window fields remain shared.
 
+The Hudi development source now declares Open, Data Preview and read-only
+Query. Open retains a bounded SDK table capture and, for its narrow v6 COW
+profile, an owned selected-member recipe; no Parquet rows are read during Open.
+Raw 6/1, 8/2 and 9/2 inspection keeps its original metadata scope. Actual Required
+descriptors, complete Discovery witnesses and an empty Required archive close
+the recipe; unsupported semantics keep labelled raw evidence. The Session
+retains original C and source identity/Revision, never its Open Job/runtime.
+
+For each candidate row operation, the private binder admits source controls,
+physical schema and original latest-schema comparison under the actual Task's
+planning P. It exports one no-stats StreamingTable with the observed schema.
+Actual funded producers receive W from that same Task/P; ranges carry Weak
+operational state and pure payment. Bare buffers retain their original W lease,
+and the canonical value owner retains original schema P without a source-capable
+Session/Task/runtime. Required changes refuse; later ordinary commits cannot
+advance the frozen recipe. `hoodie.populate.meta.fields=false` controls value
+population; the observed schema may retain the exact five-field metadata prefix
+or contain only user fields. User names, order, nullability and types still obey
+the strict comparison. There is no schema evolution/default fill or virtual
+metadata-column constructor.
+
+The combined MOR source uses the same covered input and frozen candidate,
+Query binder and factory type. One original-P attempt installs fully owned
+metadata ranges/locators and same-P schema Values. Actual W admits all log bodies,
+full base/eligible-Parquet records, typed deletes and complete key selection
+before emitting a surviving original row. Query-wide reads share P metadata plus
+two ordinary execution windows; actual P+sum(live W) use one Task pool. Each
+row's exact slice+alias constructor payment follows buffers/errors; a bare schema
+still requires the canonical original-P owner. No failed gate falls back to COW.
+Current c0/f7 qualification is recorded in [the source record](research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+
+Only Hudi Preview selects the 512 MiB local Some profile (one active
+Job/thread/partition, batch size 1,024). It authenticates ordinary read_table Snapshot
+origin, dispatches/polls on the same runtime and passes the original Task Arc.
+The pre-existing pure ProviderPayment Arc enters the actual unwind slot before
+source work. Preview retains the original P and uses two W invoices from that
+same P: bounded staging of at most 100 rows/nonempty batches, then the borrowed
+actual-shape encoder quote and direct encode into the real receiver's fixed
+writer. The nominal payload is minted after final read admission; no legacy
+output Vec conversion supplies it. Ordinary returns drop stream/plan aliases
+before awaiting source cleanup/final verification; typed-empty/schema values
+remain held through encoding. Unwind requests stop and uses central failure
+cleanup without claiming a successful final Required fence.
+Worker runtime join, owning-payload-before-slot release and authoritative
+account-zero are separate central gates. Query continues through shared read-only
+SQL and Run settlement. Source213 and94 scoped Worker/native checks are in
+[the source record](research/hudi-cow-mor-integration-verification-20261028.md). Their completed workflows retain separate source
+and artifact labels. Source94 has 34 passing Worker test selections, two strict
+test-only failures and pending latest-main integration. The `4fc02769` record
+qualifies metadata only. The
+[native guide](../plugins/formats/hudi/native/README.md) owns finite source/read/
+schema/ownership limits; the [plan](HUDI_PLUGIN_PLAN.md) keeps final stages open.
+
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
@@ -116,6 +171,7 @@ Delta implementation invokes the checked binder and opts `delta.preview.v1` and
 its Preview and physical callbacks. The finite local workflow has scoped
 f985 native verification; its passing feature-matrix composition and pending
 final review/publication remain separately source-bound.
+Hudi's candidate Some Preview path has separate pending gates below.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
 shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
@@ -245,8 +301,9 @@ capture and CSV reading for the development `csv` plugin), `prisena-orc`
 `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
 `prisena-avro` (Avro compatibility and fixture generation), `prisena-delta`
 (bounded JSON replay and optional checkpoint state reconstruction),
-`prisena-hudi` (bounded Java-properties, timeline names and borrowed v6 commit
-JSON declarations; no snapshot or row authority),
+`prisena-hudi` (bounded Java-properties, timeline/commit declarations, owned
+v6 COW declaration selection and latest-schema type arena; source-neutral inputs
+and locators confer no native source/payment/row authority),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -744,7 +801,7 @@ focused10 and standard13 observations retain their identities. Fresh89f3befd
 on main586a724a repeats Snapshot18/focused10 and passes five-format existing-
 caller native compatibility, including retained Runs, source FD0 on the same
 live Workers before normal Quit and process reaping. Current-parent13 standard
-gates also pass at89f; the historical638 totals are not relabelled. At that historical checkpoint all production adapters remained None; that native regression does not qualify the later ordinary Delta Some source candidate. The test-only partial quote
+gates also pass at89f; the historical638 totals are not relabelled. At that historical checkpoint all production adapters remained None; that native regression does not qualify the later ordinary Delta Some source candidate or Hudi candidate Some profile. The test-only partial quote
 retains4 required evidence items and supplies no complete Preview allocation
 or provider-row admission. ADR-0206 remains Proposed. The
 [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
@@ -2306,7 +2363,9 @@ Iceberg refuses before semantic funding and preserves generic caller causes.
 The shared OCF entry refuses before schema funding: legacy retains String reasons;
 Complete retains typed causes and prior owners, using an owning Invalid for policy refusal.
 Comparisons consume existing cumulative work; ordinary work/checkpoints may increase.
-Limits, source/Raw authority, capabilities and production None profiles stay unchanged.
+Those caller-local key guards left limits, source/Raw authority, capabilities
+and the then-accepted None profiles unchanged. Hudi's later source-only Some
+candidate has separate pending qualification.
 Complete's raw/AP exclusion remains. Existing Header.errors covers the policy
 message; the failed capture acquires no Schema payment. Consumer tests and
 requested-Layout checks, full standard/Worker checks and fresh affected native

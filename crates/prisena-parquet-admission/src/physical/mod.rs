@@ -6,6 +6,7 @@
 mod cursor;
 mod flat_owned;
 mod footer_evidence;
+mod gzip;
 mod levels;
 mod owned;
 mod owned_arrow_batch;
@@ -16,6 +17,7 @@ mod ranges;
 mod read_metadata;
 mod reader;
 mod scalar;
+mod schema;
 mod schema_only;
 
 pub use footer_evidence::{
@@ -23,19 +25,53 @@ pub use footer_evidence::{
 };
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
+    prepare_owned_with_options,
 };
 pub use owned_arrow_batch::ForwardedRangeBatch;
-pub use prepared::{PreparedParquet, prepare};
+pub use prepared::{PreparedParquet, prepare, prepare_with_options};
 pub use ranges::{
     ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,
     RangePreparedParquet, RangePurpose, SchemaRangeBatches, prepare_ranges,
+    prepare_ranges_with_options,
 };
 pub use read_metadata::PhysicalReadMetadata;
 pub use reader::PhysicalReadStats;
+pub use schema::OwnedArrowSchema;
 pub use schema_only::{PhysicalSchema, PhysicalSchemaLease};
 
 use crate::{FooterError, FooterLimits};
 use std::fmt;
+
+/// Explicit checked decoder options. Default retains the existing
+/// UNCOMPRESSED/SNAPPY subset; opting into GZIP grants no source/row authority.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PhysicalOptions {
+    gzip: bool,
+    hudi_v6: bool,
+}
+impl PhysicalOptions {
+    /// Add bounded single-member RFC1952 GZIP Pages to the existing subset.
+    pub const fn gzip_pages() -> Self {
+        Self {
+            gzip: true,
+            hudi_v6: false,
+        }
+    }
+    /// Exact bounded inventoried v6 COW physical types/collection forms plus
+    /// single-member GZIP. This grants no source, table or native row authority.
+    pub const fn hudi_v6_cow() -> Self {
+        Self {
+            gzip: true,
+            hudi_v6: true,
+        }
+    }
+    pub(super) const fn admits_hudi_v6(self) -> bool {
+        self.hudi_v6
+    }
+    pub(super) const fn admits_gzip(self) -> bool {
+        self.gzip
+    }
+}
 
 /// One operation's cooperative lifetime and shared working-memory ledger.
 /// `Permit` must release the corresponding reservation when dropped. A caller
@@ -133,6 +169,15 @@ impl Default for PhysicalLimits {
     }
 }
 impl PhysicalLimits {
+    /// Named finite metadata profile for the inventoried Hudi v6 COW members.
+    /// Only footer input/single/aggregate binary caps become512KiB. Callers may
+    /// narrow every field; `hudi_v6_cow` decoder options never widen this value.
+    pub fn hudi_v6_cow() -> Self {
+        Self {
+            footer: crate::footer::PhysicalFooterProfile::HudiV6.limits(),
+            ..Self::default()
+        }
+    }
     pub(super) fn validate<E>(&self) -> Result<(), PhysicalError<E>> {
         let d = Self::default();
         macro_rules! ceilings {($($field:ident),+ $(,)?) => {$(
@@ -161,4 +206,9 @@ impl PhysicalLimits {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+pub(crate) fn test_arrow_handoffs() -> usize {
+    reader::arrow_handoffs()
 }
