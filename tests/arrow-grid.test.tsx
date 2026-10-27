@@ -25,6 +25,7 @@ import { I18nProvider } from "../src/i18n";
 import { ArrowGrid } from "../src/components/table/ArrowGrid";
 import { arrowColumnReaders, formatDecimal, formatTimestamp } from "../src/components/table/arrowCells";
 import { decodeTabularFrame } from "../src/api/tabularPayload";
+import { orderVirtualRows } from "../src/components/table/virtualTableModel";
 import { recordedQueryBytes, recordedQueryRun } from "./tabularFixtures";
 
 const markup = (node: ReactNode) => renderToStaticMarkup(<I18nProvider locale="en">{node}</I18nProvider>);
@@ -149,6 +150,35 @@ describe("the shared Arrow grid", () => {
     expect(formatDecimal(-5n, 0)).toBe("-5");
     expect(formatDecimal(5n, -2)).toBe("500");
     expect(formatTimestamp(0n, 0, false)).toBe("1970-01-01T00:00:00");
+  });
+
+  test("keeps negative zero and nonfinite float text after IPC decoding", () => {
+    const source = new Table({ value: vectorFromArray([-0, 0, NaN, Infinity, -Infinity], new Float64()) });
+    const table = tableFromIPC(tableToIPC(source, "stream"));
+    expect(Object.is(table.getChildAt(0)!.get(0), -0)).toBe(true);
+    const reader = arrowColumnReaders(table, english)[0]!;
+    expect([0, 1, 2, 3, 4].map((row) => reader.text(row, 4096).text))
+      .toEqual(["-0", "0", "NaN", "inf", "-inf"]);
+    expect(markup(<ArrowGrid table={table} ariaLabel="Float values" height={200} />))
+      .toContain('title="-0">-0</span>');
+  });
+
+  test("sorts decoded adjacent large signed integers exactly within the current window", () => {
+    const values = [
+      9_007_199_254_740_993n, 9_007_199_254_740_992n, 9_007_199_254_740_994n,
+      -9_223_372_036_854_775_808n, 9_223_372_036_854_775_807n,
+      -9_007_199_254_740_992n, -9_007_199_254_740_993n, null, 9_007_199_254_740_993n,
+    ];
+    const table = tableFromIPC(tableToIPC(new Table({ value: vectorFromArray(values, new Int64()) }), "stream"));
+    const reader = arrowColumnReaders(table, english)[0]!;
+    expect(reader.sortValue(0)).toBe(9_007_199_254_740_993n);
+    expect(reader.text(0, 4096).text).toBe("9,007,199,254,740,993");
+    const rows = values.map((_, index) => index);
+    const ordered = (direction: "ascending" | "descending") => orderVirtualRows({
+      rows, rowKey: (row) => row, sortValue: (row) => reader.sortValue(row), direction,
+    }).map(({ row }) => row);
+    expect(ordered("ascending")).toEqual([3, 6, 5, 1, 0, 8, 2, 4, 7]);
+    expect(ordered("descending")).toEqual([4, 2, 0, 8, 1, 5, 6, 3, 7]);
   });
 
   test("survives an IPC round trip and bounds a long cell at its character limit", () => {

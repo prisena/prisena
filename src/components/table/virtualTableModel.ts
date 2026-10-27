@@ -1,5 +1,5 @@
 export type VirtualRowKey = string | number;
-export type VirtualSortValue = string | number | boolean | null | undefined;
+export type VirtualSortValue = string | number | bigint | boolean | null | undefined;
 export type VirtualSortDirection = "ascending" | "descending";
 
 export interface VirtualHierarchicalSort<T> {
@@ -145,8 +145,9 @@ function compareSortValues(
     return leftMissing ? 1 : -1;
   }
   let compared: number;
-  if (typeof left === "number" && typeof right === "number") {
-    compared = left - right;
+  if ((typeof left === "number" || typeof left === "bigint")
+    && (typeof right === "number" || typeof right === "bigint")) {
+    compared = left < right ? -1 : left > right ? 1 : 0;
   } else if (typeof left === "boolean" && typeof right === "boolean") {
     compared = Number(left) - Number(right);
   } else {

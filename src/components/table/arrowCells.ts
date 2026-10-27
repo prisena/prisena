@@ -124,6 +124,7 @@ function formatFloat(value: number): string {
   if (Number.isNaN(value)) return "NaN";
   if (value === Infinity) return "inf";
   if (value === -Infinity) return "-inf";
+  if (Object.is(value, -0)) return "-0";
   return String(value);
 }
 
@@ -382,7 +383,7 @@ function sortable(value: unknown, type: DataType, text: () => string): VirtualSo
       return Boolean(value);
     case Type.Int:
     case Type.Float:
-      return typeof value === "bigint" ? Number(value) : typeof value === "number" ? value : String(value);
+      return typeof value === "bigint" || typeof value === "number" ? value : String(value);
     case Type.Decimal: {
       const exact = text();
       const approximate = Number(exact);
