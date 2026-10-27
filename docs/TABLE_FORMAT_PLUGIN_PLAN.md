@@ -8,38 +8,45 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 ## Current integration status — 2026-10-27
 
 The active row integration is draft [#738](https://github.com/prisena/prisena/pull/738).
-Its latest actual unified run at `700a1d32` executes296 passing,3 failing and26
-ignored Worker tests, plus156 passing,0 failing and2 ignored native-Iceberg
-tests. The command exits101 without a resource stop. All three remaining
-failures are evolution/delete-combination `icebergCaptureProbeRefused` Jobs;
-their causes remain under diagnosis. This is not runtime qualification or
-native row acceptance. Earlier failing runs remain bound to their own sources.
+At exact Rows `520f17ef`, the fresh six-command follow-up passes formatting,
+Complete Null44 tests and strict, native-Deflate47 tests and strict, and the
+unified Worker299 passed/0 failed/26 ignored plus native-Iceberg156 passed/
+0 failed/2 ignored. All source/evidence/app/input guards pass. All three former
+evolution/delete-combination Open refusals now succeed with the original48MiB
+Open ceiling, quote amounts and actual row/SQL assertions unchanged.
 
-The current suite passes the original COUNT-null, schema/typed-entry-detail,
-fixed-validator, footer Job identity, Delta DV cancellation/multifile and failed-
-Run evidence regressions. Exact-source OCF Header pricing closes three of the
-six previous Open refusals, including the cold padded raw-Deflate case, while
-retaining the original48MiB Open ceiling. The SDK separately passed158 tests at
-`63f0250c`; that source does not qualify later changes.
+The final narrow repair retires only the original Schema temporary permit after
+capture and the second semantic Value validation have both actually dropped
+their scratch, before caller Header/ReaderBuilder construction. Schema graph,
+Header, row, error and Arrow-alias payments remain separate and unchanged.
+Independent source review reports no P0–P2 findings; new tests cover each real
+interruption checkpoint, phase retirement and q/q-minus-one before the reader.
+The earlier Header/key-slot quote alternative was not implemented. Original
+failures and conservative guard refusals remain preserved at their own sources.
 
-OCF's first17 feature/unit/strict commands pass at `033e6d66`. Its following
-strict check found a test-only redundant `.ok().expect`; `700a1d32` removes
-`.ok()`. The fresh eight remaining format/OCF/Avro commands pass at that source
-before the failed combined Worker run. This is explicitly split-source evidence,
-not one25-command current-source cohort. Source/archive/cohort verifiers passed
-at `7124819c`; fresh final-source gates remain required.
+Normal merge `be64ef33` now integrates fixed-main shared #798/#802 ancestry
+while preserving the exact reviewed tree `8fc660da`, all latest Rows repairs,
+lock815/774/3320 and all718 parent external identities/checksums. Independent
+Standards and Spec reviews, exact object/replay checks and separate phase review
+cover the merge resolutions. The merged source is still UNCOMPILED_UNRUN;
+Row520 passes do not qualify it. Fresh stable combined-source checks, artifact/
+backend/closed-Worker qualification and native acceptance remain required.
 
 Shared contracts have separate main-based draft
-[#798](https://github.com/prisena/prisena/pull/798), now `9a5128e0`: canonical
+[#798](https://github.com/prisena/prisena/pull/798), now `6b4ca5c3`: canonical
 early Query result ownership, source-funded Runtime carriers and original-P
 Rows encoding, preserving main's718 external identities. Its frontend build,
 2418 Bun tests and light checks pass at `6eadf76e`; its own Rust/artifact/native
-qualification is pending. Draft [#802](https://github.com/prisena/prisena/pull/802)
-at `ba537f73` adds held-current-table matching without a new descriptor or row
+qualification remains separate. Draft [#802](https://github.com/prisena/prisena/pull/802)
+at `b824a437` adds held-current-table matching without a new descriptor or row
 permission. Its first Runtime command stopped at four parent test `StreamExt`
-compile ambiguities before tests executed. Four redundant test-local imports
-are removed with production code unchanged; the original commands are being
-retried. Independent source reviews retain their exact scopes. ADR0224 remains
+compile ambiguities before tests executed. Four redundant test-local imports and genuine test-observer/precondition
+defects are repaired. At childa7ac, Runtime203/0/5 and strict pass; SDK default
+and test-support each155/0/0 and Query75/0/2 pass. A test-only byte literal
+Clippy correction is followed by a fresh passing b824 strict-only tail. This
+is explicitly split-source evidence, not a single current-source four-group
+run; production Runtime/SDK and manifests remain byte-identical across that
+last test-literal correction. Independent source reviews retain their exact scopes. ADR0224 remains
 Proposed. Fixed-main/shared semantic integration precedes final row qualification.
 
 Dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731) is
@@ -49,8 +56,13 @@ separately published at fixed-main `23d9eb6c`. It passes1904 workspace tests,
 Delta default43 tests plus strict and Iceberg Null40 plus54-cohort/strict also
 pass. The Delta default ending artifacts are independently saved before the
 checked-data mode starts; Iceberg Null evidence is being saved before native-
-Deflate. Fresh checked-data, native-Deflate, current artifact/bundle and native
-compatibility gates remain required. Original resource-stopped attempts remain
+Deflate. All14 current-source compiler obligations now have actual passing records,
+including checked-data89 plus strict and native-Deflate41 plus60-artifact/
+strict. The first ordinary release build succeeds but the original fresh-OCF
+gate refuses a cached event; its original failure remains. Seven exact OCF
+cache files were independently saved and removed under the authorized target
+cleanup, and a fresh ordinary cohort retry is running. Current artifact/bundle
+and native compatibility gates remain required. Original resource-stopped attempts remain
 non-passes; these dependency results do not qualify row implementation.
 
 The work is parallelized by dependency: shared Runtime/SDK qualification,
