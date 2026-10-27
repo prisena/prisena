@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify the first finite real shared-storage HDFS dual-listener normal cohort:
+  ordinary Java write/close/readback and positioned reads, seven same-connection
+  GSS block READ/ACKs, exact runtime class origins and normal owned shutdown.
+  Preserve failed-first bootstrap/configuration results in the
+  [normal ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md).
+  Native NN20, ordinary TCP reuse, complete credential/source/funding and
+  application HDFS remain unfinished; this historical Java cohort is not shipping.
+
 - Preserve the shared retained Query value-owner verification at source
   `7393e45b`, including the matched Parquet Query/Hudi metadata native scope
   ([record](docs/research/query-retained-value-native-verification-20261027.md)).

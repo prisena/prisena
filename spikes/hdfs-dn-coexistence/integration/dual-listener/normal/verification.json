@@ -1,0 +1,3704 @@
+{
+  "schema": "prisena-two-tcp-normal-verification-ledger-v1",
+  "updated": "2026-10-28",
+  "latestCase": "H",
+  "scope": "Sanitized historical observations of one normal-only local owned Docker fixture per case; no new fixture execution by this ledger",
+  "placement": "VERIFICATION.md and verification.json are deliberately outside every105-input executed cohort; they do not rewrite historical source/receipts",
+  "status": "SCOPED_NORMAL_H_PASS_NATIVE_AND_APPLICATION_GATES_OPEN",
+  "historicalSourceDocumentsRemainUnchanged": true,
+  "allCasesUseSameOracleAndBuiltServerModuleInputs": true,
+  "cases": [
+    {
+      "case": "A",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-a",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-a-refusal-verification-20261028.json",
+        "sha256": "3fd9a221796a559c073139c1a49b564b8267cd0e3d9df298f9605a3d445ea9b4",
+        "bytes": 4813,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v2-with-compile-diagnostics.json",
+        "sha256": "d917d09c883804311e2f61f65a9779e6881752c68e8708ee9b7304389305c607",
+        "bytes": 2708,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "7354b3b457ea8b7188df584e861d79f3bc3cbf98f75a193e24cdd4aee31e5fbf",
+      "inputCount": 105,
+      "inputBytes": 5041348,
+      "inputBytesIncludingManifest": 5061895,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "5bd601acb7aba053ecad410979717420b067118bd6216331499aba119d1332e4",
+          "bytes": 36568,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "bd924e8b4b01a14dd135c598c83bd7c5f54d2568e83bf77618098dbdc5f9d8e8",
+          "bytes": 21243,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "fb6f9f1cc09fb6c8b82489c14be66cb0e34b2b36ceace20d6406fef684c12e8c",
+          "bytes": 131702,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "4508f881049197674104849511fb5dc8f7c9f547f9b7867c2e9579c9497a94b1",
+          "bytes": 6862,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "da8ff99f168b662cb78486095e4d11dd4d2b8a0b665b42ed5dd759e9358d5e23",
+          "bytes": 155877,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "d115b89f59d5d55b2f9501511be41f823fea823e1035d25fe61553ac8d3461b7",
+          "bytes": 54023,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-nn-start",
+      "failure": {
+        "type": "Refusal",
+        "code": "normal-service-marker-deadline"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 143,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": true
+        }
+      ],
+      "childCount": 14,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": false,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": false,
+      "clientStarted": false,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": null,
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      }
+    },
+    {
+      "case": "B",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-b",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-b-diagnostic-verification-20261028.json",
+        "sha256": "415e1ec6e7e786e2589c5be5133342a742930e6e9e387e02cc6ef6ec7bb3bb94",
+        "bytes": 11185,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v3.json",
+        "sha256": "fa768272bd8b51e2541dfbbcff96c5f858c683e44e2c6acdd6a1ae98247585d5",
+        "bytes": 3267,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "e817cf56488b02d5943eefe88d3382377603d5701a1973e43d7393f34884a599",
+      "inputCount": 105,
+      "inputBytes": 5059734,
+      "inputBytesIncludingManifest": 5080281,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "a468ce24feabe80ba1f6eb66c71edd87502b3a9a980bc3f3bb89f7fb6156deda",
+          "bytes": 46898,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "446c8fa761c41003e4bced1bf5a7f28161488bbaf80ed4fd84b73da9c04bbaad",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "eb7f2203056621da68ff400c098030f6be09fa6aeab08daa4b32ba01dc7cf911",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "4508f881049197674104849511fb5dc8f7c9f547f9b7867c2e9579c9497a94b1",
+          "bytes": 6862,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "5c6b812feaa7d771def48785ff7255f7ab9b104fccf4de22c2195d5015714dc1",
+          "bytes": 165490,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "f392a108fd5c54c5771fd434b20dfe99bc851a32726dcebd4c6b081f9d99a4de",
+          "bytes": 54071,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-nn-start",
+      "failure": {
+        "type": "Refusal",
+        "code": "normal-service-marker-deadline"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 143,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": true
+        }
+      ],
+      "childCount": 14,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": false,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": false,
+      "clientStarted": false,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 143,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 5118,
+              "sha256": "e50b2b0d953f14867997226d6e86f6844ee1df46c38403a1176b89ce90c7a7b2",
+              "scannedBytes": 5118
+            },
+            "stderr": {
+              "bytes": 1803,
+              "sha256": "7851adf97e1bf3a6214f785fa9ee18465096b1903cff0a6f981e786217816be5",
+              "scannedBytes": 1803
+            }
+          },
+          "scannedBytes": 12039,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "java.lang.NullPointerException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 35,
+        "observedPublicFrames": [
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "getHostname",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 553
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "configureSystem",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 488
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "configure",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 484
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "start",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 188
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "init",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 163
+          },
+          {
+            "className": "org.apache.hadoop.http.HttpServer2$Builder",
+            "methodName": "lambda$build$0",
+            "sourceFile": "HttpServer2.java",
+            "line": 511
+          },
+          {
+            "className": "org.apache.hadoop.http.HttpServer2$Builder",
+            "methodName": "build",
+            "sourceFile": "HttpServer2.java",
+            "line": 509
+          }
+        ],
+        "dnStarted": false,
+        "clientStarted": false,
+        "frameSemantics": "Ordered bounded symbols only; exception-to-frame/cause-chain associations are not retained and must not be inferred"
+      },
+      "nnStartupTimeoutObservation": {
+        "schema": "prisena-normal-nn-marker-timeout-v1",
+        "processExited": false,
+        "portsObservationComplete": true,
+        "pidOwnedTcp19100": false,
+        "pidOwnedTcp19971": false,
+        "markerCountsComplete": true,
+        "markerScanBytes": 5118,
+        "stdoutBytesAtObservation": 5118,
+        "knownMarkerCounts": {
+          "PRISENA_NORMAL_NN_CREATE_RETURNED": 0,
+          "PRISENA_NORMAL_NN_STOP_JOIN_RETURNED": 0
+        }
+      },
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      }
+    },
+    {
+      "case": "C",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-c",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-c-diagnostic-verification-20261028.json",
+        "sha256": "176cc0f1cba778b2ad61280d3a86ad57b1f318b6479171b1c746e0b4ef62336f",
+        "bytes": 19609,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v4.json",
+        "sha256": "1a0869a721cc5f79563e67e0850e31b971f547132b58257d0ba34e5650a355c7",
+        "bytes": 4682,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "4ce823ddc585326a538e1a899133d0f09048c1fdc5020c3062d5a9753652b884",
+      "inputCount": 105,
+      "inputBytes": 5059789,
+      "inputBytesIncludingManifest": 5080336,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "662909d1508e7b19a4b5917c6913215c59965bf955c4899bbcb24ab53ad87a90",
+          "bytes": 46898,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "efed27e38df204444d33ffdb25df1452d072d9cc7cbfb2f8e7aa2d634357172f",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "5f10d38ba96e792cbef142d7eb802e24ec63c27ab7ad402d7eab49723bd3dd24",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "874a6d4698af9cccca61ff20bf9607c008df4579476faf3262efa9e3b069ad14",
+          "bytes": 6917,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "d39fb36efee639e4c50559c8c1f7d404db7a8431ad2d9a999fcd998a79ae39a7",
+          "bytes": 170394,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "dfbd61d85a2d902504ac57ace9e6b6a95da1ba66f6004f10751c4c3241b9ca6b",
+          "bytes": 54070,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-nn-start",
+      "failure": {
+        "type": "Refusal",
+        "code": "normal-service-exited-before-marker"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 1,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        }
+      ],
+      "childCount": 14,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": false,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": false,
+      "clientStarted": false,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 1,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 6299,
+              "sha256": "c8636d8a1d2f05826ef0c5d7c6e17f53e0571f0fbe5163d96af31d99a8e004a4",
+              "scannedBytes": 6299
+            },
+            "stderr": {
+              "bytes": 4173,
+              "sha256": "ec53f5e7b343d20215357e1142256e9e145ff815a08cbf5fa1bb3e97473a3335",
+              "scannedBytes": 4173
+            }
+          },
+          "scannedBytes": 10472,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "java.io.IOException",
+            "javax.servlet.ServletException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 59,
+        "observedPublicFrames": [
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "getHostname",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 553
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "configureSystem",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 488
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "configure",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 484
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "start",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 188
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "init",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 163
+          },
+          {
+            "className": "org.apache.hadoop.http.HttpServer2",
+            "methodName": "start",
+            "sourceFile": "HttpServer2.java",
+            "line": 1489
+          },
+          {
+            "className": "org.apache.hadoop.security.authentication.server.KerberosAuthenticationHandler",
+            "methodName": "init",
+            "sourceFile": "KerberosAuthenticationHandler.java",
+            "line": 215
+          },
+          {
+            "className": "org.apache.hadoop.security.authentication.server.AuthenticationFilter",
+            "methodName": "initializeAuthHandler",
+            "sourceFile": "AuthenticationFilter.java",
+            "line": 194
+          },
+          {
+            "className": "org.apache.hadoop.security.authentication.server.AuthenticationFilter",
+            "methodName": "init",
+            "sourceFile": "AuthenticationFilter.java",
+            "line": 180
+          },
+          {
+            "className": "org.apache.hadoop.security.authentication.server.ProxyUserAuthenticationFilter",
+            "methodName": "init",
+            "sourceFile": "ProxyUserAuthenticationFilter.java",
+            "line": 57
+          },
+          {
+            "className": "org.apache.hadoop.http.HttpServer2",
+            "methodName": "start",
+            "sourceFile": "HttpServer2.java",
+            "line": 1443
+          },
+          {
+            "className": "org.apache.hadoop.security.authentication.server.KerberosAuthenticationHandler",
+            "methodName": "init",
+            "sourceFile": "KerberosAuthenticationHandler.java",
+            "line": 148
+          }
+        ],
+        "dnStarted": false,
+        "clientStarted": false,
+        "frameSemantics": "Ordered bounded symbols only; exception-to-frame/cause-chain associations are not retained and must not be inferred"
+      },
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      }
+    },
+    {
+      "case": "D",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-d",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-d-diagnostic-verification-20261028.json",
+        "sha256": "ae1d777fd188b80c01b9ed37bafe38cdd790f1a06f2c601ba4b832aea77f1df8",
+        "bytes": 14653,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v5.json",
+        "sha256": "c40c35607e3f822b65f6d1cccb35fe3e8e4f9a00ca670b45a191ec7ee6450f6d",
+        "bytes": 1735,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "0a57d5bbf3b260067e5be5ea472193f584042109b64ebc5324bc8192a9cbb540",
+      "inputCount": 105,
+      "inputBytes": 5059949,
+      "inputBytesIncludingManifest": 5080496,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "bef73d1a835e4cfa945815493f3295fdff267f9c1934e7d7e19c7d9a22c3134e",
+          "bytes": 46898,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "ebf5d2710cedf1082a53e18dd02dbc8ddd3f729c9ed3854b75cb572ce6b26f6b",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "28d975a32ae9a9206d560d4bf7636fc4c43b75c265dedc9d745802a75b6ad9cb",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "625ee08d5856c4b74cfcbbdfbf9ae7391af109d2ff22ac9c4cc22fa9fa6bb688",
+          "bytes": 7077,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "5f2d06bca6c1a55c9117d3d7925b0acddae43f6f8ed926e0f20bd32c3d999ee2",
+          "bytes": 165363,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "1e6ed778325e74656d55f2087b633e8d9150a04d8913977949f474f1a35f4c63",
+          "bytes": 54071,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-nn-start",
+      "failure": {
+        "type": "Refusal",
+        "code": "normal-service-exited-before-marker"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 1,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        }
+      ],
+      "childCount": 14,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": false,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": false,
+      "clientStarted": false,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 1,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 20258,
+              "sha256": "b03929b50ad8216f817ff7f5fe542285fa0af6ef51d72c9da81b0f90054bece7",
+              "scannedBytes": 20258
+            },
+            "stderr": {
+              "bytes": 1063,
+              "sha256": "1966c8e1fe82eee04fc2f63ed875fac986d24bdf82d83b89bf831641e85a66c5",
+              "scannedBytes": 1063
+            }
+          },
+          "scannedBytes": 21321,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "org.apache.hadoop.hdfs.server.common.InconsistentFSStateException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 36,
+        "observedPublicFrames": [
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "getHostname",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 553
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "configureSystem",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 488
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "configure",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 484
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "start",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 188
+          },
+          {
+            "className": "org.apache.hadoop.metrics2.impl.MetricsSystemImpl",
+            "methodName": "init",
+            "sourceFile": "MetricsSystemImpl.java",
+            "line": 163
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "createNameNode",
+            "sourceFile": "NameNode.java",
+            "line": 1910
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSImage",
+            "methodName": "recoverStorageDirs",
+            "sourceFile": "FSImage.java",
+            "line": 394
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSImage",
+            "methodName": "recoverTransitionRead",
+            "sourceFile": "FSImage.java",
+            "line": 245
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSNamesystem",
+            "methodName": "loadFSImage",
+            "sourceFile": "FSNamesystem.java",
+            "line": 1296
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSNamesystem",
+            "methodName": "loadFromDisk",
+            "sourceFile": "FSNamesystem.java",
+            "line": 838
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "loadNamesystem",
+            "sourceFile": "NameNode.java",
+            "line": 822
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "initialize",
+            "sourceFile": "NameNode.java",
+            "line": 909
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "<init>",
+            "sourceFile": "NameNode.java",
+            "line": 1163
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "<init>",
+            "sourceFile": "NameNode.java",
+            "line": 1138
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "createNameNode",
+            "sourceFile": "NameNode.java",
+            "line": 1911
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSImage",
+            "methodName": "recoverStorageDirs",
+            "sourceFile": "FSImage.java",
+            "line": 394
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSImage",
+            "methodName": "recoverTransitionRead",
+            "sourceFile": "FSImage.java",
+            "line": 245
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSNamesystem",
+            "methodName": "loadFSImage",
+            "sourceFile": "FSNamesystem.java",
+            "line": 1296
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.FSNamesystem",
+            "methodName": "loadFromDisk",
+            "sourceFile": "FSNamesystem.java",
+            "line": 838
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "loadNamesystem",
+            "sourceFile": "NameNode.java",
+            "line": 822
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "initialize",
+            "sourceFile": "NameNode.java",
+            "line": 909
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "<init>",
+            "sourceFile": "NameNode.java",
+            "line": 1163
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "<init>",
+            "sourceFile": "NameNode.java",
+            "line": 1138
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.namenode.NameNode",
+            "methodName": "createNameNode",
+            "sourceFile": "NameNode.java",
+            "line": 1911
+          }
+        ],
+        "dnStarted": false,
+        "clientStarted": false,
+        "httpFilterFramesRetained": false,
+        "frameSemantics": "Ordered bounded symbols only; exception-to-frame/cause-chain associations are not retained and must not be inferred; an absent retained symbol is not proof of an absent cause"
+      },
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      }
+    },
+    {
+      "case": "E",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-e",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-e-diagnostic-verification-20261028.json",
+        "sha256": "cbcc79808055153289cc72ac4ca63da30c51d16cbfd726007997780c8904eef7",
+        "bytes": 16719,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v6.json",
+        "sha256": "4382184bd6f792fd4113dfa98d64780938e60d0a1d9a9dfaa0805675b116163f",
+        "bytes": 1858,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "f4c71b150d985e8a3d0796d28b2a7f6de4824224b64aa5d2217db1d0e66043dd",
+      "inputCount": 105,
+      "inputBytes": 5060017,
+      "inputBytesIncludingManifest": 5080564,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "af739c31c870a0c1c7573c53884f736a60d9f305454ba0f39b985f3d3f757328",
+          "bytes": 46898,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "f361cfbe37de3167d6ead611b1db707b5fc1fab742d495079c0fbbe7994c4b7b",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "ca84914cf93aca0aa7369f8a21d476f2f67c9069e547db32166acada9135b23c",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "e6acde9e271f037e49eef5ede2960542fe626c0ad5061e6ecc2079717cfbca3b",
+          "bytes": 7145,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "00e7df0e6a319b5e51d2ba9f8633677769edfe964bda6ebaea6f1323cf40c248",
+          "bytes": 167410,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "f19217b42c872da66eaf865a62bd2f185e2fd7b2d1f5a094f9847f9370efc041",
+          "bytes": 54070,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-dual-dn-start",
+      "failure": {
+        "type": "Refusal",
+        "code": "actual-loopback-service-listeners-not-observed"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true
+        },
+        {
+          "role": "dn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true
+        }
+      ],
+      "childCount": 15,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": true,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": true,
+      "clientStarted": false,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 29595,
+              "sha256": "d87845801db3acdbde52a15114f0da348ec7d4ab3b5fc271187b99c9452e85d6",
+              "scannedBytes": 29595
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 29595,
+          "exceptionClasses": [
+            "java.net.UnknownHostException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "dn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 13461,
+              "sha256": "85f1106183a2f8747c96ad45ab089a2c64091efb765c673905e18e17c731889b",
+              "scannedBytes": 13461
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 13461,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "java.io.IOException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 16,
+        "dnFrameCount": 24,
+        "observedPublicFrames": [],
+        "dnStarted": true,
+        "clientStarted": false,
+        "frameSemantics": "Ordered bounded symbols only; exception-to-frame/cause-chain associations are not retained and must not be inferred. No symbol-based cause assigned to the socket-set refusal"
+      },
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      },
+      "actualServicePidOwnedSockets": {
+        "nn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E03",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "8664"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4A9C",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "2275"
+          }
+        ]
+      },
+      "normalServiceStopEvidence": {
+        "nnCreateMarkerObserved": true,
+        "dnCreateMarkerObserved": true,
+        "cleanupStopPipesSent": true,
+        "actualServiceWaitsReturnedZero": true,
+        "expectedStopMarkersConsumed": false,
+        "normalServiceStopQualified": false
+      }
+    },
+    {
+      "case": "F",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-f",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-f-port-verification-20261028.json",
+        "sha256": "dfbff971df6f48402c276622a3692b9ed98ac88751be59625bde192009e7c73a",
+        "bytes": 6891,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v7.json",
+        "sha256": "c2e6c63e49d60365c9ec913ec943496d747a34cb1485af2eaa03f62127427ffc",
+        "bytes": 3557,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "8fe6455a3836acbc73071497db39d43cd2f0fb8b91fc59872df5d24d955229be",
+      "inputCount": 105,
+      "inputBytes": 5060017,
+      "inputBytesIncludingManifest": 5080564,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "dafd52ccc4f949e3889d4520c9b507e49203e5a032f440daa29f47e517c254ad",
+          "bytes": 46898,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "0f873b25c1d9f5ef4781e722c26e1c02234c24fb25524c0a1c25dfe6476d4868",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "ca84914cf93aca0aa7369f8a21d476f2f67c9069e547db32166acada9135b23c",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "e6acde9e271f037e49eef5ede2960542fe626c0ad5061e6ecc2079717cfbca3b",
+          "bytes": 7145,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "c70bd8677a41310f3e99abef620c19202bbce7b72e29335a4709c8376e383cc2",
+          "bytes": 168231,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "c6b46ac69365166af05d988402d8ff60c60476f11e2f56e9f0d4a779c74b1c9d",
+          "bytes": 54071,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-dual-dn-start",
+      "failure": {
+        "type": "Refusal",
+        "code": "actual-loopback-service-listeners-not-observed"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true,
+          "observedMarkers": [
+            "PRISENA_NORMAL_NN_CREATE_RETURNED"
+          ]
+        },
+        {
+          "role": "dn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true,
+          "observedMarkers": [
+            "PRISENA_NORMAL_DN_CREATE_RETURNED"
+          ]
+        }
+      ],
+      "childCount": 15,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": true,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": true,
+      "clientStarted": false,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 29596,
+              "sha256": "1f811831f83e44c0fc6dfa21e5925213d1126c81311ce2c4ac870f78ff941952",
+              "scannedBytes": 29596
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 29596,
+          "exceptionClasses": [
+            "java.net.UnknownHostException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "dn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 13462,
+              "sha256": "a74e6d65a6ef5f7b37945963bc86000c7c38f163d1285cd4808cffcd09409be5",
+              "scannedBytes": 13462
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 13462,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "java.io.IOException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 16,
+        "dnFrameCount": 24,
+        "observedPublicFrames": [],
+        "dnStarted": true,
+        "clientStarted": false,
+        "frameSemantics": "Bounded symbols remain flat; the port-set conclusion uses retained actual PID-owned sockets, not an inferred exception cause chain"
+      },
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      },
+      "actualServicePidOwnedSockets": {
+        "nn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E03",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "8331"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4A9C",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "11493"
+          }
+        ],
+        "dn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:907B",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "4043"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFF",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "4049"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFE",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "4039"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFD",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "4044"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E00",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "4040"
+          }
+        ]
+      },
+      "normalServiceStopEvidence": {
+        "nnCreateMarkerObserved": true,
+        "dnCreateMarkerObserved": true,
+        "cleanupStopPipesSent": true,
+        "actualServiceWaitsReturnedZero": true,
+        "expectedStopMarkersConsumed": false,
+        "normalServiceStopQualified": false
+      },
+      "actualListeningPorts": {
+        "nn": [
+          19100,
+          19971
+        ],
+        "dn": [
+          19965,
+          19966,
+          19967,
+          19968,
+          36987
+        ]
+      },
+      "expectedListeningPorts": {
+        "nn": [
+          19100,
+          19971
+        ],
+        "dn": [
+          19965,
+          19966,
+          19967,
+          19968
+        ]
+      }
+    },
+    {
+      "case": "G",
+      "date": "2026-10-28",
+      "outcome": "FAILED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-g",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-g-write-verification-20261028.json",
+        "sha256": "b27a0a5aa13877e2b78b55e0b766c576862a4c145bc7ce3bc7be4027cf648bfb",
+        "bytes": 35169,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v8.json",
+        "sha256": "b5034dcad3d110cdc266254899d67d31ea07e8dc27dc8aef8936e6b045fed484",
+        "bytes": 2055,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "c24b45cef3cfbc84863f1787470846d7a80d3639f42202f8a694986edb466d32",
+      "inputCount": 105,
+      "inputBytes": 5060081,
+      "inputBytesIncludingManifest": 5080628,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "bf94a38732c1db38d365229402130b1e0708b85fb5f64360dc7356629ca28871",
+          "bytes": 46904,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "ef567ce227e74eecc2066f5a19889ff3557c80ec88b36f912785f04e14511f7f",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "156f3c1a82c9cf1633f67ff7c9057ffe815bda2239ead14686f89bb85d15dd88",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "a019eb416c80fe716d026b3ba13195a17fa91f2e92c946edf229c98d2b149bbc",
+          "bytes": 7203,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "042183c9578c065f6ae26354b7858323500678a61ada7ba877ca216cc9129e48",
+          "bytes": 185949,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "8e62d6f4375a4659c4989c2411cd8387b932d1fee87ba3e725144462f506a316",
+          "bytes": 54071,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failedStage": "normal-public-client",
+      "failure": {
+        "type": "Refusal",
+        "code": "normal-public-client-refused"
+      },
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": true,
+          "killSent": false,
+          "forcedTermination": true,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true,
+          "observedMarkers": [
+            "PRISENA_NORMAL_NN_CREATE_RETURNED"
+          ]
+        },
+        {
+          "role": "dn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true,
+          "observedMarkers": [
+            "PRISENA_NORMAL_DN_CREATE_RETURNED"
+          ]
+        },
+        {
+          "role": "client",
+          "actualWaitReturned": true,
+          "exitCode": 1,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "observedMarkers": []
+        }
+      ],
+      "childCount": 16,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": false,
+      "forcedChildTerminationObserved": true,
+      "normalServiceStopQualified": false,
+      "dataNodeStarted": true,
+      "clientStarted": true,
+      "normalStorageCoexistenceObserved": false,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 39071,
+              "sha256": "73e1769bc34239d30c15c88b1c2e15605548acc57d90d4a554c5aa7f6b220ab0",
+              "scannedBytes": 39071
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 39071,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "java.io.IOException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "dn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 279094,
+              "sha256": "a2e9ff68f72678c89468370c336e87404d42a692181f82ba4e7af0043a2356b5",
+              "scannedBytes": 279094
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 279094,
+          "exceptionClasses": [
+            "java.net.UnknownHostException",
+            "org.apache.hadoop.util.DiskChecker$DiskOutOfSpaceException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "client": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 1,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 7169,
+              "sha256": "2b09c69a8a0f2d15ebda3429e230fed1df02163b2fee0035661fba3861670b79",
+              "scannedBytes": 7169
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 7169,
+          "exceptionClasses": [
+            "java.io.EOFException",
+            "org.apache.hadoop.ipc.RemoteException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 33,
+        "dnFrameCount": 39,
+        "clientFrameCount": 45,
+        "observedPublicFrames": [
+          {
+            "className": "org.apache.hadoop.hdfs.server.datanode.fsdataset.RoundRobinVolumeChoosingPolicy",
+            "methodName": "chooseVolume",
+            "sourceFile": "RoundRobinVolumeChoosingPolicy.java",
+            "line": 124
+          },
+          {
+            "className": "org.apache.hadoop.hdfs.server.datanode.fsdataset.RoundRobinVolumeChoosingPolicy",
+            "methodName": "chooseVolume",
+            "sourceFile": "RoundRobinVolumeChoosingPolicy.java",
+            "line": 93
+          }
+        ],
+        "dnStarted": true,
+        "clientStarted": true,
+        "frameSemantics": "Bounded flat symbols only, without cause-chain boundaries or exception messages. DiskOutOfSpaceException/RoundRobin frames do not measure available bytes or prove the exact storage cause"
+      },
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": false,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      },
+      "actualServicePidOwnedSockets": {
+        "nn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4A9C",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "13463"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E03",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "10807"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4A9C",
+            "remote": "0100007F:8E11",
+            "state": "01",
+            "inode": "7353"
+          }
+        ],
+        "dn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E01",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "15158"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E00",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "15155"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFD",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "15159"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFF",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "15164"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFE",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "15154"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:8E11",
+            "remote": "0100007F:4A9C",
+            "state": "01",
+            "inode": "7022"
+          }
+        ]
+      },
+      "normalServiceStopEvidence": {
+        "nnCreateMarkerObserved": true,
+        "dnCreateMarkerObserved": true,
+        "cleanupStopPipesSent": true,
+        "actualServiceWaitsReturnedZero": true,
+        "expectedStopMarkersConsumed": false,
+        "normalServiceStopQualified": false
+      },
+      "actualListeningPorts": {
+        "nn": [
+          19100,
+          19971
+        ],
+        "dn": [
+          19965,
+          19966,
+          19967,
+          19968,
+          19969
+        ]
+      },
+      "expectedListeningPorts": {
+        "nn": [
+          19100,
+          19971
+        ],
+        "dn": [
+          19965,
+          19966,
+          19967,
+          19968,
+          19969
+        ]
+      },
+      "publicConsumerPublished": false,
+      "exactServicePortSetsMatched": true,
+      "diskAvailableBytesObserved": false,
+      "measuredAvailableBytes": null
+    },
+    {
+      "case": "H",
+      "date": "2026-10-28",
+      "outcome": "PASSED",
+      "output": "/private/tmp/prisena-dn-dual-normal-20261028-h",
+      "compactProof": {
+        "path": "/private/tmp/prisena-dn-dual-normal-h-root-verification-20261028.json",
+        "sha256": "ebf77adc7b1558ba4d652dcf52e59464e8c321fc62ac0f90dc0216bffd356b05",
+        "bytes": 14485,
+        "mode": "0o644"
+      },
+      "controllerSourcePacket": {
+        "path": "/private/tmp/prisena-two-tcp-normal-controller-source-20261028-v9.json",
+        "sha256": "b34fa7a09b303aaec9037511e1290cc5366160412c896a2fd5043f1d8c0d461f",
+        "bytes": 1923,
+        "mode": "0o644"
+      },
+      "inputManifestSha256": "b0e31e872b5657b90c24552f6c11f6401ee421c7439a60606a5b22c7082a654c",
+      "inputCount": 105,
+      "inputBytes": 5060179,
+      "inputBytesIncludingManifest": 5080726,
+      "executedSourceFiles": {
+        "fixture.py": {
+          "sha256": "69613bd499347b37d6140c10625ab41f420aa7e2b5d9668b888092108d4b805f",
+          "bytes": 46904,
+          "mode": "0o644"
+        },
+        "run_fixture.py": {
+          "sha256": "f10b37da19e367733995f379b744c5592345f147fa2e89f491b6a41f5316c85e",
+          "bytes": 28095,
+          "mode": "0o644"
+        },
+        "cohort.json": {
+          "sha256": "bf7316112f5d1476f13b1ba150095f07a27865b21e302f976e6076b7ea08eb13",
+          "bytes": 132906,
+          "mode": "0o644"
+        },
+        "configuration.py": {
+          "sha256": "4968fff74411d5445f4caededef4b72e7ce83ff8b2d205b05e93a87e803f7616",
+          "bytes": 7301,
+          "mode": "0o644"
+        }
+      },
+      "sharedReadInputs": {
+        "oracle.parquet": {
+          "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+          "bytes": 346300,
+          "mode": "0o644"
+        },
+        "server/receiver-only.jar": {
+          "sha256": "a19c1f7bc1c28caa2858d684b7eb95b992944e1c84a641c9f469181081671455",
+          "bytes": 31591,
+          "mode": "0o644"
+        },
+        "server/dual-listener.jar": {
+          "sha256": "7c9ce1b49249533c43829947dbea66590dfc04f7c76b4d366cbe01236d1e4185",
+          "bytes": 152956,
+          "mode": "0o644"
+        },
+        "modules/java.security.jgss-prototype.jar": {
+          "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+          "bytes": 15649,
+          "mode": "0o644"
+        },
+        "modules/jdk.security.jgss-prototype.jar": {
+          "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+          "bytes": 1700,
+          "mode": "0o644"
+        }
+      },
+      "artifacts": {
+        "fixture-result.json": {
+          "sha256": "aa82d6aa71fa6c75bfe1d666314afcd2d7e9c68079582736edfd375e7aee6644",
+          "bytes": 173081,
+          "mode": "0o600"
+        },
+        "controller.json": {
+          "sha256": "775d3a26ebfc1d773792b451490a40f4098651395fb3d296d0db5417213d37d8",
+          "bytes": 53971,
+          "mode": "0o644"
+        },
+        "normal-javac.stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        },
+        "normal-javac.stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mode": "0o600"
+        }
+      },
+      "failure": null,
+      "compiler": {
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "exported": true,
+        "files": {
+          "normal-javac.stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          },
+          "normal-javac.stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "mode": "0o600"
+          }
+        },
+        "observedBytes": {
+          "normal-javac.stdout": 0,
+          "normal-javac.stderr": 0
+        }
+      },
+      "ownedChildren": [
+        {
+          "role": "normal-javac",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "database-create",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "dn-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "dn-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "HTTP-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "HTTP-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "coexist-add",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "coexist-export",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "tls-keytool",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "kdc",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": true,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn-format",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        },
+        {
+          "role": "nn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true,
+          "normalStopSignalSent": false,
+          "observedMarkers": [
+            "PRISENA_NORMAL_NN_CREATE_RETURNED",
+            "PRISENA_NORMAL_NN_STOP_JOIN_RETURNED"
+          ]
+        },
+        {
+          "role": "dn",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": true,
+          "normalStopSignalSent": false,
+          "observedMarkers": [
+            "PRISENA_NORMAL_DN_CREATE_RETURNED",
+            "PRISENA_NORMAL_DN_SHUTDOWN_RETURNED"
+          ]
+        },
+        {
+          "role": "client",
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "timedOut": false,
+          "killSent": false,
+          "forcedTermination": false,
+          "normalStopPipeSent": false,
+          "normalStopSignalSent": false,
+          "observedMarkers": []
+        }
+      ],
+      "childCount": 16,
+      "allOwnedChildrenWaited": true,
+      "allOwnedChildrenExitedZero": true,
+      "forcedChildTerminationObserved": false,
+      "normalServiceStopQualified": true,
+      "dataNodeStarted": true,
+      "clientStarted": true,
+      "normalStorageCoexistenceObserved": true,
+      "sanitizedServiceDiagnostics": {
+        "schema": "prisena-normal-service-diagnostics-v1",
+        "complete": true,
+        "outerValidated": true,
+        "nn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 39411,
+              "sha256": "c32cf5ea17f533c2ab4e4b45491de3eb94ea3c116aa42d6441626149712ee59f",
+              "scannedBytes": 39411
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 39411,
+          "exceptionClasses": [
+            "java.net.UnknownHostException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "dn": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 281418,
+              "sha256": "22e50b2b2059c765f6df9e43f78403d6370ed08293af0d1f80431d55232cd947",
+              "scannedBytes": 281418
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 281418,
+          "exceptionClasses": [
+            "java.net.UnknownHostException"
+          ],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "client": {
+          "started": true,
+          "actualWaitReturned": true,
+          "exitCode": 0,
+          "collected": true,
+          "rawLogs": {
+            "stdout": {
+              "bytes": 2141,
+              "sha256": "f525acb956ac0f7ca240a5e2e3b9109b817116600521f43232e23db9b73f644e",
+              "scannedBytes": 2141
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "scannedBytes": 0
+            }
+          },
+          "scannedBytes": 2141,
+          "exceptionClasses": [],
+          "scanTruncated": false,
+          "classLimitReached": false,
+          "frameLimitReached": false,
+          "loggerLimitReached": false,
+          "longLinesSkipped": 0
+        },
+        "frameCount": 16,
+        "dnFrameCount": 19,
+        "clientFrameCount": 0,
+        "observedPublicFrames": [],
+        "dnStarted": true,
+        "clientStarted": true,
+        "frameSemantics": "Bounded public diagnostic symbols remain flat. H pass is based on the complete positive public consumer, stop/wait and cleanup observations, not an absence-of-error inference"
+      },
+      "nnStartupTimeoutObservation": null,
+      "cleanup": {
+        "credentialStateRemovedAfterWait": true,
+        "ownedCleanupSucceeded": true,
+        "ownedContainerAbsent": true,
+        "normalContainerExit": true,
+        "privateDockerConfigRemoved": true,
+        "sourceBeforeAfterEqual": true,
+        "snapshotBeforeAfterEqual": true,
+        "dockerCliBeforeAfterEqual": true,
+        "allOwnedCliChildrenWaited": true,
+        "runtimeBeforeAfterEqual": true,
+        "consumerClassesBeforeAfterEqual": true,
+        "finalContainerState": {
+          "Status": "exited",
+          "Running": false,
+          "Paused": false,
+          "Restarting": false,
+          "OOMKilled": false,
+          "Dead": false,
+          "Pid": 0,
+          "ExitCode": 0,
+          "Error": "",
+          "StartedAt": "2026-10-27T18:49:34.63912771Z",
+          "FinishedAt": "2026-10-27T18:49:46.700265383Z"
+        }
+      },
+      "qualification": {
+        "actualNn20Qualified": false,
+        "ordinaryTcpReuseQualified": false,
+        "fullAuthenticationQualified": false,
+        "fullSourceNativeClosureQualified": false,
+        "fundingQualified": false,
+        "applicationAcceptance": false
+      },
+      "actualServicePidOwnedSockets": {
+        "nn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4A9C",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "19478"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E03",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "19475"
+          }
+        ],
+        "dn": [
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFE",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "18398"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFF",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "18408"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4DFD",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "18403"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E00",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "18399"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:4E01",
+            "remote": "00000000:0000",
+            "state": "0A",
+            "inode": "18402"
+          },
+          {
+            "protocol": "tcp",
+            "local": "0100007F:A31B",
+            "remote": "0100007F:4A9C",
+            "state": "01",
+            "inode": "16654"
+          }
+        ]
+      },
+      "normalServiceStopEvidence": {
+        "nnCreateMarkerObserved": true,
+        "dnCreateMarkerObserved": true,
+        "actualServiceWaitsReturnedZero": true,
+        "expectedStopMarkersConsumed": true,
+        "normalNnStopJoinMarkerObserved": true,
+        "normalDnShutdownMarkerObserved": true,
+        "normalKdcSigtermAndZeroWait": true,
+        "normalServiceStopQualified": true,
+        "normalStopPipesSent": true
+      },
+      "actualListeningPorts": {
+        "nn": [
+          19100,
+          19971
+        ],
+        "dn": [
+          19965,
+          19966,
+          19967,
+          19968,
+          19969
+        ]
+      },
+      "expectedListeningPorts": {
+        "nn": [
+          19100,
+          19971
+        ],
+        "dn": [
+          19965,
+          19966,
+          19967,
+          19968,
+          19969
+        ]
+      },
+      "publicConsumerPublished": true,
+      "exactServicePortSetsMatched": true,
+      "diskAvailableBytesObserved": false,
+      "measuredAvailableBytes": null,
+      "completedStage": "normal-storage-coexistence-observed",
+      "publicConsumer": {
+        "schema": "prisena-two-tcp-normal-client-v1",
+        "passed": true,
+        "oracleValidated": true,
+        "normalReadinessObserved": true,
+        "ordinaryCloseUncertain": false,
+        "writerCloseReturned": true,
+        "ordinarySequential": true,
+        "ordinaryPositioned": true,
+        "ordinaryPublicStreamReuse": true,
+        "ordinaryReadback": true,
+        "closedFileObserved": true,
+        "filesystemCloseReturned": true,
+        "loginLogoutReturned": true,
+        "gssNegotiated": true,
+        "gssCleanEof": true,
+        "gssCloseReturned": true,
+        "blocks": 6,
+        "ordinaryRangeReads": 5,
+        "gssRangeReads": 5,
+        "gssBlockReads": 7,
+        "gssAckWrites": 7,
+        "gssPackets": 14,
+        "gssChecksumChunks": 9,
+        "gssWraps": 42,
+        "gssUnwraps": 56,
+        "maxReceivedToken": 503,
+        "stage": "normal-public-coexistence-complete",
+        "failureClass": "",
+        "expectedOracleSha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+        "expectedFileBytes": 346300,
+        "sameGssConnection": true,
+        "ordinaryTcpReuseQualified": false,
+        "actualNn20Qualified": false,
+        "applicationAcceptance": false
+      },
+      "actualClassOrigins": {
+        "nn": {
+          "prisena.fixture.NormalNameNodeService": "file:/tmp/normal-code/",
+          "org.apache.hadoop.hdfs.server.namenode.NameNode": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+          "sun.security.jgss.krb5.Krb5Context": "jrt:/java.security.jgss"
+        },
+        "dn": {
+          "prisena.fixture.NormalDataNodeService": "file:/tmp/normal-code/",
+          "sun.security.jgss.krb5.Krb5Context": "file:/input/modules/java.security.jgss-prototype.jar",
+          "com.sun.security.jgss.InquireType": "file:/input/modules/jdk.security.jgss-prototype.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.hdfs.net.TcpPeerServer": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.Receiver": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.DataNode": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.DataXceiver": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.DataXceiverServer": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.ShortCircuitRegistry": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.PrisenaDualTransferServer": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.PrisenaLeasedPeer": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.server.datanode.prisena.PrisenaTransferService": "file:/input/server/dual-listener.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssDataTransferReceiver": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssParticipant": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssProtectedInput": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssProtectedOutput": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssLimits": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssFrames": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssReadInput": "file:/input/server/receiver-only.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssWire": "file:/input/server/receiver-only.jar"
+        },
+        "client": {
+          "prisena.fixture.CoexistenceNormal": "file:/tmp/normal-code/",
+          "org.apache.hadoop.fs.FileSystem": "file:/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar",
+          "org.apache.hadoop.hdfs.DistributedFileSystem": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.hdfs.DFSInputStream": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.hdfs.DFSClient": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.hdfs.client.impl.BlockReaderRemote": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.PacketHeader": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.hdfs.protocol.datatransfer.Sender": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+          "org.apache.hadoop.util.DataChecksum": "file:/opt/hadoop/share/hadoop/common/hadoop-common-3.5.0.jar",
+          "org.apache.hadoop.security.authentication.util.SubjectUtil": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-auth-3.5.0.jar",
+          "sun.security.jgss.krb5.Krb5Context": "jrt:/java.security.jgss"
+        }
+      },
+      "acceptedScope": "First successful finite normal actual Hadoop3.5 owned Docker NN/DN same-storage stock Java/API writer-reader and controlled GSS DN reader cohort only; exact105-input V9 identity, not native/full-auth/source/funding/application acceptance"
+    }
+  ],
+  "interpretations": [
+    {
+      "id": "B-flat-frame-correction",
+      "appliesTo": [
+        "B"
+      ],
+      "status": "SOURCE_CONFIRMED_CORRECTION",
+      "supersededObservation": "The compact B proof rootCauseStatus was a preliminary hostname hypothesis; it is preserved byte-for-byte and is not the final diagnosis",
+      "correction": "The sanitizer flattens public frames without cause boundaries. MetricsSystemImpl.getHostname catches the getLocalHost exception and falls back to localhost; HttpServer2.Builder lines509-511 separately dereference a missing authentication type without a null check. DFSUtil leaves the default hadoop.http.authentication. prefix unchanged. Explicit default-free Configuration omitted hadoop.http.authentication.type",
+      "sourcePacket": {
+        "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028.json",
+        "sha256": "dab62bc51e37e531821d9bbf1ec15447411d99fd29c8b7424a8a2a897e049298",
+        "bytes": 2546,
+        "mode": "0o644"
+      },
+      "abandonedHostnameCandidate": "Unexecuted HOLD hypothesis; --hostname localhost was never adopted in A/B/C"
+    },
+    {
+      "id": "C-single-configuration-change",
+      "appliesTo": [
+        "C"
+      ],
+      "status": "ACTUAL_REGRESSION_REACHED_DIFFERENT_FAILURE",
+      "setting": {
+        "hadoop.http.authentication.type": "kerberos"
+      },
+      "rootConfigSourcePacket": {
+        "path": "/private/tmp/prisena-hdfs-normal-service-config-source-20261028-v3-http-type.json",
+        "sha256": "49c81eda599a3b01a4095ffd2d46d5e70d0beb50ecc3a71fa59b75e91ef3456d",
+        "bytes": 2565,
+        "mode": "0o644"
+      },
+      "observation": "NN exited naturally with1 before CREATE_RETURNED. Sanitized public symbols include HTTP server start and KerberosAuthenticationHandler.init; exact next configuration cause is not established by these flattened symbols. Source investigation remains open",
+      "qualification": "The previous null-dereference failure is no longer observed, but bootstrap is still failed; no coexistence or normal-stop acceptance"
+    },
+    {
+      "id": "C-auth-filter-source-confirmation",
+      "appliesTo": [
+        "C"
+      ],
+      "status": "SOURCE_CONFIRMED_AFTER_C_OBSERVATION",
+      "sourcePacket": {
+        "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v2-auth.json",
+        "sha256": "69d3fdf1c8fb1336d93184b95b481495a3b44640f860121edb5b22f8df8bd510",
+        "bytes": 4740,
+        "mode": "0o644"
+      },
+      "supplementsInterpretation": "C-single-configuration-change",
+      "sourceFacts": "The HDFS AuthFilterInitializer fixes prefix hadoop.http.authentication. and copies that property map. The selected filter inherits the public ProxyUserAuthenticationFilter/AuthenticationFilter initialization path. KerberosAuthenticationHandler line148 rejects a missing/empty kerberos.principal before keytab checks at150-156; line215 wraps initialization failure. Separate NN/dfs.web SPNEGO fields do not populate that registered map",
+      "diagnosis": "The exact C fixture configuration omitted the required HTTP credential pair under the core prefix. The source identifies the missing-principal throw at the observed line; no cause-chain adjacency is inferred from flattened symbols",
+      "runtimeBoundary": "This source-only diagnosis is separate from actual C failure and does not itself verify any correction"
+    },
+    {
+      "id": "D-http-credential-pair-regression",
+      "appliesTo": [
+        "D"
+      ],
+      "status": "ACTUAL_REGRESSION_REACHED_STORAGE_STARTUP_FAILURE",
+      "rootConfigSourcePacket": {
+        "path": "/private/tmp/prisena-hdfs-normal-service-config-source-20261028-v4-http-creds.json",
+        "sha256": "57fc938b133c5dbb52ed17bfbc1d0d9613299bd2a8642a37890cb9b71800177d",
+        "bytes": 1121,
+        "mode": "0o644"
+      },
+      "changedSettings": [
+        "hadoop.http.authentication.kerberos.principal",
+        "hadoop.http.authentication.kerberos.keytab"
+      ],
+      "configurationScope": "Explicit references to the same already-created finite HTTP principal/keytab; no additional identity, default source, endpoint, hostname, deadline or privacy change",
+      "observation": "NN naturally exited1 before CREATE_RETURNED. The bounded symbol list retains InconsistentFSStateException, FSImage.recoverStorageDirs394/recoverTransitionRead245, FSNamesystem.loadFSImage1296/loadFromDisk838 and NameNode.loadNamesystem822/initialize909. No HTTP filter frames were retained; absent retained symbols do not establish an absent cause",
+      "nextExactCause": "Storage source investigation pending; no storage setting/permission/path cause is inferred from exception names or flattened frames",
+      "qualification": "DN/client never started; no normal-stop/storage coexistence/native/application pass"
+    },
+    {
+      "id": "E-dn-socket-observation-gap",
+      "appliesTo": [
+        "E"
+      ],
+      "status": "ACTUAL_PORT_SET_REFUSAL_WITHOUT_DN_SNAPSHOT",
+      "actualObservation": "NN/DN CREATE returned before the immediate socket-set check. The unchanged exact DN port set was19965/19966/19967/19968. The refusal occurred before V6 assigned the DN socket snapshot; only NN sockets were retained",
+      "causeBoundary": "No actual extra/missing DN port is assigned retrospectively. Source existence of an internal Jetty listener does not substitute for an actual E socket snapshot",
+      "retirementBoundary": "All15 children exited0 after actual wait. NN/DN cleanup STOP pipes were sent but expected stop markers were not consumed. KDC forced cleanup remains recorded; this is not normal service-stop qualification",
+      "nextObservation": "A separately reviewed observation-only controller may retain the same snapshot before the same checks. No port, timeout, configuration or success policy change is made by this ledger"
+    },
+    {
+      "id": "F-actual-dn-fifth-listener",
+      "appliesTo": [
+        "F"
+      ],
+      "status": "ACTUAL_OBSERVATION_SOURCE_CONSISTENT_WITH_INTERNAL_LISTENER",
+      "endpointSourcePacket": {
+        "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v5-endpoints.json",
+        "sha256": "cbed310d02aeb5c23ca60ee9963e4ca3c0af201584ac1c42ad8bce1e6ccc186c",
+        "bytes": 6350,
+        "mode": "0o644"
+      },
+      "actualObservation": "Observation-only V7 retained the exact sockets before the unchanged checks. NN owned two expected IPv4 loopback TCP listeners19100/19971. DN owned five IPv4 loopback TCP listeners19965/19966/19967/19968/36987; the unchanged four-port set predicate therefore refused",
+      "sourceBoundary": "The inventoried endpoint source includes an additional internal Jetty listener. F actual extra listener is source-consistent; source alone had not supplied the missing E snapshot. No retrospective E port attribution is made",
+      "retirementBoundary": "All15 children actually waited/exited0. Only CREATE markers were consumed; cleanup NN/DN STOP pipes and wait0 do not consume expected stop markers or qualify full normal shutdown. KDC forced cleanup remains true",
+      "qualification": "F still failed; client never started. No HDFS write/read, storage coexistence, native NN20, full source/funding or application pass",
+      "nextVersionBoundary": "Any later V8 configuration/expected-port change is outside this historical F run and is not accepted or executed by this ledger"
+    },
+    {
+      "id": "G-client-failure-after-exact-port-match",
+      "appliesTo": [
+        "G"
+      ],
+      "status": "ACTUAL_PUBLIC_CLIENT_FAILURE_DISK_CAUSE_NOT_YET_QUALIFIED",
+      "actualObservation": "NN exact19100/19971 and DN exact19965/19966/19967/19968/19969 all matched using state0A listeners. The public client then started and exited1; no accepted publicConsumer result was published",
+      "symbols": "DN retained DiskChecker.DiskOutOfSpaceException and RoundRobinVolumeChoosingPolicy.chooseVolume124/93. Client retained EOFException/RemoteException. The symbols remain flattened; no precise cause association is inferred",
+      "measurementBoundary": "Actual available bytes were not observed. Comparing the selected Java storage fallback/reserve policy with the fixed384MiB state tmpfs bound is a pending source investigation, not a final runtime cause or capacity measurement",
+      "retirementBoundary": "All16 actual waits completed; only client exit1 was nonzero. NN/DN cleanup STOP pipes/wait0 did not consume stop markers. KDC forced cleanup remains recorded with exit0; normalStopQualified=false",
+      "qualification": "No complete normal stock write/close/readback or GSS range-read result was published; no storage coexistence/native/application acceptance",
+      "futureVersionBoundary": "Any later V9 candidate belongs to a separately reviewed input cohort; ledger author neither changes105 inputs nor executes a follow-up"
+    },
+    {
+      "id": "G-volume-headroom-source-confirmation",
+      "appliesTo": [
+        "G"
+      ],
+      "status": "SOURCE_SUPPORTED_FINITE_FIXTURE_DEFAULT_CAP_MISMATCH",
+      "supplementsInterpretation": "G-client-failure-after-exact-port-match",
+      "sourcePacket": {
+        "path": "/private/tmp/prisena-normal-nn-public-frame-debug-source-20261028-v6-volume.json",
+        "sha256": "e57815c7872e00c160ef38528c5e3f35289fe32e49026740d4d2feb2bd90bc4a",
+        "bytes": 6921,
+        "mode": "0o644"
+      },
+      "sourceFacts": "RoundRobin.setConf62-65 uses the Java fallback; chooseVolume110-114 requires availableVolumeSize > blockSize + additionalAvailableSpace and throws124 after a full loop. DFSConfigKeys1220-1225 defines dfs.datanode.round-robin-volume-choosing-policy.additional-available-space fallback1073741824B. This default applies even with Configuration(false)",
+      "finiteCapFact": "Frozen state tmpfs total ceiling402653184B is below the Java1GiB additional-space requirement before adding the requested block. This source/cap mismatch supports the private fixture correction; actual available bytes were not measured",
+      "measurementBoundary": "G original measuredAvailableBytes remains null and its actual exception/cause boundaries remain unknown; no retrospective available-byte observation is fabricated"
+    },
+    {
+      "id": "H-finite-normal-coexistence-pass",
+      "appliesTo": [
+        "H"
+      ],
+      "status": "FIRST_ACTUAL_SCOPED_NORMAL_PASS",
+      "configurationPacket": {
+        "path": "/private/tmp/prisena-hdfs-normal-service-config-source-20261028-v7-volume-headroom.json",
+        "sha256": "e1f71d45d02f0ed0f854c5e55a974b9b9097c11ed59614ad584131f6ab123823",
+        "bytes": 1081,
+        "mode": "0o644"
+      },
+      "singleSetting": {
+        "dfs.datanode.round-robin-volume-choosing-policy.additional-available-space": 67108864
+      },
+      "headroomScope": "Positive64MiB additional headroom only for the owned384MiB fixture; strict space predicate and all memory/state/resource caps/ports/deadlines/credentials/privacy remain unchanged. Not production policy adoption",
+      "positiveObservations": "Same actual NN/DN storage: ordinary public API write/close/sequential/positioned/readback plus public stream reuse over the346300B oracle/6 real blocks; GSS same connection5 range groups,7 block READs/7ACKs/14packets/9CRCchunks, cleanEOF and close",
+      "retirementObservations": "16 actual exit0 waits with no timeout/kill/forced cleanup; NN STOP_JOIN and DN SHUTDOWN markers consumed; planned normal KDC SIGTERM returned0; Docker0/noOOM/wait-remove-absence, private state/config cleanup and runtime/input/classes equality observed",
+      "qualificationBoundary": "Ordinary public stream reuse is not ordinary TCP reuse qualification. All actualNn20/ordinaryTcpReuse/fullAuthentication/fullSourceNativeClosure/funding/application fields remain false; wider HDFS delivery remains open"
+    }
+  ],
+  "diagnosticPolicy": {
+    "retainedIntentionally": true,
+    "purpose": "Keep limited source-only bootstrap evidence after all actual child waits and private STATE deletion, including failed normal startup; never change the pass result",
+    "roles": [
+      "nn",
+      "dn",
+      "client"
+    ],
+    "streams": [
+      "stdout",
+      "stderr"
+    ],
+    "exceptionClassesPerRole": 64,
+    "framesPerRole": 128,
+    "loggerEventsPerRole": 64,
+    "parsedBytesPerRole": 4194304,
+    "rawLogBytesPerFile": 16777216,
+    "nnTimeoutMarkerBytes": 65536,
+    "rawLogRetention": "Only byte count and SHA256 are retained; raw NN/DN/client/KDC/authentication messages are not exported",
+    "symbolRetention": "Allowlisted public exception names, class/method/source-basename/line frames and logger class/level only; no messages, parameters, paths, credentials or tokens",
+    "limits": "No exception/cause association can be reconstructed from a flattened frame list. Missing or truncated symbols prove no absent cause",
+    "publicJavacDiagnostics": "Only annotation-disabled public-source javac stdout/stderr may be separately exported within1MiB each; all eight actual runs produced empty streams",
+    "firstCaseLimit": "A predates service-symbol retention. Its removed private service logs cannot be recovered or retrospectively diagnosed"
+  },
+  "currentQualification": {
+    "normalCoexistenceAccepted": true,
+    "normalShutdownQualified": true,
+    "actualNn20Qualified": false,
+    "ordinaryTcpReuseQualified": false,
+    "fullAuthenticationQualified": false,
+    "fullSourceNativeClosureQualified": false,
+    "fundingQualified": false,
+    "applicationAcceptance": false
+  },
+  "updateRule": [
+    "Append a new case from its immutable compact proof plus sanitized fixture/controller receipts; preserve prior cases and proof hashes",
+    "Record exact executed source/input/output identities and actual waits/cleanup separately from outcome",
+    "Put later source interpretation in a separately named interpretations entry; never rewrite historical receipts or infer a cause chain from flattened frames",
+    "A failed cleanup-free run remains failed until the documented positive storage/client/stop criteria are actually observed; source/compile observations do not grant native or application authority"
+  ],
+  "ledgerRevision": 6,
+  "priorLedger": {
+    "sourceFreezePath": "/private/tmp/prisena-normal-verification-ledger-source-20261028-v5.json",
+    "sourceFreezeSha256": "b0319c5fcf8845eb96a44272e9e39754e064186bc49213baee05606daae8e6e5",
+    "preservedFiles": "/private/tmp/prisena-normal-verification-ledger-20261028-v5-files",
+    "files": {
+      "VERIFICATION.md": {
+        "sha256": "2836d117c2b6b9d10c4010b9d4928e1b9c158d808f3089888ed16b0998dea202",
+        "bytes": 15925,
+        "mode": "0o644"
+      },
+      "verification.json": {
+        "sha256": "792aa7317fff52b90627350a831255068ffcd6d4898bbe9b94cb74ea669b8ac0",
+        "bytes": 104088,
+        "mode": "0o644"
+      }
+    }
+  },
+  "firstPassingCase": "H",
+  "currentQualificationScope": "Only exact normal H/V9 finite private Docker cohort; no application capability is enabled or broad dependency/authentication/native acceptance granted"
+}

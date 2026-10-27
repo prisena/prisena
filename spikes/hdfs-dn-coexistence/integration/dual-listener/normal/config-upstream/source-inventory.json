@@ -1,0 +1,15 @@
+{
+  "schema": "prisena-hdfs-normal-config-source-v1",
+  "scope": "One immutable official configuration reference; not complete runtime source closure",
+  "upstreamRepository": "apache/hadoop",
+  "upstreamCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/resources/hdfs-default.xml",
+  "gitBlobSha1": "7d7e53773ff0758e1876a27575ef1a94a0250395",
+  "upstreamGitMode": "100755",
+  "modeEvidenceTree": "4c844f9bb7d18ad13ddc16a32e7a74900ab22c7a",
+  "sha256": "e43c26678cb6317fbc4d301ef8d02f177e273273f6621e1fd7c33aa8aa927b56",
+  "bytes": 234105,
+  "mode": "0o755",
+  "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/resources/hdfs-default.xml",
+  "priorModeAssumptionRefusedBeforeImport": true
+}

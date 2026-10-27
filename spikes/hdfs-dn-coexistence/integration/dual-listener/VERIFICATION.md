@@ -57,10 +57,7 @@ The earlier original compiler refusals remain in the parent integration ledger.
 
 ## Still unqualified
 
-Actual normal startup, listener/NN advertisement and captured Subject use,
-block-token/storage/checksum reads, ordinary clients and actual same-connection
-reuse require their own new fixed cohort. The separate normal fixture sources
-are preparation, not runtime evidence. Full Java/provider/native/source closure,
+The separate [normal shared-storage fixture](normal/README.md) now supplies its own first successful H cohort for actual startup/listener sets, stock NN advertisement, ordinary write/readback/public-stream reuse and same-connection GSS block-token/storage/checksum reads. Its [ledger](normal/VERIFICATION.md) preserves failed-first A–G and exact successful inputs/normal shutdown. This does not change the compiler-only scope of the record above. Actual NN20 metadata and ordinary TCP reuse remain unqualified. Full Java/provider/native/source closure,
 global-login capture invariant, credential roles/expiry/partial allocation,
 all producer aliases and funding, normal/restart/OOB/ordinary compatibility,
 maintained bundle/trust/update delivery and Host/Reader/application/macOS native

@@ -41,3 +41,16 @@ spikes/hdfs-dn-coexistence/integration/dual-listener/upstream/** whitespace=-bla
 spikes/hdfs-dn-coexistence/integration/dual-listener/derivative/** whitespace=-blank-at-eol
 spikes/hdfs-dn-coexistence/integration/dual-listener/controlled-two-tcp.patch whitespace=-blank-at-eol
 spikes/hdfs-dn-coexistence/integration/dual-listener/upstream/hadoop/LICENSE.txt conflict-marker-size=32
+
+# Preserve exact original API/configuration references for the normal HDFS fixture.
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/config-upstream/hdfs-default.xml whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/config-upstream/core-default.xml whitespace=-blank-at-eol
+
+# Preserve exact official source and license bytes used for normal bootstrap diagnosis.
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/debug-upstream/hadoop/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/debug-upstream/hadoop/LICENSE.txt conflict-marker-size=32
+
+# Retain the two exact original-source whitespace forms recorded by their inventories.
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/conf/Configuration.java whitespace=-blank-at-eol,-space-before-tab
+spikes/hdfs-dn-coexistence/integration/dual-listener/normal/debug-upstream/hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilter.java whitespace=-blank-at-eol,-blank-at-eof
