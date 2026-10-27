@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve the shared retained Query value-owner verification at source
+  `7393e45b`, including the matched Parquet Query/Hudi metadata native scope
+  ([record](docs/research/query-retained-value-native-verification-20261027.md)).
+  Main #738 incorporates #772's canonical owner, actual Task Arc and first-stop
+  unwind fixes. Existing results keep their original labels; they do not qualify
+  main's new table Some bindings or Hudi physical W/COW/MOR rows.
+
 - Record the owner-approved separate ordinary/GSS DataNode listener boundary
   in [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md). Ordinary
   Hadoop legacy compatibility stays on its stock endpoint; Prisena keeps20-only
