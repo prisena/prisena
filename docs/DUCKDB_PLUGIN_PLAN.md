@@ -880,3 +880,20 @@ hot reload and a mistaken minimum-sidebar assertion remain excluded. The own
 browser tab and Vite service are closed, System is restored and the viewport
 override reset. These Mock observations cannot qualify native database reads,
 keyboard-grid navigation or the final paired application workflow.
+
+### P6 native-free feature-mode check, 2026-10-27
+
+The explicit `--no-default-features` leaf attempt at `6519c6bc` actually runs
+eight tests successfully. Its following all-target warnings-denied Clippy fails:
+`ManagedVec::as_mut_slice` and `swap_remove` are compiled by `cfg(test)` but used
+only by native constraints and scan-value owners. Both process groups exit and
+are empty, and the sys core inventory remains unchanged. The whole two-command
+phase remains a preserved nonpass.
+
+Only these two private methods now require `feature = "native"`, matching their
+existing callers. Their native bodies, allocation/ownership behavior, all
+bounds and every test assertion remain unchanged. No warning suppression or
+extra native dependency is introduced. The crate introduction now describes
+the local development selection without its obsolete metadata-only wording.
+Native-free test/strict and the affected integrated checks must pass on the new
+source; no result is inferred from the feature annotations.
