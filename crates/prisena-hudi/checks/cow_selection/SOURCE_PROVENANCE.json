@@ -354,7 +354,7 @@
     },
     {
       "path": "crates/prisena-hudi/checks/mor_foundation/SOURCE_PROVENANCE.json",
-      "sha256": "f709a927061c264c378466870677712e860876ac544a0c87db5283173ece3cf6"
+      "sha256": "77c7978bd21edcb80c3112f2558a61f7ac48ad859657716ad5da174f5a1778dd"
     },
     {
       "path": "crates/prisena-hudi/checks/mor_parquet/FIXTURE_PROVENANCE.json",
@@ -454,7 +454,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/merge_selection_tests.rs",
-      "sha256": "5ba94be1a7c08787f38710f2b7c3239eef34830a219f9905f63be602b65493f8"
+      "sha256": "97d100541f2611bc2dac5f7fa9441df6ede435acbbf3f146d45d603677f7bcf9"
     },
     {
       "path": "crates/prisena-hudi/src/mor_parquet_declarations.rs",

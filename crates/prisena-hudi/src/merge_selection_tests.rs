@@ -29,6 +29,19 @@ fn selected(base: &[RowIdentity<'_>], logs: &[RowIdentity<'_>]) -> Vec<Selected>
 fn update_with_smaller_order_overwrites_base_and_inserts_keep_original_indices() {
     let base = [row("a", "p", 1, 99), row("b", "p", 1, 2)];
     let logs = [row("c", "p", 1, 7), row("a", "p", 1, -4)];
+    let (plain, observed) = crate::requested_layout::measure_with_failure(1, || {
+        visit(
+            &base,
+            &logs,
+            Limits::default(),
+            || Ok::<_, ()>(()),
+            |_| Ok(()),
+        )
+    });
+    assert_eq!(plain.unwrap().selected_rows, 3);
+    assert_eq!(observed.requests, 0);
+    assert_eq!(observed.reallocations, 0);
+    assert_eq!(observed.live, 0);
     assert_eq!(
         selected(&base, &logs),
         [
@@ -267,20 +280,25 @@ fn each_reached_checkpoint_moves_original_error_and_stops() {
         let error = Box::new(stop);
         let pointer = &*error as *const usize;
         let mut original = Some(error);
-        let result = visit(
-            &base,
-            &logs,
-            Limits::default(),
-            || {
-                reached += 1;
-                if reached == stop {
-                    Err(original.take().unwrap())
-                } else {
-                    Ok(())
-                }
-            },
-            |_| Ok(()),
-        );
+        let (result, observed) = crate::requested_layout::measure_with_failure(1, || {
+            visit(
+                &base,
+                &logs,
+                Limits::default(),
+                || {
+                    reached += 1;
+                    if reached == stop {
+                        Err(original.take().unwrap())
+                    } else {
+                        Ok(())
+                    }
+                },
+                |_| Ok(()),
+            )
+        });
+        assert_eq!(observed.requests, 0);
+        assert_eq!(observed.reallocations, 0);
+        assert_eq!(observed.live, 0);
         let Err(Error::Interrupted(returned)) = result else {
             panic!("original interruption");
         };
