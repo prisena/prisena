@@ -648,18 +648,18 @@ fn actual_shared_query_refuses_writes_and_keeps_frozen_result_cell_row_and_frame
     }
     let settings = WorkerJobSettingsV1 {
         result_rows: 2,
-        result_cell_characters: 4,
+        result_cell_characters: 64,
         result_payload_mib: 1,
         ..WorkerJobSettingsV1::default()
     };
     let policy = FrozenHostJobPolicy::new(0, settings, WorkerOpenReadPolicyV1::default()).unwrap();
-    let job = hosted.workbench.submit_session_query(QUERY,&session,PrivateFormatPayload::new(serde_json::to_vec(&serde_json::json!({"sql":"SELECT repeat(label,10) AS text FROM main.parent ORDER BY a","captureProfile":{"runtimeMetrics":"collect"}})).unwrap()).unwrap(),policy).unwrap();
+    let job = hosted.workbench.submit_session_query(QUERY,&session,PrivateFormatPayload::new(serde_json::to_vec(&serde_json::json!({"sql":"SELECT repeat(label,100) AS text FROM main.parent ORDER BY a","captureProfile":{"runtimeMetrics":"collect"}})).unwrap()).unwrap(),policy).unwrap();
     let claimed = hosted.claim_succeeded_query(&job);
     assert!(claimed.frame.len() <= MIB);
     let (header, _, batches) = decode_frame(&claimed.frame);
     assert_eq!(header["coverage"]["totalRows"], 3);
     assert_eq!(header["coverage"]["retainedRows"], 2);
-    assert_eq!(header["coverage"]["cellCharacterLimit"], 4);
+    assert_eq!(header["coverage"]["cellCharacterLimit"], 64);
     assert_eq!(header["coverage"]["truncatedCells"], 2);
     assert_eq!(header["coverage"]["rowLimited"], true);
     let cells: Vec<_> = batches
@@ -673,7 +673,13 @@ fn actual_shared_query_refuses_writes_and_keeps_frozen_result_cell_row_and_frame
                 .map(|v| v.unwrap().to_owned())
         })
         .collect();
-    assert_eq!(cells, ["oneo", "twot"]);
+    assert_eq!(
+        cells,
+        [
+            format!("{}o", "one".repeat(21)),
+            format!("{}t", "two".repeat(21))
+        ]
+    );
     // Six bounded string result columns force the actual shared frame byte
     // cap, independently of the previous row/cell limit. Native input stays tiny.
     let settings = WorkerJobSettingsV1 {
