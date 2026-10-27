@@ -1795,3 +1795,14 @@ frontend/build/generated checks pass separately. The
 [verification record](research/session-query-catalog-verification-20261026.md#later-main-coexistence-and-affected-hudi-checks)
 preserves the initial compile nonpass, exact commands and audit scopes; this
 integration is not labelled as a new full matrix or paired native run.
+
+
+## Shared retained Query values: preserved7393 acceptance
+
+The [source-bound application/native record](research/query-retained-value-native-verification-20261027.md)
+records source `7393e45b`: workspace1,891/0, strict/schema checks, closed11, the
+96-command Worker checklist and its matched Hudi+Parquet debug App. Ten real
+Parquet Runs, Hudi active metadata, appearances/minimum window and normal Quit
+are accepted only for that existing-None source/artifact cohort. Main #738
+incorporates the shared runtime fixes; this historical evidence does not qualify
+its new Some bindings or Hudi physical W/COW/MOR rows.

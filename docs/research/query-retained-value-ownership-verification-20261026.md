@@ -43,7 +43,8 @@ Original scoped logs and RED source are retained outside the repository.
 The published decision bodies are unchanged; ADR-0219 remains reserved for P3,
 ADR-0222 is now centrally published by [#783](https://github.com/prisena/prisena/pull/783),
 and ADR-0223 is reserved for Paimon signed INT8 [#780](https://github.com/prisena/prisena/pull/780).
-The next unreserved decision is ADR-0224. No Hudi/JSON runtime or engine pin changes.
+At that checkpoint, ADR-0224 was next unreserved; later main publishes HDFS
+ADR-0224–0228. No Hudi/JSON runtime or engine pin changes in the Query component.
 Main's Paimon addition changes only the leaf verification's Cargo.lock input:
 its CURRENT source record is copied byte-identically from the coordinating
 `4fc02769` source, SHA256
@@ -115,7 +116,31 @@ Host-graph checks above validate that inherited composition; they are not fresh
 native lease acceptance. This retained-value API adds no declaration or wire
 field and grants no additional source scope.
 
-## Pending application and row acceptance
+## Accepted metadata main integration
+
+The next forward merge incorporates accepted main
+`4ba666f055c4be41321dc9b07d97349639033490` and its raw Hudi metadata
+implementation/acceptance from [#764](https://github.com/prisena/prisena/pull/764).
+All Query/SDK/Worker value-owner implementation and test bytes remain exact to
+`ce0f604558cf2206e12ac4ff76152461f207880c`; the Hudi capture/Document/Host and
+recorded-presentation additions are inherited from that accepted main. All 173
+published decision files and canonical navigation remain unchanged. This merge
+adds no Query production Some profile or row authority.
+
+Before this integration, full locked workspace tests at `ce0f6045` passed
+1,865 tests with 28 ignored, and strict workspace/all-target Clippy passed.
+Its Worker matrix completed 438 tests with 8 ignored and no test failure before
+a pre-launch disk-floor stop (exit 95), followed by a coordinated heavy-build
+hold. The complete matrix is **PENDING**, and those earlier results remain bound
+to `ce0f6045`. Resumed validation must cover the new combined source; this merge
+does not relabel the earlier component, workspace or metadata native results as
+acceptance of the combined Query API/artifact cohort.
+
+That historical ce0 matrix remains pending at its own source. The later
+[`7393e45b` record](query-retained-value-native-verification-20261027.md) completes
+the newly combined application checklist without relabelling that earlier run.
+
+## Later application qualification and remaining row acceptance
 
 The separate #766 native observations, including three-way count parity, bind
 that external historical source and are not qualification for this unified code.
@@ -124,14 +149,40 @@ separate public-Host cancellation still pending at 10 seconds (healthy baseline
 about 1 second) remain unresolved separately tracked Paimon observations. This
 change neither attributes nor claims to fix them.
 
-Fresh full workspace/selection gates and a matching app/Worker build at the final
-source, plus native Query/cancel/recovery/retained-Run smoke, are **PENDING**.
-These component results are not native acceptance and do not relabel any older
-native source. The draft PR remains gated on fresh application qualification.
+At frozen `7393e45b`, the fresh combined-source workspace (1,891/0/28 ignored),
+strict workspace/all-targets, generated/closed-Worker checks and complete official
+96-command Worker checklist are qualified. The new matched Hudi+Parquet App
+completes scoped existing-None Parquet Query/cancel/recovery/retained-Run and Hudi
+active-metadata native acceptance, including same-process source-FD release and
+normal Quit. The [2026-10-27 application/native record](query-retained-value-native-verification-20261027.md)
+binds exact source/artifacts, actual93 matrix commands plus three explicit
+covered components, the real App-cache failure/repair and all exclusions. Earlier
+ce0/7e and external Paimon results retain their original labels; no native Some
+profile or Hudi row authority is introduced.
 
-This hold does not attach original W to arbitrary escaped bare Arrow/SchemaRef
+This original value hold does not attach original W to arbitrary escaped bare Arrow/SchemaRef
 aliases or fund a physical reader. Public raw extraction needs independent
 covering owners. Original C/P/W construction/overlap, complete actual source and
 history closure, held member/revision identity, schema/physical readers, provider
 adoption and native COW/MOR rows remain required separate work. This prerequisite
 adds no source, Preview or row authority.
+
+## Shared runtime included on published main (2026-10-27)
+
+Main `af712b469b763b896303e42b5f8ae354402acc3f`
+([#738](https://github.com/prisena/prisena/pull/738)) incorporates the complete
+shared retained-value, actual Task Arc and first-stop unwind changes from #772.
+The seven unchanged Rust files are byte-identical to #772 source `12537ef3`;
+the other five retain those changes while adding ordinary Query Job identity,
+a borrowed IPC sink and extra tests. All20 added #772 test functions, including
+the original eight lifecycle regressions and later guard-last/catalog cases,
+are preserved. #772 can therefore be retained as history and superseded for
+runtime delivery; this is a source-inclusion conclusion, not a new test run.
+
+The None-profile statements and automated/native results above retain their
+original source/artifact labels. The later125 first two checks actually passed
+13 tests and strict Clippy; its remaining17 combined commands were not run.
+Neither these records nor main's separate qualification are relabelled as those
+unrun commands. Main's new Delta/Iceberg Some bindings and sink/account additions
+retain their own source-bound gates; this record admits no Hudi physical W,
+Some profile, Preview or COW/MOR rows.

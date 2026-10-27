@@ -50,6 +50,12 @@ H3 and H4 must produce ordinary generated-factory behavior, not a permanent
 test-only provider. The goal remains active until H6 accepts the implemented
 read-only scope and the remaining limitations are explicit.
 
+The shared retained-value prerequisite has recorded existing-None application/
+native acceptance at `7393e45b`
+([record](research/query-retained-value-native-verification-20261027.md)); main
+#738 incorporates its runtime fixes. That source-labelled prerequisite does not
+complete H3 physical/last-buffer W, native Some/provider funding or COW/MOR rows.
+
 ## H1 evidence matrix
 
 Use official Hudi specifications and exact `apache/hudi-rs` source, retaining

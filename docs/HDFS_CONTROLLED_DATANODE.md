@@ -225,9 +225,22 @@ approved metadata-only workaround.
 describes a controlled JDK/provider seam or a new scoped server MIT acceptor
 bridge. These add runtime/artifact or native credential-lifetime boundaries
 beyond a DataNode-only Java patch. [The owner choice](https://github.com/prisena/prisena/issues/830)
-remains open before such a prototype; no new runtime, JNI key handoff, provider
-change or policy relaxation is selected here. Existing strict policy and all
-actual context/record/source/native qualification gates remain unchanged.
+now records permission for a limited controlled-JDK/provider metadata prototype.
+The [finite plan](research/hdfs-controlled-jdk-metadata-prototype-plan-20261027.md)
+and [prototype task](https://github.com/prisena/prisena/issues/832) govern its
+source/API/build and genuine positive checks. This is no production-runtime,
+JNI key-handoff or application adoption. Existing strict policy and all actual
+context/record/source/native qualification gates remain unchanged.
+
+A separately frozen [healthy-context RED fixture](../spikes/hdfs-jdk-metadata/positive/FIXTURE.md)
+has now established genuine public Kerberos contexts and observed UNAVAILABLE
+from that same acceptor's new inquiry. Exact source/module artifacts, actual
+loopback KDC sockets and child/container retirement are recorded. The successful
+metadata case is now implemented and [compiled](../spikes/hdfs-jdk-metadata/metadata-build-verification.json);
+its [separate healthy runtime fixture](../spikes/hdfs-jdk-metadata/green/README.md)
+now passes actual strict metadata/fresh-array and one same-context confidential
+message checks. This finite metadata result supplies no ordinary-client, SASL,
+DataNode listener, production credential handoff or native application acceptance.
 
 ## Excluded component prerequisites
 

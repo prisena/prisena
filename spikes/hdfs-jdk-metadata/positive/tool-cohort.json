@@ -1,0 +1,11 @@
+{
+  "schema": "prisena-jdk-positive-tool-probe-v1",
+  "image": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+  "platform": {"os": "linux", "architecture": "arm64"},
+  "scope": "tool/file/package/man metadata only; no Java, Kerberos executable, authentication, credential or service invocation",
+  "inputFiles": ["run_tool_probe.py", "tool-cohort.json", "tool_probe.py"],
+  "outputCeilingBytes": 4194304,
+  "allowedProbeExecutables": ["/usr/bin/dpkg-query", "/usr/bin/readelf", "/sbin/ldconfig"],
+  "kerberosExecutableInvocationAllowed": false,
+  "runtimeDependencyClosureQualified": false
+}
