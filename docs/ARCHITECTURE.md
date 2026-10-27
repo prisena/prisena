@@ -28,8 +28,11 @@ The private Query provider maps exact field IDs and manifest partition constants
 it borrows the actual Task Arc and prepays source/schema/Arrow ownership from
 original P/W. Every scan uses held members and the shared final Required fence.
 The [adapter guide](../plugins/formats/paimon/native/README.md) owns limits,
-refusals and qualification status. Component and actual Host tests pass; complete
-allocator/FD and fresh confined/native Query qualification remain pending.
+refusals and qualification status. Component/source-constructor and actual Host
+tests pass. The [exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
+adds bound Host/Worker/C artifacts, confined Query, native cancellation/recovery,
+source refusal and FD/shutdown cleanup for this finite append profile. These
+scoped checks are not universal allocator/RSS or release qualification.
 Preview and PK/delete/DV/evolution remain stages in [the plan](PAIMON_PLUGIN_PLAN.md).
 The engine-free wire crate owns the plugin's request types.
 
