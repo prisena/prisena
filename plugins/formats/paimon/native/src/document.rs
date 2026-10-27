@@ -19,7 +19,7 @@ pub(super) const WINDOW: usize = 100;
 const CELL_BYTES: usize = 256;
 const RAW_BYTES: usize = 8 * 1024;
 const _: () = assert!(RAW_BYTES * 2 <= MAX_CODE_BYTES);
-pub(super) const LIMITATION: &str = "Metadata inspection only. Data files and deletion-vector bodies were not read. Declared physical record counts are not logical table rows. Preview and Query are not admitted.";
+pub(super) const LIMITATION: &str = "Open captures metadata without reading data or deletion-vector payloads. Declared physical counts are not logical row totals. Row availability is reported separately.";
 const FOLDER: &str = "folder";
 const FILE: &str = "dataFile";
 const SCHEMA: &str = "schema";
