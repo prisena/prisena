@@ -8,54 +8,59 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 ## Current integration status — 2026-10-27
 
 The active row integration is draft [#738](https://github.com/prisena/prisena/pull/738).
-At frozen source `df6e728b`, the seven affected packages pass the actual
-all-target/all-feature typecheck. The ordinary selected five-format Worker
-actually discovers325 tests and executes268 passed,31 failed and26 ignored.
-The command fails; this is not runtime qualification or native row acceptance.
-The earlier `bf9d36dc` run remains220 passed/79 failed/26 ignored at its own
-source. Source repairs between those runs close48 failures without changing
-production limits or weakening assertions.
+Its latest actual unified run at `700a1d32` executes296 passing,3 failing and26
+ignored Worker tests, plus156 passing,0 failing and2 ignored native-Iceberg
+tests. The command exits101 without a resource stop. All three remaining
+failures are evolution/delete-combination `icebergCaptureProbeRefused` Jobs;
+their causes remain under diagnosis. This is not runtime qualification or
+native row acceptance. Earlier failing runs remain bound to their own sources.
 
-The remaining failures are being repaired in parallel:19 Delta test-fixture
-Session/function identifier assertions, three Delta DV `Layout(Profile)`
-failures, five Iceberg capture-probe refusals, one cold raw-Deflate metadata
-failure, one Iceberg nullable-evolution aggregate mismatch, one footer Job
-identity assertion and one format-specific schema-page assertion. In the
-aggregate case, the preceding full row walk verifies null values but
-`COUNT(added_s)` returns384; it is a semantic failure, not a resource-refund
-measurement. The original failing output and all historical evidence remain
-preserved. No cause or fix is accepted merely from this classification.
+The current suite passes the original COUNT-null, schema/typed-entry-detail,
+fixed-validator, footer Job identity, Delta DV cancellation/multifile and failed-
+Run evidence regressions. Exact-source OCF Header pricing closes three of the
+six previous Open refusals, including the cold padded raw-Deflate case, while
+retaining the original48MiB Open ceiling. The SDK separately passed158 tests at
+`63f0250c`; that source does not qualify later changes.
 
-Adopted source now uses typed text/link columns for Iceberg EntryDetails and an
-actual `ProviderCreated` test boundary for Delta's final Required check. Shared
-Rows encoding retains its input iterator's original payment through success,
-I/O failure and unwind, and separately prices singleton field vectors and
-rebuilt byte-array Buffer vectors. Independent source review closes the two
-pricing findings; the new SDK and native Iceberg regression suites have not
-executed because the preceding Worker suite failed. Their stages will run
-independently rather than being counted as passes from the typecheck.
+OCF's first17 feature/unit/strict commands pass at `033e6d66`. Its following
+strict check found a test-only redundant `.ok().expect`; `700a1d32` removes
+`.ok()`. The fresh eight remaining format/OCF/Avro commands pass at that source
+before the failed combined Worker run. This is explicitly split-source evidence,
+not one25-command current-source cohort. Source/archive/cohort verifiers passed
+at `7124819c`; fresh final-source gates remain required.
 
-The shared contracts have a separate main-based draft
-[#798](https://github.com/prisena/prisena/pull/798), source `6eadf76e`:
-canonical early Query result ownership, source-funded Runtime result carriers
-and original-P Rows encoding. Its52-path change preserves main's718 external
-package identities, manifests, generated wire/declarations and production
-profiles. Independent source reviews report no remaining confirmed findings;
-actual718-graph compiler, artifact and native qualification is still required.
-ADR0224 remains Proposed. This shared parent imports no table provider or row
-permission. The row branch still needs semantic integration with fixed main
-before final qualification.
+Shared contracts have separate main-based draft
+[#798](https://github.com/prisena/prisena/pull/798), now `9a5128e0`: canonical
+early Query result ownership, source-funded Runtime carriers and original-P
+Rows encoding, preserving main's718 external identities. Its frontend build,
+2418 Bun tests and light checks pass at `6eadf76e`; its own Rust/artifact/native
+qualification is pending. Draft [#802](https://github.com/prisena/prisena/pull/802)
+at `ba537f73` adds held-current-table matching without a new descriptor or row
+permission. Its first Runtime command stopped at four parent test `StreamExt`
+compile ambiguities before tests executed. Four redundant test-local imports
+are removed with production code unchanged; the original commands are being
+retried. Independent source reviews retain their exact scopes. ADR0224 remains
+Proposed. Fixed-main/shared semantic integration precedes final row qualification.
 
 Dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731) is
-separately published at fixed-main source `23d9eb6c`. New checks pass1904 workspace
-tests,175 selected Worker tests, both strict gates, wire/Host checks and full
-frontend selection. Thirteen light commands pass, including2418 Bun tests and
-the frontend build; the original wrapper's false all-pass flag for four
-byte-identical generated-file mtime changes is retained with a separate exact
-content projection. Its full selection matrix is running; the earlier
-resource-stopped matrix remains a non-pass. Four independent harness modes,
-current artifact/backend/bundle and native compatibility remain required for
-this new source.
+separately published at fixed-main `23d9eb6c`. It passes1904 workspace tests,
+175 selected Worker tests, both strict gates, wire/Host/frontend checks,
+2418 Bun tests and its full122-command selection matrix. Fresh independent
+Delta default43 tests plus strict and Iceberg Null40 plus54-cohort/strict also
+pass. The Delta default ending artifacts are independently saved before the
+checked-data mode starts; Iceberg Null evidence is being saved before native-
+Deflate. Fresh checked-data, native-Deflate, current artifact/bundle and native
+compatibility gates remain required. Original resource-stopped attempts remain
+non-passes; these dependency results do not qualify row implementation.
+
+The work is parallelized by dependency: shared Runtime/SDK qualification,
+Delta/Iceberg source and semantic repairs, and fixed-main integration/review
+prepare independently. At most two Rust groups run at once, each with one
+compiler job and its original resource guards; native UI acceptance has one
+application owner. A failure blocks its dependent acceptance, not unrelated
+source work. Merge order remains verified shared prerequisites, dependency
+adoption, then table consumers. Source-only or metadata-only PRs do not complete
+the approved local read-only scope.
 
 Historical dependency source `7c7d7f02` separately completed its full96-command
 matrix, four independent harness modes,73-artifact gate,11 fresh compatibility
@@ -3509,8 +3514,12 @@ Header reduction, and the saved padded Manifest has4,686,675 bytes reduction.
 No cap increase or borrowed quote-family credit is introduced.
 
 Four new OCF regressions exercise real capture inputs and original receipts,
-short/empty/Unicode/extent/cap boundaries plus numeric q/q-minus-one. All new
-Rust remains UNCOMPILED_UNRUN; final success of the six Opens is pending.
+short/empty/Unicode/extent/cap boundaries plus numeric q/q-minus-one. The first17 OCF checks pass at033e6d66 and the remaining eight checks pass at
+700a1d32 after a test-only Clippy correction. The actual combined Worker suite
+then passes296 tests with three evolution/delete-combination CaptureProbe
+failures remaining; native Iceberg passes156 tests. Three of the original six
+Open failures, including the padded raw-Deflate case, now pass. These are
+split-source results, not complete final-source qualification.
 Every neutral OCF feature/strict mode, existing Avro source/Worker and both
 Complete backend/artifact qualifications must be rerun; old native/app evidence
 stays at its own source and is not reused as this acceptance.
