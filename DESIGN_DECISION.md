@@ -235,6 +235,13 @@ successor notes above and the owning contract before applying an older clause.
   — accepted scope on 2026-10-26; implementation, dependency decisions and
   fresh native acceptance remain separate in the Hudi execution plan.
 
+
+- [ADR-0212: Adopt inventoried official Iceberg core and provider](docs/decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
+  — owner-accepted on 2026-10-25: exact official core/provider inventories and
+  the reviewed 810-record root graph. Frozen `e44b5a73` dependency compiler,
+  cohort and fresh scoped native compatibility pass; format constructor/source/
+  P-C/W and row admission remain separate. The [selection record](docs/research/iceberg-application-dependency-selection-20261025.md)
+  owns exact executed scope and evidence.
 - [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
   — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
   old registry identities; lock/SDK/selected-cohort results are source-bound,
@@ -481,7 +488,8 @@ authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
 SDK and single allocator exception policies on 2026-10-24. Their original bodies
 remain verbatim; selection has source-bound automated/core and scoped native
 results; final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
-These results grant no native rows. ADR-0207 and ADR-0208 record only
+ADR-0212 records the owner-approved Iceberg dependency policy; its selection
+and verification remain distinct from native rows. ADR-0207 and ADR-0208 record only
 their finite excluded source contracts. These statuses grant no row capability.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.

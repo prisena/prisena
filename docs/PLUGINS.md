@@ -283,9 +283,10 @@ Generate capability. Historical private-parent real-Host and browser checks
 remain distinct from completed public-main automated checks at267f430b and
 main6fa21acf checks at984db983. Confined/functional native checks pass at paired
 source305cd0f5; a separate third cohort at that same pair passes native400×270
-presentation and normal cleanup, as recorded in the migration ledger. This
-JSON plugin does not adopt the separate official core/provider or its
-production dependency policy.
+presentation and normal cleanup, as recorded in the migration ledger. That JSON-only slice did not adopt the separate official core/provider.
+[ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md) now
+authorizes their exact application dependency selection; the adapter still reads
+only selected JSON, and manifest/row authority remains unadmitted.
 Corrected automated raw verification passes all 23 listed commands with
 workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
 separated. The completed 267f430b gates and f96ae523 documentation retain their
@@ -299,7 +300,7 @@ passes confined Parquet7/Iceberg2 and scoped explicit-member/raw/Parquet/
 retained-Run/same-cohort-FD/normal-Quit smoke; older full/minimum observations
 retain their original305 identity.
 
-The inventoried excluded Iceberg core/provider source under
+The inventoried Iceberg core/provider source mechanism under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 contains a restricted checked Value normalizer and actual per-execution metadata
 reader injection. This source proof adds no plugin declaration or native

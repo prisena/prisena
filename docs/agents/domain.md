@@ -108,7 +108,9 @@ DuckDB development scope, merged in [PR #739](https://github.com/prisena/prisena
 its plan gates dependency/source adoption and native verification.
 [ADR-0213](../decisions/0213-reintroduce-local-read-only-hudi-plugin.md) accepts
 Hudi development scope, merged in [PR #741](https://github.com/prisena/prisena/pull/741).
-ADR-0212 remains reserved for Iceberg [PR #731](https://github.com/prisena/prisena/pull/731).
+ADR-0212 records the owner-approved Iceberg dependency policy on 2026-10-25;
+[PR #731](https://github.com/prisena/prisena/pull/731) keeps dependency verification
+and native row admission separate.
 [ADR-0215](../decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects the bounded Paimon metadata leaf and existing-registry static-Zstandard
 component; native capture and row acceptance remain gated.
