@@ -129,14 +129,25 @@ combined application and native adoption remain pending.
 ADR-0223 is reserved for the Paimon signed INT8 helper in
 [PR #780](https://github.com/prisena/prisena/pull/780).
 Coordinate new numbers against current main and active work before allocation.
-The next unreserved ID is ADR-0224. These statuses add no current row capability.
+ADR-0224 is allocated to the accepted HDFS service-credential/controlled-DN policy.
+The next provisional unreserved ID is ADR-0225; coordinate against current main
+and active work before allocation. These statuses add no current row capability.
 [ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
 owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
 Consult it before changing HDFS client selection, library delivery or protection
 requirements; dependency adoption, algorithm/source contracts and native support
 remain gated.
-[ADR-0221](../decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) owns
-the accepted HDFS keytab/vault and Host-acquired token/Worker TOKEN-only policy.
-Consult it before changing HDFS credential import, acquisition, expiry, delegation
-or cleanup. Both canonical records preserve their provisionally numbered accepted
-bodies verbatim; research and excluded prototypes do not revise either policy.
+[ADR-0221](../decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) retains
+the native keytab/vault and explicit-principal policy, original Binding,
+non-refreshing Generation, lock/revocation and retained-evidence constraints.
+[ADR-0224](../decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md),
+accepted through the owner's direct 2026-10-27 reply, partially supersedes its
+TOKEN-only delivery/server-cancellation/proof route with Host-acquired exact
+NN/DN service credentials and an operator-installed controlled DataNode cohort.
+Read both before changing HDFS credential acquisition, expiry, delegation or
+cleanup. The earlier canonical ADR bytes remain verbatim below the partial-
+supersession preface; the proposal snapshot has a later acceptance preface.
+Current proof is GSS-only, not mixed-client validation. Exact cipher #763, source
+#758, Connection #759 and native handoff #760 remain open. Token-only task #769
+is off the selected route, not passed; research/component checks create no root
+dependency, production deployment authority or application/native capability.

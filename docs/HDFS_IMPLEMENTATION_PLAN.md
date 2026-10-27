@@ -6,7 +6,7 @@ This is a working execution plan for [Plan native HDFS browsing, Parquet inspect
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.
 
-[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md) records the controlled Rust/MIT route and actual privacy on both native legs. [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) still records Host HDFS tokens and a token-only Worker. Legacy 3DES/HMAC-MD5 and unauthenticated raw AES/CTR are rejected. An accepted policy, dependency selection, implementation and native acceptance are separate facts.
+[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md) records the controlled Rust/MIT route and actual privacy on both native legs. Through the live 2026-10-27 reply “接受提案，继续实施（推荐）”, the owner accepted [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)'s service-only GSSAPI and operator-installed controlled-DataNode route. It partially supersedes [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)'s TOKEN-only delivery/cleanup/proof route while preserving keytab/vault clauses 1–2, original Binding, fixed non-refreshing Generations, lock/revocation and retained evidence. Legacy 3DES/HMAC-MD5 and unauthenticated raw AES/CTR remain rejected; exact production algorithm admission stays open. An accepted policy, dependency selection, implementation and native acceptance are separate facts.
 
 ## Evidence already published
 
@@ -19,19 +19,25 @@ The [GSS verification record](research/hdfs-service-ticket-gss-verification-2026
 
 ## Decisions that precede application activation
 
-The [proposed service-ticket/controlled-DN adoption boundary](research/hdfs-service-ticket-adoption-proposal-20261027.md)
-sets out the concrete operator, credential and compatibility choice for review.
-It remains proposed and grants no application or deployment authority.
+The [published service-ticket/controlled-DN proposal](research/hdfs-service-ticket-adoption-proposal-20261027.md)
+is retained verbatim behind a later acceptance preface. The owner accepted the
+boundary after explicit disclosure of operator-maintained DataNode changes,
+current GSS-only behavior and unqualified ordinary-client coexistence. ADR-0224
+records that human choice, not application/dependency/native acceptance or
+real-production deployment authority. Prisena gains no automatic patch-install,
+cluster-administration or data-file mutation role.
 
 | Named ticket | Required output |
 | --- | --- |
-| [Choose service-ticket credentials and patched DataNode compatibility](https://github.com/prisena/prisena/issues/786) | Human choice on replacing TOKEN-only delivery and requiring a checked patched server cohort, or keeping stock-server compatibility and reopening modern feasibility |
+| [Choose service-ticket credentials and patched DataNode compatibility](https://github.com/prisena/prisena/issues/786) | Human policy choice accepted on 2026-10-27 in ADR-0224: exact service credentials and operator-installed controlled DN cohort. Shared-client/upgrade validation and production cohort qualification remain required. |
 | [Define HDFS cipher admission and negotiated protection](https://github.com/prisena/prisena/issues/763) | Exact allowed/rejected actual mechanisms, enctypes, flags/QOP, token MAC and record protection, including downgrade refusal and evidence |
 | [Define HDFS source authority, revision checks and bounded reads](https://github.com/prisena/prisena/issues/758) | Exact identity/revision guarantee, authorization/deadlines/budgets, path/endpoint rules, failure/publication fences and visible limits |
 | [Define HDFS Connections, mounted paths and Parquet recognition](https://github.com/prisena/prisena/issues/759) | Typed configuration, mounted-root/discovery/activation rules, credential readiness and recognition, preserving existing Connection and Session identities |
 | [Choose the HDFS integration gates and implementation handoff](https://github.com/prisena/prisena/issues/760) | Frozen coherent source/artifact/server/native matrix and explicit dependency, implementation, application and distribution gates |
 
-[Research bounded HDFS block-vector readers and current source integration](https://github.com/prisena/prisena/issues/787) supplies the current code/client facts for the source decision. The earlier [token-only confined Worker task](https://github.com/prisena/prisena/issues/769) remains unresolved; a changed route requires an explicit supersession or revised scope, not an invented pass. Accepted ADR bodies remain verbatim when a later decision supersedes them.
+[Research bounded HDFS block-vector readers and current source integration](https://github.com/prisena/prisena/issues/787) supplies the current code/client facts for the source decision. The earlier [token-only confined Worker task](https://github.com/prisena/prisena/issues/769) is outside the selected route under ADR-0224; its map disposition is not a passed proof. Accepted ADR bodies remain verbatim behind later status prefacing.
+
+The controlled DN receive path is currently GSS-only, without per-connection DIGEST/GSS negotiation. The stock control ran Rust-client-to-stock-DN, not ordinary-client-to-patched-DN. Shared-client, upgrade, rollback and rolling-change tests are unrun. Freeze an operator-installed inventoried Hadoop 3.5.0 server/client/MIT cohort and exercise the actual DN topology before any compatibility claim; one-DN evidence cannot certify multiple DNs or replicas. GSS authenticates service identity, not the remote binary.
 
 ## Staged implementation
 
@@ -41,7 +47,7 @@ Each stage ends with a focused, reviewable PR. A checked library API or fixture 
 | --- | --- | --- |
 | A: Freeze design and proof seams | Resolve the named policies; record the relevant ADRs and exact native public interfaces to test. Freeze scope, all finite numerical limits and lifecycle/error semantics in their owning contracts. | Human decisions linked from map, source-backed scope, approved seams and a requirement-to-evidence matrix. No application feature is claimed. |
 | B: Prepare checked dependency cohort | Complete original source/mode/license inventories and exact patches for chosen Rust client/MIT and any required server changes in excluded harnesses. Freeze harness locks and define exact macOS dynamic-library closure and loading. Root dependency adoption still waits for credential/protection/source qualification. | Archive/inventory/patch gates, isolated locked checks, explicit feature/artifact cohort and a native library-loading proof. This is not application adoption; distribution/signing remains separate. |
-| C: Own credentials and protection | Native keytab import/vault typed payload; exact principal, immutable non-secret configuration and per-operation acquisition. If service tickets are selected, make per-Generation service-only owners with exact NN/DN targets and fixed actual validity; close all ambient acquire/name/display/drop paths and isolate failures across Jobs. | Positive and wrong/missing/expired principal/service, downgrade, tamper/replay/order, concurrent identities, lock/revocation and finite cancellation/cleanup proofs. No keytab/TGT/cache path goes through WebView or Worker. |
+| C: Own credentials and protection | Native keytab import/vault typed payload; exact principal and immutable per-owner configuration. Host explicit KDC/MEMORY-keytab/TGT acquisition freezes a finite exact NN/DN service-credential set per Generation. Private IPC correlates original Binding/Revision/source/Job/Worker epoch/readiness nonce/Generation/client/service/validity. Close all ambient acquire/name/use/display/release paths and isolate failures across Jobs. | Positive and wrong/missing/stale/expired principal/service/endpoint, time anomalies, downgrade, tamper/replay/order, concurrent identities, lock/revocation/late supply and actual cancellation/stop/join/release proofs. No keytab/TGT/KDC/default identity grant to Worker; new sets require new Generations. Local retirement/expiry promises no per-ticket server cancel or byte erasure. |
 | D: Build bounded native source kernel | Implement selected identity/revision protocol, copied block metadata and authorized endpoint reads beneath a source-neutral random-read boundary. Validate every retry/refill and terminal outcome, not only outer metadata bookends. | Immutable binding, independently observed mutation matrix, complete source/allocation/request accounting and all-outcome drain/expiry evidence before any successful publication. |
 | E: Add Connection and Root discovery | Add typed HDFS configuration and credential readiness, saved mounted paths and exact-revision Access Leases. Use bounded native listing and opaque one-consumption cursors; admit NameNode-returned DNs only under explicit endpoint/service authority. | Native checks for list paging, cancellation, traversal/symlink refusal, permission failures, source/credential edits, independent Windows and retained-evidence behavior. S3 settings/migration remain compatible. |
 | F: Open one Parquet file | Compose the admitted random reader into the existing Parquet capture/Inspection Document path, retaining real revision/provenance, coverage and capture budgets. Ordinary activation observes current revision before focusing a retained Session. | Native directory-to-Parquet Open, exact oracle metadata, footer/Page bounds, changed-file refusal, cancellation/retirement and reopening latest revision. |
@@ -61,7 +67,8 @@ A thin vertical slice is preferable once the foundations are qualified: native C
 
 [Qualify native HDFS source bounds, revision fences and terminal drain](https://github.com/prisena/prisena/issues/788)
 is the explicit blocked execution prerequisite for this kernel. It waits for
-source, cipher and route decisions; it does not select their answers. The
+source and cipher decisions and the remaining handoff contracts; the route is
+accepted in ADR-0224, and this task does not select the other answers. The
 [current integration audit](research/hdfs-current-source-integration-20261027.md)
 and [checked-client audit](research/hdfs-bounded-block-vector-client-20261027.md)
 locate the actual missing interfaces and lifecycle paths.
@@ -74,7 +81,9 @@ For a snapshot candidate, additionally bind authorized snapshot root, selected I
 
 Before materialization, bound and fund NN response/frame bytes, protobuf object counts and string lengths, complete block/replica/endpoint collections, retained witnesses, listings and cursors. Bound every DN frame, socket, read-ahead, retry, returned/wire-source byte, allocation and retained buffer, and every source-capable task. Numerical values belong to the chosen budget contract; fixture sizes and finite failure-test allowances are not production constructor bounds. Close registration and await actual producers before final validation; source quiescence, last value Drop and Job account-zero are distinct gates.
 
-No legacy/proxy/staging fallback, broad network grant, implicit DNS/service canonicalization or current-revision substitution is an acceptable error recovery path. Discovery, retained evidence and live source availability remain separate capabilities.
+The original block token remains a separately checked bearer authorization, not automatically bound to the authenticated GSS peer. Service credentials have issuer-controlled validity and no cryptographic Job/path restriction. The source kernel must enforce the exact local association independently. Preserve every credential, source, task and resource owner until actual stop/join; source quiescence, last value release and Job account-zero remain distinct gates.
+
+No silent credential refresh, legacy/proxy/staging fallback, broad network grant, implicit DNS/service canonicalization or current-revision substitution is an acceptable error recovery path. Discovery, retained evidence and live source availability remain separate capabilities.
 
 ## Native evidence and delivery rules
 
@@ -86,4 +95,4 @@ Run the repository's change-specific checks from AGENTS.md, including root locke
 
 ## Current completion status
 
-Only the published policy/research and finite experiments listed above are complete. Stages A–I are not complete. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted by the application. Update this status with exact merged commits and native evidence as actual stages finish; do not mark this plan complete from the existence of tests, a fixture success or a plausible interface.
+The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. Exact cipher #763, source #758, Connection #759 and handoff/native #760 remain open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.

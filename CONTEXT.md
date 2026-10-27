@@ -139,12 +139,20 @@ The complete authorization material obtained from a Credential Source, such as a
 _Avoid_: Credential Binding, Connection metadata, persisted settings field
 
 **Keytab Credential**:
-The Credential Vault-owned copy of long-term Kerberos keys bound to one explicitly selected principal under the [accepted HDFS policy](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md). Its import location is not an ongoing Credential Source.
-_Avoid_: TGT, HDFS Delegation Token, live keytab path
+The Credential Vault-owned copy of long-term Kerberos keys bound to one explicitly selected principal. Its import location is not an ongoing Credential Source.
+_Avoid_: TGT, Kerberos Service Credential, HDFS Delegation Token, live keytab path
+
+**Kerberos Service Credential**:
+A ticket and matching secret session key authorizing one client identity to authenticate to one service within issuer-controlled validity. It is distinct from a TGT, a Keytab Credential and an HDFS bearer token; a local Job association does not cryptographically restrict it to that Job or path.
+_Avoid_: HDFS Delegation Token, HDFS Block Token, TGT, Keytab Credential
 
 **HDFS Delegation Token**:
-The HDFS-service-issued bearer credential associated with one local Credential Generation under the accepted HDFS policy, with server-controlled validity and identity/service scope. That local association creates no cryptographic Job/path limit, Target Revision or Delegated Source Authority.
-_Avoid_: Keytab Credential, TGT, file permission, Delegated Source Authority
+An HDFS-service-issued bearer credential with server-controlled identity/service scope and validity. It is distinct from a Kerberos Service Credential and does not establish a Target Revision or Delegated Source Authority.
+_Avoid_: Kerberos Service Credential, Keytab Credential, TGT, file permission, Delegated Source Authority
+
+**HDFS Block Token**:
+A bearer authorization for the server-declared block, access modes and validity checked by an HDFS block operation. Possession does not itself establish a binding to the authenticated GSS peer or local Job/source authority.
+_Avoid_: Kerberos Service Credential, HDFS Delegation Token, Target Revision, Delegated Source Authority
 
 **Access Lease**:
 A non-serializable, host-local capability binding one native access scope to an exact Connection Revision, resolved location, Credential Binding, Credential Generation and revocation state. It serves host access and credential ownership, and does not cross into a Worker or substitute for Delegated Source Authority.
