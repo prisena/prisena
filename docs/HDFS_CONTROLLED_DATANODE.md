@@ -236,8 +236,9 @@ A separately frozen [healthy-context RED fixture](../spikes/hdfs-jdk-metadata/po
 has now established genuine public Kerberos contexts and observed UNAVAILABLE
 from that same acceptor's new inquiry. Exact source/module artifacts, actual
 loopback KDC sockets and child/container retirement are recorded. The successful
-metadata case is still absent; no ordinary-client, SASL, DataNode listener,
-production credential handoff or native application result follows.
+metadata case is now implemented and [compiled](../spikes/hdfs-jdk-metadata/metadata-build-verification.json);
+its successful runtime branch remains unverified. No ordinary-client, SASL,
+DataNode listener, production credential handoff or native application result follows.
 
 ## Excluded component prerequisites
 

@@ -1,4 +1,38 @@
-# Phase A: public selector and module resources
+# Explicit metadata source-build mode
+
+After root reviews and freezes the exact current inputs, the separate source/
+compiler mode is:
+
+```sh
+python3 spikes/hdfs-jdk-metadata/run_checks.py \
+  --docker-cli /absolute/path/to/docker \
+  --docker-socket /absolute/path/to/docker.sock \
+  --phase metadata-build \
+  --output /private/tmp/prisena-jdk-metadata-build-fresh
+```
+
+It reproduces the original control first, then the admitted31-line metadata
+source insertion. The full138 original warnings must match after mapping only
+original1491/1501 to derivative1522/1532; all other warning locations and every
+source/caret/message/order stay unchanged. Raw diagnostics and mapped records
+are distinct. Any warning in the new case or other difference refuses; no
+warning is automatically learned. The original enum and owned consumer retain
+`-Werror`. Exact six-class/module-JAR/source/tool/cleanup checks remain required.
+
+The public enum/resource probes do not construct/load a GSS context or execute
+its successful metadata branch. No credential, authentication, SASL or service
+operation belongs to this mode. The [build verification](metadata-build-verification.json)
+records actual final replay B: original and modified compiles pass the exact
+138-warning mapping, six-class checks and stable source/artifact/cleanup gates.
+Its classes and module JARs match prior run A. A stale nested README entry in an
+intermediate input packet was corrected separately; actual run A already matched
+all14 top-level source hashes. Final B uses its separately consistent source14
+packet after a neutral README clarification. These compile-only observations
+leave the successful metadata runtime branch unverified.
+`control-red` and `enum-green` are rejected by the current exact cohort; their
+historical source and results below remain bound to the phase-A commit.
+
+## Phase A: public selector and module resources
 
 This is an excluded source/compiler/API-surface prototype for832. The public
 consumer uses only `InquireType`, `Module` resource reads and ordinary files.

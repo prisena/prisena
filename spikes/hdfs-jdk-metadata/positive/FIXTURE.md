@@ -1,5 +1,11 @@
 # Actual normal healthy-context RED fixture
 
+Current follow-up: the [provider case and compile-only checks](../TESTING.md) now
+exist. The remaining body records the historical enum-only RED cohort, whose
+provider case is absent by design; it is not the current derivative's status.
+Its frozen execution inputs and actual evidence remain unchanged. The successful
+metadata runtime branch is still unverified.
+
 Status: the root reviewed and executed the finite normal fixture. Both genuine
 contexts established and the same healthy acceptor inquiry returned the expected
 UNAVAILABLE16/-1 without metadata. [The verification record](healthy-red-verification.json)

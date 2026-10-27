@@ -1,20 +1,20 @@
 {
   "schema": "prisena-jdk-metadata-source-changes-v1",
   "originCommit": "20a272cada273ceeec432dc027ddb62a93304143",
-  "stage": "enum-only-after-public-missing-selector-red",
+  "stage": "metadata-case-after-genuine-healthy-unavailable-red",
   "selectedPrototypeSelector": "PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1",
   "selectorImplemented": true,
-  "metadataCaseImplemented": false,
-  "changedFileCount": 1,
+  "metadataCaseImplemented": true,
+  "changedFileCount": 2,
   "files": [
     {
       "modulePath": "java.security.jgss/sun/security/jgss/krb5/Krb5Context.java",
       "originalSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
-      "modifiedSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+      "modifiedSha256": "3956f1e6b2951d8673196a706da9336ad900465c3e89c2d97dc85bc99bb78811",
       "originalBytes": 55471,
-      "modifiedBytes": 55471,
+      "modifiedBytes": 57275,
       "mode": "0o644",
-      "changed": false
+      "changed": true
     },
     {
       "modulePath": "jdk.security.jgss/com/sun/security/jgss/InquireType.java",
@@ -28,8 +28,8 @@
   ],
   "patch": {
     "path": "controlled-source.patch",
-    "bytes": 3773,
-    "sha256": "35448c661d934a1b16b38e571d216d0baf549437102f5122b4c9a973cbc87b7d"
+    "bytes": 5975,
+    "sha256": "3bcb8fee10eb71313ad431fc8c29117ff7a6fc9de12afec7ad0bd896eee78135"
   },
   "preparedSourceFiles": {
     "control/java.security.jgss/sun/security/jgss/krb5/Krb5Context.java": {
@@ -38,8 +38,8 @@
       "mode": "0o644"
     },
     "modified/java.security.jgss/sun/security/jgss/krb5/Krb5Context.java": {
-      "sha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
-      "bytes": 55471,
+      "sha256": "3956f1e6b2951d8673196a706da9336ad900465c3e89c2d97dc85bc99bb78811",
+      "bytes": 57275,
       "mode": "0o644"
     },
     "control/jdk.security.jgss/com/sun/security/jgss/InquireType.java": {
@@ -52,5 +52,16 @@
       "bytes": 7267,
       "mode": "0o644"
     }
+  },
+  "metadataCaseInsertion": {
+    "modulePath": "java.security.jgss/sun/security/jgss/krb5/Krb5Context.java",
+    "originalLine": 1483,
+    "addedLines": 31,
+    "bytes": 1804,
+    "sha256": "034a9bfac1d82b56eb132976a9a99e73250b3877349cb980dc4bdf16cde07a60",
+    "originalSourceSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+    "modifiedSourceSha256": "3956f1e6b2951d8673196a706da9336ad900465c3e89c2d97dc85bc99bb78811",
+    "originalPrefixSha256": "f8553448037172ac924440bc2627113e230df0b368ed3a010b571b193c098dce",
+    "originalSuffixSha256": "eaae3c22082d4da6408dc83a64cda9f7bb632e037d6230bfd74a430c56ace76b"
   }
 }

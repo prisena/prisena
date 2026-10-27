@@ -1,4 +1,24 @@
-# Excluded controlled-JDK metadata prototype source
+# Metadata case source step after genuine healthy-context RED
+
+The current derivative adds the selected non-exporting acceptor metadata case
+only after the separately recorded real established-context UNAVAILABLE RED and
+root's complete cleanup audit. Its exact31-line end insertion preserves every
+original context byte and the already-appended enum. The new explicit
+`metadata-build` cohort compiles source overlays and reads public enum/module
+resources only. It constructs no GSS context, invokes no metadata branch, uses
+no credentials and starts no authentication service. A successful metadata
+runtime inquiry is not established by source or compiler checks.
+
+Source preparation alone supplies no derivative-compile or runtime result.
+Current actual evidence belongs to [TESTING.md](TESTING.md) and the separately
+recorded verification, so this source contract stays independent of later runs.
+The builder requires the fixed original138-warning baseline and an exact inverse
+insertion-line mapping for the derivative; any new diagnostic refuses pending
+review. Current source no longer admits historical phase-A execution modes.
+The remaining phase-A body below is historical guidance for its original source
+commit, rather than a description of the current derivative.
+
+## Excluded controlled-JDK metadata prototype source
 
 This finite source foundation follows the owner's explicit permission for a
 controlled-JDK limited prototype, under the strict20-only HDFS policy. It selects
