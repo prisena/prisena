@@ -22,7 +22,7 @@ fn run(bytes: &[u8], l: Limits) -> Result<MorCommitDeclarations<'_>, Error<()>> 
     decode(bytes, "200", l, || Ok(()))
 }
 fn retained(out: &MorCommitDeclarations<'_>) -> usize {
-    out.original.nodes().len() * size_of::<prisena_json::Node>()
+    std::mem::size_of_val(out.original.nodes())
         + out.writes.capacity() * size_of::<WriteStat<'_>>()
         + out.log_files.capacity() * size_of::<LogReference<'_>>()
         + out.unadmitted_fields.capacity() * size_of::<UnadmittedField<'_>>()
@@ -477,8 +477,10 @@ fn aggregate_log_limit_and_unadmitted_limit_do_not_reset_per_stat_or_partition()
         .replace(".f_", ".g_")
         .replace("\"f_", "\"g_");
     let bytes = root(&format!("{},{}", raw_delta(), second));
-    let mut l = Limits::default();
-    l.logs = 5;
+    let l = Limits {
+        logs: 5,
+        ..Limits::default()
+    };
     assert!(matches!(
         run(&bytes, l),
         Err(Error::Limit {
@@ -490,8 +492,10 @@ fn aggregate_log_limit_and_unadmitted_limit_do_not_reset_per_stat_or_partition()
         r#""logOffset":7"#,
         r#""logOffset":7,"unknown":true,"cdcStats":{}"#,
     ));
-    let mut l = Limits::default();
-    l.unadmitted_fields = 1;
+    let l = Limits {
+        unadmitted_fields: 1,
+        ..Limits::default()
+    };
     assert!(matches!(
         run(&bytes, l),
         Err(Error::Limit {

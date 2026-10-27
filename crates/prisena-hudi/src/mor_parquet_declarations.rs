@@ -745,12 +745,12 @@ where
                         Some(fi),
                     ));
                 }
-                if let Some(prior) = prior_time {
-                    if m.compare(time, prior)? == Ordering::Less {
-                        // Explicitly narrow profile; no claim that every valid Hudi
-                        // multi-writer file has monotone physical instant order.
-                        return Err(refuse(Refusal::BlockOrder, Some(si), Some(li), Some(fi)));
-                    }
+                if let Some(prior) = prior_time
+                    && m.compare(time, prior)? == Ordering::Less
+                {
+                    // Explicitly narrow profile; no claim that every valid Hudi
+                    // multi-writer file has monotone physical instant order.
+                    return Err(refuse(Refusal::BlockOrder, Some(si), Some(li), Some(fi)));
                 }
                 prior_time = Some(time);
                 if !envelope(frame.content().bytes(), m)? {

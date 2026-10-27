@@ -360,14 +360,14 @@ impl<'a, E, F: FnMut() -> Result<(), E>> Projection<'_, 'a, '_, '_, F> {
                 self.unadmitted(UnadmittedReason::UnknownRootField, Some(key), value)?;
             }
         }
-        if let Some(id) = super::field(i, 0, "extraMetadata", self.m)? {
-            if i.node(id).kind != Kind::Null {
-                super::object(i, id, "extraMetadata")?;
-                for (key, value) in super::members(i, id) {
-                    self.m.charge(1, i.node(key).start)?;
-                    if !super::key_is(i, key, "schema", self.m)? {
-                        self.unadmitted(UnadmittedReason::ExtraMetadata, Some(key), value)?;
-                    }
+        if let Some(id) = super::field(i, 0, "extraMetadata", self.m)?
+            && i.node(id).kind != Kind::Null
+        {
+            super::object(i, id, "extraMetadata")?;
+            for (key, value) in super::members(i, id) {
+                self.m.charge(1, i.node(key).start)?;
+                if !super::key_is(i, key, "schema", self.m)? {
+                    self.unadmitted(UnadmittedReason::ExtraMetadata, Some(key), value)?;
                 }
             }
         }
@@ -402,13 +402,13 @@ impl<'a, E, F: FnMut() -> Result<(), E>> Projection<'_, 'a, '_, '_, F> {
             });
         }
         let partition_path = field_text(i, id, "partitionPath", self.l.partition_bytes, self.m)?;
-        if let Some(pt) = partition_path.value() {
-            if !decoded_equal(partition, *pt, self.m)? {
-                return Err(Error::Conflict {
-                    field: "partitionPath",
-                    offset: pt.range().start,
-                });
-            }
+        if let Some(pt) = partition_path.value()
+            && !decoded_equal(partition, *pt, self.m)?
+        {
+            return Err(Error::Conflict {
+                field: "partitionPath",
+                offset: pt.range().start,
+            });
         }
         let previous_commit = field_text(i, id, "prevCommit", 32, self.m)?;
         if let Some(previous) = previous_commit.value() {
