@@ -1,0 +1,21 @@
+{
+  "schema": "prisena-datanode-original-complete-probe-v1",
+  "scope": "original javac exit0; exact diagnostic policy refused third late-flow warning, not feature RED",
+  "historicalOutput": "/private/tmp/prisena-dn-receiver-compile-20261027-a",
+  "passed": false,
+  "originalJavacExitCode": 0,
+  "producedClassCount": 15,
+  "namesMatchStockReference": true,
+  "additionalDiagnostic": "DataNode.java3603 [try] AutoCloseableLock lifetime is the try-resource purpose",
+  "fullStderrSha256": "955ba256c60ebfb4576c17da244cfb55777329486484b3b0cdf5b52b3f53a118",
+  "fullStderrBytes": 1057,
+  "sourceToolsJarsModulesStable": true,
+  "allOwnedCompilerToolsWaited": true,
+  "receiptsSha256": {
+    "controller.json": "8335452750549dc4ef042a5a1b7d91b2d3ead32d8cf26e3921ae7443cbebc5e3",
+    "result.json": "4a09fbaf67dee2999c1b5f6276d2a1c2f47b562b13e3660d9034c8edb41c9a86",
+    "artifact-before.json": "195ba663b3c91509974dcc6da07ca4bacaf7804ddfb2d5fc0e42506306af7956",
+    "artifact-after.json": "195ba663b3c91509974dcc6da07ca4bacaf7804ddfb2d5fc0e42506306af7956",
+    "parent-audit.json": "01c760abedd5e09bc0e8a407ad83d5f8711ff8df0b1cf66e2e7f5b8aebc615c2"
+  }
+}

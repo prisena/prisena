@@ -28,3 +28,10 @@ spikes/hdfs-service-ticket-gss-proof/server/hadoop-3.5.0-gss.patch whitespace=-b
 spikes/hdfs-service-ticket-gss-proof/evidence/historical-retry-terminal-fix.patch whitespace=-blank-at-eol
 spikes/hdfs-service-ticket-gss-proof/server/upstream/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.java whitespace=-blank-at-eol
 spikes/hdfs-service-ticket-gss-proof/server/src/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.java whitespace=-blank-at-eol
+
+# Preserve exact inventoried Hadoop/OpenJDK context and narrow Hadoop derivative bytes.
+spikes/hdfs-dn-coexistence/integration/upstream/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/derivative/org/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/derivative/controlled-read-dispatch.patch whitespace=-blank-at-eol
+# The exact upstream LICENSE contains a seven-equals section separator.
+spikes/hdfs-dn-coexistence/integration/upstream/hadoop/LICENSE.txt conflict-marker-size=32

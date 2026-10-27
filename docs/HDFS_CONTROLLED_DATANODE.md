@@ -288,6 +288,26 @@ byte funding or failure/hard-death cleanup. These remain separate integration
 gates, and the component limits are not deployed server configuration.
 
 
+## Actual GSS receiver prerequisite
+
+The [receiver module](../spikes/hdfs-dn-coexistence/integration/README.md) and
+[actual Hadoop dispatch derivative](../spikes/hdfs-dn-coexistence/integration/derivative/README.md)
+now compile against the exact original/source/module cohort. Owned new code has
+zero warnings; only three literal unchanged DataNode diagnostics are accepted
+under a source-bound policy, retaining both earlier prerequisite refusals. The
+[compiler record](../spikes/hdfs-dn-coexistence/integration/compile-verification.json)
+binds repeated class/JAR bytes and all actual tool/container retirement.
+
+The [separate healthy receiver proof](../spikes/hdfs-dn-coexistence/integration/normal/verification.json)
+uses the actual artifact and real contexts for Hadoop/RFC4752 completion,
+confidential chunking, reused bounded READ/ack parsing, normal EOF and actual
+worker/process/context/credential/socket cleanup. Runtime class origins and the
+known identical protobuf copies are explicitly scoped. This is a normal module
+proof using public inputs; no DataNode listener, original READ-token check,
+BlockSender/storage path, ordinary-client coexistence or full resource/native/
+credential/source/application/distribution gate is qualified. The selected
+contract above remains required before real server adoption.
+
 ## Required evidence; none supplied by this policy
 
 | Gate | Genuine observation required |
