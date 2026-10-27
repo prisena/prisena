@@ -3,8 +3,9 @@
 `duckdb-development.json` selects this candidate beside Parquet. The default
 product is unchanged. The current declaration source-wires selected-table
 Preview and schema-qualified shared-DataFusion Query beside Open and Metadata
-Preview. Those new callable Open/hint/row Jobs and matched application rows are
-unrun. Writes, Generate, remote sources and arbitrary DuckDB SQL remain absent.
+Preview. Those callable Jobs pass the scoped `fe0bce50` automated cohort:
+321 tests/four ignored and five-package strict, including actual in-process
+Hosted rows. Matching native application rows and P6 acceptance remain pending. Writes, Generate, remote sources and arbitrary DuckDB SQL remain absent.
 A signed ARM pair at `b99d1001` passes the
 [scoped native metadata workflow](../../../../docs/research/duckdb-metadata-native-verification-20261027.md).
 That source-bound result does not accept P5 rows or the proposed complete
@@ -101,10 +102,13 @@ substitutes for the actual application workflow.
 
 Clean `005e7bb8` later passed 303 component tests/four ignored and its frontend
 build in the older test-only phase. The selected Worker executable linked but
-was not executed. Current Preview/Query declarations, Open's `Some` hints,
-real Hosted row Jobs and matched confined GUI rows require fresh gates; see the
-[P5 source record](../../../../docs/research/duckdb-row-source-candidate-20261027.md).
-The declared source candidate is not native row or full resource acceptance.
+was not executed in that historical phase. The fresh `fe0bce50` cohort now
+passes 304 component tests/four ignored, actual Hosted10 and neutral7, with
+five-package strict. Open's `Some` hints, Preview/Query, read-only bounds,
+cancel/source-change/recovery and original-value/account/FD/OFD fences are
+verified in-process. See the [P5 source record](../../../../docs/research/duckdb-row-source-candidate-20261027.md#scoped-automated-completion-at-fe0bce50).
+Paired native rows, full matrices, platform/release, recordings and P6 remain
+pending; scoped automation does not accept the complete native resource boundary.
 Preview/scan controls are thirty seconds and the final native source witness
 ten seconds, with stricter actual Job checks; native calls/lock waits can
 exceed cooperative controls. Ordinary native database/connection calls serialize

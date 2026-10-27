@@ -83,13 +83,14 @@ build contracts; consult the ledger when reviewing that migration.
   (`build-configs/hudi-development.json`); its current source and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
   Snapshot, Preview and Query admission remain separate.
-  `duckdb` is the local metadata development plugin
+  `duckdb` is the local read-only development plugin
   (`build-configs/duckdb-development.json`), with scoped ARM native metadata
   acceptance at `b99d1001` in `docs/research/duckdb-metadata-native-verification-20261027.md`.
-  Its P5 declaration now wires selected-table Preview and schema-qualified
-  Query as unverified source candidates. New Open/Some-hint/row Jobs, actual
-  Hosted entrypoints and native row acceptance remain unrun; consult
-  `docs/research/duckdb-row-source-candidate-20261027.md`.
+  Its selected-table Preview and schema-qualified Query pass the scoped
+  `fe0bce50` automated checkpoint: 321 tests/four ignored and five-package
+  all-target strict, including actual in-process Hosted entrypoints. Paired
+  native rows, full matrices, platform and P6 acceptance remain pending;
+  consult `docs/research/duckdb-row-source-candidate-20261027.md`.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate

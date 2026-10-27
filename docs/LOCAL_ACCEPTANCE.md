@@ -1826,8 +1826,8 @@ its new Some bindings or Hudi physical W/COW/MOR rows.
 
 ## DuckDB metadata native workflow (2026-10-27)
 
-This is the historical P4 workflow and result at `b99d1001`. The later declared
-P5 Preview/Query candidate has separate unrun gates in the
+This is the historical P4 workflow and result at `b99d1001`. The later P5
+Preview/Query candidate has scoped automated results and separate native gates in the
 [source record](research/duckdb-row-source-candidate-20261027.md).
 
 Use the explicit DuckDB Start action with a disposable closed fixture and the
@@ -1860,3 +1860,20 @@ device 16777232) are gone. Fixture hashes are unchanged. The Host's separate
 Generator destination DIR grant remains until Quit and is not counted as a
 source FD. P4 metadata verification does not accept ADR-0218's whole resource
 boundary or P5 DuckDB rows/Query; its automated cohorts remain separately bound.
+
+
+## DuckDB rows: scoped automated checkpoint (2026-10-27)
+
+Clean `fe0bce50` passes the selected natural five-package batch: 304 component
+tests/four ignored, ten actual in-process DuckDB Hosted Jobs and seven unique
+neutral lifecycle tests (321 total), plus all-target strict. The
+[source record](research/duckdb-row-source-candidate-20261027.md#scoped-automated-completion-at-fe0bce50)
+binds exact features, artifacts, terminal logs and process-group retirement.
+These are automated/in-process results, not a new native application acceptance.
+
+The P4 `b99d1001` signed metadata workflow remains historical. P6 still needs a
+matching confined Host/Worker row workflow, actual File/Run and source ownership,
+cancellation/source-change/recovery, minimum-window/all appearances, Worker loss/
+Retry/ordinary Quit and FD/OFD/scratch cleanup. Remaining matrices, platform,
+release and recordings retain their own gates. ADR-0218 stays Proposed; native
+C++ heap/RSS/read-volume bounds are unqualified.
