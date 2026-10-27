@@ -1,16 +1,16 @@
 # Read-only downstream MOR P/W seam
 
-This native source stops at ordinary Open's C→covered Session source owner chain.
-It is bound here to actual assembled leaf/SDK source HEAD
-`0f3b6e8aa80b13d89c3f4c7dd20b95d28f34ae76` plus the uncommitted native delta.
-This is a source borrowing map; all new native/Rust execution is UNRUN.
-Private fields below are existing ordinary data, NOT a new authorization getter.
-No P/W owner, reader scope, parsed schema, framing recipe or row token is returned.
+Open retains only its original C→covered Session source owner chain. The common
+Query/Preview binder now consumes those same private fields through original-P
+planning and a complete original-W snapshot producer. All new combined Rust and
+native execution remains UNCOMPILED/UNRUN. This is a borrowing map, not an
+executed result or a new authorization getter; the Session stores no Query P/W,
+parsed schema, reader, Plan or row token.
 
 | Need | Actual retained location | Limit / meaning |
 | --- | --- | --- |
 | Session/input identity | HudiSession.source_root/source_reference/source_revision and source:FrozenTableInput | Actual ordinary Open binding. The new revision begins hudi-mor-candidate-sha256; it is not a Snapshot revision. Retain the CoveredSession, not a naked input. |
-| Candidate | HudiSession.mor.as_ref() | Some only after an eligible declared v6/layout1/MOR attempt and actual native mor::capture success; cow remains MetadataOnly. The Row/Query binder explicitly refuses Some in this source. |
+| Candidate | HudiSession.mor.as_ref() | Some only after an eligible declared v6/layout1/MOR attempt and actual native mor::capture success; cow remains MetadataOnly. The closed binder selects the MOR implementation, then separately admits all P/W/schema/record/merge gates; it never falls back to cow. |
 | Actual base/log member | candidate.held[i].member, kind | Actual opaque TableMemberId from the SAME input.observe_member, all Required. Do not rebuild a source or reopen a display path. |
 | True extent/witness | candidate.held[i].observed.length and full observed witness | Equals the complete namespace/held witness checked at capture. Declared append fileSizeInBytes is NOT this FD extent. Existing source.member_size(member) observes that same held member API; no getter is added. |
 | Path/source inventory | candidate.physical[held.physical_ordinal] | Actual bounded relative path/kind/witness observations, including directories/metadata. Paths are display/association data, not fresh I/O references. |
@@ -22,31 +22,35 @@ No P/W owner, reader scope, parsed schema, framing recipe or row token is return
 | Stored record key/partition/order/deletes | NOT PRESENT | Must come from complete checked W records and exact supported payload/config/schema. Never infer identities, physical schema or row counts from paths/stats/member count. |
 | Log header/content/schema spans | NOT PRESENT | Open only observes/holds log members; it reads NO log body/header/framing bytes. There is no metadata framing recipe in this Session. |
 
-For planning, first close the same actual current Task/P/QueryTableReads and
-Required/profile/schema gates. The actual leaf now contains `log_framing::ranges::{storage_quote,capture}`
-and `cow_schema::{inner_storage_quote,inspect_inner}` plus the source-neutral
-Delete-v3/typed-selection extensions. Their presence does not wire a native P
-reader, schema admission or W producer, and these new extensions are UNRUN.
-A future Metadata-only callback can retain only original prefix/header/trailer
-bytes, plain content ranges, original source spans and owned header bytes under
-that API's own prior quote and input-wide limits. The separate profile-identity
-native packet is NOT installed or called here.
-No fake sparse Frame may be passed to existing mor_parquet_declarations::Log,
-which requires actual complete original bytes/Frame coverage.
+Original-P planning first closes actual owner/source/Task/Required/profile gates.
+`mor_plan::prepare` uses the shared range framer and one input-wide Usage to
+retain only genuine prefix/header/trailer bytes and plain content spans, then
+the shared metadata declarations. Complete base/eligible-Parquet schemas must
+agree with actual latest/writer schema declarations. Every selected kind binds
+to its own actual positive completed JSON operation/member. Plan is Query-local,
+fully owned, paid before construction and installed at most once. See
+[MOR_PLANNING.md](MOR_PLANNING.md) for exact limits and error/no-retry semantics.
 
-A new private native MOR read scope must derive membership from THIS retained
-candidate. Existing COW HeldRange/read policy intentionally checks cow-selected
-members and cannot be made to authorize MOR by passing a boolean/list override.
-Use the existing SDK original-P read APIs on actual held IDs/current Job; do not
-add an SDK/source/funding constructor or authorization getter. Sort log name
-declarations by numeric version then literal token, not physical vector order.
-Native capture held every potential matching log, including ones missing from
-logFiles; the metadata list is never absence/complete-set evidence.
+HeldRange membership derives only from this retained candidate's actual held IDs.
+Embedded reads take a private installed Plan block index, with checked mapping
+to the same actual held log member. No SDK/source/funding constructor or path
+reopen is introduced. Log declarations sort by numeric version then literal
+token. Every matching held log is considered, including members absent from
+`logFiles`; metadata lists do not prove the absence of other logs.
 
-Under actual W, read complete held log bodies and re-run whole framing, positive
-completion/profile, checked embedded Parquet, full writer/latest-user/physical
-schema comparison, complete record identities/deletion gates and existing finite
-selection before publishing a row or Preview prefix. Keep real W through all
-schema/buffer/error aliases and preserve source stop/drain/final Required and
-actual account-zero. A typed-empty Query does not acquire a new whole-table Data
-policy. None of these remaining steps is completed or qualified by this source.
+Under the same actual Task/P's original W, `mor_scan` fills complete held log
+bodies, revalidates Whole framing against original P ranges/bytes, checks all
+supported wrappers and typed Delete-v3 bodies, rechecks actual completed operation
+binding, and reads every base/eligible embedded-Parquet full column set through
+the checked helper. Complete identities and one typed selection precede every
+output. [MOR_ROWS.md](MOR_ROWS.md) owns finite work/storage/read limits and refusal
+scope. `original_row` slices only surviving original `(batch,row)` with exact
+same-P SchemaRef and original-W S+B/buffer/error ownership; no values are rebuilt.
+The canonical retained-value-owner contract must cover a bare extracted schema.
+
+Query-wide SDK read limits are P metadata plus two ordinary execution windows,
+with no reset per file or rescan. Original P+all live W use the same actual pool.
+Source stop/drain/final Required, retained aliases, actual Some account-zero,
+closed Worker and native Preview/SQL/cancel/change/release remain separate gates.
+Typed-empty SQL requires real P schema/Required admission without inventing a
+whole-table Data read. These implemented source paths have not been executed.

@@ -22,7 +22,7 @@ use prisena_plugin_sdk::query_funding::{
 use prisena_plugin_sdk::session_store::CoveredSession;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 /// Pure error alternatives retain their original funding where one exists.
 /// Static refusals allocate no diagnostic/source excerpt.
@@ -73,6 +73,8 @@ pub(super) struct ReadState {
     pub(super) session: Arc<CoveredSession<HudiSession>>,
     pub(super) current_job: JobExecutionContext,
     pub(super) reads: QueryTableReads,
+    mor_plan: OnceLock<super::mor_plan::Plan>,
+    mor_planning_started: AtomicBool,
     planning: QueryPlanningOwner,
     task: Weak<TaskContext>,
     runtime_id: tokio::runtime::Id,
@@ -93,12 +95,32 @@ impl ReadState {
             session,
             current_job,
             reads,
+            mor_plan: OnceLock::new(),
+            mor_planning_started: AtomicBool::new(false),
             planning,
             task: Arc::downgrade(actual_task),
             runtime_id,
             closed: AtomicBool::new(false),
             native_failure: AtomicU8::new(0),
         })
+    }
+    /// Ordinary private recipe borrow, not a source/schema/row permission.
+    pub(super) fn mor_plan(&self) -> Result<&super::mor_plan::Plan, ReadError> {
+        self.mor_plan.get().ok_or(ReadError::Member)
+    }
+    pub(super) fn begin_mor_planning(&self) -> Result<(), ReadError> {
+        self.check()?;
+        if self.session.mor.is_none() {
+            return Err(ReadError::Member);
+        }
+        self.mor_planning_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| ())
+            .map_err(|_| ReadError::Member)
+    }
+    pub(super) fn install_mor_plan(&self, plan: super::mor_plan::Plan) -> Result<(), ReadError> {
+        self.check()?;
+        self.mor_plan.set(plan).map_err(|_| ReadError::Member)
     }
     pub(super) fn runtime_id(&self) -> tokio::runtime::Id {
         self.runtime_id
@@ -135,6 +157,9 @@ impl ReadState {
         Ok(())
     }
     fn selected(&self, member: TableMemberId) -> bool {
+        if let Some(candidate) = &self.session.mor {
+            return candidate.held.iter().any(|held| held.member == member);
+        }
         match &self.session.cow {
             crate::cow_capture::CowScope::Frozen(recipe) => {
                 recipe.selected_members.contains(&member)
@@ -201,6 +226,18 @@ pub(super) struct Control {
     // Live producer control only; never stored in RangeSource or a retained lease.
     receiver: Option<ScanCheckpoint>,
 }
+impl Control {
+    /// Closed native P control from this SAME operational scope, without a new
+    /// account, arbitrary payment, source constructor or readable value owner.
+    pub(super) fn planning(scope: &ReadAllocation<ReadState>) -> Result<Self, ReadError> {
+        scope.get().check()?;
+        Ok(Self {
+            payment: Payment::Planning(scope.get().planning.clone()),
+            scope: scope.downgrade(),
+            receiver: None,
+        })
+    }
+}
 impl PhysicalControl for Control {
     type Error = ReadError;
     type Permit = Permit;
@@ -223,6 +260,7 @@ pub(super) struct HeldRange {
     scope: WeakReadAllocation<ReadState>,
     payment: Payment,
     member: TableMemberId,
+    origin: u64,
     length: u64,
 }
 impl HeldRange {
@@ -242,10 +280,21 @@ impl HeldRange {
             .source
             .member_size(member)
             .map_err(|_| ReadError::Member)?;
+        if let Some(candidate) = &scope.get().session.mor {
+            let held = candidate
+                .held
+                .iter()
+                .find(|held| held.member == member)
+                .ok_or(ReadError::Member)?;
+            if held.observed.length != length {
+                return Err(ReadError::Range);
+            }
+        }
         let source = Self {
             scope: scope.downgrade(),
             payment: payment.clone(),
             member,
+            origin: 0,
             length,
         };
         let control = Control {
@@ -268,6 +317,88 @@ impl HeldRange {
             None,
         )
     }
+    fn embedded(mut self, content: Range<u64>) -> Result<Self, ReadError> {
+        let length = content
+            .end
+            .checked_sub(content.start)
+            .filter(|n| *n > 0)
+            .ok_or(ReadError::Range)?;
+        if content.end > self.length {
+            return Err(ReadError::Range);
+        }
+        self.origin = self
+            .origin
+            .checked_add(content.start)
+            .ok_or(ReadError::Range)?;
+        self.length = length;
+        Ok(self)
+    }
+    /// Derive exactly the installed Parquet candidate's original content span.
+    /// The caller supplies no path, member/length override or arbitrary range.
+    pub(super) fn planning_embedded(
+        scope: &ReadAllocation<ReadState>,
+        block: usize,
+    ) -> Result<(Self, Control), ReadError> {
+        let plan = scope.get().mor_plan()?;
+        let block = plan.blocks().get(block).ok_or(ReadError::Member)?;
+        if block.kind != super::mor_plan::Kind::Parquet {
+            return Err(ReadError::Member);
+        }
+        let log = plan.logs().get(block.log).ok_or(ReadError::Member)?;
+        let (source, control) = Self::planning(scope, log.source.member)?;
+        Ok((source.embedded(block.content.clone())?, control))
+    }
+    pub(super) fn execution_embedded(
+        scope: &ReadAllocation<ReadState>,
+        block: usize,
+        original: QueryWorkingOwner,
+        actual_task: &Arc<TaskContext>,
+        receiver: ScanCheckpoint,
+    ) -> Result<(Self, Control), ReadError> {
+        let plan = scope.get().mor_plan()?;
+        let block = plan.blocks().get(block).ok_or(ReadError::Member)?;
+        let log = plan.logs().get(block.log).ok_or(ReadError::Member)?;
+        let (source, control) =
+            Self::execution(scope, log.source.member, original, actual_task, receiver)?;
+        Ok((source.embedded(block.content.clone())?, control))
+    }
+    /// A range-framer callback copies only actual successful SDK Metadata bytes
+    /// into its already-P-paid destination. The SDK keeps actual partial/read
+    /// counters and original failures; requested/unknown-prefix facts stay there.
+    pub(super) fn metadata_into(
+        &self,
+        at: usize,
+        out: &mut [u8],
+        control: &mut Control,
+    ) -> Result<(), ReadError> {
+        control.checkpoint()?;
+        let start = u64::try_from(at).map_err(|_| ReadError::Range)?;
+        if out.is_empty() {
+            // A zero-length header value is a legitimate framing callback. It
+            // delivers no bytes and causes no SDK read/ticket/syscall. Semantic
+            // admission still decides whether that empty declaration is allowed.
+            return if start <= self.length {
+                Ok(())
+            } else {
+                Err(ReadError::Range)
+            };
+        }
+        let end = start
+            .checked_add(u64::try_from(out.len()).map_err(|_| ReadError::Range)?)
+            .ok_or(ReadError::Range)?;
+        let scratch = QueryTableReads::read_storage_bytes(out.len())?;
+        let bytes = self.read_exact(
+            RangePurpose::FramingAndFooter,
+            start..end,
+            u64::try_from(scratch).map_err(|_| ReadError::Scratch)?,
+            control,
+        )?;
+        if bytes.len() != out.len() {
+            return Err(ReadError::Range);
+        }
+        out.copy_from_slice(&bytes);
+        Ok(())
+    }
     /// Only the actual funded factory supplies W and its borrowed executing Arc.
     /// SDK execution checks the same original P, beyond shared-pool identity.
     pub(super) fn execution(
@@ -282,6 +413,13 @@ impl HeldRange {
         drop(scope.get().reads.execution(original.clone())?);
         Self::pair(scope, Payment::Working(original), member, Some(receiver))
     }
+}
+fn absolute_range(origin: u64, length: u64, relative: Range<u64>) -> Result<Range<u64>, ReadError> {
+    if relative.start >= relative.end || relative.end > length {
+        return Err(ReadError::Range);
+    }
+    Ok(origin.checked_add(relative.start).ok_or(ReadError::Range)?
+        ..origin.checked_add(relative.end).ok_or(ReadError::Range)?)
 }
 impl ExactRangeSource for HeldRange {
     type Error = ReadError;
@@ -310,6 +448,7 @@ impl ExactRangeSource for HeldRange {
         {
             return Err(ReadError::Scratch);
         }
+        let range = absolute_range(self.origin, self.length, range)?;
         let class = match purpose {
             RangePurpose::FramingAndFooter => TableReadClass::Metadata,
             RangePurpose::ColumnChunk => TableReadClass::Data,
@@ -366,6 +505,34 @@ impl ExactRangeSource for HeldRange {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn embedded_offset_mapping_is_exact_and_refuses_empty_reverse_extent_and_overflow() {
+        assert_eq!(super::absolute_range(2973, 8883, 0..4).unwrap(), 2973..2977);
+        assert_eq!(
+            super::absolute_range(2973, 8883, 8875..8883).unwrap(),
+            11848..11856
+        );
+        assert_eq!(
+            super::absolute_range(0, 64 * 1024, 1..64 * 1024).unwrap(),
+            1..64 * 1024
+        );
+        for (origin, length, range) in [
+            (2973, 8883, 0..0),
+            (2973, 8883, 4..3),
+            (2973, 8883, 0..8884),
+            (u64::MAX - 9, 10, 0..10),
+        ] {
+            assert!(matches!(
+                super::absolute_range(origin, length, range),
+                Err(super::ReadError::Range)
+            ));
+        }
+        assert_eq!(
+            super::absolute_range(u64::MAX - 10, 10, 0..10).unwrap(),
+            u64::MAX - 10..u64::MAX
+        );
+    }
+
     use super::*;
     use arrow_schema::{DataType, Field, Schema};
     use prisena_plugin_sdk::blocking_source::funded_blocking_batch_source;

@@ -116,19 +116,16 @@ fn independent_mor_heap_is_added_to_existing_cow_family_without_double_shell() {
     assert!(bytes >= mor.physical.capacity() * size_of::<cow_capture::PhysicalEvidence>());
 }
 #[test]
-fn a_real_mor_candidate_always_refuses_rows_even_if_a_cow_fallback_were_available() {
+fn owned_mor_candidate_payload_never_constructs_a_cow_base_recipe() {
     let runtime = runtime();
     let captured = native(&runtime);
     let candidate = captured.mor.as_ref().unwrap();
-    let error = refuse_mor_rows(Some(candidate)).unwrap_err();
-    assert_eq!(error.code, "hudiMorRowsUnavailable");
-    assert_eq!(error.subject, "captured-members-only");
-    assert!(
-        refuse_mor_rows(None).is_ok(),
-        "None grants nothing; existing COW checks must still run"
-    );
+    assert!(!candidate.physical.is_empty());
+    // Candidate capture never manufactures a COW recipe. The actual Query
+    // binder must choose its full MOR path; any later admission error aborts.
     assert!(matches!(captured.cow, CowScope::MetadataOnly { .. }));
 }
+
 #[test]
 fn real_sdk_covered_last_alias_keeps_actual_payload_under_its_original_admission() {
     let runtime = runtime();
@@ -259,7 +256,7 @@ fn candidate_revision_has_distinct_truthful_domain_and_never_changes_the_cow_non
     assert!(mor.len() <= 96);
 }
 #[test]
-fn mor_document_marks_candidate_only_without_rows_page_or_changed_page_bounds() {
+fn mor_document_keeps_candidate_evidence_and_offers_separate_rows_without_inventing_columns() {
     let bytes = b"hoodie.table.type=MERGE_ON_READ\n";
     let properties =
         prisena_hudi::inspect_properties(bytes, &Default::default(), || Ok::<_, ()>(())).unwrap();
@@ -275,22 +272,44 @@ fn mor_document_marks_candidate_only_without_rows_page_or_changed_page_bounds() 
         query_tables: Vec::new(),
         query_catalog: None,
     };
-    let mut document = crate::document::open(&properties, bytes, &overview);
-    let pages = document.pages.len();
-    let outlines = document.outline.len();
-    crate::document::append_mor(&mut document, || Ok(())).unwrap();
-    assert_eq!(
-        (document.pages.len(), document.outline.len()),
-        (pages, outlines)
-    );
-    assert!(
-        document
+    // Pure Document projection inputs, not a fabricated source/held member or
+    // permission token. Ordinary Open derives this affordance from real origins;
+    // the common row binder independently admits all source/schema/P/W gates.
+    for has_bases in [false, true] {
+        let mut document = crate::document::open(&properties, bytes, &overview);
+        let pages = document.pages.len();
+        let outlines = document.outline.len();
+        crate::document::append_mor(&mut document, has_bases, || Ok(())).unwrap();
+        assert_eq!(
+            (document.pages.len(), document.outline.len()),
+            (pages, outlines)
+        );
+        let rows = document
             .pages
             .iter()
             .flat_map(|p| &p.blocks)
-            .all(|b| !matches!(b, prisena_model::document::Block::Rows { .. }))
-    );
-    assert!(document.pages[0].blocks.iter().any(|b|matches!(b,prisena_model::document::Block::Warnings {items,..} if items==&vec![crate::MOR_WARNING.to_owned()])));
+            .filter(|b| matches!(b, prisena_model::document::Block::Rows { .. }))
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), usize::from(has_bases));
+        for row in rows {
+            assert!(matches!(
+                row,
+                prisena_model::document::Block::Rows {
+                    columns_hint: None,
+                    provenance: None,
+                    ..
+                }
+            ));
+        }
+        assert!(document.pages[0].blocks.iter().any(|b| matches!(b,
+            prisena_model::document::Block::KeyValues { rows, .. } if rows.iter().any(|row|
+                row.label == "Snapshot" && matches!(row.value, prisena_model::document::Value::Absent { .. })
+            )
+        )));
+        assert!(document.pages[0].blocks.iter().any(|b| matches!(b,
+            prisena_model::document::Block::Warnings { items, .. } if items == &vec![crate::MOR_WARNING.to_owned()]
+        )));
+    }
 }
 
 /// These are declaration/allocator unit drafts, not actual source/Open tests.

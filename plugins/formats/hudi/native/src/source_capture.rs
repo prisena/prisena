@@ -1,5 +1,6 @@
 //! Disjoint ordinary-Open source candidates over ONE original input/runtime.
-//! No MOR rows, snapshot, framing/physical/schema admission or Query P/W exists.
+//! Open retains candidate evidence only. Query separately admits real metadata,
+//! schemas, complete payloads and merged rows through its original P/W path.
 use crate::{
     cow_capture::{self, CapturedCow, CowScope, CowWorking},
     timeline_capture::ActiveTimeline,
@@ -56,21 +57,6 @@ pub(crate) fn high_water_quote() -> Result<u64, AdapterFailure> {
 pub(crate) fn captured_heap(cow: &CowScope, mor: Option<&FrozenMorCandidate>) -> Option<usize> {
     cow.heap_bytes()?
         .checked_add(mor.map_or(Some(0), FrozenMorCandidate::heap_bytes)?)
-}
-/// A refusal only, never row authority. The closed Query binder supplies its
-/// ACTUAL retained Session candidate after owner/source binding checks. COW's
-/// independent original schema/physical/P/W path still runs when None.
-pub(crate) fn refuse_mor_rows(
-    candidate: Option<&FrozenMorCandidate>,
-) -> Result<(), AdapterFailure> {
-    if candidate.is_some() {
-        Err(AdapterFailure::new(
-            "hudiMorRowsUnavailable",
-            "captured-members-only",
-        ))
-    } else {
-        Ok(())
-    }
 }
 /// Ordinary references selected by the one closed Open call site. This is not
 /// a proof/permission token; MOR independently reobserves the literal member ID.

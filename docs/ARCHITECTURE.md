@@ -80,6 +80,17 @@ Session/Task/runtime. Required changes refuse; later ordinary commits cannot
 advance the frozen recipe. There is no schema evolution/default fill or virtual
 metadata-column constructor.
 
+The combined MOR source uses the same covered input and frozen candidate,
+Query binder and factory type. One original-P attempt installs fully owned
+metadata ranges/locators and same-P schema Values. Actual W admits all log bodies,
+full base/eligible-Parquet records, typed deletes and complete key selection
+before emitting a surviving original row. Query-wide reads share P metadata plus
+two ordinary execution windows; actual P+sum(live W) use one Task pool. Each
+row's exact slice+alias constructor payment follows buffers/errors; a bare schema
+still requires the canonical original-P owner. No failed gate falls back to COW.
+All new combined MOR paths are uncompiled/unrun; the native source map/plan
+separate implemented source from required runtime/native acceptance.
+
 Only Hudi Preview selects the source-only 512 MiB local Some profile (one active
 Job/thread/partition, batch size 1,024). It authenticates ordinary read_table Snapshot
 origin, dispatches/polls on the same runtime and passes the original Task Arc.

@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Connect candidate Hudi MOR Open to original-P metadata/schema planning and a
+  complete original-W legacy overwrite snapshot producer, including typed Delete
+  V3 and full surviving original rows through shared Preview/SQL. Keep candidate
+  evidence separate from row operations and abort every failed admission without
+  base-only fallback. All combined Rust/native paths remain uncompiled/unrun;
+  [the Hudi plan](docs/HUDI_PLUGIN_PLAN.md) retains H3–H6 acceptance gates.
+
 - Retain an original admitted Query value hold through cloned/sliced results,
   empty schemas and final IPC encoding, while preserving source shutdown and
   final verification order. The optional shared SDK handoff and focused component

@@ -425,3 +425,17 @@ probe or old acceptance is relabelled as new native evidence.
   checks; all new Rust, actual records, C/P/W, snapshot and native gates remain
   unrun. Existing qualified sources retain their original labels. COW #797 and
   Query prerequisite #772 keep separate frozen verification worktrees.
+
+- The combined MOR branch now connects ordinary candidate Open, actual original-P
+  metadata/profile/latest/writer/full physical schema preparation and a complete
+  original-W snapshot producer to the common Preview/SQL factory. Typed Delete V3
+  and one input-wide legacy overwrite selection precede all output; selected
+  addresses emit full original rows with same-P schema and same-W slice/alias/error
+  holds. A separate Document Rows operation has no invented columns/count/Open
+  Snapshot. Two real raw-compatibility Host functions are registered. Exact
+  source maps and finite ceilings live in the native [planning](../plugins/formats/hudi/native/MOR_PLANNING.md),
+  [producer](../plugins/formats/hudi/native/MOR_ROWS.md) and
+  [source map](../plugins/formats/hudi/native/MOR_CANDIDATE.md) guides. All combined
+  Rust/allocator/Some/closed/native execution remains UNCOMPILED/UNRUN; H3–H6 and
+  full MOR compatibility remain incomplete. Older component passes keep their
+  original source labels.

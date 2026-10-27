@@ -1,4 +1,5 @@
-//! Actual private COW Query binding. Production policy/capability adoption is separate.
+//! Closed COW/MOR Query binding over the same original source, P and W.
+//! New MOR paths remain source-only until their actual qualification gates pass.
 use super::ranges::{ReadError, ReadState};
 use super::read_allocation::{ReadAllocation, allocation_quote};
 use super::scan::{self, Values};
@@ -145,7 +146,7 @@ struct OnePartition {
 }
 impl fmt::Debug for OnePartition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("HudiCheckedCowPartition")
+        f.write_str("HudiCheckedSnapshotPartition")
     }
 }
 impl PartitionStream for OnePartition {
@@ -290,14 +291,28 @@ fn make_factory(
 + Sync
 + 'static {
     move |rows, checkpoint, working, actual_task| {
-        scan::start(
-            scope.clone(),
-            values.clone(),
-            rows,
-            checkpoint,
-            working,
-            actual_task,
-        )
+        // Candidate presence chooses the closed implementation, never a
+        // fallback after failed metadata, payload or merge admission. Each
+        // producer still validates the actual Task and same original W.
+        if scope.get().session.mor.is_some() {
+            super::mor_scan::start(
+                scope.clone(),
+                values.clone(),
+                rows,
+                checkpoint,
+                working,
+                actual_task,
+            )
+        } else {
+            scan::start(
+                scope.clone(),
+                values.clone(),
+                rows,
+                checkpoint,
+                working,
+                actual_task,
+            )
+        }
     }
 }
 // Named source-only contribution to the actual Tokio blocking-task capture.
@@ -414,6 +429,42 @@ pub(crate) fn planning_control_quote(revision_bytes: usize) -> Result<usize, Fun
     })
 }
 
+/// One query-wide source budget. Two ordinary executions (for example a
+/// self-join) spend the SAME cumulative SDK read limits; no factory invocation
+/// renews them. Each live W is admitted from the actual Task pool alongside P.
+fn mor_limits(session: &crate::HudiSession) -> Result<QueryLimits, FundingError> {
+    let planning = super::mor_policy::planning(
+        session,
+        planning_control_quote(session.source_revision.len())?,
+    )?;
+    let working = super::mor_scan::working_budget()?;
+    compose_mor_limits(planning, working)
+}
+fn compose_mor_limits(
+    planning: super::mor_policy::Planning,
+    working: super::mor_scan::WorkingBudget,
+) -> Result<QueryLimits, FundingError> {
+    let two = |bytes: u64| bytes.checked_mul(2).ok_or(FundingError::Arithmetic);
+    let metadata_bytes = planning
+        .metadata_reads
+        .checked_add(two(working.metadata_reads)?)
+        .ok_or(FundingError::Arithmetic)?;
+    let data_bytes = two(working.data_reads)?;
+    let total_bytes = planning
+        .metadata_reads
+        .checked_add(two(working.total_reads)?)
+        .ok_or(FundingError::Arithmetic)?;
+    Ok(QueryLimits {
+        planning_bytes: planning.bytes,
+        working_bytes: working.bytes,
+        reads: QueryReadLimits {
+            metadata_bytes,
+            data_bytes,
+            total_bytes,
+        },
+    })
+}
+
 // Preserve source/cancellation identity; semantic refusals use source-free labels.
 fn schema_failure(error: super::logical_schema::Error) -> AdapterFailure {
     match error {
@@ -467,24 +518,38 @@ fn bind_inner(
     {
         return Err(AdapterFailure::new("sourceChanged", "hudi-query-binding"));
     }
-    crate::source_capture::refuse_mor_rows(session.mor.as_ref())?;
-    match &session.cow {
-        cow_capture::CowScope::MetadataOnly { .. } => {
-            return Err(AdapterFailure::new(
-                "hudiCowRecipeUnavailable",
-                "captured-metadata-only",
-            ));
-        }
-        cow_capture::CowScope::Frozen(recipe) if recipe.selected_members.is_empty() => {
+    let is_mor = session.mor.is_some();
+    let limits = if is_mor {
+        if session
+            .mor
+            .as_ref()
+            .is_some_and(|candidate| candidate.origins.is_empty())
+        {
             return Err(AdapterFailure::new(
                 "hudiEmptySchemaUnadmitted",
                 "no-physical-member",
             ));
         }
-        cow_capture::CowScope::Frozen(_) => {}
+        mor_limits(&session)
+    } else {
+        match &session.cow {
+            cow_capture::CowScope::MetadataOnly { .. } => {
+                return Err(AdapterFailure::new(
+                    "hudiCowRecipeUnavailable",
+                    "captured-metadata-only",
+                ));
+            }
+            cow_capture::CowScope::Frozen(recipe) if recipe.selected_members.is_empty() => {
+                return Err(AdapterFailure::new(
+                    "hudiEmptySchemaUnadmitted",
+                    "no-physical-member",
+                ));
+            }
+            cow_capture::CowScope::Frozen(_) => {}
+        }
+        super::policy::for_session(&session)
     }
-    let limits = super::policy::for_session(&session)
-        .map_err(|_| AdapterFailure::new("hudiQueryBudgetExceeded", "native-policy"))?;
+    .map_err(|_| AdapterFailure::new("hudiQueryBudgetExceeded", "native-policy"))?;
     request.context.authorize_read_attempt()?;
     // The actual borrowed executing Arc supplies original P before metadata,
     // source controls or schema constructors. No replacement Task/runtime.
@@ -533,8 +598,16 @@ fn bind_inner(
         .reads
         .verify_required(&scope.get().session.source, &scope.get().current_job)
         .map_err(source_failure)?;
-    let values = schema(&scope)?;
-    super::logical_schema::admit(&scope, values.schema()).map_err(schema_failure)?;
+    let values = if is_mor {
+        // All original-P metadata/schema admission finishes before the common
+        // provider is published. The real W factory must then admit every body
+        // and the complete merge before emitting its first full original row.
+        super::mor_plan::prepare(&scope).map_err(schema_failure)?
+    } else {
+        let values = schema(&scope)?;
+        super::logical_schema::admit(&scope, values.schema()).map_err(schema_failure)?;
+        values
+    };
     let revision_len = scope.get().session.source_revision.len();
     // Guard Arc, eagerly initialized macOS native Mutex64B, two bounded returned
     // Revision copies and one current bounded failure's code/subject overlap.
@@ -590,7 +663,11 @@ fn bind_inner(
         metadata: Vec::new(),
         source_revision,
         revision_id,
-        binding_profile_id: "target.hudi.cow-held-v6.v1",
+        binding_profile_id: if is_mor {
+            "target.hudi.mor-held-v6.v1"
+        } else {
+            "target.hudi.cow-held-v6.v1"
+        },
         guard,
     })
 }
@@ -616,6 +693,55 @@ mod tests {
             assert_eq!(reallocations, 0);
             assert!(source.len() + peak <= revision_storage_bytes(source.len()).unwrap());
         }
+    }
+    #[test]
+    fn mor_source_limits_share_planning_and_two_execution_windows_without_renewal() {
+        let p = super::super::mor_policy::Planning {
+            bytes: 111,
+            metadata_reads: 17,
+        };
+        let w = super::super::mor_scan::WorkingBudget {
+            bytes: 222,
+            metadata_reads: 19,
+            data_reads: 23,
+            total_reads: 42,
+        };
+        let limits = compose_mor_limits(p, w).unwrap();
+        assert_eq!(limits.planning_bytes, 111);
+        assert_eq!(limits.working_bytes, 222);
+        assert_eq!(limits.reads.metadata_bytes, 55);
+        assert_eq!(limits.reads.data_bytes, 46);
+        assert_eq!(limits.reads.total_bytes, 101);
+        assert_eq!(
+            limits.reads.total_bytes,
+            limits.reads.metadata_bytes + limits.reads.data_bytes,
+        );
+        for overflow in [
+            super::super::mor_scan::WorkingBudget {
+                metadata_reads: u64::MAX,
+                ..w
+            },
+            super::super::mor_scan::WorkingBudget {
+                data_reads: u64::MAX,
+                ..w
+            },
+            super::super::mor_scan::WorkingBudget {
+                total_reads: u64::MAX,
+                ..w
+            },
+        ] {
+            assert!(compose_mor_limits(p, overflow).is_err());
+        }
+        assert!(
+            compose_mor_limits(
+                super::super::mor_policy::Planning {
+                    metadata_reads: u64::MAX,
+                    ..p
+                },
+                w,
+            )
+            .is_err()
+        );
     }
     #[test]
     fn source_byte_axes_and_helper_static_categories_remain_actionable() {

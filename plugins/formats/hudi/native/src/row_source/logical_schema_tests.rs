@@ -334,3 +334,111 @@ fn every_comparison_callback_preserves_cancellation_and_comparison_allocates_not
         ));
     }
 }
+
+#[test]
+fn full_original_writer_header_matches_real_log_footer_through_the_same_walker() {
+    let header = include_bytes!("../../checks/mor_identity/testdata/log-writer-schema.json");
+    let bytes = include_bytes!("../../checks/mor_identity/testdata/log-10-content.parquet");
+    let mut current = control();
+    let physical = prepare_with_options(
+        bytes,
+        PhysicalLimits::hudi_v6_cow(),
+        PhysicalOptions::hudi_v6_cow(),
+        &mut current,
+    )
+    .unwrap();
+    let actual = physical.owned_arrow_schema(&mut current).unwrap();
+    let limits = cow_schema::Limits::default();
+    let quote = cow_schema::inner_storage_quote(header.len(), &limits).unwrap();
+    let _original = current.reserve(quote.peak_requested_bytes as u64).unwrap();
+    let writer = cow_schema::inspect_inner(
+        header,
+        cow_schema::InnerSchemaForm::FullStoredMetadata,
+        &limits,
+        || current.checkpoint(),
+    )
+    .unwrap();
+    let mut used = 0;
+    compare_root(
+        &writer,
+        actual.schema(),
+        true,
+        true,
+        &mut current,
+        &mut used,
+    )
+    .unwrap();
+    assert!(used > 0);
+    // A full stored declaration cannot masquerade as a stripped user schema.
+    assert!(compare(&writer, actual.schema(), true, &mut current).is_err());
+}
+#[test]
+fn original_cow_outer_parse_error_precedes_unadmitted_meta_setting() {
+    let mut current = control();
+    let called = std::cell::Cell::new(false);
+    let physical = schema(vec![Field::new("id", DataType::Int32, true)]);
+    let error = admit_outer(
+        br#""not-json-avro""#,
+        13,
+        &physical,
+        || {
+            called.set(true);
+            Err(refused("hudiUnsupportedSchema", "populate-meta-fields"))
+        },
+        &mut current,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        !called.get(),
+        "preserve original COW parse-before-meta-setting order"
+    );
+    assert!(!matches!(
+        error,
+        Error::Refused {
+            subject: "populate-meta-fields",
+            ..
+        }
+    ));
+}
+#[test]
+fn mor_schema_budget_is_input_wide_and_never_restarts_at_another_field_tree() {
+    let logical =
+        flat(r#"{"type":"record","name":"r","fields":[{"name":"id","type":["null","int"]}]}"#);
+    let physical = schema(vec![Field::new("id", DataType::Int32, true)]);
+    let mut current = control();
+    let mut work = MorWork::new();
+    compare_root(
+        &logical,
+        &physical,
+        false,
+        false,
+        &mut current,
+        &mut work.used,
+    )
+    .unwrap();
+    let first = work.used;
+    assert!(first > 0);
+    compare_root(
+        &logical,
+        &physical,
+        false,
+        false,
+        &mut current,
+        &mut work.used,
+    )
+    .unwrap();
+    assert_eq!(work.used, 2 * first);
+    work.used = cow_schema::MAX_WORK_STEPS;
+    assert!(
+        compare_root(
+            &logical,
+            &physical,
+            false,
+            false,
+            &mut current,
+            &mut work.used
+        )
+        .is_err()
+    );
+}

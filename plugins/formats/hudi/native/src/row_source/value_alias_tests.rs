@@ -1400,3 +1400,6 @@ mod scalar_tests;
 
 #[path = "observer_integration_tests.rs"]
 mod observer_integration_tests;
+
+#[path = "original_row_fallible_tests.rs"]
+mod original_row_fallible_tests;

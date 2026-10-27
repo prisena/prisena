@@ -39,6 +39,11 @@ schema and checked physical subset for each operation. A nonempty recipe page
 offers a Rows block without inferred columns or total; empty or unsupported
 recipes refuse row operations. These new Rust/provider/Some-profile/native
 paths are uncompiled/unrun; H3, MOR and integrated acceptance remain incomplete.
+The combined MOR source now connects candidate Open, original-P metadata/schema
+admission and a full original-W typed-delete/legacy-overwrite snapshot to the
+same Preview/SQL factory. Complete input selection precedes every full original
+output row. This combined Rust/Some/closed/native source is uncompiled/unrun;
+implemented source does not establish accepted MOR compatibility.
 The active metadata-only native qualification at `4fc02769`
 ([record](research/hudi-active-metadata-native-verification-20261027.md)) and older
 properties-only `c64fb874` qualification
@@ -325,7 +330,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline metadata/frozen COW recipe; candidate Data Preview and read-only Query | `hudi-development.json` declares all three; narrow v6 COW rows require per-operation schema/physical admission. New Rust/native paths unrun; `4fc02769` qualifies metadata only. MOR and Generate unavailable |
+| `hudi` | Open with inline metadata/frozen COW recipe; candidate Data Preview and read-only Query | `hudi-development.json` declares all three; narrow v6 COW rows require per-operation schema/physical admission. New Rust/native paths unrun; `4fc02769` qualifies metadata only. MOR snapshot source unrun; writes/Generate unavailable |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 | `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 

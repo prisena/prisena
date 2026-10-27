@@ -434,11 +434,13 @@ pub(super) use timeline::{append as append_timeline, working_quote as timeline_w
 mod cow;
 pub(super) use cow::{append as append_cow, working_quote as cow_working_quote};
 
-/// MOR candidate-only Open projection. Existing COW document working upper is
-/// already reserved and exceeds this fixed replacement-only scope: no new page,
-/// block, collection, row count or physical/schema value is constructed here.
+/// Open candidate evidence plus a separate bounded row operation. The already
+/// reserved disjoint COW document upper includes eight Block shells and bounded
+/// copy, exceeding these replacements plus one fixed Rows shell. No additional
+/// page, source read, row count, physical/schema value or Snapshot is invented.
 pub(super) fn append_mor(
     document: &mut InspectionDocumentV1,
+    has_base_origins: bool,
     mut check: impl FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<(), AdapterFailure> {
     check()?;
@@ -453,7 +455,7 @@ pub(super) fn append_mor(
                         }
                         if row.label == "Snapshot" {
                             row.value = Value::absent(
-                                "Base/log members and observed witnesses are retained; framing, schemas and merged records remain unadmitted",
+                                "Open retains base/log members and observed witnesses; Preview and Query separately validate framing, schemas, all admitted records and the complete merge",
                             );
                         }
                     }
@@ -461,6 +463,17 @@ pub(super) fn append_mor(
                 Block::Warnings { items, .. } => *items = vec![crate::MOR_WARNING.into()],
                 _ => {}
             }
+        }
+        if has_base_origins {
+            overview.blocks.push(Block::Rows {
+                title: Some("First snapshot rows".into()),
+                operation: prisena_model::document::OperationRef::new("hudi.preview"),
+                columns_hint: None,
+                tool: Some(BlockTool::None),
+                icon: Some("preview".into()),
+                tone: None,
+                provenance: None,
+            });
         }
     }
     check()

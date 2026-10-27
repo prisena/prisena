@@ -83,7 +83,7 @@ fn actual_ordinary_open_v8_v9_layout2_mor_preserves_raw_active_metadata_without_
         assert_eq!(timeline_payload(&captured, ordinal), payload);
         no_candidate_discovery(&stages);
         // The real binder's old metadata-only error distinguishes None from a
-        // MOR Some, which would return hudiMorRowsUnavailable instead.
+        // MOR Some, which would enter the separate full MOR planning path.
         metadata_row_operations_refuse(&hosted, &session);
         release(&hosted, &session);
     }

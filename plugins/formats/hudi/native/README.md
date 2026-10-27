@@ -1,4 +1,4 @@
-# Hudi local capture and candidate COW row operations
+# Hudi local capture and candidate read-only snapshot operations
 
 Current source additionally wires finite MOR candidate capture through ordinary
 Open under its existing original C/input and covered Session. This new native
@@ -6,10 +6,12 @@ source and its new test drafts are UNCOMPILED/UNRUN. Only exact declared
 v6/layout1 MERGE_ON_READ selects that finite branch. Other MOR versions/layouts
 preserve the old raw metadata path without a candidate attempt. After an eligible
 attempt starts, any error aborts it; no raw/COW fallback follows. The MOR candidate
-supplies held members/witnesses,
-not a Snapshot or rows. MOR Rows/Preview/Query explicitly refuse before P. See
-[MOR integration scope](MOR_OPEN_INTEGRATION.md) and the
-[actual read-only P/W seam](MOR_CANDIDATE.md).
+supplies held members/witnesses, not a Snapshot or rows. The common binder now
+routes a retained candidate through actual original-P metadata/schema preparation
+and a complete original-W snapshot producer before any row output. All these new
+MOR Rust/native paths remain UNCOMPILED/UNRUN. See [MOR source integration](MOR_OPEN_INTEGRATION.md),
+[planning](MOR_PLANNING.md), [snapshot producer](MOR_ROWS.md) and the
+[read-only source map](MOR_CANDIDATE.md).
 
 The `hudi-development.json` source now declares Open, Data Preview and read-only
 Query. Open captures metadata and a real held base-member recipe for the narrow
@@ -17,7 +19,7 @@ v6 COW profile; it reads no Parquet rows. Candidate row operations separately
 validate latest-schema and checked physical evidence through the actual SDK and
 shared Query runtime. All new H3 Rust, original P/W/Layout, Some/backend, provider
 and confined/native row paths remain **uncompiled/unrun**. H3/H4/H6 are incomplete;
-MOR rows, writes and Generate are unavailable. Default Parquet remains unchanged.
+MOR acceptance, writes and Generate remain unavailable. Default Parquet remains unchanged.
 Earlier properties/raw native acceptance is not reused for this candidate.
 
 Every Open captures literal `.hoodie/hoodie.properties` through the original
@@ -274,13 +276,16 @@ covered Session audit/admission. A candidate is not a Snapshot, framed log,
 writer/physical schema, stored record identity or row admission. Every MOR error
 aborts the whole attempt without raw/base-only fallback. Retention/output/page/
 source/FD limits and SDK/funding/capability/dependency contracts are not widened.
-The actual common Query binder explicitly refuses MOR Rows/Preview/Query until
-real P/W/checked-record/merge integration; COW continues through its old path.
+The common Query/Preview binder chooses the complete MOR path from actual
+candidate presence, without fallback after a failed admission. Original-P Plan
+preparation and full original-W records/typed deletes/selection are now connected;
+COW retains its existing path. An independent Rows operation has no inferred
+columns, count or Open Snapshot. All new combined execution remains unrun.
 
-All ten capture unit drafts, ten ownership/document/revision/eligibility/refusal
-unit drafts, and real ordinary-Open source/drop/native gates remain UNCOMPILED/
-UNRUN. Two additional real generated-factory compatibility test functions are
-unregistered drafts under checks/mor_raw_compatibility; see its README. Source/hash/patch checks
-are not acceptance. [MOR_CANDIDATE.md](MOR_CANDIDATE.md) identifies exact read-only private fields
-and missing P/W metadata framing/schema/record stages; no authorization getter
-or caller-supplied row permission is introduced.
+Capture, ownership/document/revision/eligibility and new P/W/identity/row-slice
+unit tests, plus real ordinary-Open/source/drop/native gates, remain UNCOMPILED/
+UNRUN at this combined source. Both real generated-factory raw-compatibility
+functions are registered in the existing DefaultWorker Hudi Host module; see
+checks/mor_raw_compatibility. Registration/source/hash checks are not execution.
+[MOR_CANDIDATE.md](MOR_CANDIDATE.md) maps existing private evidence; no SDK
+constructor, authorization getter or caller-supplied row permission is added.

@@ -4,7 +4,7 @@
 //! schema normalization occurs. The Query keeps its observed physical schema.
 //! A physical required field is contained by a nullable logical declaration;
 //! a nullable physical field cannot satisfy a required logical declaration.
-use super::ranges::{HeldRange, ReadError, ReadState};
+use super::ranges::{Control, HeldRange, ReadError, ReadState};
 use super::read_allocation::ReadAllocation;
 use crate::{HudiSession, cow_capture::CowScope};
 use arrow_schema::{DataType, Field, FieldRef, SchemaRef, TimeUnit};
@@ -267,54 +267,91 @@ impl<C: PhysicalControl<Error = ReadError>> Compare<'_, C> {
         }
     }
 }
+/// Input-wide MOR schema work includes original JSON/schema parser steps and
+/// the same comparison walker; COW continues through a fresh original counter.
+pub(super) struct MorWork {
+    used: usize,
+}
+impl MorWork {
+    pub(super) fn new() -> Self {
+        Self { used: 0 }
+    }
+    fn remaining(&self) -> usize {
+        cow_schema::MAX_WORK_STEPS.saturating_sub(self.used)
+    }
+    fn take(&mut self, n: usize) -> Result<(), Error> {
+        self.used = self
+            .used
+            .checked_add(n)
+            .filter(|n| *n <= cow_schema::MAX_WORK_STEPS)
+            .ok_or_else(|| refused("hudiQueryBudgetExceeded", "mor-schema-work"))?;
+        Ok(())
+    }
+}
+fn compare_root<C: PhysicalControl<Error = ReadError>>(
+    logical: &OwnedSchema,
+    physical: &SchemaRef,
+    populated: bool,
+    full_stored: bool,
+    control: &mut C,
+    used: &mut usize,
+) -> Result<(), Error> {
+    let mut walk = Compare {
+        logical,
+        control,
+        work: *used,
+    };
+    let result = (|| {
+        walk.step(1)?;
+        let all: &[FieldRef] = physical.fields();
+        let mut fields = all;
+        if fields.len() > cow_schema::MAX_FIELDS + META.len() {
+            return Err(mismatch("record-fields"));
+        }
+        if populated {
+            if fields.len() < META.len() {
+                return Err(mismatch("metadata-fields"));
+            }
+            for (field, name) in fields[..META.len()].iter().zip(META) {
+                walk.step(
+                    field
+                        .name()
+                        .len()
+                        .checked_add(name.len())
+                        .and_then(|n| n.checked_add(1))
+                        .ok_or_else(|| mismatch("metadata-fields"))?,
+                )?;
+                if field.name() != name || field.data_type() != &DataType::Utf8 {
+                    return Err(mismatch("metadata-fields"));
+                }
+            }
+            fields = &fields[META.len()..];
+        }
+        for field in fields {
+            walk.step(
+                field
+                    .name()
+                    .len()
+                    .checked_add(1)
+                    .ok_or_else(|| mismatch("field-name"))?,
+            )?;
+            if field.name().starts_with("_hoodie_") {
+                return Err(refused("hudiUnsupportedSchema", "reserved-data-field"));
+            }
+        }
+        walk.record(0, if full_stored { all } else { fields }, 0)
+    })();
+    *used = walk.work;
+    result
+}
+
 fn compare<C: PhysicalControl<Error = ReadError>>(
     logical: &OwnedSchema,
     physical: &SchemaRef,
     populated: bool,
     control: &mut C,
 ) -> Result<(), Error> {
-    let mut walk = Compare {
-        logical,
-        control,
-        work: 0,
-    };
-    walk.step(1)?;
-    let mut fields: &[FieldRef] = physical.fields();
-    if fields.len() > cow_schema::MAX_FIELDS + META.len() {
-        return Err(mismatch("record-fields"));
-    }
-    if populated {
-        if fields.len() < META.len() {
-            return Err(mismatch("metadata-fields"));
-        }
-        for (field, name) in fields[..META.len()].iter().zip(META) {
-            walk.step(
-                field
-                    .name()
-                    .len()
-                    .checked_add(name.len())
-                    .and_then(|n| n.checked_add(1))
-                    .ok_or_else(|| mismatch("metadata-fields"))?,
-            )?;
-            if field.name() != name || field.data_type() != &DataType::Utf8 {
-                return Err(mismatch("metadata-fields"));
-            }
-        }
-        fields = &fields[META.len()..];
-    }
-    for field in fields {
-        walk.step(
-            field
-                .name()
-                .len()
-                .checked_add(1)
-                .ok_or_else(|| mismatch("field-name"))?,
-        )?;
-        if field.name().starts_with("_hoodie_") {
-            return Err(refused("hudiUnsupportedSchema", "reserved-data-field"));
-        }
-    }
-    walk.record(0, fields, 0)
+    compare_root(logical, physical, populated, false, control, &mut 0)
 }
 
 /// Called directly by the private binder. It parses the ORIGINAL latest source
@@ -327,7 +364,27 @@ pub(super) fn admit(scope: &ReadAllocation<ReadState>, physical: &SchemaRef) -> 
     }
     .ok_or_else(|| refused("hudiSchemaUnavailable", "empty-physical-recipe"))?;
     let (_, mut control) = HeldRange::planning(scope, member).map_err(Error::Read)?;
-    let json_limits = outer_limits();
+    admit_outer(
+        encoded,
+        expected_decoded,
+        physical,
+        || meta_fields(&scope.get().session),
+        &mut control,
+        None,
+    )
+}
+fn admit_outer<C: PhysicalControl<Error = ReadError>, F: FnOnce() -> Result<bool, Error>>(
+    encoded: &[u8],
+    expected_decoded: usize,
+    physical: &SchemaRef,
+    population: F,
+    control: &mut C,
+    mut work: Option<&mut MorWork>,
+) -> Result<(), Error> {
+    let mut json_limits = outer_limits();
+    if let Some(work) = work.as_ref() {
+        json_limits.max_work_steps = work.remaining();
+    }
     let index_quote = json::index_storage_quote::<ReadError>(encoded.len(), &json_limits)
         .map_err(json_failure)?;
     let index_permit = control.reserve(index_quote as u64).map_err(Error::Read)?;
@@ -342,7 +399,13 @@ pub(super) fn admit(scope: &ReadAllocation<ReadState>, physical: &SchemaRef) -> 
     if text.decoded_len() != expected_decoded {
         return Err(malformed("schema-source-span"));
     }
-    let limits = cow_schema::Limits::default();
+    if let Some(work) = work.as_mut() {
+        work.take(index.stats.work_steps)?;
+    }
+    let mut limits = cow_schema::Limits::default();
+    if let Some(work) = work.as_ref() {
+        limits.work_steps = work.remaining();
+    }
     let quote = cow_schema::storage_quote(text, &limits)
         .map_err(|_| refused("hudiQueryBudgetExceeded", "latest-schema-storage"))?;
     let semantic_permit = control
@@ -350,17 +413,81 @@ pub(super) fn admit(scope: &ReadAllocation<ReadState>, physical: &SchemaRef) -> 
         .map_err(Error::Read)?;
     let logical =
         cow_schema::inspect(text, &limits, || control.checkpoint()).map_err(declaration_failure)?;
-    let result = compare(
-        &logical,
-        physical,
-        meta_fields(&scope.get().session)?,
-        &mut control,
-    );
+    let populated = population()?;
+    let result = if let Some(work) = work.as_mut() {
+        work.take(logical.stats().work_steps)?;
+        compare_root(
+            &logical,
+            physical,
+            populated,
+            false,
+            control,
+            &mut work.used,
+        )
+    } else {
+        compare(&logical, physical, populated, control)
+    };
     drop(logical);
     drop(semantic_permit);
     drop(index);
     drop(index_permit);
     result
+}
+
+/// Latest user schema is an actual captured outer JSON token located by the
+/// completed MOR projection. No Properties/create.schema or empty-schema path.
+pub(super) fn admit_mor_latest(
+    scope: &ReadAllocation<ReadState>,
+    token: &super::mor_plan::SchemaToken,
+    physical: &SchemaRef,
+    work: &mut MorWork,
+) -> Result<(), Error> {
+    let bytes = scope
+        .get()
+        .session
+        .source
+        .metadata_bytes(token.member)
+        .map_err(|_| malformed("mor-latest-source"))?;
+    let encoded = bytes
+        .get(token.range.clone())
+        .ok_or_else(|| malformed("mor-latest-span"))?;
+    let mut control = Control::planning(scope).map_err(Error::Read)?;
+    admit_outer(
+        encoded,
+        token.decoded_len,
+        physical,
+        || Ok(true),
+        &mut control,
+        Some(work),
+    )
+}
+/// Genuine full stored writer/TABLE header, including the fixed five meta
+/// fields. Borrowed-inner parser and the same walker compare all real fields.
+pub(super) fn admit_mor_writer(
+    scope: &ReadAllocation<ReadState>,
+    header: &[u8],
+    physical: &SchemaRef,
+    work: &mut MorWork,
+) -> Result<(), Error> {
+    let mut control = Control::planning(scope).map_err(Error::Read)?;
+    let limits = cow_schema::Limits {
+        work_steps: work.remaining(),
+        ..Default::default()
+    };
+    let quote = cow_schema::inner_storage_quote(header.len(), &limits)
+        .map_err(|_| refused("hudiQueryBudgetExceeded", "writer-schema-storage"))?;
+    let _original = control
+        .reserve(quote.peak_requested_bytes as u64)
+        .map_err(Error::Read)?;
+    let logical = cow_schema::inspect_inner(
+        header,
+        cow_schema::InnerSchemaForm::FullStoredMetadata,
+        &limits,
+        || control.checkpoint(),
+    )
+    .map_err(declaration_failure)?;
+    work.take(logical.stats().work_steps)?;
+    compare_root(&logical, physical, true, true, &mut control, &mut work.used)
 }
 
 #[cfg(test)]

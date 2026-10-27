@@ -101,6 +101,16 @@ recipes lack an admitted physical schema and refuse rows. The helper's explicit
 [v6 physical subset](../crates/prisena-parquet-admission/README.md#explicit-inventoried-hudi-v6-physical-option-source-implementation-unbuilt)
 and [logical subset](../crates/prisena-hudi/COW_SCHEMA.md) bound compatibility.
 
+The combined H4 source also captures a narrow v6/1 MOR candidate through the
+same original Open C/input. Open admits no merged Snapshot. The common binder
+chooses the full MOR path, preparing metadata/profile/latest/writer/physical
+schemas under original P, then complete checked records, typed Delete-v3 and one
+input-wide legacy overwrite merge under actual W before output. Every failure
+aborts without base-only fallback. A separate Rows operation has no inferred
+columns/count. [The native planning and producer guides](../plugins/formats/hudi/native/MOR_CANDIDATE.md)
+own source, work, shared read and alias limits. All combined MOR paths remain
+UNCOMPILED/UNRUN; earlier pure/native metadata results do not qualify them.
+
 Only `hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
 Job, one thread/partition and batch size 1,024. It uses the actual context/Task/runtime
 and ordinary read_table Snapshot. Rows windows accept limit 1–100 within the Job

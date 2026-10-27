@@ -31,7 +31,10 @@ its one original FrozenTableInput and independent mor:Option<FrozenMorCandidate>
 The candidate's actual Vec/String capacities are audited once; the real Session
 shell counts its inline storage. The separate revision domain states candidate
 coverage, not a merged Snapshot. The existing generic Properties/Timeline/Raw
-Document only replaces fixed scope/warning values and adds no Rows page/catalog.
+Document replaces fixed scope/warning values and offers one separate Rows
+operation for nonempty candidates, without a new page/catalog/schema/count or
+an admitted Open Snapshot. The existing disjoint COW Document working quote
+covers its fixed Block/text constructor upper.
 
 Actual payloads precede original working guards on every construction error or
 unwind. Their same test-only after-payload probe moves with them into HudiSession,
@@ -44,25 +47,25 @@ value owner. Actual FD/account-zero/source retirement are separate pending gates
 
 ## Scope and remaining gates
 
-Both common Query and local Preview/Rows binders inspect actual owner/source
-identity, then explicitly refuse a retained MOR candidate before P/provider/
-reader construction. No MOR Some profile, base-only provider, P/W producer,
-physical/schema/record-key/deletion admission or merge is enabled. The native
-profile-identity packet is not installed. Actual P/W consumers remain the next
-source slice; no dummy reads or lint suppressions stand in for their use of the
-retained evidence. The now-present leaf inner-schema,
-range-framing and typed-delete extensions are not invoked by native Open.
-[MOR_CANDIDATE.md](MOR_CANDIDATE.md) maps the real held IDs, observed lengths,
-metadata source spans and missing planning/working evidence without an SDK getter.
+The common Query and local Preview/Rows binder validates actual owner/source
+identity and selects MOR only from this retained candidate. It now invokes
+original-P metadata/profile/latest/writer/physical schema preparation and the
+complete original-W snapshot producer. Source-derived private Plan data grants
+no independent permission. Every admission failure aborts the operation without
+raw/base-only fallback; COW keeps its original implementation. The existing
+Some Preview profile and shared SQL executor are used unchanged. See
+[MOR_PLANNING.md](MOR_PLANNING.md), [MOR_ROWS.md](MOR_ROWS.md) and
+[MOR_CANDIDATE.md](MOR_CANDIDATE.md). These combined paths are UNCOMPILED/UNRUN.
 
 The imported ten capture tests and ten Open ownership/document/revision/
 eligibility/refusal unit drafts are UNCOMPILED/UNRUN. Two additional real-factory
-raw-compatibility test functions remain unregistered under
-checks/mor_raw_compatibility. This task does not modify the DefaultWorker harness. Seven capture hosted contract bodies remain
+raw-compatibility test functions are registered as a child module of the
+existing DefaultWorker Hudi Host tests; both remain UNRUN. See
+checks/mor_raw_compatibility. Seven capture hosted contract bodies remain
 unwired, and six actual-Open obligations require the real generated factory:
 complete discovery/member binding, every error/cancel/source-mutation prefix,
 Document/retention/publication failures, last-readable-alias admission/FD cleanup,
-MOR refusals including scan-bypassing SQL, and actual allocator/ABI/native cohort
+MOR admission/refusals including scan-bypassing SQL, and actual allocator/ABI/native cohort
 limits plus COW regressions. The after-payload observers use real Tree/Vec/String
 payloads, the actual CaptureRuntime and original SessionAdmission headroom; generic
 covered tests do not fabricate a native source/Job or qualify ordinary Open.

@@ -1,4 +1,4 @@
-//! Candidate H3 Preview over the real local LiveRead context.
+//! Candidate COW/MOR Snapshot Preview over the real local LiveRead context.
 //!
 //! The selected helper, source/value P/W, local Some profile, output storage
 //! and combined native cohort await qualification before adoption.
@@ -27,8 +27,9 @@ const LOCAL_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Explicit first Hudi local profile. This is a compiled source policy, not a
 /// user-selected allowance or a claim to account for all global heap/engine
-/// constructors. Existing source P (~130MiB) and one W (~72MiB) fit together;
-/// actual framework and output overlap must still pass the real Some cohort.
+/// constructors. COW and MOR each derive their own original P/W composition;
+/// every admission must fit the same actual pool alongside framework/output
+/// overlap and pass the real Some cohort. No component maxima imply success.
 pub(super) fn profile(operation: &str) -> Option<LocalLiveReadProfile> {
     if operation != OPERATION {
         return None;

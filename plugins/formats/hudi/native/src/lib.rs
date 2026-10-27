@@ -92,7 +92,7 @@ fn table_input_limits() -> TableInputLimits {
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
 const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
 const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Open does not read Parquet rows. Preview and Query validate independently against the latest captured schema and checked physical subset; unsupported profiles refuse. Later ordinary commits do not advance this recipe; required source changes fail verification.";
-const MOR_WARNING: &str = "Frozen MOR candidate members only: the complete bounded namespace and empty Required archive were observed; actual base/log members are held Required with observed witnesses. Log bodies, framing, writer/physical schemas, stored record identities and a merged Snapshot are not admitted. Rows, Preview and Query refuse until real P/W and checked records are integrated. No base-only fallback is used.";
+const MOR_WARNING: &str = "Frozen MOR candidate members only: Open observed the complete bounded namespace and empty Required archive, and holds actual base/log members with observed witnesses. Open admits no merged Snapshot or row count. Preview and Query separately validate the finite legacy overwrite profile, complete log framing, writer/physical schemas and stored identities before the complete merge; unsupported or failed admission refuses the operation without base-only fallback.";
 const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
 
 pub(crate) struct HudiAdapter {
@@ -582,8 +582,8 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             },
         )?;
-        if captured_sources.mor.is_some() {
-            document::append_mor(&mut document, || {
+        if let Some(candidate) = &captured_sources.mor {
+            document::append_mor(&mut document, !candidate.origins.is_empty(), || {
                 runtime.check_live().map_err(capture_failure)?;
                 context.authorize_read_attempt()
             })?;
