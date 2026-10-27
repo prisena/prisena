@@ -46,6 +46,15 @@ function rejection(value: unknown): string {
   throw new Error("the declaration was accepted");
 }
 
+test("frontend local picker eligibility comes from generated declaration sources", () => {
+  const repository = fixture([manifest({ sources: ["remote"] })]);
+  try {
+    const generated = renderOutputs(repository.root).find((file) => file.path === OUTPUTS.manifests)!.content;
+    expect(generated).toMatch(/"sources": \[\s*"remote"\s*\]/);
+    expect(generated).not.toContain('"localFile"');
+  } finally { repository.close(); }
+});
+
 test("native file read lease is bounded, literal and generated only into native declarations", () => {
   const native = { adapter: "CsvProbeAdapter", fileReadLease: { mode: "sharedOfdWholeFile", maximumSourceBytes: 1024, absentSuffixes: [".wal", ".wal.checkpoint", ".wal.recovery"] } };
   const parsed = parseManifest(manifest({ native }));

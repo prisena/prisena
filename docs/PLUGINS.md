@@ -22,12 +22,15 @@ adoption and generic database bindings before support claims. Its metadata-only
 selection has scoped ARM native verification at `b99d1001`
 ([record](research/duckdb-metadata-native-verification-20261027.md)), including
 source/refusal/lifetime and normal-Quit behavior. Automated cohorts and proposed
-ADR-0218's native resource boundary remain separate; Preview and Query are
-undeclared until their actual P5 readers and gates are complete.
+ADR-0218's native resource boundary remain separate. Current P5 declares and
+wires selected-table Preview and schema-qualified Query; these are source
+candidates whose new Open/hint/row Job entrypoints and native workflow are unrun.
 
 The [P5 source candidate](research/duckdb-row-source-candidate-20261027.md) now
 contains projected native scans, bounded selected-table windows and DataFusion
-providers behind test-only adapter modules. It uses the one canonical
+providers wired through the real adapter and generated declaration. Open emits
+`Some(queryCatalog)`, including an explicit empty catalog when none is eligible;
+whole-catalog bounds refuse rather than publish a partial callable set. It uses the one canonical
 `QueryTableGuard::retained_value_owner` handoff from
 [accepted ADR-0222](https://github.com/prisena/prisena/blob/main/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md),
 with no second public retirement callback. The original admitted value-only Arc
@@ -35,8 +38,10 @@ survives planning, retention, encoding and complete bound-Job teardown; wrappers
 forward the same hold. Raw buffer/Array/timezone/weak aliases retain separate
 original covering ownership. Source shutdown/final verification still precedes
 publication, and actual Job account-zero remains the terminal authority. These
-source and metadata checks grant no new declared Preview/Query capability or
-native acceptance.
+mechanisms do not turn declaration wiring into runtime/native acceptance.
+The 303/four-ignored component checks and frontend build at `005e7bb8` qualify
+the older test-only phase; actual submitted DuckDB Open/hint/Preview/Query and
+new Hosted tests remain to run.
 
 **Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
@@ -74,7 +79,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
-| `duckdb` | Open and paged retained Metadata Preview; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); scoped ARM native metadata workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)); no Preview, Query or Generate |
+| `duckdb` | Open, paged retained Metadata Preview, selected-table Data Preview and schema-qualified Query declared; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); new Open/hint/row entrypoints are unrun source candidates. Older ARM native qualification is metadata-only at `b99d1001` ([record](research/duckdb-row-source-candidate-20261027.md)); no Generate/writes |
 
 Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
 profiles; ordinary SQL uses the common current-Task/source-funded binding.
@@ -3478,6 +3483,18 @@ selection refusal until application restart (complete Host shutdown); owner
 retirement and slot reuse cannot erase that refusal. Existing cleanup and Job
 cancellation remain available.
 No current repository declaration uses a directory picker yet.
+
+The native File menu's **Open File…** uses one file picker with the qualified
+Open operations of the current requestable local-file producers. Static
+`sources` in the generated frontend manifest filters presentation only; the
+Host still recognizes the selected object and validates the chosen operation's
+real source authority. A failed or remote-only format is omitted without
+substituting another producer for that format. Native default/identity changes
+that cannot be validated refuse the request; no fallback reader is tried.
+The recognized format and returned target determine the published File Tab.
+Explicit format/Start commands keep their one-format picker; directory and
+`tableWithMetadata` selection are unchanged. Browser Mock has no real picker
+and replays one recorded local-file target, which supplies no native proof.
 
 Recognition rules come from each plugin's declaration, reach the Host through
 `--describe`, and are compiled at admission (`recognition.rs`). A file

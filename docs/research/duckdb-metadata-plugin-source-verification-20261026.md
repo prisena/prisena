@@ -174,8 +174,11 @@ order 90. The complete [ARM native metadata record](duckdb-metadata-native-verif
 binds clean `b99d1001`, exact signed pair/archive hashes, actual metadata and
 refusal/recovery, rename/Open Latest, native appearances/minimum window,
 source/lock retirement, Parquet Query/Generate regression, Worker-loss/Retry
-and ordinary-Quit/exact-scratch observations. Older resize and incorrect
-Parquet-route attempts are excluded explicitly.
+and ordinary-Quit/exact-scratch observations. Earlier resize attempts remain
+excluded. Parquet-only generic-picker attempts recognized DuckDB but lacked its
+qualified Open operation; they refused before source admission or Worker
+dispatch, rather than parsing the database with a Parquet reader. Those
+attempts are excluded explicitly.
 
 Those GUI/process results close that intermediate native workflow. The 31/1,
 8/1 and five Hosted results above retain their original artifact/feature
