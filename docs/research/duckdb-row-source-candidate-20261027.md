@@ -151,3 +151,44 @@ app/Worker Preview/Query/cancel/retained-Run/source-change/recovery/Quit workflo
 Native minimum-window and all appearances, FD/lock/scratch retirement, and final
 independent review remain required. Historical P4 components and P3 native
 Parquet results do not qualify this DuckDB row source.
+
+
+## First executed component checkpoint
+
+The preceding source-only checkpoint is historical. On 2026-10-27, clean
+`0077af669b49ab921c745993cc9022f1cbc999a1`, lock SHA-256
+`340c7e9d7f7c3bef22bfe79e9ddc63e5584b98ac5a82e348f94d0ed45f5e44e1`,
+was compiled with Rust 1.98.1, macOS ARM, deployment minimum 26.0, debug info
+and incremental compilation disabled, offline and one Cargo job. A natural
+unified no-run build selected the leaf, DuckDB adapter, SDK, Query and selected
+Parquet/DuckDB Worker test cohort. All five test executables linked; no new
+DuckDB core C++ compilation occurred, and the core/owned bridge archive hashes
+matched the [P4 native record](duckdb-metadata-native-verification-20261027.md).
+This is a test-feature cohort, including SDK remote/test-support and existing
+Worker dev-dependencies, rather than a claim about every production graph.
+
+The actual leaf suite passed 56 tests, with one private subprocess entrypoint
+ignored. The plugin attempt passed 18 and failed 12, with one helper ignored.
+Its first failure was a test expecting `unsupportedRows` where the leaf's public
+mapping correctly returned `duckdbRowsUnavailable`; the remaining eleven failed
+to acquire the poisoned fixture lock. The batch stopped before SDK/Query
+execution. The expectation is corrected without changing production semantics,
+the fixture mutex or the no-read sentinel; a fresh complete run remains required.
+Local evidence is `.scratch/p5-component-verification-0077af66/`.
+
+The first build attempt had stopped safely on a resource-monitor assertion,
+before the successful natural continuation. Apple's [vm_stat source](https://github.com/apple-oss-distributions/system_cmds/blob/main/vm_stat/vm_stat.c#L124-L129)
+shows that its printed free count already excludes speculative pages. The
+monitor now credits printed free plus inactive pages, preserving the previous
+numeric estimate and all disk/memory thresholds. Its original helper, failed
+attempt and corrected parser verification are retained separately; no historic
+result is rewritten.
+
+Later source adds explicit persisted C API float-bit comparison, typed Preview
+integer/empty/NULL checks and provider/DataFusion-to-shared-IPC scalar checks.
+Those new Rust tests have not executed at this checkpoint. The local IPC test
+is not a Worker Query header or Submitted Job proof. The corresponding frontend
+fix preserves `-0` text and original BigInt sort keys; three focused Bun suites
+pass 28 tests and 168 assertions after their failing counterexamples were
+observed. Full frontend checks, the new Rust cases, activation, actual Hosted
+rows and the matched application workflow remain separate gates.
