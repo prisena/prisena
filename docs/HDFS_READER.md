@@ -28,6 +28,8 @@ Native libraries come only from the known selected build/bundle cohort, never a 
 
 The intended OS no-KDC/default-file/DNS guarantee applies to the **credential-holding Reader role** and requires real execution. The ordinary S3-capable Format Worker keeps its broad network permission but holds no HDFS service keys. This does not claim KDC denial for every app process, isolation of already delivered bytes from Format Worker egress, remote binary attestation or cryptographic Job/path restriction of a service credential.
 
+Under [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md), the frozen DN connect tuples refer only to explicitly mapped GSS listeners. The NN-advertised ordinary transfer tuple is discovery data, not an additional Reader network grant. The actual port-specific confinement must also deny the ordinary endpoint, even on the same host/IP; no role switch or retry broadens that grant. Exact SPN authentication does not cryptographically bind a port or attest a server binary. This adds a qualification requirement, not implemented Reader or server enforcement.
+
 ## Private transport and first ceilings
 
 These are independent versioned admission ceilings, **not implemented bounds or supported capacity measurements**. Smaller actual headroom, total account payment and source-guide bounds can refuse earlier. No promise that all maxima coexist; no truncation, uncharged error buffer or fixture-derived constructor allowance.

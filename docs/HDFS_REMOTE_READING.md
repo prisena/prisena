@@ -44,6 +44,8 @@ Logical endpoint checks do not claim an OS firewall. Current `Confinement.networ
 
 The source kernel permits only read-only `getLocatedFileInfo` and `getListing` application RPCs to that fixed NN; their explicit SASL/RPC framing is separately checked. No writer/lease-renewal/delegation-token, hidden server-default/data-encryption-key, HA/observer/failover, redirect or alternate-namespace RPC path is admitted. Host KDC exchange has its separate bounded acquisition authority. Validate response call IDs, method/status coherence and all byte/string/correlation fields before use.
 
+[ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) select an independent GSS-only READ_BLOCK listener beside the ordinary Hadoop endpoint. Keep NN advertisement stock, explicitly map advertised endpoint to GSS connect endpoint/SPN and freeze only the latter in Reader connection authority. Neither metadata, a port number nor successful GSS attests the server binary. Ordinary legacy permission does not authorize client downgrade, endpoint expansion or a new source baseline. New server/coexistence and actual client/Reader qualification remain open.
+
 ## First policy ceilings
 
 All limits are independent, versioned constructor/operation acceptance ceilings. Aggregate byte/work/native headroom can refuse earlier; no promise that all maxima coexist. A larger valid file/cluster may be unsupported under this policy and receives an actionable limit error. No silent vector truncation or partially paid collection is permitted. HDFS uses native fields, never HTTP attempt/body or S3 ETag fields.
