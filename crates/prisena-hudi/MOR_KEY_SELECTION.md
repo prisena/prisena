@@ -1,3 +1,7 @@
+Current MOR integration shares the private core with a new typed-delete entry.
+That refactored source and its new/differential tests are UNCOMPILED/UNRUN here;
+the original qualification below remains bound to `2f6cc97b`.
+
 # Bounded legacy MOR key selection
 
 All twelve cases pass within the Hudi151 / JSON21 run and strict all-target
@@ -43,3 +47,29 @@ Pure compile/test/strict, source reviews and requested-Layout cases are recorded
 above. Before native adoption, independent typed row oracles and actual
 physical/schema/source/merge/PW/aliases/Worker/native gates remain required.
 This draft grants no native rows and does not complete Hudi read-only support.
+
+## Typed dedicated-delete entry
+
+`visit_changes(base, logs, limits, checkpoint, visitor)` takes original
+RowIdentity bases and `LogChange::{Data, DedicatedDelete}`. DeleteIdentity
+retains key/partition/group plus the exact
+[Delete V3 ordering enum](DELETE_V3.md). Complete identity/duplicate/group
+validation and a metered typed-order scan precede selection. Null refuses;
+Integer0 and every Long value remain distinct declarations. With one LOG change
+per key, a dedicated delete suppresses a matching BASE irrespective of BASE
+ordering; an unknown-key delete emits no row. Data+Delete, Delete+Data, repeated
+Delete and every other repeated LOG key refuse before output. Multi-LOG
+precombine and row markers are unsupported.
+
+Only surviving original Data row indices escape. Log ordinals index the original
+LogChange array, including delete gaps; they always identify Data. Input-row
+stats count BASE identities and all LOG changes, not decoded output rows. SQL
+filters/projections must follow selection. TypedError wraps the existing Error
+or an explicit NullDeleteOrdering; original E remains unchanged. The same
+narrow-only count/text/work limits cover the complete input. No source, payment
+or Arrow row is constructed.
+
+The original12 tests and public legacy API are unchanged. Sixteen new tests and
+a fixed2f source/original12-test differential oracle remain UNRUN, including the
+independent original8-input/3-delete/5-survivor SQL declaration control. Those
+declarations are not actual Parquet-decoded records or a native merge result.

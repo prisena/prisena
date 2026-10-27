@@ -1,3 +1,7 @@
+Current MOR integration adds a shared whole/range transport and new metadata-range
+API. That refactored source and its new tests are UNCOMPILED/UNRUN here. The
+original whole-framer qualification below remains bound to source `2f6cc97b`.
+
 # Bounded format-1 log framing declarations
 
 The thirteen unit cases pass within the integrated Hudi151 / JSON21 run
@@ -120,3 +124,34 @@ owned E identity. A zero-heap quote has no meaningful heap quote-minus-one case;
 bytes/count/depth/work one-less cases are present. Failure-at-first-allocation
 must see zero requests, rather than invent a reservation. All thirteen Rust
 cases passed in the source-bound leaf run linked above.
+
+## Metadata-range framing (unqualified source candidate)
+
+The additive `log_framing::ranges` uses the same private wire core through a
+second closed transport. It reads original prefix/header/trailer bytes through
+bounded exact read-at callbacks and skips opaque content by checked lengths.
+It returns owned actual metadata plus original file/content/header spans, never
+a whole Frame, sparse bytes, payload/schema/row proof or funding/source token.
+Independent prior Layout quote covers the two own Vecs only; the SAME original
+caller P must additionally cover SDK read/error/control overlap and all retained
+metadata capacities. No new SDK account/Task/Job constructor or authority exists.
+
+One Usage spans all attempted members, including failures:64 files,16MiB cached
+extents,128 attempted frames,1024 charged header entries,128KiB charged header
+wire bytes,16MiB declared content extents,4096 exact callbacks,136448 requested
+metadata bytes and4Mi logical work, all narrow-only. Successful exact callback
+bytes are counted separately. Err or unwind records unknown partial delivery;
+original SDK source accounts retain actual delivered/syscall facts. No error-
+prefix getter or zero-delivery inference is introduced. Any Err aborts the
+entire collected attempt. A callback must read the same immutable held member
+using current original P/Job/activity and return original E on failure.
+
+The existing11 immutable fixtures and single requested_layout allocator are
+reused by13 new UNCOMPILED/UNRUN range tests. Their memory source refuses any
+known body-range read and compares original whole-framer metadata. Target09
+requires14 callbacks/2985 bytes; schema2906B is original[59,2965), content8883B
+[2973,11856) is unread. Body-only mutation leaves metadata identical, explicitly
+showing that metadata framing is not checked Parquet, data or snapshot evidence.
+The old13 whole cases are unchanged but must run again against this factored
+source to prove original zero-heap/work/error semantics. Full W body/profile/
+checked rows and source/alias/final/account-zero native gates remain separate.

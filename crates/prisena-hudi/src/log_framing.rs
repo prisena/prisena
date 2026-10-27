@@ -360,12 +360,13 @@ fn add<E>(a: usize, b: usize, offset: usize) -> Result<usize, Error<E>> {
 fn count32<E>(value: u32, offset: usize) -> Result<usize, Error<E>> {
     usize::try_from(value).map_err(|_| Error::Arithmetic { offset })
 }
-struct Meter<C> {
+struct Meter<'u, C> {
     used: usize,
     limit: usize,
     check: C,
+    report: Option<&'u std::cell::Cell<usize>>,
 }
-impl<E, C: FnMut() -> Result<(), E>> Meter<C> {
+impl<E, C: FnMut() -> Result<(), E>> Meter<'_, C> {
     fn checkpoint(&mut self) -> Result<(), Error<E>> {
         (self.check)().map_err(Error::Interrupted)
     }
@@ -383,36 +384,147 @@ impl<E, C: FnMut() -> Result<(), E>> Meter<C> {
             let next = units.min(QUANTUM);
             self.checkpoint()?;
             self.used += next;
+            if let Some(report) = self.report {
+                report.set(self.used);
+            }
             units -= next;
         }
         Ok(())
     }
 }
-struct Parser<'a, 'l, 'm, C> {
-    input: &'a [u8],
+// One wire grammar, two closed transports. Neither trait is a public source
+// constructor or grant; whole bytes and metadata ranges never share Frame types.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct WireSpan {
+    start: usize,
+    end: usize,
+}
+impl WireSpan {
+    fn range(self) -> Range<usize> {
+        self.start..self.end
+    }
+}
+#[derive(Clone, Copy)]
+struct FrameLayout {
+    ordinal: usize,
+    kind: BlockType,
+    wire: WireSpan,
+    header_wire: WireSpan,
+    content: WireSpan,
+    footer_wire: WireSpan,
+    header_count: usize,
+}
+trait WireInput<E> {
+    type Header: Copy;
+    type Frame: Copy;
+    fn length(&self) -> usize;
+    fn empty_header() -> Self::Header;
+    fn fixed<const N: usize>(&mut self, span: WireSpan) -> Result<[u8; N], Error<E>>;
+    fn header(
+        &mut self,
+        key: HeaderKey,
+        wire: WireSpan,
+        value: WireSpan,
+    ) -> Result<Self::Header, Error<E>>;
+    fn frame(
+        &self,
+        layout: FrameLayout,
+        headers: [Self::Header; MAX_HEADER_ENTRIES],
+    ) -> Result<Self::Frame, Error<E>>;
+    fn begin_frame(&mut self, _: usize) -> Result<(), Error<E>> {
+        Ok(())
+    }
+    fn header_count(&mut self, _: usize, _: usize) -> Result<(), Error<E>> {
+        Ok(())
+    }
+    fn header_bytes(&mut self, _: usize, _: usize) -> Result<(), Error<E>> {
+        Ok(())
+    }
+    fn content_bytes(&mut self, _: usize, _: usize) -> Result<(), Error<E>> {
+        Ok(())
+    }
+}
+fn header_text<E>(bytes: &[u8], offset: usize) -> Result<&str, Error<E>> {
+    // Same precharged <=32KiB atomic UTF-8 validation in both transports.
+    std::str::from_utf8(bytes).map_err(|e| Error::Invalid {
+        failure: Failure::HeaderUtf8,
+        offset: offset + e.valid_up_to(),
+    })
+}
+struct Whole<'a>(&'a [u8]);
+impl<'a> Whole<'a> {
+    fn span<E>(&self, span: WireSpan) -> Result<Span<'a>, Error<E>> {
+        let bytes = self.0.get(span.range()).ok_or(Error::Invalid {
+            failure: Failure::Truncated,
+            offset: span.start,
+        })?;
+        Ok(Span {
+            offset: span.start,
+            bytes,
+        })
+    }
+}
+impl<'a, E> WireInput<E> for Whole<'a> {
+    type Header = Header<'a>;
+    type Frame = Frame<'a>;
+    fn length(&self) -> usize {
+        self.0.len()
+    }
+    fn empty_header() -> Self::Header {
+        Header::EMPTY
+    }
+    fn fixed<const N: usize>(&mut self, span: WireSpan) -> Result<[u8; N], Error<E>> {
+        let mut value = [0; N];
+        value.copy_from_slice(self.span(span)?.bytes());
+        Ok(value)
+    }
+    fn header(
+        &mut self,
+        key: HeaderKey,
+        wire: WireSpan,
+        value: WireSpan,
+    ) -> Result<Self::Header, Error<E>> {
+        let value = self.span(value)?;
+        let text = header_text(value.bytes(), value.offset)?;
+        Ok(Header {
+            key,
+            wire: self.span(wire)?,
+            value,
+            text,
+        })
+    }
+    fn frame(
+        &self,
+        layout: FrameLayout,
+        headers: [Self::Header; MAX_HEADER_ENTRIES],
+    ) -> Result<Self::Frame, Error<E>> {
+        Ok(Frame {
+            ordinal: layout.ordinal,
+            kind: layout.kind,
+            wire: self.span(layout.wire)?,
+            header_wire: self.span(layout.header_wire)?,
+            content: self.span(layout.content)?,
+            footer_wire: self.span(layout.footer_wire)?,
+            headers,
+            header_count: layout.header_count,
+        })
+    }
+}
+struct Parser<'u, 'l, 'm, C, I> {
+    input: I,
     limits: &'l Limits,
-    meter: &'m mut Meter<C>,
+    meter: &'m mut Meter<'_, C>,
     at: usize,
     end: usize,
     stats: Measurement,
 }
-impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
+impl<E, C: FnMut() -> Result<(), E>, I: WireInput<E>> Parser<'_, '_, '_, C, I> {
     fn depth(&mut self, depth: usize) -> Result<(), Error<E>> {
         bound(depth, self.limits.depth, Axis::Depth, self.at)?;
         self.stats.depth = self.stats.depth.max(depth);
         Ok(())
     }
-    fn span(&self, start: usize, end: usize) -> Result<Span<'a>, Error<E>> {
-        let bytes = self.input.get(start..end).ok_or(Error::Invalid {
-            failure: Failure::Truncated,
-            offset: start,
-        })?;
-        Ok(Span {
-            offset: start,
-            bytes,
-        })
-    }
-    fn take(&mut self, count: usize) -> Result<Span<'a>, Error<E>> {
+    fn take(&mut self, count: usize) -> Result<WireSpan, Error<E>> {
         let start = self.at;
         let end = add(start, count, start)?;
         if end > self.end {
@@ -422,15 +534,12 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             });
         }
         self.meter.step(add(count, 1, start)?, start)?;
-        let value = self.span(start, end)?;
         self.at = end;
-        Ok(value)
+        Ok(WireSpan { start, end })
     }
     fn number<const N: usize>(&mut self) -> Result<[u8; N], Error<E>> {
-        let value = self.take(N)?;
-        let mut array = [0; N];
-        array.copy_from_slice(value.bytes());
-        Ok(array)
+        let span = self.take(N)?;
+        self.input.fixed(span)
     }
     fn u32(&mut self) -> Result<u32, Error<E>> {
         Ok(u32::from_be_bytes(self.number()?))
@@ -438,7 +547,7 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
     fn u64(&mut self) -> Result<u64, Error<E>> {
         Ok(u64::from_be_bytes(self.number()?))
     }
-    fn header_take(&mut self, start: usize, count: usize) -> Result<Span<'a>, Error<E>> {
+    fn header_take(&mut self, start: usize, count: usize) -> Result<WireSpan, Error<E>> {
         let size = add(self.at - start, count, self.at)?;
         let total = add(self.stats.header_bytes, count, self.at)?;
         bound(size, self.limits.header_bytes, Axis::HeaderBytes, self.at)?;
@@ -448,17 +557,16 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             Axis::TotalHeaderBytes,
             self.at,
         )?;
+        self.input.header_bytes(count, self.at)?;
         let value = self.take(count)?;
         self.stats.header_bytes = total;
         Ok(value)
     }
     fn header_u32(&mut self, start: usize) -> Result<u32, Error<E>> {
-        let value = self.header_take(start, 4)?;
-        let mut array = [0; 4];
-        array.copy_from_slice(value.bytes());
-        Ok(u32::from_be_bytes(array))
+        let span = self.header_take(start, 4)?;
+        Ok(u32::from_be_bytes(self.input.fixed(span)?))
     }
-    fn frame(&mut self) -> Result<Frame<'a>, Error<E>> {
+    fn frame(&mut self) -> Result<I::Frame, Error<E>> {
         let start = self.at;
         self.depth(1)?;
         bound(
@@ -467,7 +575,8 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             Axis::Blocks,
             start,
         )?;
-        if self.take(6)?.bytes() != MAGIC {
+        self.input.begin_frame(start)?;
+        if &self.number::<6>()? != MAGIC {
             return Err(Error::Invalid {
                 failure: Failure::Magic,
                 offset: start,
@@ -485,7 +594,7 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             offset: length_offset,
         })?;
         let end = add(self.at, length_usize, length_offset)?;
-        if end > self.input.len() {
+        if end > self.input.length() {
             return Err(Error::Invalid {
                 failure: Failure::BlockLength,
                 offset: length_offset,
@@ -524,7 +633,8 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             Axis::TotalHeaderEntries,
             header_start,
         )?;
-        let mut headers = [Header::EMPTY; MAX_HEADER_ENTRIES];
+        self.input.header_count(count, header_start)?;
+        let mut headers = [I::empty_header(); MAX_HEADER_ENTRIES];
         let mut seen = 0u16;
         for slot in headers.iter_mut().take(count) {
             self.depth(3)?;
@@ -547,21 +657,20 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             let size = count32(self.header_u32(header_start)?, size_offset)?;
             bound(size, self.limits.value_bytes, Axis::ValueBytes, size_offset)?;
             let value = self.header_take(header_start, size)?;
-            // Byte-work precharge/checkpoints precede this bounded atomic std
-            // UTF-8 operation (at most 32 KiB). No text is decoded or copied.
-            let text = std::str::from_utf8(value.bytes()).map_err(|e| Error::Invalid {
-                failure: Failure::HeaderUtf8,
-                offset: value.offset + e.valid_up_to(),
-            })?;
-            *slot = Header {
+            *slot = self.input.header(
                 key,
-                wire: self.span(entry_start, self.at)?,
+                WireSpan {
+                    start: entry_start,
+                    end: self.at,
+                },
                 value,
-                text,
-            };
+            )?;
         }
         self.stats.header_entries = total;
-        let header_wire = self.span(header_start, self.at)?;
+        let header_wire = WireSpan {
+            start: header_start,
+            end: self.at,
+        };
         let content_length_offset = self.at;
         let content_length = self.u64()?;
         let content_length = usize::try_from(content_length).map_err(|_| Error::Arithmetic {
@@ -587,7 +696,12 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
             });
         }
         self.meter.step(1, content_length_offset)?;
-        let content = self.span(self.at, content_end)?;
+        self.input
+            .content_bytes(content_length, content_length_offset)?;
+        let content = WireSpan {
+            start: self.at,
+            end: content_end,
+        };
         self.at = content_end;
         self.depth(2)?;
         let footer_start = self.at;
@@ -599,7 +713,10 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
                 offset: footer_start,
             });
         }
-        let footer_wire = self.span(footer_start, self.at)?;
+        let footer_wire = WireSpan {
+            start: footer_start,
+            end: self.at,
+        };
         let reverse_offset = self.at;
         let reverse = self.u64()?;
         let expected = length.checked_add(6).ok_or(Error::Arithmetic {
@@ -620,27 +737,30 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
         let ordinal = self.stats.blocks;
         self.stats.blocks += 1;
         self.stats.content_bytes = total;
-        self.end = self.input.len();
-        Ok(Frame {
-            ordinal,
-            kind,
-            wire: self.span(start, end)?,
-            header_wire,
-            content,
-            footer_wire,
+        self.end = self.input.length();
+        self.input.frame(
+            FrameLayout {
+                ordinal,
+                kind,
+                wire: WireSpan { start, end },
+                header_wire,
+                content,
+                footer_wire,
+                header_count: count,
+            },
             headers,
-            header_count: count,
-        })
+        )
     }
     fn walk(
         &mut self,
         emit: bool,
-        visitor: &mut impl FnMut(Frame<'a>) -> Result<(), E>,
+        visitor: &mut impl FnMut(I::Frame) -> Result<(), E>,
     ) -> Result<Measurement, Error<E>> {
-        while self.at < self.input.len() {
+        while self.at < self.input.length() {
+            let start = self.at;
             let frame = self.frame()?;
             if emit {
-                self.meter.step(1, frame.wire.offset)?;
+                self.meter.step(1, start)?;
                 visitor(frame).map_err(Error::Visitor)?;
             }
         }
@@ -648,30 +768,40 @@ impl<'a, E, C: FnMut() -> Result<(), E>> Parser<'a, '_, '_, C> {
         Ok(self.stats)
     }
 }
-fn walk<'a, E, C: FnMut() -> Result<(), E>>(
-    source: &'a [u8],
+fn walk_input<E, C: FnMut() -> Result<(), E>, I: WireInput<E>>(
+    input: I,
     limits: &Limits,
-    meter: &mut Meter<C>,
+    meter: &mut Meter<'_, C>,
     emit: bool,
-    visitor: &mut impl FnMut(Frame<'a>) -> Result<(), E>,
+    visitor: &mut impl FnMut(I::Frame) -> Result<(), E>,
 ) -> Result<Measurement, Error<E>> {
+    let len = input.length();
     let mut parser = Parser {
-        input: source,
+        input,
         limits,
         meter,
         at: 0,
-        end: source.len(),
+        end: len,
         stats: Measurement {
-            input_bytes: source.len(),
+            input_bytes: len,
             ..Measurement::default()
         },
     };
     parser.walk(emit, visitor)
 }
+fn walk<'a, E, C: FnMut() -> Result<(), E>>(
+    source: &'a [u8],
+    limits: &Limits,
+    meter: &mut Meter<'_, C>,
+    emit: bool,
+    visitor: &mut impl FnMut(Frame<'a>) -> Result<(), E>,
+) -> Result<Measurement, Error<E>> {
+    walk_input(Whole(source), limits, meter, emit, visitor)
+}
 fn measured<'a, E, C: FnMut() -> Result<(), E>>(
     source: &'a [u8],
     limits: &Limits,
-    meter: &mut Meter<C>,
+    meter: &mut Meter<'_, C>,
 ) -> Result<Measurement, Error<E>> {
     meter.checkpoint()?;
     let mut ignore = |_: Frame<'a>| Ok(());
@@ -697,6 +827,7 @@ pub fn measure<E>(
         used: 0,
         limit: limits.work_steps,
         check: checkpoint,
+        report: None,
     };
     measured(source, limits, &mut meter)
 }
@@ -717,6 +848,7 @@ pub fn visit<'a, E>(
         used: 0,
         limit: limits.work_steps,
         check: checkpoint,
+        report: None,
     };
     let mut result = measured(source, limits, &mut meter)?;
     let remaining = result
@@ -734,3 +866,7 @@ pub fn visit<'a, E>(
 #[cfg(test)]
 #[path = "log_framing_tests.rs"]
 mod tests;
+
+/// Owned framing metadata over exact read-at callbacks; no content bytes.
+#[path = "log_framing_ranges.rs"]
+pub mod ranges;

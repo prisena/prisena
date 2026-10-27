@@ -1,0 +1,1 @@
+Original Apache Hudi-rs cc5365b59a4fc84051718fbb40abe2dd444ce0ba MOR source bytes; see FIXTURE_PROVENANCE.json and original LICENSE/NOTICE. Raw type5 header SCHEMA span59..2965 is2906B, preserved exactly. The latest-user string is a separate explicitly decoded test source. All14 Rust tests UNCOMPILED/UNRUN; no source/payment/physical/record authority.

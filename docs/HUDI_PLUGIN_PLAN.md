@@ -417,3 +417,11 @@ probe or old acceptance is relabelled as new native evidence.
   exact source/origins and finite resource window. Main dependency alignment
   remains pending before merging #810. This qualifies no native MOR source,
   checked records, deletes, snapshot or Preview/Query; H4 remains incomplete.
+
+- A separate MOR implementation branch now composes the frozen COW/Query bases
+  with the qualified pure foundation, then imports borrowed inner schemas,
+  metadata-range framing, typed Delete V3 declarations and a shared-core
+  delete-aware selector. This combined implementation has only source/format
+  checks; all new Rust, actual records, C/P/W, snapshot and native gates remain
+  unrun. Existing qualified sources retain their original labels. COW #797 and
+  Query prerequisite #772 keep separate frozen verification worktrees.

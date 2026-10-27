@@ -1,6 +1,8 @@
-//! Bounded latest-commit Avro declarations for the inventoried v6 COW profile.
+//! Bounded Avro declaration arenas for the finite v6 COW/MOR profiles.
 //!
-//! Input is the existing validated outer JSON `Text`, not a commit/source token.
+//! Outer input is the existing validated JSON `Text`. The explicit inner entry
+//! borrows original Avro JSON bytes and selects user or full stored-meta shape.
+//! Neither input is a commit/source token.
 //! The shared JSON grammar decodes/indexes it; no DOM, Avro reader, Arrow, I/O,
 //! default application or evolution runs here. Semantic offsets name decoded
 //! schema bytes. Caller source identity, original payment and physical comparison
@@ -193,6 +195,7 @@ struct Definition {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StorageQuote {
+    /// Owned outer decode only; zero for borrowed inner source bytes.
     pub decoded_source_bytes: usize,
     pub json_index_bytes: usize,
     pub node_slots_bytes: usize,
@@ -235,8 +238,31 @@ pub fn storage_quote(outer: Text<'_>, limits: &Limits) -> Result<StorageQuote, Q
     if n > limits.decoded_bytes {
         return Err(QuoteError::Limit("decoded bytes"));
     }
+    quote_parts(n, n, limits)
+}
+/// Allocation-free independent prior quote for borrowed inner Avro JSON.
+/// No outer token or full-source copy is constructed. Caller bytes, callbacks,
+/// errors, stack, allocator overhead and actual application P/W remain separate.
+/// `outer_bytes` has no input to bound here; it still must not widen its ceiling.
+pub fn inner_storage_quote(
+    input_bytes: usize,
+    limits: &Limits,
+) -> Result<StorageQuote, QuoteError> {
+    if !limits.narrow() {
+        return Err(QuoteError::InvalidLimits);
+    }
+    if input_bytes > limits.decoded_bytes {
+        return Err(QuoteError::Limit("decoded bytes"));
+    }
+    quote_parts(input_bytes, 0, limits)
+}
+fn quote_parts(
+    n: usize,
+    owned_source_bytes: usize,
+    limits: &Limits,
+) -> Result<StorageQuote, QuoteError> {
     let mut q = StorageQuote {
-        decoded_source_bytes: layout::<u8>(n)?,
+        decoded_source_bytes: layout::<u8>(owned_source_bytes)?,
         json_index_bytes: json::index_storage_quote::<std::convert::Infallible>(
             n,
             &json_limits(limits, limits.work_steps),
@@ -268,6 +294,7 @@ pub fn storage_quote(outer: Text<'_>, limits: &Limits) -> Result<StorageQuote, Q
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Stats {
+    /// Zero for an original borrowed inner declaration: no outer token exists.
     pub outer_encoded_bytes: usize,
     pub decoded_bytes: usize,
     pub json_nodes: usize,
@@ -317,6 +344,25 @@ impl OwnedSchema {
             )
     }
 }
+/// Caller-selected interpretation of the complete inner declaration. Neither
+/// variant is source/row/payment authority; no meta field is stripped or added.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InnerSchemaForm {
+    /// Reject top-level reserved Hudi metadata, with the original strict attrs.
+    UserFields,
+    /// Require the first five fixed nullable String fields in exact order.
+    /// Only these root fields may additionally have a missing or empty doc.
+    /// Their default remains the original missing-or-null nullable policy.
+    FullStoredMetadata,
+}
+const STORED_METADATA_FIELDS: [&str; 5] = [
+    "_hoodie_commit_time",
+    "_hoodie_commit_seqno",
+    "_hoodie_record_key",
+    "_hoodie_partition_path",
+    "_hoodie_file_name",
+];
+
 struct Meter<F> {
     check: F,
     used: usize,
@@ -356,6 +402,7 @@ struct Walk<'i, 's, F> {
     names: Vec<u8>,
     definitions: Vec<Definition>,
     fields: usize,
+    inner_form: Option<InnerSchemaForm>,
 }
 impl<'s, E, F: FnMut() -> Result<(), E>> Walk<'_, 's, F> {
     fn at(&self, id: usize) -> usize {
@@ -727,6 +774,9 @@ impl<'s, E, F: FnMut() -> Result<(), E>> Walk<'_, 's, F> {
             if at == self.index.node(fields).next {
                 return Err(self.unsupported(fields, "empty record"));
             }
+            // INNER_FORM_BEGIN root-field ordinal only; original mode is None.
+            let mut field_ordinal = 0usize;
+            // INNER_FORM_END
             while at < self.index.node(fields).next {
                 self.meter.charge(1, self.at(at))?;
                 self.fields += 1;
@@ -739,9 +789,37 @@ impl<'s, E, F: FnMut() -> Result<(), E>> Walk<'_, 's, F> {
                 if self.index.node(at).kind != Kind::Object {
                     return Err(self.invalid(at, "record field object"));
                 }
-                self.attributes(at, &["name", "type", "default"])?;
+                // INNER_FORM_BEGIN only the full root's first five can have doc.
+                let stored_meta = out == 0
+                    && self.inner_form == Some(InnerSchemaForm::FullStoredMetadata)
+                    && field_ordinal < STORED_METADATA_FIELDS.len();
+                if stored_meta {
+                    self.attributes(at, &["name", "type", "default", "doc"])?;
+                } else {
+                    // INNER_STRICT_ATTRIBUTES
+                    self.attributes(at, &["name", "type", "default"])?;
+                }
+                // INNER_FORM_END
                 let name_id = self.required(at, "name")?;
                 let name = self.name(name_id, false)?;
+                // INNER_FORM_BEGIN exact root prefix; never name-derived type fill.
+                if stored_meta {
+                    let expected = STORED_METADATA_FIELDS[field_ordinal].as_bytes();
+                    self.meter
+                        .charge(name.len() + expected.len() + 1, self.at(name_id))?;
+                    if &self.names[name.start..name.end] != expected {
+                        return Err(self.invalid(name_id, "stored metadata prefix name/order"));
+                    }
+                } else if out == 0 && self.inner_form.is_some() {
+                    self.meter.charge(8, self.at(name_id))?;
+                    if self.names[name.start..name.end].starts_with(b"_hoodie_") {
+                        return Err(self.unsupported(
+                            name_id,
+                            "reserved field outside stored metadata prefix",
+                        ));
+                    }
+                }
+                // INNER_FORM_END
                 let mut prior = self.nodes[out].child;
                 while let Some(p) = prior {
                     let old = self.nodes[p]
@@ -756,6 +834,22 @@ impl<'s, E, F: FnMut() -> Result<(), E>> Walk<'_, 's, F> {
                 }
                 let type_id = self.required(at, "type")?;
                 let child = self.schema(type_id, depth + 1, repeated, ns, Some(name))?;
+                // INNER_FORM_BEGIN only nullable String and empty optional doc.
+                if stored_meta {
+                    self.meter.charge(1, self.at(type_id))?;
+                    if self.nodes[child].kind != PureNodeKind::String || !self.nodes[child].nullable
+                    {
+                        return Err(
+                            self.unsupported(type_id, "nullable String stored metadata field")
+                        );
+                    }
+                    if let Some(doc) = self.field(at, "doc")? {
+                        if !self.is(doc, "")? {
+                            return Err(self.unsupported(doc, "empty stored metadata field doc"));
+                        }
+                    }
+                }
+                // INNER_FORM_END
                 if self.nodes[out].child.is_none() {
                     self.nodes[out].child = Some(child);
                 }
@@ -768,7 +862,18 @@ impl<'s, E, F: FnMut() -> Result<(), E>> Walk<'_, 's, F> {
                     }
                 }
                 at = self.index.node(at).next;
+                // INNER_FORM_BEGIN field position, not aggregate nested fields.
+                field_ordinal += 1;
+                // INNER_FORM_END
             }
+            // INNER_FORM_BEGIN complete fixed prefix is required in full mode.
+            if out == 0
+                && self.inner_form == Some(InnerSchemaForm::FullStoredMetadata)
+                && field_ordinal < STORED_METADATA_FIELDS.len()
+            {
+                return Err(self.invalid(fields, "complete stored metadata prefix"));
+            }
+            // INNER_FORM_END
             self.nodes[out].next = self.nodes.len();
             Ok(out)
         } else {
@@ -820,8 +925,44 @@ pub fn inspect<E>(
     outer
         .copy_into(&mut decoded, &mut meter.check)
         .map_err(json_error)?;
+    inspect_decoded(&decoded, outer.encoded().len(), quote, limits, meter, None)
+}
+
+/// Inspect ORIGINAL borrowed inner Avro JSON. Form is mandatory and no source
+/// bytes are copied, re-quoted or replaced with a latest user schema. Offsets
+/// name these exact bytes. Full mode preserves all five metadata fields, and
+/// permits empty doc only on that fixed root prefix; UserFields remains strict.
+/// The caller must pay inner_storage_quote from its actual original account
+/// BEFORE calling. This creates only owned declaration arenas, never physical
+/// schema, checked records, source/Complete tokens or original payment authority.
+pub fn inspect_inner<E>(
+    inner: &[u8],
+    form: InnerSchemaForm,
+    limits: &Limits,
+    checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<OwnedSchema, Error<E>> {
+    let mut meter = Meter {
+        check: checkpoint,
+        used: 0,
+        cap: limits.work_steps,
+    };
+    meter.live()?;
+    let quote = inner_storage_quote(inner.len(), limits).map_err(Error::Quote)?;
+    meter.charge(inner.len() + 1, 0)?;
+    inspect_decoded(inner, 0, quote, limits, meter, Some(form))
+}
+
+fn inspect_decoded<E, F: FnMut() -> Result<(), E>>(
+    decoded: &[u8],
+    outer_encoded_bytes: usize,
+    quote: StorageQuote,
+    limits: &Limits,
+    mut meter: Meter<F>,
+    inner_form: Option<InnerSchemaForm>,
+) -> Result<OwnedSchema, Error<E>> {
+    let n = decoded.len();
     let jl = json_limits(limits, limits.work_steps - meter.used);
-    let index = json::index(&decoded, &jl, &mut meter.check).map_err(json_error)?;
+    let index = json::index(decoded, &jl, &mut meter.check).map_err(json_error)?;
     meter.charge(index.stats.work_steps, 0)?;
     meter.charge(1, 0)?;
     let nodes = reserve(n.min(limits.nodes))?;
@@ -841,6 +982,7 @@ pub fn inspect<E>(
         names,
         definitions,
         fields: 0,
+        inner_form,
     };
     let root = walk.schema(0, 0, false, Name::default(), None)?;
     if root != 0 || walk.nodes[0].kind != PureNodeKind::Record || walk.nodes[0].nullable {
@@ -848,7 +990,7 @@ pub fn inspect<E>(
     }
     walk.meter.live()?;
     let stats = Stats {
-        outer_encoded_bytes: outer.encoded().len(),
+        outer_encoded_bytes,
         decoded_bytes: n,
         json_nodes: index.stats.nodes,
         nodes: walk.nodes.len(),
@@ -868,3 +1010,7 @@ pub fn inspect<E>(
 #[cfg(test)]
 #[path = "cow_schema_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cow_schema_inner_tests.rs"]
+mod inner_tests;

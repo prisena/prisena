@@ -19,6 +19,13 @@ These pure modules read no files or prove capture closure. The linked guides own
 their bounds, fixture binds and remaining semantic/source gates.
 The only production dependency is the local neutral `prisena-json` leaf.
 
+The current MOR assembly additionally imports borrowed inner writer-schema
+admission, metadata-only range framing, [dedicated Delete V3 declarations](DELETE_V3.md)
+and typed dedicated-delete selection. These combined sources and all new tests
+are UNCOMPILED/UNRUN; prior `2f6cc97b` results retain their original source.
+[The import record](checks/mor_integration/SOURCE_IMPORTS.json) binds the immutable
+prepared inputs. No native MOR caller or snapshot/row capability is admitted.
+
 The main-based H4 foundation candidate also adds pure
 [format-1 log framing](LOG_FRAMING.md),
 [finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md),

@@ -55,3 +55,32 @@ python3 -B crates/prisena-hudi/checks/cow_selection/verify_sources.py
 The [execution plan](../../docs/HUDI_PLUGIN_PLAN.md) records application gates
 separately. The [native guide](../../plugins/formats/hudi/native/README.md) owns
 actual captured-source, original P/W, physical comparison and row acceptance.
+
+## Borrowed inner declarations (source candidate)
+
+An additive, unqualified entry `inspect_inner(bytes, form, limits, checkpoint)`
+borrows ORIGINAL inner Avro JSON bytes. `inner_storage_quote(input_bytes, limits)`
+is an independent prior quote: decoded-source copy0, plus the same bounded JSON
+index/nodes/names/definitions/scratch. No outer token is manufactured and no user
+schema substitutes for a log writer schema. All global ceilings and admitted
+Avro types/unions/defaults are unchanged; caller source/errors/accounts remain
+outside the quote. `Stats.outer_encoded_bytes=0` denotes absence of an outer
+source token, while decoded_bytes and semantic errors name original inner bytes.
+
+The caller MUST explicitly select `InnerSchemaForm::UserFields` or
+`FullStoredMetadata`; there is no Default. UserFields rejects top-level reserved
+Hudi fields with original strict attrs. FullStoredMetadata requires the exact
+five root-prefix names `_hoodie_commit_time`, `_hoodie_commit_seqno`,
+`_hoodie_record_key`, `_hoodie_partition_path`, `_hoodie_file_name`, in that order,
+each nullable String. Only those five positions additionally permit an absent
+or empty-string doc; defaults retain original absent/null nullable restrictions.
+All other docs/unknown attrs, nonempty/nonstring doc, wrong prefix/type/order,
+missing prefix and extra reserved root fields refuse. Fields are retained, never
+stripped, synthesized or normalized. Original outer behavior remains strict.
+
+The exact2906B official v6 type5 header contains those five empty docs and21 root
+fields. Its original raw log span[59,2965) and source/license identity are bound in
+checks/cow_schema_inner/FIXTURE_PROVENANCE.json. The14 new semantic, form, quote,
+limit, error/checkpoint and single-observer Layout cases are UNCOMPILED/UNRUN;
+original16 outer cases remain unchanged. Neither source/fixture inspection nor a
+returned arena admits native capture, original C/P/W, physical schema or rows.

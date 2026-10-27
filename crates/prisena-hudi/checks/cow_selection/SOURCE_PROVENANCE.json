@@ -37,7 +37,7 @@
     },
     {
       "path": "crates/prisena-hudi/COW_SCHEMA.md",
-      "sha256": "262def02b6fffee0cbf89dfbaa90c1b9535c58e412507e860dd62973b081d0ee"
+      "sha256": "8792722a097c8bf4a241bba48a51414fc6da081666efd259b3d40daa53f5903e"
     },
     {
       "path": "crates/prisena-hudi/COW_SELECTION.md",
@@ -48,8 +48,12 @@
       "sha256": "e405ead8c0c2496bf28176524419a743b66f583a20d200d29e289e6e9cac55ca"
     },
     {
+      "path": "crates/prisena-hudi/DELETE_V3.md",
+      "sha256": "53788627de8c96226e1a623f8eb675c40bc894b890adcc15158599c1a60dcb97"
+    },
+    {
       "path": "crates/prisena-hudi/LOG_FRAMING.md",
-      "sha256": "da10622e65161c6364e748db51cecb95c200ae24187bcd582e7286786a0a678a"
+      "sha256": "51d1c78753efcb9cdbe549d076aed7e4e1e4201b095603c9fe51f44f69234f8b"
     },
     {
       "path": "crates/prisena-hudi/MOR_COMMIT_DECLARATIONS.md",
@@ -57,7 +61,7 @@
     },
     {
       "path": "crates/prisena-hudi/MOR_KEY_SELECTION.md",
-      "sha256": "4e336995f2300960105fe3a4c235f96544fca78bc90bef0a05781840b12ae475"
+      "sha256": "28c14a63dc2ed1ee4217c216b12f5b0656bf51e4ef170807789a9e6cde9ef53a"
     },
     {
       "path": "crates/prisena-hudi/MOR_PARQUET_DECLARATIONS.md",
@@ -65,7 +69,7 @@
     },
     {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "228a262339cd8bd32a3a71830e9883f7bb8a2859a3d170aafb351e8032f39ae0"
+      "sha256": "1607a66874dc0023d0fb808a0485ba9c7e9a9d82f83b4684a7541c143971b0b6"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",
@@ -146,6 +150,38 @@
     {
       "path": "crates/prisena-hudi/checks/compare_properties.py",
       "sha256": "92b21edca027b857166eb67f21bf2a9c7ec9e73fcc34f0c22594afe4ac108edd"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/FIXTURE_PROVENANCE.json",
+      "sha256": "f8993785c04febd47f409894663f32ee5aa3a0b726bd8db72cbce4f55f9160c1"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/NOTICE",
+      "sha256": "c13e68f9fc1c0b7f5f318a81d50af5533da42aaff223a47dad21c03a3a04603d"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/README.md",
+      "sha256": "e874f8b170fd129f27db3699d8d386f4995d4bb64c3c0521ff9b29f9238f1c35"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/testdata/latest-user-schema.json",
+      "sha256": "e8a7a3107b84dad10fc32d23821777b5e3a179236fc598b529168f55f4a6bbc3"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/testdata/latest.deltacommit",
+      "sha256": "6c9c353601794a176d2b5d9a01ceff51838aea180334cbfc877484b70a5981f6"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/testdata/original.hudi-log",
+      "sha256": "5f0085a57fff822ab340b3a4c8237ea7e36415666c9a673aeb5df351a9766bb1"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/cow_schema_inner/testdata/parquet-log-writer-schema.json",
+      "sha256": "275de508255721eb26db1aaa67b7e9a943f586b32a6753d666abcb3aa5bfaac1"
     },
     {
       "path": "crates/prisena-hudi/checks/cow_selection/FIXTURE_PROVENANCE.json",
@@ -348,6 +384,10 @@
       "sha256": "56ea87159c1cbeb439431dbd356674c5b9fa4f8979ab90922b1c7a9340bea4d4"
     },
     {
+      "path": "crates/prisena-hudi/checks/mor_integration/SOURCE_IMPORTS.json",
+      "sha256": "00546b66a04ca17ac7e4c7b8689420c418ce43a2966081b91b0b4793e8bb0e82"
+    },
+    {
       "path": "crates/prisena-hudi/checks/mor_parquet/FIXTURE_PROVENANCE.json",
       "sha256": "71707c5a8dd6971dda903a41701465e447c609d2a9e0fb2b90bbac688d06b1a2"
     },
@@ -384,6 +424,30 @@
       "sha256": "00b6b65ea669dfabeb6daf0603910e9818f92bff983fd7724cb2788ef83723d1"
     },
     {
+      "path": "crates/prisena-hudi/checks/typed_delete/FIXTURE_PROVENANCE.json",
+      "sha256": "c1ee71bf7cb4cdea44667293a7813586582c9053e2c601497df1be37e90ebb19"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/typed_delete/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/typed_delete/NOTICE",
+      "sha256": "c13e68f9fc1c0b7f5f318a81d50af5533da42aaff223a47dad21c03a3a04603d"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/typed_delete/fixture.sql",
+      "sha256": "2e95bb04bfeb604dece5ec5604f593680cc84059110c5e30ef59775a805f860a"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/typed_delete/old/merge_selection.rs",
+      "sha256": "087f5434d8f259ff93fcd1490e9043acb6df0b8a74ce43b51c8812fb85b7b93a"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/typed_delete/old/merge_selection_tests.rs",
+      "sha256": "f9188da206e25d7ff38f1f51b4d938c0429af2b84d3f37d7f9b7380d4d926fdd"
+    },
+    {
       "path": "crates/prisena-hudi/src/commit.rs",
       "sha256": "6092dc12133741f284db99130acec8d0796c7edbd87eddf8ffbbeed998510f49"
     },
@@ -413,7 +477,11 @@
     },
     {
       "path": "crates/prisena-hudi/src/cow_schema.rs",
-      "sha256": "b18132ba3d78224d89f3171480a0ac59974de54c487a65a0f77abadb8d325c67"
+      "sha256": "c1c4534552e37014d75334f959839f811224999277711b36758dcc70f2bec6d4"
+    },
+    {
+      "path": "crates/prisena-hudi/src/cow_schema_inner_tests.rs",
+      "sha256": "60abc45b42140a0200f3691e8096e3b642b6bfb795c3c002b6c82fbf0ac856a9"
     },
     {
       "path": "crates/prisena-hudi/src/cow_schema_tests.rs",
@@ -436,12 +504,28 @@
       "sha256": "9de4e4130a093188ecf9060835f189bc9abb69dee01ed9536dfc1db93828a2a0"
     },
     {
+      "path": "crates/prisena-hudi/src/delete_v3.rs",
+      "sha256": "2c64eaf62e322591c7ead6b1d0492b06140e999c77f7284cdea2bbb677115587"
+    },
+    {
+      "path": "crates/prisena-hudi/src/delete_v3_tests.rs",
+      "sha256": "8e8ea1a7ceb49984d99b14c30259dfd7d542fcced04186156bbd407e83d931c6"
+    },
+    {
       "path": "crates/prisena-hudi/src/lib.rs",
-      "sha256": "9bb1dec9e47f2bcf0bc77121cbe5ab437223b9d0fbb1603542b4dce555542726"
+      "sha256": "56173a846f8de2d40f50e223737ece941c04e7a2ac8bf398cf1d0005167671f2"
     },
     {
       "path": "crates/prisena-hudi/src/log_framing.rs",
-      "sha256": "4d4f5a3db045b81f2e9ee891159f7b43fdc521b1797d8bd8eeaa4e05c71bcf35"
+      "sha256": "c9ac2c72cc7f32bdd977c860e939b271225d5ddd8515b8085a8a8d0d0af18ff6"
+    },
+    {
+      "path": "crates/prisena-hudi/src/log_framing_ranges.rs",
+      "sha256": "f81529d83f4dd74bf32deb5cc2f8b16e2b4b5aa7886d9b1a411310b26ab6c204"
+    },
+    {
+      "path": "crates/prisena-hudi/src/log_framing_ranges_tests.rs",
+      "sha256": "f14219cd4fd5e2cc36cb65aaffda4253140e12ebf1987a343eb79fc609934969"
     },
     {
       "path": "crates/prisena-hudi/src/log_framing_tests.rs",
@@ -449,7 +533,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/merge_selection.rs",
-      "sha256": "087f5434d8f259ff93fcd1490e9043acb6df0b8a74ce43b51c8812fb85b7b93a"
+      "sha256": "d50812d19a56427e3b3b5dc51969aa4d96c992787d33bf0cf2140a4a246db309"
     },
     {
       "path": "crates/prisena-hudi/src/merge_selection_tests.rs",
@@ -486,6 +570,10 @@
     {
       "path": "crates/prisena-hudi/src/timeline_tests.rs",
       "sha256": "2b5d57067b1563283465bdb03b0b0dd8d9430f78854983a31cc2b6f8fd10723d"
+    },
+    {
+      "path": "crates/prisena-hudi/src/typed_delete_selection_tests.rs",
+      "sha256": "5267f7114f3b7ea74c0df8a139e05f2d225a0243a3a5e14eec9655ea020c5000"
     },
     {
       "path": "crates/prisena-json/Cargo.toml",
