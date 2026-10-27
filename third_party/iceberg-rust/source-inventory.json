@@ -1057,8 +1057,8 @@
     "upstream": "ca29c9128f8ecef8b612ea2d7d4f550ab0704142c5a3e497f64decc0e8008e2c"
   },
   "crates/iceberg/src/arrow/record_batch_transformer.rs": {
-    "bytes": 125737,
-    "checked": "3cadb7ca2d3cc3bdb090b2816d1157a632168bd0c89d0942d2e1fff23785d7e7",
+    "bytes": 129400,
+    "checked": "5e0f37abdd214807956266e8b2aae3a54afa6a92a7383c57ae6e6e907cc8d46f",
     "kind": "file",
     "mode": "100644",
     "upstream": "3cadb7ca2d3cc3bdb090b2816d1157a632168bd0c89d0942d2e1fff23785d7e7"

@@ -635,13 +635,13 @@ impl RecordBatchTransformer {
     ///  1. If the schemas have different numbers of fields, they are
     ///     `Different`: we must rebuild both the schema AND the columns.
     ///  2. If every field matches positionally in name, data type, and
-    ///     nullability, they are `Equivalent`: the original RecordBatch can be
+    ///     nullability and field ID, they are `Equivalent`: the original RecordBatch can be
     ///     passed through unmodified.
     ///  3. If they contain the same set of fields but in a different order
     ///     (detected via set-equality, since field names are unique), they are
     ///     `Different`: the columns must be rebuilt in the target order.
     ///  4. Otherwise, the fields align positionally: if any differs in data
-    ///     type or nullability the schemas are `Different` (rebuild schema AND
+    ///     type, nullability or field ID the schemas are `Different` (rebuild schema AND
     ///     columns); if they differ only in names, it is `NameChangesOnly` and
     ///     we can relabel the schema BUT keep the original column data.
     fn compare_schemas(
@@ -656,6 +656,8 @@ impl RecordBatchTransformer {
             a.name() == b.name()
                 && a.data_type() == b.data_type()
                 && a.is_nullable() == b.is_nullable()
+                && a.metadata().get(PARQUET_FIELD_ID_META_KEY)
+                    == b.metadata().get(PARQUET_FIELD_ID_META_KEY)
         };
 
         let positional = || source_schema.fields().iter().zip(target_schema.fields());
@@ -675,11 +677,17 @@ impl RecordBatchTransformer {
             return SchemaComparison::Different;
         }
 
-        // Not a reordering: any type/nullability difference needs a full
-        // rebuild; otherwise only names differ and we can just relabel.
-        if positional()
-            .any(|(s, t)| s.data_type() != t.data_type() || s.is_nullable() != t.is_nullable())
-        {
+        // Not a reordering: a different field ID is a different column even
+        // when its type/nullability match. Checked readers may deliver the
+        // full physical batch; newly projected nullable fields must use the
+        // original ID-based Add(None) route, never an old column's values.
+        // Only equal IDs/types/nullability may take the name-only fast path.
+        if positional().any(|(s, t)| {
+            s.data_type() != t.data_type()
+                || s.is_nullable() != t.is_nullable()
+                || s.metadata().get(PARQUET_FIELD_ID_META_KEY)
+                    != t.metadata().get(PARQUET_FIELD_ID_META_KEY)
+        }) {
             SchemaComparison::Different
         } else {
             SchemaComparison::NameChangesOnly
@@ -2983,5 +2991,84 @@ mod test {
             .unwrap();
         assert!(month_col.is_null(0));
         assert!(month_col.is_null(1));
+    }
+
+    #[test]
+    fn same_width_new_nullable_field_never_relabels_an_old_field_with_equal_type() {
+        for physical_name in ["region", "added_s"] {
+            let snapshot = Arc::new(
+                Schema::builder()
+                    .with_schema_id(0)
+                    .with_fields(vec![
+                        NestedField::optional(1, "id", Type::Primitive(PrimitiveType::Long)).into(),
+                        NestedField::optional(3, "added_s", Type::Primitive(PrimitiveType::String))
+                            .into(),
+                    ])
+                    .build()
+                    .unwrap(),
+            );
+            let source = Arc::new(ArrowSchema::new(vec![
+                field_with_id("id", DataType::Int64, true, 1),
+                field_with_id(physical_name, DataType::Utf8, true, 2),
+            ]));
+            let batch = RecordBatch::try_new(
+                source,
+                vec![
+                    Arc::new(Int64Array::from(vec![Some(1), Some(2)])),
+                    Arc::new(StringArray::from(vec![Some("old physical value"), None])),
+                ],
+            )
+            .unwrap();
+            let mut transformer = RecordBatchTransformerBuilder::new(snapshot, &[1, 3]).build();
+            let actual = transformer.process_record_batch(batch).unwrap();
+            assert_eq!(actual.num_rows(), 2);
+            assert_eq!(
+                actual
+                    .column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .unwrap()
+                    .values(),
+                &[1, 2]
+            );
+            assert_eq!(actual.column(1).null_count(), 2);
+            assert_eq!(
+                actual
+                    .schema()
+                    .field(1)
+                    .metadata()
+                    .get(super::PARQUET_FIELD_ID_META_KEY)
+                    .map(String::as_str),
+                Some("3")
+            );
+        }
+    }
+
+    #[test]
+    fn name_only_fast_path_preserves_the_same_field_id_and_original_values() {
+        let snapshot = Arc::new(
+            Schema::builder()
+                .with_schema_id(0)
+                .with_fields(vec![
+                    NestedField::optional(1, "renamed", Type::Primitive(PrimitiveType::String))
+                        .into(),
+                ])
+                .build()
+                .unwrap(),
+        );
+        let source = Arc::new(ArrowSchema::new(vec![field_with_id(
+            "original",
+            DataType::Utf8,
+            true,
+            1,
+        )]));
+        let values: arrow_array::ArrayRef =
+            Arc::new(StringArray::from(vec![Some("retained"), None]));
+        let batch = RecordBatch::try_new(source, vec![values.clone()]).unwrap();
+        let mut transformer = RecordBatchTransformerBuilder::new(snapshot, &[1]).build();
+        let actual = transformer.process_record_batch(batch).unwrap();
+        assert_eq!(actual.schema().field(0).name(), "renamed");
+        assert!(Arc::ptr_eq(actual.column(0), &values));
+        assert_eq!(actual.column(0).null_count(), 1);
     }
 }

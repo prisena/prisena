@@ -299,3 +299,152 @@ fn inline_checked_pipeline_uses_official_deletes_projection_and_physical_positio
 
 #[path = "checked_positions.rs"]
 mod checked_positions;
+
+// This is a trusted public-reader semantics fixture, not native source/P/W or
+// decoder qualification. Writer metadata is real; callbacks retain the original
+// predecoded array Arcs and the denied FileIO must never be used.
+#[test]
+fn public_checked_reader_resolves_same_width_fields_by_id_before_fast_paths() {
+    use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+    use arrow_schema::{DataType, Field, Schema as ArrowSchema};
+    use iceberg::scan::FileScanTask;
+    use iceberg::spec::{DataFileFormat, NestedField, PrimitiveType, Schema, Type};
+    use parquet::arrow::ArrowWriter;
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+
+    let setup = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let fixture = setup.block_on(build_fixture());
+    let undriven = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let denied = crate::frozen_storage::FrozenInventory::new(Default::default());
+    let table = Table::builder()
+        .metadata(fixture.metadata)
+        .identifier(TableIdent::from_strs(["probe", "field_ids"]).unwrap())
+        .file_io(denied.file_io())
+        .runtime(Runtime::new(&undriven))
+        .readonly(true)
+        .disable_cache()
+        .build()
+        .unwrap();
+    // Both the name-only and exact-name branches used to confuse old field2
+    // with newly projected field3. Equal-ID rename must still retain its data.
+    for (physical_name, target_name, target_id) in [
+        ("region", "added_s", 3),
+        ("added_s", "added_s", 3),
+        ("original", "renamed", 2),
+    ] {
+        let field = |name: &str, data_type: DataType, id: i32| {
+            Field::new(name, data_type, true).with_metadata(
+                [("PARQUET:field_id".to_owned(), id.to_string())]
+                    .into_iter()
+                    .collect(),
+            )
+        };
+        let physical_schema = Arc::new(ArrowSchema::new(vec![
+            field("id", DataType::Int64, 1),
+            field(physical_name, DataType::Utf8, 2),
+        ]));
+        let ids: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), Some(2)]));
+        let values: ArrayRef = Arc::new(StringArray::from(vec![Some("old physical value"), None]));
+        let physical_batch =
+            RecordBatch::try_new(physical_schema.clone(), vec![ids.clone(), values.clone()])
+                .unwrap();
+        let mut writer = ArrowWriter::try_new(Vec::new(), physical_schema.clone(), None).unwrap();
+        writer.write(&physical_batch).unwrap();
+        let bytes = bytes::Bytes::from(writer.into_inner().unwrap());
+        let actual = ParquetRecordBatchReaderBuilder::try_new(bytes.clone()).unwrap();
+        let target_schema = Arc::new(
+            Schema::builder()
+                .with_schema_id(1)
+                .with_fields([
+                    Arc::new(NestedField::optional(
+                        1,
+                        "id",
+                        Type::Primitive(PrimitiveType::Long),
+                    )),
+                    Arc::new(NestedField::optional(
+                        target_id,
+                        target_name,
+                        Type::Primitive(PrimitiveType::String),
+                    )),
+                ])
+                .build()
+                .unwrap(),
+        );
+        let expected = Arc::new(iceberg::arrow::schema_to_arrow_schema(&target_schema).unwrap());
+        let physical = Arc::new(TrustedPhysical {
+            files: [(
+                "data/field-ids".to_owned(),
+                TrustedPhysicalFile {
+                    extent: bytes.len() as u64,
+                    parquet_schema: actual.metadata().file_metadata().schema_descr_ptr(),
+                    arrow_schema: physical_schema,
+                    batches: vec![(physical_batch, 0)],
+                },
+            )]
+            .into_iter()
+            .collect(),
+            calls: Default::default(),
+            expected: expected.clone(),
+            owner: Arc::new(()),
+        });
+        let tasks = vec![
+            FileScanTask::builder()
+                .with_data_file_path("data/field-ids".to_owned())
+                .with_data_file_format(DataFileFormat::Parquet)
+                .with_file_size_in_bytes(bytes.len() as u64)
+                .with_start(0)
+                .with_length(bytes.len() as u64)
+                .with_schema(target_schema)
+                .with_project_field_ids(vec![1, target_id])
+                .with_case_sensitive(true)
+                .build()
+                .unwrap(),
+        ];
+        let scan = table.scan().select(["id"]).build().unwrap();
+        let result = scan
+            .read_planned_checked_inline(tasks, physical.clone())
+            .unwrap();
+        let mut future = std::pin::pin!(result.stream().try_collect::<Vec<_>>());
+        let batches = match future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(result) => result.unwrap(),
+            Poll::Pending => panic!("trusted public checked reader introduced external work"),
+        };
+        assert_eq!(batches.len(), 1);
+        let batch = &batches[0];
+        assert_eq!(batch.num_rows(), 2);
+        assert_eq!(batch.schema(), expected);
+        assert_eq!(batch.schema().field(1).name(), target_name);
+        assert!(Arc::ptr_eq(batch.column(0), &ids));
+        if target_id == 3 {
+            assert_eq!(
+                batch.column(1).null_count(),
+                2,
+                "old field2 is not new field3"
+            );
+        } else {
+            assert!(Arc::ptr_eq(batch.column(1), &values));
+            assert_eq!(batch.column(1).null_count(), 1);
+        }
+        assert_eq!(
+            physical.calls.lock().unwrap().as_slice(),
+            &[(
+                "data/field-ids".to_owned(),
+                iceberg::spec::DataContentType::Data,
+            )]
+        );
+        assert_eq!(undriven.metrics().num_alive_tasks(), 0);
+        assert_eq!(denied.reads(), 0);
+        assert_eq!(denied.denied_reads(), 0, "no raw FileIO fallback");
+    }
+}

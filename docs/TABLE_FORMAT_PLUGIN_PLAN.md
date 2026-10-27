@@ -3437,3 +3437,33 @@ last-drop refund, strict model validation and exact link/paging identities.
 These changes remain source-only/UNCOMPILED_UNRUN until a new actual cohort runs.
 This visible Document change also requires fresh native, light/dark and minimum
 400×270 acceptance; old native evidence does not qualify the new column.
+
+
+### Runtime follow-up — same-width Iceberg field-ID transformation
+
+At frozen df6 the ordinary all-field read verified every added nullable field
+as null, but the later aggregate projection counted384 values for added_s.
+A fresh single-test process reproduced that result. Source diagnosis found
+that the checked decoder deliberately reads the full physical batch and the
+upstream transformer compared only names/types/nullability for its fast paths:
+physical[id1,region2] could be relabelled to projected[id1,added_s3]. The source
+repair additionally requires positional field-ID equality before either fast
+path; it preserves the original ID-based nullable-fill program and its existing
+payment/source/mask/decoder policies. Existing native SQL/null oracles remain
+unchanged. Two upstream batch regressions retain the same-ID rename fast path
+and reject both same/different-name unrelated IDs without fabricating values.
+This source-only/UNCOMPILED_UNRUN repair expands the inventoried exact checked
+surface to37 paths, with original archives/manifests/licenses/modes retained.
+Fresh source/cohort/locked tests/strict, actual Worker SQL and native acceptance
+remain required; old native evidence does not qualify the corrected semantics.
+
+The excluded locked checks workspace now also exercises the public
+TableScan::read_planned_checked_inline route using existing TrustedPhysical
+callbacks and real writer metadata. Its same-width different-name and same-name
+ID2/ID3 cases require field3 nulls, and same-ID rename retains the original
+ArrayRef. This test belongs to the existing independent checks --lib graph with
+no manifest, lock or public API changes. The two private upstream core units do
+not run under Root or excluded-checks commands; both remain source-only until
+the upstream core dev-test graph is separately qualified. All new tests remain
+UNCOMPILED_UNRUN; the public fixture is semantics only, not native source/P/W or
+physical-decoder qualification.

@@ -771,3 +771,37 @@ implementation is added. The original checked pipeline and actual before_stream
 Layout payment remain. Complete archives,36/5 exact patch sets and inventories
 are preserved. Independent source review and original whole-source/refusal
 verifiers pass; the repair still needs its new compiled/runtime/native gates.
+
+
+### Field-ID preserving transformer fast paths — source repair, unqualified
+
+The first ordinary Rows Worker execution exposed that the checked decoder's
+full physical batch could have the same width/types/nullability as a projected
+schema with a newly added nullable field. The upstream name-only fast path
+could relabel an unrelated old field instead of taking its existing ID-based
+Add(None) transformation. A real all-field read produced nulls correctly while
+the aggregate projection COUNT(added_s) incorrectly counted the old region's384
+nonnull values. The source repair requires identical positional field-ID
+metadata for both passthrough/name-only fast paths; differing IDs use the
+unchanged ID map/default/null/promotion program. No read, mask, source profile,
+constructor allowance or output values are synthesized by this guard.
+
+Two real Arrow batch regressions cover same-width missing nullable IDs with
+different or identical names, and a legitimate same-ID rename retaining its
+original column Arc. The native quote already prices the complete original
+transform and ID-derived null materializer on originalW. This adds one original
+core file to the checked surface (37 paths); all456 upstream entries, original
+archive identity, manifests, licenses, modes and five added files remain. The
+repair/new tests are UNCOMPILED_UNRUN and invalidate older source/artifact/
+constructor/ABI/native qualification until the exact new gates execute.
+
+The excluded locked checks workspace now also exercises the public
+TableScan::read_planned_checked_inline route using existing TrustedPhysical
+callbacks and real writer metadata. Its same-width different-name and same-name
+ID2/ID3 cases require field3 nulls, and same-ID rename retains the original
+ArrayRef. This test belongs to the existing independent checks --lib graph with
+no manifest, lock or public API changes. The two private upstream core units do
+not run under Root or excluded-checks commands; both remain source-only until
+the upstream core dev-test graph is separately qualified. All new tests remain
+UNCOMPILED_UNRUN; the public fixture is semantics only, not native source/P/W or
+physical-decoder qualification.

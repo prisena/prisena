@@ -24,6 +24,7 @@ SOURCES = {
             "crates/iceberg/src/io/file_io.rs",
             "crates/iceberg/src/io/object_cache.rs",
             "crates/iceberg/src/arrow/reader/file_reader.rs",
+            "crates/iceberg/src/arrow/record_batch_transformer.rs",
             "crates/iceberg/src/arrow/caching_delete_file_loader.rs",
             "crates/iceberg/src/arrow/delete_file_loader.rs",
             "crates/iceberg/src/arrow/delete_filter.rs",
