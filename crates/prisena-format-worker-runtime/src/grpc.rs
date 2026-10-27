@@ -8,7 +8,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use futures_util::{Stream, StreamExt, stream};
+use futures_util::{Stream, StreamExt as _, stream};
 use prisena_format_plugin_contract::{
     OperationCatalogV1, OperationContractIdentity, Sha256Digest,
     grpc::{
