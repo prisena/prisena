@@ -1,0 +1,71 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-controller-draft-freeze-v1",
+  "scope": "Unbound throwaway container-controller source and design only; no target source imported/compiled/executed",
+  "root": "/private/tmp/prisena-hdfs-tcp-reuse-controller-draft-20261028",
+  "files": {
+    "fixture.py": {
+      "sha256": "fcebd0c4bc15518a176bf818cc23dc6b06af09f50b31cef2aa94e6e966f58229",
+      "bytes": 41722,
+      "mode": "0o644"
+    },
+    "DESIGN.md": {
+      "sha256": "e3386ca70a7e71aa7cd9d0e95739e8533bd7f3beb713f81f75a3e1cecdbc550e",
+      "bytes": 16121,
+      "mode": "0o644"
+    }
+  },
+  "fileCount": 2,
+  "bytes": 57843,
+  "references": {
+    "/private/tmp/prisena-ordinary-tcp-logging-source-20261028.json": {
+      "sha256": "e1f0aa954bff08612432c7d0ecadd3b54f477295afdeab1bd2d84350639f7c1d",
+      "bytes": 5258,
+      "mode": "0o644"
+    },
+    "/private/tmp/prisena-jdk17-thread-identity-source-20261028.json": {
+      "sha256": "dda1166e87d18e674d10b43b50d093043603cf93743949d5966919bab7df820d",
+      "bytes": 3039,
+      "mode": "0o644"
+    },
+    "/private/tmp/prisena-ordinary-tcp-supplement-source-20261028.json": {
+      "sha256": "b3b62bba16215df5c0a1aecbe872c4bab2a441077d73e08083bb361422a41d2d",
+      "bytes": 1600,
+      "mode": "0o644"
+    },
+    "/private/tmp/prisena-hdfs-tcp-reuse-consumer-draft-20261028/source-freeze.json": {
+      "sha256": "ed19ae93ca90a8789a536c6140d9b1407eb2081ebea842a49295a8450a55d2e7",
+      "bytes": 8128,
+      "mode": "0o644"
+    },
+    "/private/tmp/prisena-hdfs-tcp-reuse-layout-draft-20261028.json": {
+      "sha256": "0ea871b0305bf2d986b7611bd8be47d13d7b86f701041d48c5194770ea7459a5",
+      "bytes": 1377,
+      "mode": "0o644"
+    }
+  },
+  "base": {
+    "driverSha256": "69613bd499347b37d6140c10625ab41f420aa7e2b5d9668b888092108d4b805f",
+    "cohortSha256": "bf7316112f5d1476f13b1ba150095f07a27865b21e302f976e6076b7ea08eb13",
+    "manifestSha256": "b0e31e872b5657b90c24552f6c11f6401ee421c7439a60606a5b22c7082a654c",
+    "immutable": true
+  },
+  "extraCohortStatus": "UNBOUND",
+  "worktreeEdited": false,
+  "targetSourceImported": false,
+  "targetSourceCompiled": false,
+  "javaOrCompilerExecuted": false,
+  "authenticationExecuted": false,
+  "servicesStarted": false,
+  "networkOperationExecuted": false,
+  "ordinaryTcpReuseQualified": false,
+  "applicationAcceptance": false,
+  "revision": 3,
+  "previousFreeze": {
+    "path": "/private/tmp/prisena-hdfs-tcp-reuse-controller-draft-20261028-v2-preserved/source-freeze.json",
+    "sha256": "ec8dff5e2d1440ea95ddaf6edb878c9841e38fdfe9d250d2d2b6643150027087",
+    "preservedByteForByte": true
+  },
+  "changesFromPrevious": [
+    "Require the first Layout self-comparison sameFirstThread=true in final correlate, while retaining boolean-typed observational rows and the unchanged DTO schema"
+  ]
+}

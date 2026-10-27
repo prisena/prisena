@@ -1,0 +1,347 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-case-c-root-verification-v1",
+  "case": "C",
+  "sourceReviewRevision": "D",
+  "executedAsNormalPositiveOnly": true,
+  "passed": false,
+  "receiptFiles": {
+    "controller.json": {
+      "sha256": "81f729a43f896d3973984a60ad0485969a7e0985734516665e0d0dcc4701227b",
+      "bytes": 79264
+    },
+    "fixture-result.json": {
+      "sha256": "44d31cc4ed426e261aebc0f414a2e3a40f6e6b6c28438ccb8da90973c85dcf0a",
+      "bytes": 209146
+    },
+    "normal-javac.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "normal-javac.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  },
+  "source": {
+    "cohort.json": {
+      "sha256": "4aa83959b56964e94ee30c0edf79fc5e7b6da9e49ede48d25c89320b1d086aa8",
+      "bytes": 28470,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "7ce90f2fa5830c0c47abf5857e5c72d37ee0e7c04bef9594f880e772f4e2713a",
+      "bytes": 47466,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "44b769fac58d578f7edf5037b3449fc3ce3478135b8607547b7fcab75682e339",
+      "bytes": 55844,
+      "mode": "0o644"
+    }
+  },
+  "observed": {
+    "strictJavacWaitZeroEmptyDiagnostics": true,
+    "baseNormalConsumerObserved": true,
+    "stage": "two-normal-stock-first-block-reads",
+    "failure": {
+      "type": "Refusal",
+      "code": "stock-peer-observation-deadline-pid-fd-entry-limit"
+    },
+    "traceObservationFailureShape": {
+      "sha256": "583a30ea9f92fb27b8a32f6c6de29aa2403cc390f035a0f843b884ff204342b3",
+      "bytes": 999,
+      "mode": "0o600",
+      "lineCount": 2,
+      "validSchemaRows": 2,
+      "fixedRefusalRows": 0,
+      "otherRows": 0
+    },
+    "publicReader": {
+      "schema": "prisena-ordinary-first-block-reread-v1",
+      "passed": true,
+      "localOracleValidated": true,
+      "loginReturned": true,
+      "closedFileObserved": true,
+      "sixBlockShapeObserved": true,
+      "inputOpenReturned": true,
+      "firstReadReturned": true,
+      "firstOracleMatched": true,
+      "firstBarrierReported": true,
+      "continueReceived": true,
+      "secondReadReturned": true,
+      "secondOracleMatched": true,
+      "secondBarrierReported": true,
+      "finishAndEofReceived": true,
+      "firstLogicalReadBytes": 65536,
+      "secondLogicalReadBytes": 65536,
+      "initialPosition": 0,
+      "positionAfterFirst": 0,
+      "positionAfterSecond": 0,
+      "firstBlockName": "blk_1073741825",
+      "inputCloseAttempted": true,
+      "inputCloseReturned": true,
+      "inputCloseUncertain": false,
+      "filesystemCloseAttempted": true,
+      "filesystemCloseReturned": true,
+      "filesystemCloseUncertain": false,
+      "logoutAttempted": true,
+      "logoutReturned": true,
+      "logoutUncertain": false,
+      "hierarchyCloseSkipped": false,
+      "uncertainOwnerRetained": false,
+      "loginCreationUncertain": false,
+      "filesystemCreationUncertain": false,
+      "inputCreationUncertain": false,
+      "stage": "public-reads-and-close-complete",
+      "failureStage": "",
+      "failureClass": "",
+      "ordinaryTcpReuseQualified": false,
+      "actualNn20Qualified": false,
+      "applicationAcceptance": false
+    },
+    "firstObservationRetained": false,
+    "children": [
+      {
+        "role": "normal-javac",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 8,
+        "processGroup": 8
+      },
+      {
+        "role": "database-create",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 130,
+        "pid": 29,
+        "processGroup": 29
+      },
+      {
+        "role": "nn-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 30,
+        "processGroup": 30
+      },
+      {
+        "role": "nn-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 31,
+        "processGroup": 31
+      },
+      {
+        "role": "dn-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 32,
+        "processGroup": 32
+      },
+      {
+        "role": "dn-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 33,
+        "processGroup": 33
+      },
+      {
+        "role": "HTTP-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 34,
+        "processGroup": 34
+      },
+      {
+        "role": "HTTP-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 35,
+        "processGroup": 35
+      },
+      {
+        "role": "coexist-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 36,
+        "processGroup": 36
+      },
+      {
+        "role": "coexist-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 37,
+        "processGroup": 37
+      },
+      {
+        "role": "tls-keytool",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 38,
+        "processGroup": 38
+      },
+      {
+        "role": "kdc",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": true,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 58,
+        "processGroup": 58,
+        "forcedTermination": true
+      },
+      {
+        "role": "nn-format",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 59,
+        "processGroup": 59
+      },
+      {
+        "role": "nn",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": true,
+        "privateStdinBytes": 5,
+        "pid": 87,
+        "processGroup": 87,
+        "observedMarkers": [
+          "PRISENA_NORMAL_NN_CREATE_RETURNED"
+        ]
+      },
+      {
+        "role": "dn",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": true,
+        "privateStdinBytes": 5,
+        "pid": 160,
+        "processGroup": 160,
+        "observedMarkers": [
+          "PRISENA_NORMAL_DN_CREATE_RETURNED"
+        ]
+      },
+      {
+        "role": "client",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 222,
+        "processGroup": 222
+      },
+      {
+        "role": "tcp-reader",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 16,
+        "probeCommands": [
+          {
+            "command": "CONTINUE",
+            "attempted": true,
+            "writeReturned": true,
+            "stdinCloseAttempted": false,
+            "stdinCloseReturned": false
+          },
+          {
+            "command": "FINISH",
+            "attempted": true,
+            "writeReturned": true,
+            "stdinCloseAttempted": true,
+            "stdinCloseReturned": true
+          }
+        ],
+        "observedMarkers": [
+          "FIRST_READ_RETURNED",
+          "SECOND_READ_RETURNED"
+        ],
+        "pid": 294,
+        "processGroup": 294
+      }
+    ],
+    "allOwnedChildrenWaited": true,
+    "credentialStateRemoved": true,
+    "forcedChildTerminationObserved": true,
+    "containerRemovedConfirmedAbsent": true,
+    "allOwnedCliChildrenWaited": true,
+    "sourceSnapshotStability": true
+  },
+  "diagnosis": "Bounded observer census exceeded256 FD entries. Exact process FD count and identities were not retained, and no source-cause attribution to particular JARs is proved. The fixed source cohort has328 classpath JAR entries. New observer-only1024-entry ceiling needs a separately frozen cohort; timing, service capacities and transport predicates remain unchanged.",
+  "ordinaryTcpReuseQualified": false,
+  "actualNn20Qualified": false,
+  "applicationAcceptance": false
+}

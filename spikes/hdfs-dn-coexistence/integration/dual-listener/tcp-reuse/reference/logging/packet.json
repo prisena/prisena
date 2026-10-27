@@ -1,0 +1,137 @@
+{
+  "schema": "prisena-ordinary-tcp-logging-primary-freeze-v1",
+  "scope": "Primary-source plus static public logging/reader design only, no implementation or target execution",
+  "root": "/private/tmp/prisena-ordinary-tcp-logging-source-20261028",
+  "files": {
+    "DESIGN.md": {
+      "sha256": "82597dbfdf469ba6ee3c22777af71017877d13a3ef3ce3f03a707b3c56e6b968",
+      "bytes": 9357,
+      "mode": "0o644"
+    },
+    "hadoop/LICENSE.txt": {
+      "sha256": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "bytes": 15886,
+      "mode": "0o644"
+    },
+    "hadoop/NOTICE.txt": {
+      "sha256": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "bytes": 1541,
+      "mode": "0o644"
+    },
+    "hadoop/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSClient.java": {
+      "sha256": "9842848993010359a5e35e52e32a5151bdc797bcc02d4d540ef5e83ad6284312",
+      "bytes": 127545,
+      "mode": "0o755"
+    },
+    "hadoop/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/client/impl/DfsClientConf.java": {
+      "sha256": "2d25e22ff270f826e029686112620590d58a0bb320faefcabb8fe68f21924c83",
+      "bytes": 37137,
+      "mode": "0o644"
+    },
+    "mode-evidence.json": {
+      "sha256": "46738ed82dc2b3fa3580d03c8679ad2dd2095dd675ca0670453c632dd85719ec",
+      "bytes": 58985,
+      "mode": "0o644"
+    },
+    "reload4j/LICENSE": {
+      "sha256": "e118ad8e5f2d3c71f0e7d6202d5829e7580ccd9e3609a546c692788e657afbe2",
+      "bytes": 11366,
+      "mode": "0o644"
+    },
+    "reload4j/NOTICE": {
+      "sha256": "0bb1786271220fb5cb7c12acede871f85eb8c43ea7ba9621bd0d628f5156ecee",
+      "bytes": 161,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/AppenderSkeleton.java": {
+      "sha256": "a788b8773f81617ac45fc55f8214fa1066710b9665c445d82eefcf5f137b803a",
+      "bytes": 7231,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/Category.java": {
+      "sha256": "9b4415bb62ea3b849b8e3223a682265a6569be64b3d6f32f2dd7eee3e2cdebec",
+      "bytes": 33238,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/FileAppender.java": {
+      "sha256": "ef926b5840c05ba870fdfa621d19000303aa8d547d7cea1f5709048b7e8a85e7",
+      "bytes": 9968,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/Layout.java": {
+      "sha256": "59aa503329bf40ddc50460e9a7e6afd79ebd4ca82f875fc755dbd329b25c0213",
+      "bytes": 2629,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/LogManager.java": {
+      "sha256": "15c47bf76c537935120418de6ff1a314db3279744a4dd738fdd7c26a27a5b603",
+      "bytes": 9077,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/PatternLayout.java": {
+      "sha256": "a3430572383a16de9f192cd5ffc4d6c1d3e7292616373be228fff4952531661f",
+      "bytes": 16095,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/PropertyConfigurator.java": {
+      "sha256": "92f22c51431978ede46ef74432980a4d8e68f581ce4fe231df69cab879e743ac",
+      "bytes": 35182,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/WriterAppender.java": {
+      "sha256": "21f04c14204ea7aba610420394cccd9c55e6158652239e908339b75bc178c960",
+      "bytes": 10290,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/helpers/AppenderAttachableImpl.java": {
+      "sha256": "7d1da3dc1b115a05b42bd09ae5d1e87036d536a96f0568e9e9d478adfd7e2afb",
+      "bytes": 4041,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/helpers/PatternParser.java": {
+      "sha256": "ace6f78b7d48040a5a90f3e8f73948d53b4b8935306d9df68822066fa0f8d3ef",
+      "bytes": 15661,
+      "mode": "0o644"
+    },
+    "reload4j/src/main/java/org/apache/log4j/spi/LoggingEvent.java": {
+      "sha256": "f15a22383a2e8c3618df59ff5fc36910f245796f49cebdb3608dccc340b9ff5b",
+      "bytes": 19751,
+      "mode": "0o644"
+    },
+    "runtime-cohort-reference.json": {
+      "sha256": "e2f6e026b50e8ae6f6496a251851c04c6eea618aac68e26fe37bd98829375afe",
+      "bytes": 3339,
+      "mode": "0o644"
+    },
+    "slf4j/LICENSE.txt": {
+      "sha256": "6fbe2eaf44b193b8a40eed9208f52848572224ad8d7672dd09418aa174847e73",
+      "bytes": 1154,
+      "mode": "0o644"
+    },
+    "slf4j/slf4j-reload4j/src/main/java/org/slf4j/impl/Reload4jLoggerAdapter.java": {
+      "sha256": "aaf6c4ae2a94b7d3576f0bdef34b6f16ad45921230b1275b26621d282a148304",
+      "bytes": 18886,
+      "mode": "0o755"
+    },
+    "source-inventory.json": {
+      "sha256": "7de479cfc6d6a64e6ee3add0220503e40cbcbf93f7154987bf4a65a0ea63f3f8",
+      "bytes": 15013,
+      "mode": "0o644"
+    }
+  },
+  "fileCount": 23,
+  "bytes": 463533,
+  "sourceAndLegalFileCount": 19,
+  "sourceModeBlobsHashesChecked": true,
+  "gitTreesObjectSha1Reconstructed": 7,
+  "relativeLinksExist": true,
+  "jdkThreadSourcePacket": {
+    "path": "/private/tmp/prisena-jdk17-thread-identity-source-20261028.json",
+    "sha256": "dda1166e87d18e674d10b43b50d093043603cf93743949d5966919bab7df820d"
+  },
+  "worktreeChanged": false,
+  "newDiagnosticClassAuthored": false,
+  "compilerOrJavaExecuted": false,
+  "authenticationOrServiceExecuted": false,
+  "ordinaryTcpReuseQualified": false
+}

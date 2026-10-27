@@ -1,0 +1,145 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-reader-authored-draft-v2",
+  "scope": "Throwaway public readonly first-block reread consumer and design notes only; no worktree edit, import, compilation, authentication or execution",
+  "root": "/private/tmp/prisena-hdfs-tcp-reuse-consumer-draft-20261028",
+  "files": {
+    "OrdinaryTcpReuse.java": {
+      "sha256": "7819214e43c3788eab3a5548202faecc111212d8308c8ee3c6b8d6b0bd52cb22",
+      "bytes": 17225,
+      "mode": "0o644"
+    },
+    "DESIGN.md": {
+      "sha256": "8ffed91a4d8805d036fe799bd34b245b628c80ad0820fa8884fbf8983990c405",
+      "bytes": 11629,
+      "mode": "0o644"
+    }
+  },
+  "fileCount": 2,
+  "sourceBytes": 28854,
+  "seedH": {
+    "fixtureResultSha256": "aa82d6aa71fa6c75bfe1d666314afcd2d7e9c68079582736edfd375e7aee6644",
+    "cohort": {
+      "sha256": "bf7316112f5d1476f13b1ba150095f07a27865b21e302f976e6076b7ea08eb13",
+      "bytes": 132906,
+      "mode": "0o644"
+    },
+    "ordinaryOracle": {
+      "sha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+      "bytes": 346300,
+      "mode": "0o644"
+    }
+  },
+  "readonlyHSourceReferences": {
+    "service-src/prisena/fixture/NormalServiceControl.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/service-src/prisena/fixture/NormalServiceControl.java",
+      "sha256": "4e81d471bc0b54f05d7753add88008dde1159cdc5b3a4b8742df78593f939aad",
+      "bytes": 1392,
+      "mode": "0o644"
+    },
+    "client-src/prisena/fixture/CoexistenceNormal.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "bytes": 37988,
+      "mode": "0o644"
+    },
+    "upstream/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/fs/FSDataInputStream.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/fs/FSDataInputStream.java",
+      "sha256": "eb16b4a070293d676514168f248d510cad8330695cab7d17c9be45bbde09fa20",
+      "bytes": 10603,
+      "mode": "0o644"
+    },
+    "upstream/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/fs/FileSystem.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/fs/FileSystem.java",
+      "sha256": "ceac0745f27ec470c8524f0fd8e4b8a7adac2b57d1f98e5c27d4dc5ad0cfe37e",
+      "bytes": 177952,
+      "mode": "0o644"
+    },
+    "upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DistributedFileSystem.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DistributedFileSystem.java",
+      "sha256": "0e19e9d1b45d89296f3c6c2b8e24e229a65bf8d0cc5de94472dff7f87ab7a196",
+      "bytes": 142888,
+      "mode": "0o644"
+    },
+    "upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSInputStream.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSInputStream.java",
+      "sha256": "a730f58a3b1208b1b35de0c5d90165ca810339eb85466c2794dbee8ff1b5a417",
+      "bytes": 78834,
+      "mode": "0o644"
+    },
+    "upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSClient.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSClient.java",
+      "sha256": "9842848993010359a5e35e52e32a5151bdc797bcc02d4d540ef5e83ad6284312",
+      "bytes": 127545,
+      "mode": "0o755"
+    },
+    "upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol/ExtendedBlock.java": {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol/ExtendedBlock.java",
+      "sha256": "65674dc6f2bd34cf1f94f8b80eef87bf64ca937d00d6c216ba4b4117d6255d05",
+      "bytes": 3350,
+      "mode": "0o644"
+    }
+  },
+  "allReferencedHBytesModesMatchActualHInput": true,
+  "protocol": {
+    "stdoutMarkers": [
+      "FIRST_READ_RETURNED",
+      "SECOND_READ_RETURNED"
+    ],
+    "firstReply": "CONTINUE\n",
+    "secondReply": "FINISH\n",
+    "eofRequiredAfterSecondReply": true,
+    "finalPrefix": "PRISENA_ORDINARY_TCP_REUSE ",
+    "schema": "prisena-ordinary-first-block-reread-v1",
+    "reportLineCharacters": 4096,
+    "logicalReadBytesEach": 65536,
+    "publicReadCalls": 2,
+    "singlePublicInputStream": true
+  },
+  "privateConfigurationDiagnosticSelector": {
+    "key": "mapreduce.task.attempt.id",
+    "value": "prisena_tcp_reuse_v1",
+    "expectedClientNamePrefix": "DFSClient_prisena_tcp_reuse_v1_",
+    "actualClientNameNotRead": true,
+    "seedHConfigurationUnchanged": true
+  },
+  "filesystemConstruction": "Original public DistributedFileSystem constructor; actual owner saved before initialize within explicit UGI. This owner does not enter FileSystem.CACHE automatic-close collection; no full DFSClient/ClientContext closure claim",
+  "closeContract": "Each own input/FS/logout call attempted once; uncertain initialization or close retains available actual owners and skips hierarchical FSclose/logout. Primary Throwable retained without messages/stacks export. Actual parent process wait remains separate",
+  "staticChecks": [
+    "Actual file bytes/modes/SHA and reference-H equality",
+    "Exact two full first-block positioned calls and fixed barriers",
+    "One public stream open; no block-token/credential/private getter/socket/provider API",
+    "Lexical delimiter balance only, not a Java syntax or javac check"
+  ],
+  "pending": [
+    "Independent source review and explicit new complete compiler/runtime cohort",
+    "Java17 --release17 -proc:none -implicit:none -Xlint:all -Werror actual compilation",
+    "Parent new public synchronous Layout/parser/actual-thread/passive-socket correlation review",
+    "Parent passive socket and genuine READ-row/actual-thread correlation and lifecycle controller review",
+    "Actual original-class origins, process waits/normal cleanup and execution observations"
+  ],
+  "compiled": false,
+  "imported": false,
+  "authenticated": false,
+  "executed": false,
+  "worktreeFilesWritten": false,
+  "ordinaryTcpReuseQualified": false,
+  "actualNn20Qualified": false,
+  "applicationAcceptance": false,
+  "priorDraftFreezeSha256": "41c734fcc78aa1a1619721478f230a3d369e838496ee50b73f292f5823474f34",
+  "preservedPriorDraft": "/private/tmp/prisena-hdfs-tcp-reuse-consumer-draft-20261028-v1-files",
+  "primaryPublicLoggingApiInventory": {
+    "path": "/private/tmp/prisena-ordinary-tcp-logging-source-20261028.json",
+    "sha256": "e1f0aa954bff08612432c7d0ecadd3b54f477295afdeab1bd2d84350639f7c1d",
+    "bytes": 5258,
+    "mode": "0o644"
+  },
+  "taskKeyPrimarySource": {
+    "path": "/private/tmp/prisena-ordinary-tcp-logging-source-20261028/hadoop/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/client/impl/DfsClientConf.java",
+    "sha256": "2d25e22ff270f826e029686112620590d58a0bb320faefcabb8fe68f21924c83",
+    "bytes": 37137,
+    "mode": "0o644",
+    "keyLine": 232,
+    "publicGetterLine": 618,
+    "originalGitBlob": "dfc89adeab3bdb648a7be7c8f2e72d301aeaf47c"
+  }
+}

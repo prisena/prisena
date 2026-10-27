@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify finite ordinary HDFS TCP reuse through two complete first-block reads,
+  actual worker identity, both PID-owned socket inodes and normal owned shutdown.
+  Preserve the new fixture's failed-first A–C and successful D in its
+  [ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/VERIFICATION.md),
+  including the explicit bounded observer-census correction. Native NN20,
+  full credential/source/funding, concurrency/restart and application HDFS remain open.
+
 - Integrate published mainf7 DuckDB/shared Query value-owner changes with the
   finite Hudi reader at `c0e91da2`. Current automated and matched-native
   checks and scoped final review are complete; see [the source record](docs/research/hudi-mainf7-integration-verification-20261028.md);
