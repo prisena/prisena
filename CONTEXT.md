@@ -47,7 +47,7 @@ The process-local discovery hint that refines one Workspace Entry from `checking
 _Avoid_: Open Attempt, Structure Availability, Live Read Availability, file validation
 
 **Activation Observation**:
-The Root-bound, non-authoritative current-Revision observation used only by ordinary `focusOrOpen`: one temporary local descriptor/witness or one guarded remote HEAD under the Root's exact discovery Access Lease. An exact match may focus an existing Inspection Session; otherwise the observation is discarded before a new authoritative Open acquires its own source binding.
+The Root-bound, non-authoritative current-Revision observation used only by ordinary `focusOrOpen`: a temporary local descriptor/witness or the remote protocol's bounded native observation under the Root's exact discovery Access Lease. An exact match may focus an existing Inspection Session; otherwise the observation is discarded before a new authoritative Open acquires its own source binding.
 _Avoid_: Entry Recognition, Open Attempt, Inspection Session source binding
 
 **Connection**:
@@ -59,7 +59,7 @@ The immutable identity of the exact access-affecting Connection configuration us
 _Avoid_: Target Revision, mutable connection settings, credential version
 
 **Transport Security Policy**:
-The explicit access-affecting choice on one Connection Revision between HTTPS with system trust and cleartext HTTP. Cleartext HTTP is a supported policy for any endpoint rather than a test-only exception, but remains visibly marked; it neither permits invalid-certificate bypass nor authorizes scheme-downgrade or cross-origin signed redirects.
+The explicit S3 access-affecting choice on one Connection Revision between HTTPS with system trust and cleartext HTTP. Cleartext HTTP is a supported policy for any endpoint rather than a test-only exception, but remains visibly marked; it neither permits invalid-certificate bypass nor authorizes scheme-downgrade or cross-origin signed redirects.
 _Avoid_: test mode, certificate exception, remembered warning acknowledgment
 
 **Bucket Discovery**:
@@ -71,11 +71,11 @@ A Workspace Root mounted at one bucket and optional prefix through a Connection.
 _Avoid_: Connection, bucket dataset, Inspection Target
 
 **Mounted Root Specification**:
-The durable, non-secret bucket, optional prefix, and bucket-region binding from which one Object-store Workspace Root can be recreated in a later process. Restoration performs no remote access, mints fresh process-local references, and leaves the Root unchecked until an explicit operation needs access. It is not the process-local Root or one of that Root's opaque references.
+The durable, non-secret, protocol-qualified discovery scope from which one remote Workspace Root can be recreated in a later process: bucket/prefix/region for an object store, or an absolute namespace path for HDFS. Restoration performs no remote access, mints fresh process-local references, and leaves the Root unchecked until an explicit operation needs access. It is not the process-local Root or one of that Root's opaque references.
 _Avoid_: Workspace Root, Root ID, recent source, dataset
 
 **Mount ID**:
-The durable opaque identity of one Mounted Root Specification across application launches. Editing its bucket, prefix, or bucket-region binding preserves the Mount ID but replaces every process-local Root ID, generation, Entry, Cursor, and discovery cache derived from the old specification.
+The durable opaque identity of one Mounted Root Specification across application launches. Editing its protocol-qualified discovery scope preserves the Mount ID but replaces every process-local Root ID, generation, Entry, Cursor, and discovery cache derived from the old specification.
 _Avoid_: Root ID, bucket, prefix, bucket region, Inspection Target
 
 **Application Settings Document**:
