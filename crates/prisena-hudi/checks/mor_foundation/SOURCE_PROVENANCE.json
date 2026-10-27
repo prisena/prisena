@@ -95,5 +95,6 @@
     "legacySelectionPacketSha256": "97a7cace246a7e345ea9b79b96dcd048ea889d93f8d97dd193c2709b0d46de16",
     "delta": "Exact schema-fixed JSON packet; unchanged reviewed key-selection source; finite public bounded name getter; documentation/current inventory synchronization. No dependency/native/SDK/DTO changes.",
     "requestedLayoutDelta": "Two existing key-selection tests additionally use the one existing requested_layout allocator with fail-at-first observation, success plus every original error/checkpoint prefix. No new allocator/runtime change; all UNCOMPILED/UNRUN."
-  }
+  },
+  "statusScope": "The status and expected inventory above are the original expanded-source preparation checkpoint. Current integrated pure-leaf qualification is recorded in docs/research/hudi-mor-foundation-verification-20261027.md at source2f6cc97b; no native acceptance."
 }

@@ -1,9 +1,9 @@
 # Bounded format-1 log framing declarations
 
-Prepared source only. The Rust implementation and thirteen unit cases are
-**UNCOMPILED/UNRUN in this main-based candidate**. Direct rustfmt and original fixture byte verification are
-light checks; they do not qualify the implementation, H4, source/payment,
-payload decoding, a snapshot, Preview/Query or native behavior.
+The thirteen unit cases pass within the integrated Hudi151 / JSON21 run
+and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
+This qualifies pure framing only. H4 source/payment, payload decoding, snapshot,
+Preview/Query and native acceptance remain separate.
 
 `log_framing` is a source-neutral, nonrecursive parser over one immutable
 caller-owned byte slice. It performs no I/O and creates no owned index, heap
@@ -119,4 +119,4 @@ frames, every reached checkpoint prefix, every visitor-error prefix and original
 owned E identity. A zero-heap quote has no meaningful heap quote-minus-one case;
 bytes/count/depth/work one-less cases are present. Failure-at-first-allocation
 must see zero requests, rather than invent a reservation. All thirteen Rust
-cases remain UNCOMPILED/UNRUN pending actual leaf integration/qualification.
+cases passed in the source-bound leaf run linked above.

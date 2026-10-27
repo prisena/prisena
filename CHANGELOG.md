@@ -8,7 +8,7 @@ interfaces are still experimental.
 
 - Prepare pure bounded Hudi MOR log framing, deltacommit/embedded-Parquet
   declarations and finite legacy key-index selection. Current tests/strict
-  remain unrun; no native MOR rows, source/payment or snapshot authority.
+  pass at `2f6cc97b`; no native MOR rows, source/payment or snapshot authority.
 
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained

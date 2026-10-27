@@ -1,9 +1,10 @@
 # Bounded v6 MOR deltacommit JSON declarations — source packet
 
 This pure module extends the independent main foundation at `55442f01`.
-Its nineteen new Rust cases and current integrated tests/strict are
-**UNCOMPILED/UNRUN**. It has no native caller, dependency, lockfile, generated
-declaration or capability change. Direct rustfmt is a syntax/format check only.
+Its nineteen new Rust cases pass in the integrated Hudi151 / JSON21 run
+and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
+It has no native caller, dependency, lockfile, generated declaration or capability
+change.
 
 ## Primary shape and semantic boundaries
 
@@ -129,7 +130,7 @@ and original payment remain separate; a returned work count is not a token.
 
 ## Tests and remaining qualification
 
-Nineteen test drafts cover the17 original JSON payloads; source/order/ranges;
+Nineteen passing unit tests cover the17 original JSON payloads; source/order/ranges;
 missing/null/empty/sentinel distinctions; declared numerics and overflow; encoded
 versus decoded schema limits; unknown/control spans; escaped unsafe/contradictory
 references; duplicate keys and refs; exact/one-less count/storage/work limits;
@@ -137,9 +138,8 @@ aggregate limits; every reached checkpoint with original owned E; each real
 reservation failure and original requested-Layout observer; base validation and
 unchanged COW scope. No production code invokes a JVM/Avro decoder or reads files.
 
-Before adoption, run all existing COW/JSON/Hudi tests and strict checks, and
-qualify the new exact source cohort. The current source inventory binds these
-new inputs; that binding alone is not a successful test result. Then compose one coherent MOR
+The source-bound qualification above includes existing COW/JSON/Hudi tests
+and strict checks. Before native adoption, compose one coherent MOR
 stage with real bounded source/history/Required capture, operation/profile and
 schema admission, checked physical subranges, key/merge/delete rules, original
 C/P/W/alias/cancel/drain/final fences and native Preview/Query. This packet alone

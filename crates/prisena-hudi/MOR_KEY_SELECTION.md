@@ -1,4 +1,7 @@
-# Bounded legacy MOR key selection — UNCOMPILED/UNRUN
+# Bounded legacy MOR key selection
+
+All twelve cases pass within the Hudi151 / JSON21 run and strict all-target
+Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
 
 This is a source-neutral index selector, with no application/native caller. It
 does not read Arrow, Parquet, Avro, sources, logs, properties or commit metadata.
@@ -36,7 +39,7 @@ before the first callback; original checkpoint/visitor errors are moved without
 conversion and stop immediately. Caller input backing, callback/error allocation,
 source/decoder/Arrow buffers and original P/W remain separate and unpaid here.
 
-Before native adoption: compile/test/strict, independent semantic/Standards
-review, original requested-Layout observer checks and independent typed row
-oracles; then actual physical/schema/source/merge/PW/aliases/Worker/native gates.
+Pure compile/test/strict, source reviews and requested-Layout cases are recorded
+above. Before native adoption, independent typed row oracles and actual
+physical/schema/source/merge/PW/aliases/Worker/native gates remain required.
 This draft grants no native rows and does not complete Hudi read-only support.

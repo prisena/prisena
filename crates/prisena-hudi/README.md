@@ -26,9 +26,9 @@ The main-based H4 foundation candidate also adds pure
 the finite basename grammar for ordinary declarations. No native caller selects
 these APIs. Framing/envelopes, ordinary JSON declarations and key indices grant
 no physical/schema/record/source/payment authority. Complete native snapshot
-merging, deletes and original C/P/W remain pending. The 67 added cases and expected
-combined Hudi151 / JSON21 units are **UNCOMPILED/UNRUN** for this candidate.
-Historical component or COW results are not current integrated qualification.
+merging, deletes and original C/P/W remain pending. The 67 added cases are included in the actual Hudi151 / JSON21 passing
+units and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
+This pure-leaf result does not qualify a native MOR caller.
 
 Current source and original fixture checks (no Cargo):
 

@@ -58,23 +58,23 @@
     },
     {
       "path": "crates/prisena-hudi/LOG_FRAMING.md",
-      "sha256": "539e8c850af6df33d5feb58a6833a9ee3df3ebf1df467f9c803cbc9ea83fe71c"
+      "sha256": "da10622e65161c6364e748db51cecb95c200ae24187bcd582e7286786a0a678a"
     },
     {
       "path": "crates/prisena-hudi/MOR_COMMIT_DECLARATIONS.md",
-      "sha256": "3c2d06b10e565d60772ad4cf63481bd0b5fd35dc8dff4c6787027318bd7f2c2a"
+      "sha256": "57ee9de5f09624d3544a67247214d708cfff5a02cd52c1f2cf1c79e580cb9fff"
     },
     {
       "path": "crates/prisena-hudi/MOR_KEY_SELECTION.md",
-      "sha256": "ca46a8faa703c465dfc8be439ed475d428f766a4d0bf1b38b8a117dab8e8632a"
+      "sha256": "4e336995f2300960105fe3a4c235f96544fca78bc90bef0a05781840b12ae475"
     },
     {
       "path": "crates/prisena-hudi/MOR_PARQUET_DECLARATIONS.md",
-      "sha256": "5335ee24ca763810c6fcc5455438dcc65d5e3f8a25c39a4c1118ded36a6505f8"
+      "sha256": "c845d01975db61d47c4bb7bdb0f912f352c8cc98b619ec79e0b652124875d179"
     },
     {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "17cf9458132ad90cc9c81790ac736d1f551fb1289bb7a56603c9cc8703825256"
+      "sha256": "7fd9812b6a98c5c2253ce2a9f7dccab7f2702924d617ad799355b45e060d4245"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",
@@ -354,7 +354,7 @@
     },
     {
       "path": "crates/prisena-hudi/checks/mor_foundation/SOURCE_PROVENANCE.json",
-      "sha256": "77c7978bd21edcb80c3112f2558a61f7ac48ad859657716ad5da174f5a1778dd"
+      "sha256": "56ea87159c1cbeb439431dbd356674c5b9fa4f8979ab90922b1c7a9340bea4d4"
     },
     {
       "path": "crates/prisena-hudi/checks/mor_parquet/FIXTURE_PROVENANCE.json",
