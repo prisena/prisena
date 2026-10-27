@@ -342,7 +342,6 @@ disabled domain/short-circuit traffic and fixed timeout/admission bounds. These
 are development-source restrictions, not installed operator defaults or domain,
 subclass, MiniDFSCluster, restart, OOB or full process-producer acceptance.
 
-Compilation executes none of those services. Real NN/DN/shared storage/ordinary
-coexistence, source/native/credential/allocation closure and application gates
-remain open. Original context sources, exact patch and the actual compiler record
-are linked from that leaf; the first normal server fixture is a separate cohort.
+Compilation executes none of those services. The separate [first normal shared-storage cohort](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/README.md) now records successful actual NN/DN startup, unmodified ordinary Java write/close/readback and sequential/positioned public-stream reads, plus seven oracle-equal GSS READ_BLOCK/ACKs on the same connection over six real blocks. The [ledger](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md) retains failed-first A–G and successful H with exact inputs/classes/artifacts,16 zero-exit waits, actual NN/DN stop-return markers and owned cleanup. The final finite fixture explicitly configures both HTTP filter credentials, image/edits paths, internal Jetty port19969 and positive64MiB additional-volume headroom under its unchanged384MiB state cap.
+
+This is a normal linux/arm64 cached historical-Java cohort, not full modern/native acceptance or an operator/shipping baseline. Actual NN20 metadata, ordinary TCP reuse (distinct from reused public streams), concurrent shared-resource/throttler behavior, restart/rollout, global-login invariants, full credential/source/native allocation/funding, Host/Reader and application gates remain open. Original context sources, exact patch and the compiler record retain their own scope; no positive result retries or replaces the stopped qualification.
