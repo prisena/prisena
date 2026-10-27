@@ -155,6 +155,29 @@ impl FormatWorkerAdapter for LocalAdapter {
         } else if job.operation_key == LOCAL {
             panic!("the real opted-in launch must supply its own account");
         }
+        if job.local_execution.is_some() {
+            // Synthetic literal output, not native source/encoding qualification.
+            // Prepay new current-issuer storage before this fixture copy.
+            let receiver = context.live_read_result_receiver().unwrap();
+            let quote = receiver
+                .encoded_bytes_quote(job.private_request.len())
+                .map_err(payload_memory_failure)?;
+            let permit = receiver.reserve(quote).map_err(payload_memory_failure)?;
+            let mut writer = receiver
+                .writer(&context, permit, job.private_request.len())
+                .map_err(|e| payload_memory_failure(e.error()))?;
+            std::io::Write::write_all(&mut writer, &job.private_request)
+                .map_err(|_| AdapterFailure::new("fixtureWrite", "local"))?;
+            let private_result = writer
+                .mint(&context)
+                .map_err(|e| payload_memory_failure(e.error()))?;
+            return Ok(AdapterResult {
+                private_result,
+                published_session_id: None,
+                query_run: None,
+                generation_result: None,
+            });
+        }
         self.base.execute(job, context)
     }
     fn release_session(&self, session: &str) {

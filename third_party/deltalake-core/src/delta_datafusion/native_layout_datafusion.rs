@@ -102,6 +102,35 @@ pub(super) fn metric_record() -> R<usize> {
     )
 }
 
+// The sole count_files_scanned Gauge is registered into a fresh Vec. The
+// selected Rust Vec<Arc<Metric>>::push minimum is four pointer slots. Its
+// Metric/value controls are the separately priced metadata metric_record.
+pub(super) fn initial_metric_slots() -> R<usize> {
+    Ok(Layout::array::<Arc<Metric>>(4)
+        .map_err(|_| super::NativeLayoutError::Arithmetic)?
+        .size())
+}
+
+// BaselineMetrics::new registers exactly two Timestamp and four Count/Time
+// values, each in its own Metric Arc. Empty labels and enum metric names own
+// no Strings. The ordinal is the checked caller's actual total execute count;
+// any one Delta plan's shared metrics Vec has at most one initial gauge plus
+// six records per such execution, even when rebuilds share that Vec. Pricing
+// its complete geometric request history at each call covers fresh and shared
+// sets without assuming execution order or borrowing another request family.
+pub(super) fn execution_metrics(ordinal: usize) -> R<[usize; 2]> {
+    if ordinal == 0 {
+        return Err(super::NativeLayoutError::Profile);
+    }
+    let records = sum([
+        mul(6, arc_bytes::<Metric>()?)?,
+        mul(4, arc_bytes::<AtomicUsize>()?)?,
+        mul(2, arc_bytes::<parking_lot::Mutex<Option<DateTime<Utc>>>>()?)?,
+    ])?;
+    let slots = vec_peak::<Arc<Metric>>(0, add(1, mul(6, ordinal)?)?)?;
+    Ok([records, slots])
+}
+
 // Exact source mapping callsites for a <=16 pure-Column native projection:
 // ProjectionMapping owns an IndexMap<Expr,ProjectionTargets>, then normalize
 // owns a second mapping; EqGroup creates new_classes plus disjoint IndexSets
@@ -109,11 +138,10 @@ pub(super) fn metric_record() -> R<usize> {
 // enters: DeltaScanExec constructs empty EquivalenceProperties. Consequently
 // projected_orderings/dependency-map remain empty, constants are absent and
 // each target belongs to one disjoint class (no bridge allocation expansion).
-fn projection(fields: usize, names: usize) -> R<usize> {
+fn projection(fields: usize, names: usize, classes: usize) -> R<usize> {
     type E = Arc<dyn PhysicalExpr>;
     let mapping = index_map::<E, ProjectionTargets>(fields)?;
     let targets = mul(fields, vec_peak::<(E, usize)>(0, fields)?)?;
-    let classes = index_map::<E, EquivalenceClass>(fields)?;
     let class_sets = mul(fields, index_map::<E, ()>(fields)?)?;
     sum([
         arc_bytes::<ProjectionExec>()?,
@@ -139,6 +167,163 @@ pub(super) fn components(
     core: &super::CoreControls,
 ) -> R<Components> {
     input.validate()?;
+    components_with_classes(
+        input,
+        core,
+        index_map::<Arc<dyn PhysicalExpr>, EquivalenceClass>(input.fields)?,
+    )
+}
+
+pub(super) fn native_components(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+) -> R<Components> {
+    native_components_for(input, core, 64)
+}
+pub(super) fn checkpoint_components(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+    recipe: super::CheckpointRecipeLayout,
+) -> R<Components> {
+    recipe.validate(*input)?;
+    native_components_for(input, core, 128)
+}
+fn native_components_for(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+    recipe_limit: usize,
+) -> R<Components> {
+    input.validate()?;
+    if !cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        target_pointer_width = "64"
+    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
+        || std::mem::align_of::<EquivalenceClass>() != 16
+        || input.active_adds > 16
+        || !(1..=recipe_limit).contains(&input.recipe_members)
+    {
+        return Err(super::NativeLayoutError::Platform);
+    }
+    let mut parts = components_with_classes(input, core, native_equivalence_map(input.fields)?)?;
+    // to_partitioned_file first creates file_value, then clones it into the
+    // one-element partition_values Vec. The shared legacy scalar term prices
+    // that Vec plus its cloned key/value Boxes/String; the original temporary
+    // independently owns another key DataType Box, ScalarValue Box and ID.
+    // Compact IDs 0..15 use at most two bytes each. Do not borrow transform-map
+    // String or Vec storage for these two actual original Box requests.
+    parts.scan_dynamic = add(
+        parts.scan_dynamic,
+        mul(
+            input.active_adds,
+            sum([
+                size_of::<arrow::datatypes::DataType>(),
+                size_of::<datafusion::scalar::ScalarValue>(),
+                2,
+            ])?,
+        )?,
+    )?;
+    // scan::partitioned_files_to_file_groups_with_limit debug-only ownership
+    // check creates an independent HashMap<String,usize>, one Path Display
+    // String and its cloned key for every actual file. Release builds do not
+    // enter this block; neither URL payload nor another map pays this family.
+    if cfg!(debug_assertions) {
+        let paths = add(
+            mul(input.active_adds, input.root_url_bytes)?,
+            mul(3, input.path_bytes)?,
+        )?;
+        parts.scan_dynamic = add(
+            parts.scan_dynamic,
+            sum([
+                growing_hash::<(String, usize)>(input.active_adds)?,
+                mul(2, paths)?,
+            ])?,
+        )?;
+    }
+    // Legacy components retain their original byte contract. In the native
+    // multi-file route the adapters create a future/planner/morsel per file,
+    // not once for the entire DataSourceExec. They may run sequentially, but
+    // each request is independently prepaid before the official execution.
+    let additional = input.active_adds.saturating_sub(1);
+    parts.execution_controls = add(
+        parts.execution_controls,
+        mul(additional, per_file_controls()?)?,
+    )?;
+    // Ready planner/morsel queues can retain up to A entries, and each file's
+    // ReadyStream independently creates its one Box<Morsel> Vec.
+    if additional != 0 {
+        parts.execution_dynamic = sum([
+            parts.execution_dynamic,
+            vec_peak::<Box<dyn MorselPlanner>>(0, input.active_adds)?,
+            vec_peak::<Box<dyn Morsel>>(0, input.active_adds)?,
+            mul(additional, size_of::<Box<dyn Morsel>>())?,
+        ])?;
+    }
+    Ok(parts)
+}
+fn per_file_controls() -> R<usize> {
+    sum([
+        planner_future()?.size(),
+        size_of::<
+            futures::future::BoxFuture<'static, datafusion::error::Result<Box<dyn MorselPlanner>>>,
+        >(),
+        mul(2, planner()?.size())?,
+        size_of::<BoxStream<'static, datafusion::error::Result<RecordBatch>>>(),
+        size_of::<PartitionedFile>(),
+    ])
+}
+
+fn native_equivalence_map(count: usize) -> R<usize> {
+    // IndexMap2.14 IndexMapCore owns HashTable<usize> plus Vec<Bucket<K,V>>.
+    // Bucket has precisely hash:usize, key:E, value:EquivalenceClass. The
+    // latter contains Option<AcrossPartitions::Uniform(Option<ScalarValue>)>,
+    // so Decimal128 keeps alignment16 even when constants are actually None.
+    // Pay the complete field-permutation upper and real alignment, separately
+    // from the older helper's unchanged alignment<=8 source profile.
+    let bucket = foreign_fields([
+        Layout::new::<usize>(),
+        Layout::new::<Arc<dyn PhysicalExpr>>(),
+        Layout::new::<EquivalenceClass>(),
+    ])?;
+    if count == 0 {
+        return Ok(0);
+    }
+    let buckets = if count < 4 {
+        4
+    } else if count < 8 {
+        8
+    } else if count < 15 {
+        16
+    } else {
+        count
+            .checked_mul(8)
+            .and_then(|n| n.checked_div(7))
+            .and_then(usize::checked_next_power_of_two)
+            .ok_or(super::NativeLayoutError::Arithmetic)?
+    };
+    let usable = if buckets < 8 {
+        buckets - 1
+    } else {
+        buckets / 8 * 7
+    };
+    let entries = mul(count.max(usable), bucket.size())?;
+    // As in the existing IndexMap source family, old/new table and entry
+    // storage may overlap on growth. There is no borrowed unrelated margin.
+    mul(
+        2,
+        add(
+            super::hash_bytes(count, size_of::<usize>(), std::mem::align_of::<usize>())?,
+            entries,
+        )?,
+    )
+}
+
+fn components_with_classes(
+    input: &ReconciledInputLayout,
+    core: &super::CoreControls,
+    classes: usize,
+) -> R<Components> {
+    input.validate()?;
     let a = input.active_adds;
     let f = input.fields;
     let width = add(f, 1)?;
@@ -158,7 +343,7 @@ pub(super) fn components(
         mul(3, arc_bytes::<PlanProperties>()?)?,
         arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
         mul(a, arc_bytes::<Statistics>()?)?,
-        projection(f, input.field_name_bytes)?,
+        projection(f, input.field_name_bytes, classes)?,
     ])?;
     let replay_map = growing_hash::<(
         url::Url,

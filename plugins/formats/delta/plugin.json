@@ -6,15 +6,22 @@
   "targetShape": "directory",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": {
+    "delta.actions": "retainedProjection",
     "delta.bytes": "retainedProjection",
+    "delta.cdf": "retainedProjection",
     "delta.checkpoint": "retainedProjection",
     "delta.files": "retainedProjection",
     "delta.history": "retainedProjection",
     "delta.metadata": "retainedProjection",
     "delta.open": "open",
+    "delta.physical": "liveRead",
+    "delta.preview": "liveRead",
+    "delta.query": "engineExecution",
     "delta.raw": "retainedProjection",
     "delta.recognize": "control",
     "delta.schema": "retainedProjection",

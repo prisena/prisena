@@ -60,10 +60,73 @@ use crate::spec::{Datum, PartitionSpec, Struct};
 use crate::{Error, ErrorKind};
 
 impl ArrowReader {
+    /// Read admitted tasks on the caller's single existing producer. The
+    /// callback is selected before any stock Parquet builder and owns original
+    /// P/W/source/output payment. No core planning/delete task is scheduled.
+    pub fn read_checked_inline(
+        mut self,
+        tasks: Vec<FileScanTask>,
+        reader: Arc<dyn super::CheckedParquetReader>,
+    ) -> Result<ScanResult> {
+        if reader.processing_control().is_some() {
+            // Native paid readers enter before builder construction via the
+            // TableScan path; this source-fixture entry cannot backpay it.
+            return Err(reader.refusal(super::CheckedReadRefusal::TaskProfile));
+        }
+        self.concurrency_limit_data_files = 1;
+        self.checked_reader = Some(reader.clone());
+        self.delete_file_loader = self.delete_file_loader.with_checked_reader(reader);
+        self.read(Box::pin(futures::stream::iter(tasks.into_iter().map(Ok))))
+    }
+
+    /// Same official serial task process, after original startup prepayment.
+    /// No task/channel/executor is introduced. The concrete final stream type
+    /// is reflected on stack before its sole Box and owned wrapper allocation.
+    pub(crate) fn read_checked_inline_paid(
+        self,
+        tasks: Vec<FileScanTask>,
+        reader: Arc<dyn super::CheckedParquetReader>,
+        control: Arc<dyn super::CheckedProcessingControl>,
+        owner: super::CheckedWorkOwner,
+    ) -> Result<ScanResult> {
+        let metrics = ScanMetrics::new().with_checked_owner(owner.clone());
+        let task_reader = FileScanTaskReader {
+            batch_size: self.batch_size,
+            file_io: self.file_io,
+            delete_file_loader: self
+                .delete_file_loader
+                .with_checked_reader(reader.clone())
+                .with_scan_metrics(metrics.clone()),
+            row_group_filtering_enabled: self.row_group_filtering_enabled,
+            row_selection_enabled: self.row_selection_enabled,
+            bloom_filter_enabled: self.bloom_filter_enabled,
+            parquet_read_options: self.parquet_read_options,
+            scan_metrics: metrics.clone(),
+            checked_reader: Some(reader),
+            processing_control: Some(control.clone()),
+        };
+        let stream = futures::stream::iter(tasks.into_iter().map(Ok))
+            .and_then(move |task| task_reader.clone().process(task))
+            .try_flatten();
+        let stream_owner = match control.before_stream(
+            &owner,
+            std::alloc::Layout::for_value(&stream),
+            std::alloc::Layout::new::<super::checked::SchemaOwnedStream>(),
+        ) {
+            Ok(owner) => owner,
+            Err(cause) => return Err(control.own_error(cause, owner)),
+        };
+        Ok(ScanResult::new(
+            super::retain_schema(Box::pin(stream), stream_owner),
+            metrics,
+        ))
+    }
+
     /// Take a stream of FileScanTasks and reads all the files.
     /// Returns a [`ScanResult`] containing the record batch stream and scan metrics.
     pub fn read(self, tasks: FileScanTaskStream) -> Result<ScanResult> {
         let concurrency_limit_data_files = self.concurrency_limit_data_files;
+        let checked = self.checked_reader.is_some();
         let scan_metrics = ScanMetrics::new();
 
         let task_reader = FileScanTaskReader {
@@ -77,6 +140,8 @@ impl ArrowReader {
             bloom_filter_enabled: self.bloom_filter_enabled,
             parquet_read_options: self.parquet_read_options,
             scan_metrics: scan_metrics.clone(),
+            checked_reader: self.checked_reader,
+            processing_control: None,
         };
 
         // Fast-path for single concurrency to avoid overhead of try_flatten_unordered
@@ -84,9 +149,16 @@ impl ArrowReader {
             Box::pin(
                 tasks
                     .and_then(move |task| task_reader.clone().process(task))
-                    .map_err(|err| {
-                        Error::new(ErrorKind::Unexpected, "file scan task generate failed")
-                            .with_source(err)
+                    .map_err(move |err| {
+                        if checked {
+                            // Preserve the already-owned checked cause. The
+                            // selected path must not allocate a new default
+                            // message/backtrace/Anyhow box after failure.
+                            err
+                        } else {
+                            Error::new(ErrorKind::Unexpected, "file scan task generate failed")
+                                .with_source(err)
+                        }
                     })
                     .try_flatten(),
             )
@@ -94,9 +166,16 @@ impl ArrowReader {
             Box::pin(
                 tasks
                     .map_ok(move |task| task_reader.clone().process(task))
-                    .map_err(|err| {
-                        Error::new(ErrorKind::Unexpected, "file scan task generate failed")
-                            .with_source(err)
+                    .map_err(move |err| {
+                        if checked {
+                            // Preserve the already-owned checked cause. The
+                            // selected path must not allocate a new default
+                            // message/backtrace/Anyhow box after failure.
+                            err
+                        } else {
+                            Error::new(ErrorKind::Unexpected, "file scan task generate failed")
+                                .with_source(err)
+                        }
                     })
                     .try_buffer_unordered(concurrency_limit_data_files)
                     .try_flatten_unordered(concurrency_limit_data_files),
@@ -131,10 +210,22 @@ struct FileScanTaskReader {
     bloom_filter_enabled: bool,
     parquet_read_options: ParquetReadOptions,
     scan_metrics: ScanMetrics,
+    checked_reader: Option<Arc<dyn super::CheckedParquetReader>>,
+    processing_control: Option<Arc<dyn super::CheckedProcessingControl>>,
 }
 
 impl FileScanTaskReader {
     async fn process(self, task: FileScanTask) -> Result<ArrowRecordBatchStream> {
+        if let Some(reader) = self.checked_reader {
+            return super::checked::process(
+                task,
+                reader,
+                self.delete_file_loader,
+                self.scan_metrics,
+                self.processing_control,
+            )
+            .await;
+        }
         let should_load_page_index = (self.row_selection_enabled && task.predicate().is_some())
             || !task.deletes().is_empty();
         let mut parquet_read_options = self.parquet_read_options;
@@ -1566,10 +1657,12 @@ mod tests {
             true,
         );
         let seq_col = Arc::new(Int64Array::from(vec![Some(5), None, Some(8)])) as ArrayRef;
-        let file_path =
-            write_plain_parquet(dir, "with_seq_by_name.parquet", vec![seq_field], vec![
-                seq_col,
-            ]);
+        let file_path = write_plain_parquet(
+            dir,
+            "with_seq_by_name.parquet",
+            vec![seq_field],
+            vec![seq_col],
+        );
 
         let task = last_updated_seq_task(file_path, Some(100), Some(9));
 
@@ -2353,9 +2446,10 @@ mod tests {
             "1".to_string(),
         )]));
         let arrow_schema = Arc::new(ArrowSchema::new(vec![field]));
-        let batch = RecordBatch::try_new(arrow_schema.clone(), vec![Arc::new(Int32Array::from(
-            vec![1, 2, 3, 4, 5],
-        ))])
+        let batch = RecordBatch::try_new(
+            arrow_schema.clone(),
+            vec![Arc::new(Int32Array::from(vec![1, 2, 3, 4, 5]))],
+        )
         .unwrap();
         let props = WriterProperties::builder()
             .set_compression(Compression::SNAPPY)
@@ -2397,9 +2491,10 @@ mod tests {
             "1".to_string(),
         )]));
         let arrow_schema = Arc::new(ArrowSchema::new(vec![field]));
-        let batch = RecordBatch::try_new(arrow_schema.clone(), vec![Arc::new(Int32Array::from(
-            vec![1, 2, 3, 4, 5, 6],
-        ))])
+        let batch = RecordBatch::try_new(
+            arrow_schema.clone(),
+            vec![Arc::new(Int32Array::from(vec![1, 2, 3, 4, 5, 6]))],
+        )
         .unwrap();
         let props = WriterProperties::builder()
             .set_compression(Compression::SNAPPY)
@@ -2457,10 +2552,13 @@ mod tests {
             "2147483545".to_string(),
         )]));
         let arrow_schema = Arc::new(ArrowSchema::new(vec![file_path_field, pos_field]));
-        let batch = RecordBatch::try_new(arrow_schema.clone(), vec![
-            Arc::new(StringArray::from(vec![data_file_path; positions.len()])),
-            Arc::new(Int64Array::from(positions.to_vec())),
-        ])
+        let batch = RecordBatch::try_new(
+            arrow_schema.clone(),
+            vec![
+                Arc::new(StringArray::from(vec![data_file_path; positions.len()])),
+                Arc::new(Int64Array::from(positions.to_vec())),
+            ],
+        )
         .unwrap();
 
         let path = format!("{dir}/{name}");
@@ -2524,10 +2622,13 @@ mod tests {
             Field::new("id", DataType::Int32, false),
             Field::new(RESERVED_COL_NAME_ROW_ID, DataType::Int64, true),
         ]));
-        let batch = RecordBatch::try_new(arrow_schema.clone(), vec![
-            Arc::new(Int32Array::from(vec![1, 2, 3])),
-            Arc::new(Int64Array::from(vec![7i64, 8, 9])),
-        ])
+        let batch = RecordBatch::try_new(
+            arrow_schema.clone(),
+            vec![
+                Arc::new(Int32Array::from(vec![1, 2, 3])),
+                Arc::new(Int64Array::from(vec![7i64, 8, 9])),
+            ],
+        )
         .unwrap();
         let props = WriterProperties::builder()
             .set_compression(Compression::SNAPPY)
@@ -3442,10 +3543,11 @@ mod tests {
         // The motivating row-lineage shape: a synthesized position column (mask -> none)
         // alongside a materialized per-file constant.
         let file_path = write_parquet_with_wide_column(dir, "pos_and_file.parquet", vec![], vec![]);
-        let task = metadata_projection_task(file_path.clone(), id_and_wide_schema(), vec![
-            RESERVED_FIELD_ID_POS,
-            RESERVED_FIELD_ID_FILE,
-        ]);
+        let task = metadata_projection_task(
+            file_path.clone(),
+            id_and_wide_schema(),
+            vec![RESERVED_FIELD_ID_POS, RESERVED_FIELD_ID_FILE],
+        );
         let (batches, _) = scan_task(task).await;
 
         // Both metadata columns materialize; no data column is read.
@@ -3502,10 +3604,13 @@ mod tests {
                 .unwrap()
         };
 
-        let meta_only = seq_task(write("pos_seq.parquet"), vec![
-            RESERVED_FIELD_ID_POS,
-            RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
-        ]);
+        let meta_only = seq_task(
+            write("pos_seq.parquet"),
+            vec![
+                RESERVED_FIELD_ID_POS,
+                RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
+            ],
+        );
         let (batches, meta_only_bytes) = scan_task(meta_only).await;
 
         // `_pos` and the coalesced sequence column materialize; the wide column does not.
@@ -3527,11 +3632,14 @@ mod tests {
 
         // A scan that also projects the wide data column must read materially more,
         // proving the metadata-only scan pruned to just the sequence leaf.
-        let with_data = seq_task(write("pos_seq_ref.parquet"), vec![
-            2,
-            RESERVED_FIELD_ID_POS,
-            RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
-        ]);
+        let with_data = seq_task(
+            write("pos_seq_ref.parquet"),
+            vec![
+                2,
+                RESERVED_FIELD_ID_POS,
+                RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
+            ],
+        );
         let (_, with_data_bytes) = scan_task(with_data).await;
 
         assert!(
@@ -3577,9 +3685,10 @@ mod tests {
                 .unwrap()
         };
 
-        let meta_only = seq_task(write("seq_only.parquet"), vec![
-            RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
-        ]);
+        let meta_only = seq_task(
+            write("seq_only.parquet"),
+            vec![RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER],
+        );
         let (batches, meta_only_bytes) = scan_task(meta_only).await;
 
         let seq_col = batches[0]
@@ -3594,10 +3703,10 @@ mod tests {
         assert_eq!(total_rows, 3);
         assert!(batches[0].column_by_name("wide").is_none());
 
-        let with_data = seq_task(write("seq_only_ref.parquet"), vec![
-            2,
-            RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
-        ]);
+        let with_data = seq_task(
+            write("seq_only_ref.parquet"),
+            vec![2, RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER],
+        );
         let (_, with_data_bytes) = scan_task(with_data).await;
 
         assert!(
@@ -3642,9 +3751,10 @@ mod tests {
                 .unwrap()
         };
 
-        let meta_only = seq_task("seq_only_null_first.parquet", vec![
-            RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
-        ]);
+        let meta_only = seq_task(
+            "seq_only_null_first.parquet",
+            vec![RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER],
+        );
         let (batches, meta_only_bytes) = scan_task(meta_only).await;
 
         assert_eq!(batches[0].num_columns(), 1);
@@ -3657,10 +3767,10 @@ mod tests {
         let seq_col = seq_col.as_any().downcast_ref::<Int64Array>().unwrap();
         assert!((0..3).all(|i| seq_col.is_null(i)));
 
-        let with_data = seq_task("seq_only_null_first_ref.parquet", vec![
-            2,
-            RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER,
-        ]);
+        let with_data = seq_task(
+            "seq_only_null_first_ref.parquet",
+            vec![2, RESERVED_FIELD_ID_LAST_UPDATED_SEQUENCE_NUMBER],
+        );
         let (_, with_data_bytes) = scan_task(with_data).await;
 
         assert!(
@@ -3681,9 +3791,11 @@ mod tests {
         let dir = tmp_dir.path().to_str().unwrap();
 
         let file_path = write_parquet_with_wide_column(dir, "file_only.parquet", vec![], vec![]);
-        let meta_only = metadata_projection_task(file_path.clone(), id_and_wide_schema(), vec![
-            RESERVED_FIELD_ID_FILE,
-        ]);
+        let meta_only = metadata_projection_task(
+            file_path.clone(),
+            id_and_wide_schema(),
+            vec![RESERVED_FIELD_ID_FILE],
+        );
         let (batches, meta_only_bytes) = scan_task(meta_only).await;
 
         assert_eq!(batches[0].num_columns(), 1);

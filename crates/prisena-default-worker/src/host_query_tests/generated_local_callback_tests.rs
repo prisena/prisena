@@ -215,7 +215,10 @@ impl CsvFunctions for OverrideFunctions {
         self.probe.entered.store(true, Ordering::Release);
         match self.reply {
             Reply::Value => Ok(AdapterResult {
-                private_result: b"generated callback value".to_vec(),
+                private_result: crate::host_query_tests::mint_test_local_reply(
+                    &context,
+                    b"generated callback value",
+                )?,
                 published_session_id: None,
                 query_run: None,
                 generation_result: None,

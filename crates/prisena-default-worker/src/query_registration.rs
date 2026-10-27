@@ -31,8 +31,9 @@ pub(super) struct BoundQueryBinding {
     pub source_revision: String,
     pub revision_id: String,
     pub binding_profile_id: &'static str,
-    pub guard: Arc<dyn QueryTableGuard>,
     providers: Providers,
+    // Provider/schema owners must retire before the guard refunds original funding.
+    pub guard: Arc<dyn QueryTableGuard>,
 }
 
 impl Drop for BoundQueryBinding {
@@ -262,3 +263,7 @@ impl RegisteredTables {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "query_registration_value_drop_tests.rs"]
+pub(super) mod value_drop_tests;

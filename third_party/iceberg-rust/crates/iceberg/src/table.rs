@@ -207,6 +207,13 @@ pub struct Table {
 }
 
 impl Table {
+    /// Actual private disabled-cache constructor layout. Deep metadata/FileIO
+    /// storage and original-account ownership are separate caller obligations;
+    /// this reflection does not construct a cache, runtime or source grant.
+    pub fn checked_disabled_cache_layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<ObjectCache>()
+    }
+
     /// Sets the [`Table`] metadata and returns an updated instance with the new metadata applied.
     pub(crate) fn with_metadata(mut self, metadata: TableMetadataRef) -> Self {
         self.metadata = metadata;
@@ -254,6 +261,13 @@ impl Table {
     /// Returns file io used in this table.
     pub fn file_io(&self) -> &FileIO {
         &self.file_io
+    }
+
+    /// Whether an actual metadata cache object exists. A disabled or zero-
+    /// capacity table owns no Moka cache or its bootstrap; this borrowed fact
+    /// grants no source/constructor budget or permission to use a raw reader.
+    pub fn metadata_cache_enabled(&self) -> bool {
+        self.object_cache.enabled()
     }
 
     /// Returns this table's object cache

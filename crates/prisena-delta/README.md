@@ -273,10 +273,79 @@ All original inspection coverage and feature-mode commands above remain.
 The native internal strict strategy and original-capture/covered-Session
 source binding are owned by
 [ADR-0205](../../docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
-and the [table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Current native
-Open remains metadata-only; strict production code is exercised only by the
-explicit test-support factory until actual row activation passes its gates.
+and the [table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md). Accepted native Open evidence remains metadata-only. The later [ordinary factory source candidate](../../docs/research/delta-ordinary-row-factory-source-20261026.md) selects the finite original native profile before data descriptor acquisition; its Preview/SQL/Document path remains uncompiled/unqualified. Explicit test-support factories retain their separate mechanism scope.
 [Scoped verification at fa33a003](../../docs/research/delta-held-data-native-acceptance-20261024.md)
 records those in-process source tests and the separate normal metadata binary's
 native regression, retained Runs, source-FD release and normal Quit. This grants
 no Delta Preview/SQL or actual strict confined/native row acceptance.
+
+
+## Original Add presence and pre-tail checkpoint subset
+
+The retained Add `tags` is now `Option<BTreeMap<String, Option<String>>>`:
+missing/null is `None`; an actual `{}` is `Some(empty)`. JSON and typed Parquet
+capture preserve this distinction before the existing reducer. Other tag maps
+keep their existing contracts. Consumers must count/iterate the actual inner
+map, not Option's0/1 shape. Documents label absence separately from count0.
+
+`DeltaCheckpointRecipe.state` retains the original pre-tail Protocol and
+id/schemaString/partition subset plus actual format provider/options and
+configuration. It is not complete base Metadata. The same original capture
+meter prepays the clone before the tail, and the semantic audit accounts for
+its actual owned values. Raw members and true action origins remain retained;
+this public evidence model alone grants no native source, seed or row authority.
+The source-only [checkpoint row continuation](../../docs/research/delta-checkpoint-held-rows-source-20261026.md)
+connects the immutable covered input to genuine base+tail seed geometry. New
+source/tests are uncompiled/unrun; it does not complete P4 or activate Rows.
+
+
+The source-only `classify_local_dv_source_candidate` additionally identifies
+original supported DV-feature descriptors for private held-source inventory.
+It reads no DV data and grants no official seed/decoder/row authority. The
+original NoDV classifier keeps its rejection behavior. The native first DV
+execution family and unrun tests are documented in the
+[DV ledger](../../docs/research/delta-original-execution-dv-source-20261026.md);
+none of these source declarations constitutes completed local row acceptance.
+
+
+`classify_local_source_candidate` additionally recognizes a closed flat mapped NoDV inventory candidate while the old NoDV/DV classifiers retain their previous refusals. It checks original qualified protocols/id/physical-name metadata and physical partition keys; it grants no reader/row/source authority. The native [source continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) retains raw history-mode proof and current-schema interpretation. It remains uncompiled/unrun, and nested/DV intersections remain pending. The later ordinary factory candidate wires the finite family while keeping actual runtime/native qualification pending.
+ ## P7-A original action and CDC inspection (source only)
+
+The retained JSON commit model now records each admitted action's kind, original
+physical one-based line and offset/length in its original captured log. Its
+zero-based ordinal is its position in `DeltaCommit.actions`; the containing
+commit supplies the real Version. Blank lines affect physical lines, never
+action ordinals. `data_change` and `deletion_vector` are copied from the actual
+Add/Remove before reduction, so later removal/replacement cannot rewrite
+historical evidence. No raw action body is copied or decoded a second time.
+
+`DeltaCommit.change_data` retains every actual CDC declaration, including
+repeated paths, declared size, partition values and JSON origin. This moves the
+already admitted typed value after the original reference invoice; the
+deduplicated `referenced_files` collection keeps its separate meaning. These
+declarations verify neither file existence nor CDC payloads. The capture still
+rejects null configuration values; unknown non-null CDF strings are retained and
+classified as unrecognized. The allocation-free
+`DeltaCdfEnablement::from_configuration` helper can classify a manually supplied
+null map value, which does not broaden the capture parser. Declaration Boolean
+comparison is case-insensitive as in the archived local inspector; it does not
+qualify the official CDF row reader.
+
+Each original Metadata action supplies a configuration transition; the reducer
+retains the effective post-commit CDF state. Checkpoint metadata can initialize
+that state without inventing an earlier enabling JSON action or Add Version. The
+new vectors prepay each actual bounded geometric requested block through the
+original Meter before allocation; the enlarged typed commit slots and moved CDC
+nested values are included separately in the final semantic audit. Original
+source, action, JSON-work and aggregate retained limits still apply.
+
+The native Actions and Change data feed pages are implemented source candidates.
+They page100 action/member rows and8KiB original action bytes (UTF-8 JSON window
+or labelled continuous hex up to16KiB). CDC rows link to their actual action
+Version/ordinal, not to an unopened physical file. Readable CDF range is
+explicitly absent: the historical member closure and paid checked official CDF
+reader have not been restored. This is an explicit local unsupported boundary,
+not an approved remote deferral or an implicit requirement to add a new CDF row
+Function. No CDF SQL table, decoder or source permission is introduced. All new
+Rust/Host tests are **UNCOMPILED_UNRUN**; source checks are not runtime or
+native acceptance. See the P7-A appendix in `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.

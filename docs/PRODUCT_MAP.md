@@ -26,6 +26,16 @@ The plan records completed local development acceptance, tested revisions and
 remaining verification/release limits.
 The default product remains Parquet.
 
+Delta/Iceberg ordinary local factories implement finite same-Open row closure,
+generic Document Rows, registered read-only SQL and actual central-Task
+Preview. Original-account encoding W and source-free result ownership stay
+separate from physical source W. Compiler/frontend components at661 are
+complete with explicit source-equivalence bindings. Scoped finite local
+read-only native verification completes at f985, and the full feature matrix
+passes by explicit source composition; final PR review/publication remains pending. The [current table status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+owns exact supported profiles, unavailable detail and remaining acceptance.
+
+
 On 2026-10-26 the owner requested a local read-only Hudi development plugin
 through the current generic path
 ([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
@@ -44,8 +54,13 @@ or Query. Writes, Generate, remote stores, catalogs and default inclusion are de
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
-Delta has a bounded metadata implementation with JSON and checked checkpoint
-replay. Iceberg has an intermediate selected-JSON metadata implementation with
+Delta has accepted bounded metadata with JSON and checked checkpoint replay. Its [ordinary row source candidate](research/delta-ordinary-row-factory-source-20261026.md) now declares finite Preview/SQL and a genuine Rows Document through the existing checked source; its finite ordinary local workflow now has scoped native verification at f985; the feature matrix passes by explicit source composition; final review/publication remains pending. Earlier Iceberg native acceptance covers the intermediate selected-JSON slice.
+Its normal factory source now selects current-Snapshot list/manifest metadata
+for its supported V1/V2 profiles, with explicit Null/raw-Deflate admission and
+labelled unqualified-V1/V2 JSON compatibility. Other compiled codecs still
+refuse without fallback; exact component reuse and a new f985 App/Worker chain are recorded separately.
+That ordinary-Open path has scoped f985 native verification with its recorded
+component/App/closed-Worker bindings. The feature matrix passes by explicit source composition; final PR review/publication remains open. Historical JSON
 automated checks on main6fa21acf passed at984db983 and confined/functional native
 checks at paired source305cd0f5. A separate third cohort at that pair passes
 native400×270 presentation and normal cleanup. Fresh37454827/main638 also
@@ -57,11 +72,27 @@ labelled continuous hex of at most 16 KiB, preserving source offsets and UTF-8
 boundaries. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
 records all three themes, source-change behavior, Parquet regression and normal
 File/Run/FD/Quit cleanup and the separately completed native400×270 cohort.
-Historical automated runs keep their original bindings. Both formats' Preview/SQL and Iceberg manifest/delete interpretation remain unfinished. The
+Historical automated runs keep their original bindings. Manifest metadata
+interpretation and delete/Preview/SQL paths are implemented on finite profiles;
+the finite f985 native workflow is complete, with passing feature-matrix composition and final review/publication still open. Historical CDF rows, table-member
+Page/Bytes/physical Preview, ORC/Avro child details and out-of-profile row
+families remain explicitly unavailable. The
 [checkpoint metadata native acceptance](research/delta-checkpoint-native-acceptance-20261022.md)
-is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
-unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
-Generate and default inclusion are deferred.
+is source-bound. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) distinguishes
+these historical checkpoints from the completed finite f985 ordinary local
+workflow. The feature matrix passes by explicit source composition;
+independent final review and publication remain pending. Remote stores, catalogs, Generate and default inclusion are deferred.
+
+An earlier Delta checked-source checkpoint had a contiguous-
+JSON slice for up to64 original commits,32KiB aggregate logs and16 final active
+Adds with the same flat schema/nullable String partition/NoDV profile. It uses
+real original Add version/physical-line provenance and the current metadata/
+Version; that initial checkpoint enabled no declared rows or Some profile.
+The current ordinary implementation and its Some callbacks are recorded above.
+Checkpoint/DV/mapping/evolution and full P4 were still outstanding at that
+historical checkpoint. Current finite support and remaining unsupported families
+are recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md); the feature
+matrix passes by explicit source composition, with final review/publication pending.
 
 On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
 through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
@@ -321,8 +352,8 @@ Parquet writer's controls and output semantics.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
 | `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); scoped local native qualification at `4fc02769`, no table validity, snapshot, Preview, Query or Generate |
-| `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
-| `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
+| `delta` | Bounded JSON/checkpoint metadata, finite ordinary Document Rows/Preview/SQL, action/CDF declarations and held Parquet footer inspection | Local read-only development (`delta-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+| `iceberg` | Finite current-Snapshot Complete Null/raw-Deflate metadata, labelled JSON compatibility, ordinary Document Rows/Preview/SQL and held Parquet footer inspection; no latest discovery | Local read-only development (`iceberg-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, unavailable families, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described
@@ -469,3 +500,25 @@ re-measured after the Lead review fixed a Worker send-path loss, has complete
 capture coverage and qualified warm and process-cold Recording/Watching comparisons;
 block-to-block variance exceeds any capture effect they could resolve. Native GUI acceptance has since passed; it found and
 fixed a WebKit state-update defect and nullable export fields ([#606](https://github.com/prisena/prisena/pull/606), [#607](https://github.com/prisena/prisena/pull/607)).
+
+
+Historical pre-f985 source checkpoint: the Delta flat mapping/evolution family uses original field IDs/physical names and current schema over genuine held files, with prior C/P/W and last-alias ownership. It has not been compiled or natively accepted and does not qualify native Rows. The ordinary source candidate now wires its finite family; Nested/DV intersections, broader evolution, CDF/child-file reconciliation and complete P4/P7/P8 remain pending; see [its source record](research/delta-flat-mapping-evolution-source-20261026.md).
+ ### Delta P7-A inspection source slice
+
+The generated Delta adapter now declares retained Actions and Change data feed
+projections. Their100-row windows index original captured Version/ordinal/kind,
+physical line and byte span; action details expose8KiB original byte windows.
+CDC declarations retain each occurrence's original path, size, partitions and
+origin even when paths repeat. Checkpoint state continues to establish no
+earlier JSON history or original Add Version. CDF configuration/range
+diagnostics are declaration evidence; historical CDF rows are unavailable in
+this finite local profile and the readable CDF range remains absent. This is not
+a CDF SQL table or historical payload-read grant.
+These source changes and new tests are UNCOMPILED_UNRUN, not native acceptance.
+The finite local detail limits are explicit: table-member Page detail, Bytes,
+physical Preview and ORC/Avro child detail are unavailable.
+Held-Parquet footer declarations are separate from logical table Preview/SQL;
+Delta's captured log/checkpoint bytes and retained raw JSON remain available.
+Independent ORC/Avro plugins retain their own file authority. These limits do not
+remove the required logical Preview/SQL and final native/resource acceptance.
+Catalog/refusal/recovery regressions for this scope are written but UNRUN.

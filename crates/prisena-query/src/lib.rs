@@ -19,6 +19,7 @@ mod terminal_capture_tests;
 pub use execution_lifecycle::{
     DrainTotals, ExecutedCapture, ExecutedCaptureRequest, ExecutionRunStage,
     PLAN_INCOMPLETE_WARNING, PendingFreeze, PlannedRun, RunOutput, prepare_datafusion_run,
+    prepare_datafusion_run_with_value_owner,
 };
 /// Exact execution-root ownership and complete runtime freezing: the
 /// operator, observation and summary records of a Run Evidence segment.
@@ -52,7 +53,8 @@ use prisena_model::query_result::{
 use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
 
 pub use retention::{
-    RetainedRows, RowRetainer, TabularRetention, empty_ipc_stream, encode_ipc_stream,
+    RetainedRows, RetainedValueOwner, RowRetainer, TabularRetention, empty_ipc_stream,
+    encode_ipc_stream, write_ipc_stream,
 };
 
 // These are the hard maxima admitted by ADR-0142's validated Worker Job

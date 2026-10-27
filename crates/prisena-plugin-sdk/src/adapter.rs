@@ -29,6 +29,10 @@ use crate::catalog::AdapterContribution;
 /// adapter vocabulary without letting plugins report scheduler queue wait.
 pub use prisena_format_worker_runtime::WorkerTimingStage;
 
+/// The same already-admitted value-only hold used by shared Query retention.
+/// Re-exporting adds no wrapper, allocation, payment or source authority.
+pub use prisena_query::RetainedValueOwner;
+
 /// What the runtime hands an adapter to bind one Query to its Session: the
 /// Job's owner Window, its delegated source authority and fresh credential,
 /// and the Job context that gates every source read.
@@ -37,12 +41,121 @@ pub struct QueryTableRequest<'q> {
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub context: JobExecutionContext,
-    /// The one actual Query task, whose pool and frozen options already exist.
-    /// Borrow only: providers/readers must not retain this context or RuntimeEnv.
-    pub task_context: &'q datafusion::execution::TaskContext,
+    /// Borrowed original ordinary-Query Job/account identity. Older adapters
+    /// may ignore None; native funded constructors must refuse its absence.
+    pub query_job: Option<OrdinaryQueryJob<'q>>,
+    /// Borrow the actual retained executing Arc, whose pool/options exist.
+    /// Binding may derive its Weak allocation identity; providers/readers must
+    /// not retain a strong Task/RuntimeEnv back-reference or create another Task.
+    pub task_context: &'q Arc<datafusion::execution::TaskContext>,
     /// The Query's owned runtime, lent to synchronous binding on its blocking
     /// caller. Async metadata work must use this runtime, never a replacement.
     pub query_runtime: &'q tokio::runtime::Runtime,
+}
+
+/// Borrowed ordinary-Query identity from the actual Worker binding caller.
+/// The Worker verifies its concrete QueryMemoryPool owns this same account
+/// before construction. This is not a LocalLiveRead handle or source grant;
+/// native binding still checks its Session/window/delegated source and P.
+/// No credential, owned String, new account or strong Task clone is stored.
+pub struct OrdinaryQueryJob<'q> {
+    job_id: &'q str,
+    worker_group_id: &'q str,
+    process_epoch: &'q str,
+    window_id: &'q str,
+    session_id: &'q str,
+    account: &'q prisena_format_worker_runtime::QueryMemoryAccount,
+    task: &'q Arc<datafusion::execution::TaskContext>,
+    task_session_id_bytes: usize,
+    context: &'q JobExecutionContext,
+}
+impl<'q> OrdinaryQueryJob<'q> {
+    /// Called by the actual Worker after typed pool/account verification.
+    /// Borrow the already-dispatched Job; never synthesize a replacement.
+    pub fn borrow(
+        job: &'q AdapterJob,
+        context: &'q JobExecutionContext,
+        task: &'q Arc<datafusion::execution::TaskContext>,
+        state: &datafusion::execution::context::SessionState,
+    ) -> Result<Self, AdapterFailure> {
+        let account = job
+            .query_memory
+            .as_ref()
+            .filter(|account| job.local_execution.is_none() && account.belongs_to(&job.job_id))
+            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "binding"))?;
+        context.check_cancelled()?;
+        if !Arc::ptr_eq(state.runtime_env(), &task.runtime_env())
+            || !Arc::ptr_eq(state.config_options(), task.session_config().options())
+        {
+            return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+        }
+        Ok(Self {
+            job_id: &job.job_id,
+            worker_group_id: &job.worker_group_id,
+            process_epoch: &job.process_epoch,
+            window_id: job
+                .owner
+                .window_id
+                .as_deref()
+                .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?,
+            session_id: job
+                .session_id
+                .as_deref()
+                .ok_or_else(|| AdapterFailure::new("missingSession", "query"))?,
+            account,
+            task,
+            task_session_id_bytes: state.session_id().len(),
+            context,
+        })
+    }
+
+    /// Validate current allocation/account identity without making resources.
+    /// This does not replace native source or Session admission.
+    pub fn validate(
+        &self,
+        task: &Arc<datafusion::execution::TaskContext>,
+        context: &JobExecutionContext,
+    ) -> Result<(), AdapterFailure> {
+        if !Arc::ptr_eq(self.task, task)
+            || !self.context.is_same_execution(context)
+            || !self.account.belongs_to(self.job_id)
+        {
+            return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+        }
+        context.check_cancelled()
+    }
+
+    /// The current dispatched Job identifier.
+    pub fn job_id(&self) -> &str {
+        self.job_id
+    }
+    /// The current Worker group identifier; not a resource account.
+    pub fn worker_group_id(&self) -> &str {
+        self.worker_group_id
+    }
+    /// The current process epoch; not a source Revision.
+    pub fn process_epoch(&self) -> &str {
+        self.process_epoch
+    }
+    /// The original Job owner Window that native binding must match.
+    pub fn window_id(&self) -> &str {
+        self.window_id
+    }
+    /// The original Query target Session that native binding must match.
+    pub fn session_id(&self) -> &str {
+        self.session_id
+    }
+    /// Exact UTF-8 length borrowed from the same prepared SessionState at the
+    /// actual Task construction/binding point. This supplies no source, pool
+    /// or Session authority and allocates no String. A source copying that
+    /// immutable Task identifier prepays this size and verifies its copy.
+    pub fn task_session_id_bytes(&self) -> usize {
+        self.task_session_id_bytes
+    }
+    /// Borrow the original scheduler account without creating or cloning it.
+    pub fn account(&self) -> &prisena_format_worker_runtime::QueryMemoryAccount {
+        self.account
+    }
 }
 
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AdapterFailure>> + Send + 'a>>;
@@ -53,6 +166,15 @@ pub trait QueryTableGuard: Send + Sync {
     /// and unwind. Idempotent and nonblocking; shutdown still joins actual work.
     /// This must not claim or mint a successful final-verification token.
     fn request_stop(&self) {}
+
+    /// An independently admitted value-only hold for this Query's retained
+    /// schema/results, acquired before SQL/planning and kept through IPC encoding.
+    /// Clone the original payment/value allocation; do not return the guard or a
+    /// source, TaskContext, Session or runtime. This neither waits for sources
+    /// nor funds arbitrary escaped bare Arrow aliases (ADR-0222).
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        None
+    }
 
     /// Final format-native Revision validation after the plan fully drained.
     fn validate_after_execution(&self) -> GuardFuture<'_>;
@@ -341,6 +463,73 @@ mod tests {
 
     use super::*;
     use crate::plugin_support::current_thread_runtime;
+
+    #[test]
+    fn adapter_reexport_is_the_same_query_value_owner_type() {
+        assert_eq!(
+            std::any::TypeId::of::<RetainedValueOwner>(),
+            std::any::TypeId::of::<prisena_query::RetainedValueOwner>(),
+        );
+        // Both assignments are compile-time identity checks, not conversions.
+        // This scalar fixture tests the import path only, not source funding.
+        let allocation = Arc::new(());
+        let sdk_owner = RetainedValueOwner::from_arc(Arc::clone(&allocation));
+        let query_owner: prisena_query::RetainedValueOwner = sdk_owner;
+        let round_trip_owner: RetainedValueOwner = query_owner;
+        assert_eq!(Arc::strong_count(&allocation), 2);
+        drop(round_trip_owner);
+        assert_eq!(Arc::strong_count(&allocation), 1);
+    }
+
+    #[test]
+    fn retained_value_hold_keeps_original_planning_payment_through_empty_encoding() {
+        use crate::query_funding::{PlanningLease, QueryPlanningOwner};
+        use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryPool};
+        use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+        use prisena_query::{RetainedValueOwner, RowRetainer, TabularRetention};
+
+        struct PaidValues {
+            _lease: PlanningLease,
+        }
+        let pool = Arc::new(GreedyMemoryPool::new(1 << 20));
+        let runtime = RuntimeEnvBuilder::new()
+            .with_memory_pool(pool.clone())
+            .build_arc()
+            .unwrap();
+        let context = SessionContext::new_with_config_rt(SessionConfig::new(), runtime);
+        let task = context.task_ctx();
+        let total = QueryPlanningOwner::control_bytes().unwrap()
+            + crate::query_funding::arc_layout::<PaidValues>().unwrap();
+        let planning = QueryPlanningOwner::admit(&task, total).unwrap();
+        let lease = planning
+            .reserve(crate::query_funding::arc_layout::<PaidValues>().unwrap())
+            .unwrap();
+        let owner = RetainedValueOwner::from_arc(Arc::new(PaidValues { _lease: lease }));
+        let retained = RowRetainer::with_value_owner(
+            Some(owner),
+            Arc::new(Schema::new(vec![Field::new("n", DataType::UInt64, false)])),
+            TabularRetention {
+                rows: 8,
+                cell_characters: 64,
+                bytes: 4096,
+            },
+        )
+        .unwrap()
+        .finish();
+        drop(planning);
+        drop(task);
+        drop(context);
+        assert_eq!(
+            pool.reserved(),
+            total,
+            "original P survives actual runtime retirement"
+        );
+        let bytes = retained.encode().unwrap();
+        assert!(!bytes.is_empty());
+        assert_eq!(pool.reserved(), total, "encoding creates no second payment");
+        drop(retained);
+        assert_eq!(pool.reserved(), 0);
+    }
 
     /// A Query that never names the table builds nothing; one that scans it
     /// builds the batch once and reads it in batch-size slices.

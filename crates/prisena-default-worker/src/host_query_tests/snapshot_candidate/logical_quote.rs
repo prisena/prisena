@@ -1,6 +1,8 @@
-//! Source-only component candidate. No complete Preview admission is granted.
-//! Counts are derived from the selected DF55.1 ordinary pipeline, not an AST
-//! interpreter or a replacement rule list. See source-census.md for each site.
+//! Historical fixed-Preview whole-logical allocation diagnostic, test-only.
+//! This is not the native source P/W subdivision of ADR-0198: ordinary central
+//! parsing/Analyzer/optimizer work retains engine ownership. No complete source
+//! or Preview admission is granted by these conditional counts or Required list.
+//! The ordinary DF55.1 pipeline is unchanged; no AST interpreter or rule replaces it.
 
 use std::alloc::Layout;
 use std::cell::Cell;
@@ -314,9 +316,9 @@ pub(super) fn hashbrown_017_bytes(n: usize, item: Layout) -> Result<usize> {
     ])
 }
 
-/// CONDITIONAL requested-byte component. These are named source families with
-/// explicit cumulative counts. It intentionally has no complete total method.
-/// Unknown BTree/parser/format/first-error/control requests are not zero terms.
+/// CONDITIONAL whole-logical diagnostic families with cumulative counts.
+/// These primarily describe central engine work, not native source P debits.
+/// There is no complete total method; unknown diagnostic terms are not zero.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Parts {
     pub table_name_parser: ParserParts,
@@ -571,9 +573,9 @@ pub(super) fn conditional_parts(d: Dimensions, debug_invariants: bool) -> Result
     ))
 }
 
-/// The only admission-facing candidate API. There is deliberately no public
-/// evidence constructor, bool bypass, fixed margin, or conditional total token.
-/// Keep the original native Budget Err until the listed source cohorts close.
+/// Preserve the historical incomplete whole-logical diagnostic result. This is
+/// not an ordinary Query source-admission hook; production source P/W is admitted
+/// at native provider/factory binding. There is no token, bypass or fixed margin.
 pub(super) fn complete_component_quote(_: Dimensions) -> Result<usize> {
     Err(Error::Missing(
         Required::CentralConstructorAndDefaultRuleAllocationIdentities,

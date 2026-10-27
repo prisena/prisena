@@ -315,6 +315,12 @@ pub struct FrozenTableInput {
 
 trait SourceAccess: Send + Sync {
     fn check(&self) -> Result<(), AdapterFailure>;
+    fn native_table_root_label(&self) -> Option<&Path> {
+        None
+    }
+    fn bind_current(&self, _: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
+        Err(failure("sourceOutsideScope"))
+    }
     fn open(&self, path: &Path, check: Check<'_>) -> Result<LocalSource, AdapterFailure>;
     fn list(
         &self,
@@ -326,6 +332,14 @@ trait SourceAccess: Send + Sync {
 }
 struct NativeAccess(AdapterSourceAuthority);
 impl SourceAccess for NativeAccess {
+    fn native_table_root_label(&self) -> Option<&Path> {
+        self.0.local_table_root_path()
+    }
+    fn bind_current(&self, current: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
+        self.0
+            .require_same_local_table_target(current)
+            .map_err(source_access_failure)
+    }
     fn check(&self) -> Result<(), AdapterFailure> {
         self.0.authorize_live().map_err(source_access_failure)
     }
@@ -360,16 +374,60 @@ pub fn capture_with_native_listing_observer(
     limits: TableInputLimits,
     observer: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<TableInputCapture, AdapterFailure> {
-    struct ObservedAccess {
+    capture_with_native_observer::<false>(job, context, runtime, limits, observer)
+}
+
+/// Observe the unchanged native source gates, open and listing checkpoints of a real Job.
+/// This test-only sibling preserves the listing-only helper above. It grants
+/// no source/Job authority and retains only caller-paid source-free observation.
+#[cfg(feature = "test-support")]
+pub fn capture_with_native_access_observer(
+    job: &prisena_format_worker_runtime::AdapterJob,
+    context: &prisena_format_worker_runtime::JobExecutionContext,
+    runtime: CaptureRuntime,
+    limits: TableInputLimits,
+    observer: Arc<dyn Fn() + Send + Sync>,
+) -> Result<TableInputCapture, AdapterFailure> {
+    capture_with_native_observer::<true>(job, context, runtime, limits, observer)
+}
+
+#[cfg(feature = "test-support")]
+fn capture_with_native_observer<const OBSERVE_ACCESS: bool>(
+    job: &prisena_format_worker_runtime::AdapterJob,
+    context: &prisena_format_worker_runtime::JobExecutionContext,
+    runtime: CaptureRuntime,
+    limits: TableInputLimits,
+    observer: Arc<dyn Fn() + Send + Sync>,
+) -> Result<TableInputCapture, AdapterFailure> {
+    struct ObservedAccess<const OBSERVE_ACCESS: bool> {
         native: Arc<dyn SourceAccess>,
         observer: Arc<dyn Fn() + Send + Sync>,
     }
-    impl SourceAccess for ObservedAccess {
+    impl<const OBSERVE_ACCESS: bool> SourceAccess for ObservedAccess<OBSERVE_ACCESS> {
+        fn native_table_root_label(&self) -> Option<&Path> {
+            self.native.native_table_root_label()
+        }
+        fn bind_current(&self, current: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
+            self.native.bind_current(current)
+        }
         fn check(&self) -> Result<(), AdapterFailure> {
-            self.native.check()
+            self.native.check()?;
+            if OBSERVE_ACCESS {
+                (self.observer)();
+                self.native.check()?;
+            }
+            Ok(())
         }
         fn open(&self, path: &Path, check: Check<'_>) -> Result<LocalSource, AdapterFailure> {
-            self.native.open(path, check)
+            if OBSERVE_ACCESS {
+                self.native.open(path, &mut || {
+                    check()?;
+                    (self.observer)();
+                    check()
+                })
+            } else {
+                self.native.open(path, check)
+            }
         }
         fn list(
             &self,
@@ -395,12 +453,11 @@ pub fn capture_with_native_listing_observer(
     // Preserve every ordinary TableInputCapture source/form/native check.
     let mut capture = TableInputCapture::new(source.clone(), runtime.clone(), limits)?;
     let payment = runtime
-        .reserve(
-            ResourceDelta::default()
-                .retained_bytes((size_of::<ObservedAccess>() + 2 * size_of::<usize>()) as u64),
-        )
+        .reserve(ResourceDelta::default().retained_bytes(
+            (size_of::<ObservedAccess<OBSERVE_ACCESS>>() + 2 * size_of::<usize>()) as u64,
+        ))
         .map_err(capture_failure)?;
-    capture.input.access = Arc::new(ObservedAccess {
+    capture.input.access = Arc::new(ObservedAccess::<OBSERVE_ACCESS> {
         native: capture.input.access.clone(),
         observer,
     });
@@ -816,6 +873,26 @@ impl TableInputCapture {
 }
 
 impl FrozenTableInput {
+    /// Borrow the original native table-root label for provenance or pure URL
+    /// geometry. No path is reopened, grant cloned or read authority created.
+    /// Synthetic access has no native label. Current delegation, Job/account
+    /// binding and Required source verification remain separate obligations.
+    pub fn native_table_root_label(&self) -> Option<&Path> {
+        self.access.native_table_root_label()
+    }
+
+    /// Validate the fresh Query delegation against the original held native
+    /// table target, including real root-FD identity and selected metadata.
+    /// This opens/reads no member and creates no descriptor. Synthetic access
+    /// cannot acquire a native delegation by using this API. Actual current
+    /// Job/account/task and Required revision gates remain caller obligations.
+    pub fn bind_current_source(
+        &self,
+        current: &AdapterSourceAuthority,
+    ) -> Result<(), AdapterFailure> {
+        self.access.bind_current(current)
+    }
+
     fn index(&self, id: TableMemberId) -> Result<usize, AdapterFailure> {
         if id.input != self.identity || id.index >= self.members.len() {
             Err(failure("unknownTableMember"))

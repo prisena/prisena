@@ -222,3 +222,54 @@ without a Schema payment. Whole-call Layout probes retain original last-Drop
 checks; they do not isolate String allocation. The [verification record](../../docs/research/value-key-guards-verification-20261024.md)
 binds the observed stages. Complete still excludes raw/AP; legacy feature
 references grant no wider Complete or native Iceberg admission.
+
+
+### Exact immutable source bound for Complete Header payment
+
+Complete's prior Header request now uses H=min(the unchanged Header policy cap,
+the exact owned source Arc length). The private before_header callback receives
+that length from Complete's own Cursor over that same Arc; it is not an
+independently supplied caller/source claim. Capture checks every declared extent
+against exact EOF before reserve/read. No public API, framing/read/parser/codec
+limit, source grant, decoding behavior or legacy inspect entry point changes.
+
+Only the six Header byte-buffer extents, decoded-key byte extent and the
+6H+256 Header diagnostic growth bound narrow. All fixed metadata/schema/block
+index families stay unchanged, and the diagnostic family independently retains
+at least768 bytes for empty/short sources. Default null's4-byte String is only
+constructed after a full magic/map/sync Header exists; reserve_exact byte buffers
+have no amortized minimum-capacity substitute. No other family's allowance is
+used as spare credit and original permits still survive values/errors to Drop.
+
+At actual712 the normal Iceberg Open and its probe both had48MiB aggregate
+retained+working ceilings; a mixed Open actually attempted54,249,730 bytes. For
+its preserved1568–3351-byte OCF fixtures, the old256KiB Header upper overcharged
+this single live family by at least6,469,825 bytes. The exact-source bound yields
+47,779,905 bytes at that same refusal point without raising any native policy
+cap. The saved74,677-byte padded Manifest similarly reduces its Header request
+by4,686,675 bytes; its full success still requires real execution.
+
+New real-capture tests cover0..21-byte inputs/default-null, exact/over Header
+cap,70KiB padding, original q/q-minus-one ownership, declared data beyond exact
+EOF, reserve_exact minimum capacities and Unicode/control codec diagnostics.
+They are UNCOMPILED_UNRUN. Re-run every neutral feature mode/strict, legacy Avro
+source/Worker gates and both exact Complete backend/artifact cohorts before any
+new qualification. Source arithmetic or older tests do not qualify the new code.
+
+
+### Complete metadata Schema scratch retirement
+
+The metadata Complete path now drops its original `schema_temporary` permit
+only after `metadata_family::validate` succeeds. Capture uses that same payment
+for its first Value, name map/sets and traversal scratch; semantic validation
+reuses it for a second sequential Value tree. Both trees and scratch have
+actually dropped on successful return. The captured graph retains its separate
+resident payment, while Header buffers/index/error families stay unchanged.
+
+Interrupted or invalid validation still returns its owning failure with every
+original prior permit. Caller Header materialization and checked-reader
+constructors follow this boundary and retain their independent prior payments;
+raw Arrow aliases still require the Complete success/error token through last
+Drop. No scalar-test path, quote amount, limit, codec or source policy changes.
+Source phase and numeric q/q-minus-one tests are UNCOMPILED_UNRUN; fresh neutral,
+Complete backend/artifact, Avro/source/Worker and native gates remain required.

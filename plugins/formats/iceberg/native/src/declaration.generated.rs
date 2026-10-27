@@ -14,7 +14,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
@@ -43,6 +43,18 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         DeclaredFunction {
             id: "iceberg.open",
             class: OperationClassV1::Open,
+        },
+        DeclaredFunction {
+            id: "iceberg.physical",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "iceberg.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "iceberg.query",
+            class: OperationClassV1::EngineExecution,
         },
         DeclaredFunction {
             id: "iceberg.raw",
@@ -110,6 +122,28 @@ pub(crate) trait IcebergFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `iceberg.physical`: a live read of one owned Session's source.
+    fn physical(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `iceberg.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `iceberg.query`: bind one owned Session's declared Query layout;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
+
     /// `iceberg.raw`: a projection of one retained Session; no source read.
     fn raw(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
@@ -156,8 +190,18 @@ impl<T: IcebergFunctions> DefaultFormatAdapter for IcebergPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "iceberg.open.v1" => self.0.open(job, context),
+            "iceberg.physical.v1" => self.0.physical(job, context),
+            "iceberg.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.query(session_id, request)
     }
 
     fn project_retained(

@@ -160,7 +160,7 @@ impl FormatWorkerAdapter for ChannelAdapter {
         let session = self.next_session.fetch_add(1, Ordering::Relaxed);
         *self.returned.lock().unwrap() = Some(Instant::now());
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(format!("session-{session}")),
             query_run: None,
             generation_result: None,
@@ -230,7 +230,7 @@ fn query_with_evidence(
     })?;
     match outcome {
         "succeed" => Ok(AdapterResult {
-            private_result: QUERY_RESULTS.to_vec(),
+            private_result: QUERY_RESULTS.to_vec().into(),
             published_session_id: None,
             query_run: Some(run),
             generation_result: None,

@@ -23,3 +23,6 @@ pub use scan::{IcebergDataSource, IcebergDataSourceBuilder};
 
 mod metadata_reader;
 pub use metadata_reader::QueryMetadataReaderFactory;
+
+mod scan_stream;
+pub use scan_stream::{QueryScanStream, QueryScanStreamFactory};

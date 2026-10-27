@@ -737,6 +737,12 @@ pub struct CaptureReservation {
 }
 
 impl CaptureReservation {
+    /// Allocation identity of the original runtime while both owners are live.
+    /// This creates no credit, liveness/source authority or seal capability.
+    pub fn belongs_to(&self, runtime: &CaptureRuntime) -> bool {
+        Arc::ptr_eq(&self.runtime.inner, &runtime.inner)
+    }
+
     pub fn commit(mut self) -> Result<(), CaptureFailure> {
         self.runtime.ensure_live()?;
         let delta = self
@@ -967,6 +973,28 @@ mod tests {
 
     fn runtime() -> CaptureRuntime {
         CaptureRuntime::new("test-v1", limits()).expect("valid runtime")
+    }
+
+    #[test]
+    fn reservation_runtime_brand_is_pure_and_foreign_runtime_never_matches() {
+        let runtime = runtime();
+        let clone = runtime.clone();
+        let foreign = CaptureRuntime::new("test-v1", limits()).unwrap();
+        let payment = runtime
+            .reserve(ResourceDelta::default().working_bytes(9))
+            .unwrap();
+        let before = runtime.progress();
+        assert!(payment.belongs_to(&runtime));
+        assert!(payment.belongs_to(&clone));
+        assert!(!payment.belongs_to(&foreign));
+        assert_eq!(runtime.progress().working_bytes, before.working_bytes);
+        assert_eq!(
+            runtime.progress().outstanding_reservations,
+            before.outstanding_reservations
+        );
+        assert_eq!(foreign.progress().working_bytes, 0);
+        drop(payment);
+        assert_eq!(runtime.progress().working_bytes, 0);
     }
 
     #[tokio::test]

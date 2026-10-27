@@ -52,13 +52,26 @@ pub(crate) enum CachedObjectKey {
 /// Caches metadata objects deserialized from immutable files
 #[derive(Clone, Debug)]
 pub struct ObjectCache {
-    cache: moka::future::Cache<CachedObjectKey, CachedItem>,
+    cache: Option<moka::future::Cache<CachedObjectKey, CachedItem>>,
     file_io: FileIO,
-    cache_disabled: bool,
     encryption_manager: Option<Arc<EncryptionManager>>,
 }
 
 impl ObjectCache {
+    pub(crate) fn enabled(&self) -> bool {
+        self.cache.is_some()
+    }
+    fn build_cache(capacity: u64) -> moka::future::Cache<CachedObjectKey, CachedItem> {
+        #[cfg(test)]
+        MOKA_CONSTRUCTIONS.with(|n| n.set(n.get() + 1));
+        moka::future::Cache::builder()
+            .weigher(|_, val: &CachedItem| match val {
+                CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
+                CachedItem::Manifest(item) => size_of_val(item.as_ref()),
+            } as u32)
+            .max_capacity(capacity)
+            .build()
+    }
     /// Creates a new [`ObjectCache`]
     /// with the default cache size
     pub(crate) fn new(file_io: FileIO, encryption_manager: Option<Arc<EncryptionManager>>) -> Self {
@@ -76,15 +89,8 @@ impl ObjectCache {
             Self::with_disabled_cache(file_io, encryption_manager)
         } else {
             Self {
-                cache: moka::future::Cache::builder()
-                    .weigher(|_, val: &CachedItem| match val {
-                        CachedItem::ManifestList(item) => size_of_val(item.as_ref()),
-                        CachedItem::Manifest(item) => size_of_val(item.as_ref()),
-                    } as u32)
-                    .max_capacity(cache_size_bytes)
-                    .build(),
+                cache: Some(Self::build_cache(cache_size_bytes)),
                 file_io,
-                cache_disabled: false,
                 encryption_manager,
             }
         }
@@ -97,9 +103,8 @@ impl ObjectCache {
         encryption_manager: Option<Arc<EncryptionManager>>,
     ) -> Self {
         Self {
-            cache: moka::future::Cache::new(0),
+            cache: None,
             file_io,
-            cache_disabled: true,
             encryption_manager,
         }
     }
@@ -107,20 +112,19 @@ impl ObjectCache {
     /// Retrieves an Arc [`Manifest`] from the cache
     /// or retrieves one from FileIO and parses it if not present
     pub(crate) async fn get_manifest(&self, manifest_file: &ManifestFile) -> Result<Arc<Manifest>> {
-        if self.cache_disabled {
+        let Some(cache) = self.cache.as_ref() else {
             return ManifestReader::new(self.file_io.clone())
                 .read(manifest_file)
                 .await
                 .map(Arc::new);
-        }
+        };
 
         let key = CachedObjectKey::Manifest((
             manifest_file.manifest_path.clone(),
             manifest_file.first_row_id,
         ));
 
-        let cache_entry = self
-            .cache
+        let cache_entry = cache
             .entry_by_ref(&key)
             .or_try_insert_with(self.fetch_and_parse_manifest(manifest_file))
             .await
@@ -149,7 +153,7 @@ impl ObjectCache {
         snapshot: &SnapshotRef,
         table_metadata: &TableMetadataRef,
     ) -> Result<Arc<ManifestList>> {
-        if self.cache_disabled {
+        let Some(cache) = self.cache.as_ref() else {
             return ManifestListReader::new(
                 snapshot.clone(),
                 self.file_io.clone(),
@@ -159,11 +163,10 @@ impl ObjectCache {
             .load()
             .await
             .map(Arc::new);
-        }
+        };
 
         let key = CachedObjectKey::ManifestList(snapshot.manifest_list().to_string());
-        let cache_entry = self
-            .cache
+        let cache_entry = cache
             .entry_by_ref(&key)
             .or_try_insert_with(self.fetch_and_parse_manifest_list(snapshot, table_metadata))
             .await
@@ -214,6 +217,9 @@ impl ObjectCache {
 }
 
 #[cfg(test)]
+thread_local! { static MOKA_CONSTRUCTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[cfg(test)]
 mod tests {
     use std::collections::HashMap;
     use std::fs;
@@ -261,12 +267,15 @@ mod tests {
                     env!("CARGO_MANIFEST_DIR")
                 ))
                 .unwrap();
-                let metadata_json = render_template(&template_json_str, context! {
-                    table_location => &table_location,
-                    manifest_list_1_location => &manifest_list1_location,
-                    manifest_list_2_location => &manifest_list2_location,
-                    table_metadata_1_location => &table_metadata1_location,
-                });
+                let metadata_json = render_template(
+                    &template_json_str,
+                    context! {
+                        table_location => &table_location,
+                        manifest_list_1_location => &manifest_list1_location,
+                        manifest_list_2_location => &manifest_list2_location,
+                        table_metadata_1_location => &table_metadata1_location,
+                    },
+                );
                 serde_json::from_str::<TableMetadata>(&metadata_json).unwrap()
             };
 
@@ -406,6 +415,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn disabled_constructor_and_clone_never_construct_a_moka_cache() {
+        // No Tokio runtime is installed: this path requires no cache bootstrap.
+        let file_io = FileIO::new_with_memory();
+        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
+        let disabled = ObjectCache::with_disabled_cache(file_io.clone(), None);
+        let zero = ObjectCache::new_with_capacity(file_io, 0, None);
+        let alias = disabled.clone();
+        assert!(disabled.cache.is_none());
+        assert!(zero.cache.is_none());
+        assert!(alias.cache.is_none());
+        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before);
+    }
+
+    #[tokio::test]
+    async fn enabled_constructor_and_clone_preserve_the_same_actual_cache() {
+        let mut fixture = TableTestFixture::new();
+        fixture.setup_manifest_files().await;
+        let before = MOKA_CONSTRUCTIONS.with(std::cell::Cell::get);
+        let enabled = ObjectCache::new(fixture.table.file_io().clone(), None);
+        assert!(enabled.cache.is_some());
+        let alias = enabled.clone();
+        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
+        let snapshot = fixture.table.metadata().current_snapshot().unwrap();
+        let metadata = fixture.table.metadata_ref();
+        let list = enabled
+            .get_manifest_list(snapshot, &metadata)
+            .await
+            .unwrap();
+        let hit = alias.get_manifest_list(snapshot, &metadata).await.unwrap();
+        assert!(Arc::ptr_eq(&list, &hit));
+        let parent = list.entries().first().unwrap();
+        let manifest = enabled.get_manifest(parent).await.unwrap();
+        let hit = alias.get_manifest(parent).await.unwrap();
+        assert!(Arc::ptr_eq(&manifest, &hit));
+        assert_eq!(MOKA_CONSTRUCTIONS.with(std::cell::Cell::get), before + 1);
+    }
+
     #[tokio::test]
     async fn test_get_manifest_list_and_manifest_from_disabled_cache() {
         let mut fixture = TableTestFixture::new();
@@ -423,8 +470,18 @@ mod tests {
 
         assert_eq!(result_manifest_list.entries().len(), 1);
 
+        let second_list = object_cache
+            .get_manifest_list(
+                fixture.table.metadata().current_snapshot().unwrap(),
+                &fixture.table.metadata_ref(),
+            )
+            .await
+            .unwrap();
+        assert!(!Arc::ptr_eq(&result_manifest_list, &second_list));
         let manifest_file = result_manifest_list.entries().first().unwrap();
         let result_manifest = object_cache.get_manifest(manifest_file).await.unwrap();
+        let second_manifest = object_cache.get_manifest(manifest_file).await.unwrap();
+        assert!(!Arc::ptr_eq(&result_manifest, &second_manifest));
 
         assert_eq!(
             result_manifest

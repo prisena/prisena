@@ -193,9 +193,10 @@ impl DefaultFormatAdapter for ConstructorQuoteAdapter {
         assert!(quoted.constructor_bytes > quoted.native_controls + quoted.required_error_box);
         self.quoted
             .store(quoted.constructor_bytes, Ordering::Release);
-        // This remains an explicitly trusted SDK/source P fixture allowance,
-        // not a proof of complete original P or an unexplained C multiplier.
-        let source_headroom = 128 * 1024 * 1024;
+        // Fresh source controls and sequential Required attempts borrow their
+        // limits from the same sealed input; no fixed128MiB fixture headroom.
+        // This subdivision still does not supply full Query planning/W.
+        let source_headroom = self.held.constructor_source_planning().unwrap().total;
         let observer_bytes = if !self.one_less
             && matches!(
                 self.trace_mode,
@@ -651,7 +652,7 @@ impl DefaultFormatAdapter for ConstructorRecipeErrorAdapter {
         self.quoted
             .store(quoted.constructor_bytes, Ordering::Release);
         let one_less = self.outcome == RecipeErrorOutcome::OneLess;
-        let source_headroom = 128 * 1024 * 1024;
+        let source_headroom = self.held.constructor_source_planning().unwrap().total;
         let total_p = QueryPlanningOwner::control_bytes()
             .unwrap()
             .checked_add(source_headroom)
@@ -1109,4 +1110,54 @@ fn verify_partition_set_backend(
     drop(validation);
     drop(name);
     drop(setup);
+}
+
+// Reuse the same actual central-Job adapter and source-owned C tracer for new
+// admitted recipe shapes. This helper changes no constructor/budget semantics.
+pub(in crate::host_query_tests) fn assert_current_job_constructor_q_for_held(
+    held: &HeldFixtureOpen,
+) {
+    let q = held.constructor_candidate_c().unwrap().constructor_bytes;
+    for one_less in [true, false] {
+        let probe = native_probe(Mode::Rows, 256 * 1024 * 1024, 1, false);
+        let adapter = Arc::new(ConstructorQuoteAdapter {
+            delegate: LocalAdapter(probe.clone()),
+            held: held.clone(),
+            one_less,
+            trace_seed_owners: true,
+            trace_mode: ConstructorTraceMode::WholeEntry,
+            expected_seed_path: None,
+            completed: AtomicBool::new(false),
+            quoted: AtomicUsize::new(0),
+            payment: Mutex::new(None),
+        });
+        let assembly =
+            crate::adapter::assemble_worker(&native_platform(), adapter.clone(), None).unwrap();
+        let hosted = HostedPlugin::serve(
+            "parquet",
+            "prisena.format.parquet.v1".into(),
+            assembly,
+            None,
+        );
+        let _unblock = Unblock(probe.clone());
+        let callback_source = Source::new();
+        let session = open(&hosted, &callback_source);
+        let job = submit_local(&hosted, &session);
+        let terminal = hosted.wait_terminal(&job);
+        assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+        assert_eq!(
+            failure_code(&terminal).as_deref(),
+            Some("constructorCandidateComplete")
+        );
+        assert!(adapter.completed.load(Ordering::Acquire));
+        assert_eq!(adapter.quoted.load(Ordering::Acquire), q);
+        assert_zero(&probe);
+        if let Some(payment) = adapter.payment.lock().unwrap().as_ref() {
+            assert!(
+                payment.upgrade().is_none(),
+                "terminal cleanup releases original recipe q"
+            );
+        }
+        assert!(hosted.connection.is_live());
+    }
 }

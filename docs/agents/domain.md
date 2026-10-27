@@ -141,6 +141,12 @@ ADR-0230 records the owner-approved independent stock/GSS DataNode listener
 boundary; ordinary-server legacy permission never authorizes Prisena downgrade.
 The next provisional unreserved ID is ADR-0231; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
+
+[Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)
+records the separately gated source-free local LiveRead result owner and shared
+encoding companion. Its former Proposed ID0224 was renumbered to0229 after
+main allocated0224 to the Accepted HDFS policy. The accepted bodies and the
+historical proposal body are preserved; this numbering update enables no profile.
 [ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
 owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
 Consult it before changing HDFS client selection, library delivery or protection

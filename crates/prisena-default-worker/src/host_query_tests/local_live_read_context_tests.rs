@@ -642,13 +642,17 @@ impl DefaultFormatAdapter for LocalAdapter {
                 observed.escaped_value = Some(batches[0].clone());
             }
         }
+        // Mint this fixture's new output while all original source/Arrow
+        // payments still cover the existing frame and its producing values.
+        let private_result = crate::host_query_tests::mint_test_local_reply(&context, &frame)?;
+        drop(frame);
         drop(batches);
         drop(stop);
         drop(reads);
         drop(planning);
         drop(session);
         Ok(AdapterResult {
-            private_result: frame,
+            private_result,
             published_session_id: None,
             query_run: None,
             generation_result: None,
@@ -1268,4 +1272,4 @@ fn open_other_table(workbench: &Workbench, source: &Source) -> String {
 
 // Disposable SnapshotClone component experiment; no dependency adoption.
 #[path = "snapshot_candidate/snapshot_clone_tests.rs"]
-mod snapshot_clone_candidate;
+pub(in crate::host_query_tests) mod snapshot_clone_candidate;

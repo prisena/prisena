@@ -4,6 +4,8 @@
 //! One immutable tree retains every admitted declaration, including unknown
 //! fields. Accessors borrow that tree; projections never clone its collections.
 
+pub mod snapshot_recipe;
+
 use std::fmt;
 use std::mem::size_of;
 
@@ -708,9 +710,17 @@ fn validate_specs<E>(
             } else {
                 nonnegative(selected, "default sort order ID must be nonnegative")?
             };
-            if !values
-                .iter()
-                .any(|v| v.get(key).and_then(Value::as_i64) == Some(selected))
+            // Official normalization can supply implicit order0 in V1/V2,
+            // and an unpartitioned spec0 in V2. V2's required arrays must
+            // still be present; V1's optional sort array may be absent.
+            // This admits the original declaration; it never inserts a
+            // fabricated spec/order into it.
+            let implicit_zero = selected == 0
+                && (version == 2 && root.contains_key(list) || version == 1 && !partition_spec);
+            if !implicit_zero
+                && !values
+                    .iter()
+                    .any(|v| v.get(key).and_then(Value::as_i64) == Some(selected))
             {
                 return Err(invalid(
                     "default spec/order ID is absent from its declarations",

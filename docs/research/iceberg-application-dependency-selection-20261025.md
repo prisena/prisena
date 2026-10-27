@@ -484,3 +484,12 @@ production rows, constructor/source C/P/W, remote/catalog, Generate and default
 product promotion retain their separate gates in#734/#736/#738. Final review
 must bind this code source and the documentation-only update; no later source
 is qualified by implication.
+
+
+## Historical ordinary-enabled integration note from Rows fd7d3d04
+
+Current integration note: this merge combines ordinary-enabled but UNCOMPILED_UNRUN
+Delta/Iceberg sources from ae0facec with dependency/main source7c. The format
+C/bootstrap/P-C/W/ABI/closed-Worker/ordinary/native gates remain separate and
+pending. All completed e44/8d evidence below retains its original code/app pair;
+it is not rewritten as7c or current-merge acceptance.

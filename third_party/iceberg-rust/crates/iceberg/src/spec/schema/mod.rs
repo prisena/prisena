@@ -1629,3 +1629,57 @@ table {
         }
     }
 }
+
+pub(crate) fn requested_constructor_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<SchemaEnum>("SchemaEnum"),
+        N::of::<_serde::SchemaV1>("SchemaV1"),
+        N::of::<_serde::SchemaV2>("SchemaV2"),
+        N::of::<SchemaBuilder>("SchemaBuilder"),
+        N::of::<StructAccessor>("StructAccessor"),
+        N::of::<(i32, Arc<StructAccessor>)>("StructAccessorMapEntry"),
+    ]
+}
+
+impl Schema {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+        d: usize,
+    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        use crate::spec::checked_records::retained_storage::Refusal;
+        if d > 64 {
+            return Err(Refusal::Depth);
+        }
+        // Official serde creates no aliases. BiHashMap exposes only the min of
+        // two capacities; do not invent actual facts for a different builder.
+        if !self.alias_to_id.is_empty() || self.alias_to_id.capacity() != 0 {
+            return Err(Refusal::AliasMap);
+        }
+        self.r#struct.checked_retained_storage(a, d + 1)?;
+        a.set(&self.identifier_field_ids)?;
+        a.map(&self.id_to_field)?;
+        a.map(&self.name_to_id)?;
+        for name in self.name_to_id.keys() {
+            a.string(name)?;
+        }
+        a.map(&self.lowercase_name_to_id)?;
+        for name in self.lowercase_name_to_id.keys() {
+            a.string(name)?;
+        }
+        a.map(&self.id_to_name)?;
+        for name in self.id_to_name.values() {
+            a.string(name)?;
+        }
+        a.map(&self.field_id_to_accessor)?;
+        // id_to_field refers to the exact field Arc tree already counted by
+        // r#struct; no new heap pointees are manufactured by those Arc aliases.
+        for value in self.field_id_to_accessor.values() {
+            a.arc::<StructAccessor>()?;
+            value.checked_retained_inner(a, d + 1)?;
+        }
+        Ok(())
+    }
+}

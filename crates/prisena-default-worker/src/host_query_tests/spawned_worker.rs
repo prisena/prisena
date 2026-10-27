@@ -1146,3 +1146,6 @@ fn spawned_worker_diagnostics_are_confined_and_optional() {
     drop(hosted);
     assert!(!process_exists(pid));
 }
+
+#[path = "spawned_table_rows_probe.rs"]
+pub(super) mod table_rows;

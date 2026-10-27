@@ -751,3 +751,58 @@ fn compact_zero_column_preserves_zero_work_and_entry_exit_checkpoints() {
     assert_eq!(actual.owned_bytes, 0);
     assert_eq!((original_control.checks, compact_control.checks), (2, 2));
 }
+
+#[test]
+fn double_requires_explicit_scan_and_exact_eight_byte_plain_values() {
+    let bits = [
+        0x7ff8_1234_5678_9abcu64,
+        0x8000_0000_0000_0000,
+        0x7ff0_0000_0000_0000,
+    ];
+    let body = bits
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect::<Vec<_>>();
+    for length in [body.len() - 1, body.len(), body.len() + 1] {
+        let mut payload = body.clone();
+        payload.resize(length, 0);
+        let header = data_header(3, WireEncoding::PLAIN, length);
+        let (source, metadata) = chunk(
+            Type::DOUBLE,
+            0,
+            0,
+            &[(header, payload)],
+            3,
+            Compression::UNCOMPRESSED,
+        );
+        let limits = PhysicalLimits::default();
+        assert!(matches!(
+            ColumnScan::new(&metadata, &limits, &mut Control::default()),
+            Err(PhysicalError::Unsupported("physical-scalar"))
+        ));
+        let mut control = Control::default();
+        let scan = ColumnScan::new_flat_owned(&metadata, &limits, &mut control).unwrap();
+        let start = scan.start as usize;
+        let end = scan.end as usize;
+        let checked = scan_column_buffer(
+            &source[start..end],
+            scan.start,
+            scan,
+            &metadata,
+            false,
+            &limits,
+            &mut control,
+        );
+        if length == body.len() {
+            let checked = checked.unwrap();
+            assert_eq!(checked.num_values, 3);
+            assert_eq!(checked.num_rows, 3);
+            assert_eq!(checked.expanded_binary_bytes, 0);
+        } else {
+            assert!(matches!(
+                checked,
+                Err(PhysicalError::Invalid("plain-value-extent"))
+            ));
+        }
+    }
+}

@@ -9,7 +9,7 @@ query from its execution plan to its Arrow output in one macOS application.
 **Parquet is the only format in the default product.** ORC, Avro, CSV,
 Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
-their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake metadata and selected Iceberg JSON metadata have since returned as explicit development plugins
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, ORC, Avro OCF, Delta Lake and Iceberg have since returned as explicit development plugins
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
@@ -125,8 +125,8 @@ capabilities from native acceptance. The default product remains Parquet.
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 | ORC (`.orc`) | `orc-development.json`: bounded local inspection, Schema, Stripe/Column/Stream pages, Row Index/Bloom details, raw Stream Bytes, Preview and read-only SQL through the checked reader; no generation or remote reading |
 | Avro OCF (`.avro`) | `avro-development.json`: bounded Header, Writer Schema and Data Block inspection, stored/decoded Block Bytes, Preview and read-only SQL; local only, no generation |
-| Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
-| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
+| Delta Lake (local table directory) | `delta-development.json`: earlier metadata has scoped native acceptance; finite ordinary Document Rows, Preview/SQL and held Parquet footer workflows have scoped native verification at f985; action/CDF declarations retain their separate coverage and limits. The full feature matrix passes by explicit source composition; final PR review/publication remains pending; [current status and limits](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+| Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: finite current-Snapshot Complete Null/raw-Deflate metadata, logical Preview/SQL and held Parquet footer workflows have scoped native verification at f985. Delete/evolution semantics retain their separate test coverage and limits. Labelled JSON compatibility remains; the full feature matrix passes by explicit source composition; final PR review/publication remains pending. [Current status and limits](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 
 Paimon (`paimon-development.json`) currently adds bounded metadata inspection
 only; native acceptance and logical-row stages are tracked in the
@@ -134,8 +134,8 @@ only; native acceptance and logical-row stages are tracked in the
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.
 
-Seven plugins are declared under `plugins/formats/`: the default `parquet`
-plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg` and `paimon` plugins.
+Eight plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and development `csv`, `orc`, `avro`, `delta`, `iceberg`, `paimon` and `hudi` plugins.
 The development plugins have no frontend modules: the Workbench presents the
 Inspection Document each Worker returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and
@@ -150,15 +150,23 @@ PRISENA_BUILD_CONFIG=build-configs/format-development.json bun run dev
 
 Choose the format on Start. Their local development acceptance and current
 limits are recorded in the [execution ledger](docs/FORMAT_REINTRODUCTION_PLAN.md).
-For the intermediate Delta metadata plugin, use
+For the Delta development plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/delta-development.json bun run dev` and
 choose **Delta Lake table** on Start. The
 [table migration ledger](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates delivered
-metadata from remaining row and Iceberg work; it records native checkpoint verification separately.
-For the intermediate Iceberg JSON plugin, use
+earlier metadata acceptance from the scoped f985 ordinary local read-only verification and the passing feature-matrix composition; final review/publication remains pending; it records native checkpoint verification separately.
+For the Iceberg development plugin, use
 `PRISENA_BUILD_CONFIG=build-configs/iceberg-development.json bun run dev`,
 choose **Iceberg table**, then select the table root and exact metadata JSON
-member. It never discovers a latest file or follows declared locations.
+member. It never discovers a latest file. The normal factory source selects
+Complete current-Snapshot metadata for the supported V1/V2 source-quote profiles;
+that path follows only its local referenced list/manifests under the explicit
+Null/raw-Deflate Complete policy and fails without a JSON fallback on bad
+references or unsupported codecs. Compiled codec features do not grant admission. Unqualified V1/V2 retain labelled JSON
+declarations. This ordinary-Open behavior and finite logical Preview/SQL now
+have compiled components; the [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md)
+records completed f985 artifact/closed-Worker/native qualification and the passing feature-matrix composition; final review/publication remains pending.
+The finite path is now [natively verified](docs/research/delta-iceberg-local-read-only-native-verification-20261027.md); row families outside the checked profile remain explicitly unavailable.
 Captured-JSON windows preserve at most 8 KiB of original source as UTF-8 JSON
 or explicitly labelled continuous hex (at most 16 KiB) when text cannot display
 legal DEL/C1 control bytes. Source byte offsets and UTF-8 boundaries are retained.
@@ -171,8 +179,14 @@ pair passes native400×270 presentation and normal cleanup. A fresh build at
 UTF-8-and-hex/Parquet COUNT/Plan/Profile/retained-Run/normal-Quit smoke; that
 new smoke does not reassign the earlier full/minimum observations to its source.
 The [scoped record](docs/research/iceberg-json-native-verification-20261024.md)
-separates these observations and historical automated runs. JSON metadata is
-intermediate delivery; full read-only Iceberg support remains unfinished.
+separates these selected-JSON observations and historical automated runs; they
+do not accept the newer Complete factory source. Full read-only Iceberg support
+now has scoped native verification of its finite ordinary local workflows.
+The normal implementation connects same-Open finite row descriptors, generic
+Rows, registered SQL and central-Task Preview with Some profiles and original
+encoding/result ownership. The feature matrix passes by explicit source
+composition; final review/publication remains open;
+historical selected-JSON and dependency acceptance keep their own sources.
 
 ## Requirements
 
@@ -331,3 +345,15 @@ native-smoke checklist for a given change.
 Version `0.1.0` is a development build. No license file has been selected;
 redistribution and an open-source release require an explicit license decision
 from the repository owner. Third-party material retains its own licenses.
+
+
+The finite Delta implementation includes flat NoDV Name/Id mapping, nullable-add
+and stable-ID rename through the original official provider/read plan. Compiled
+components, scoped f985 native verification, passing feature-matrix composition
+and pending final review/publication are separated in the
+[table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Captured action/CDF pages preserve original Version/ordinal and checkpoint
+gaps; historical CDF payload rows remain unsupported. Held Parquet footer pages
+retain declared evidence only. Table-member Page/Bytes/physical Preview and
+ORC/Avro child detail remain unavailable; Delta captured-metadata Bytes and
+legal standalone file inspection retain their own contracts.

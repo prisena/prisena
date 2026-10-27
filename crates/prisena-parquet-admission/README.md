@@ -292,6 +292,79 @@ this route outside the application dependency graph. Application Delta rows,
 production descriptor-backed ranges, broader data profiles and large-table
 support remain later admission/integration gates in [the migration ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md).
 
+### Borrowed checked footer evidence (source candidate, uncompiled/unrun)
+
+`RangePreparedParquet::footer_evidence()` borrows the SAME already checked
+metadata, immutable length and footer-body geometry. It performs no source
+callback/read, checkpoint, reservation, schema constructor, owner clone or heap
+allocation. The returned `FooterEvidence`, `FooterSchemaNode`, `FooterRowGroup`
+and `FooterColumn` have private fields and hold only borrows/scalars. Every
+nested name, path component and logical annotation remains tied to the prepared
+owner, whose original metadata/source permits remain live. Caller copies and
+encoded presentation still require their own prior payment and current checks.
+
+The view gives physical schema names/IDs/repetition/type/annotations and local
+Row Group/Column Chunk declarations, with optional ordinals and offsets kept
+optional. Out-of-range local indices return `None`; an index is not an opaque
+member identity or a way to bind another source. Schema annotations are the
+published checked representation (a converted annotation can be derived from a
+logical one), not reconstructed raw Thrift field presence/order. The encoding
+iterator exposes the published fixed-bitmask set, not original list order or
+duplicates. The Row Group compressed-size sum is derived from chunk declarations;
+all row/value/size declarations remain separate from observed decode/I/O counts
+and table-logical rows. ColumnMetaData's deprecated offset is labelled with its
+historical ambiguity, never promoted to a Page boundary or a read capability.
+
+Encoding, column and size statistics were deliberately skipped by the existing
+constructor. `FooterStatisticsCoverage::NotCaptured` therefore never means the
+original source lacked statistics. Page headers/indexes/extents, full raw fields,
+Bytes and physical Preview are not added here. This is a first footer interface
+for P7-B, not the complete table-member inspection path, Session/grant/Required
+binding or plugin/native acceptance. No default/physical feature, dependency,
+metadata constructor, admitted profile, source or allocation bound changes.
+New tests use real two-Row-Group/two-column writer files with statistics and
+field IDs/optional repetition, empty files, zero-allocation/control/I/O checks,
+local index isolation and the original last owner. They are written but UNRUN;
+both ordinary helper feature modes and affected/native gates remain pending.
+
+### Explicit flat Row Group output ownership (source candidate)
+
+`RangePreparedParquet::reader_flat_owned` selects an additional owned-output
+mode; `reader` and captured/borrowed defaults keep their prior behavior. It
+admits only selected root Boolean, Int32, Int64, Float64, Utf8 and Binary fields on
+64-bit macOS; other platforms explicitly refuse this additional mode. Nested
+shapes refuse before Arrow construction. The source, framing, selected Pages,
+levels, codecs, metadata, batch-row, work and 64 MiB joint ceilings are unchanged.
+Plain unannotated Parquet DOUBLE is admitted only through this explicitly
+selected profile. It shares the existing exact eight-byte PLAIN preflight and
+dictionary/level/codec checks and the same published Parquet Float64 decoder;
+all Float64 bit patterns remain source values. No virtual/empty projection is manufactured.
+
+The decoder keeps its existing full working reservations. Before the first
+Arrow batch `next` in a real Row Group, another original reservation covers one
+complete aggregate of controlled output copies, concrete array/Vec/buffer/Arc
+requests and 64-byte bitmap rounding. It also retains a whole scan/Arrow
+schema/checked-owner envelope once for that group. One private group owner is
+shared by the reader and all emitted batch leases. Outstanding group owners
+count toward the same joint ceiling when later groups open. EOF, cancel, errors
+or producer drain do not refund an owner while any output lease remains.
+
+Only these six checked flat scalar types are copied, without changing any visible
+value, null, type or source-order position. An accepted batch must have exactly
+`min(requested_batch_rows, group_rows_remaining)` rows; unexpected short units
+refuse before a copy, so the admitted number of copies is `ceil(group_rows /
+batch_rows)`. Every copy is covered before builders or payload allocation.
+[The explicit source ledger](FLAT_OWNED_LAYOUT.md) records the published Arrow59.3 and pinned Rust1.98.1
+requests; this is an accounted requested-Layout bound, not allocator metadata
+or RSS. Extra copying work shares the existing cumulative work ceiling and
+cooperative checkpoints. Native P/W, actual ordinary Query/default-settings,
+source/Task authority and final format acceptance still require caller-specific
+qualification. The new mode and its unit tests are unexecuted source candidates.
+
+The `into_parts` obligation is unchanged: callers extracting a bare batch hold
+its covering lease until every returned schema/array/buffer clone or slice has quiesced. This
+mode neither attaches leases to arbitrary caller aliases nor grants a source.
+
 ### Explicit complete-column ranges
 
 [ADR-0197](../../docs/decisions/0197-admit-explicit-checked-column-range-source-profile.md)
@@ -366,6 +439,64 @@ PhysicalReadStats gives observed rows/batches/Page/level/byte counts. Reads are
 of captured memory, not new filesystem delivery. Charged work means policy
 units, not measured CPU instructions; reservation bounds do not mean RSS.
 
+### Closed-consumer schema-only preparation (unqualified implementation)
+
+`RangePreparedParquet::schema_only` reserves the original supplied control
+before the published Arrow schema constructor, descriptor clone and owner
+allocation. Its source quote itemizes the flat Parquet FieldLevels/SchemaBuilder
+transient shapes, typed Arrow fields/schema/descriptor Arcs, field names and
+field-ID strings/maps. The initial profile admits only the same checked flat
+scalar types and refuses embedded Arrow hints. A zero-Row-Group file receives
+its real schema but produces no invented RecordBatch or row count.
+
+`reader_with_schema` requires the exact prepared member. Its loader holds the
+original schema product and adds its prior reservation to every existing
+64 MiB joint helper fence. The ordinary range/captured readers contribute zero
+and keep their existing profile. A closed consumer can transfer the original
+owner without a second allocation, must drop all internal Schema/Field/DataType
+aliases before that owner, and publishes only its same-root separately-paid
+expected schema. Arbitrary bare Arrow schema clones do not automatically carry
+a permit. Every buffer output retains its separate physical lease. New source
+unit tests cover empty files, q/q−1, field-ID/max-width allocator requests,
+member mismatch, consumer/Field-alias lifetime, hint/nested refusals and the
+joint fence. This changed source has not compiled/run and grants no native table
+rows, whole P/W quote or factory activation.
+
+The explicit peers `schema_only_flat_owned_bytes`, `schema_only_flat_owned`
+and `reader_with_schema_flat_owned` select the same flat copied-output profile,
+including unannotated DOUBLE, before any Arrow schema constructor. Generic
+`schema_only`, `schema_only_bytes` and `reader_with_schema` preserve their
+previous scalar profile. Each schema product privately records its selected
+profile; both schema-reader entry points reject a token from the other profile
+in addition to requiring the original prepared-member Arc. Equal schema values
+do not establish either identity. The extra private marker is included in the
+existing concrete `Owner` Layout quote. New Float64 source tests cover source/
+profile mismatch, nulls, exact NaN payloads, infinities and signed zero across
+real Pages, dictionary/Snappy and PLAIN/uncompressed groups, multiple batches,
+copy-only allocation requests, q/q−1 and final aliases. These additions are
+written source tests, not executed or native acceptance.
+
+### Neutral flat buffer forwarding (unqualified implementation)
+
+`RangePhysicalBatch::forward` uses the six scalar reconstruction functions
+from the fixed Delta source candidate, without Delta file-ID/schema/provider
+policy. The supplied current control pays typed new buffer/array/Bytes/Arc/Vec
+headers before construction. Original payload bytes are not copied; each data,
+offset and validity buffer independently owns the actual original batch/lease
+and this forwarding permit. Arrays, ArrayData, Buffers and slices can therefore
+outlive the reader without losing those same charges. Schema ownership remains
+the closed consumer's separate original-P obligation. This utility is a caller
+adaptation on the same ledger, not a broader decoder profile or whole W bound.
+
+The optional physical graph adds only the already-locked exact
+`arrow-buffer =59.3.0` direct edge with default features disabled; no pool feature
+is requested. The internal Arrow Bytes source upper covers the selected feature
+union and native mutex term, without invoking a user pool. Only the selected
+64-bit macOS source profile is admitted. New tests cover all six types,
+zero-copy pointers/offsets/nulls/sliced aliases, q−1 zero new allocations and
+positive new-header requests. These additions have not compiled/run. Actual
+locked resolution and both feature-mode/native/combined gates remain required.
+
 ### Physical verification
 
 Independent hostile payloads and trusted V1/V2 writer fixtures exercise plain/
@@ -398,3 +529,18 @@ cargo clippy -p prisena-parquet-admission --all-targets --locked --no-default-fe
 cargo test -p prisena-parquet-admission --locked --features physical
 cargo clippy -p prisena-parquet-admission --all-targets --locked --features physical -- -D warnings
 ~~~
+
+
+`RangePreparedParquet::physical_row_allocation_bound` borrows an optional scalar
+ceiling from already checked footer row counts and explicit group ordinals.
+It performs no data read or decoding and grants no constructor/row authority.
+Callers that use it to reject an excessive allocation must separately reconcile
+actual complete traversal/EOF counters. New source-only geometry tests and the
+Delta DV caller remain unrun; both isolated feature modes above remain required.
+
+
+The source-only `RangePreparedParquet::read_metadata_flat_owned` adds a metadata-only owning view for a source-audited closed consumer of the official `ArrowReaderMetadata`. It uses `try_new` on the **same already checked metadata Arc**, with `skip_arrow_metadata(true)`, never `load`, a second footer parse or a source/data reader. It retains the original preparation/source owner and a prior reservation; clones share that same owner. `metadata()` only borrows the actual reader metadata. A caller cloning raw reader/schema/Field aliases must keep an owning view through their actual last Drop and must not publish naked file schemas. No generic automatic Arrow alias ownership or row/source grant is implied.
+
+The allocation-free profile is the existing explicit flat-owned schema profile (including plain DOUBLE), with the same nonempty flat/leaves/logical/repetition and embedded `ARROW:schema` refusals. The quote shares only the true schema-construction request families with `schema_only`; it separately prices the new owner and root ParquetField Arc using the existing complete-source upper. Old schema-only Owner/descriptor clone fees are neither borrowed nor changed. Original metadata/tree remains paid by preparation. No dependency, source patch, policy ceiling or new account is added.
+
+Seven meaningful unit functions are written but **UNCOMPILED/UNRUN**: zero-read same-metadata/owner and explicit last alias, actual original q/q−1, checkpoints before/after reservation and after constructor/owner rollback, actual field-ID/maximum-width constructor requests, hint/nested/logical refusal, joint/work limits, and plain-DOUBLE versus unchanged legacy profile. Syntax/application/source bindings do not qualify compiler ABI, allocator/runtime or native use; run both feature modes and the affected source/native consumer gates after integration.

@@ -5524,6 +5524,7 @@ name = "prisena-parquet-admission"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-schema",
  "bytes",
  "crc32fast",
@@ -5570,6 +5571,7 @@ name = "prisena-plugin-delta"
 version = "0.1.0"
 dependencies = [
  "buoyant_kernel",
+ "bytes",
  "chrono",
  "deltalake-core",
  "prisena-capture",
@@ -5583,6 +5585,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tracing-core",
+ "url",
 ]
 
 [[package]]
@@ -5605,6 +5609,11 @@ name = "prisena-plugin-iceberg"
 version = "0.1.0"
 dependencies = [
  "apache-avro",
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "datafusion",
+ "futures-util",
  "iceberg",
  "iceberg-datafusion",
  "prisena-capture",
@@ -5614,10 +5623,12 @@ dependencies = [
  "prisena-json",
  "prisena-model",
  "prisena-ocf",
+ "prisena-parquet-admission",
  "prisena-plugin-sdk",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
 ]
 
 [[package]]

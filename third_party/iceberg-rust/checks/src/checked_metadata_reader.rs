@@ -35,16 +35,22 @@ struct Records {
 }
 
 #[derive(Debug)]
-struct CheckedCatalog {
+pub(super) struct CheckedCatalog {
     records: BTreeMap<String, Records>,
     list_calls: AtomicUsize,
     manifest_calls: AtomicUsize,
 }
 
 impl CheckedCatalog {
+    pub(super) fn counts(&self) -> (usize, usize) {
+        (
+            self.list_calls.load(Ordering::SeqCst),
+            self.manifest_calls.load(Ordering::SeqCst),
+        )
+    }
     /// The *test oracle* parses trusted fixture bytes once, outside execution.
     /// Runtime callbacks below have no bytes, FileIO or Apache Reader available.
-    fn trusted_fixture(inventory: &FrozenInventory) -> Self {
+    pub(super) fn trusted_fixture(inventory: &FrozenInventory) -> Self {
         let mut records = BTreeMap::new();
         for (path, bytes) in inventory.fixture_entries() {
             if !path.ends_with(".avro") {
@@ -75,9 +81,12 @@ impl CheckedCatalog {
     }
 }
 
-#[async_trait]
-impl ScanMetadataReader for CheckedCatalog {
-    async fn manifest_list(
+impl iceberg::scan::InlineScanMetadataReader for CheckedCatalog {
+    fn check_live(&self) -> iceberg::Result<()> {
+        Ok(())
+    }
+
+    fn manifest_list_now(
         &self,
         snapshot: &SnapshotRef,
         metadata: &TableMetadataRef,
@@ -96,7 +105,7 @@ impl ScanMetadataReader for CheckedCatalog {
         .map(Arc::new)
     }
 
-    async fn manifest(&self, parent: &ManifestFile) -> iceberg::Result<Arc<Manifest>> {
+    fn manifest_now(&self, parent: &ManifestFile) -> iceberg::Result<Arc<Manifest>> {
         self.manifest_calls.fetch_add(1, Ordering::SeqCst);
         let record = self
             .records
@@ -109,6 +118,20 @@ impl ScanMetadataReader for CheckedCatalog {
             parent,
         )
         .map(Arc::new)
+    }
+}
+
+#[async_trait]
+impl ScanMetadataReader for CheckedCatalog {
+    async fn manifest_list(
+        &self,
+        snapshot: &SnapshotRef,
+        metadata: &TableMetadataRef,
+    ) -> iceberg::Result<Arc<ManifestList>> {
+        iceberg::scan::InlineScanMetadataReader::manifest_list_now(self, snapshot, metadata)
+    }
+    async fn manifest(&self, parent: &ManifestFile) -> iceberg::Result<Arc<Manifest>> {
+        iceberg::scan::InlineScanMetadataReader::manifest_now(self, parent)
     }
 }
 

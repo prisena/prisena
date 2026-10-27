@@ -1,5 +1,19 @@
 # Delta provider read-context source
 
+## Current ordinary local read-only integration — scoped native f985
+
+The normal local table implementation invokes this checked source on its finite
+admitted profile. The original 661 component proof is explicitly reused through
+exact source/artifact equality; affected f985 tests, a new App/Worker chain,
+actual closed tests and the [scoped native workflow](../../docs/research/delta-iceberg-local-read-only-native-verification-20261027.md)
+are complete. The feature matrix passes by explicit source composition;
+final PR review/publication remains pending in [the current table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Original inventories, archive identities, patches, manifests and licenses are
+unchanged by this documentation update. Dated source-only/uncompiled and
+metadata-only statements below retain their original checkpoint meaning; they
+do not describe the current Some factory; its finite native scope is recorded
+above. Unsupported families retain their explicit refusal boundaries.
+
 This is an inventoried copy of the complete published deltalake-core 1.1.2
 archive. The independent checks/ workspace preserves its finite source proofs.
 [ADR-0194](../../docs/decisions/0194-inventory-delta-provider-read-context-source.md)
@@ -15,7 +29,8 @@ adds a process-only typed reconciled-seed import and NoStats policy.
 and [ADR-0211](../../docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
 now authorize the native Delta dependency on exact core 1.1.2, defaults false,
 datafusion/rustls, through the root Cargo patch. The controlled root graph and
-SDK changes are implemented; current metadata code does not invoke this provider.
+SDK changes are implemented; the metadata-only path does not invoke this
+provider, while the finite ordinary row binder does.
 [BUILD](../../docs/BUILD.md) owns the Rust floor/lock and verification bindings.
 Original vendor manifests/licenses and archive identity remain unchanged. The
 complete inventory keeps 4,036 published+6 added files and the 16-patched/6-added
@@ -32,8 +47,7 @@ gate remains false with kernel Scalar alignment16. A new46d4 paired app passes
 confined and scoped existing-caller/table-metadata GUI compatibility. That slice
 merged in [#724](https://github.com/prisena/prisena/pull/724) as b761d52a; its original test/native sources remain separate.
 These finite source/native results grant no
-total constructor/P/W, native Some profile or row admission. Six production local profiles
-stay None; Delta remains Open+MetadataPreview, with no new row/remote authority.
+total constructor/P/W, native Some profile or row admission. At that dependency checkpoint six production local profiles stayed None and Delta retained Open+MetadataPreview; it granted no row/remote authority.
 
 ## Fixed Preview Limit source components
 
@@ -63,6 +77,15 @@ compiled; Worker bytes equal #724. This proves compatibility, not invocation of
 this getter or native row admission. Final-head review/publication remain pending.
 
 ## Direct constructor candidate — scoped verification
+
+The row-funding work also separates a strict native Expression16 metadata
+component path from the older `kernel_components` alignment<=8 path. It uses
+the same complete source field/variant inventory and adds independent cap4
+borrowed-path vectors for StateInfo's per-field MakePhysical calls. The global
+Scalar<=8 predicate and legacy component behavior remain unchanged. These are
+metadata parts only: native context/first errors, ordinary planning/execution,
+source controls, all aliases and final drain/fence still need their own payment
+and actual combined-cohort qualification before any production row activation.
 
 The next [source qualification ledger](../../docs/research/delta-direct-constructor-c-source-ledger-20261025.md)
 connects the complete finite call tree to the original payment and independent
@@ -398,5 +421,180 @@ provides an alternative to a second complete metadata replay Engine only after
 private native replay/source admission; it grants no authority by itself.
 Application dependency/MSRV policy, actual Preview/Query resource binding,
 production finite budgets, fixed-cache bootstrap policy and confined/native row
-acceptance remain gates. Current Delta remains metadata-only; Iceberg and
+acceptance remain gates. Accepted Delta native evidence covers metadata only; Iceberg and
 remaining P4–P8 work are required.
+
+The row-source implementation additionally prepays the actual official
+`batch_project` prefix through an optional process-only
+`DeltaBatchProjectionPayment`. A checked context binds it to its real input and
+original execution owner, and completion covers newly derived Arrow buffers or
+the original first failure. Legacy absent/default-None context behavior is
+unchanged and gains no funding authority. Native field-only projection receipts,
+capacity/source proof and actual cohort tests remain separate qualification;
+see the [composition record](../../docs/research/delta-row-source-composition-20261025.md).
+
+The same native metadata route separately handles DF55.1 EquivalenceClass's
+inline ScalarValue/alignment16 IndexMap Bucket family with complete hash/key/
+value Layout and source growth capacities. The older alignment<=8 IndexMap and
+global public predicates are unchanged. This pure narrow family needs its own
+actual cohort/Layout witness; success does not qualify a complete P/W caller.
+
+
+The same composition checkpoint adds a current-NoSubscriber test-support
+constructor branch without changing the legacy historical diagnostics predicate.
+The source guide's existing constructor/first-error/bootstrap obligations still
+apply. Native code uses selected tracing-core's fail-closed get_current and the
+new pure filters-off getter; a foreign/reentrant/unavailable dispatch refuses.
+Its original Session/Job/P/C path, source identity and all payment terms remain
+mandatory. The two-Job same-process regression is source-only pending actual
+execution. It is no full P/W, allocator, native smoke or production row grant.
+
+
+## Source-owned batch input policy
+
+The read-context interface now has an explicit DeltaInputBatchPolicy. Existing
+contexts keep AllowRebatching. A checked custom source may require original
+batch receipts beneath DeltaScanExec: SinglePartition plus the ordinary
+partitioning-benefit rule and no source repartition prevent a generic copying
+coalescer from replacing those private receipts before format transformation.
+The caller still validates its actual child/source/Task identities and tokens;
+the policy alone grants no source, memory or row authority. Default query batch
+and target-partition settings remain unchanged, and generic query repartition
+may run above the format handoff. The row source composition record owns the
+actual default-query first RED and later fixed-source verification. This new
+source is not a passing cohort or production Rows claim; inventory/exact patch,
+independent source/cohort/harness and actual caller checks remain required.
+
+
+## Source-only zero-Add direct constructor and native metadata domain
+
+At that earlier zero-Add checkpoint, the row-source implementation admits a genuine0..1-Add
+Version0 recipe. The selected direct constructor prefix zeros its row Scalar/
+seed payload/builder families for no Adds; the original public seven-component
+method remains unchanged. The core import already skips create_many and private
+ARROW_HANDLER access for its genuine empty batch list. Snapshot/MaterializedFiles
+(empty Arc slice), metadata/schema/recipe/provider and owning-error terms remain
+independently paid. A borrow-only reconciled seed count returns Some(0) for that
+actual admitted empty list and None for stock/missing seed; it is no source or
+row certificate. No fake Add, physical file, Arrow row or statistics cardinality
+is introduced.
+
+The selected native metadata functions now accept0..1 active Adds and require
+partition entries A×P, preserving a declared partition on an empty table. Their
+legacy functions and the false global Scalar<=8 gate are unchanged. Native
+empty-plan authentication uses the original EmptyExec allocation beneath only
+Global/LocalLimit slices; foreign equal-schema nodes still refuse. Four existing
+ADDED checked hashes and the complete archive-derived patch change, with the
+published/archive/manifests/licenses/policy/multipart213 and locks preserved.
+New source tests cover exact/one-less original payment, genuine empty schema/
+COUNT0, no data source, source restoration, last owners and actual Job/FD cleanup.
+They are unexecuted source; the earlier native45/14+14 results retain their source
+identities. [Caller details](../../docs/research/delta-row-source-composition-20261025.md)
+record limits. Source/cohort and both independent harness modes remain required.
+No current production row/Some authority follows.
+
+
+## Source-only multi-Add V0 handoff
+
+The selected native direct/metadata profile extends the previous genuine0..1
+recipe to0..16 Adds in the same original V0 log. The original public seven-term
+constructor, legacy metadata calculators and false Scalar<=8 global predicate
+are unchanged. The indexed borrow-only seed path view grants no authority.
+`DeltaFileSourceRequest.files` borrows the actual official replay-selected
+PartitionedFiles before those same values move into FSC. Native callers bind
+path/size/compact-ID to their original held Add, so filtering/reordering cannot
+turn the compact ordinal into a held-file index or new source grant.
+
+The [source ledger](../../docs/research/delta-multi-add-source-binding-20261026.md)
+distinguishes A canonical rows from one create_many builder/finish, independent
+path-String minimum growth, per-file raw partition maps and actual per-file
+morsel/planner requests. New owned JSON-path scratch and file terminal failures
+have distinct original-C/P payment. Five existing ADDED source files and one
+already PATCHED scan file change; full inventory and exact archive patch stay
+required. Upstream bodies/manifests/licenses, multipart213 and dependency locks
+are unchanged. New source is uncompiled/unqualified; no prior native/harness
+result is relabelled, and no production Some/Rows capability is enabled.
+
+
+## Current source-only contiguous JSON recipe
+
+The native direct/foreign component profiles now cover1..64 real selected JSON
+logs under the unchanged ordinary leaf max_commits,32KiB aggregate raw JSON,
+8KiB schema and0..16 final active Adds. The native caller constructs the actual
+contiguous original recipe and passes the real current Version/metadata. Each
+active Add's Json{version,physical line} selects its own original path/tags;
+last-log or cross-Version path matching cannot manufacture that declaration.
+The generic128-member calculator, public legacy seven-term body and global
+Scalar<=8 refusal are unchanged. Source NoPredicate/residual and genuine empty-
+seed rules are preserved; normal declared profiles remain None/metadata-only.
+
+The [new ledger](../../docs/research/delta-json-tail-source-binding-20261026.md)
+separates actual per-log URL/clone/ParsedLogPath requests, per-original-active-
+line scratch/Cow requests and original-paid first errors from policy caps.
+Only two existing ADDED source hashes and the exact complete archive-derived
+patch change in this packet; the16 upstream PATCHED files and other4 ADDED
+source files, original manifests/licenses/locks, allowlists and multipart213
+remain exact. All9 new native/Host source tests are uncompiled/unrun. Full source/
+cohort/locked harness/strict, actual C/P/W/error/alias/Worker and native acceptance
+remain required. This source slice does not accept checkpoint/DV/mapping/schema-
+evolution or complete production rows/read-only scope.
+
+
+## Source-only native checkpoint recipe counterpart
+
+The [held checkpoint source continuation](../../docs/research/delta-checkpoint-held-rows-source-20261026.md)
+adds pure `CheckpointRecipeLayout` counterparts to the existing direct C and
+native kernel/DF metadata getters. It prices actual classic/multipart/UUID root
+and JSON-tail URL/ParsedLogPath histories, borrowing sidecars solely as held
+Required evidence. The existing public seven components/global Scalar<=8
+predicate, legacy functions and JSON native1..64 domain remain unchanged.
+Actual kernel0.28.1 source derives each naming/clone/first-error branch; no
+checkpoint decoder, Snapshot shortcut or stock handler is added. Only three
+existing ADDED source files and their exact inventory/patch change.
+All new checkpoint source/tests remain UNCOMPILED/UNRUN. Original payment,
+source/member binding, cold/artifact/backend qualification and full P/W gates
+remain required; no provider/Rows/Some authority follows from pure reflection.
+
+
+## Source-only original-execution deletion vectors
+
+The [DV source ledger](../../docs/research/delta-original-execution-dv-source-20261026.md)
+adds a separate genuine-descriptor typed-seed entry and explicit execution dispatch
+inside existing allowlisted files. Default KernelPlanning and the NoDV entry
+retain their behavior; the latter shares validation through a private profile
+function, so its changed implementation still requires the full locked harness.
+OriginalExecution authenticates metadata and emits markers during planning;
+actual original-W physical owners supply the official decoded mask through an
+input-bound projection receipt. No planning Data, stock handler or new decoder
+is admitted. The complete archive-derived patch/inventory remain mandatory.
+Public legacy component functions/Scalar<=8 remain unchanged. All new source,
+ABI/backend, payment/error/alias, harness and native gates remain unqualified;
+normal row declarations and policy stay None/metadata-only.
+
+
+The uncompiled [flat mapping/evolution continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) adds a separate original mapped NoDV typed import, additive CM source terms and one physical Arrow schema owned by the actual replay stream. Existing source policy, legacy calculators, NoStats/DV routes and production None profiles stay unchanged. The new source/Layout requires fresh locked default/checked-data/strict/cohort and actual application qualification; old PASS evidence does not qualify it.
+
+The later [ordinary Delta factory source candidate](../../docs/research/delta-ordinary-row-factory-source-20261026.md) connects this existing checked provider through real Query and LocalLiveRead resources. It changes no inventoried source, legacy calculators, pin, default engine or manifest. Its generated activation, source-funded Rows encoder and pure encoded-result owners remain uncompiled/unqualified and require complete current-source/closed-Worker/native gates. Historical production-None statements above describe their original checkpoints.
+
+
+## Original-execution stream-prefix source repair (2026-10-27)
+
+The ordinary row candidate's before_execution now selects a separate pure
+native_original_execution_dv_parts quote only for its already-admitted original
+DV input. The old native_execution_parts remains NoDV and still refuses every
+DV plan. For that DV branch the new getter requires core's OriginalExecution state, existing
+read context, nonempty bound marker set, no materialized masks, and retains all
+pruner/public-file-ID/retained-row-index refusals. It invokes no caller trait.
+An actual selected scan without DV delegates to the unchanged NoDV getter;
+a DV in another active Add cannot make that safe subset fail. Both getters
+reuse one exact stream-prefix calculation; dynamic mask, physical
+position, filter/derived Arrow and metadata-map storage retain their separate
+original C/P/W owners. This is no new source or row admission.
+
+A frozen df6 Worker actually reproduced the Layout(Profile) refusal; LLDB bound
+it to scan/exec.rs355, called by native Scope::before_execution before child
+execution. The source repair and new independent locked-harness regression are
+UNCOMPILED_UNRUN. Re-run the source inventory, both locked harness modes/strict,
+affected native tests/strict and the three original actual Worker regression
+cases before acceptance. The original complete inventory/manifests/licenses,
+public Scalar alignment refusal and existing NoDV boundaries remain intact.

@@ -428,3 +428,28 @@ mod test {
         assert_eq!(DataContentType::default() as i32, 0);
     }
 }
+
+/// Immutable borrowed dimensions for a separately derived planning clone bill.
+/// This creates no copies, cache, payment, source or row authority.
+#[derive(Clone, Copy, Debug)]
+pub struct InlinePlanningFields<'a> {
+    /// Borrowed original equality-id slice; unlike equality_ids(), no clone.
+    pub equality_ids: Option<&'a [i32]>,
+    /// Borrowed original path; unlike referenced_data_file(), no clone.
+    pub referenced_data_file: Option<&'a str>,
+    /// Original signed values before FileScanTaskDeleteFile conversion.
+    pub content_offset: Option<i64>,
+    /// Original signed values before FileScanTaskDeleteFile conversion.
+    pub content_size_in_bytes: Option<i64>,
+}
+impl DataFile {
+    /// Read borrowed source dimensions without allocation/normalization.
+    pub fn checked_inline_planning_fields(&self) -> InlinePlanningFields<'_> {
+        InlinePlanningFields {
+            equality_ids: self.equality_ids.as_deref(),
+            referenced_data_file: self.referenced_data_file.as_deref(),
+            content_offset: self.content_offset,
+            content_size_in_bytes: self.content_size_in_bytes,
+        }
+    }
+}

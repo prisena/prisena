@@ -30,6 +30,12 @@
 //! Keep an independent covering owner through every final derived alias and
 //! error. This seam supplies neither that proof nor native source/row authority.
 
+/// Pure compiled-Layout reflection; no constructor budget or source authority.
+pub mod requested_layouts;
+
+/// Pure read-only capacity audit for separately qualified immutable constructors.
+pub mod retained_storage;
+
 use apache_avro::from_value;
 use apache_avro::schema::Schema as AvroSchema;
 use apache_avro::types::Value;
@@ -107,6 +113,20 @@ fn validate_schema(schema: &AvroSchema, depth: usize) -> Result<()> {
             "checked record writer representation is outside PrimitiveValuesV1",
         )),
     }
+}
+
+/// Borrow only an already initialized original canonical V1 schema. No parser,
+/// lazy, cache, allocation or source authority is created by this getter.
+pub fn manifest_list_v1_schema_if_initialized() -> Option<&'static AvroSchema> {
+    ManifestList::v1_reader_schema_if_initialized()
+}
+
+/// Force the ORIGINAL canonical schema. An admitting caller must publish its
+/// fixed permanent process payment before this call and serialize it with all
+/// Apache constructors/default regex users. This hook supplies no such payment,
+/// source authority, Complete provenance or row capability by itself.
+pub fn initialize_manifest_list_v1_schema() -> &'static AvroSchema {
+    ManifestList::v1_reader_schema()
 }
 
 /// Normalize an already checked Manifest List with the exact upstream converters.

@@ -360,6 +360,51 @@ pub(super) fn capture_families_inspect<R>(
     value
 }
 
+/// Arm this same allocator after an external native constructor hook is set up.
+/// This gate qualifies only the all-five Worker cohort, not Iceberg-only builds.
+/// The caller must end on this thread before recording vectors or taking locks.
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "plugin-orc",
+    feature = "plugin-avro",
+    feature = "plugin-delta",
+    feature = "plugin-iceberg",
+    feature = "query"
+))]
+pub(in crate::host_query_tests) fn begin_external_constructor() {
+    ENABLED.with(|v| assert!(!v.get(), "nested requested-Layout capture"));
+    FAMILY_ENABLED.with(|v| assert!(!v.get(), "nested Layout-family capture"));
+    CONSTRUCTOR_ACTIVE.with(|v| assert!(!v.get(), "nested direct-constructor observation"));
+    // Initialize the fixed observer cells before arming the measured region.
+    LOG.with(|_| {});
+    REQUEST_DOMAINS.with(|_| {});
+    FAMILY_LOG.with(|v| v.borrow_mut().reset());
+    FAMILY_FAULT.with(|v| v.set(false));
+    FAMILY_ENABLED.with(|v| v.set(true));
+}
+
+/// Stop before returning only scalars; no Trace clone or report allocation.
+#[cfg(all(
+    feature = "plugin-parquet",
+    feature = "plugin-orc",
+    feature = "plugin-avro",
+    feature = "plugin-delta",
+    feature = "plugin-iceberg",
+    feature = "query"
+))]
+pub(in crate::host_query_tests) fn end_external_constructor() -> (usize, usize, bool) {
+    let active = FAMILY_ENABLED.with(|v| v.replace(false));
+    assert!(active, "external constructor observation was not active");
+    FAMILY_LOG.with(|v| {
+        let log = v.borrow();
+        (
+            log.requests,
+            log.requested_bytes,
+            log.overflow || FAMILY_FAULT.with(Cell::get),
+        )
+    })
+}
+
 // Only the direct-constructor source qualification uses these three fixed
 // domains. This is the SAME allocator, with no allocation/backtrace in callbacks.
 // Domains are selected at the real native/core call boundaries, not by a
@@ -428,6 +473,16 @@ pub(super) fn constructor_domain(
         Event::LeaveSdkOriginalP => (1, 0),
         Event::EnterFixedArrowHandler => (0, 2),
         Event::LeaveFixedArrowHandler => (2, 0),
+        Event::ProviderCreated => {
+            // A named C boundary changes no allocator domain and grants no
+            // credit. SDK/Arrow entry/exit requests remain independently paid.
+            CONSTRUCTOR_DOMAIN.with(|domain| {
+                if domain.get() != 0 {
+                    CONSTRUCTOR_FAULT.with(|v| v.set(true));
+                }
+            });
+            return;
+        }
     };
     CONSTRUCTOR_DOMAIN.with(|domain| {
         if domain.get() != expected {

@@ -39,3 +39,18 @@ mod checked_record_values;
 
 #[cfg(test)]
 mod ocf_bridge;
+
+#[cfg(test)]
+mod classified_file_reads;
+
+#[cfg(test)]
+mod scan_stream_hook;
+
+#[cfg(test)]
+mod inline_planning;
+
+#[cfg(test)]
+mod inline_planning_source_quote;
+
+#[cfg(test)]
+mod disabled_cache;

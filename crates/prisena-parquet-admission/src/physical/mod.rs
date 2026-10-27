@@ -4,23 +4,34 @@
 //! Permits remain held for every overlapping preparation/reader allocation.
 
 mod cursor;
+mod flat_owned;
+mod footer_evidence;
 mod levels;
 mod owned;
+mod owned_arrow_batch;
 mod pages;
 mod payload;
 mod prepared;
 mod ranges;
+mod read_metadata;
 mod reader;
+mod schema_only;
 
+pub use footer_evidence::{
+    FooterColumn, FooterEvidence, FooterRowGroup, FooterSchemaNode, FooterStatisticsCoverage,
+};
 pub use owned::{
     OwnedBatches, OwnedPhysicalBatch, OwnedPreparedParquet, PhysicalBatchLease, prepare_owned,
 };
+pub use owned_arrow_batch::ForwardedRangeBatch;
 pub use prepared::{PreparedParquet, prepare};
 pub use ranges::{
     ExactRangeSource, RangeBatchLease, RangeBatches, RangeIoStats, RangeLimits, RangePhysicalBatch,
-    RangePreparedParquet, RangePurpose, prepare_ranges,
+    RangePreparedParquet, RangePurpose, SchemaRangeBatches, prepare_ranges,
 };
+pub use read_metadata::PhysicalReadMetadata;
 pub use reader::PhysicalReadStats;
+pub use schema_only::{PhysicalSchema, PhysicalSchemaLease};
 
 use crate::{FooterError, FooterLimits};
 use std::fmt;

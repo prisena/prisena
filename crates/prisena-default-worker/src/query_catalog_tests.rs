@@ -475,6 +475,7 @@ fn final_source_failure_and_interrupted_join_release_every_provider_and_actual_a
     let runtime = query_runtime(1).unwrap();
     let mut planned = runtime
         .block_on(prepare_query_with_resources_async(
+            bound.guard.retained_value_owner(),
             prepare_query_context_for_layout(
                 &options,
                 Some(memory.clone()),
@@ -520,4 +521,122 @@ fn final_source_failure_and_interrupted_join_release_every_provider_and_actual_a
     assert_eq!(observations.final_checks.load(Ordering::SeqCst), 0);
     memory.verify_zero().unwrap();
     memory.close().unwrap();
+}
+
+#[test]
+fn aggregate_original_value_hold_survives_unused_relations_and_typed_empty_results() {
+    use crate::query_registration::value_drop_tests::{assert_released, fixture};
+    use std::sync::atomic::Ordering;
+
+    for metrics in [RuntimeMetricsCapture::Off, RuntimeMetricsCapture::Collect] {
+        for (sql, expected_rows) in [
+            ("SELECT 1 AS one", Some(1)),
+            ("SELECT id FROM \"s\".\"t0\" WHERE false", Some(0)),
+            ("SELECT missing FROM \"s\".\"t0\"", None),
+        ] {
+            let options = settings();
+            let runtime = query_runtime(options.executor_threads).unwrap();
+            let prepared = runtime
+                .block_on(async {
+                    prepare_query_context_for_layout(
+                        &options,
+                        None,
+                        QueryTableLayoutV1::SchemaQualified,
+                    )
+                })
+                .unwrap();
+            let (input, probe) = fixture(
+                &prepared.task_context,
+                QueryTableLayoutV1::SchemaQualified,
+                false,
+            );
+            let bound =
+                BoundQueryBinding::admit(input, QueryTableLayoutV1::SchemaQualified).unwrap();
+            let outcome = runtime.block_on(execute_table_query_with_lifecycle(
+                prepared,
+                &bound,
+                sql,
+                "aggregate-original-value-owner",
+                options,
+                ExecutionRetentionLimits::managed_defaults(8),
+                QueryExecutionResources {
+                    runtime_metrics: metrics,
+                    ..Default::default()
+                },
+                None,
+            ));
+            assert_eq!(probe.getters.load(Ordering::SeqCst), 1);
+            assert!(
+                !probe.schema_before_owner.load(Ordering::SeqCst),
+                "schema/SQL planning preceded the canonical value hook"
+            );
+            if !sql.starts_with("SELECT 1") {
+                assert!(probe.schema_calls.load(Ordering::SeqCst) > 0);
+            }
+            let Some(expected_rows) = expected_rows else {
+                assert_eq!(outcome.err().unwrap().code, "queryPlanningFailed");
+                drop(bound);
+                drop(runtime);
+                assert!(probe.task.upgrade().is_none());
+                assert_released(&probe);
+                continue;
+            };
+            let (planned, verdict) = outcome.unwrap();
+            assert!(matches!(verdict, DrainVerdict::Succeeded));
+            assert_eq!(
+                probe.getters.load(Ordering::SeqCst),
+                1,
+                "the REAL caller acquires the sole hold before SQL, even with no scanned relation"
+            );
+            let settled = settle_query_attempt(
+                planned,
+                verdict,
+                bound,
+                runtime,
+                &CaptureSettings {
+                    budget_bytes: DEFAULT_RUN_METRICS_BYTES,
+                    cancel_drain: Duration::from_secs(30),
+                    cancellation: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(probe.provider_drops.load(Ordering::SeqCst), probe.providers);
+            assert!(probe.provider_saw_payment.load(Ordering::SeqCst));
+            assert!(probe.guard_dropped.load(Ordering::SeqCst));
+            assert!(
+                probe.task.upgrade().is_none(),
+                "the actual original Task retired"
+            );
+            assert_eq!(
+                probe.owner_drops.load(Ordering::SeqCst),
+                0,
+                "the independent aggregate value hold survives source/Task/runtime retirement"
+            );
+            assert_eq!(probe.pool.reserved(), probe.original_bytes);
+            let output = settled.into_output().unwrap();
+            assert_eq!(output.execution.retained.rows, expected_rows);
+            if expected_rows == 1 {
+                assert!(output.tables.is_empty(), "SQL has no registered TableScan");
+            } else {
+                assert_eq!(output.tables, ["\"s\".\"t0\""]);
+            }
+            // The exact production Results encoder consumes retained output.
+            // Both zero rows and SQL that never used a catalog relation must
+            // keep the same original owner through schema/finish encoding.
+            let encoded = encode_query_frame(
+                output,
+                QueryFrameFacts {
+                    run_id: "aggregate-original-value-owner",
+                    sql,
+                    target_revision: "original-p-fixture",
+                    row_limit: 8,
+                    cell_character_limit: 32,
+                    payload_limit_bytes: 1_048_576,
+                },
+            )
+            .unwrap();
+            assert!(!encoded.bytes.is_empty());
+            assert_released(&probe);
+        }
+    }
 }

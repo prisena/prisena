@@ -143,3 +143,30 @@ impl<const N: usize> From<[(Literal, Option<Literal>); N]> for Map {
         value.iter().cloned().collect()
     }
 }
+
+
+impl Map {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+        d: usize,
+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        use crate::spec::checked_records::retained_storage::{Refusal, literal};
+        if d > 64 {
+            return Err(Refusal::Depth);
+        }
+        a.map(&self.index)?;
+        a.vec(&self.pair)?;
+        // The index owns a separate cloned Literal key; pair owns its own key.
+        for key in self.index.keys() {
+            literal(key, a, d + 1)?;
+        }
+        for (key, value) in &self.pair {
+            literal(key, a, d + 1)?;
+            if let Some(value) = value {
+                literal(value, a, d + 1)?;
+            }
+        }
+        Ok(())
+    }
+}

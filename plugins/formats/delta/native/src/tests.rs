@@ -145,3 +145,45 @@ fn covered_publication_preserves_original_capture_and_admission_failure_categori
         original
     );
 }
+
+#[test]
+fn normal_generated_factory_declares_only_preview_as_local_and_keeps_closed_capacity() {
+    use prisena_plugin_sdk::adapter::DefaultFormatAdapter;
+    let adapter = DeltaAdapter::new(Arc::new(SessionAdmission::default()));
+    assert!(!row_source::RowSourcePolicy::METADATA_ONLY.requested());
+    assert!(adapter.row_source_policy.requested());
+    assert!(adapter.row_source_policy.normal_profile());
+    assert_eq!(adapter.row_source_policy.max_row_members(), 32);
+    let generated = declaration::DeltaPlugin(adapter);
+    for key in [
+        "delta.open.v1",
+        "delta.query.v1",
+        "delta.schema.v1",
+        "delta.preview",
+        "foreign.preview.v1",
+    ] {
+        assert!(generated.local_live_read_profile(key).is_none());
+    }
+    let profile = generated
+        .local_live_read_profile("delta.preview.v1")
+        .unwrap();
+    assert_eq!(profile.resources.memory_bytes(), 2 * 1024 * 1024 * 1024);
+    assert_eq!(profile.resources.max_active(), 1);
+    assert_eq!(profile.execution.target_partitions, 1);
+    assert_eq!(profile.execution.executor_threads, 1);
+    assert_eq!(profile.execution.batch_size, 8192);
+    assert!(
+        declaration::MANIFEST
+            .functions
+            .iter()
+            .any(|f| f.id == "delta.query"
+                && f.class == prisena_format_plugin_contract::OperationClassV1::EngineExecution)
+    );
+    assert!(
+        declaration::MANIFEST
+            .functions
+            .iter()
+            .any(|f| f.id == "delta.preview"
+                && f.class == prisena_format_plugin_contract::OperationClassV1::LiveRead)
+    );
+}

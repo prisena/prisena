@@ -57,6 +57,7 @@ struct Probe {
     source_checks: AtomicUsize,
     planning_bytes: usize,
     mode: Mode,
+    previous_context: std::sync::Mutex<Option<JobExecutionContext>>,
 }
 impl Probe {
     fn new(mode: Mode, planning_bytes: usize) -> Self {
@@ -73,6 +74,7 @@ impl Probe {
             source_checks: AtomicUsize::new(0),
             planning_bytes,
             mode,
+            previous_context: std::sync::Mutex::new(None),
         }
     }
 }
@@ -102,14 +104,14 @@ struct Binding {
     runtime: Weak<RuntimeEnv>,
     pool: Weak<dyn MemoryPool>,
     options: Weak<ConfigOptions>,
-    task_address: usize,
+    task: Weak<TaskContext>,
     planning: QueryPlanningOwner,
     stopped: AtomicBool,
     probe: Arc<Probe>,
     _paid: PlanningLease,
 }
 impl Binding {
-    fn check(&self, actual: &TaskContext, executing: bool) -> EngineResult<()> {
+    fn check(&self, actual: &Arc<TaskContext>, executing: bool) -> EngineResult<()> {
         self.planning
             .validate_resource_context(actual)
             .map_err(|_| DataFusionError::Execution("foreign Query resources".into()))?;
@@ -128,7 +130,7 @@ impl Binding {
             &Arc::downgrade(actual.session_config().options()),
         ));
         if executing {
-            assert_eq!(actual as *const TaskContext as usize, self.task_address);
+            assert!(Weak::ptr_eq(&self.task, &Arc::downgrade(actual)));
         }
         Ok(())
     }
@@ -216,8 +218,58 @@ impl DefaultFormatAdapter for PreparationAdapter {
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         if !self.probe.once.swap(false, Ordering::SeqCst) {
+            if let Some(previous) = self.probe.previous_context.lock().unwrap().take() {
+                let job = request
+                    .query_job
+                    .as_ref()
+                    .expect("next actual ordinary Query Job");
+                job.validate(request.task_context, &request.context)
+                    .unwrap();
+                assert_eq!(
+                    job.validate(request.task_context, &previous)
+                        .unwrap_err()
+                        .code,
+                    "queryAccountInvalid"
+                );
+                // Only a negative fixture retains the previous real context;
+                // it drops here before the next table is constructed.
+                drop(previous);
+            }
             return self.inner.table_provider(id, request);
         }
+        *self.probe.previous_context.lock().unwrap() = Some(request.context.clone());
+        let job = request
+            .query_job
+            .as_ref()
+            .expect("actual ordinary Query Job");
+        assert_eq!(
+            job.task_session_id_bytes(),
+            request.task_context.session_id().len()
+        );
+        let task_owners = Arc::strong_count(request.task_context);
+        job.validate(request.task_context, &request.context)
+            .unwrap();
+        assert_eq!(Arc::strong_count(request.task_context), task_owners);
+        // Negative fixture: same resources/config still do not make a new
+        // Task allocation the original executing Arc. Never used for work.
+        let foreign = Arc::new(TaskContext::new(
+            None,
+            request.task_context.session_id(),
+            request.task_context.session_config().clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            request.task_context.runtime_env(),
+        ));
+        assert_eq!(
+            job.validate(&foreign, &request.context).unwrap_err().code,
+            "queryAccountInvalid"
+        );
+        drop(foreign);
+        assert_eq!(job.session_id(), id);
+        assert_eq!(job.window_id(), request.window_id);
+        assert!(job.account().belongs_to(job.job_id()));
         let planning = QueryPlanningOwner::admit(request.task_context, self.probe.planning_bytes)
             .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "binding"))?;
         assert_eq!(request.task_context.memory_pool().name(), "QueryMemoryPool");
@@ -230,7 +282,7 @@ impl DefaultFormatAdapter for PreparationAdapter {
             runtime: Arc::downgrade(&request.task_context.runtime_env()),
             pool: Arc::downgrade(request.task_context.memory_pool()),
             options: Arc::downgrade(request.task_context.session_config().options()),
-            task_address: request.task_context as *const TaskContext as usize,
+            task: Arc::downgrade(request.task_context),
             planning,
             stopped: AtomicBool::new(false),
             probe: Arc::clone(&self.probe),
@@ -405,6 +457,7 @@ impl ExecutionPlan for PreparationExec {
         partition: usize,
         context: Arc<TaskContext>,
     ) -> EngineResult<SendableRecordBatchStream> {
+        assert!(Weak::ptr_eq(&self.binding.task, &Arc::downgrade(&context)));
         self.binding.check(&context, true)?;
         self.binding.probe.executions.fetch_add(1, Ordering::SeqCst);
         self.inner.execute(partition, context)
@@ -416,6 +469,10 @@ struct PreparationGuard {
     _paid: PlanningLease,
 }
 impl QueryTableGuard for PreparationGuard {
+    fn retained_value_owner(&self) -> Option<prisena_query::RetainedValueOwner> {
+        self.inner.retained_value_owner()
+    }
+
     fn request_stop(&self) {
         self.binding.stop();
         self.inner.request_stop();
@@ -436,6 +493,80 @@ impl QueryTableGuard for PreparationGuard {
     fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
         self.inner.explain_failure(code, subject)
     }
+}
+
+#[test]
+fn preparation_guard_forwards_original_value_hold_without_keeping_its_binding() {
+    use datafusion::prelude::SessionContext;
+    use prisena_query::RetainedValueOwner;
+
+    struct Values {
+        _paid: PlanningLease,
+    }
+    struct Inner {
+        values: RetainedValueOwner,
+    }
+    impl QueryTableGuard for Inner {
+        fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+            Some(self.values.clone())
+        }
+        fn validate_after_execution(&self) -> GuardFuture<'_> {
+            Box::pin(async { Ok(()) })
+        }
+        fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+            AdapterFailure::new(code, subject)
+        }
+    }
+    let context = SessionContext::new();
+    let task = context.task_ctx();
+    let pool = Arc::clone(task.memory_pool());
+    let task_weak = Arc::downgrade(&task);
+    let runtime_weak = Arc::downgrade(&task.runtime_env());
+    let planning = QueryPlanningOwner::admit(&task, TEST_PLANNING_BYTES).unwrap();
+    let values = Arc::new(Values {
+        _paid: paid(&planning, arc_bytes::<Values>()),
+    });
+    let values_weak = Arc::downgrade(&values);
+    let binding = Arc::new(Binding {
+        session: task.session_id(),
+        runtime: runtime_weak.clone(),
+        pool: Arc::downgrade(&pool),
+        options: Arc::downgrade(task.session_config().options()),
+        task: Arc::downgrade(&task),
+        planning: planning.clone(),
+        stopped: AtomicBool::new(false),
+        probe: Arc::new(Probe::new(Mode::Rows, TEST_PLANNING_BYTES)),
+        _paid: paid(&planning, arc_bytes::<Binding>() + SESSION_ID_BYTES),
+    });
+    let binding_weak = Arc::downgrade(&binding);
+    let guard = PreparationGuard {
+        inner: Arc::new(Inner {
+            values: RetainedValueOwner::from_arc(values),
+        }),
+        binding,
+        _paid: paid(
+            &planning,
+            arc_bytes::<PreparationGuard>() + arc_bytes::<Inner>(),
+        ),
+    };
+    let forwarded = guard
+        .retained_value_owner()
+        .expect("wrapper forwards inner Some");
+    drop(guard);
+    drop(planning);
+    drop(task);
+    drop(context);
+    assert!(
+        binding_weak.upgrade().is_none(),
+        "value hold does not keep the source binding"
+    );
+    assert!(task_weak.upgrade().is_none());
+    assert!(runtime_weak.upgrade().is_none());
+    assert!(values_weak.upgrade().is_some());
+    assert_eq!(pool.reserved(), TEST_PLANNING_BYTES);
+    drop(forwarded);
+    assert!(values_weak.upgrade().is_none());
+    assert_eq!(pool.reserved(), 0);
 }
 
 fn hosted(probe: &Arc<Probe>) -> HostedPlugin {
@@ -770,7 +901,7 @@ impl DefaultFormatAdapter for CatalogPreparationAdapter {
                 default_table: None,
             });
             open.validate().unwrap();
-            result.private_result = serde_json::to_vec(&open).unwrap();
+            result.private_result = serde_json::to_vec(&open).unwrap().into();
         }
         Ok(result)
     }
