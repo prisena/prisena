@@ -632,7 +632,7 @@ impl DeltaFunctions for DeltaAdapter {
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result: private_result.into(),
+            private_result,
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,
