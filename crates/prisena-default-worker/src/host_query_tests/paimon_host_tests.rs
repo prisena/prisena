@@ -105,16 +105,16 @@ fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
 fn assert_paimon_preview_functions(hosted: &HostedPlugin) {
     let mut functions = hosted.functions.clone();
     functions.sort();
-    assert_eq!(
-        functions,
-        [
-            "paimon.open",
-            "paimon.page",
-            "paimon.preview",
-            "paimon.query",
-            "paimon.recognize",
-        ]
-    );
+    let mut expected = vec![
+        "paimon.open",
+        "paimon.page",
+        "paimon.preview",
+        "paimon.recognize",
+    ];
+    if cfg!(feature = "query") {
+        expected.insert(3, "paimon.query");
+    }
+    assert_eq!(functions, expected);
     assert_eq!(hosted.live_reads, ["paimon.preview"]);
 }
 
