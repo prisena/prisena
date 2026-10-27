@@ -459,6 +459,14 @@ impl ExecutionPlan for EscapeExec {
     fn children(&self) -> Vec<&Arc<dyn ExecutionPlan>> {
         vec![&self.inner]
     }
+    fn benefits_from_input_partitioning(&self) -> Vec<bool> {
+        // This transparent observer must see the original native output, not
+        // buffers copied by a repartition inserted beneath it.
+        vec![false]
+    }
+    fn maintains_input_order(&self) -> Vec<bool> {
+        vec![true]
+    }
     fn with_new_children(
         self: Arc<Self>,
         children: Vec<Arc<dyn ExecutionPlan>>,
@@ -474,6 +482,11 @@ impl ExecutionPlan for EscapeExec {
         partition: usize,
         task: Arc<TaskContext>,
     ) -> EngineResult<SendableRecordBatchStream> {
+        assert_eq!(
+            self.inner.name(),
+            "StreamingTableExec",
+            "observe the original funded producer before any engine copy"
+        );
         let inner = self.inner.execute(partition, task)?;
         let schema = inner.schema();
         let probe = self.probe.clone();
