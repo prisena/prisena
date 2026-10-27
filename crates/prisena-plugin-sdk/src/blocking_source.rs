@@ -476,6 +476,12 @@ where
 /// an arbitrary format error similarly retains its original payload lease. The
 /// SDK's bounded owning error wrapper keeps W/P and the original cause through
 /// Error::source(), but cannot retroactively admit a format's allocations.
+/// ADR-0218 accepts one caller-specific coverage exception for its exact
+/// qualified local DuckDB-development native C++ decoder/source-payload cohort.
+/// Managed Rust/Arrow/control/alias/error storage still obeys the complete rule;
+/// this is no new allowance or native accounting proof and applies to no other
+/// reader. See the decision's scope and qualification in
+/// `docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md`.
 /// Opaque engine task/tracer/scheduler bookkeeping remains outside this source
 /// subdivision; SourceDrain does not prove final runtime task-cell deallocation.
 pub fn funded_blocking_batch_source<F>(

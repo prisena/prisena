@@ -9,6 +9,19 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 
+#[path = "native_scan_tests.rs"]
+mod scans;
+
+// Independent fixtures share the production process-wide database cap. Keep
+// their admission separate while preserving each test's own scan concurrency.
+static NATIVE_FIXTURES: Mutex<()> = Mutex::new(());
+
+fn native_fixture_guard() -> std::sync::MutexGuard<'static, ()> {
+    NATIVE_FIXTURES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 const CHILD_LANE: RawFd = 198;
 const HELPER: &str = "native::tests::confined_catalog_helper";
 
@@ -78,6 +91,7 @@ fn fixture(path: &Path) {
     let mut writer = FixtureWriter::open(path);
     writer.execute("CREATE SCHEMA \"a\"\"b\"; CREATE SCHEMA public; CREATE TABLE \"a\"\"b\".\"data.\"\"table\"(id BIGINT,text VARCHAR,bytes BLOB,ordinary_default INTEGER DEFAULT 7,doubled BIGINT GENERATED ALWAYS AS(id*2)); INSERT INTO \"a\"\"b\".\"data.\"\"table\"(id,text,bytes) VALUES(1,'one','x'),(2,NULL,NULL),(3,'three','z'); CREATE TABLE public.data(flag BOOLEAN,value DOUBLE); CREATE TABLE doomed(i INTEGER); CREATE VIEW invalid_view AS SELECT * FROM doomed; DROP TABLE doomed; CREATE MACRO duckdb_tables() AS TABLE SELECT 'spoofed'::VARCHAR AS table_name; CREATE MACRO duckdb_columns() AS TABLE SELECT 'spoofed'::VARCHAR AS column_name; CHECKPOINT");
     writer.execute("CREATE TABLE parent(a BIGINT,b BIGINT,PRIMARY KEY(a,b)); CREATE TABLE child(x BIGINT,y BIGINT,s VARCHAR NOT NULL,UNIQUE(x,y),FOREIGN KEY(x,y) REFERENCES parent(a,b),CHECK(x>=0)); CHECKPOINT");
+    writer.execute("INSERT INTO public.data VALUES(true,1.25),(false,2.5),(NULL,NULL);CHECKPOINT");
 }
 fn control(cancelled: &AtomicBool) -> OperationControl<'_> {
     OperationControl {
@@ -325,49 +339,66 @@ fn run_confined(mode: &str) {
 
 #[test]
 fn qualified_catalog_ignores_shadow_macros_and_never_binds_invalid_views() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("catalog");
 }
 #[test]
 fn original_source_is_retained_across_rename_and_last_native_owner_closes_it() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("ownership");
 }
 #[test]
 fn rename_after_native_open_preserves_the_held_original_revision() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("after-open-rename");
 }
 #[test]
 fn rename_over_after_native_open_preserves_the_unlinked_original_revision() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("after-open-replacement");
 }
 #[test]
 fn bounds_and_database_bound_ids_do_not_publish_partial_catalogs() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("bounds");
 }
 #[test]
 fn original_byte_witness_refuses_lossy_nul_names_before_admission() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("nul");
 }
 #[test]
 fn fresh_source_fence_refuses_changed_original_file() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("changed");
 }
 
 #[test]
 fn source_inside_allowed_worker_scratch_keeps_the_exact_fd_locator() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("scratch");
 }
 #[test]
 fn post_delivery_rename_into_allowed_scratch_keeps_the_exact_fd_locator() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("renamed-scratch");
 }
 #[test]
 fn unrelated_read_directory_grant_cannot_change_fd_normalization() {
+    let _native_test_guard = native_fixture_guard();
     run_confined("ambient");
+}
+
+#[test]
+fn projected_rows_after_scm_delivery_use_the_existing_worker_confinement() {
+    let _native_test_guard = native_fixture_guard();
+    run_confined("rows");
 }
 
 #[test]
 #[ignore = "private subprocess role; launched by native tests after fixture setup"]
 fn confined_catalog_helper() {
+    let _native_test_guard = native_fixture_guard();
     let mode = std::env::var("PRISENA_DUCKDB_TEST_MODE").unwrap();
     assert!(
         [
@@ -380,7 +411,8 @@ fn confined_catalog_helper() {
             "renamed-scratch",
             "ambient",
             "after-open-rename",
-            "after-open-replacement"
+            "after-open-replacement",
+            "rows"
         ]
         .contains(&mode.as_str())
     );
@@ -447,6 +479,43 @@ fn confined_catalog_helper() {
     lane.send(&[2]).unwrap();
     assert_eq!(byte(&lane).unwrap(), 3);
     match mode.as_str() {
+        "rows" => {
+            let id = database
+                .catalog()
+                .tables()
+                .find(|table| table.schema() == "public" && table.name() == "data")
+                .unwrap()
+                .id();
+            let (account, retirement) = ScanAccount::new(crate::ScanLimits::default(), ()).unwrap();
+            let mut cursor = database.scan(id, &[1, 0, 1], account, &control).unwrap();
+            let stop = cursor.stop_handle().unwrap();
+            let batch = cursor.next_batch(&control).unwrap().unwrap();
+            assert_eq!(batch.num_rows(), 3);
+            assert_eq!(batch.num_columns(), 3);
+            assert_eq!(batch.column(0), batch.column(2));
+            let numbers = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Float64Array>()
+                .unwrap();
+            assert_eq!(numbers.value(0), 1.25);
+            assert_eq!(numbers.value(1), 2.5);
+            assert!(arrow_array::Array::is_null(numbers, 2));
+            assert!(cursor.next_batch(&control).unwrap().is_none());
+            drop(batch);
+            drop(stop);
+            retirement.retire().unwrap();
+            let (account, retirement) = ScanAccount::new(crate::ScanLimits::default(), ()).unwrap();
+            let mut cursor = database.scan(id, &[], account, &control).unwrap();
+            let batch = cursor.next_batch(&control).unwrap().unwrap();
+            assert_eq!((batch.num_columns(), batch.num_rows()), (0, 3));
+            drop(batch);
+            cursor.close().unwrap();
+            retirement.retire().unwrap();
+            database.check_source(&control).unwrap();
+            drop(database);
+            assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) }, -1);
+        }
         "catalog" => {
             let catalog = database.catalog();
             assert!(catalog.schemas().any(|s| s.name() == "a\"b"));
@@ -661,6 +730,7 @@ fn read_extension(path: &Path) -> String {
 
 #[test]
 fn numeric_original_basename_cannot_redirect_to_another_live_descriptor() {
+    let _native_test_guard = native_fixture_guard();
     let directory = tempfile::tempdir().unwrap();
     let decoy_path = directory.path().join("decoy.duckdb");
     {
@@ -690,6 +760,7 @@ fn numeric_original_basename_cannot_redirect_to_another_live_descriptor() {
 
 #[test]
 fn read_write_source_and_cancelled_jobs_refuse_before_any_native_open() {
+    let _native_test_guard = native_fixture_guard();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("plain");
     fs::write(&path, b"not a database").unwrap();
@@ -718,6 +789,7 @@ fn read_write_source_and_cancelled_jobs_refuse_before_any_native_open() {
 
 #[test]
 fn public_type_ids_match_the_pinned_v1_constants() {
+    let _native_test_guard = native_fixture_guard();
     for (id, expected) in [
         (ffi::DUCKDB_TYPE_DUCKDB_TYPE_BOOLEAN, 1),
         (ffi::DUCKDB_TYPE_DUCKDB_TYPE_BIGINT, 5),
@@ -736,6 +808,7 @@ fn public_type_ids_match_the_pinned_v1_constants() {
 
 #[test]
 fn borrowed_job_checkpoint_is_checked_without_a_polling_task() {
+    let _native_test_guard = native_fixture_guard();
     let cancelled = AtomicBool::new(false);
     let calls = std::cell::Cell::new(0);
     let checkpoint = || {

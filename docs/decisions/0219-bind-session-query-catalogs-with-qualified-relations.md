@@ -1,3 +1,9 @@
+> **Later scoped provider adoption on 2026-10-28:** [ADR-0218](0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+> accepts the named local DuckDB native C++ funding exception. It changes none of
+> this record's catalog/name/wire bounds, actual TaskContext, source, stop/drain,
+> managed ownership or Job account-zero requirements. The neutral component's
+> original acceptance and body below remain verbatim.
+
 # ADR-0219: Bind bounded Session Query catalogs with qualified relations
 
 - **Status:** Accepted. Current integrated automated checks, scoped browser

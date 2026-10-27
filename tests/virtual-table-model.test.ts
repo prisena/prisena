@@ -37,6 +37,19 @@ describe("VirtualTable row ordering", () => {
     ]);
   });
 
+  test("compares mixed numeric keys without rounding large integers or moving missing values first", () => {
+    const rows = [
+      9_007_199_254_740_993n, 9_007_199_254_740_992,
+      -9_007_199_254_740_993n, -9_007_199_254_740_992,
+      1n, 1, 1.5, null, undefined,
+    ].map((value, id) => ({ id, value }));
+    const ordered = (direction: "ascending" | "descending") => orderVirtualRows({
+      rows, rowKey: (row) => row.id, sortValue: (row) => row.value, direction,
+    }).map(({ row }) => row.id);
+    expect(ordered("ascending")).toEqual([2, 3, 4, 5, 6, 1, 0, 7, 8]);
+    expect(ordered("descending")).toEqual([0, 1, 6, 4, 5, 3, 2, 7, 8]);
+  });
+
   test("sorts siblings while keeping every parent subtree contiguous", () => {
     expect(orderedIds(treeRows, true)).toEqual([
       "root-a",

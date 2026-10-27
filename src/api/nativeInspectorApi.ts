@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import {
   FormatFrontendError,
+  isRequestableCallability,
   type FormatCapabilities,
   type FormatFunctionId,
 } from "../formats/frontend/types";
@@ -14,6 +15,7 @@ import {
   type FormatId,
 } from "../formats/frontend/catalog";
 import type { QualifiedFunctionImplementation } from "../formats/frontend/directory";
+import { opensLocalFile } from "../formats/frontend/targetPresentation";
 import type {
   DocumentOperationRef,
   DocumentOverview,
@@ -998,6 +1000,77 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     });
   }
 
+  async function pickSourceWithIntent(
+    intent: "explicit" | "localFiles",
+    openRequestId: string,
+    kind: LocalOpenSourceRequest["kind"],
+    formats: readonly FormatId[],
+    presentingWindow?: string,
+    workerGroupId?: string,
+  ): Promise<PickResult> {
+    const opening = trackOpening(openRequestId, null);
+    let accepted: Extract<LocalOpenSourceResponse, { kind: "accepted" }>;
+    const selections = new Map<FormatId, QualifiedFunctionImplementation>();
+    try {
+      const capabilities = dependencies.capabilities();
+      for (const format of formats) {
+        if (opening.cancelRequested) break;
+        if (intent === "localFiles") {
+          const projection = capabilities.capability(requiredFunction(format, "open"));
+          if (!isRequestableCallability(projection.callability)) continue;
+          const module = capabilities.frontendModule(requiredTargetKind(format));
+          if (!opensLocalFile(selectedManifestForPlugin(module.descriptor.pluginId))) continue;
+        }
+        let selected: QualifiedFunctionImplementation;
+        try {
+          selected = await newImplementation(format, "open", workerGroupId);
+        } catch (error) {
+          // A producer can lose Callability during native default resolution.
+          // Do not catch malformed native choices, transport errors or mismatches.
+          if (intent === "localFiles" && error instanceof FormatFrontendError && error.code === "functionUnavailable") continue;
+          throw error;
+        }
+        if (intent === "localFiles") {
+          const module = dependencies.capabilities().forProvider(selected).frontendModule(requiredTargetKind(format));
+          if (!opensLocalFile(selectedManifestForPlugin(module.descriptor.pluginId))) {
+            throw new Error("The native plugin choice does not provide a local-file Open");
+          }
+        }
+        selections.set(format, selected);
+      }
+
+      if (opening.cancelRequested) {
+        opening.status = "canceled";
+        return { canceled: true, file: null };
+      }
+      if (intent === "localFiles" && selections.size === 0) {
+        throw new FormatFrontendError("functionUnavailable", "No selected local-file Open is requestable");
+      }
+      const raw = await chooseNativeSource(opening, {
+        openRequestId, kind,
+        operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
+        workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
+        ...(presentingWindow === undefined ? {} : { presentingWindow }),
+      });
+      if (raw === null) return { canceled: true, file: null };
+      accepted = raw;
+    } catch (error) {
+      settleOpening(opening, error);
+    }
+    try {
+      const formatId = builtFormat(accepted.formatId, "Picked source");
+      opening.implementation = selections.get(formatId) ?? null;
+      if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
+      opening.sourceName = accepted.displayName || null;
+      return { canceled: false, file: await openTracked(opening, formatId) };
+    } catch (error) {
+      if (opening.acceptedPendingSource && opening.jobId === null) {
+        try { await disposePendingSource(opening); } catch { /* Owner closure retires native authority. */ }
+      }
+      settleOpening(opening, error);
+    }
+  }
+
   // -------------------------------------------------------------------------
   // The API
   // -------------------------------------------------------------------------
@@ -1125,7 +1198,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return { kind: "opened", overview: await openTracked(opening, formatId, origin, { rootId, entryId }) };
     },
 
-    /** One native picker, recognition and Open for the formats named. */
+    /** One explicit format picker; its Open choice never falls back to another format. */
     async pickSource(
       openRequestId: string,
       kind: LocalOpenSourceRequest["kind"],
@@ -1133,38 +1206,12 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       presentingWindow?: string,
       workerGroupId?: string,
     ): Promise<PickResult> {
-      const opening = trackOpening(openRequestId, null);
-      let accepted: Extract<LocalOpenSourceResponse, { kind: "accepted" }>;
-      const selections = new Map<FormatId, QualifiedFunctionImplementation>();
-      try {
-        for (const format of formats) selections.set(format, await newImplementation(format, "open", workerGroupId));
-        if (opening.cancelRequested) {
-          opening.status = "canceled";
-          return { canceled: true, file: null };
-        }
-        const raw = await chooseNativeSource(opening, {
-          openRequestId, kind,
-          operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
-          workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
-          ...(presentingWindow === undefined ? {} : { presentingWindow }),
-        });
-        if (raw === null) return { canceled: true, file: null };
-        accepted = raw;
-      } catch (error) {
-        settleOpening(opening, error);
-      }
-      try {
-        const formatId = builtFormat(accepted.formatId, "Picked source");
-        opening.implementation = selections.get(formatId) ?? null;
-        if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
-        opening.sourceName = accepted.displayName || null;
-        return { canceled: false, file: await openTracked(opening, formatId) };
-      } catch (error) {
-        if (opening.acceptedPendingSource && opening.jobId === null) {
-          try { await disposePendingSource(opening); } catch { /* Owner closure retires native authority. */ }
-        }
-        settleOpening(opening, error);
-      }
+      return pickSourceWithIntent("explicit", openRequestId, kind, formats, presentingWindow, workerGroupId);
+    },
+
+    /** Recognize one file among current requestable, declared local-file producers. */
+    async pickFileSource(openRequestId: string, formats: readonly FormatId[], presentingWindow?: string): Promise<PickResult> {
+      return pickSourceWithIntent("localFiles", openRequestId, "file", formats, presentingWindow);
     },
 
     async openLatestRevision(sessionId: string, openRequestId: string): Promise<DocumentOverview> {

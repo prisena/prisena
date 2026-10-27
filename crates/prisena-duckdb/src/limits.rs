@@ -71,6 +71,9 @@ pub struct ScanLimits {
     pub batch_buffer_bytes: usize,
     pub cell_bytes: usize,
     pub managed_bytes: usize,
+    /// Live original Arrow nodes, including aliases retained downstream.
+    pub buffer_slots: usize,
+    pub array_slots: usize,
 }
 impl Default for ScanLimits {
     fn default() -> Self {
@@ -79,6 +82,8 @@ impl Default for ScanLimits {
             batch_buffer_bytes: MIB,
             cell_bytes: 4096,
             managed_bytes: 16 * MIB,
+            buffer_slots: 4096,
+            array_slots: 4096,
         }
     }
 }
@@ -93,10 +98,20 @@ impl ScanLimits {
             || self.cell_bytes > max.cell_bytes
             || self.managed_bytes == 0
             || self.managed_bytes > max.managed_bytes
+            || self.buffer_slots == 0
+            || self.buffer_slots > max.buffer_slots
+            || self.array_slots == 0
+            || self.array_slots > max.array_slots
         {
             return Err(Error::new(ErrorCode::InvalidLimits, "scan"));
         }
         Ok(self)
+    }
+
+    /// One enforced cumulative leaf working capacity, not a native C++/RSS
+    /// allowance. Callers separately prepay their schema/factory/driver layouts.
+    pub fn working_bytes(self) -> Result<usize> {
+        Ok(self.validate()?.managed_bytes)
     }
 }
 

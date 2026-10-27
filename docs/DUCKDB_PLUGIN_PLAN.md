@@ -6,6 +6,22 @@ owns this scope. This ledger separates planned work, implemented behavior and
 verified native behavior. No DuckDB application dependency, declaration or
 capability exists at P0.
 
+## Current local-development closeout
+
+Rows PR #793 carries functionality and ADR-0218's native C++ funding policy
+in one acceptance change. All applicable local-development gates are complete
+at actual tested source `cf2f1997b94702d893e80ba73150305c37620d65`, indexed by
+`0d6404ab8edfe224a3b13f01b48fe5005b91adb5b51bb03535386851d4fc01cb`.
+Signed ARM native evidence remains bound to `5f7b5c47`; the later documentation
+commit preserves executable semantics without relabelling that App. The
+[verification record](research/duckdb-local-readonly-development-verification-20261027.md)
+preserves both cohorts and all nonpasses.
+The owner explicitly authorized only the local-development exception; managed
+P/W, source/FD/Job/alias/drain/account-zero requirements remain intact. P6 PR
+#819 is the separate real Browser Mock recording/consumer/history slice and
+carries no additional production behavior or native qualification. Its 29
+recording assets are presentation evidence, never substitutes for native tests.
+
 ## Outcome and limits
 
 Open a local DuckDB database, browse its schemas, base tables, columns and
@@ -116,8 +132,9 @@ DuckDB C++ allocations and buffers are separate from DataFusion reservations.
 DuckDB `memory_limit` is not a complete RSS bound and a Query account does not
 automatically pay for native engine allocations. P1 must identify a finite
 admissible reader path, allocation ownership, interrupt/drain and batch lifetime
-before P5 exposes rows. All overlapping native buffers, copied Arrow arrays,
-queued batches and aliases require explicit accounting and stated limitations.
+before P5 exposes rows. All managed copied Arrow arrays, queued batches, controls, errors and aliases
+retain original admitted payment. ADR-0218 explicitly excepts only its exact
+native C++ boundary; native buffers, heap/RSS/read volume remain unmeasured.
 
 ### Dependency policy
 
@@ -146,14 +163,14 @@ qualify an application feature or a native path.
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Merged [#739](https://github.com/prisena/prisena/pull/739); `d1464728` |
 | P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
-| P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a/P2b complete; exact native candidate is selected for P4's scoped metadata workflow, while ADR-0218/resource adoption remains Proposed |
+| P2 | Descriptor acquisition and exact native dependency adoption | Source/pin decisions, checked authority and native compatibility | P2a/P2b complete; #779/#789 merged. ADR-0218 permits only qualified local-development native C++ coverage after `cf2f1997b94702d893e80ba73150305c37620d65` gates. |
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
-| P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
-| P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Exact optional dependency is selected; component tests and scoped ARM native metadata workflow at `b99d1001` pass at their separate cohorts. ADR-0218 remains Proposed; broad automated/resource/row acceptance is separate |
+| P2b | Declarative standalone OFD lease/negative-sibling admission | Typed policy/path/identity/deadline/refusal and real native lifetime tests | #765 merged; the old seven-None generic cohort remains historical. DuckDB is now the single enabled exact-source policy, without broader source authority. |
+| P2c | Exact native dependency/private bridges | Source/feature/artifact/architecture qualification and explicit risk policy | #779 merged; ADR-0218 accepts only local-development C++ coverage after `cf2f1997b94702d893e80ba73150305c37620d65` gates. ARM runtime source `5f7b5c47`, Intel compile/link only; no RSS or release claim. |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; [#777](https://github.com/prisena/prisena/pull/777) merged as `ca2114f0` |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Scoped metadata native workflow complete at `b99d1001`: inspection, refusals/recovery, Open Latest, appearances/minimum window, last-owner/loss/Retry/Quit pass ([record](research/duckdb-metadata-native-verification-20261027.md)). Historical leaf 31/1, plugin 8/1 and Hosted 5/strict cohorts remain separate; broad automated/resource/row gates are not inferred |
-| P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
-| P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
+| P5 | Selected-table Preview/shared read-only SQL and scoped policy | Managed/alias/source/Job tests, current integration matrix/strict and native workflow | Final local-development acceptance `cf2f1997b94702d893e80ba73150305c37620d65`; actual signed ARM rows at `5f7b5c47`, current `cf2f1997` automation and exact remaining-gate receipts in the [record](research/duckdb-local-readonly-development-verification-20261027.md); historical fe0/other nonpasses retained. |
+| P6 | Real Browser Mock replies, consumer tests and historical verification ledger | Actual Worker recorder, generated validators and bounded presentation consumers | Separate #819 recording slice; 29 real replies, no production runtime change or new native acceptance. |
 
 ## Verification
 
@@ -183,6 +200,9 @@ qualify an application feature or a native path.
   files and logs ignored. Assert independent expected values across two schemas,
   duplicate table names, quoted identifiers, empty tables, NULL and supported
   scalar/nested types; document excluded types without coercing them silently.
+
+The chronological entries below preserve their original source and stage. Their
+then-pending statements do not override the current closeout scope above.
 
 ## P2 preparation from the excluded source review
 
@@ -251,6 +271,38 @@ goal. The source-stage component/strict results retain their original cohorts;
 no new full workspace/selection result is inferred from GUI evidence.
 ADR-0218 remains Proposed, native C++ heap/RSS/read accounting remains
 unqualified, and P5 Preview/multi-table Query remains separate.
+
+### Historical P5 declared row source candidate, 2026-10-27
+
+The adapter and generated declaration now wire selected-table Preview,
+`schemaQualified` Query and complete eligible-catalog hints. This is declaration
+and source integration, not an executed new Open/hint/row Job. The prior clean
+`005e7bb8` test-only phase passed 303 component tests/four ignored and its
+frontend build; its selected Worker executable linked but was not run. The
+[source record](research/duckdb-row-source-candidate-20261027.md) separates those
+cohorts and the activated frontend nonpasses/scoped corrections. The later
+same-postimage checkpoint passes 2,433 frontend tests, the development build
+and 15 generated plugin outputs; actual Hosted/strict/selection/application row
+gates remain unrun. ADR-0218 stays
+Proposed and its native heap/RSS/read-volume boundary remains unqualified.
+
+### P5 scoped automated completion at fe0bce50, 2026-10-27
+
+A single clean natural five-package cohort at
+`fe0bce50cf08904f629ace297b56fa480f1bf40d` passes all-target strict, then a fresh
+build and all four component suites (57/one ignored, 33/one ignored, 139,
+75/two ignored), six exact Worker listings, all ten DuckDB Hosted cases and all
+seven unique neutral lifecycle cases: **321 passed, zero failed, four ignored**.
+All twelve owned process groups are confirmed empty. No bundled-core C++
+recompilation, warning suppression or budget change is used; existing external
+warnings and every earlier nonpass remain preserved in the
+[source record](research/duckdb-row-source-candidate-20261027.md#scoped-automated-completion-at-fe0bce50).
+
+This closes the scoped automated entrypoint/value-lifecycle batch. It does not
+complete the workspace/Worker feature matrix, current Intel or release cohorts,
+new recordings, paired confined/native row workflow or P6 acceptance. P4's
+`b99d1001` native metadata evidence stays separate. ADR-0218 remains Proposed
+and native heap/RSS/read volume remains unqualified.
 
 ### P3 neutral catalog component candidate, 2026-10-26
 
@@ -710,3 +762,159 @@ keeps the pre-fix 30-selection matrix separate from the Host-only repair and
 records the concrete non-passes/reviews. ADR-0217 is accepted for this generic
 mechanism. No repository producer enables it and ADR-0218 remains unadopted;
 actual DuckDB source/reader/catalog/rows are still required.
+
+
+### P6 real-recording preparation, 2026-10-27
+
+The existing ignored `record_browser_mock_payloads` test now has a macOS
+DuckDB branch. It reuses the real Hosted Open/Some-lease route, existing bounded
+Document crawler and official `test-data/mock/documents/duckdb/` destination.
+Its finite extra traversal captures the fixture's four relation pages and
+three eligible Preview windows. One quoted three-table JOIN is recorded in
+the existing collect/off modes, with actual result/default/NULL and binding
+oracles. Four frontend consumption tests require those real files; missing
+recordings fail instead of silently skipping. There is no new production
+Mock mechanism, DTO, format registration or user SQL engine.
+
+This is preparation only. The recording has not executed and no generated
+payload is committed yet. A dedicated only-DuckDB Query test cohort, exact
+nonzero ignored-test listing, frozen source/pin and a bounded allowed-output
+fence are required before generation. The original tracked database remains
+unchanged; the recorder uses its existing fixed neutral temporary copy.
+Other plugins' recordings are outside this change. Source/temporary/output
+identity and hashes, four actual consumption results, remaining matrices and
+the matching final confined/native application workflow must still be recorded.
+
+### P6 real Worker recording checkpoint, 2026-10-27
+
+The existing ignored recorder actually ran at clean producer
+`957601033dbec0fabfe5371eaca02f512d03fd29`, selected with only
+`plugin-duckdb,query`: exact listing one test, then one passing recording test.
+It created 29 real files (561,158 bytes): Open/index, 18 retained projections,
+three Preview windows and the same quoted three-table JOIN in collect/off
+profiles. The original fixture and every other frozen input/recording remained
+unchanged; all three owned process groups exited and the neutral source has no
+remaining FD owner. No new bundled-core compilation occurred.
+
+The first consumption run passed three tests and failed one invalid comparison
+between the source Revision and its SDK wire ID. The test-only correction uses
+the existing Query frame decoder with the actual Job, SQL and raw source
+Revision, checks the stable native target across both profiles, and retains the
+existing Evidence decoder. The corrected four tests pass with 50 assertions;
+all 29 original recording hashes and the neutral source remain unchanged. The
+first nonpass is preserved; no recording or production binding was rewritten.
+
+This closes real recording/finite consumption only. Current-main integration,
+broader checks, browser presentation and the final paired native row workflow
+remain pending. See the [recording record](research/duckdb-browser-recording-verification-20261027.md)
+for exact producer/artifact and output provenance.
+
+### P6 workspace lifecycle failure and repair, 2026-10-27
+
+The first full-workspace attempt at `9780d3be` stopped before tests when Cargo
+created a new empty natural DuckDB sys unit. After separate review and resource
+coordination, the next attempt built that exact `f11b7cee14c70314` unit without
+copying artifacts or changing fingerprints. Source checking verifies the 29
+published sys and 4,120 expanded core entries. Its 304 core and one registration
+objects are ARM64/macOS 26.0; this source/archive proof is separate from native
+application and bridge qualification.
+
+That workspace run then failed three existing generic Query lifecycle tests:
+`canonical_value_hold_outlives_active_guard_actual_task_and_runtime`, and both
+collect/off `settlement_first_stop_unwind_*` tests. The Worker suite reported
+49 passed, three failed and six ignored; later packages were not run. Its owned
+process group exited naturally with code 101 and was empty. The earlier seven
+neutral P5 cases do not include these three tests, so their earlier pass does
+not supersede this failure.
+
+Source diagnosis identifies `BoundQueryBinding`'s field order: its guard could
+release the last schema/payment owner while its later provider field still
+owned the input schema. Providers now precede the guard in destruction, while
+`Drop` still requests source stop first. Two independent source reviews confirm
+the change adds no allocation, clone, bound, wire field or new allowance. The
+existing complete-Job value hold, single getter and every failing assertion
+remain unchanged. This repairs the binding's own order; it does not replace
+canonical ownership across runtime, encoder or escaped aliases.
+
+The original failures and new core proof remain preserved. Execution of the
+corrected workspace/strict/Worker matrices and final native acceptance is still
+pending; no passing result is inferred from this source repair.
+
+### P6 default-harness fixture isolation, 2026-10-27
+
+The corrected `2e618faa` workspace run actually passes all three previously
+failed Query lifecycle assertions. It then reaches the DuckDB leaf and reports
+50 passed, seven failed and one ignored. Every failure reports
+`NativeOwnerLimit` for the process-wide native database allowance; six occur at
+the common fixture Open and one while the unwind case starts its next fixture.
+The process group exits naturally with code 101 and is empty. This remains a
+whole-workspace nonpass.
+
+The default parallel test harness can start more than four unrelated native
+fixtures in one process. Earlier scoped commands explicitly used one test
+thread and did not exercise this fixture interaction. Source diagnosis finds
+no remaining database owner in the unwind case: it drops the database, verifies
+source Weak retirement and reopens a real writer before its next fixture.
+
+Only the native test module now shares a mutex across its 31 ordinary tests
+and one ignored subprocess helper. The guard is each body's first local,
+covering direct Opens and the complete unwind loop; nested helpers do not
+reacquire it, and exec'd children have their own process mutex. Pure tests and
+each case's internal scan/interrupt concurrency stay unchanged. Recovering a
+poisoned test mutex prevents cascading fixture failures; production native
+mutexes, the four-database/eight-scan limits and all oracles remain untouched.
+
+The original seven failures are preserved. Default-harness workspace execution
+after this test-only isolation is still pending.
+
+### P6 integrated workspace checkpoint and evidence-label repair, 2026-10-27
+
+At clean `74f03cc547bfddbdea04c7fd99a8e87ca7488626`, the complete locked
+workspace test command actually passes with the default parallel harness:
+2,011 passed, zero failed and 30 intentionally ignored across the raw package
+and doc-test summaries. All three prior Query lifecycle cases and all 57 leaf
+tests pass. The original test assertions and production limits remain intact.
+The owned process group exits zero and is empty; the native sys inventory is
+unchanged. These raw workspace totals overlap earlier component suites and
+must not be described as additional unique tests.
+
+The next full all-target Clippy attempt is a preserved nonpass: the original
+no-new-C++ guard stops its owned group while Cargo naturally compiles the leaf's
+owned bridge against the sys headers. The sys core inventory remains unchanged
+and the stopped group is empty. This is neither a Clippy success nor permission
+to force an older artifact. A separately reviewed bridge-only allowance and
+new coordinated execution are required; all other broad/native gates remain
+pending.
+
+The actual recorded DuckDB Browser Mock exposed a presentation error in the
+shared evidence-chip renderer: its general tag style uppercases raw SQL table
+identities, including quoted names and Greek delta. Only chips inside the
+evidence-value container now disable that transform. Raw bindings, producer
+labels, typed values and status tags are unchanged. The corrected frontend
+passes all 2,438 tests (37,875 assertions across 213 files) and its production
+development-selection build; the nine dist files contain no Mock recording.
+Actual recorded Preview, quoted JOIN values, Plan/Profile and six System/Light/
+Dark normal/minimum viewport slots are observed. All three normal-size table
+bindings have computed `text-transform: none`; minimum presentation hides the
+Properties sidebar responsively. Earlier screenshots invalidated by development
+hot reload and a mistaken minimum-sidebar assertion remain excluded. The own
+browser tab and Vite service are closed, System is restored and the viewport
+override reset. These Mock observations cannot qualify native database reads,
+keyboard-grid navigation or the final paired application workflow.
+
+### P6 native-free feature-mode check, 2026-10-27
+
+The explicit `--no-default-features` leaf attempt at `6519c6bc` actually runs
+eight tests successfully. Its following all-target warnings-denied Clippy fails:
+`ManagedVec::as_mut_slice` and `swap_remove` are compiled by `cfg(test)` but used
+only by native constraints and scan-value owners. Both process groups exit and
+are empty, and the sys core inventory remains unchanged. The whole two-command
+phase remains a preserved nonpass.
+
+Only these two private methods now require `feature = "native"`, matching their
+existing callers. Their native bodies, allocation/ownership behavior, all
+bounds and every test assertion remain unchanged. No warning suppression or
+extra native dependency is introduced. The crate introduction now describes
+the local development selection without its obsolete metadata-only wording.
+Native-free test/strict and the affected integrated checks must pass on the new
+source; no result is inferred from the feature annotations.

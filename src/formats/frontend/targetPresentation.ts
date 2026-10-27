@@ -26,6 +26,14 @@ export function openableFormatManifests(): readonly PluginManifest[] {
   });
 }
 
+/** Presentation eligibility only; the Host still validates the selected source authority. */
+export function opensLocalFile(manifest: {
+  readonly open: { readonly picker: string };
+  readonly sources: readonly string[];
+} | undefined): boolean {
+  return manifest?.open.picker === "file" && manifest.sources.includes("localFile");
+}
+
 function messageKey(value: string | undefined): MessageKey | null {
   return value !== undefined && isMessageKey(value) ? value : null;
 }
