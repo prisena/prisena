@@ -113,6 +113,14 @@ SASL privacy, closed loading/default/KDC paths, native funding or application
 behavior; the actual macOS build includes unqualified system-Kerberos framework
 linkage. Task804, Stage C and all application stages remain unfinished.
 
+The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
+allocation-free borrowed framing/schema/count checks before any downstream
+materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
+strict Clippy/format and independent official-protobuf fixture checks pass.
+This creates no owning observation, source authority, allocation payment,
+network read, revision/drain or native application acceptance; task788 stays
+open. The complete source kernel and stages A–I remain unfinished.
+
 ## Current completion status
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection #759 and handoff/native #760 remain open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.

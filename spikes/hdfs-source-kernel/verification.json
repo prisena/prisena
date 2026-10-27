@@ -1,0 +1,151 @@
+{
+  "date_utc": "2026-10-27T02:21:11.309937+00:00",
+  "scope": "Isolated no_std wire/count preflight; no admitted observation/source/decoder/funding claim.",
+  "toolchain": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8",
+  "command": "CARGO_TARGET_DIR=<separate fresh disposable target> spikes/hdfs-source-kernel/check.sh",
+  "check_exit_code": 0,
+  "results": {
+    "rustfmt": "pass",
+    "unit_tests": 15,
+    "unit_test_failures": 0,
+    "compile_fail_doctests": 1,
+    "clippy_all_targets_deny_warnings": "pass",
+    "offline_locked": true
+  },
+  "check_output_sha256": "489409892b36109f01841e478d07b1be45bf3185c63f560fd189b6e3a42906b4",
+  "fixture_oracle": {
+    "protoc_version": "libprotoc 33.4",
+    "protoc_sha256": "8a27f143e26dc16fe2143451b38bf6c220fa058d0043392a0c547e0c56abdc59",
+    "results": [
+      {
+        "fixture": "empty-file",
+        "status_bytes": 37,
+        "logical_bytes": 45,
+        "logical_sha256": "4995d4bc89de4b483b83666d05f6fcf1122e4883623e4820d8a043974b5c6410"
+      },
+      {
+        "fixture": "one-block",
+        "status_bytes": 172,
+        "logical_bytes": 182,
+        "logical_sha256": "a8cae231e8eafa9571cf52ab124a7df0c29802f01c6566391fc3a825c7c3be56"
+      }
+    ]
+  },
+  "input_files": [
+    {
+      "path": "Cargo.lock",
+      "bytes": 170,
+      "mode": "0o644",
+      "sha256": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88"
+    },
+    {
+      "path": "Cargo.toml",
+      "bytes": 198,
+      "mode": "0o644",
+      "sha256": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672"
+    },
+    {
+      "path": "README.md",
+      "bytes": 7345,
+      "mode": "0o644",
+      "sha256": "758de73606272b2f331eecb46bb19aca9aed309278c6dc4f6ad7ff54917f7ed0"
+    },
+    {
+      "path": "TESTING.md",
+      "bytes": 4582,
+      "mode": "0o644",
+      "sha256": "c811018fdb721ae20e10cce60906499e96c74053ba0191b7bf0b6f440ff555d0"
+    },
+    {
+      "path": "check.sh",
+      "bytes": 320,
+      "mode": "0o755",
+      "sha256": "383203aef7acd217925bc23e6ef0653b511017ae3ac799d8fe2e54ab36cff998"
+    },
+    {
+      "path": "fixtures/empty-file.hex",
+      "bytes": 135,
+      "mode": "0o644",
+      "sha256": "db537487360e57e1f1977361ce4dd849f87c33c0de7bcf31a7089190f956853c"
+    },
+    {
+      "path": "fixtures/empty-file.textproto",
+      "bytes": 255,
+      "mode": "0o644",
+      "sha256": "e2b15a3be32ce635074b9b0e3bb8b0f6361fd4d1ef6dd823170853e349884b80"
+    },
+    {
+      "path": "fixtures/one-block.hex",
+      "bytes": 546,
+      "mode": "0o644",
+      "sha256": "401e4bbcc57556a7ff75aaf6b90934689fad76357c2b2d9c17df61bd96a493f8"
+    },
+    {
+      "path": "fixtures/one-block.textproto",
+      "bytes": 869,
+      "mode": "0o644",
+      "sha256": "b51cbf5fdd88efd1afa0ac919b5fdedfbda2cf38f77152b7a47e8fbf6047a6f3"
+    },
+    {
+      "path": "fixtures/rpc-header.textproto",
+      "bytes": 26,
+      "mode": "0o644",
+      "sha256": "ef60f46a89f23424cd2d0622ac61bcdc849b8eaf95be5f038f6520545419f8d7"
+    },
+    {
+      "path": "schema-inventory.json",
+      "bytes": 3015,
+      "mode": "0o644",
+      "sha256": "8ca2de95a0cda45707a6db5fc2a439a2f3558e9742049386fdeecb1837d5f2a4"
+    },
+    {
+      "path": "src/lib.rs",
+      "bytes": 23613,
+      "mode": "0o644",
+      "sha256": "d954ded1621615067ca6e6452704c8d9a437e1fee28f2024dc4b382879098752"
+    },
+    {
+      "path": "src/tests.rs",
+      "bytes": 14083,
+      "mode": "0o644",
+      "sha256": "e9113cd1239fa03fd126be4fbda09949808806876feaa46a4df5503981fc8240"
+    },
+    {
+      "path": "verify_oracle.py",
+      "bytes": 3088,
+      "mode": "0o755",
+      "sha256": "0e93933138ba695292a5a09ea5f24b3a26722431598ee4a4d6bd7526a202bc47"
+    }
+  ],
+  "unrun_or_unimplemented": [
+    "nn_or_dn_service_exchange",
+    "hadoop_java_encoder",
+    "gss_privacy",
+    "prost_or_owned_projection",
+    "decoded_16_mib_bound",
+    "source_authority_or_witness",
+    "revision_or_mutation_fences",
+    "range_or_packet_read",
+    "allocation_funding",
+    "task_socket_or_native_drain",
+    "job_account_zero",
+    "worker_confinement",
+    "application_integration",
+    "native_parquet_preview_sql_acceptance"
+  ],
+  "parent_verification": {
+    "capturedAtUtc": "2026-10-27T02:26:06.167470+00:00",
+    "freshCheckExitCode": 0,
+    "unitTestsPassed": 15,
+    "compileFailDoctestsPassed": 1,
+    "rustfmt": "pass",
+    "clippyAllTargetsDenyWarnings": "pass",
+    "receiptDirectory": "/private/tmp/prisena-hdfs-wire-parent-ip3sn2en",
+    "oracleIndependentlyRerun": true,
+    "oracleLogicalBytes": [
+      45,
+      182
+    ],
+    "compiledInputsUnchanged": true
+  }
+}
