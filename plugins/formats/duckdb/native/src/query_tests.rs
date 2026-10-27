@@ -316,6 +316,99 @@ fn actual_datafusion_join_reads_quoted_native_relations_nulls_defaults_and_limit
 }
 
 #[test]
+fn native_datafusion_scalars_preserve_wide_integers_and_float_bits_through_shared_ipc_frame() {
+    let _serial = NATIVE_FIXTURE.lock().unwrap();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Fixture::new(
+            "CREATE TABLE scalars(id INTEGER,i64_value BIGINT,u64_value UBIGINT,f32 FLOAT,f64 DOUBLE); INSERT INTO scalars VALUES (0,'-9223372036854775808'::BIGINT,0,'NaN'::FLOAT,'NaN'::DOUBLE),(1,'9223372036854775807'::BIGINT,'18446744073709551615'::UBIGINT,'Infinity'::FLOAT,'Infinity'::DOUBLE),(2,'9007199254740993'::BIGINT,'9007199254740993'::UBIGINT,'-Infinity'::FLOAT,'-Infinity'::DOUBLE),(3,'-9007199254740993'::BIGINT,1,'-0'::FLOAT,'-0'::DOUBLE),(4,0,2,'0'::FLOAT,'0'::DOUBLE),(5,NULL,NULL,NULL,NULL)",
+        );
+        let context = SessionContext::new();
+        let task = context.task_ctx();
+        let catalog = crate::query_provider::fixture_catalog(covered(fixture.open()), &task, None).unwrap();
+        register(&context, &catalog);
+        let batches = context
+            .sql("SELECT id,i64_value,u64_value,f32,f64 FROM main.scalars ORDER BY id")
+            .await.unwrap().collect().await.unwrap();
+        assert_eq!(batches.iter().map(|batch| batch.num_rows()).sum::<usize>(), 6);
+        let mut expected = Vec::new();
+        for batch in &batches {
+            let signed = batch.column(1).as_any().downcast_ref::<Int64Array>().unwrap();
+            let unsigned = batch.column(2).as_any().downcast_ref::<datafusion::arrow::array::UInt64Array>().unwrap();
+            let f32s = batch.column(3).as_any().downcast_ref::<datafusion::arrow::array::Float32Array>().unwrap();
+            let f64s = batch.column(4).as_any().downcast_ref::<datafusion::arrow::array::Float64Array>().unwrap();
+            for row in 0..batch.num_rows() {
+                expected.push(if signed.is_null(row) {
+                    assert!(unsigned.is_null(row) && f32s.is_null(row) && f64s.is_null(row));
+                    None
+                } else {
+                    assert!(batch.columns()[1..].iter().all(|column| column.is_valid(row)));
+                    Some((signed.value(row), unsigned.value(row), f32s.value(row).to_bits(), f64s.value(row).to_bits()))
+                });
+            }
+        }
+        for (row, (signed, unsigned)) in [
+            (i64::MIN, 0), (i64::MAX, u64::MAX),
+            (9_007_199_254_740_993, 9_007_199_254_740_993),
+            (-9_007_199_254_740_993, 1), (0, 2),
+        ].into_iter().enumerate() {
+            let value = expected[row].unwrap();
+            assert_eq!((value.0, value.1), (signed, unsigned));
+        }
+        assert!(f32::from_bits(expected[0].unwrap().2).is_nan());
+        assert!(f64::from_bits(expected[0].unwrap().3).is_nan());
+        assert_eq!(f32::from_bits(expected[1].unwrap().2), f32::INFINITY);
+        assert_eq!(f64::from_bits(expected[1].unwrap().3), f64::INFINITY);
+        assert_eq!(f32::from_bits(expected[2].unwrap().2), f32::NEG_INFINITY);
+        assert_eq!(f64::from_bits(expected[2].unwrap().3), f64::NEG_INFINITY);
+        for row in [3, 4] {
+            assert_eq!(f32::from_bits(expected[row].unwrap().2), 0.0);
+            assert_eq!(f64::from_bits(expected[row].unwrap().3), 0.0);
+        }
+        assert!(expected[5].is_none());
+        // Exercise the same binary Arrow IPC body and shared frame functions,
+        // without routing scalar values through JSON. This local fixture is
+        // not a Worker Query header, submitted Job or Host admission proof.
+        let schema = batches[0].schema();
+        let mut writer = datafusion::arrow::ipc::writer::StreamWriter::try_new(Vec::new(), &schema).unwrap();
+        for batch in &batches {
+            writer.write(batch).unwrap();
+        }
+        writer.finish().unwrap();
+        let ipc = writer.into_inner().unwrap();
+        let header = prisena_plugin_sdk::tabular_frame::encode_header(
+            &serde_json::json!({"fixture":"native-query-scalars","rows":6}),
+        ).unwrap();
+        let frame = prisena_plugin_sdk::tabular_frame::encode_frame(&header, &ipc, MIB).unwrap();
+        let (_, decoded_schema, decoded) = prisena_plugin_sdk::tabular_frame::decode_frame(&frame);
+        assert_eq!(decoded_schema, schema);
+        let mut actual = Vec::new();
+        for batch in &decoded {
+            let signed = batch.column(1).as_any().downcast_ref::<Int64Array>().unwrap();
+            let unsigned = batch.column(2).as_any().downcast_ref::<datafusion::arrow::array::UInt64Array>().unwrap();
+            let f32s = batch.column(3).as_any().downcast_ref::<datafusion::arrow::array::Float32Array>().unwrap();
+            let f64s = batch.column(4).as_any().downcast_ref::<datafusion::arrow::array::Float64Array>().unwrap();
+            for row in 0..batch.num_rows() {
+                actual.push(if signed.is_null(row) {
+                    assert!(unsigned.is_null(row) && f32s.is_null(row) && f64s.is_null(row));
+                    None
+                } else {
+                    assert!(batch.columns()[1..].iter().all(|column| column.is_valid(row)));
+                    Some((signed.value(row), unsigned.value(row), f32s.value(row).to_bits(), f64s.value(row).to_bits()))
+                });
+            }
+        }
+        assert_eq!(actual, expected, "including the actual native negative-zero/NaN bit patterns");
+        drop(decoded);
+        drop(decoded_schema);
+        drop(batches);
+        drop(schema);
+        unregister(&context, &catalog);
+        retire(catalog).await;
+        assert_eq!(task.memory_pool().reserved(), 0);
+    });
+}
+
+#[test]
 fn empty_database_has_no_forced_data_relation_and_still_allows_literal_query() {
     let _serial = NATIVE_FIXTURE.lock().unwrap();
     tokio::runtime::Runtime::new().unwrap().block_on(async {

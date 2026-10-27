@@ -12,14 +12,19 @@ interfaces are still experimental.
   dual privacy, explicit mapped endpoints and no fallback. The new GSS listener,
   shared server resources, coexistence and native application remain unimplemented.
 
+- Preserve negative zero in Arrow cell text and keep 64-bit integer window
+  sorting exact beyond JavaScript's safe-integer range. Data remains in typed
+  Arrow IPC throughout Preview and Query.
+
 - Add a DuckDB row-reader source candidate with native ordinal projection,
   zero-column counting, bounded selected-table windows and funded DataFusion
   providers. Adopt the accepted Query `RetainedValueOwner` interface and retain
   that same owner through the complete bound Job, including early failures.
   Original buffer, Array, timezone and weak-control payments remain separate.
   The adapter paths are test-only; Preview/Query are not declared. Metadata
-  compilation and source review pass; Cargo, actual tests and native acceptance
-  remain pending in the [P5 source record](docs/research/duckdb-row-source-candidate-20261027.md).
+  compilation and source review pass. Source-bound component checkpoints and
+  remaining application gates are recorded in the
+  [P5 source record](docs/research/duckdb-row-source-candidate-20261027.md).
 
 - Revalidate Iceberg dependency compatibility at exact main2e source7c with new
   application, four independent-mode and artifact gates,11 compatibility tests

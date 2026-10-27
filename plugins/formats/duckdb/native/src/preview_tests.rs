@@ -42,6 +42,104 @@ fn ids(bytes: &[u8]) -> (serde_json::Value, Vec<i64>) {
 }
 
 #[test]
+fn native_preview_ipc_preserves_i64_extrema_beyond_f64_and_empty_values_vs_null() {
+    let _serial = NATIVE_FIXTURE.lock().unwrap();
+    let fixture = Fixture::new(
+        "CREATE TABLE scalars(id INTEGER,i64_value BIGINT,u64_value UBIGINT,flag BOOLEAN,text VARCHAR,bytes BLOB); INSERT INTO scalars VALUES (0,'-9223372036854775808'::BIGINT,0,false,'',from_hex('')),(1,'9223372036854775807'::BIGINT,'18446744073709551615'::UBIGINT,true,'a'||chr(0)||'β',from_hex('00ff00')),(2,'9007199254740993'::BIGINT,'9007199254740993'::UBIGINT,false,'β',from_hex('ff')),(3,NULL,NULL,NULL,NULL,NULL)",
+    );
+    let session = fixture.open();
+    let before_calls = Cell::new(0);
+    let after_calls = Cell::new(0);
+    let frame = read_window(
+        &session,
+        request(&session, "scalars"),
+        window(0, 10),
+        &|| {
+            before_calls.set(before_calls.get() + 1);
+            Ok(())
+        },
+        &|| {
+            after_calls.set(after_calls.get() + 1);
+            Ok(())
+        },
+    )
+    .unwrap();
+    let (header, schema, batches) = decode_frame(&frame);
+    assert_eq!(header["retainedRows"], 4);
+    assert_eq!(
+        schema.field(1).data_type(),
+        &datafusion::arrow::datatypes::DataType::Int64
+    );
+    assert_eq!(
+        schema.field(2).data_type(),
+        &datafusion::arrow::datatypes::DataType::UInt64
+    );
+    let mut seen = [false; 4];
+    for batch in &batches {
+        let ids = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::Int32Array>()
+            .unwrap();
+        let signed = batch
+            .column(1)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap();
+        let unsigned = batch
+            .column(2)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::UInt64Array>()
+            .unwrap();
+        let flags = batch
+            .column(3)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::BooleanArray>()
+            .unwrap();
+        let text = batch
+            .column(4)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::StringArray>()
+            .unwrap();
+        let bytes = batch
+            .column(5)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::BinaryArray>()
+            .unwrap();
+        for row in 0..batch.num_rows() {
+            let id = usize::try_from(ids.value(row)).unwrap();
+            assert!(id < seen.len() && !seen[id]);
+            seen[id] = true;
+            if id == 3 {
+                for column in &batch.columns()[1..] {
+                    assert!(column.is_null(row));
+                }
+            } else {
+                for column in &batch.columns()[1..] {
+                    assert!(column.is_valid(row));
+                }
+                // Assert typed IPC values, never a JSON/f64 rendering.
+                assert_eq!(
+                    signed.value(row),
+                    [i64::MIN, i64::MAX, 9_007_199_254_740_993][id]
+                );
+                assert_eq!(
+                    unsigned.value(row),
+                    [0, u64::MAX, 9_007_199_254_740_993][id]
+                );
+                assert_eq!(flags.value(row), [false, true, false][id]);
+                assert_eq!(text.value(row), ["", "a\0β", "β"][id]);
+                assert_eq!(bytes.value(row), [&[][..], &[0, 255, 0], &[255]][id]);
+            }
+        }
+    }
+    assert!(seen.into_iter().all(|value| value));
+    assert!(before_calls.get() > 0);
+    assert_eq!(after_calls.get(), 1);
+    session.source.ensure_unchanged().unwrap();
+}
+
+#[test]
 fn selected_window_crosses_native_chunks_without_claiming_unobserved_total() {
     let _serial = NATIVE_FIXTURE.lock().unwrap();
     let fixture = Fixture::new("CREATE TABLE t AS SELECT i AS id FROM range(4097) r(i)");

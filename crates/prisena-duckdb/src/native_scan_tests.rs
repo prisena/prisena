@@ -111,6 +111,144 @@ fn native_streaming_preserves_primitive_extrema_nulls_string_nul_blob_and_timest
 }
 
 #[test]
+fn native_special_floats_false_and_empty_values_match_persisted_capi_vectors() {
+    with_database(
+        "CREATE TABLE special(id INTEGER,f32 FLOAT,f64 DOUBLE,b BOOLEAN,s VARCHAR,blob BLOB); INSERT INTO special VALUES (0,'NaN'::FLOAT,'NaN'::DOUBLE,false,'',from_hex('')),(1,'Infinity'::FLOAT,'Infinity'::DOUBLE,true,'β',from_hex('00ff00')),(2,'-Infinity'::FLOAT,'-Infinity'::DOUBLE,false,'a'||chr(0)||'β',from_hex('ff')),(3,'-0'::FLOAT,'-0'::DOUBLE,true,'',from_hex('')),(4,'0'::FLOAT,'0'::DOUBLE,false,'',from_hex('')),(5,NULL,NULL,NULL,NULL,NULL)",
+        |database, control| {
+            // The fixture writer has checkpointed and closed before Open.
+            // Read the same persisted file through native C API vectors,
+            // independently of our Arrow copier. In particular, an engine's
+            // own storage normalization of -0 is not a copier failure.
+            let native_bits = {
+                struct Chunk(ffi::duckdb_data_chunk);
+                impl Drop for Chunk {
+                    fn drop(&mut self) {
+                        unsafe { ffi::duckdb_destroy_data_chunk(&mut self.0) };
+                    }
+                }
+                let native = database.owner.get().native.lock().unwrap();
+                let connection = Connection::new(&native, control).unwrap();
+                let result = connection
+                    .query(c"SELECT f32,f64 FROM special WHERE id<5 ORDER BY id")
+                    .unwrap();
+                let chunk = Chunk(unsafe { ffi::duckdb_result_get_chunk(result.raw, 0) });
+                assert!(!chunk.0.is_null());
+                assert_eq!(unsafe { ffi::duckdb_data_chunk_get_size(chunk.0) }, 5);
+                assert_eq!(
+                    unsafe { ffi::duckdb_data_chunk_get_column_count(chunk.0) },
+                    2
+                );
+                let v32 = unsafe { ffi::duckdb_data_chunk_get_vector(chunk.0, 0) };
+                let v64 = unsafe { ffi::duckdb_data_chunk_get_vector(chunk.0, 1) };
+                assert!(!v32.is_null() && !v64.is_null());
+                for vector in [v32, v64] {
+                    for row in 0..5 {
+                        assert!(unsafe {
+                            ffi::duckdb_validity_row_is_valid(
+                                ffi::duckdb_vector_get_validity(vector),
+                                row,
+                            )
+                        });
+                    }
+                }
+                let f32s = unsafe { ffi::duckdb_vector_get_data(v32) }.cast::<f32>();
+                let f64s = unsafe { ffi::duckdb_vector_get_data(v64) }.cast::<f64>();
+                assert!(!f32s.is_null() && !f64s.is_null());
+                (
+                    std::array::from_fn::<_, 5, _>(|i| {
+                        unsafe { f32s.add(i).read_unaligned() }.to_bits()
+                    }),
+                    std::array::from_fn::<_, 5, _>(|i| {
+                        unsafe { f64s.add(i).read_unaligned() }.to_bits()
+                    }),
+                )
+            };
+            assert!(f32::from_bits(native_bits.0[0]).is_nan());
+            assert!(f64::from_bits(native_bits.1[0]).is_nan());
+            assert_eq!(f32::from_bits(native_bits.0[1]), f32::INFINITY);
+            assert_eq!(f64::from_bits(native_bits.1[1]), f64::INFINITY);
+            assert_eq!(f32::from_bits(native_bits.0[2]), f32::NEG_INFINITY);
+            assert_eq!(f64::from_bits(native_bits.1[2]), f64::NEG_INFINITY);
+            for i in [3, 4] {
+                assert_eq!(f32::from_bits(native_bits.0[i]), 0.0);
+                assert_eq!(f64::from_bits(native_bits.1[i]), 0.0);
+            }
+            let (mut cursor, retirement) = scan(
+                database,
+                "special",
+                &[0, 1, 2, 3, 4, 5],
+                ScanLimits::default(),
+                control,
+            );
+            let batch = cursor.next_batch(control).unwrap().unwrap();
+            assert_eq!(batch.num_rows(), 6);
+            let ids = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Int32Array>()
+                .unwrap();
+            let f32s = batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<arrow_array::Float32Array>()
+                .unwrap();
+            let f64s = batch
+                .column(2)
+                .as_any()
+                .downcast_ref::<arrow_array::Float64Array>()
+                .unwrap();
+            let bools = batch
+                .column(3)
+                .as_any()
+                .downcast_ref::<arrow_array::BooleanArray>()
+                .unwrap();
+            let texts = batch
+                .column(4)
+                .as_any()
+                .downcast_ref::<arrow_array::StringArray>()
+                .unwrap();
+            let blobs = batch
+                .column(5)
+                .as_any()
+                .downcast_ref::<arrow_array::BinaryArray>()
+                .unwrap();
+            let mut seen = [false; 6];
+            for row in 0..batch.num_rows() {
+                let id = usize::try_from(ids.value(row)).unwrap();
+                assert!(id < seen.len() && !seen[id]);
+                seen[id] = true;
+                if id == 5 {
+                    for column in &batch.columns()[1..] {
+                        assert!(column.is_null(row));
+                    }
+                } else {
+                    for column in &batch.columns()[1..] {
+                        assert!(column.is_valid(row));
+                    }
+                    assert_eq!(f32s.value(row).to_bits(), native_bits.0[id]);
+                    assert_eq!(f64s.value(row).to_bits(), native_bits.1[id]);
+                    assert_eq!(bools.value(row), [false, true, false, true, false][id]);
+                    assert_eq!(texts.value(row), ["", "β", "a\0β", "", ""][id]);
+                    assert_eq!(
+                        blobs.value(row),
+                        [&[][..], &[0, 255, 0], &[255], &[], &[]][id]
+                    );
+                }
+            }
+            assert!(seen.into_iter().all(|value| value));
+            assert!(cursor.next_batch(control).unwrap().is_none());
+            assert!(
+                retirement.retire().is_err(),
+                "the actual batch still retains its original payment"
+            );
+            drop(batch);
+            retirement.retire().unwrap();
+            database.check_source(control).unwrap();
+        },
+    );
+}
+
+#[test]
 fn actual_projection_skips_huge_unselected_values_reorders_duplicates_and_preserves_zero_column_counts()
  {
     with_database(
