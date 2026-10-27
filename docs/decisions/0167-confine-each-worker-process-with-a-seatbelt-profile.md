@@ -1,3 +1,5 @@
+> **Partial Reader-role refinement, 2026-10-27:** [ADR-0228](0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects a bounded non-secret bootstrap before confinement only for a new per-Job HDFS Reader role, followed by exact numeric NN/DN-only confinement and a correlated post-confinement Hello before secrets. The normal Format Worker startup order and S3 profile remain unchanged. Actual denial/loading/native evidence is pending. The complete earlier file below is preserved verbatim.
+
 # ADR-0167: Confine each Worker process with a Seatbelt profile
 
 > **Refinement, 2026-10-22:** [ADR-0189](0189-grant-local-table-roots-read-only-worker-extensions.md)

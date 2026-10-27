@@ -17,21 +17,40 @@ in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-2
 and the archive branch `archive/v1-formats-20260926`. They are not an
 alternative execution path.
 
-## Planned HDFS source boundary
+## Planned HDFS source and Reader role
 
 [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
-and [HDFS remote reading](HDFS_REMOTE_READING.md) select ordinary closed-file
-observed-witness validation and finite source authority. The Host owns bounded
-Explorer/check/preparation observations and credential acquisition. Worker
-reading Jobs own initial/post-range/final NN observations under their original
-Generation and captured-block payload reads through the existing source-neutral
-Parquet seam; no Host metadata broker is implied. Private range
-quarantine/post-fences and tracked payload/final-control drain precede success.
-This is not an atomic read or lease. The source guide owns the exact ceilings,
-accounting semantics and required mutation/native gates; none is implemented
-or qualified by this documentation change. Actual remote Worker permission is
-broad IP access; the helper's narrower profile does not qualify application
-confinement/no-KDC behavior. Connection and integration handoff remain open.
+and [HDFS remote reading](HDFS_REMOTE_READING.md) retain ordinary closed-file
+observed-witness validation and finite source authority, not an atomic read or
+lease. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md)
+and [HDFS Reader](HDFS_READER.md) select a Host-supervised, single-Job Reader
+role in the same selected Worker executable. It owns exact NN/DN service
+credentials, captured-block payload reads and initial/post-range/final NN
+observations under the original Generation. The Format Worker retains its
+plugin, four lanes, Session, Query and source-neutral Parquet interfaces; it
+receives only bounded ranges, safe provenance and Host-correlated completion,
+never HDFS tickets/keys/block tokens. The engine-free Host owns bounded KDC,
+Explorer/check/preparation and supervision, with no DN body-reading role.
+
+This role is selected and unimplemented. Its bounded non-secret bootstrap
+precedes endpoint-specific confinement; post-confinement role Hello precedes
+private secret delivery. Frozen numeric NN/DN TCP access grants no KDC, DNS,
+UDP, auth-file, extension or scratch authority. The ordinary S3 Format Worker
+keeps its broad network permission; the historical helper proves no actual
+Reader-role confinement. Exact native ABI/loading and the prototype's system
+Kerberos framework linkage remain unqualified.
+
+The selected shared HDFS controller covers Readers, Host preparation/discovery
+and Format Worker HDFS aliases: at most four Readers, 256 MiB live ownership,
+four NN channels, eight DN attempts, 32 queued operations and 64 tasks, with
+smaller per-Job limits/headroom. The role/source guides own all other caps;
+these are not implemented whole-app RSS limits. Success needs actual payload
+and final-control drain/fences, native owner retirement, Host-confirmed Reader
+exit/reap and copy cleanup, and a correlated Host receipt before publication.
+Returned values stay paid after reap; source quiescence, last-value release
+and account-zero remain separate. Role/Host acquisition, source/GSS,
+Connection/native flows and integration acceptance remain open; no new Format
+Plugin, second sidecar package, root dependency or current capability follows.
 
 ## Composition and ownership
 
