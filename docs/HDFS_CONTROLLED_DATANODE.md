@@ -1,7 +1,7 @@
 # Controlled HDFS DataNode coexistence
 
-**Selected server contract; excluded development sources compile, while genuine
-coexistence/native qualification remains pending.** The owner explicitly allowed independent
+**Selected server contract; excluded sources compile and finite normal
+shared-storage/TCP-reuse cases pass. Full coexistence/native qualification remains pending.** The owner explicitly allowed independent
 ordinary/GSS ports with legacy algorithms restricted to ordinary clients in
 [the recorded answer](https://github.com/prisena/prisena/issues/824#issuecomment-6435824727).
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)
@@ -344,4 +344,16 @@ subclass, MiniDFSCluster, restart, OOB or full process-producer acceptance.
 
 Compilation executes none of those services. The separate [first normal shared-storage cohort](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/README.md) now records successful actual NN/DN startup, unmodified ordinary Java write/close/readback and sequential/positioned public-stream reads, plus seven oracle-equal GSS READ_BLOCK/ACKs on the same connection over six real blocks. The [ledger](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md) retains failed-first A–G and successful H with exact inputs/classes/artifacts,16 zero-exit waits, actual NN/DN stop-return markers and owned cleanup. The final finite fixture explicitly configures both HTTP filter credentials, image/edits paths, internal Jetty port19969 and positive64MiB additional-volume headroom under its unchanged384MiB state cap.
 
-This is a normal linux/arm64 cached historical-Java cohort, not full modern/native acceptance or an operator/shipping baseline. Actual NN20 metadata, ordinary TCP reuse (distinct from reused public streams), concurrent shared-resource/throttler behavior, restart/rollout, global-login invariants, full credential/source/native allocation/funding, Host/Reader and application gates remain open. Original context sources, exact patch and the compiler record retain their own scope; no positive result retries or replaces the stopped qualification.
+
+The separate [ordinary TCP-reuse case D](../spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/VERIFICATION.md)
+now proves one actual stock peer across two complete first-block oracle reads:
+the same actual worker Thread object, stable independently owned socket inodes
+and reversed tuples agree across12ms/11ms observations,38ms in total. All17
+actual child waits and normal NN/DN/KDC/container cleanup pass. H's105 inputs
+remain unchanged; the separate67-input cohort records its own failed-first A–C.
+Its observer-only FD census is explicitly1024 entries after the original256
+ceiling was exhausted; actual client/DN counts are340/383. It leaves source authority,
+funding and service capacities unchanged. The source-derived first-ACK inference
+qualifies neither final status write nor final server consumption.
+
+This is a normal linux/arm64 cached historical-Java cohort, not full modern/native acceptance or an operator/shipping baseline. Actual NN20 metadata, broader ordinary-load compatibility, concurrent shared-resource/throttler behavior, restart/rollout, global-login invariants, full credential/source/native allocation/funding, Host/Reader and application gates remain open. Original context sources, exact patch and the compiler record retain their own scope; no positive result retries or replaces the stopped qualification.

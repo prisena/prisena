@@ -54,3 +54,10 @@ spikes/hdfs-dn-coexistence/integration/dual-listener/normal/debug-upstream/hadoo
 # Retain the two exact original-source whitespace forms recorded by their inventories.
 spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/conf/Configuration.java whitespace=-blank-at-eol,-space-before-tab
 spikes/hdfs-dn-coexistence/integration/dual-listener/normal/debug-upstream/hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/authentication/server/ProxyUserAuthenticationFilter.java whitespace=-blank-at-eol,-blank-at-eof
+
+# Preserve exact primary logging/thread/cache source and legal references for
+# the separately frozen ordinary TCP reuse fixture.
+spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/logging/hadoop/LICENSE.txt conflict-marker-size=32
+spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/cache-block/LICENSE.txt conflict-marker-size=32
+spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/logging/slf4j/LICENSE.txt whitespace=-blank-at-eol,-blank-at-eof

@@ -1,0 +1,339 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-case-b-root-verification-v1",
+  "case": "B",
+  "sourceReviewRevision": "C",
+  "executedAsNormalPositiveOnly": true,
+  "passed": false,
+  "receiptFiles": {
+    "controller.json": {
+      "sha256": "8e0f98ae77424e7044739f90ec682e026253800639e577a7cf45df429eacfc6a",
+      "bytes": 79266
+    },
+    "fixture-result.json": {
+      "sha256": "72301092e65ae5dbfc48823cbef4be63e080e15fc4e63b5368b1f0501e458365",
+      "bytes": 208889
+    },
+    "normal-javac.stdout": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "normal-javac.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  },
+  "source": {
+    "cohort.json": {
+      "sha256": "3a32468d40401cd8c5a329a47b4d7ea663f07ae4c15e622919bc7feb8a36fcb7",
+      "bytes": 28470,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "f33f64bbdfd5ffe8d2df23fe9a4e8f29daaefd99ea2c15d355060144ccf92d94",
+      "bytes": 44200,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "4f007e5b6369a6c7268db71e05e93a024fe111c0806aaeb44e6f2c8b35c7f94a",
+      "bytes": 54935,
+      "mode": "0o644"
+    }
+  },
+  "observed": {
+    "strictJavacWaitZeroEmptyDiagnostics": true,
+    "baseNormalConsumerObserved": true,
+    "stage": "two-normal-stock-first-block-reads",
+    "failure": {
+      "type": "Refusal",
+      "code": "stock-peer-observation-deadline-Refusal"
+    },
+    "publicReader": {
+      "schema": "prisena-ordinary-first-block-reread-v1",
+      "passed": true,
+      "localOracleValidated": true,
+      "loginReturned": true,
+      "closedFileObserved": true,
+      "sixBlockShapeObserved": true,
+      "inputOpenReturned": true,
+      "firstReadReturned": true,
+      "firstOracleMatched": true,
+      "firstBarrierReported": true,
+      "continueReceived": true,
+      "secondReadReturned": true,
+      "secondOracleMatched": true,
+      "secondBarrierReported": true,
+      "finishAndEofReceived": true,
+      "firstLogicalReadBytes": 65536,
+      "secondLogicalReadBytes": 65536,
+      "initialPosition": 0,
+      "positionAfterFirst": 0,
+      "positionAfterSecond": 0,
+      "firstBlockName": "blk_1073741825",
+      "inputCloseAttempted": true,
+      "inputCloseReturned": true,
+      "inputCloseUncertain": false,
+      "filesystemCloseAttempted": true,
+      "filesystemCloseReturned": true,
+      "filesystemCloseUncertain": false,
+      "logoutAttempted": true,
+      "logoutReturned": true,
+      "logoutUncertain": false,
+      "hierarchyCloseSkipped": false,
+      "uncertainOwnerRetained": false,
+      "loginCreationUncertain": false,
+      "filesystemCreationUncertain": false,
+      "inputCreationUncertain": false,
+      "stage": "public-reads-and-close-complete",
+      "failureStage": "",
+      "failureClass": "",
+      "ordinaryTcpReuseQualified": false,
+      "actualNn20Qualified": false,
+      "applicationAcceptance": false
+    },
+    "firstObservationRetained": false,
+    "secondObservationRetained": false,
+    "children": [
+      {
+        "role": "normal-javac",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 8,
+        "processGroup": 8
+      },
+      {
+        "role": "database-create",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 130,
+        "pid": 28,
+        "processGroup": 28
+      },
+      {
+        "role": "nn-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 29,
+        "processGroup": 29
+      },
+      {
+        "role": "nn-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 30,
+        "processGroup": 30
+      },
+      {
+        "role": "dn-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 31,
+        "processGroup": 31
+      },
+      {
+        "role": "dn-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 32,
+        "processGroup": 32
+      },
+      {
+        "role": "HTTP-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 33,
+        "processGroup": 33
+      },
+      {
+        "role": "HTTP-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 34,
+        "processGroup": 34
+      },
+      {
+        "role": "coexist-add",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 35,
+        "processGroup": 35
+      },
+      {
+        "role": "coexist-export",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 36,
+        "processGroup": 36
+      },
+      {
+        "role": "tls-keytool",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 37,
+        "processGroup": 37
+      },
+      {
+        "role": "kdc",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": true,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 57,
+        "processGroup": 57,
+        "forcedTermination": true
+      },
+      {
+        "role": "nn-format",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 58,
+        "processGroup": 58
+      },
+      {
+        "role": "nn",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": true,
+        "privateStdinBytes": 5,
+        "pid": 86,
+        "processGroup": 86,
+        "observedMarkers": [
+          "PRISENA_NORMAL_NN_CREATE_RETURNED"
+        ]
+      },
+      {
+        "role": "dn",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": true,
+        "privateStdinBytes": 5,
+        "pid": 159,
+        "processGroup": 159,
+        "observedMarkers": [
+          "PRISENA_NORMAL_DN_CREATE_RETURNED"
+        ]
+      },
+      {
+        "role": "client",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 0,
+        "pid": 221,
+        "processGroup": 221
+      },
+      {
+        "role": "tcp-reader",
+        "started": true,
+        "actualWaitReturned": true,
+        "exitCode": 0,
+        "timedOut": false,
+        "killSent": false,
+        "normalStopPipeSent": false,
+        "privateStdinBytes": 16,
+        "probeCommands": [
+          {
+            "command": "CONTINUE",
+            "attempted": true,
+            "writeReturned": true,
+            "stdinCloseAttempted": false,
+            "stdinCloseReturned": false
+          },
+          {
+            "command": "FINISH",
+            "attempted": true,
+            "writeReturned": true,
+            "stdinCloseAttempted": true,
+            "stdinCloseReturned": true
+          }
+        ],
+        "observedMarkers": [
+          "FIRST_READ_RETURNED",
+          "SECOND_READ_RETURNED"
+        ],
+        "pid": 293,
+        "processGroup": 293
+      }
+    ],
+    "allOwnedChildrenWaited": true,
+    "credentialStateRemoved": true,
+    "forcedChildTerminationObserved": true,
+    "containerRemovedConfirmedAbsent": true,
+    "allOwnedCliChildrenWaited": true,
+    "sourceSnapshotStability": true
+  },
+  "scope": "Two public full-block reads and clean reader close pass; missing first transport/log correlation and forced cleanup mean the run fails. No raw trace/service/auth logs retained/exported. Observation diagnostic revision is separate, with pass limits unchanged.",
+  "ordinaryTcpReuseQualified": false,
+  "actualNn20Qualified": false,
+  "applicationAcceptance": false
+}

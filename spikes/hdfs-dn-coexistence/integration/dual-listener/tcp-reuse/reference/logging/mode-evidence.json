@@ -1,0 +1,1404 @@
+{
+  "schema": "prisena-ordinary-tcp-logging-primary-mode-v1",
+  "trees": [
+    {
+      "prefix": "reload4j",
+      "expected": "e7229f99ab4ba9c24f8d98ad141408d2426b5c31",
+      "body": {
+        "sha": "fb382fdf9ef0aa36478fec04e75a1e583e1e3c78",
+        "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/fb382fdf9ef0aa36478fec04e75a1e583e1e3c78",
+        "tree": [
+          {
+            "path": ".github",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "e62e3dcef938032ae6074d010c76b3faa86c120b",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/e62e3dcef938032ae6074d010c76b3faa86c120b"
+          },
+          {
+            "path": ".gitignore",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "f00ce595f8023b714eb0f081ede81d578cbed6f1",
+            "size": 60,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/f00ce595f8023b714eb0f081ede81d578cbed6f1"
+          },
+          {
+            "path": "INSTALL",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "fecdc441f76b07e8fd1c62b0af7c70b0fc48dfc5",
+            "size": 3780,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/fecdc441f76b07e8fd1c62b0af7c70b0fc48dfc5"
+          },
+          {
+            "path": "KEYS",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "fcedb2da3db7db8a9dd72ec53f9c68e070084ef9",
+            "size": 1906,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/fcedb2da3db7db8a9dd72ec53f9c68e070084ef9"
+          },
+          {
+            "path": "LICENSE",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "6279e5206de1367a1fa0356bafb739d0e9ad0413",
+            "size": 11366,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6279e5206de1367a1fa0356bafb739d0e9ad0413"
+          },
+          {
+            "path": "NOTICE",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "d697542317ca58d61377bb2cbb891d64e4f29bfb",
+            "size": 161,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/d697542317ca58d61377bb2cbb891d64e4f29bfb"
+          },
+          {
+            "path": "README.md",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "8ebb105c34ac84dfd30c8e29d6491252f7ee61ed",
+            "size": 1767,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/8ebb105c34ac84dfd30c8e29d6491252f7ee61ed"
+          },
+          {
+            "path": "SECURITY.md",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "965c33318befea8bf2ff194981815623513fc338",
+            "size": 1269,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/965c33318befea8bf2ff194981815623513fc338"
+          },
+          {
+            "path": "build.properties.sample",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "101a6c49eb71450c83f574b6cffb6e7d3782cde9",
+            "size": 2560,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/101a6c49eb71450c83f574b6cffb6e7d3782cde9"
+          },
+          {
+            "path": "build.xml",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "4fbda3d6dd7602fee616c3e83d464dc4558e8951",
+            "size": 32697,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/4fbda3d6dd7602fee616c3e83d464dc4558e8951"
+          },
+          {
+            "path": "contribs",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "0cf828cfa08a407ec91f2418f798065614ad3462",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/0cf828cfa08a407ec91f2418f798065614ad3462"
+          },
+          {
+            "path": "doap_log4j.rdf",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "1c314c30bfc1cb1203afa9b3eba4fcfa0c72657c",
+            "size": 2303,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/1c314c30bfc1cb1203afa9b3eba4fcfa0c72657c"
+          },
+          {
+            "path": "examples",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "ab74ec8b6a526d838fb7baf248fa9dcbbf913be8",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/ab74ec8b6a526d838fb7baf248fa9dcbbf913be8"
+          },
+          {
+            "path": "javaConventions.xml",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "6c292e910dedb6881eadf961d9220893df64a5db",
+            "size": 44134,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6c292e910dedb6881eadf961d9220893df64a5db"
+          },
+          {
+            "path": "pom.xml",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "d0224c19d6c2da4704b4ee80b1d4ed5b24d662e4",
+            "size": 15675,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/d0224c19d6c2da4704b4ee80b1d4ed5b24d662e4"
+          },
+          {
+            "path": "src",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "5124f2e34412ade027252d62f2abe3725b29291f",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/5124f2e34412ade027252d62f2abe3725b29291f"
+          },
+          {
+            "path": "tests",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "2d16e2a8e0ddfa8aaaae21b3e524ae638568e149",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/2d16e2a8e0ddfa8aaaae21b3e524ae638568e149"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "e7229f99ab4ba9c24f8d98ad141408d2426b5c31"
+    },
+    {
+      "prefix": "reload4j",
+      "expected": "608b54ccbec52f4fa83e7e4067014e3f176ef68d",
+      "body": {
+        "sha": "608b54ccbec52f4fa83e7e4067014e3f176ef68d",
+        "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/608b54ccbec52f4fa83e7e4067014e3f176ef68d",
+        "tree": [
+          {
+            "path": "Appender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "8254aa64699349327816955e170cc946519f4cec",
+            "size": 3875,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/8254aa64699349327816955e170cc946519f4cec"
+          },
+          {
+            "path": "AppenderSkeleton.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "010e0d965af48a0526527dc45459e96b9b762087",
+            "size": 7231,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/010e0d965af48a0526527dc45459e96b9b762087"
+          },
+          {
+            "path": "AsyncAppender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "15e957a594d9790d30ede74721cb54a2948d10ef",
+            "size": 14505,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/15e957a594d9790d30ede74721cb54a2948d10ef"
+          },
+          {
+            "path": "BasicConfigurator.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "bebef3c1c9a610f2a43d81f679497c6006ee39b8",
+            "size": 2362,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/bebef3c1c9a610f2a43d81f679497c6006ee39b8"
+          },
+          {
+            "path": "Category.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "4404d42ca87ac02927dfa1f680dedcbae06cf06f",
+            "size": 33238,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/4404d42ca87ac02927dfa1f680dedcbae06cf06f"
+          },
+          {
+            "path": "CategoryKey.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "9aab683c23b7c000f69feb501d89dc1e0fb497c4",
+            "size": 1416,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/9aab683c23b7c000f69feb501d89dc1e0fb497c4"
+          },
+          {
+            "path": "ConsoleAppender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "3b03b0337bfa086af800706c35c5758e7178b44f",
+            "size": 5499,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/3b03b0337bfa086af800706c35c5758e7178b44f"
+          },
+          {
+            "path": "DailyRollingFileAppender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "a0a8a0f53a80609e145dbaca7e34e87579ae55a5",
+            "size": 14589,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/a0a8a0f53a80609e145dbaca7e34e87579ae55a5"
+          },
+          {
+            "path": "DefaultCategoryFactory.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "6597f874a567e191da43c6022e7500d9e51ee141",
+            "size": 1061,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6597f874a567e191da43c6022e7500d9e51ee141"
+          },
+          {
+            "path": "DefaultThrowableRenderer.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "bcf616e4f317c44d63973d68f37819fbab05f0a0",
+            "size": 2401,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/bcf616e4f317c44d63973d68f37819fbab05f0a0"
+          },
+          {
+            "path": "Dispatcher.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "295a4df511dfb1bc584bf1e1f467b1d8ca31c75d",
+            "size": 3450,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/295a4df511dfb1bc584bf1e1f467b1d8ca31c75d"
+          },
+          {
+            "path": "EnhancedPatternLayout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ca13e15cfbf1eca6abfc878e8a6c8f4c9b60a49a",
+            "size": 18497,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ca13e15cfbf1eca6abfc878e8a6c8f4c9b60a49a"
+          },
+          {
+            "path": "EnhancedThrowableRenderer.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "63c488af6d98584e68b440fea920d4c2b9442e0b",
+            "size": 5143,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/63c488af6d98584e68b440fea920d4c2b9442e0b"
+          },
+          {
+            "path": "FileAppender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "3d1cd61f8fb955821c88de2d9bb1664f1a5a2e42",
+            "size": 9968,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/3d1cd61f8fb955821c88de2d9bb1664f1a5a2e42"
+          },
+          {
+            "path": "HTMLLayout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ab757c1fe479918ef759977ce9321bafcef20acb",
+            "size": 8823,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ab757c1fe479918ef759977ce9321bafcef20acb"
+          },
+          {
+            "path": "Hierarchy.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "81d4f3dd7480c8ab741cbb3654be12f7e287e0d3",
+            "size": 16856,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/81d4f3dd7480c8ab741cbb3654be12f7e287e0d3"
+          },
+          {
+            "path": "Layout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "5843b53716afa55bd16ed47c8edfbd5f66e1e457",
+            "size": 2629,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/5843b53716afa55bd16ed47c8edfbd5f66e1e457"
+          },
+          {
+            "path": "Level.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "6fd9e01844da4c383283440c65c5f7d388b45753",
+            "size": 6833,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6fd9e01844da4c383283440c65c5f7d388b45753"
+          },
+          {
+            "path": "LogMF.java",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "15a831d20d8533b0500d098e23f9ac697048c44f",
+            "size": 54513,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/15a831d20d8533b0500d098e23f9ac697048c44f"
+          },
+          {
+            "path": "LogManager.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "0456b0ca4cf6eb3836f28bf3325337854c1c81c9",
+            "size": 9077,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/0456b0ca4cf6eb3836f28bf3325337854c1c81c9"
+          },
+          {
+            "path": "LogSF.java",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "5897d3cbf6b72e212153371dcd9907e72b798ce8",
+            "size": 50605,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/5897d3cbf6b72e212153371dcd9907e72b798ce8"
+          },
+          {
+            "path": "LogXF.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "8c62fc3a251a36a99ab47e20b000d9786697bea9",
+            "size": 10200,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/8c62fc3a251a36a99ab47e20b000d9786697bea9"
+          },
+          {
+            "path": "Logger.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "dd06d7651d321e04345a0533c3868d9ece752e2f",
+            "size": 7023,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/dd06d7651d321e04345a0533c3868d9ece752e2f"
+          },
+          {
+            "path": "MDC.java",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "a2921ed2ce76884864e4f5a23600f7cf026b6d4e",
+            "size": 4329,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/a2921ed2ce76884864e4f5a23600f7cf026b6d4e"
+          },
+          {
+            "path": "NDC.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "1019575af8b8b2979732271b44315e06bbdb0056",
+            "size": 14051,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/1019575af8b8b2979732271b44315e06bbdb0056"
+          },
+          {
+            "path": "PatternLayout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "2dc0b2b96ae5fceaa3abf055f89c013eb11b348e",
+            "size": 16095,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/2dc0b2b96ae5fceaa3abf055f89c013eb11b348e"
+          },
+          {
+            "path": "Priority.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "425a4a2f09f506fa1017fdf9b9964980c5e080ba",
+            "size": 4998,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/425a4a2f09f506fa1017fdf9b9964980c5e080ba"
+          },
+          {
+            "path": "PropertyConfigurator.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "2b1b03ef5d25044e33432f4fb1b8fec99ba3c60f",
+            "size": 35182,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/2b1b03ef5d25044e33432f4fb1b8fec99ba3c60f"
+          },
+          {
+            "path": "ProvisionNode.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ad4e5f1ce7e6e87b6ad0c14694565e055a20313c",
+            "size": 1048,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ad4e5f1ce7e6e87b6ad0c14694565e055a20313c"
+          },
+          {
+            "path": "RollingFileAppender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "320480bacfe67fe60a044e64b0fc11db450a3715",
+            "size": 8664,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/320480bacfe67fe60a044e64b0fc11db450a3715"
+          },
+          {
+            "path": "SimpleLayout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ba005af2f982064a52356adc19399968d0986a76",
+            "size": 2267,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ba005af2f982064a52356adc19399968d0986a76"
+          },
+          {
+            "path": "TTCCLayout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "a0a1b6387a93e5a3cdc27c4ddb2157cf1e69a707",
+            "size": 6879,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/a0a1b6387a93e5a3cdc27c4ddb2157cf1e69a707"
+          },
+          {
+            "path": "WriterAppender.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "baf324a1c95f9085f186d18815088fec27575034",
+            "size": 10290,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/baf324a1c95f9085f186d18815088fec27575034"
+          },
+          {
+            "path": "chainsaw",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "1ef00eef061da4ff9f522802e626ed1eb8b4164e",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/1ef00eef061da4ff9f522802e626ed1eb8b4164e"
+          },
+          {
+            "path": "config",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "ec0abb93fb1d8090080709bf48c2da93a43d02c8",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/ec0abb93fb1d8090080709bf48c2da93a43d02c8"
+          },
+          {
+            "path": "helpers",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "d4a5c725d5604b74e80a4a50abe5ecb4bdc66a05",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/d4a5c725d5604b74e80a4a50abe5ecb4bdc66a05"
+          },
+          {
+            "path": "jdbc",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "66e2888df183e41629b4acf75c9c9b755a230c76",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/66e2888df183e41629b4acf75c9c9b755a230c76"
+          },
+          {
+            "path": "net",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "da155db508e1eeaa47429b8c957ba9b84b5f4f86",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/da155db508e1eeaa47429b8c957ba9b84b5f4f86"
+          },
+          {
+            "path": "or",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "708ba19fc3b55f86913cd89035563cb43b5147d4",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/708ba19fc3b55f86913cd89035563cb43b5147d4"
+          },
+          {
+            "path": "package.html",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "3cf6e3e705d6e2276b5923074b7fb3298777b94c",
+            "size": 921,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/3cf6e3e705d6e2276b5923074b7fb3298777b94c"
+          },
+          {
+            "path": "pattern",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "417a2e1d0e28c0be56d064e6aa764246a3c5a718",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/417a2e1d0e28c0be56d064e6aa764246a3c5a718"
+          },
+          {
+            "path": "rewrite",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "fa601a481ed78adeabe7d59b61362090e8a457e2",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/fa601a481ed78adeabe7d59b61362090e8a457e2"
+          },
+          {
+            "path": "spi",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "c214fdbfaf10fe2d5c86dd460b6eee75f9b39c8f",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/c214fdbfaf10fe2d5c86dd460b6eee75f9b39c8f"
+          },
+          {
+            "path": "varia",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "cb32fd39b247f9b10a8fd1a3f1528d7c87273e19",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/cb32fd39b247f9b10a8fd1a3f1528d7c87273e19"
+          },
+          {
+            "path": "xml",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "408e6ebf199ff18a36e0e7583c5c573a7296a111",
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/408e6ebf199ff18a36e0e7583c5c573a7296a111"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "608b54ccbec52f4fa83e7e4067014e3f176ef68d"
+    },
+    {
+      "prefix": "reload4j",
+      "expected": "d4a5c725d5604b74e80a4a50abe5ecb4bdc66a05",
+      "body": {
+        "sha": "d4a5c725d5604b74e80a4a50abe5ecb4bdc66a05",
+        "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/d4a5c725d5604b74e80a4a50abe5ecb4bdc66a05",
+        "tree": [
+          {
+            "path": "AbsoluteTimeDateFormat.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "0fb35a5d3a04b38a8027582626286aa58089d078",
+            "size": 4030,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/0fb35a5d3a04b38a8027582626286aa58089d078"
+          },
+          {
+            "path": "AppenderAttachableImpl.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "79d14cde05976c4a84653dcff05f13b744e305a3",
+            "size": 4041,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/79d14cde05976c4a84653dcff05f13b744e305a3"
+          },
+          {
+            "path": "BoundedFIFO.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "f7aeb6ad4b950d6552b7a4d324fcc8e272af7186",
+            "size": 4730,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/f7aeb6ad4b950d6552b7a4d324fcc8e272af7186"
+          },
+          {
+            "path": "COWArrayList.java",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "3d61c5ca47a083a519bfd639b732e8025c747f2e",
+            "size": 5700,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/3d61c5ca47a083a519bfd639b732e8025c747f2e"
+          },
+          {
+            "path": "CountingQuietWriter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "0fa1fd0293aa355902b5196d0775ab96e498c036",
+            "size": 1602,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/0fa1fd0293aa355902b5196d0775ab96e498c036"
+          },
+          {
+            "path": "CyclicBuffer.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ddd11259742ffce88fb203fed0090a8fab35443c",
+            "size": 3847,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ddd11259742ffce88fb203fed0090a8fab35443c"
+          },
+          {
+            "path": "DateLayout.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "3405775d982c86bf817276bda9f58c641efa236e",
+            "size": 6283,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/3405775d982c86bf817276bda9f58c641efa236e"
+          },
+          {
+            "path": "DateTimeDateFormat.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "2b37afd4cf5bc375faa4b5e6b15a9c7c9758bd7c",
+            "size": 2410,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/2b37afd4cf5bc375faa4b5e6b15a9c7c9758bd7c"
+          },
+          {
+            "path": "FileWatchdog.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "de35274c28bebb34b2bf17514c90cd77d96400bc",
+            "size": 2910,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/de35274c28bebb34b2bf17514c90cd77d96400bc"
+          },
+          {
+            "path": "FormattingInfo.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "bf2ada680753e745ac79d580155bb4238493a71d",
+            "size": 1383,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/bf2ada680753e745ac79d580155bb4238493a71d"
+          },
+          {
+            "path": "ISO8601DateFormat.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "6f301134f6728d46049b66dec17e9013e4d2779c",
+            "size": 4386,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6f301134f6728d46049b66dec17e9013e4d2779c"
+          },
+          {
+            "path": "Loader.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "60fdeadca893e579000b7d3f4621dcf32549aa17",
+            "size": 6254,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/60fdeadca893e579000b7d3f4621dcf32549aa17"
+          },
+          {
+            "path": "LogLog.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "a48990a8a9de72d2132da83665b6d27db8b1ed69",
+            "size": 5146,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/a48990a8a9de72d2132da83665b6d27db8b1ed69"
+          },
+          {
+            "path": "MDCKeySetExtractor.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "aa083805ed9238b2315cab3a10605a41ac69b5b9",
+            "size": 2883,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/aa083805ed9238b2315cab3a10605a41ac69b5b9"
+          },
+          {
+            "path": "NullEnumeration.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "4f31182521c7c3c771a5c595b512e577c41558f7",
+            "size": 1395,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/4f31182521c7c3c771a5c595b512e577c41558f7"
+          },
+          {
+            "path": "OnlyOnceErrorHandler.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "8f1625f47f9ab3d7dfb8241a0c774fec3bdfc901",
+            "size": 2949,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/8f1625f47f9ab3d7dfb8241a0c774fec3bdfc901"
+          },
+          {
+            "path": "OptionConverter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "4fc02dac5279bd10cb81e624eaf85713fb76f6d3",
+            "size": 16901,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/4fc02dac5279bd10cb81e624eaf85713fb76f6d3"
+          },
+          {
+            "path": "PatternConverter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "606a9cbac2db5821b0d05f427e99afe94ae6a072",
+            "size": 2854,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/606a9cbac2db5821b0d05f427e99afe94ae6a072"
+          },
+          {
+            "path": "PatternParser.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "017686032762bc6bce7b6f15dc127329554138e8",
+            "size": 15661,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/017686032762bc6bce7b6f15dc127329554138e8"
+          },
+          {
+            "path": "QuietWriter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "6df24b0e23d51fc89e6cbef0fa9b7aa31b142398",
+            "size": 2052,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6df24b0e23d51fc89e6cbef0fa9b7aa31b142398"
+          },
+          {
+            "path": "RelativeTimeDateFormat.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "3a05395c256e26fbc004a3c91484cadd88061641",
+            "size": 1992,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/3a05395c256e26fbc004a3c91484cadd88061641"
+          },
+          {
+            "path": "SyslogQuietWriter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "e5bd6f769534be4864df4b1af9620c8277a5bf27",
+            "size": 1562,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/e5bd6f769534be4864df4b1af9620c8277a5bf27"
+          },
+          {
+            "path": "SyslogWriter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "779099d66c75e64d1eaf1d0486a3a499f7ad8c91",
+            "size": 3984,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/779099d66c75e64d1eaf1d0486a3a499f7ad8c91"
+          },
+          {
+            "path": "ThreadLocalMap.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ac0520a8f8f520b6bf1d940c6f6cba2817cbf9b5",
+            "size": 1318,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ac0520a8f8f520b6bf1d940c6f6cba2817cbf9b5"
+          },
+          {
+            "path": "Transform.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "f80e9a4ae313a5984d392a925feac9e5548bc94a",
+            "size": 3616,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/f80e9a4ae313a5984d392a925feac9e5548bc94a"
+          },
+          {
+            "path": "UtilLoggingLevel.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "cbe487d6eb10c7ed4f0568f02633a19a47d7f34e",
+            "size": 5822,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/cbe487d6eb10c7ed4f0568f02633a19a47d7f34e"
+          },
+          {
+            "path": "package.html",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "ab75bf37843b99c82023d9086452fb3d101b63fa",
+            "size": 1035,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/ab75bf37843b99c82023d9086452fb3d101b63fa"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "d4a5c725d5604b74e80a4a50abe5ecb4bdc66a05"
+    },
+    {
+      "prefix": "reload4j",
+      "expected": "c214fdbfaf10fe2d5c86dd460b6eee75f9b39c8f",
+      "body": {
+        "sha": "c214fdbfaf10fe2d5c86dd460b6eee75f9b39c8f",
+        "url": "https://api.github.com/repos/qos-ch/reload4j/git/trees/c214fdbfaf10fe2d5c86dd460b6eee75f9b39c8f",
+        "tree": [
+          {
+            "path": "AppenderAttachable.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "6f6caf2a02f3b2c972eb6c1eb8d1552140735954",
+            "size": 1961,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/6f6caf2a02f3b2c972eb6c1eb8d1552140735954"
+          },
+          {
+            "path": "Configurator.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "59fa6e74adfc62bf50fee9a578879c1b44c8118d",
+            "size": 2248,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/59fa6e74adfc62bf50fee9a578879c1b44c8118d"
+          },
+          {
+            "path": "DefaultRepositorySelector.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "c61e8da41f86c202645c6c1b758af9d05db13f1c",
+            "size": 1135,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/c61e8da41f86c202645c6c1b758af9d05db13f1c"
+          },
+          {
+            "path": "ErrorCode.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "87e21210d7fe63f0d711501b395bec194189f7e7",
+            "size": 1283,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/87e21210d7fe63f0d711501b395bec194189f7e7"
+          },
+          {
+            "path": "ErrorHandler.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "af50163fd2164b77ca2c8bf860ab87ce3492bc1d",
+            "size": 3081,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/af50163fd2164b77ca2c8bf860ab87ce3492bc1d"
+          },
+          {
+            "path": "Filter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "01a83b5c5a731530170c0eff17945a8a67b79396",
+            "size": 4257,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/01a83b5c5a731530170c0eff17945a8a67b79396"
+          },
+          {
+            "path": "HierarchyEventListener.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "7baeed6bd46615453eee0fa82a6f77b4bd99c65a",
+            "size": 1303,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/7baeed6bd46615453eee0fa82a6f77b4bd99c65a"
+          },
+          {
+            "path": "LocationInfo.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "eed026f1bb7f2d0d18a03591da309735d4073f85",
+            "size": 7623,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/eed026f1bb7f2d0d18a03591da309735d4073f85"
+          },
+          {
+            "path": "LoggerFactory.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "c43302ac474e2e4782c1f25801f8c16f174ccdb1",
+            "size": 1207,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/c43302ac474e2e4782c1f25801f8c16f174ccdb1"
+          },
+          {
+            "path": "LoggerRepository.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "e5620933fbadead091f7bd324a33e80215643ac0",
+            "size": 3133,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/e5620933fbadead091f7bd324a33e80215643ac0"
+          },
+          {
+            "path": "LoggingEvent.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "5289ad374c91bb01be0ef1803c08c8973ece695f",
+            "size": 19751,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/5289ad374c91bb01be0ef1803c08c8973ece695f"
+          },
+          {
+            "path": "NOPLogger.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "93ca52dfcfebf56223c6367bf14c345a38f6e3ee",
+            "size": 4990,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/93ca52dfcfebf56223c6367bf14c345a38f6e3ee"
+          },
+          {
+            "path": "NOPLoggerRepository.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "09a48c6ef842251fceeacedd5ef9f9f48f6bc551",
+            "size": 2916,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/09a48c6ef842251fceeacedd5ef9f9f48f6bc551"
+          },
+          {
+            "path": "NullWriter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "aff4764c032c830f6bb6c5a95241b872ac898f03",
+            "size": 1210,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/aff4764c032c830f6bb6c5a95241b872ac898f03"
+          },
+          {
+            "path": "OptionHandler.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "039d2cd5bcd0f600087b5365eb9be9e43880d0fc",
+            "size": 2248,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/039d2cd5bcd0f600087b5365eb9be9e43880d0fc"
+          },
+          {
+            "path": "RendererSupport.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "0a0b74016680581f78a9c2b56eae31ad99ed5724",
+            "size": 1077,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/0a0b74016680581f78a9c2b56eae31ad99ed5724"
+          },
+          {
+            "path": "RepositorySelector.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "fcebb387bace8d865d6159fb50854db7e922393b",
+            "size": 1636,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/fcebb387bace8d865d6159fb50854db7e922393b"
+          },
+          {
+            "path": "RootCategory.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "176e3241059d099010143ca0d45133ce260766da",
+            "size": 1885,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/176e3241059d099010143ca0d45133ce260766da"
+          },
+          {
+            "path": "RootLogger.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "91f4f1f8c6f1207f20f59aa0cb5537e8fae218fe",
+            "size": 2150,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/91f4f1f8c6f1207f20f59aa0cb5537e8fae218fe"
+          },
+          {
+            "path": "ThrowableInformation.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "7c6d179f9fcce79c08cbdbfb2d55e5d6fc3b4e6b",
+            "size": 2928,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/7c6d179f9fcce79c08cbdbfb2d55e5d6fc3b4e6b"
+          },
+          {
+            "path": "ThrowableRenderer.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "66d954a60a41b1343a816a9bb42baba784d2910e",
+            "size": 1203,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/66d954a60a41b1343a816a9bb42baba784d2910e"
+          },
+          {
+            "path": "ThrowableRendererSupport.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "5441ed5c1a5e9bc7723e190877dadf2e45a4e8c6",
+            "size": 1310,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/5441ed5c1a5e9bc7723e190877dadf2e45a4e8c6"
+          },
+          {
+            "path": "TriggeringEventEvaluator.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "f988671ba26ad8f03a74e4172b5e6db78a4f2414",
+            "size": 1437,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/f988671ba26ad8f03a74e4172b5e6db78a4f2414"
+          },
+          {
+            "path": "VectorWriter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "fd70a1b3c3b3e94c25fa0f263eed28df037df7d7",
+            "size": 2273,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/fd70a1b3c3b3e94c25fa0f263eed28df037df7d7"
+          },
+          {
+            "path": "package.html",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "120583352081b50552ebcdcbc99b29e398dc22ed",
+            "size": 906,
+            "url": "https://api.github.com/repos/qos-ch/reload4j/git/blobs/120583352081b50552ebcdcbc99b29e398dc22ed"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "c214fdbfaf10fe2d5c86dd460b6eee75f9b39c8f"
+    },
+    {
+      "prefix": "slf4j",
+      "expected": "4d49baa12e9c7810275fe4db2e87112a8444a2ba",
+      "body": {
+        "sha": "e9ee55cca93c2bf26f14482a9bdf961c750d2a56",
+        "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/e9ee55cca93c2bf26f14482a9bdf961c750d2a56",
+        "tree": [
+          {
+            "path": ".gitattributes",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "412eeda78dc9de1186c2e0e1526764af82ab3431",
+            "size": 483,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/412eeda78dc9de1186c2e0e1526764af82ab3431"
+          },
+          {
+            "path": ".gitignore",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "23c65dc4659bd01cccb75e02bb7d7341ea5d20ca",
+            "size": 143,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/23c65dc4659bd01cccb75e02bb7d7341ea5d20ca"
+          },
+          {
+            "path": ".idea",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "10686dfae6112d8dd6323adba2658ff110820f80",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/10686dfae6112d8dd6323adba2658ff110820f80"
+          },
+          {
+            "path": ".travis.yml",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "af8e2b82a48145fee64a0a2454ba7a9a63a0ed80",
+            "size": 88,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/af8e2b82a48145fee64a0a2454ba7a9a63a0ed80"
+          },
+          {
+            "path": "LICENSE.txt",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "1a3d053237bec66cfaee6cd674f0678a7f7d5aa2",
+            "size": 1154,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/1a3d053237bec66cfaee6cd674f0678a7f7d5aa2"
+          },
+          {
+            "path": "README.md",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "696635351d173de59d92192809732ad4d33d3829",
+            "size": 1339,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/696635351d173de59d92192809732ad4d33d3829"
+          },
+          {
+            "path": "codeStyle.xml",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "355c4b1db08debeef1162c097b552308b2fd7e7b",
+            "size": 31273,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/355c4b1db08debeef1162c097b552308b2fd7e7b"
+          },
+          {
+            "path": "integration",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "f686ea043dbf223f221dbf115ecb6c3209cfa24b",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/f686ea043dbf223f221dbf115ecb6c3209cfa24b"
+          },
+          {
+            "path": "jcl-over-slf4j",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "1b68287c899002e2c6ca35743755b7005d299114",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/1b68287c899002e2c6ca35743755b7005d299114"
+          },
+          {
+            "path": "jul-to-slf4j",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "5cf6237b5092fc1c89156db3685278ea44dde17e",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/5cf6237b5092fc1c89156db3685278ea44dde17e"
+          },
+          {
+            "path": "log4j-over-slf4j",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "fdc7af398f84566844b53fec2c8f8927be7a2d2d",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/fdc7af398f84566844b53fec2c8f8927be7a2d2d"
+          },
+          {
+            "path": "osgi-over-slf4j",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "46b066be9a7349724dfc139c19f0c87710280efd",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/46b066be9a7349724dfc139c19f0c87710280efd"
+          },
+          {
+            "path": "pom.xml",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "fb397fff284fd266f713f73adda3da6dd765c80d",
+            "size": 13657,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/fb397fff284fd266f713f73adda3da6dd765c80d"
+          },
+          {
+            "path": "release.sh",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "6963e0be54ef09fced814e0b12c4853a50569e66",
+            "size": 396,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/6963e0be54ef09fced814e0b12c4853a50569e66"
+          },
+          {
+            "path": "slf4j-android",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "0b5615700ea9ad09b4b7d403c618392fb1cb1eb0",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/0b5615700ea9ad09b4b7d403c618392fb1cb1eb0"
+          },
+          {
+            "path": "slf4j-api",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "dbfbcc22ff4e9e7c7029a126e99c2d6ff3b867dc",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/dbfbcc22ff4e9e7c7029a126e99c2d6ff3b867dc"
+          },
+          {
+            "path": "slf4j-ext",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "3960c01a4eb20736ecf2ba922a34abe9dfc0cd7e",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/3960c01a4eb20736ecf2ba922a34abe9dfc0cd7e"
+          },
+          {
+            "path": "slf4j-jcl",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "b685550f250f3945f81d05dee67f1a97fa82c3ba",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/b685550f250f3945f81d05dee67f1a97fa82c3ba"
+          },
+          {
+            "path": "slf4j-jdk14",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "5c0be018825445f9399674f73beb3ae7acce26d2",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/5c0be018825445f9399674f73beb3ae7acce26d2"
+          },
+          {
+            "path": "slf4j-log4j12",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "40e92aebfdeaba48a6c1aec22e5df09cc4a325ee",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/40e92aebfdeaba48a6c1aec22e5df09cc4a325ee"
+          },
+          {
+            "path": "slf4j-migrator",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "66438e6e8eec646338c655e3acfe61c9d081383b",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/66438e6e8eec646338c655e3acfe61c9d081383b"
+          },
+          {
+            "path": "slf4j-nop",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "bb85a4d79055349a48b466ab6e837908ff11b9d6",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/bb85a4d79055349a48b466ab6e837908ff11b9d6"
+          },
+          {
+            "path": "slf4j-reload4j",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "e02321fd095ca1fab1ddeb405a40d78f3128de46",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/e02321fd095ca1fab1ddeb405a40d78f3128de46"
+          },
+          {
+            "path": "slf4j-simple",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "4b95d7b9ec89eb2ba4a80ee085b02a990b3bcb6e",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/4b95d7b9ec89eb2ba4a80ee085b02a990b3bcb6e"
+          },
+          {
+            "path": "slf4j-site",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "605cc182693caddece14b3adced7fe23521d3370",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/605cc182693caddece14b3adced7fe23521d3370"
+          },
+          {
+            "path": "src",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "2f4ed56e50ca9a686047e5d6db50533ab7e9ab05",
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/2f4ed56e50ca9a686047e5d6db50533ab7e9ab05"
+          },
+          {
+            "path": "test",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+            "size": 0,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "4d49baa12e9c7810275fe4db2e87112a8444a2ba"
+    },
+    {
+      "prefix": "slf4j",
+      "expected": "17ce95807c597aa323619c395397b2e979ca02f2",
+      "body": {
+        "sha": "17ce95807c597aa323619c395397b2e979ca02f2",
+        "url": "https://api.github.com/repos/qos-ch/slf4j/git/trees/17ce95807c597aa323619c395397b2e979ca02f2",
+        "tree": [
+          {
+            "path": "Reload4jLoggerAdapter.java",
+            "mode": "100755",
+            "type": "blob",
+            "sha": "0250d95b8ede3bbfbafd753f9f28597b6a35e591",
+            "size": 18886,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/0250d95b8ede3bbfbafd753f9f28597b6a35e591"
+          },
+          {
+            "path": "Reload4jLoggerFactory.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "90cd66e724671b7307cdf327c07a9910bbfa60d8",
+            "size": 3481,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/90cd66e724671b7307cdf327c07a9910bbfa60d8"
+          },
+          {
+            "path": "Reload4jMDCAdapter.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "8420cabf198276e22d9c3ade1dc478c64283c07b",
+            "size": 2939,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/8420cabf198276e22d9c3ade1dc478c64283c07b"
+          },
+          {
+            "path": "StaticLoggerBinder.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "2296cef36441dd88e27f60099bc69f7933d95d40",
+            "size": 3188,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/2296cef36441dd88e27f60099bc69f7933d95d40"
+          },
+          {
+            "path": "StaticMDCBinder.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "066c68b7606955d74fc2e373a9939febc0ed2ad1",
+            "size": 2004,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/066c68b7606955d74fc2e373a9939febc0ed2ad1"
+          },
+          {
+            "path": "StaticMarkerBinder.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "bd3404f0d747e5c8122cab7f5ae1535624ed9e61",
+            "size": 2550,
+            "url": "https://api.github.com/repos/qos-ch/slf4j/git/blobs/bd3404f0d747e5c8122cab7f5ae1535624ed9e61"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "17ce95807c597aa323619c395397b2e979ca02f2"
+    },
+    {
+      "prefix": "hadoop",
+      "expected": "e060310c827094c36e971854875b364d3f0da596",
+      "body": {
+        "sha": "e060310c827094c36e971854875b364d3f0da596",
+        "url": "https://api.github.com/repos/apache/hadoop/git/trees/e060310c827094c36e971854875b364d3f0da596",
+        "tree": [
+          {
+            "path": "BlockReaderFactory.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "d013b10ef4df60f59de80a3c801ff6cef85282a1",
+            "size": 33165,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/d013b10ef4df60f59de80a3c801ff6cef85282a1"
+          },
+          {
+            "path": "BlockReaderLocal.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "50b1d61282d23bbe3886d0423133720b98ec19f7",
+            "size": 23805,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/50b1d61282d23bbe3886d0423133720b98ec19f7"
+          },
+          {
+            "path": "BlockReaderLocalLegacy.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "a69ae329c39f07f041b9fcd3daaaa3caab28e478",
+            "size": 26897,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/a69ae329c39f07f041b9fcd3daaaa3caab28e478"
+          },
+          {
+            "path": "BlockReaderRemote.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "0c0879232a52671f0ddbbd325536e540f89e689f",
+            "size": 16817,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/0c0879232a52671f0ddbbd325536e540f89e689f"
+          },
+          {
+            "path": "BlockReaderUtil.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "57fbe476322ffaa54a64973a56a7fe3940601ac6",
+            "size": 1904,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/57fbe476322ffaa54a64973a56a7fe3940601ac6"
+          },
+          {
+            "path": "CorruptFileBlockIterator.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "1daf3f47e918b3d27e565dda5c3ae7dbfb1aadb8",
+            "size": 2898,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/1daf3f47e918b3d27e565dda5c3ae7dbfb1aadb8"
+          },
+          {
+            "path": "DfsClientConf.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "dfc89adeab3bdb648a7be7c8f2e72d301aeaf47c",
+            "size": 37137,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/dfc89adeab3bdb648a7be7c8f2e72d301aeaf47c"
+          },
+          {
+            "path": "ExternalBlockReader.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "3d6d9a47c35aad0a04f2a89ecc6c1914ec9eb2aa",
+            "size": 3874,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/3d6d9a47c35aad0a04f2a89ecc6c1914ec9eb2aa"
+          },
+          {
+            "path": "LeaseRenewer.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "33e40764a53651eaf6cab67eb3958459ce4c4067",
+            "size": 16636,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/33e40764a53651eaf6cab67eb3958459ce4c4067"
+          },
+          {
+            "path": "SnapshotDiffReportGenerator.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "89e2e41352a17c279f23e9670accac23fa2c336f",
+            "size": 9189,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/89e2e41352a17c279f23e9670accac23fa2c336f"
+          },
+          {
+            "path": "metrics",
+            "mode": "040000",
+            "type": "tree",
+            "sha": "91129ae70f5d66ee805f7635b9661187aaba098a",
+            "url": "https://api.github.com/repos/apache/hadoop/git/trees/91129ae70f5d66ee805f7635b9661187aaba098a"
+          },
+          {
+            "path": "package-info.java",
+            "mode": "100644",
+            "type": "blob",
+            "sha": "863462c8971d840e64d0aaa7bcee1f7e58bf3def",
+            "size": 851,
+            "url": "https://api.github.com/repos/apache/hadoop/git/blobs/863462c8971d840e64d0aaa7bcee1f7e58bf3def"
+          }
+        ],
+        "truncated": false
+      },
+      "computedObjectSha1": "e060310c827094c36e971854875b364d3f0da596"
+    }
+  ],
+  "tags": [
+    {
+      "ref": {
+        "ref": "refs/tags/v_1.2.22",
+        "node_id": "REF_kwDOGotaVLJyZWZzL3RhZ3Mvdl8xLjIuMjI",
+        "url": "https://api.github.com/repos/qos-ch/reload4j/git/refs/tags/v_1.2.22",
+        "object": {
+          "sha": "558f1b2512672accf2ce61f4e490407946c0e092",
+          "type": "tag",
+          "url": "https://api.github.com/repos/qos-ch/reload4j/git/tags/558f1b2512672accf2ce61f4e490407946c0e092"
+        }
+      },
+      "tag": {
+        "node_id": "TA_kwDOGotaVNoAKDU1OGYxYjI1MTI2NzJhY2NmMmNlNjFmNGU0OTA0MDc5NDZjMGUwOTI",
+        "sha": "558f1b2512672accf2ce61f4e490407946c0e092",
+        "url": "https://api.github.com/repos/qos-ch/reload4j/git/tags/558f1b2512672accf2ce61f4e490407946c0e092",
+        "tagger": {
+          "name": "Ceki Gulcu",
+          "email": "ceki@qos.ch",
+          "date": "2022-07-21T11:32:39Z"
+        },
+        "object": {
+          "sha": "fb382fdf9ef0aa36478fec04e75a1e583e1e3c78",
+          "type": "commit",
+          "url": "https://api.github.com/repos/qos-ch/reload4j/git/commits/fb382fdf9ef0aa36478fec04e75a1e583e1e3c78"
+        },
+        "tag": "v_1.2.22",
+        "message": "tagging\n",
+        "verification": {
+          "verified": false,
+          "reason": "unsigned",
+          "signature": null,
+          "payload": null,
+          "verified_at": null
+        }
+      }
+    },
+    {
+      "ref": {
+        "ref": "refs/tags/v_1.7.36",
+        "node_id": "MDM6UmVmMjgzMTg3OnJlZnMvdGFncy92XzEuNy4zNg==",
+        "url": "https://api.github.com/repos/qos-ch/slf4j/git/refs/tags/v_1.7.36",
+        "object": {
+          "sha": "e4b93526e5f005e9ab7750c993520ab2b680166c",
+          "type": "tag",
+          "url": "https://api.github.com/repos/qos-ch/slf4j/git/tags/e4b93526e5f005e9ab7750c993520ab2b680166c"
+        }
+      },
+      "tag": {
+        "node_id": "TA_kwDOAARSM9oAKGU0YjkzNTI2ZTVmMDA1ZTlhYjc3NTBjOTkzNTIwYWIyYjY4MDE2NmM",
+        "sha": "e4b93526e5f005e9ab7750c993520ab2b680166c",
+        "url": "https://api.github.com/repos/qos-ch/slf4j/git/tags/e4b93526e5f005e9ab7750c993520ab2b680166c",
+        "tagger": {
+          "name": "Ceki Gulcu",
+          "email": "ceki@qos.ch",
+          "date": "2022-02-08T13:37:04Z"
+        },
+        "object": {
+          "sha": "e9ee55cca93c2bf26f14482a9bdf961c750d2a56",
+          "type": "commit",
+          "url": "https://api.github.com/repos/qos-ch/slf4j/git/commits/e9ee55cca93c2bf26f14482a9bdf961c750d2a56"
+        },
+        "tag": "v_1.7.36",
+        "message": "tagging\n",
+        "verification": {
+          "verified": false,
+          "reason": "unsigned",
+          "signature": null,
+          "payload": null,
+          "verified_at": null
+        }
+      }
+    }
+  ],
+  "parentResponses": [
+    "[{\"name\":\"log4j\",\"path\":\"src/main/java/org/apache/log4j\",\"sha\":\"608b54ccbec52f4fa83e7e4067014e3f176ef68d\",\"size\":0,\"url\":\"https://api.github.com/repos/qos-ch/reload4j/contents/src/main/java/org/apache/log4j?ref=fb382fdf9ef0aa36478fec04e75a1e583e1e3c78\",\"html_url\":\"https://github.com/qos-ch/reload4j/tree/fb382fdf9ef0aa36478fec04e75a1e583e1e3c78/src/main/java/org/apache/log4j\",\"git_url\":\"https://api.github.com/repos/qos-ch/reload4j/git/trees/608b54ccbec52f4fa83e7e4067014e3f176ef68d\",\"download_url\":null,\"type\":\"dir\",\"_links\":{\"self\":\"https://api.github.com/repos/qos-ch/reload4j/contents/src/main/java/org/apache/log4j?ref=fb382fdf9ef0aa36478fec04e75a1e583e1e3c78\",\"git\":\"https://api.github.com/repos/qos-ch/reload4j/git/trees/608b54ccbec52f4fa83e7e4067014e3f176ef68d\",\"html\":\"https://github.com/qos-ch/reload4j/tree/fb382fdf9ef0aa36478fec04e75a1e583e1e3c78/src/main/java/org/apache/log4j\"}}]",
+    "[{\"name\":\"impl\",\"path\":\"slf4j-reload4j/src/main/java/org/slf4j/impl\",\"sha\":\"17ce95807c597aa323619c395397b2e979ca02f2\",\"size\":0,\"url\":\"https://api.github.com/repos/qos-ch/slf4j/contents/slf4j-reload4j/src/main/java/org/slf4j/impl?ref=e9ee55cca93c2bf26f14482a9bdf961c750d2a56\",\"html_url\":\"https://github.com/qos-ch/slf4j/tree/e9ee55cca93c2bf26f14482a9bdf961c750d2a56/slf4j-reload4j/src/main/java/org/slf4j/impl\",\"git_url\":\"https://api.github.com/repos/qos-ch/slf4j/git/trees/17ce95807c597aa323619c395397b2e979ca02f2\",\"download_url\":null,\"type\":\"dir\",\"_links\":{\"self\":\"https://api.github.com/repos/qos-ch/slf4j/contents/slf4j-reload4j/src/main/java/org/slf4j/impl?ref=e9ee55cca93c2bf26f14482a9bdf961c750d2a56\",\"git\":\"https://api.github.com/repos/qos-ch/slf4j/git/trees/17ce95807c597aa323619c395397b2e979ca02f2\",\"html\":\"https://github.com/qos-ch/slf4j/tree/e9ee55cca93c2bf26f14482a9bdf961c750d2a56/slf4j-reload4j/src/main/java/org/slf4j/impl\"}}]"
+  ]
+}

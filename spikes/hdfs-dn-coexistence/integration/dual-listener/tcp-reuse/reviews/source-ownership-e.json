@@ -1,0 +1,49 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-independent-bound-e-ownership-review-v1",
+  "reviewer": "/root/tcp_reuse_ownership_review",
+  "findings": [],
+  "P1": 0,
+  "P2": 0,
+  "root": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e",
+  "boundOwnFiles": {
+    "cohort.json": {
+      "sha256": "61a0d88e86ab44c59d3be358af54cb58b03570905e6f5dc07ebee35cecfc5cfa",
+      "bytes": 28471,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "ce26bef4eb17960d063755c445c6aa1adc2633104636e1e20d4ace1c3c642000",
+      "bytes": 47468,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "bytes": 55845,
+      "mode": "0o644"
+    }
+  },
+  "allFileCount": 67,
+  "nonDriverInputCount": 64,
+  "installedAll67FilesEqual": true,
+  "changedFilesFromD": [
+    "cohort.json",
+    "fixture.py",
+    "run_fixture.py",
+    "source-inventory.json"
+  ],
+  "checks": [
+    "All67 installed files independently match assembly E SHA/bytes/modes; all64 cohort and63 inventory file facts match",
+    "Only active numeric changes are cohort admission FD census maximum, actual bounded fd_sockets collection maximum, and host fdCount validation:256 to1024",
+    "Cohort differs only explicit observer maximum and new inventory fact; inventory differs only declared observerCensusRevision metadata",
+    "No grant to service/app resource budgets; FD census still finite, links bounded4096, proc table65536 bytes/512 rows,1-second per phase and2-second total deadlines unchanged",
+    "All actual Thread, endpoint PID/inode/four-tuple, oracle, trace count, normal retirement and qualification predicates unchanged",
+    "Both Java sources, immutable H bindings, logging policy, cache3000ms, DN keepalive5000ms and container caps unchanged"
+  ],
+  "limitations": [
+    "Static reads/hashing/JSON/AST only; no target import/exec, compilation, Docker, credentials or runtime",
+    "Genuine finite normal execution remains independently required"
+  ],
+  "targetExecuted": false,
+  "ordinaryTcpReuseQualified": false,
+  "applicationAcceptance": false
+}

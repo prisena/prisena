@@ -1,0 +1,28 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-e-observer-contract-review-v1",
+  "reviewer": "/root/tcp_reuse_contract_review",
+  "boundOwnFiles": {
+    "cohort.json": "61a0d88e86ab44c59d3be358af54cb58b03570905e6f5dc07ebee35cecfc5cfa",
+    "fixture.py": "ce26bef4eb17960d063755c445c6aa1adc2633104636e1e20d4ace1c3c642000",
+    "run_fixture.py": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302"
+  },
+  "findings": [],
+  "p1": 0,
+  "p2": 0,
+  "observerFdCensusBound": 1024,
+  "priorFdCensusBound": 256,
+  "fixedClasspathJarCountVerified": 328,
+  "allDescriptorTargetsAttributedToJars": false,
+  "observerBoundsConsistentAcrossCohortContainerHost": true,
+  "actualThreadInodeSocketTupleOracleAndPassPredicatesUnchanged": true,
+  "observationTimingCacheAndKeepaliveUnchanged": true,
+  "serviceAndContainerResourceLimitsUnchanged": true,
+  "all67InstalledSourceFactsAndSourceHashBindingsMatch": true,
+  "rawAuthoredSnapshotsPrimaryPacketsReaderAndLayoutUnchanged": true,
+  "originalHSourceHashesUnchanged": true,
+  "draftImportedOrExecuted": false,
+  "compilerOrAuthenticationOrServiceExecutedByReviewer": false,
+  "worktreeMutatedByReviewer": false,
+  "ordinaryTcpReuseQualified": false,
+  "applicationAcceptance": false
+}

@@ -1,0 +1,90 @@
+{
+  "schema": "prisena-ordinary-tcp-reuse-verification-ledger-v1",
+  "scope": "Excluded finite source-bound ordinary TCP reuse experiment only; source/cohort frozen input documents retain their creation-time flags",
+  "cases": {
+    "A": {
+      "record": "case-a-root-verification.json",
+      "sha256": "26dc39ddab9995e1b45c44c84e0ee9cbe418dd8e9ba89131d7bcefa2d49af82f",
+      "bytes": 7859,
+      "mode": "0o644",
+      "passed": false
+    },
+    "B": {
+      "record": "case-b-root-verification.json",
+      "sha256": "ecc023f34854c94cdef09f712b05edc04dd4cf8f0152ce4fced17dd694be1257",
+      "bytes": 9564,
+      "mode": "0o644",
+      "passed": false
+    },
+    "C": {
+      "record": "case-c-root-verification.json",
+      "sha256": "3abd37666c0d50d0b0badac84e3e88eaf2d48ebd5dec59b87c21ab06716542e1",
+      "bytes": 9913,
+      "mode": "0o644",
+      "passed": false
+    },
+    "D": {
+      "record": "case-d-root-verification.json",
+      "sha256": "c8d8858ead421f470cb3959f23913f0dbdc503cb03911c7e16fd6a5cffa8c3e7",
+      "bytes": 19491,
+      "mode": "0o644",
+      "passed": true
+    }
+  },
+  "reviews": {
+    "reviews/source-contract-e.json": {
+      "sha256": "2790d9a61a480545aaed3a84f5e0203f992818b62d62e17d4664ff5de9493254",
+      "bytes": 1231,
+      "mode": "0o644"
+    },
+    "reviews/source-ownership-e.json": {
+      "sha256": "3098bd5ebcf27ddb601ae5b433804b27e38b3d91e6ef951a5ab7233cef1bc445",
+      "bytes": 2122,
+      "mode": "0o644"
+    },
+    "reviews/runtime-contract-d.json": {
+      "sha256": "43a8cacecaa2d9f1dcdb9a75998cd17baa6f31eeead0224122e42797739d21f7",
+      "bytes": 2151,
+      "mode": "0o644"
+    },
+    "reviews/runtime-ownership-d.json": {
+      "sha256": "a16da3b3cdced7af493a5156aa777479758d4a7f51102ff90216f78c2f3c4c81",
+      "bytes": 2757,
+      "mode": "0o644"
+    }
+  },
+  "currentSource": {
+    "cohort.json": {
+      "sha256": "61a0d88e86ab44c59d3be358af54cb58b03570905e6f5dc07ebee35cecfc5cfa",
+      "bytes": 28471,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "ce26bef4eb17960d063755c445c6aa1adc2633104636e1e20d4ace1c3c642000",
+      "bytes": 47468,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "bytes": 55845,
+      "mode": "0o644"
+    },
+    "source-inventory.json": {
+      "sha256": "dc26cbdc1bba9bcb9634c4fef2ca0a4f92a241d8ae64e57e44a535085dd7725c",
+      "bytes": 30356,
+      "mode": "0o644"
+    }
+  },
+  "originalH105Unchanged": true,
+  "ordinaryTcpReuseQualifiedForExactCaseD": true,
+  "generalOrdinaryLoadQualified": false,
+  "lastClientStatusWriteQualified": false,
+  "lastServerAckConsumptionQualified": false,
+  "actualNn20Qualified": false,
+  "fullAuthenticationQualified": false,
+  "fullSourceNativeClosureQualified": false,
+  "fundingQualified": false,
+  "readerCredentialBoundaryQualified": false,
+  "applicationAcceptance": false,
+  "mixedOverlapOrRestartQualified": false
+}

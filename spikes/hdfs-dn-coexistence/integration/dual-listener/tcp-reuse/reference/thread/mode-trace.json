@@ -1,0 +1,101 @@
+[
+  {
+    "treeRef": "20a272cada273ceeec432dc027ddb62a93304143",
+    "responseSha": "20a272cada273ceeec432dc027ddb62a93304143",
+    "selected": {
+      "path": "src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "e72cc52b6c1f4b9bc61b3a2dfd6c49284d2e95a8",
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/trees/e72cc52b6c1f4b9bc61b3a2dfd6c49284d2e95a8"
+    },
+    "responsePath": "mode-evidence/00-root-tree.json",
+    "responseSha256": "5f182e44f2a1113572518c4fd6dd95111d621be81c8e9c959ef921a6ef7ce11d",
+    "responseBytes": 3749
+  },
+  {
+    "treeRef": "e72cc52b6c1f4b9bc61b3a2dfd6c49284d2e95a8",
+    "responseSha": "e72cc52b6c1f4b9bc61b3a2dfd6c49284d2e95a8",
+    "selected": {
+      "path": "java.base",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "6b2d3c5c121a9af122e0a08bd6bf4f09a1c65020",
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/trees/6b2d3c5c121a9af122e0a08bd6bf4f09a1c65020"
+    },
+    "responsePath": "mode-evidence/01-src-tree.json",
+    "responseSha256": "6d599d7a5cd32c281bc4c4902ec1f9bc97d4faab24198e0a1f9d897a6cacf583",
+    "responseBytes": 15741
+  },
+  {
+    "treeRef": "6b2d3c5c121a9af122e0a08bd6bf4f09a1c65020",
+    "responseSha": "6b2d3c5c121a9af122e0a08bd6bf4f09a1c65020",
+    "selected": {
+      "path": "share",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "58e3f905e45c37c3a1d4854c24f2f5b6e740ca5d",
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/trees/58e3f905e45c37c3a1d4854c24f2f5b6e740ca5d"
+    },
+    "responsePath": "mode-evidence/02-tree.json",
+    "responseSha256": "c683bc4ad45177db7630ef0ec335e76ec8b2c711997b4a6fdb5dd60fba82c69b",
+    "responseBytes": 1375
+  },
+  {
+    "treeRef": "58e3f905e45c37c3a1d4854c24f2f5b6e740ca5d",
+    "responseSha": "58e3f905e45c37c3a1d4854c24f2f5b6e740ca5d",
+    "selected": {
+      "path": "classes",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "7669731d3632e5948f3dd96be08286c0074542e3",
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/trees/7669731d3632e5948f3dd96be08286c0074542e3"
+    },
+    "responsePath": "mode-evidence/03-tree.json",
+    "responseSha256": "28abc5f2c832fd136a5c23018e2c9e38a3f43341d65c7ead1985cf8d45e81d64",
+    "responseBytes": 1373
+  },
+  {
+    "treeRef": "7669731d3632e5948f3dd96be08286c0074542e3",
+    "responseSha": "7669731d3632e5948f3dd96be08286c0074542e3",
+    "selected": {
+      "path": "java",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "938be2a0145c12e8fff7f10169021325039c6c8a",
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/trees/938be2a0145c12e8fff7f10169021325039c6c8a"
+    },
+    "responsePath": "mode-evidence/04-tree.json",
+    "responseSha256": "d8bf583010eec4c0f2b58f6327f8958a20c9a3761b389276cd9c22f6ecfc1913",
+    "responseBytes": 1594
+  },
+  {
+    "treeRef": "938be2a0145c12e8fff7f10169021325039c6c8a",
+    "responseSha": "938be2a0145c12e8fff7f10169021325039c6c8a",
+    "selected": {
+      "path": "lang",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "cb038b89c2b88302257a54de9011a76e793fb978",
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/trees/cb038b89c2b88302257a54de9011a76e793fb978"
+    },
+    "responsePath": "mode-evidence/05-tree.json",
+    "responseSha256": "7ee8fdf7ec6f2bb685c987c55bc9577622766ddb6c8efc6f39b24570a6fad333",
+    "responseBytes": 1963
+  },
+  {
+    "treeRef": "cb038b89c2b88302257a54de9011a76e793fb978",
+    "responseSha": "cb038b89c2b88302257a54de9011a76e793fb978",
+    "selected": {
+      "path": "Thread.java",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e1ea45cafc2f2296053f2dea128ca93681206db0",
+      "size": 83240,
+      "url": "https://api.github.com/repos/openjdk/jdk17u/git/blobs/e1ea45cafc2f2296053f2dea128ca93681206db0"
+    },
+    "responsePath": "mode-evidence/06-tree.json",
+    "responseSha256": "a2526c3c0c7cd088db2d3a4970465e25182a23d2076c246d226297f8ad40d72a",
+    "responseBytes": 30777
+  }
+]

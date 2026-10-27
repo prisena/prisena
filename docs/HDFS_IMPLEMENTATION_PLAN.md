@@ -45,7 +45,7 @@ cluster-administration or data-file mutation role.
 
 [HDFS remote reading](HDFS_REMOTE_READING.md) owns ADR-0226's selected source contract and numerical ceilings. [The ordinary-file analysis](research/hdfs-ordinary-file-validation-20261027.md) explains the observable guarantee, symlink behavior and DataNode stream/GS limits. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) now select the same-binary per-Job Reader boundary, post-confinement secret delivery and Host-correlated exit/reap completion. The ordinary remote Format Worker remains broader and receives no HDFS credentials. Actual Reader no-KDC/default-file/DNS denial, shared cross-role funding and native loading remain unimplemented gates. No additional server data-plane protocol or Host payload broker is selected.
 
-The historical replacement-class DN proof is GSS-only, without per-connection DIGEST/GSS negotiation. Its stock control ran Rust-client-to-stock-DN, not ordinary-client-to-patched-DN. The later separate-listener cohort below supplies finite ordinary-client/shared-storage evidence on one actual DN. Actual ordinary TCP reuse, broader shared-resource behavior, upgrade, rollback and rolling-change compatibility remain unqualified. One-DN evidence cannot certify multiple DNs or replicas. GSS authenticates service identity, not the remote binary.
+The historical replacement-class DN proof is GSS-only, without per-connection DIGEST/GSS negotiation. Its stock control ran Rust-client-to-stock-DN, not ordinary-client-to-patched-DN. The later separate-listener cohort below supplies finite ordinary-client/shared-storage evidence on one actual DN. The later finite ordinary TCP-reuse case below passes its own correlation and normal-cleanup gates; broader ordinary/shared-resource behavior, upgrade, rollback and rolling-change compatibility remain unqualified. One-DN evidence cannot certify multiple DNs or replicas. GSS authenticates service identity, not the remote binary.
 
 ## Accepted separate-listener server boundary
 
@@ -134,7 +134,30 @@ coexistence. The separate actual two-TCP listener/bootstrap/shared-server source
 now passes its [own compiler controls](../spikes/hdfs-dn-coexistence/integration/dual-listener/VERIFICATION.md).
 The separate [normal server cohort](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/README.md) now passes actual NN/DN startup, ordinary write/close/readback and sequential/positioned public-stream reads, plus seven real GSS READ_BLOCK/ACK operations on the same connection against the six-block346300-byte independent oracle. All16 child waits return0 without timeout/kill/forced cleanup; actual NN stop/join and DN shutdown markers, planned KDC stop, owned-container exit0/absence and private-state removal are recorded. Selected runtime class origins and source/artifact identities match before/after.
 
-[The normal verification ledger](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md) preserves failed-first A–G and successful H. The only final fixture changes are explicit HTTP filter credentials/type, aligned image/edits paths, a fixed internal Jetty port and positive64MiB extra-volume headroom inside the unchanged384MiB state cap. Original default-free source contracts remain immutable inputs. This historical Java17.0.18+8 cohort selects no shipping baseline. Actual NN20 metadata, ordinary TCP reuse, full authentication/Subject/native/source/funding and application acceptance remain unqualified; no stopped validation is repeated or replaced. [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) remains open.
+[The normal verification ledger](../spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md) preserves failed-first A–G and successful H. The only final fixture changes are explicit HTTP filter credentials/type, aligned image/edits paths, a fixed internal Jetty port and positive64MiB extra-volume headroom inside the unchanged384MiB state cap. Original default-free source contracts remain immutable inputs. This historical Java17.0.18+8 cohort selects no shipping baseline. That H cohort alone does not qualify ordinary TCP reuse. Actual NN20 metadata, full authentication/Subject/native/source/funding and application acceptance remain unqualified; no stopped validation is repeated or replaced. [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) remains open.
+
+
+The separate [ordinary TCP-reuse fixture](../spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/README.md)
+now passes normal case D. Two complete65536-byte positioned reads match the
+independent oracle and retain one actual worker Thread object and both PID-owned
+socket inodes with a reversed loopback tuple. The observations take12ms and11ms,
+38ms in total, within unchanged1s/2s windows and3000ms cache/5000ms keepalive.
+All17 children actually wait0 without timeout/kill/forced cleanup, normal NN/DN
+stop markers and the planned KDC stop return, and owned-container exit/wait0,
+removal/explicit absence, private-state removal and source/runtime/class stability
+are recorded. This is one actual stock peer, not general ordinary-load acceptance.
+
+Its [ledger](../spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/VERIFICATION.md)
+preserves failed-first A–C and their exact source/receipt identities. The new
+observer's initial256-entry FD census could not cover the normal JVM; the final
+separately frozen1024-entry observation cap sees340 client/383 DN entries. It
+changes no service capacity, container bound or actual transport predicate.
+H's105 inputs remain immutable, separately snapshotted from67 new inputs;
+both snapshots and manifests total6193171 bytes. Only the first client-status
+consumption before the second READ is source-inferred; final client-status write
+and final server consumption remain unqualified. Native NN20, full authentication,
+source/funding/Reader, shared concurrency/restart/rollout and application gates
+remain open, with no shipping Java release selected.
 
 ## Staged implementation
 
@@ -351,4 +374,4 @@ The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host 
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
 
-The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has excluded framing/lifecycle/receiver prerequisites and an actual two-TCP source derivative with passing compiler controls. Its first source-bound normal NN/DN/shared-storage/ordinary-client/GSS cohort passes, with the exact limits recorded above. Actual ordinary TCP reuse, native NN20, full shared-resource lifecycle and rollout remain unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
+The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has excluded framing/lifecycle/receiver prerequisites and an actual two-TCP source derivative with passing compiler controls. Its first source-bound normal NN/DN/shared-storage/ordinary-client/GSS cohort passes, with the exact limits recorded above. Its separate finite ordinary TCP-reuse case also passes; broader ordinary load, native NN20, full shared-resource lifecycle and rollout remain unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.

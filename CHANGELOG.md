@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify finite ordinary HDFS TCP reuse through two complete first-block reads,
+  actual worker identity, both PID-owned socket inodes and normal owned shutdown.
+  Preserve the new fixture's failed-first A–C and successful D in its
+  [ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/VERIFICATION.md),
+  including the explicit bounded observer-census correction. Native NN20,
+  full credential/source/funding, concurrency/restart and application HDFS remain open.
+
 - Verify the first finite real shared-storage HDFS dual-listener normal cohort:
   ordinary Java write/close/readback and positioned reads, seven same-connection
   GSS block READ/ACKs, exact runtime class origins and normal owned shutdown.

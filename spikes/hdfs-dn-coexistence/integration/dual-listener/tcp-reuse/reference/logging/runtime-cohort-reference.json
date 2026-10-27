@@ -1,0 +1,69 @@
+{
+  "schema": "prisena-ordinary-tcp-logging-expected-runtime-v1",
+  "image": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+  "loggingJarsSha256": {
+    "/opt/hadoop/share/hadoop/common/lib/slf4j-reload4j-1.7.36.jar": "ae6fdd5c9547896114d5ec7fa7503733b7d2890573d3886fb548b3119c4d3f67",
+    "/opt/hadoop/share/hadoop/common/lib/reload4j-1.2.22.jar": "222f90d3e69541218ef6e70547749d693bd4c1846817e5bd7949b3e28950f99f",
+    "/opt/hadoop/share/hadoop/common/lib/slf4j-api-1.7.36.jar": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0",
+    "/opt/hadoop/share/hadoop/common/lib/jul-to-slf4j-1.7.36.jar": "9e641fb142c5f0b0623d6222c09ea87523a41bf6bed48ac79940724010b989de",
+    "/opt/hadoop/share/hadoop/hdfs/lib/reload4j-1.2.22.jar": "222f90d3e69541218ef6e70547749d693bd4c1846817e5bd7949b3e28950f99f"
+  },
+  "actualClasspathIndexes": [
+    [
+      27,
+      "/opt/hadoop/share/hadoop/common/lib/slf4j-reload4j-1.7.36.jar"
+    ],
+    [
+      28,
+      "/opt/hadoop/share/hadoop/common/lib/reload4j-1.2.22.jar"
+    ],
+    [
+      32,
+      "/opt/hadoop/share/hadoop/common/lib/slf4j-api-1.7.36.jar"
+    ],
+    [
+      60,
+      "/opt/hadoop/share/hadoop/common/lib/jul-to-slf4j-1.7.36.jar"
+    ],
+    [
+      145,
+      "/opt/hadoop/share/hadoop/hdfs/lib/reload4j-1.2.22.jar"
+    ]
+  ],
+  "hadoopServerClientSourceBindings": {
+    "spikes/hdfs-dn-coexistence/integration/dual-listener/derivative/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java": {
+      "sha256": "0b2d88b0b2ce053f586ef4a92affcec8b67b82553808ab3047218001e8411a95",
+      "bytes": 62083,
+      "mode": "0o644"
+    },
+    "spikes/hdfs-dn-coexistence/integration/dual-listener/derivative/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataNode.java": {
+      "sha256": "32998f0e041642e1935ad4d7cb58b8bfdef137e5c9a4400eac2ffec9718766f4",
+      "bytes": 173737,
+      "mode": "0o644"
+    },
+    "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/BlockSender.java": {
+      "sha256": "8f2234b2e88c2dd65372841402a20205ca493171e4ff0668fcb7ba7c7874952a",
+      "bytes": 36428,
+      "mode": "0o644"
+    },
+    "spikes/hdfs-dn-coexistence/lifecycle/src/org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.java": {
+      "sha256": "b2993ecd406125101145a987a36831066158b526a2a81f52504f3eac403b1ef8",
+      "bytes": 16747,
+      "mode": "0o644"
+    },
+    "spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSInputStream.java": {
+      "sha256": "a730f58a3b1208b1b35de0c5d90165ca810339eb85466c2794dbee8ff1b5a417",
+      "bytes": 78834,
+      "mode": "0o644"
+    },
+    "spikes/hdfs-dn-coexistence/integration/dual-listener/normal/upstream/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/client/impl/BlockReaderRemote.java": {
+      "sha256": "2e4a969276fdb7d469193967a72392fe34edaf18dfedf72db79a34794b5f510b",
+      "bytes": 16817,
+      "mode": "0o644"
+    }
+  },
+  "noLog4j2ApiOrCoreInCohort": true,
+  "newRuntimeClassOriginsVerified": false,
+  "sourceToVendorBinaryEquivalenceProved": false,
+  "targetExecution": false
+}
