@@ -131,7 +131,8 @@ ADR-0223 is reserved for the Paimon signed INT8 helper in
 Coordinate new numbers against current main and active work before allocation.
 ADR-0224 is allocated to the accepted HDFS service-credential/controlled-DN policy.
 ADR-0225 selects the first HDFS 20-only GSSAPI algorithm policy.
-The next provisional unreserved ID is ADR-0226; coordinate against current main
+ADR-0226 selects the first ordinary closed-file HDFS observed-witness contract.
+The next provisional unreserved ID is ADR-0227; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
 [ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
 owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
@@ -150,7 +151,8 @@ cleanup. The earlier canonical ADR bytes remain verbatim below the partial-
 supersession preface; the proposal snapshot has a later acceptance preface.
 Current proof is GSS-only, not mixed-client validation. [ADR-0225](../decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
 selects the recommended 20-only algorithm policy under standing owner delegation;
-its exact coherent qualification remains required. Source #758, Connection #759
-and native handoff #760 remain open. Token-only task #769
+its exact coherent qualification remains required. [ADR-0226](../decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
+selects bounded ordinary-file observed-witness validation; source qualification
+remains open. Connection #759 and native handoff #760 remain open. Token-only task #769
 is off the selected route, not passed; research/component checks create no root
 dependency, production deployment authority or application/native capability.

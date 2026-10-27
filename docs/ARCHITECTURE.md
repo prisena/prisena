@@ -17,6 +17,22 @@ in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-2
 and the archive branch `archive/v1-formats-20260926`. They are not an
 alternative execution path.
 
+## Planned HDFS source boundary
+
+[ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
+and [HDFS remote reading](HDFS_REMOTE_READING.md) select ordinary closed-file
+observed-witness validation and finite source authority. The Host owns bounded
+Explorer/check/preparation observations and credential acquisition. Worker
+reading Jobs own initial/post-range/final NN observations under their original
+Generation and captured-block payload reads through the existing source-neutral
+Parquet seam; no Host metadata broker is implied. Private range
+quarantine/post-fences and tracked payload/final-control drain precede success.
+This is not an atomic read or lease. The source guide owns the exact ceilings,
+accounting semantics and required mutation/native gates; none is implemented
+or qualified by this documentation change. Actual remote Worker permission is
+broad IP access; the helper's narrower profile does not qualify application
+confinement/no-KDC behavior. Connection and integration handoff remain open.
+
 ## Composition and ownership
 
 The intermediate Paimon development plugin uses its own bounded metadata leaf,
@@ -2041,7 +2057,7 @@ acknowledgement, and Off/new generations discard pending delivery. Probe expiry
 keeps evidence unproved and never changes business authority or a Job result.
 
 Worker export uses a closed synthetic Worker process lane and dense owner/epoch
-axes, with at most64 nesting/crossing slots per axis and explicit projection
+axes, with at most 64 nesting/crossing slots per axis and explicit projection
 omissions. Genuine spans/counters/instants project as X/C/i; unplaced summaries
 and terminal-only observations do not acquire invented starts. Native clock1
 retains maximum proven subprocess/anchor uncertainty through Recording and empty
