@@ -2,8 +2,8 @@
 
 - **Status:** Proposed on 2026-10-26. Dependency and resource-risk review is
   pending. The optional bundled dependency and development selection have a
-  scoped metadata-native record at `b99d1001`; the current declared Preview/Query
-  source candidate remains unverified. This proposal does not accept the full
+  scoped metadata-native record at `b99d1001`; declared Preview/Query passes the
+  scoped in-process `fe0bce50` automation, with matched native rows still pending. This proposal does not accept the full
   resource, row-native or release gates and supersedes no accepted body.
 - **Related:** [DuckDB scope](0210-add-local-readonly-duckdb-plugin.md),
   [descriptor authority](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
@@ -212,9 +212,10 @@ reader or an exception silently granted by the earlier plan.
 
 The current source represents the ceilings and closed mapping below. The
 older test-only phase at `005e7bb8` passed 303 component tests/four ignored and a
-frontend build; newly declared Open/hints/Preview/Query/Hosted entrypoints and
-matched application rows remain unrun, as separated in the
-[source record](../research/duckdb-row-source-candidate-20261027.md).
+frontend build. The later `fe0bce50` cohort passes 321 scoped tests/four ignored,
+including actual Open/hints/Preview/Query Hosted Jobs, plus five-package strict.
+Matched application rows, broad matrices and resource adoption remain pending,
+as separated in the [source record](../research/duckdb-row-source-candidate-20261027.md).
 Freeze them with each operation, apply any stricter existing Job policy and
 refuse before exceeding managed bounds; never publish a truncated callable
 catalog as complete.
