@@ -1,0 +1,713 @@
+{
+  "schema": "prisena-transfer-lifecycle-component-verification-v1",
+  "recordedAtUtc": "2026-10-27T09:13:03.948796+00:00",
+  "scope": "isolated concrete count admission and actual local Thread/Pipe lifecycle only; no Hadoop/authentication/native memory/app adoption",
+  "selectedComponentLimits": {
+    "combined": 16,
+    "gssSubset": 8,
+    "admissionQueue": 0,
+    "listenerRoles": 3,
+    "maxWaitPerCallSeconds": 5,
+    "backgroundReaperThreads": 0,
+    "ownershipRecordsAtMost": 16,
+    "wholeJvmMemoryBound": false
+  },
+  "currentInputFiles": {
+    "README.md": {
+      "bytes": 6877,
+      "mode": "0o644",
+      "sha256": "38904d47e43e41274cae2950412e324373ab0de6c4c21e930dea6a18c0b826e5"
+    },
+    "TESTING.md": {
+      "bytes": 6456,
+      "mode": "0o644",
+      "sha256": "ea7516750aa4196710f7e5a11fa4166309d7b47cb7fc9bc2d36b0c210049e2d0"
+    },
+    "cohort.json": {
+      "bytes": 542,
+      "mode": "0o644",
+      "sha256": "43f842ad291a53f30b9229e816fd53bc945e6b94c576e32a81d6ae904a24d8db"
+    },
+    "container_checks.py": {
+      "bytes": 5748,
+      "mode": "0o644",
+      "sha256": "fd76391e40bc6c6037ac7a2d447242b233298e411a143277f0aac797d47483a9"
+    },
+    "run_checks.py": {
+      "bytes": 12999,
+      "mode": "0o644",
+      "sha256": "f275df20e49541ef04086c55cd6febe2ec3f8d67264e0667edd5fff57f64e955"
+    },
+    "source-inventory.json": {
+      "bytes": 887,
+      "mode": "0o644",
+      "sha256": "bee1dab8916ffbf6467e1a0c312630bd7370d40250162e6aac136b4740abf99a"
+    },
+    "src/org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.java": {
+      "bytes": 16747,
+      "mode": "0o644",
+      "sha256": "b2993ecd406125101145a987a36831066158b526a2a81f52504f3eac403b1ef8"
+    },
+    "tests/LifecycleChecks.java": {
+      "bytes": 22027,
+      "mode": "0o644",
+      "sha256": "9678aaa8830e5229ff8d41d816cc6f07ca052d8199ea91f97e963f052af56c3d"
+    }
+  },
+  "finalPortableRun": {
+    "historicalObservedRun": true,
+    "output": "/private/tmp/prisena-lifecycle-final-proof-20261027",
+    "controllerSha256": "dc843cb45a105cbde42e3320ffc32ec052c5b11aa36e68af20ade1220826f01f",
+    "resultSha256": "3567faff54514fd277ef4d984ae0a56be3bdec4b2a8f7beff9c496de6e563a29",
+    "artifactBeforeSha256": "da7187f11f4bc46bcb854c9d3eabce422cc0c6a08ca092c16739d759b522ed36",
+    "artifactAfterSha256": "da7187f11f4bc46bcb854c9d3eabce422cc0c6a08ca092c16739d759b522ed36",
+    "image": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "dockerCli": "/Applications/Docker.app/Contents/Resources/bin/docker",
+    "dockerCliSha256": "65530fbf477fb91e9739c5d9e26c61908503e72cd3bb4c75374fa86440e11d7c",
+    "explicitDockerSocket": "/Users/xunixhuang/.docker/run/docker.sock",
+    "commandArguments": [
+      "run",
+      "--name",
+      "prisena-lifecycle-c7842103b01e",
+      "--pull",
+      "never",
+      "--label",
+      "org.prisena.lifecycle.owner=prisena-lifecycle-c7842103b01e",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,size=64m",
+      "--memory",
+      "512m",
+      "--cpus",
+      "2",
+      "--pids-limit",
+      "96",
+      "--log-driver",
+      "json-file",
+      "--log-opt",
+      "max-size=1m",
+      "--log-opt",
+      "max-file=1",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-lifecycle-final-proof-20261027-input,target=/input,readonly",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-lifecycle-final-proof-20261027,target=/owned-output",
+      "--entrypoint",
+      "/usr/bin/timeout",
+      "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "--kill-after=5",
+      "100",
+      "/usr/bin/env",
+      "-i",
+      "PATH=/usr/bin:/bin",
+      "LANG=C.UTF-8",
+      "HOME=/tmp/lifecycle-home",
+      "/usr/bin/python3",
+      "/input/container_checks.py"
+    ],
+    "sourceSnapshotPath": "/private/tmp/prisena-lifecycle-final-proof-20261027-input",
+    "sourceBeforeAfterEqual": true,
+    "artifactBeforeAfterEqual": true,
+    "ownedCleanupSucceeded": true,
+    "ownedContainerAbsent": true,
+    "absenceObservation": {
+      "exitCode": 1,
+      "stdout": "[]",
+      "stderr": "Error response from daemon: No such container: prisena-lifecycle-c7842103b01e"
+    },
+    "privateDockerConfigRemoved": true,
+    "cleanup": [
+      {
+        "action": "ownedInspect",
+        "exitCode": 0,
+        "stderr": ""
+      },
+      {
+        "action": "wait",
+        "exitCode": 0,
+        "result": "0",
+        "stderr": ""
+      },
+      {
+        "action": "remove",
+        "exitCode": 0,
+        "stderr": ""
+      },
+      {
+        "action": "confirmAbsent",
+        "explicitNoSuchContainer": true
+      }
+    ],
+    "compileExitCode": 0,
+    "testExitCode": 0,
+    "groupsPassed": [
+      "PASS peer close cannot refund a live actual worker; join restores admission",
+      "PASS pre-start peer close and service stop abandon ownership and refuse later start",
+      "PASS stock TCP domain and GSS share combined capacity and a GSS subset",
+      "PASS two real acceptor threads cannot over-admit a shared slot",
+      "PASS stop stays incomplete while worker lives and becomes clean only after join",
+      "PASS listener-local stop preserves another listeners peer subset and worker ownership",
+      "PASS immutable lower limits hard maxima and owning listener identity are validated",
+      "PASS exact sixteen combined eight GSS limits refuse plus-one and reuse only retired capacity",
+      "PASS interrupted caller wait never refunds a still-live actual worker",
+      "PASS actual business worker failure remains distinct from joined resource retirement",
+      "PASS sixty-four real start-close races retire known started or unstarted ownership"
+    ],
+    "classAndModuleOrigins": [
+      "ORIGIN\torg.apache.hadoop.hdfs.server.datanode.prisena.PrisenaTransferService\tfile:/owned-output/classes/",
+      "JDK\tjava.base\tnull"
+    ],
+    "toolsSha256": {
+      "/opt/java/openjdk/bin/java": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4",
+      "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
+      "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3"
+    },
+    "classpath": [],
+    "javaModulesSha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a",
+    "javaReleaseSha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e",
+    "exactExpectedClasses": [
+      "LifecycleChecks.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class"
+    ],
+    "classesBeforePublicTestsSha256": {
+      "LifecycleChecks.class": "655a86bd5eadd33cd33df29891c5c06bb719cdaa3d45dfd51717490817455262",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class": "0fb79a0892d7840fe771e1bd543564cf2f337c10ac01345bad39749b7711bb22",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class": "0e0e2f090cd1f25a43d9e6557f55d6ef959f49c5e3208ce5c7fd7126d78fecbb",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class": "edc2d387bc0ec13ebe1309533dbe08d7e05e53b9a94ebe4f5760752ee20cfe46",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class": "420668acfaafd60cf4bbf92fa89057452d46bbb088e197e55393fbf75dd5f4ba",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class": "b64df01880e2c5d5122f1b9c47da64544a35abf10d97d5577d0c5ca54a99ecab",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class": "701e8f2697b4a7ee00d9f8ff6b41101b620ff946fa7dd932f58b3d75e6710b5a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class": "e97415fea31a489dcebb2fc38ef10f4916b1370226236690d98b3dad8d31d028",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class": "f473bd522d34a63bbea5ed233aa95e128db504df2a2233624acdb9eaaa68277f",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class": "460d868d9e3d82f86d492fec685d19e2d73e5d47b85e2b1c5681c542462c399e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class": "3d2538eb4d3a29c7832af94c065afb2b36ebcf3c6f987cb78990ac8a850ece23",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class": "6afbd3a2aee388a8f9799c30e80ad02c7ab50063e52eb86ac19170b3dac8fb4e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class": "e94f6baf251868267aa83abd0be1a697aba6a1be74a101407b34886a537b30ce",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class": "c8a46762a842dfc96cf1f70100a0023599d5cfd2bdf48d005491f7298b2794a5",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class": "b32b5fa321a7ea3d1b0ac87dff9e8e4f5a013a1a071985aba6017cff5a078243"
+    },
+    "classesAfterPublicTestsSha256": {
+      "LifecycleChecks.class": "655a86bd5eadd33cd33df29891c5c06bb719cdaa3d45dfd51717490817455262",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class": "0fb79a0892d7840fe771e1bd543564cf2f337c10ac01345bad39749b7711bb22",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class": "0e0e2f090cd1f25a43d9e6557f55d6ef959f49c5e3208ce5c7fd7126d78fecbb",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class": "edc2d387bc0ec13ebe1309533dbe08d7e05e53b9a94ebe4f5760752ee20cfe46",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class": "420668acfaafd60cf4bbf92fa89057452d46bbb088e197e55393fbf75dd5f4ba",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class": "b64df01880e2c5d5122f1b9c47da64544a35abf10d97d5577d0c5ca54a99ecab",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class": "701e8f2697b4a7ee00d9f8ff6b41101b620ff946fa7dd932f58b3d75e6710b5a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class": "e97415fea31a489dcebb2fc38ef10f4916b1370226236690d98b3dad8d31d028",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class": "f473bd522d34a63bbea5ed233aa95e128db504df2a2233624acdb9eaaa68277f",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class": "460d868d9e3d82f86d492fec685d19e2d73e5d47b85e2b1c5681c542462c399e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class": "3d2538eb4d3a29c7832af94c065afb2b36ebcf3c6f987cb78990ac8a850ece23",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class": "6afbd3a2aee388a8f9799c30e80ad02c7ab50063e52eb86ac19170b3dac8fb4e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class": "e94f6baf251868267aa83abd0be1a697aba6a1be74a101407b34886a537b30ce",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class": "c8a46762a842dfc96cf1f70100a0023599d5cfd2bdf48d005491f7298b2794a5",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class": "b32b5fa321a7ea3d1b0ac87dff9e8e4f5a013a1a071985aba6017cff5a078243"
+    },
+    "classesBeforeAfterPublicTestsEqual": true,
+    "classesBeforeReceiptSha256": "3e95b02bb64167d78894d5f9242a142d4af9abbf1ed023413fc6a13cc0772a54",
+    "classesAfterReceiptSha256": "3e95b02bb64167d78894d5f9242a142d4af9abbf1ed023413fc6a13cc0772a54",
+    "classesSha256": {
+      "LifecycleChecks.class": "655a86bd5eadd33cd33df29891c5c06bb719cdaa3d45dfd51717490817455262",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class": "0fb79a0892d7840fe771e1bd543564cf2f337c10ac01345bad39749b7711bb22",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class": "0e0e2f090cd1f25a43d9e6557f55d6ef959f49c5e3208ce5c7fd7126d78fecbb",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class": "edc2d387bc0ec13ebe1309533dbe08d7e05e53b9a94ebe4f5760752ee20cfe46",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class": "420668acfaafd60cf4bbf92fa89057452d46bbb088e197e55393fbf75dd5f4ba",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class": "b64df01880e2c5d5122f1b9c47da64544a35abf10d97d5577d0c5ca54a99ecab",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class": "701e8f2697b4a7ee00d9f8ff6b41101b620ff946fa7dd932f58b3d75e6710b5a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class": "e97415fea31a489dcebb2fc38ef10f4916b1370226236690d98b3dad8d31d028",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class": "f473bd522d34a63bbea5ed233aa95e128db504df2a2233624acdb9eaaa68277f",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class": "460d868d9e3d82f86d492fec685d19e2d73e5d47b85e2b1c5681c542462c399e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class": "3d2538eb4d3a29c7832af94c065afb2b36ebcf3c6f987cb78990ac8a850ece23",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class": "6afbd3a2aee388a8f9799c30e80ad02c7ab50063e52eb86ac19170b3dac8fb4e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class": "e94f6baf251868267aa83abd0be1a697aba6a1be74a101407b34886a537b30ce",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class": "c8a46762a842dfc96cf1f70100a0023599d5cfd2bdf48d005491f7298b2794a5",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class": "b32b5fa321a7ea3d1b0ac87dff9e8e4f5a013a1a071985aba6017cff5a078243"
+    },
+    "jarSha256": "29c458e85a7de2ff3b19fc4c02ccf7ca3b953b7ba40cf33059762aaa5cf08a36",
+    "jarEntries": {
+      "META-INF/MANIFEST.MF": "1c6f4e45b522286f96d07855237b2a05faed9a1e5bede5be50cc3eb3bdfd79e0",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class": "0fb79a0892d7840fe771e1bd543564cf2f337c10ac01345bad39749b7711bb22",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class": "0e0e2f090cd1f25a43d9e6557f55d6ef959f49c5e3208ce5c7fd7126d78fecbb",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class": "edc2d387bc0ec13ebe1309533dbe08d7e05e53b9a94ebe4f5760752ee20cfe46",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class": "420668acfaafd60cf4bbf92fa89057452d46bbb088e197e55393fbf75dd5f4ba",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class": "b64df01880e2c5d5122f1b9c47da64544a35abf10d97d5577d0c5ca54a99ecab",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class": "701e8f2697b4a7ee00d9f8ff6b41101b620ff946fa7dd932f58b3d75e6710b5a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class": "e97415fea31a489dcebb2fc38ef10f4916b1370226236690d98b3dad8d31d028",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class": "f473bd522d34a63bbea5ed233aa95e128db504df2a2233624acdb9eaaa68277f",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class": "460d868d9e3d82f86d492fec685d19e2d73e5d47b85e2b1c5681c542462c399e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class": "3d2538eb4d3a29c7832af94c065afb2b36ebcf3c6f987cb78990ac8a850ece23",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class": "6afbd3a2aee388a8f9799c30e80ad02c7ab50063e52eb86ac19170b3dac8fb4e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class": "e94f6baf251868267aa83abd0be1a697aba6a1be74a101407b34886a537b30ce",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class": "c8a46762a842dfc96cf1f70100a0023599d5cfd2bdf48d005491f7298b2794a5",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class": "b32b5fa321a7ea3d1b0ac87dff9e8e4f5a013a1a071985aba6017cff5a078243"
+    },
+    "commands": [
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/java",
+          "-version"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 183,
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "b38fbed26ab8493b105dfdf4c588f483cb8a4a050bd7ce383e19fe06abf60175"
+      },
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/javac",
+          "-J-Xmx256m",
+          "--release",
+          "17",
+          "-encoding",
+          "UTF-8",
+          "-g:source,lines",
+          "-proc:none",
+          "-Xlint:all",
+          "-Werror",
+          "-classpath",
+          "/owned-output/classes",
+          "-d",
+          "/owned-output/classes",
+          "/input/src/org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.java",
+          "/input/tests/LifecycleChecks.java"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 0,
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/java",
+          "-Xms16m",
+          "-Xmx96m",
+          "-XX:+ExitOnOutOfMemoryError",
+          "-classpath",
+          "/owned-output/classes",
+          "LifecycleChecks"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 998,
+        "stderrBytes": 0,
+        "stdoutSha256": "344398da38ba6ff5329433e676d8bd822d68579a8f50a513fce9c56426617d53",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/jar",
+          "--create",
+          "--file",
+          "/owned-output/prisena-transfer-lifecycle.jar",
+          "--date=2026-10-27T00:00:00Z",
+          "-C",
+          "/owned-output/classes",
+          "org"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 0,
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  "actualRedGreen": [
+    {
+      "red": {
+        "historical": true,
+        "output": "/private/tmp/prisena-lifecycle-red-1-20261027",
+        "controllerSha256": "c4babec426792c887372b5536589317f654279d398ae31bca147bae34036bba0",
+        "resultSha256": "b08d626c815a97577a159f174f2d299e730fb876aae51ad54eb288882b445828",
+        "compileExitCode": 0,
+        "testExitCode": 1,
+        "passedGroupsBeforeFailureOrCompletion": 0,
+        "compiledSourceSha256": "2ff9b02e37d92f2c4a932d22387cb3b3cd8d4878f2ccbe9651a40248c2dfee4a",
+        "testSourceSha256": "a4d77d7a59d11e867140d0eb255ef13d848a977cc325d10fdf49780b430e500f",
+        "runnerSha256": "9d2f47d94d3e8d28e6386ca450bec5e149afc8af4b487ecbd62040894e8cad12",
+        "checksStderrSha256": "4797548166c521df14ee74d0855d8f1b380fa38a347d62a876ce4debf9d80915",
+        "ownedCleanupSucceeded": true
+      },
+      "green": {
+        "historical": true,
+        "output": "/private/tmp/prisena-lifecycle-green-1-20261027",
+        "controllerSha256": "64df105c223ec696b9dc8c9050e30725e22dd7298a54d271953562fd8dacdd40",
+        "resultSha256": "69ba4cd537036758ffe08294fbb17a8a8a6b0213e1324f03f90dc87baefda504",
+        "compileExitCode": 0,
+        "testExitCode": 0,
+        "passedGroupsBeforeFailureOrCompletion": 1,
+        "compiledSourceSha256": "f8f4086d4372b3f5fc679e33aa5c9f8904177f076194468014bf11ff90424f62",
+        "testSourceSha256": "a4d77d7a59d11e867140d0eb255ef13d848a977cc325d10fdf49780b430e500f",
+        "runnerSha256": "9d2f47d94d3e8d28e6386ca450bec5e149afc8af4b487ecbd62040894e8cad12",
+        "checksStderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ownedCleanupSucceeded": true
+      },
+      "cycle": 1
+    },
+    {
+      "red": {
+        "historical": true,
+        "output": "/private/tmp/prisena-lifecycle-red-2-20261027",
+        "controllerSha256": "3cc5dd91909301c8c4fdb44f8a03d0b002b7a1a05e715f547c5c15ee3ed88aa6",
+        "resultSha256": "cb8dda7567ff03e5eadfe4656c2d73058b9a0dad2eb04eb7af2cc3d897e9fbb3",
+        "compileExitCode": 0,
+        "testExitCode": 1,
+        "passedGroupsBeforeFailureOrCompletion": 1,
+        "compiledSourceSha256": "f8f4086d4372b3f5fc679e33aa5c9f8904177f076194468014bf11ff90424f62",
+        "testSourceSha256": "c60638b7d9789ef5ca9b6ccbb41aa4cf37723f21b30869d433044f6cd48d7acb",
+        "runnerSha256": "9d2f47d94d3e8d28e6386ca450bec5e149afc8af4b487ecbd62040894e8cad12",
+        "checksStderrSha256": "7f5d7256dff0e505debb6199c490bb7736668f1077eafcb9d08355e653472ce2",
+        "ownedCleanupSucceeded": true
+      },
+      "green": {
+        "historical": true,
+        "output": "/private/tmp/prisena-lifecycle-green-2-20261027",
+        "controllerSha256": "ccacbd5d1575049e5287540666d08bd8c8a483b2fb07048a5220472f23f89102",
+        "resultSha256": "93d49c72b7d55b6ab80ab8e494ff29b0f8a46d15b6b1d1e58adaf13617fe567c",
+        "compileExitCode": 0,
+        "testExitCode": 0,
+        "passedGroupsBeforeFailureOrCompletion": 2,
+        "compiledSourceSha256": "569cd609fcd46a4cb5a6cc487306dbf46c9fad91f0803cadf43eb06f2dc357a0",
+        "testSourceSha256": "c60638b7d9789ef5ca9b6ccbb41aa4cf37723f21b30869d433044f6cd48d7acb",
+        "runnerSha256": "9d2f47d94d3e8d28e6386ca450bec5e149afc8af4b487ecbd62040894e8cad12",
+        "checksStderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ownedCleanupSucceeded": true
+      },
+      "cycle": 2
+    },
+    {
+      "red": {
+        "historical": true,
+        "output": "/private/tmp/prisena-lifecycle-red-3-20261027",
+        "controllerSha256": "3a54b8f51d2127faeb6f56ab7443e032680629aaf68d505ebc40ab061f53d25f",
+        "resultSha256": "2bc38571c7124fce8ea29dbb23083317cca87b25eaad89683b4e1cc5e5b26ed8",
+        "compileExitCode": 0,
+        "testExitCode": 1,
+        "passedGroupsBeforeFailureOrCompletion": 10,
+        "compiledSourceSha256": "ce9929dcca9add43d3f0feecebf20c8c4cfb0e0457eceb9e6398d81b08eb789c",
+        "testSourceSha256": "30928cb68f4068a930b2c7dfa8034068075d2d743bf97ed44be151b662cc7dd7",
+        "runnerSha256": "9d2f47d94d3e8d28e6386ca450bec5e149afc8af4b487ecbd62040894e8cad12",
+        "checksStderrSha256": "8a7bf6c94956a36e9d3b101e4a2ccb68108a4260fc30f295989a479ef5ddd860",
+        "ownedCleanupSucceeded": true
+      },
+      "green": {
+        "historical": true,
+        "output": "/private/tmp/prisena-lifecycle-green-3-20261027",
+        "controllerSha256": "e1bfb8c17b7fe9b8aa1d6151d5fae539746bba47485d365a6b9ce71e971b7c10",
+        "resultSha256": "7e38efa7bfc4100885adaf38a79316e242a42bcfba2d7507fd343a379089f910",
+        "compileExitCode": 0,
+        "testExitCode": 0,
+        "passedGroupsBeforeFailureOrCompletion": 11,
+        "compiledSourceSha256": "e15d23266558547a549db7ad621f86192aa9b07fe5cf446c59ebfaf3da9bd8a8",
+        "testSourceSha256": "30928cb68f4068a930b2c7dfa8034068075d2d743bf97ed44be151b662cc7dd7",
+        "runnerSha256": "9d2f47d94d3e8d28e6386ca450bec5e149afc8af4b487ecbd62040894e8cad12",
+        "checksStderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ownedCleanupSucceeded": true
+      },
+      "cycle": 3
+    }
+  ],
+  "historicalControllerNote": "Earlier exact private snapshots retain the prior explicit --docker-host/ambient CLI runner. The final active runner instead requires explicit absolute CLI/socket paths; its new source hash is not attributed to earlier runs.",
+  "staticReviewCorrection": {
+    "scope": "partial independent static review; not final application/PR review",
+    "finding": "If peer closed during STARTING before the starter definitively abandons its private unstarted Thread, CLOSED fast return missed retirement.",
+    "realPublicRegression": "64 ordinary real start-close races; red3 failed the retired-owner assertion; green3 and fresh portable final pass.",
+    "joinHardening": "Only a normally returned actual join plus TERMINATED can authorize running-worker retirement; interrupted finally observation alone cannot."
+  },
+  "qualification": {
+    "concreteLocalAdmissionImplemented": true,
+    "ordinaryPipeThreadConsumersExecuted": true,
+    "countsAreMemoryPayment": false,
+    "actualDataNodeOrPeerAdapterIntegrated": false,
+    "acceptorBindStartupShutdownQualified": false,
+    "sharedThrottlersReconfigurationIntegrated": false,
+    "domainWatcherTransferQualified": false,
+    "nativeJvmByteFundingQualified": false,
+    "threadStartCloseFaultTimeoutHardDeathQualified": false,
+    "authenticationGssSaslNetworkExecuted": false,
+    "historicalInterruptedSaslValidationResumed": false,
+    "applicationAcceptance": false
+  },
+  "remaining": [
+    "root independent frozen replay and review",
+    "actual selected DataNode/Peer/Daemon/acceptor source and artifact derivative",
+    "shared real throttlers/reconfiguration/outgoing references",
+    "domain watcher ownership transfer",
+    "accepted socket/backlog/buffer/native allocation bounds",
+    "uncertain Thread constructor/start/close/interrupt and hard-death semantics",
+    "genuine ordinary/GSS coexistence and source/Reader/app gates"
+  ],
+  "earlierPortableFinalRun": {
+    "historicalObservedRun": true,
+    "output": "/private/tmp/prisena-lifecycle-final-20261027",
+    "controllerSha256": "c725ec506365c05ad5ef0f480320a155b9c7e80ecd88d08a4c027709e5ccbbde",
+    "resultSha256": "c3be17b2d5ebdc6d1636e512457bc87800e82f27d26daf3007b0484369d822a5",
+    "artifactBeforeSha256": "d75895b9897a64daf4686275bb764e684f23a40001b7a9c305388e64de2e4a5f",
+    "artifactAfterSha256": "d75895b9897a64daf4686275bb764e684f23a40001b7a9c305388e64de2e4a5f",
+    "image": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "dockerCli": "/Applications/Docker.app/Contents/Resources/bin/docker",
+    "dockerCliSha256": "65530fbf477fb91e9739c5d9e26c61908503e72cd3bb4c75374fa86440e11d7c",
+    "explicitDockerSocket": "/Users/xunixhuang/.docker/run/docker.sock",
+    "commandArguments": [
+      "run",
+      "--name",
+      "prisena-lifecycle-8bd3e98a369b",
+      "--pull",
+      "never",
+      "--label",
+      "org.prisena.lifecycle.owner=prisena-lifecycle-8bd3e98a369b",
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,size=64m",
+      "--memory",
+      "512m",
+      "--cpus",
+      "2",
+      "--pids-limit",
+      "96",
+      "--log-driver",
+      "json-file",
+      "--log-opt",
+      "max-size=1m",
+      "--log-opt",
+      "max-file=1",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-lifecycle-final-20261027-input,target=/input,readonly",
+      "--mount",
+      "type=bind,source=/private/tmp/prisena-lifecycle-final-20261027,target=/owned-output",
+      "--entrypoint",
+      "/usr/bin/timeout",
+      "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "--kill-after=5",
+      "100",
+      "/usr/bin/env",
+      "-i",
+      "PATH=/usr/bin:/bin",
+      "LANG=C.UTF-8",
+      "HOME=/tmp/lifecycle-home",
+      "/usr/bin/python3",
+      "/input/container_checks.py"
+    ],
+    "sourceSnapshotPath": "/private/tmp/prisena-lifecycle-final-20261027-input",
+    "sourceBeforeAfterEqual": true,
+    "artifactBeforeAfterEqual": true,
+    "ownedCleanupSucceeded": true,
+    "ownedContainerAbsent": true,
+    "absenceObservation": {
+      "exitCode": 1,
+      "stdout": "[]",
+      "stderr": "Error response from daemon: No such container: prisena-lifecycle-8bd3e98a369b"
+    },
+    "privateDockerConfigRemoved": true,
+    "cleanup": [
+      {
+        "action": "wait",
+        "exitCode": 0,
+        "result": "0"
+      },
+      {
+        "action": "remove",
+        "exitCode": 0
+      }
+    ],
+    "compileExitCode": 0,
+    "testExitCode": 0,
+    "groupsPassed": [
+      "PASS peer close cannot refund a live actual worker; join restores admission",
+      "PASS pre-start peer close and service stop abandon ownership and refuse later start",
+      "PASS stock TCP domain and GSS share combined capacity and a GSS subset",
+      "PASS two real acceptor threads cannot over-admit a shared slot",
+      "PASS stop stays incomplete while worker lives and becomes clean only after join",
+      "PASS listener-local stop preserves another listeners peer subset and worker ownership",
+      "PASS immutable lower limits hard maxima and owning listener identity are validated",
+      "PASS exact sixteen combined eight GSS limits refuse plus-one and reuse only retired capacity",
+      "PASS interrupted caller wait never refunds a still-live actual worker",
+      "PASS actual business worker failure remains distinct from joined resource retirement",
+      "PASS sixty-four real start-close races retire known started or unstarted ownership"
+    ],
+    "classAndModuleOrigins": [
+      "ORIGIN\torg.apache.hadoop.hdfs.server.datanode.prisena.PrisenaTransferService\tfile:/owned-output/classes/",
+      "JDK\tjava.base\tnull"
+    ],
+    "toolsSha256": {
+      "/opt/java/openjdk/bin/java": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4",
+      "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
+      "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3"
+    },
+    "classpath": [],
+    "javaModulesSha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a",
+    "javaReleaseSha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e",
+    "classesSha256": {
+      "LifecycleChecks.class": "655a86bd5eadd33cd33df29891c5c06bb719cdaa3d45dfd51717490817455262",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class": "0fb79a0892d7840fe771e1bd543564cf2f337c10ac01345bad39749b7711bb22",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class": "0e0e2f090cd1f25a43d9e6557f55d6ef959f49c5e3208ce5c7fd7126d78fecbb",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class": "edc2d387bc0ec13ebe1309533dbe08d7e05e53b9a94ebe4f5760752ee20cfe46",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class": "420668acfaafd60cf4bbf92fa89057452d46bbb088e197e55393fbf75dd5f4ba",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class": "b64df01880e2c5d5122f1b9c47da64544a35abf10d97d5577d0c5ca54a99ecab",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class": "701e8f2697b4a7ee00d9f8ff6b41101b620ff946fa7dd932f58b3d75e6710b5a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class": "e97415fea31a489dcebb2fc38ef10f4916b1370226236690d98b3dad8d31d028",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class": "f473bd522d34a63bbea5ed233aa95e128db504df2a2233624acdb9eaaa68277f",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class": "460d868d9e3d82f86d492fec685d19e2d73e5d47b85e2b1c5681c542462c399e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class": "3d2538eb4d3a29c7832af94c065afb2b36ebcf3c6f987cb78990ac8a850ece23",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class": "6afbd3a2aee388a8f9799c30e80ad02c7ab50063e52eb86ac19170b3dac8fb4e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class": "e94f6baf251868267aa83abd0be1a697aba6a1be74a101407b34886a537b30ce",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class": "ba837cf23ca50f89c51722350272226953613345c5b3c08e51b73cb9d1b1c19a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class": "ec41094b4dc6a257e9ab9fb4d43b4fa4229a16a26d52f6c9eab50af14d2f4e29"
+    },
+    "jarSha256": "d160bd9d129b27045e0b20ec2b1907bc38c0a4ff6d83922d733e3c06d23fdb0b",
+    "jarEntries": {
+      "META-INF/MANIFEST.MF": "1c6f4e45b522286f96d07855237b2a05faed9a1e5bede5be50cc3eb3bdfd79e0",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$AdmissionException.class": "0fb79a0892d7840fe771e1bd543564cf2f337c10ac01345bad39749b7711bb22",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$CloseResult.class": "0e0e2f090cd1f25a43d9e6557f55d6ef959f49c5e3208ce5c7fd7126d78fecbb",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Drain.class": "edc2d387bc0ec13ebe1309533dbe08d7e05e53b9a94ebe4f5760752ee20cfe46",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Limits.class": "420668acfaafd60cf4bbf92fa89057452d46bbb088e197e55393fbf75dd5f4ba",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$ListenerHandle.class": "b64df01880e2c5d5122f1b9c47da64544a35abf10d97d5577d0c5ca54a99ecab",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PeerState.class": "701e8f2697b4a7ee00d9f8ff6b41101b620ff946fa7dd932f58b3d75e6710b5a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$PendingTransfer.class": "e97415fea31a489dcebb2fc38ef10f4916b1370226236690d98b3dad8d31d028",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Phase.class": "f473bd522d34a63bbea5ed233aa95e128db504df2a2233624acdb9eaaa68277f",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Rejection.class": "460d868d9e3d82f86d492fec685d19e2d73e5d47b85e2b1c5681c542462c399e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Retirement.class": "3d2538eb4d3a29c7832af94c065afb2b36ebcf3c6f987cb78990ac8a850ece23",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$Role.class": "6afbd3a2aee388a8f9799c30e80ad02c7ab50063e52eb86ac19170b3dac8fb4e",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$StartResult.class": "e94f6baf251868267aa83abd0be1a697aba6a1be74a101407b34886a537b30ce",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService$TimeWait.class": "ba837cf23ca50f89c51722350272226953613345c5b3c08e51b73cb9d1b1c19a",
+      "org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.class": "ec41094b4dc6a257e9ab9fb4d43b4fa4229a16a26d52f6c9eab50af14d2f4e29"
+    },
+    "commands": [
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/java",
+          "-version"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 183,
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "b38fbed26ab8493b105dfdf4c588f483cb8a4a050bd7ce383e19fe06abf60175"
+      },
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/javac",
+          "-J-Xmx256m",
+          "--release",
+          "17",
+          "-encoding",
+          "UTF-8",
+          "-g:source,lines",
+          "-Xlint:all",
+          "-Werror",
+          "-classpath",
+          "/owned-output/classes",
+          "-d",
+          "/owned-output/classes",
+          "/input/src/org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.java",
+          "/input/tests/LifecycleChecks.java"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 0,
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/java",
+          "-Xms16m",
+          "-Xmx96m",
+          "-XX:+ExitOnOutOfMemoryError",
+          "-classpath",
+          "/owned-output/classes",
+          "LifecycleChecks"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 998,
+        "stderrBytes": 0,
+        "stdoutSha256": "344398da38ba6ff5329433e676d8bd822d68579a8f50a513fce9c56426617d53",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "arguments": [
+          "/opt/java/openjdk/bin/jar",
+          "--create",
+          "--file",
+          "/owned-output/prisena-transfer-lifecycle.jar",
+          "--date=2026-10-27T00:00:00Z",
+          "-C",
+          "/owned-output/classes",
+          "org"
+        ],
+        "exitCode": 0,
+        "stdoutBytes": 0,
+        "stderrBytes": 0,
+        "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "knownProofLimits": "Only post-test class capture; earlier host finally could lose a receipt if cleanup raised. Actual ordinary successful receipts remain historical; no fault coverage inferred."
+  },
+  "earlierVerificationSnapshot": {
+    "path": "/private/tmp/prisena-lifecycle-final-20261027/verification-at-first-freeze.json",
+    "sha256": "855a0af15ed46a605e158e935ed004e9ad480a1b334e28985c41706d51ae6e4f",
+    "originalBytesPreserved": true
+  },
+  "compilerProofRefinement": {
+    "recordedAtUtc": "2026-10-27T09:22:26.290204+00:00",
+    "exactProducedClassSet": 15,
+    "classSetAndHashCapturedBeforeAndAfterPublicTests": true,
+    "annotationProcessingDisabled": true,
+    "javaVersionExitRequiredZero": true,
+    "nestedHostCleanupSourceConfigErrorsRecordedBeforeReceipt": true,
+    "receiptWriteStorageFailureReportedWithOwnedIdentityOnStdout": true,
+    "faultInjectionOrFailurePathRuntimeQualification": false,
+    "sourceWaitRefinement": "After a successful join, wait on existing peer-close monitor rather than repeatedly rejoining a terminated Thread; same original per-call deadline, no early refund. Fresh source/classes rerun all11 normal groups."
+  },
+  "parentIndependentReplay": {
+    "status": "passed",
+    "output": "/private/tmp/prisena-lifecycle-parent-20261027-a",
+    "publicGroupsPassed": 11,
+    "currentFrozen8InputsMatch": true,
+    "sameCurrentWriter15ClassesAndProductionJar": true,
+    "sourceArtifactsClassesStable": true,
+    "ownedCompilerInspectWaitRemoveExplicitAbsence": true,
+    "pinnedJdkTools": 3,
+    "classpathExternalJars": 0,
+    "jarSha256": "29c458e85a7de2ff3b19fc4c02ccf7ca3b953b7ba40cf33059762aaa5cf08a36",
+    "receiptSha256": "226c346a06ef4b75434b8b2fe3f2b6c303f3812eccea8e0b96b86e83a0cafa89",
+    "recordSha256": {
+      "controller.json": "b9e11c01cdc1b98a69a6c77695454378027c5ac2771ae9256692342716deb9d4",
+      "result.json": "3567faff54514fd277ef4d984ae0a56be3bdec4b2a8f7beff9c496de6e563a29",
+      "artifact-before.json": "da7187f11f4bc46bcb854c9d3eabce422cc0c6a08ca092c16739d759b522ed36",
+      "artifact-after.json": "da7187f11f4bc46bcb854c9d3eabce422cc0c6a08ca092c16739d759b522ed36",
+      "classes-before.json": "3e95b02bb64167d78894d5f9242a142d4af9abbf1ed023413fc6a13cc0772a54",
+      "classes-after.json": "3e95b02bb64167d78894d5f9242a142d4af9abbf1ed023413fc6a13cc0772a54"
+    },
+    "scope": "standard-library local lifecycle only; no DataNode/auth/native/application qualification"
+  }
+}

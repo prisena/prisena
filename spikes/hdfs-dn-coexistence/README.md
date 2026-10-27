@@ -14,7 +14,12 @@ context, wrap/unwrap data, start HDFS/KDC or connect either listener. The
 [execution plan](../../docs/HDFS_IMPLEMENTATION_PLAN.md) retain all integration,
 ordinary-client, identity/protection, resource and native acceptance gates.
 
-Lifecycle, actual listener/receiver wiring, shared throttlers, transactional
+The [lifecycle module](lifecycle/README.md) adds a shared finite admission owner
+with opaque listener roles and exclusive real-worker ownership. Known peer close
+cannot refund a running worker; actual join and settled resource ownership precede
+retirement. Pure Pipe/Thread consumers qualify only that local controller.
+
+Actual listener/receiver wiring, shared throttlers, transactional whole-DataNode
 startup/drain, service identity and positive coexistence remain separate work.
 The historical replacement-class proof is unchanged. No earlier authentication
 result transfers to these component artifacts.
