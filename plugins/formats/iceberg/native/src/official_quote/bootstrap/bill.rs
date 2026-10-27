@@ -250,7 +250,7 @@ pub fn fixed_process_bill() -> Result<FixedProcessBill, BootstrapError> {
         named: true,
     })?;
     let field = pattern(PatternSource {
-        pattern_bytes: 22,
+        pattern_bytes: super::FIELD_PATTERN.len(),
         groups: 1,
         hir_nodes: 6,
         parse_calls: 1,

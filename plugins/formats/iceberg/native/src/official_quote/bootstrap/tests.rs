@@ -30,7 +30,7 @@ fn fixed_process_quote_is_allocation_free_and_names_only_source_bill_terms() {
         "source-qualified Darwin64 pthread backend"
     );
     assert_eq!(
-        bill.total, 31_510,
+        bill.total, 31_514,
         "named source families; changes require source/cohort review"
     );
 }
@@ -204,7 +204,7 @@ fn cold_child_entry() {
         FixedValidatorFacts {
             name_pattern_bytes: 106,
             name_capture_groups: 6,
-            field_pattern_bytes: 22,
+            field_pattern_bytes: 24,
             field_capture_groups: 1
         }
     );

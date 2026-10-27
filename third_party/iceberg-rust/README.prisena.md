@@ -211,9 +211,9 @@ separate source-only process owner in the native `official_quote::bootstrap`.
 Its allocation-free bill is published in a permanent `OnceLock` before first
 construction; partial initialization and poisoned-gate failures retain that
 original payment. The bill covers only the original regex-lite0.1.9 patterns
-(106/22 bytes,6/1 capture groups), their fixed parser/NFA/cache source families,
+(106/24 bytes,6/1 capture groups), their fixed parser/NFA/cache source families,
 future epsilon-stack growth and three Darwin mutex backends. On the proposed
-macOS aarch64/Rust1.98.1 cohort its source terms sum to31,510 requested bytes;
+macOS aarch64/Rust1.98.1 cohort its source terms sum to31,514 requested bytes;
 this is a source-derived candidate, not a measured usable-size/RSS allowance.
 No regex/regex-automata dependency, new direct dependency or source allowlist is
 part of this bill. Private enum field-sum ceilings and the exact standard-library
@@ -805,3 +805,17 @@ not run under Root or excluded-checks commands; both remain source-only until
 the upstream core dev-test graph is separately qualified. All new tests remain
 UNCOMPILED_UNRUN; the public fixture is semantics only, not native source/P/W or
 physical-decoder qualification.
+
+The first full native-Iceberg unit execution at63f actually observed the field
+validator's original24-byte literal, exposing an old22-byte source-count typo.
+The native pure bill now takes FIELD_PATTERN.len(), the exact same literal used
+by the unchanged original-pattern/capture-count profile guard. regex-lite's
+RegexBuilder::new owns one pattern String and build clones it into NFA, so the
+repair adds exactly2*(24-22)=4 requested bytes to field construction and the
+permanent process total. Fixed HIR/NFA/cache counts, original validators,
+serialization, input payments, unknown-profile refusals and all ownership gates
+are unchanged. No inventoried core/provider/reader source or registry archive is
+modified. The original source-only31,510 checkpoint is retained in the table
+plan as history; this correction and its existing cold allocator gates remain
+UNCOMPILED_UNRUN until fresh execution. The24/22 fact mismatch alone does not
+establish the cause of any separate Open/capture refusal.

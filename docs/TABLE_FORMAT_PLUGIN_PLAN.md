@@ -3467,3 +3467,21 @@ not run under Root or excluded-checks commands; both remain source-only until
 the upstream core dev-test graph is separately qualified. All new tests remain
 UNCOMPILED_UNRUN; the public fixture is semantics only, not native source/P/W or
 physical-decoder qualification.
+
+### Actual native-Iceberg units — fixed validator byte-count correction
+
+The63f full native-Iceberg libtest actually executed152 passing,4 failing and2
+ignored tests. All four new local-mode/entry-detail regressions passed. Three
+failures were invalid old JSON fixture declarations; the cold fixed-validator
+child actually returned24 field-pattern bytes against an old expected22. The
+production gate already compares the complete correct24-byte original Apache
+literal and capture count; it is not a22-byte rejection predicate. The pure
+process invoice did incorrectly charge22 for each of the two real pattern
+String requests. It now derives the count from the same FIELD_PATTERN literal,
+adding exactly4 bytes to field construction and total31,514. Source parser/NFA/
+cache families, process/constructor/poison ownership, per-input q and unknown-
+profile refusal remain unchanged. Existing pure-quote and cold first/repeat/
+cross-thread/concurrent/q-minus-one/poison assertions are retained with the
+correct independent24-byte facts and31,514 total. New code is UNCOMPILED_UNRUN;
+prior actual failures and all qualification limits remain. This narrow source
+price repair does not prove why separate CaptureProbe or cold Open Jobs failed.
