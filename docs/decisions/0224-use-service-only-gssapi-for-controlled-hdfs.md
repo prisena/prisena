@@ -1,3 +1,5 @@
+> **Later first-cohort algorithm policy (2026-10-27):** [ADR-0225](0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the recommended 20-only GSSAPI suite under the owner's standing configuration delegation. Its implementation/coherent qualification remains required. The original accepted ADR-0224 body below is preserved verbatim; its open algorithm question is historical.
+
 # ADR-0224: Use service-only GSSAPI for controlled HDFS
 
 - **Date:** 2026-10-27
