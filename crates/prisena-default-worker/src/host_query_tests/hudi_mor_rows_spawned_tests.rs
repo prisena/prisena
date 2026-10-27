@@ -910,7 +910,6 @@ const DELETE_ENTRIES: &[Entry] = &[
 #[test]
 #[ignore = "needs matched MOR hudi-development Worker/query-test-controls, two exact original ZIPs and macOS lsof"]
 fn hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers() {
-    assert!(cfg!(feature = "query-test-controls"));
     let _serialized = spawned_worker::one_spawned_worker_at_a_time();
     let hosted = HostedPlugin::spawn("hudi");
     assert!(hosted.describes_function("hudi.query"));

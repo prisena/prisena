@@ -1,0 +1,548 @@
+{
+  "schema": "prisena-datanode-receiver-normal-verification-v1",
+  "scope": "actual healthy Java GSS/Hadoop-control receiver, public protected stream and bounded logical parser; no HDFS storage/token/listener authority",
+  "historicalOutput": "/private/tmp/prisena-dn-receiver-normal-20261027-a",
+  "passed": true,
+  "inputCount": 31,
+  "inputBytes": 1736547,
+  "inputManifestBytes": 4954,
+  "inputManifestSha256": "cfb6e7878be2d3b1c9836f4552ee41906dfb7f1bf8357e54ccb3407db9840e5e",
+  "reviewedFreezeSha256": "fb048ea902b8cd61e051ab22e38d3e82a0ba24803d3135d1ea02c7fb57368485",
+  "publicConsumer": {
+    "schema": "prisena-receiver-normal-v1",
+    "passed": true,
+    "receiverNegotiated": true,
+    "clientNegotiated": true,
+    "terminalSuccessObserved": true,
+    "emptyCompletionObserved": true,
+    "finalClientOutputWasNull": true,
+    "readRequests": 2,
+    "readAcknowledgements": 2,
+    "adaptersReused": true,
+    "cleanEof": true,
+    "serverWorkerStarted": true,
+    "clientWorkerStarted": true,
+    "serverWorkerJoined": true,
+    "clientWorkerJoined": true,
+    "forcedWakeup": false,
+    "cleanupReturned": true,
+    "serverPeerCloseReturned": true,
+    "clientPeerCloseReturned": true,
+    "listenerCloseReturned": true,
+    "serverContextCloseReturned": true,
+    "clientContextCloseReturned": true,
+    "serverCredentialCloseReturned": true,
+    "clientCredentialCloseReturned": true,
+    "controlSent": 3,
+    "controlReceived": 3,
+    "controlBodyBytes": 1106,
+    "clientProcessingCalls": 2,
+    "clientApplicationWraps": 6,
+    "clientApplicationUnwraps": 5,
+    "firstResponseRecords": 3,
+    "secondResponseRecords": 2,
+    "maxResponseTokenBytes": 503,
+    "clientSendPlaintextLimit": 65455,
+    "serverReceiveMax": 65536,
+    "clientReceiveMax": 512,
+    "firstResponseBytes": 1025,
+    "secondResponseBytes": 33,
+    "stage": "normal-receiver-observed",
+    "failureType": "",
+    "serverStage": "receiver-normal-complete",
+    "serverFailureType": "",
+    "clientStage": "client-normal-complete",
+    "clientFailureType": "",
+    "serverGssMajor": -1,
+    "serverGssMinor": -1,
+    "clientGssMajor": -1,
+    "clientGssMinor": -1
+  },
+  "actualClassModuleOrigins": {
+    "jdk": {
+      "sun.security.jgss.krb5.Krb5Context": "file:/input/modules/java.security.jgss-prototype.jar",
+      "com.sun.security.jgss.InquireType": "file:/input/modules/jdk.security.jgss-prototype.jar",
+      "sun.security.jgss.GSSManagerImpl": "jrt:/java.security.jgss",
+      "sun.security.jgss.krb5.Krb5MechFactory": "jrt:/java.security.jgss",
+      "com.sun.security.auth.module.Krb5LoginModule": "jrt:/jdk.security.auth"
+    },
+    "receiver": {
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssDataTransferReceiver": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "d2c87e01d8b8a5a3802da63dbcf6e0debecb1c409deb649097fd0ae6e03b093d"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssParticipant": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "73dd9128ce27290b32b33d2ebed968c21370096c037022e988fab60e00af5dcc"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssProtectedInput": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "3fa8c2086cb4696a993d6921308acae1fd57dbf0aede2c99932e34a9b55debb7"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssProtectedOutput": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "4b843c6563621ad11178d6772fc86c2fff03abac553b6b7b0fe25627af365c62"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssLimits": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssFrames": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssReadInput": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f"
+      },
+      "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssWire": {
+        "origin": "file:/input/receiver/receiver.jar",
+        "jarEntrySha256": "9ba48deba00e0a8ad56ccf7aa973f4902b2a4917cec454cac5bf3b9bd2530f72"
+      }
+    },
+    "hadoop": {
+      "org.apache.hadoop.hdfs.protocol.datatransfer.IOStreamPair": {
+        "resource": "org/apache/hadoop/hdfs/protocol/datatransfer/IOStreamPair.class",
+        "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+        "classEntrySha256": "318e0f63624a45ea8a8d2453a43fff7d0df0515815df69a24053d1cf2e788138",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/hdfs/protocol/datatransfer/IOStreamPair.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+            "classEntrySha256": "318e0f63624a45ea8a8d2453a43fff7d0df0515815df69a24053d1cf2e788138"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": false
+      },
+      "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$OpReadBlockProto": {
+        "resource": "org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$OpReadBlockProto.class",
+        "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+        "classEntrySha256": "b7d650dc8ad02daa87be838b7434f03d4f0510fa2f88b170505069656efc2160",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$OpReadBlockProto.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+            "classEntrySha256": "b7d650dc8ad02daa87be838b7434f03d4f0510fa2f88b170505069656efc2160"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": false
+      },
+      "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$ClientReadStatusProto": {
+        "resource": "org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$ClientReadStatusProto.class",
+        "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+        "classEntrySha256": "c5c9edde6f04f98eb557fb4891c110bab5d3a597656d817586aefc46573e1894",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$ClientReadStatusProto.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+            "classEntrySha256": "c5c9edde6f04f98eb557fb4891c110bab5d3a597656d817586aefc46573e1894"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": false
+      },
+      "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$DataTransferEncryptorMessageProto": {
+        "resource": "org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$DataTransferEncryptorMessageProto.class",
+        "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+        "classEntrySha256": "1116d6653cad3493e9668b4a2e9d32c590d7086d46db5bba19fff82b799043fe",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$DataTransferEncryptorMessageProto.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+            "classEntrySha256": "1116d6653cad3493e9668b4a2e9d32c590d7086d46db5bba19fff82b799043fe"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": false
+      },
+      "org.apache.hadoop.hdfs.protocol.proto.HdfsProtos$ExtendedBlockProto": {
+        "resource": "org/apache/hadoop/hdfs/protocol/proto/HdfsProtos$ExtendedBlockProto.class",
+        "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+        "classEntrySha256": "f4022cfbf410d111cecb9a137d99d1ebe5e018cfaec1c3c82448d1f6904323a9",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/hdfs/protocol/proto/HdfsProtos$ExtendedBlockProto.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+            "jarSha256": "6451891f4a5fcf949b21127194d3a607d7d8d9e25b090b7c656440c6624e0fa0",
+            "classEntrySha256": "f4022cfbf410d111cecb9a137d99d1ebe5e018cfaec1c3c82448d1f6904323a9"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": false
+      },
+      "org.apache.hadoop.thirdparty.protobuf.CodedInputStream": {
+        "resource": "org/apache/hadoop/thirdparty/protobuf/CodedInputStream.class",
+        "jar": "/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+        "jarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e",
+        "classEntrySha256": "f6c21a8537f770cb79e3215b2f49ecf74bc6373ebd57b798f545037e6f5da12b",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/thirdparty/protobuf/CodedInputStream.class",
+            "jar": "/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "jarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e",
+            "classEntrySha256": "f6c21a8537f770cb79e3215b2f49ecf74bc6373ebd57b798f545037e6f5da12b"
+          },
+          {
+            "resource": "org/apache/hadoop/thirdparty/protobuf/CodedInputStream.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "jarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e",
+            "classEntrySha256": "f6c21a8537f770cb79e3215b2f49ecf74bc6373ebd57b798f545037e6f5da12b"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": true,
+        "candidateClassBytesEqual": true,
+        "samePinnedJarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e"
+      },
+      "org.apache.hadoop.thirdparty.protobuf.ByteString": {
+        "resource": "org/apache/hadoop/thirdparty/protobuf/ByteString.class",
+        "jar": "/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+        "sourceURI": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+        "jarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e",
+        "classEntrySha256": "3552bc14a68000ca9fbe541a23de4bf04f31adb7a05bbf3813cee1397755c6ae",
+        "candidates": [
+          {
+            "resource": "org/apache/hadoop/thirdparty/protobuf/ByteString.class",
+            "jar": "/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "jarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e",
+            "classEntrySha256": "3552bc14a68000ca9fbe541a23de4bf04f31adb7a05bbf3813cee1397755c6ae"
+          },
+          {
+            "resource": "org/apache/hadoop/thirdparty/protobuf/ByteString.class",
+            "jar": "/opt/hadoop/share/hadoop/hdfs/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "sourceURI": "file:/opt/hadoop/share/hadoop/hdfs/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+            "jarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e",
+            "classEntrySha256": "3552bc14a68000ca9fbe541a23de4bf04f31adb7a05bbf3813cee1397755c6ae"
+          }
+        ],
+        "identicalDuplicateExceptionApplied": true,
+        "candidateClassBytesEqual": true,
+        "samePinnedJarSha256": "b3182ff49abd6c3ee0f0504bcea027434e7f2dfd7b5cc7111c6292ba3e9f3b8e"
+      }
+    }
+  },
+  "actualProcesses": [
+    {
+      "role": "consumer-compile",
+      "pid": 8,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 8,
+      "privateDiagnosticsEmpty": true
+    },
+    {
+      "role": "database-create",
+      "pid": 22,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 22,
+      "privateDiagnosticsEmpty": false
+    },
+    {
+      "role": "client-add",
+      "pid": 23,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 23,
+      "privateDiagnosticsEmpty": true
+    },
+    {
+      "role": "client-export",
+      "pid": 24,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 24,
+      "privateDiagnosticsEmpty": false
+    },
+    {
+      "role": "acceptor-add",
+      "pid": 25,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 25,
+      "privateDiagnosticsEmpty": true
+    },
+    {
+      "role": "acceptor-export",
+      "pid": 26,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 26,
+      "privateDiagnosticsEmpty": false
+    },
+    {
+      "role": "kdc",
+      "pid": 27,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 27
+    },
+    {
+      "role": "receiver-java",
+      "pid": 28,
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "timedOut": false,
+      "processGroup": 28,
+      "privateDiagnosticsEmpty": false
+    }
+  ],
+  "consumerClassesBefore": {
+    "ReceiverNormal$FixtureConfiguration.class": {
+      "sha256": "4b97a5217812c034512c7c7752796f0b4dec8f11e942d405c502b911b11e1fbb",
+      "bytes": 2005
+    },
+    "ReceiverNormal$Worker.class": {
+      "sha256": "55eb19dcab1bb00a0a4405b724b2f48ca28181893d3c6e593914c1a4664b55c8",
+      "bytes": 1867
+    },
+    "ReceiverNormal.class": {
+      "sha256": "9d5ac2c478adae7705234a71f92d14b511c93c31eb31c858e20fa808035c59fa",
+      "bytes": 32665
+    }
+  },
+  "consumerClassesAfter": {
+    "ReceiverNormal$FixtureConfiguration.class": {
+      "sha256": "4b97a5217812c034512c7c7752796f0b4dec8f11e942d405c502b911b11e1fbb",
+      "bytes": 2005
+    },
+    "ReceiverNormal$Worker.class": {
+      "sha256": "55eb19dcab1bb00a0a4405b724b2f48ca28181893d3c6e593914c1a4664b55c8",
+      "bytes": 1867
+    },
+    "ReceiverNormal.class": {
+      "sha256": "9d5ac2c478adae7705234a71f92d14b511c93c31eb31c858e20fa808035c59fa",
+      "bytes": 32665
+    }
+  },
+  "retirement": {
+    "allOwnedChildrenWaited": true,
+    "allOwnedChildrenExitedZero": true,
+    "forcedChildTerminationObserved": false,
+    "credentialStateRemoved": true
+  },
+  "hostPostchecks": {
+    "passed": true,
+    "normalContainerExit": true,
+    "ownedCleanupSucceeded": true,
+    "ownedContainerAbsent": true,
+    "privateDockerConfigRemoved": true,
+    "sourceBeforeAfterEqual": true,
+    "snapshotBeforeAfterEqual": true
+  },
+  "receiptsSha256": {
+    "fixture-result.json": "e1e2ebeb0ccd0053c6a27015da75f0db39fbd60695c5117c190f3dcf37cd9528",
+    "controller.json": "92565c2f2fc7179c1eaf53c7106af718f4fd8d4bad9a9eda505c21404103da33"
+  },
+  "sourceInputs": {
+    "ReceiverNormal.java": {
+      "sha256": "b43049b31b5b811ce9a49d4afadcda4b925f6b9381fa957a48ae494ac923972b",
+      "bytes": 32443,
+      "mode": "0o644"
+    },
+    "SOURCE.md": {
+      "sha256": "bf52948a646f47b596a888e6081e51d75a4ba5c132dde70a73606a141e4c14e7",
+      "bytes": 4568,
+      "mode": "0o644"
+    },
+    "additional-source.json": {
+      "sha256": "dd994feb7117f445411dc8a25c8b1fdfe8f746dcf9add391350dbdcbbb932f97",
+      "bytes": 573,
+      "mode": "0o644"
+    },
+    "cohort.json": {
+      "sha256": "d070f3e2e9f64405a78afc94cc2f1b59567a8d2b972c6554e347bfd6e0a48464",
+      "bytes": 30086,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "b4c30278ac9f29441b168621166cd98fb244dd7f43246949c556c5cf39d84fdc",
+      "bytes": 35617,
+      "mode": "0o644"
+    },
+    "hadoop-cohort.json": {
+      "sha256": "70132ffa418cbadf90e59a7520ae386bf144d9d4f1c62aefecd0e89139e9e064",
+      "bytes": 69847,
+      "mode": "0o644"
+    },
+    "modules/artifact-after.json": {
+      "sha256": "73b92df7142c7477477ec9a2009cd53a0b03c82253ef00c1ece8718637ef3a1b",
+      "bytes": 63779,
+      "mode": "0o644"
+    },
+    "modules/artifact-before.json": {
+      "sha256": "73b92df7142c7477477ec9a2009cd53a0b03c82253ef00c1ece8718637ef3a1b",
+      "bytes": 63779,
+      "mode": "0o644"
+    },
+    "modules/controller.json": {
+      "sha256": "574c871bf07745d4660c969b1b4265a6f897384d8ae17111a12826ebfd755b0f",
+      "bytes": 14216,
+      "mode": "0o644"
+    },
+    "modules/java.security.jgss-prototype.jar": {
+      "sha256": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+      "bytes": 15649,
+      "mode": "0o644"
+    },
+    "modules/jdk.security.jgss-prototype.jar": {
+      "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+      "bytes": 1700,
+      "mode": "0o644"
+    },
+    "modules/parent-audit.json": {
+      "sha256": "271caa53370a91c8d6b8f73aba98809dc21ddc4bf3f00d07c64cbe935fbd33eb",
+      "bytes": 4283,
+      "mode": "0o644"
+    },
+    "modules/result.json": {
+      "sha256": "d84f289833c916170282ca182ffcfbc89c12bb3d9cbf0f6d94200ae326c7fee4",
+      "bytes": 290762,
+      "mode": "0o644"
+    },
+    "modules/source-changes.json": {
+      "sha256": "8e1de64bdc3cc67c486b9db3a2163f0a96d879ccce7819488bac989305d43774",
+      "bytes": 2808,
+      "mode": "0o644"
+    },
+    "receiver/artifact-after.json": {
+      "sha256": "545a27629b0505c06e0c4a610ca7b292d7e15418bac8135ec76814403c9763ec",
+      "bytes": 245028,
+      "mode": "0o644"
+    },
+    "receiver/artifact-before.json": {
+      "sha256": "545a27629b0505c06e0c4a610ca7b292d7e15418bac8135ec76814403c9763ec",
+      "bytes": 245028,
+      "mode": "0o644"
+    },
+    "receiver/cohort.json": {
+      "sha256": "285624becdc379ad0e901691f4ab7e49838445144c4d6b1c96e6dc28202d0a4f",
+      "bytes": 97193,
+      "mode": "0o644"
+    },
+    "receiver/controller.json": {
+      "sha256": "8066f1e71d0e7a7083f157db9c5f879ff35e694f2f2cb77272394dd01c3f2191",
+      "bytes": 53122,
+      "mode": "0o644"
+    },
+    "receiver/parent-audit.json": {
+      "sha256": "e768aac594d0f97010635d5f10fd1d86f08e95995e5eabce2fbce0512655e0fd",
+      "bytes": 13127,
+      "mode": "0o644"
+    },
+    "receiver/receiver.jar": {
+      "sha256": "7d84dd4fdb345677fd73638efbc5332b858f6c73cd1c20b5710ed991c77932eb",
+      "bytes": 60960,
+      "mode": "0o644"
+    },
+    "receiver/result.json": {
+      "sha256": "410afdd42a192adcbea63d0c4bf01df904b79d615877f56cb50307dd120bfddb",
+      "bytes": 186605,
+      "mode": "0o644"
+    },
+    "receiver/source-freeze.json": {
+      "sha256": "87e1c36bb8d6069395cb6a78def7bea67b9678bc65022b9c8d694ed3e57cddcf",
+      "bytes": 13803,
+      "mode": "0o644"
+    },
+    "reused/gss-green-cohort.json": {
+      "sha256": "1dc6400b038dd5f6019d162f5178925e71c9099895c4daa7cd5ca24b1074747a",
+      "bytes": 11635,
+      "mode": "0o644"
+    },
+    "reused/gss-green-helper.py": {
+      "sha256": "1627a020b569f8633ce3ca4ded57e03f2262660db95d948e341fe35b645f4e4a",
+      "bytes": 21474,
+      "mode": "0o644"
+    },
+    "reused/gss-green-verification.json": {
+      "sha256": "b530391bc64f69b019c6405aa7ba7a96d73d967a33f5dc148c97290b1aa76dd9",
+      "bytes": 7052,
+      "mode": "0o644"
+    },
+    "reused/healthy-red-verification.json": {
+      "sha256": "901ce9fa606faab787ed05dc516219b81528b0858915b3e8bd777eb5ff7640c3",
+      "bytes": 6139,
+      "mode": "0o644"
+    },
+    "reused/normal-helper.py": {
+      "sha256": "2f5f8c918cb721a406f5c04afa61584dd08faf706f86cdc523d0ec3e3dbea35d",
+      "bytes": 28201,
+      "mode": "0o644"
+    },
+    "reused/red-cohort.json": {
+      "sha256": "6e58e4794974d9c20212f171383438da1778b0a0e525b9b0c862850ef421bc05",
+      "bytes": 8430,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "486124f3751ac7f99afc95ff22d954fd354b7ec0676a4ad5de9e2d00700ffa34",
+      "bytes": 34362,
+      "mode": "0o644"
+    },
+    "upstream/org/ietf/jgss/GSSContext.java": {
+      "sha256": "05e36321a378040c634230c5dd0f45f2ab6249ca439c780892b658612f6afc94",
+      "bytes": 66961,
+      "mode": "0o644"
+    },
+    "upstream/org/ietf/jgss/MessageProp.java": {
+      "sha256": "797b2120134f7a86d098fde06eef0cf79067c7ee064c34eb3dc64915e4743061",
+      "bytes": 7317,
+      "mode": "0o644"
+    }
+  },
+  "core14SourceStable": true,
+  "receiverJarSha256": "7d84dd4fdb345677fd73638efbc5332b858f6c73cd1c20b5710ed991c77932eb",
+  "scopeFlags": {
+    "fullRuntimeNativeClosureQualified": false,
+    "fullAuthenticationQualified": false,
+    "hdfsExecuted": false,
+    "applicationRuntimeAdopted": false,
+    "credentialErasureQualified": false
+  },
+  "actualKdcPidOwnedSockets": [
+    {
+      "protocol": "udp",
+      "local": "0100007F:EF05",
+      "remote": "00000000:0000",
+      "state": "07",
+      "inode": "7644"
+    },
+    {
+      "protocol": "tcp",
+      "local": "0100007F:EF05",
+      "remote": "00000000:0000",
+      "state": "0A",
+      "inode": "7645"
+    }
+  ],
+  "runtimeBeforeAfterEqual": true,
+  "consumerClassBytesBeforeAfterEqual": true,
+  "receiverInputBindingsBeforeAfterEqual": true
+}

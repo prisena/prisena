@@ -137,6 +137,15 @@ interfaces are still experimental.
   use source-artifact provenance, while source witnesses retain observed origin.
   Its Open menu order is 80, following the independently introduced Hudi entry.
 
+- DuckDB P4 source candidate: explicit local metadata development selection,
+  declared Host OFD/negative-WAL lease, generic paged schemas/relations/columns
+  and normalized declared constraints. The native bridge remains non-evaluating;
+  view columns and row counts stay uncollected. Scoped ARM native metadata,
+  refusal/Open Latest, last-owner, loss/Retry and normal-Quit checks pass at
+  `b99d1001` ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
+  Automated cohorts remain separately recorded; Preview/Query are undeclared
+  and ADR-0218's native resource boundary remains Proposed.
+
 - Add neutral, bounded schema-qualified Query bindings beside the existing
   `data`/metadata layout. Database catalogs retain exact identifier components,
   plan-derived Table Bindings, quoted completion and explicit or empty defaults;

@@ -1,0 +1,10 @@
+{
+  "schema": "prisena-duckdb-native-source-v1",
+  "owned_inputs": {
+    "Cargo.toml": "99c7ed60a77a835ed5d6108f2e4cc4447917128fe72a7f2f6fa0d28f0f03879f",
+    "build.rs": "21a84359a7c4870d2624b9631ad23b949e5c8c50a50e429f4ebce2449b3e3f21",
+    "native/catalog_flags.cpp": "43894ed37da43e3c55b44b3564424a80c5d2042173cafa50b890fc1c62a51ab9",
+    "native/fd_locator.cpp": "7ce915084910296a9df8b55b45dac30b0e044b530a32acaf3991081ca644661e",
+    "native/constraints.cpp": "6719eab53ea7b33c0f5f9637ca2a98b73714237a35d89d6c1ec7459f7283c50f"
+  }
+}

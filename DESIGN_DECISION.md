@@ -33,7 +33,7 @@ Numbered navigation notices are not decision bodies.
 | Document pages, Properties and detail reads | [Plugin Document contract](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0156](docs/decisions/0156-draw-inspection-documents-as-a-spec-sheet.md), [ADR-0157](docs/decisions/0157-state-coverage-only-where-it-falls-short.md), [ADR-0158](docs/decisions/0158-state-the-routed-subjects-properties-in-a-balanced-list.md), [ADR-0159](docs/decisions/0159-drop-the-structure-overviews-table-twin.md), [ADR-0160](docs/decisions/0160-read-a-pages-detail-when-it-opens.md), [ADR-0175](docs/decisions/0175-state-each-reading-once-and-rule-one-line-listings.md), [ADR-0177](docs/decisions/0177-open-every-layer-page-with-figures-a-picture-then-details.md), [ADR-0178](docs/decisions/0178-browse-a-pages-complete-bytes-in-fixed-windows.md), [ADR-0179](docs/decisions/0179-read-a-pages-rows-while-the-preview-tool-is-shown.md), [ADR-0182](docs/decisions/0182-read-a-runs-evidence-on-its-page-and-retire-the-run-result-tool.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Semantic marks and application icon source | [Semantic Mark System](docs/SEMANTIC_MARK_SYSTEM.md), [App Icon Specification](docs/APP_ICON_SPEC.md) | [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md), [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md), [ADR-0098](docs/decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md), [ADR-0105](docs/decisions/0105-admit-the-workbench-marks-into-the-registry.md), [ADR-0111](docs/decisions/0111-give-every-outline-concept-its-own-structure-glyph.md) |
 
-## Planned DuckDB development support
+## DuckDB development stages
 
 [ADR-0210](docs/decisions/0210-add-local-readonly-duckdb-plugin.md) accepts local
 DuckDB inspection and read-only Query through the generic path. The
@@ -50,7 +50,11 @@ same plan; it grants no DuckDB reader or row capability.
 [ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
 records the generic declared standalone-file lease mechanism. Its synthetic
 tests cover exact policy/path binding, OFD lifetime and selected-namespace
-negative observations. All seven existing plugin policies remain absent.
+negative observations. Eight existing plugin policies remain absent; DuckDB
+metadata is the first declared policy, with source-bound
+[native verification](docs/research/duckdb-metadata-native-verification-20261027.md)
+at `b99d1001`. That intermediate workflow grants no row or complete native
+resource acceptance.
 [Proposed ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 separately drafts the native dependency/resource boundary; it is not adopted.
 
@@ -490,7 +494,8 @@ ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
 route for HDFS. The next provisional unreserved record is **ADR-0232**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
 ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
-DuckDB dependency boundary, and ADR-0219 is reserved for neutral database Query bindings.
+DuckDB dependency boundary, and ADR-0219 accepts neutral database Query bindings
+(merged in [#777](https://github.com/prisena/prisena/pull/777)).
 ADR-0220/0221 canonically identify the original accepted HDFS route/cohort and
 credential policies; their provisional 0210/0213 bodies remain verbatim behind
 navigation notices. ADR-0224 partially supersedes ADR-0221's delivery/cleanup route

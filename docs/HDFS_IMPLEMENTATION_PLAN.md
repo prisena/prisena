@@ -120,6 +120,20 @@ as a shipping baseline. [Build and verify separate GSS DataNode listener coexist
 continues the actual receiver/listener/shared-resource implementation; all source,
 credential, resource and native gates remain independent.
 
+## Actual receiver/source prerequisite
+
+[The GSS receiver and Hadoop dispatch derivative](../spikes/hdfs-dn-coexistence/integration/README.md)
+now pass source-bound paired compiler checks and one healthy real Java receiver
+exchange. The [ledger](../spikes/hdfs-dn-coexistence/integration/TESTING.md) retains
+the original strict warning failure, the later original-diagnostic refusal and
+the exact reviewed refinement. Owned new code remains warnings-denied. The
+normal proof covers actual final Hadoop SUCCESS, protected stream chunking/reuse,
+bounded READ/ack and normal actual cleanup with exact class/source/artifact
+bindings. It does not execute a DataNode/storage/token path or ordinary-client
+coexistence. Actual listener/bootstrap/shared-resource wiring and all full
+credential/source/resource/native/application gates remain open under
+[Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826).
+
 ## Staged implementation
 
 Each stage ends with a focused, reviewable PR. A checked library API or fixture pass does not by itself qualify its application caller. Implement only a selected route, preserve unrelated user changes, and run the smallest complete affected verification matrix before merge.

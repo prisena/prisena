@@ -1,0 +1,27 @@
+[package]
+name = "prisena-duckdb"
+version = "0.1.0"
+description = "Descriptor-owned read-only DuckDB catalog and admitted native reader"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[features]
+# Pure limits, type, identifier and managed-allocation tests compile no C++.
+# A future native plugin must select this feature explicitly.
+default = []
+native = ["dep:libduckdb-sys", "dep:libc", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:cc"]
+
+[dependencies]
+libduckdb-sys = { version = "=1.20000.0", default-features = false, features = ["bundled", "capi-v1"], optional = true }
+libc = { version = "0.2", optional = true }
+arrow-array = { workspace = true, optional = true }
+arrow-buffer = { version = "=59.3.0", optional = true }
+arrow-schema = { workspace = true, optional = true }
+
+[build-dependencies]
+cc = { version = "1.4.0", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }

@@ -42,6 +42,14 @@ metadata only ([record](docs/research/hudi-active-metadata-native-verification-2
 the earlier properties-only `c64fb874` record remains separate. No Hudi write or
 Generate capability is planned.
 
+The local read-only `duckdb-development.json` selection opens Host-leased
+checkpointed files and projects a paged generic catalog. Its scoped ARM native
+metadata workflow passes at `b99d1001`, including source/refusal/lifetime and
+normal-Quit checks ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
+Preview and shared-DataFusion Query remain P5 stages; native heap/RSS remains
+unqualified under proposed ADR-0218. See the [execution plan](docs/DUCKDB_PLUGIN_PLAN.md);
+Parquet remains the default product.
+
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
 > workflows in the development application; it does not imply a production

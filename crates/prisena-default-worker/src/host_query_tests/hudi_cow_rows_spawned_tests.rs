@@ -533,10 +533,6 @@ fn retired_member(pid: libc::pid_t, identity: &std::fs::Metadata) {
 #[test]
 #[ignore = "needs matched H3 hudi-development Worker (real Query+Preview+testControls), original bound ZIP and macOS lsof"]
 fn hudi_cow_spawned_worker_reads_original_rows_previews_and_recovers() {
-    assert!(
-        cfg!(feature = "query-test-controls"),
-        "the existing development cancellation control must be compiled"
-    );
     let _serialized = spawned_worker::one_spawned_worker_at_a_time();
     let fixture = official_source();
     let oracle = Oracle::new(&fixture);

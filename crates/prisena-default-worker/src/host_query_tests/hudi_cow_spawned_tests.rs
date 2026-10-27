@@ -508,7 +508,7 @@ fn hudi_cow_spawned_worker_binds_original_selected_members_refuses_and_recovers(
     );
 }
 
-// H3 companion: real rows/Preview require their separately qualified build.
-#[cfg(feature = "query")]
+// H3 companions exercise real development cancellation on the matched Worker.
+#[cfg(all(feature = "query", feature = "query-test-controls"))]
 #[path = "hudi_cow_rows_spawned_tests.rs"]
 mod rows_gate;

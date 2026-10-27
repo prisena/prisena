@@ -8,9 +8,9 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 
 The tested tools are Bun 1.4.2 (`package.json`) and Rust 1.98.1
 (`rust-toolchain.toml`). The root manifest and lockfile select published
-DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and twelve affected
+DataFusion 55.1.0 with Arrow/Parquet 59.3.0. Whole-app builds and affected
 engine-dependent packages require Rust 1.95: default Worker, Parquet leaf,
-plugin SDK, Query and all eight native plugin crates. Unaffected leaf/Host
+plugin SDK, Query, DuckDB leaf and the native plugin crates. Unaffected leaf/Host
 packages retain their declared floors; checks use the pinned 1.98.1 toolchain.
 Arrow/Parquet 60 is a separate, incompatible engine migration. See
 [ADR-0161](decisions/0161-upgrade-the-published-engine-and-toolchains.md) and
@@ -127,13 +127,22 @@ passes; minimum-window Raw scrolling remains excluded. [The current-source recor
 keeps exact commands, hashes and earlier partial results separate; this remains
 dependency compatibility, with production table rows None.
 
-### Planned DuckDB development selection
+### DuckDB metadata development selection
 
-[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) targets a separate local read-only
-development selection after dependency/source probes and adoption. There is
-no DuckDB build configuration or application dependency yet. Its reader must
-preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
-dependency policy; the plan does not authorize an engine upgrade.
+[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) has an explicit selection at
+`build-configs/duckdb-development.json`: Parquet plus DuckDB Open/Metadata
+Preview, with Query and Generate available for Parquet only. Its exact bundled
+leaf remains under proposed ADR-0218. A source-bound signed ARM pair passes the
+[scoped native metadata workflow](research/duckdb-metadata-native-verification-20261027.md)
+at `b99d1001`; its Mach-O/archive minimum is macOS 26.0 and actual GUI execution
+is on 27.0.1 ARM. Automated cohorts, Intel/native-26 execution and resource
+adoption retain their separate scope. DuckDB Preview/Query are undeclared;
+DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged. This historical
+`b99d1001` cohort does not qualify the current rebased application composition.
+Application/native verification of the rebased composition remains pending.
+The bundled native build must retain Tauri’s deployment target. For standalone
+macOS 26 qualification, explicitly set `MACOSX_DEPLOYMENT_TARGET=26.0`; an unset
+value can select the host SDK’s newer default and does not establish that floor.
 
 #### Current table source — scoped f985 native verification and passing matrix composition
 
@@ -484,6 +493,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `hudi-development.json` | `parquet` and Hudi Open with candidate COW/MOR Data Preview/read-only Query. Coherent five-library tests868/0 and all-target strict pass; actual Some/backend, closed Worker and matched App/native qualification remain pending. `4fc02769` [qualification](research/hudi-active-metadata-native-verification-20261027.md) remains metadata-only; `c64fb874` remains properties-only. Generate is Parquet-only; development `testControls` remain selected |
+| `duckdb-development.json` | `parquet` and Host-leased DuckDB Open/Metadata Preview; historical scoped ARM native workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)). Current rebased composition is unqualified. Query and Generate remain Parquet-only; DuckDB P5/resource gates remain separate |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and local `paimon` Open/Metadata Preview/finite logical Data Preview/Query through five Functions. The512 MiB/K1, thread1/partition1/batch256 local development profile has [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md), with separately labelled Rust/wire/confined evidence. Query-disabled selection keeps four Functions including Preview. Generate applies only to Parquet; controls remain development-only. Unlisted profiles, remote/write/catalog and release scope remain outside this acceptance. |
@@ -700,8 +710,8 @@ operation contract's semantic revisions, not the descriptor, so it stayed v3.
 Optional native Open `localFileReadLease` policy changes the Rust operation
 catalog and adds the `declared-local-file-read-lease-admission` semantic revision.
 The native source declaration's optional `native.fileReadLease` is generated
-into the SDK manifest; current plugins emit `None` for this separate file-lease
-field. Regenerate with
+into the SDK manifest; the eight existing plugins emit `None`, while the
+DuckDB metadata candidate declares its exact lease policy. Regenerate with
 `bun run format-plugins:write` and `bun run wire:write`. No protobuf source grant,
 WebView request or sandbox profile is widened; protocol stays v3. The exact
 contract/build identity changes, so native acceptance requires a fresh paired

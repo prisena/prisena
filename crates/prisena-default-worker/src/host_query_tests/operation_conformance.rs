@@ -52,6 +52,18 @@ fn case(key: &'static str, class: OperationClassV1, exercise: Exercise) -> Opera
 fn driver(plugin: &str) -> Driver {
     use OperationClassV1::{LiveRead, RetainedProjection};
     match plugin {
+        #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+        "duckdb" => Driver {
+            source: "duckdb-metadata-small.duckdb",
+            rows: 0, // Unused: this metadata-only declaration admits no rows.
+            open: "duckdb.open.v1",
+            query_tables: &[],
+            cases: vec![case(
+                "duckdb.catalog.v1",
+                RetainedProjection,
+                duckdb_catalog,
+            )],
+        },
         #[cfg(feature = "plugin-paimon")]
         "paimon" => Driver {
             source: "paimon-standard-v1/append",
@@ -463,6 +475,11 @@ fn table_local_limit_refusals_recover_same_session(
 #[test]
 fn every_compiled_operation_has_a_successful_semantic_fixture() {
     for plugin in crate::plugin_factories::COMPILED {
+        // The native process-wide four-database cap also applies to this
+        // ordinary Host path; serialize with the real DuckDB ownership tests.
+        #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+        let _duckdb_serial = (plugin.manifest.id == "duckdb")
+            .then(|| super::duckdb_documents::NATIVE.lock().unwrap());
         let driver = driver(plugin.manifest.id);
         let assembly = crate::ServedPlugin::Declared(plugin)
             .assemble(&native_platform())
@@ -714,6 +731,75 @@ fn hudi_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarat
                 "real v6 COW fixture record identities are distinct"
             );
         },
+    );
+}
+
+#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+fn duckdb_catalog(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    fn rows(page: &Page, expected: u64) -> &[Vec<Value>] {
+        let Block::Table { rows, total, .. } = &page.blocks[0] else {
+            panic!("the retained catalog must expose its real native declarations");
+        };
+        assert_eq!(*total, Some(expected));
+        assert_eq!(rows.len(), expected as usize);
+        rows
+    }
+    fn code(value: &Value) -> &str {
+        let Value::Code { value, .. } = value else {
+            panic!("native identifiers must remain complete Code values");
+        };
+        value
+    }
+    let schemas = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"schemas"}),
+        "schemas",
+    );
+    let mut names = rows(&schemas, 2)
+        .iter()
+        .map(|row| code(&row[1]))
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, ["main", "模式\"catalog"]);
+
+    let tables = page(
+        hosted,
+        session,
+        operation,
+        json!({"section":"tables"}),
+        "tables",
+    );
+    let rows = rows(&tables, 4);
+    let mut identifiers = rows
+        .iter()
+        .map(|row| (code(&row[1]), code(&row[2])))
+        .collect::<Vec<_>>();
+    identifiers.sort_unstable();
+    assert_eq!(
+        identifiers,
+        [
+            ("main", "parent"),
+            ("main", "parent_view"),
+            ("main", "子\"δ"),
+            ("模式\"catalog", "data"),
+        ]
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row[3] == Value::text("View"))
+            .count(),
+        1
+    );
+    assert!(
+        rows.iter()
+            .all(|row| matches!(row[5], Value::Absent { .. }))
     );
 }
 

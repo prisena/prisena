@@ -382,6 +382,36 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "levels": []
 } as const);
 
+export const PLUGIN_MANIFEST_DUCKDB = Object.freeze({
+  "id": "duckdb",
+  "providerId": "prisena.plugin.duckdb.v1",
+  "formatId": "duckdb",
+  "targetKind": "duckdbFile",
+  "targetShape": "file",
+  "capabilities": [
+    "open",
+    "metadataPreview"
+  ],
+  "functions": [
+    "duckdb.catalog",
+    "duckdb.open",
+    "duckdb.recognize"
+  ],
+  "open": {
+    "label": "app.duckdbFile",
+    "hint": "app.duckdbLocalHint",
+    "icon": "dataFile",
+    "order": 90,
+    "picker": "file",
+    "start": null,
+    "progress": null
+  },
+  "frontend": null,
+  "generator": null,
+  "querySettings": [],
+  "levels": []
+} as const);
+
 /**
  * Every declared plugin in `open.order`, for build tooling and types. The
  * application reads the selected subset from `src/buildSelection.ts`.
@@ -395,6 +425,7 @@ export const PLUGIN_MANIFESTS = Object.freeze([
   PLUGIN_MANIFEST_ICEBERG,
   PLUGIN_MANIFEST_HUDI,
   PLUGIN_MANIFEST_PAIMON,
+  PLUGIN_MANIFEST_DUCKDB,
 ] as const);
 
 export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];

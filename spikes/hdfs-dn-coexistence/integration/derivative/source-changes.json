@@ -1,0 +1,26 @@
+{
+  "schema": "prisena-hdfs-gss-read-dispatch-source-v1",
+  "hadoopCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "scope": "actual DataXceiver/Receiver source handoff only; no enabled listener/bootstrap/shared-resource/coexistence qualification",
+  "files": [
+    {
+      "path": "org/apache/hadoop/hdfs/server/datanode/DataXceiver.java",
+      "repositoryPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java",
+      "originalSha256": "f3a782585c96578906f26a1d8264a2d135c9ce4fdf9d15e4da6e33b4bc7da796",
+      "modifiedSha256": "0b2d88b0b2ce053f586ef4a92affcec8b67b82553808ab3047218001e8411a95",
+      "originalBytes": 59783,
+      "modifiedBytes": 62083,
+      "mode": "0644"
+    },
+    {
+      "path": "org/apache/hadoop/hdfs/protocol/datatransfer/Receiver.java",
+      "repositoryPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocol/datatransfer/Receiver.java",
+      "originalSha256": "ae5e2bdb68a51c8129485cc88feb0638d11e13e34516b133ecb437480e29f63e",
+      "modifiedSha256": "68dc9cdaeb66ec995e324c52dde11bef91eb1225ae1bc12e60a1931f03204c08",
+      "originalBytes": 14033,
+      "modifiedBytes": 14235,
+      "mode": "0644"
+    }
+  ],
+  "patchSha256": "a72dc1f3d1191126c763e0688b6cb2ac2c5697120d32b196f61f5a426742c302"
+}

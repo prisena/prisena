@@ -49,6 +49,7 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-avro` (Avro compatibility surface and fixture generator),
   `prisena-iceberg` (bounded selected-JSON metadata declarations),
   `prisena-hudi` (bounded properties/timeline/COW declarations; no source/row authority),
+  `prisena-duckdb` (descriptor-owned native metadata candidate),
   `prisena-delta` (bounded JSON and optional checkpoint metadata replay),
   `prisena-paimon` (bounded JSON/OCF metadata protocols and file reconciliation), and
   `prisena-capture`/`prisena-csv` (bounded capture and
@@ -61,7 +62,7 @@ build contracts; consult the ledger when reviewing that migration.
   the one plugin guide, before changing plugin composition, Worker ownership,
   Inspection Document presentation, or Run presentation. Every plugin is
   presented through its
-  Inspection Document. Eight `plugins/formats/<id>/plugin.json` documents
+  Inspection Document. Nine `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v10`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
   SQL defaults; `csv`, a development-only plugin with no frontend module
@@ -81,11 +82,22 @@ build contracts; consult the ledger when reviewing that migration.
   `hudi` selects bounded local Open, COW/MOR Preview and read-only Query
   (`build-configs/hudi-development.json`); implemented subsets and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
+  `duckdb` is the local metadata development plugin
+  (`build-configs/duckdb-development.json`), with scoped ARM native metadata
+  acceptance at `b99d1001` in `docs/research/duckdb-metadata-native-verification-20261027.md`.
+  Preview/Query and native resource adoption remain separate gates.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
   (`plugins/formats/<id>/native`, built on `crates/prisena-plugin-sdk`), one
   `plugin-<id>` feature line and, optionally, a frontend module.
+- **DuckDB:** before changing its native dependency, descriptor locator,
+  metadata/constraint bridge, adapters, rows or acceptance, read
+  `docs/DUCKDB_PLUGIN_PLAN.md` and `crates/prisena-duckdb/README.md`.
+  Proposed ADR-0218 owns the exact bundled/private-C++ candidate and explicit
+  unqualified native heap/read boundary. Consult the source-bound native
+  metadata record for completed application checks; Preview/Query and full
+  resource acceptance remain separate.
 - **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
   Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
   Git branch `archive/v1-formats-20260926` with their adoption decisions

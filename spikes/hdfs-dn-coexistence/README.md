@@ -23,3 +23,12 @@ Actual listener/receiver wiring, shared throttlers, transactional whole-DataNode
 startup/drain, service identity and positive coexistence remain separate work.
 The historical replacement-class proof is unchanged. No earlier authentication
 result transfers to these component artifacts.
+
+The [GSS receiver integration module](integration/README.md) now implements the
+actual participant/control/protected-stream interface and a narrow real Hadoop
+DataXceiver/Receiver source derivative. Its [verification ledger](integration/TESTING.md)
+records source-bound compiler controls and one genuine healthy Java receiver
+exchange, including final Hadoop SUCCESS, bounded READ/ack, chunking/reuse and
+actual cleanup. These artifacts do not enable the new DataNode listener or
+qualify HDFS storage/token authorization, ordinary-client coexistence, full
+source/resource/native or application gates.

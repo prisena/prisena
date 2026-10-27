@@ -1,8 +1,9 @@
 # ADR-0218: Select bundled DuckDB with an explicit native resource boundary
 
 - **Status:** Proposed on 2026-10-26. Dependency and resource-risk review is
-  pending. This record changes no application dependency, selection, capability
-  or release acceptance and does not supersede an accepted decision body.
+  pending. A metadata-only implementation candidate now adds the optional
+  bundled dependency and development selection; this proposal does not accept
+  its application/native or release gates and supersedes no accepted body.
 - **Related:** [DuckDB scope](0210-add-local-readonly-duckdb-plugin.md),
   [descriptor authority](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
   [Worker confinement](0167-confine-each-worker-process-with-a-seatbelt-profile.md),
@@ -63,6 +64,87 @@ are recorded in the [P1 source record](../../spikes/duckdb-readonly/README.md#so
 and [upstream sys manifest](https://github.com/duckdb/duckdb-rs/blob/v1.20000.0/crates/libduckdb-sys/Cargo.toml).
 Changing this pin, features, source, native label or engine cohort needs a new
 reviewed dependency decision and repeated artifact gates.
+
+### Private descriptor locator and targeted column metadata
+
+The candidate adds a private C++ descriptor locator and metadata bridge
+alongside the unmodified bundled core. Open, configuration and future scans
+retain public C API v1; before Open the exact opaque v1 config is borrowed as
+the pinned `DBConfig` to install the locator. These are additional reviewed C++
+ABI boundaries, not an adoption of C API v2 or a patch/fork of the engine.
+Their sources and build recipe are inventoried in the
+[leaf](../../crates/prisena-duckdb/README.md). The exact sys dependency publishes
+its bundled header directory through `DEP_DUCKDB_INCLUDE`; the bridge uses those
+headers, the same static core, compiler/standard library, target, C++17 mode and
+DEBUG/NDEBUG cohort. An actual matching compile/link and native fixture are
+required; matching source layouts alone do not establish ABI compatibility.
+
+Darwin libc `realpath("/dev/fd/N")` can rewrite the final component to the
+original basename. Depending on ambient scratch/directory permissions, a direct
+default-filesystem Open can fail or identify another live FD for a numeric
+basename. A passed descriptor experiment under one profile is insufficient to
+make path normalization a source-identity proof.
+
+Before native Open, inject `VirtualFileSystem` with a closed `LocalFileSystem`
+subclass as its default. Preserve the required local-filesystem identity: the
+pinned database code casts to `VirtualFileSystem` and otherwise installs an
+unrestricted local fallback. The subclass canonicalizes only the exact held
+numeric `/dev/fd/N` and its three fixed admitted-absent WAL suffixes, without
+`realpath`. It opens only that exact main FD with closed read-only flags through
+the unmodified Local implementation's direct `open`; actual handle reads/stats
+remain native FD operations. It refuses mmap, every mutation, directory/glob
+access and other named paths. WAL null-if-missing probes return absence only
+under the separately required Host namespace admission below. This is not a
+general filesystem, a source-parent grant or a recovery implementation.
+
+The original Rust FD owner precedes config injection and survives config moves,
+all native aliases and native teardown. The bridge rechecks RO/regular kind,
+device/inode/size at binding and device/inode on each main open. The opened
+database's reported path is independently checked before catalog publication;
+that final check supplements the closed locator rather than replacing it.
+An ordinary `Arc<File>` does not prove the Host's OFD/negative-sibling admission.
+The eventual adapter must bind the trusted declared admission before calling
+the leaf; no marker may be manufactured merely from a raw file.
+
+The public v1 table-description API performs a targeted base-table lookup and
+provides count/name/type, but has no authoritative generated-column flag.
+`has_default` does not distinguish an ordinary column from a generated column.
+The global `duckdb_columns()` helper binds view entries before a SQL filter can
+exclude them. Neither a qualified call with WHERE nor SQL-text pattern matching
+is an acceptable replacement for targeted metadata admission.
+
+The bridge borrows the exact live v1 connection under its native call scope. It
+uses a transaction/context lock and typed `TABLE_ENTRY` lookup for only the
+admitted catalog/schema/table. It checks exact spelling, all three object OIDs,
+read-only/noninternal/nontemporary status and logical column count before copying
+generated/default booleans into caller-owned storage for at most 64 columns.
+It does not execute SQL, bind a view, reopen a path or return any C++ object.
+Every native exception becomes one fixed bounded status/diagnostic. Rust checks
+the initialized output layout, status, count and boolean values before retaining
+metadata. Native lookup/context allocations remain inside the explicit
+unqualified C++ boundary below. Stored expressions are not evaluated.
+
+The pinned legacy v1 VARCHAR getter computes length using `strlen`. The fixed
+catalog projections must also return the original byte count from fully
+qualified `octet_length(encode(name))`, and Rust must compare it before accepting
+or copying a catalog/schema/table/view identifier. The bridge rejects embedded
+NUL in the original native column name before the description C-string getter
+is used. A malformed name must fail admission rather than silently identify a
+different object.
+
+The target-only bounded metadata boundary also admits normalized declared
+NOT NULL, grouped UNIQUE/PRIMARY KEY, FOREIGN KEY and CHECK constraints from the
+same typed table's parsed `GetConstraints()`. Preserve each constraint and its
+column associations; group membership is not per-column uniqueness. Serialize
+declarations without binding/evaluating them, admit caller-owned bounded UTF-8
+storage, and label it normalized metadata rather than raw source DDL or observed
+data. The P4 source candidate now wires this extension through two sizing/copy
+passes with caller-managed POD/text buffers, 64 raw native constraints per table
+(before derived-backreference filtering), 4,096 retained declarations overall,
+4 KiB fields and the existing 8 MiB aggregate copied-metadata ceiling. CHECK
+column dependencies remain uncollected. Scoped native leaf and in-process
+Host/Worker metadata tests now pass; they do not replace the pending paired
+artifact/application workflow or accept this proposal.
 
 ### Source and native ownership
 
@@ -125,7 +207,9 @@ account-zero. A source-size witness is not a bytes-read counter. This is a
 proposed risk boundary requiring review, not a claim of a fully bounded native
 reader or an exception silently granted by the earlier plan.
 
-The proposed initial hard ceilings below are unimplemented and unverified.
+The proposed initial hard ceilings below are represented in the isolated leaf
+candidate; application selection, scan execution and native acceptance remain
+unimplemented or unverified as stated in the leaf guide.
 Freeze them with each operation, apply any stricter existing Job policy and
 refuse before exceeding managed bounds; never publish a truncated callable
 catalog as complete.
@@ -138,7 +222,7 @@ catalog as complete.
 | Managed live storage | 64 MiB per Open/retained catalog; 16 MiB per scan for actual managed decoder, batch, error and control storage |
 | Copied scan output | At most 8,192 rows and 1 MiB of actual admitted Arrow buffers per batch; at most 4,096 bytes per variable cell |
 | Initial row conversion | BOOLEAN, BIGINT, DOUBLE, VARCHAR, BLOB and NULL only; other types remain declared metadata with explicit row unavailability |
-| Concurrency | Four native database owners per Worker; one active native call per database; one native engine thread per owner |
+| Concurrency | Four native database owners per Worker; one active ordinary native call per database; independent connection/cursor per scan; one native engine thread per owner |
 | Native configuration | 64 MiB buffer-manager allowance per database; no temporary spill; required security settings verified and configuration locked |
 | Time | 10-second cooperative Open/catalog deadline, 5-second native statement setting, and the stricter current Job/Query deadline; actual stop/interrupt/drain before capacity return |
 
@@ -148,6 +232,15 @@ interruptible connection; no hard Open deadline is inferred from the statement
 setting. A failed or canceled operation must drain, or reach the existing
 Worker fencing/reap outcome, before its capacity is reusable. Native OOM,
 crash, excess heap and OS resource pressure remain development risks.
+
+The candidate charges raw Rust allocation layouts before allocation and keeps
+the original data debit through every raw Arrow Buffer alias. Arrow 59.3 and
+standard-library Arc control allocations use a source-qualified conservative
+retained reservation; it is not refunded at payload Drop before the Arc node is
+physically retired. This reservation accumulates until its account is retired,
+is reported separately and can refuse later allocations. It does not establish
+managed account-zero or reusable P/W credit. No existing blocking-source helper
+or Query funding contract is changed by this candidate.
 
 Only fixed internally constructed, catalog-identity-checked SQL may reach
 DuckDB. Bind metadata values, quote each admitted identifier component, refuse

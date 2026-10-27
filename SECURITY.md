@@ -186,8 +186,10 @@ snapshot. Tokens remain private native capabilities and are redacted in Debug.
 Source release drops the consumed extension and fences new reads/publication;
 it cannot recall opened descriptors or copied bytes. Overlapping grants can
 keep the same subtree readable to the process after one Session releases it.
-The optional native Open file-lease policy is currently enabled only by
-synthetic tests. The Host acquires a real shared OFD lease on a read-only,
+The optional native Open file-lease policy is enabled by the DuckDB metadata
+declaration; eight existing declarations omit it. Its scoped local ARM native
+[verification](docs/research/duckdb-metadata-native-verification-20261027.md)
+binds source `b99d1001`. The Host acquires a real shared OFD lease on a read-only,
 nlink-one regular file, checks the frozen byte cap and finite no-follow exact
 suffix observations, and revalidates before any right is sent. The original
 admission deadline cannot be renewed. Its pinned parent FD remains Host-only;
@@ -195,9 +197,14 @@ the Worker receives the original source OFD and checks kind/access mode/cap.
 The policy covers its selected parent/basename namespace and cooperating writers,
 not object-global WAL absence or historical/out-of-namespace recovery. It is
 neither an atomic filesystem snapshot nor a defense against uncooperative
-in-place writes. All current plugin policies remain absent; proposed
+in-place writes. Accepted
 [ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
-grants no application DuckDB dependency or row authority.
+owns this source mechanism. The metadata workflow grants no DuckDB row authority.
+The native dependency/resource boundary in proposed
+[ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+remains unaccepted: C++ heap/RSS and physical-read volume are unmeasured, and the
+buffer-manager setting is not a hard memory ceiling. P5 rows and broader
+resource/release adoption remain separate gates.
 Remote reading
 Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
