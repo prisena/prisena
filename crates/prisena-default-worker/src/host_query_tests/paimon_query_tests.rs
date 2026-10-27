@@ -701,14 +701,20 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
         let (session, opened) = open(&hosted, &source, profile).unwrap();
         assert_eq!(opened.overview.query_columns, ["id", "value"]);
         let before = projected(&hosted, &session, json!({"section":"files"}));
-        let result = claimed(
-            &hosted,
-            &ledger,
+        // The real child owns its Task/account. Use its terminal/result
+        // path, as above, rather than an in-process ledger observer.
+        let result = hosted.claim_function_query_with(
+            "paimon.query",
             &session,
             "SELECT * FROM data ORDER BY id",
             "off",
         );
         assert_eq!(result_rows(&result), pk_reference_rows(profile));
+        assert_eq!(result.plan_phases().len(), 4);
+        assert_eq!(
+            hosted.workbench.ownership_snapshot().fetched_result_bytes,
+            0
+        );
         assert_eq!(
             projected(&hosted, &session, json!({"section":"files"})),
             before
