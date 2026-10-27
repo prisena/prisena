@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify finite HDFS mixed-peer presence: two ordinary and two GSS clients finish
+  real oracle reads, retain four established connections in two passive censuses,
+  then all20 owned children exit normally. The [source-bound ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/VERIFICATION.md)
+  records the409ms phase and exact sources/runtime/cleanup. Shared-resource
+  concurrency, restart, full credential/source/native and application gates remain open.
+
 - Verify finite ordinary HDFS TCP reuse through two complete first-block reads,
   actual worker identity, both PID-owned socket inodes and normal owned shutdown.
   Preserve the new fixture's failed-first A–C and successful D in its

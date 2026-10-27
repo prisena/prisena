@@ -1,0 +1,201 @@
+{
+  "schema": "prisena-overlap-host-source-fragments-v1",
+  "status": "source-only-unbound-unexecuted",
+  "completeOriginalSource": {
+    "path": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/run_fixture.py",
+    "sha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+    "bytes": 55845,
+    "mode": "0o644"
+  },
+  "fragments": [
+    {
+      "kind": "new-source-only",
+      "label": "header-constants",
+      "outputStartByte": 0,
+      "bytes": 1849,
+      "sha256": "394ea939d96d9bebd5fb8aeb4014465b5371b0c37964e6d95950ed0956f2e732"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-E-bootstrap-read-json-definition-helpers",
+      "source": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/run_fixture.py",
+      "sourceSha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "sourceStartByte": 1378,
+      "sourceEndExclusiveByte": 3194,
+      "originalBytes": 1816,
+      "originalSha256": "6a2416c3f111e2c24a5a6b9fc53c191240fb609ec64ee267b7b40a25fd88d208",
+      "outputStartByte": 1849,
+      "bytes": 1816,
+      "sha256": "6a2416c3f111e2c24a5a6b9fc53c191240fb609ec64ee267b7b40a25fd88d208",
+      "edits": []
+    },
+    {
+      "kind": "new-source-only",
+      "label": "fixed-own-module-admission",
+      "outputStartByte": 3665,
+      "bytes": 6388,
+      "sha256": "9ca274f1ea5ae6e2fff62f46a45d7f21e0d9ad7da7a68de2c1df9d93eab061ac"
+    },
+    {
+      "kind": "edited-original-fragment",
+      "label": "E-exact-H105-collection-plus-bounded-new-snapshot",
+      "source": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/run_fixture.py",
+      "sourceSha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "sourceStartByte": 7175,
+      "sourceEndExclusiveByte": 10540,
+      "originalBytes": 3365,
+      "originalSha256": "e9e4dc6a92c8e51ccbbf36bf3a7ea2bd420b09cb868e2dc5b6ed053492f9ea4c",
+      "outputStartByte": 10053,
+      "bytes": 3391,
+      "sha256": "0015bc32284d5d58f5f2df5ee9d724d8b70b95b84e9fd50ca8c5f3edfcddda03",
+      "edits": [
+        {
+          "before": "check(len(h_facts) + len(paths) + 2 <= 512, 'combined source file-count bound')",
+          "after": "check(len(paths) <= 128 and len(h_facts) + len(paths) + 2 <= 512, 'combined source file-count bound')",
+          "occurrences": 1
+        },
+        {
+          "before": "'frozen new source binding differs'",
+          "after": "'frozen-overlap-source-binding-differs'",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "kind": "new-source-only",
+      "label": "admitted-codec-delegates",
+      "outputStartByte": 13444,
+      "bytes": 273,
+      "sha256": "7937c715abedaef3505b1d496d434a9fedc25383a8009020f3076dded81bb6b9"
+    },
+    {
+      "kind": "new-source-only",
+      "label": "fixed-combined-child-record-validation",
+      "outputStartByte": 13717,
+      "bytes": 5563,
+      "sha256": "53ad36f68fc12fe30b03ef856cc6245bf7a961551d118e6fdf6d58687b0f148f"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-E-inherited-runtime-seed-and-source-checks",
+      "source": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/run_fixture.py",
+      "sourceSha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "sourceStartByte": 24451,
+      "sourceEndExclusiveByte": 29220,
+      "originalBytes": 4769,
+      "originalSha256": "f5665d1e949ca1f859fe7b305a1212eb281f4822a71a7fc2d250b5608c5d6a20",
+      "outputStartByte": 19280,
+      "bytes": 4769,
+      "sha256": "f5665d1e949ca1f859fe7b305a1212eb281f4822a71a7fc2d250b5608c5d6a20",
+      "edits": []
+    },
+    {
+      "kind": "new-source-only",
+      "label": "fixed-four-peer-census-and-timing-validation",
+      "outputStartByte": 24049,
+      "bytes": 6082,
+      "sha256": "6ef03f6977d0105b827e8520d7b7c56a5ebdfc8ee231bfb5402d07672721cf18"
+    },
+    {
+      "kind": "new-source-only",
+      "label": "fixed-runtime-result-validation",
+      "outputStartByte": 30131,
+      "bytes": 12234,
+      "sha256": "85ebb447cc07d1866abd3c2a1c9bb4ad58493443aa681ce6d9e668c24bb0168c"
+    },
+    {
+      "kind": "edited-original-fragment",
+      "label": "E-flat-output-validation",
+      "source": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/run_fixture.py",
+      "sourceSha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "sourceStartByte": 42900,
+      "sourceEndExclusiveByte": 44576,
+      "originalBytes": 1676,
+      "originalSha256": "30baf4da6e759e9daea16d56a092211c3ff46140e7d2a5eb07b032d0e8644d5d",
+      "outputStartByte": 42365,
+      "bytes": 1678,
+      "sha256": "858285e5f05927efe6e987b3e2c7cd100600b290cffc430ab24b1d4441187aff",
+      "edits": [
+        {
+          "before": "'only structured reuse result and source-only compiler output allowed'",
+          "after": "'only-structured-overlap-result-and-source-only-compiler-output-allowed'",
+          "occurrences": 1
+        }
+      ]
+    },
+    {
+      "kind": "new-source-only",
+      "label": "E-owned-Docker-main-controlled-overlap-edits",
+      "outputStartByte": 44043,
+      "bytes": 11868,
+      "sha256": "07705155331d856515f4cf5e6ef18dd6f3c00131040e967e7f262d6bc01d9a5f"
+    }
+  ],
+  "mainDerivativeEdits": [
+    {
+      "before": "'-reuse-input'",
+      "after": "'-overlap-input'"
+    },
+    {
+      "before": "name = 'prisena-tcp-reuse-'",
+      "after": "name = 'prisena-four-overlap-'"
+    },
+    {
+      "before": "'schema': 'prisena-ordinary-tcp-reuse-host-v1'",
+      "after": "'schema': 'prisena-four-peer-overlap-host-v1'"
+    },
+    {
+      "before": "'scope': 'excluded finite stock TCP reuse fixture, not product Host/Reader or native acceptance'",
+      "after": "'scope': 'four established mixed peers after valid reads; no simultaneous active I/O or product acceptance'"
+    },
+    {
+      "before": "'ordinaryTcpReuseObserved': False, 'ordinaryTcpReuseQualified': False,",
+      "after": "'overlapEvidenceObserved': False, 'fourEstablishedMixedPeersAfterValidReadsObserved': False,"
+    },
+    {
+      "before": "target=/reuse-input,readonly",
+      "after": "target=/overlap-input,readonly"
+    },
+    {
+      "before": "HOME=/tmp/reuse-controller-home",
+      "after": "HOME=/tmp/overlap-controller-home"
+    },
+    {
+      "before": "'/reuse-input/fixture.py'",
+      "after": "'/overlap-input/fixture.py'"
+    },
+    {
+      "before": "'actual finite reuse/retirement did not pass'",
+      "after": "'actual-finite-overlap-and-retirement-did-not-pass'"
+    },
+    {
+      "before": "record['ordinaryTcpReuseObserved'] = True",
+      "after": "record['overlapEvidenceObserved'] = True"
+    },
+    {
+      "before": "record['ordinaryTcpReuseObserved'] and record['normalContainerExit']",
+      "after": "record['overlapEvidenceObserved'] and record['normalContainerExit']"
+    },
+    {
+      "before": "record['ordinaryTcpReuseQualified'] = record['passed']",
+      "after": "record['fourEstablishedMixedPeersAfterValidReadsObserved'] = record['passed']"
+    },
+    {
+      "before": "'ordinaryTcpReuseObserved': record['ordinaryTcpReuseObserved']",
+      "after": "'fourEstablishedMixedPeersAfterValidReadsObserved': record['fourEstablishedMixedPeersAfterValidReadsObserved']"
+    },
+    {
+      "before": "if type(error) is RuntimeError:\n            record['failureCode'] = str(error)",
+      "after": "if type(error) is RuntimeError or CODEC is not None and type(error) is CODEC.Refusal:\n            record['failureCode'] = str(error)"
+    }
+  ],
+  "normalExitGuardStrengthened": true,
+  "cliTimeoutOrStopOrFailureCannotQualify": true,
+  "targetImported": false,
+  "compilerExecuted": false,
+  "dockerInvoked": false,
+  "credentialOperationExecuted": false,
+  "targetExecuted": false,
+  "controllerReceiptMode600Enforced": true,
+  "sourceOnlyAstParsedWithoutDefinitionImport": true
+}

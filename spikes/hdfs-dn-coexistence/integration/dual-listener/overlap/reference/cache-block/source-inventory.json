@@ -1,0 +1,78 @@
+{
+  "schema": "prisena-ordinary-tcp-cache-block-primary-source-v1",
+  "repository": "apache/hadoop",
+  "commit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "files": [
+    {
+      "path": "HdfsClientConfigKeys.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/client/HdfsClientConfigKeys.java",
+      "bytes": 25707,
+      "sha256": "1a4173e4414d808ecb56aebd7b247163658c62fc189914feea8a6d63cd87c608",
+      "gitBlobSha1": "4a32e7362d5f3c05ab5941a7987087894885207f",
+      "upstreamGitMode": "100755",
+      "mode": "0o755",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/client/HdfsClientConfigKeys.java",
+      "modeEvidenceTree": "ad896d7e3771e2ee79968965cd25da7410313299"
+    },
+    {
+      "path": "Block.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol/Block.java",
+      "bytes": 9525,
+      "sha256": "c47a2f1ca7a89039de9c5b7ec92311c9cac7db2ac32b81faea3264ced8ec31d6",
+      "gitBlobSha1": "0a4125497069a5d6915f29165f0ac6c1a33f660f",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol/Block.java",
+      "modeEvidenceTree": "98f29817a87dc7ff0342aef9b8a51e1b731a8093"
+    },
+    {
+      "path": "ExtendedBlock.java",
+      "upstreamPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol/ExtendedBlock.java",
+      "bytes": 3350,
+      "sha256": "65674dc6f2bd34cf1f94f8b80eef87bf64ca937d00d6c216ba4b4117d6255d05",
+      "gitBlobSha1": "8413c84df94019e15a4883b8c79411223e29ad5b",
+      "upstreamMode": "100644",
+      "mode": "0o644",
+      "modeEvidence": {
+        "directory": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol",
+        "treeSha": "98f29817a87dc7ff0342aef9b8a51e1b731a8093"
+      },
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocol/ExtendedBlock.java"
+    },
+    {
+      "path": "LICENSE.txt",
+      "originKey": "hadoop",
+      "upstreamPath": "LICENSE.txt",
+      "bytes": 15886,
+      "sha256": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "gitBlobSha1": "836887e93cd2786a25a2fe27b09fc8af79667505",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/LICENSE.txt",
+      "modeEvidence": {
+        "directory": "",
+        "treeRequestRef": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0"
+      },
+      "pristineCompileInput": false,
+      "previousFramingBytesMatch": true
+    },
+    {
+      "path": "NOTICE.txt",
+      "originKey": "hadoop",
+      "upstreamPath": "NOTICE.txt",
+      "bytes": 1541,
+      "sha256": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "gitBlobSha1": "f6715f7beb085eeea1e4fc5f6175da47eebefb48",
+      "upstreamGitMode": "100644",
+      "mode": "0o644",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/NOTICE.txt",
+      "modeEvidence": {
+        "directory": "",
+        "treeRequestRef": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0"
+      },
+      "pristineCompileInput": false,
+      "previousFramingBytesMatch": true
+    }
+  ],
+  "scope": "Original cache-default and block-display source only, no JVM/compiler/fixture execution"
+}

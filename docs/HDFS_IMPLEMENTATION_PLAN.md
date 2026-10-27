@@ -159,6 +159,28 @@ and final server consumption remain unqualified. Native NN20, full authenticatio
 source/funding/Reader, shared concurrency/restart/rollout and application gates
 remain open, with no shipping Java release selected.
 
+## Finite mixed-peer observation
+
+The separate [four-peer fixture](../spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/README.md)
+now passes normal case A: two ordinary readers each return a complete65536-byte
+first block, and two GSS readers each return offset17/length1025, all matching
+the same independent closed-file oracle. Two passive censuses find all four
+ESTABLISHED client/DN pairs together in one actual DN TCP table. Eight distinct
+PID-owned endpoint inodes and reversed tuples remain stable across observations.
+The censuses take102ms/21ms; first GO through all FINISH/EOF writes takes409ms,
+within the unchanged2s total/1s census budgets and cache/keepalive settings.
+
+Its [ledger](../spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/VERIFICATION.md)
+binds exact sources, strict compilation,16 measured classes,328 ordered JARs,
+all20 actual normal zero waits, NN/DN stop markers, planned KDC stop and complete
+owned Docker/private-state cleanup. H105 and passed TCP67 remain unchanged; the
+separate64-input snapshot and both manifests total6113590 bytes. This qualifies
+four established mixed peers after valid reads, not simultaneous active READs,
+shared funding/throttler capacity or general ordinary-load compatibility.
+Normal restart/rollout, actual NN20, full authentication/source/native closure,
+Host/Reader and application gates remain open. No shipping Java release or
+application activation is selected; stopped validation remains untouched.
+
 ## Staged implementation
 
 Each stage ends with a focused, reviewable PR. A checked library API or fixture pass does not by itself qualify its application caller. Implement only a selected route, preserve unrelated user changes, and run the smallest complete affected verification matrix before merge.

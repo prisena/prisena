@@ -1,0 +1,378 @@
+{
+  "schema": "prisena-hdfs-overlap-case-a-independent-standards-review-v1",
+  "reviewer": "/root/overlap_bound_standards_review",
+  "axis": "Standards and ownership: actual normal case A",
+  "scope": "Four established mixed stock/GSS peers after valid reads, one owned NN/DN/storage; no concurrent active I/O or whole-system acceptance",
+  "findingCounts": {
+    "P1": 0,
+    "P2": 0
+  },
+  "findings": [],
+  "receiptFacts": {
+    "controller.json": {
+      "sha256": "684423aaf421ee82665bca740c634887b829df4dacc4b81414c9f2be6c2bf16b",
+      "bytes": 76526,
+      "mode": "0o600"
+    },
+    "fixture-result.json": {
+      "sha256": "3cdf7a26aa857c9dc0f364f257c6d46efa85e82ba28476ad136db4857184128b",
+      "bytes": 223518,
+      "mode": "0o600"
+    }
+  },
+  "reviewedSourceFacts": {
+    "cohort.json": {
+      "sha256": "bb0b64e38cbe3d71428ab26607d928eff9823053c68849a4589825a0691eccc9",
+      "bytes": 27602,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "b34a7a3caaa54116ea48ca1cb6098eb39748cbda2cdefad8ff078e1c206bef51",
+      "bytes": 28319,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "b68e3f88d683cb7952c7a9dc5fad92226c756b987832e41df131659d35f14f13",
+      "bytes": 56897,
+      "mode": "0o644"
+    },
+    "codec.py": {
+      "sha256": "3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548",
+      "bytes": 3662,
+      "mode": "0o644"
+    },
+    "contracts.py": {
+      "sha256": "d0e424d7568dfc056e44e5c64cddcf10428c08acad7614142036e1df7cd1a1ca",
+      "bytes": 22757,
+      "mode": "0o644"
+    },
+    "group.py": {
+      "sha256": "5025005bc15efe037eb5cce9359c8851382886a052c816387bf4a64034ba74fa",
+      "bytes": 14712,
+      "mode": "0o644"
+    },
+    "observer.py": {
+      "sha256": "6ad99e1bd9a2e284acebd9ddea2dfa018746d5c6e397ea6aa825b9a8933d84fd",
+      "bytes": 6737,
+      "mode": "0o644"
+    },
+    "client-src/prisena/fixture/OverlapStockReader.java": {
+      "sha256": "49ee59ddfada67fc8a16ea601794bbcf432066b63a539686b0cc88b70d8db741",
+      "bytes": 18818,
+      "mode": "0o644"
+    },
+    "client-src/prisena/fixture/OverlapGssReader.java": {
+      "sha256": "9c5aec57ae3afea39dee4dd6fa6fef693ff63ff99d450709b7b84a37b997f374",
+      "bytes": 42000,
+      "mode": "0o644"
+    }
+  },
+  "preRunStandardsAudit": {
+    "path": "/private/tmp/prisena-hdfs-overlap-bound-standards-review-20261028.json",
+    "sha256": "f2abe9df359120eff0d8ef3d7be54f69edca566f826202a729f35e1f1b24f908",
+    "bytes": 16500,
+    "mode": "0o644"
+  },
+  "independentChecks": [
+    "Exact independent pre-run Standards audit is retained",
+    "Stable closed Host and runtime receipts bind this case",
+    "Host receipt binds the exact mode0600 runtime receipt",
+    "No recorded runtime/Host owning failure is suppressed",
+    "All nine unqualified scope flags remain false in Host and runtime",
+    "Both successful receipts have only their exact fixed field sets",
+    "All64 frozen source hashes, sizes and modes still match pre-run review",
+    "Installed64 source files match independently reviewed64 files exactly",
+    "Exact acyclic64-source cohort contains61 non-driver inputs",
+    "Extra manifest is independently reconstructed with exact modes",
+    "Host extra source facts are equal before and after and match actual reviewed files",
+    "Host and inner extra manifests agree",
+    "OriginalH105 and bound module/server producer facts reconstruct their original manifest",
+    "HostH105 before/after match independent source/producer facts",
+    "Combined source snapshot has171 files including manifests and6113590 bytes within all frozen caps",
+    "Actual measured runtime graph is unchanged before/after",
+    "ExactH Hadoop JAR and explicitly non-closure static library inventories are retained",
+    "All12 measured tools match pinned hashes and specified sizes",
+    "Exact keytool metadata remains bound",
+    "Actual strict compiler produces precisely16 named classes stable before/after",
+    "All measured base/four-reader class origins match the frozen cohort",
+    "Actual waited strict pre-credential compiler has empty public diagnostics",
+    "All20 exact actual child owners appear once",
+    "All20 actual waits return zero with distinct owners and no forced retirement",
+    "Final child/state summaries match actual child records",
+    "NN stop/join and DN shutdown markers plus planned KDC stop are actual",
+    "Every reader has GO3 then FINISH7 plus known EOF close and both readiness/read-held markers",
+    "Exactly two stock and two GSS leaf results are retained",
+    "Four genuine valid reads use the same observed first block and have complete normal close results",
+    "Only bounded private reader log metadata is exported for all four waited readers",
+    "firstObservation has one bounded shared table with eight distinct actual PID/FD-owned reversed ESTABLISHED endpoints",
+    "secondObservation has one bounded shared table with eight distinct actual PID/FD-owned reversed ESTABLISHED endpoints",
+    "Both independent censuses retain namespace and every selected PID/FD/inode/tuple identity",
+    "Common2s and per-census1s remain below unchanged cache3s and keepalive5s",
+    "Both measured censuses fit the actual common GO-through-all-FINISH window",
+    "All four fixture keytab metadata roles are explicit",
+    "Only four fixed nonsecret configuration file facts are exported",
+    "Actual KDC PID has only expected loopback TCP/UDP listeners",
+    "Same actual NN/DN ownership includes the unchanged stock advertisement and separate GSS port",
+    "Original shared-storage seed has genuine oracle,6 blocks and complete ordinary/GSS close results",
+    "Completed diagnostic receipt has only the three fixed waited owners",
+    "No raw service/auth log bytes are needed or exposed by this independent audit",
+    "Unique owned container name has fixed format",
+    "Exact image/platform/owner and isolated Host flags are recorded",
+    "Container exits naturally0 without OOM or emergency stop",
+    "All six CLI children actually wait with expected exit codes including absence1",
+    "Owned wait0/remove/explicitNoSuchContainer chain has no stop operation",
+    "Container result correlates exact bounded CLI bytes and zero exit",
+    "Exact frozen restricted container command is retained in CLI and Host records",
+    "Outer final source/mode/runtime/cleanup/wait fences all report success coherently",
+    "Only the finite normal four-peer observation is qualified by this coherent case"
+  ],
+  "measurements": {
+    "phaseTiming": {
+      "firstCensusMillis": 102,
+      "secondCensusMillis": 21,
+      "firstGoThroughFinishMillis": 409,
+      "groupDeadlineMillis": 2000,
+      "perCensusDeadlineMillis": 1000,
+      "cacheExpiryMillis": 3000,
+      "dnKeepaliveMillis": 5000
+    },
+    "sameObservedFirstBlock": "blk_1073741825",
+    "ordinaryValidBytesPerReader": 65536,
+    "gssValidOffsetPerReader": 17,
+    "gssValidBytesPerReader": 1025,
+    "observations": {
+      "first": {
+        "networkNamespaceId": "4026532562",
+        "sharedTable": {
+          "bytes": 9300,
+          "sha256": "05021da19cd592a31764cbf9a9720244875efac93505b869d0046ef1442fd730",
+          "rowCount": 61
+        },
+        "peers": {
+          "stock-1": {
+            "client": {
+              "local": "0100007F:B38C",
+              "remote": "0100007F:4DFE",
+              "state": "01",
+              "inode": "13389",
+              "pid": 294,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4DFE",
+              "remote": "0100007F:B38C",
+              "state": "01",
+              "inode": "10413",
+              "pid": 160,
+              "fd": 385,
+              "fdCount": 387
+            }
+          },
+          "stock-2": {
+            "client": {
+              "local": "0100007F:B38A",
+              "remote": "0100007F:4DFE",
+              "state": "01",
+              "inode": "1709",
+              "pid": 295,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4DFE",
+              "remote": "0100007F:B38A",
+              "state": "01",
+              "inode": "8291",
+              "pid": 160,
+              "fd": 382,
+              "fdCount": 387
+            }
+          },
+          "gss-1": {
+            "client": {
+              "local": "0100007F:9D14",
+              "remote": "0100007F:4E00",
+              "state": "01",
+              "inode": "10411",
+              "pid": 296,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4E00",
+              "remote": "0100007F:9D14",
+              "state": "01",
+              "inode": "9683",
+              "pid": 160,
+              "fd": 381,
+              "fdCount": 387
+            }
+          },
+          "gss-2": {
+            "client": {
+              "local": "0100007F:9D10",
+              "remote": "0100007F:4E00",
+              "state": "01",
+              "inode": "12270",
+              "pid": 297,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4E00",
+              "remote": "0100007F:9D10",
+              "state": "01",
+              "inode": "12553",
+              "pid": 160,
+              "fd": 378,
+              "fdCount": 387
+            }
+          }
+        }
+      },
+      "second": {
+        "networkNamespaceId": "4026532562",
+        "sharedTable": {
+          "bytes": 9300,
+          "sha256": "6462bbe4617574b13b664fdbee47bc745d4200db8dddcce3b2d2aeae53132432",
+          "rowCount": 61
+        },
+        "peers": {
+          "stock-1": {
+            "client": {
+              "local": "0100007F:B38C",
+              "remote": "0100007F:4DFE",
+              "state": "01",
+              "inode": "13389",
+              "pid": 294,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4DFE",
+              "remote": "0100007F:B38C",
+              "state": "01",
+              "inode": "10413",
+              "pid": 160,
+              "fd": 385,
+              "fdCount": 387
+            }
+          },
+          "stock-2": {
+            "client": {
+              "local": "0100007F:B38A",
+              "remote": "0100007F:4DFE",
+              "state": "01",
+              "inode": "1709",
+              "pid": 295,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4DFE",
+              "remote": "0100007F:B38A",
+              "state": "01",
+              "inode": "8291",
+              "pid": 160,
+              "fd": 382,
+              "fdCount": 387
+            }
+          },
+          "gss-1": {
+            "client": {
+              "local": "0100007F:9D14",
+              "remote": "0100007F:4E00",
+              "state": "01",
+              "inode": "10411",
+              "pid": 296,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4E00",
+              "remote": "0100007F:9D14",
+              "state": "01",
+              "inode": "9683",
+              "pid": 160,
+              "fd": 381,
+              "fdCount": 387
+            }
+          },
+          "gss-2": {
+            "client": {
+              "local": "0100007F:9D10",
+              "remote": "0100007F:4E00",
+              "state": "01",
+              "inode": "12270",
+              "pid": 297,
+              "fd": 339,
+              "fdCount": 340
+            },
+            "dn": {
+              "local": "0100007F:4E00",
+              "remote": "0100007F:9D10",
+              "state": "01",
+              "inode": "12553",
+              "pid": 160,
+              "fd": 378,
+              "fdCount": 387
+            }
+          }
+        }
+      }
+    },
+    "childCount": 20,
+    "actualZeroChildWaitCount": 20,
+    "actualCliWaitCount": 6,
+    "expectedAbsenceCliExitCode": 1,
+    "compiledClassCount": 16,
+    "HInputCount": 105,
+    "extraInputCount": 64,
+    "combinedInputFilesIncludingManifests": 171,
+    "combinedInputBytesIncludingManifests": 6113590,
+    "HManifestSha256": "b0e31e872b5657b90c24552f6c11f6401ee421c7439a60606a5b22c7082a654c",
+    "extraManifestSha256": "b47f87e08c407aacde129ed15d79993d018ac32e7f9f21291e676376962b8efe",
+    "measuredToolCount": 12,
+    "measuredHadoopJarCount": 328,
+    "nonfatalSanitizedDiagnosticClassesByRole": {
+      "nn": [
+        "java.net.UnknownHostException"
+      ],
+      "dn": [
+        "java.net.UnknownHostException"
+      ],
+      "client": []
+    }
+  },
+  "qualification": {
+    "fourEstablishedMixedPeersAfterValidReadsObserved": true,
+    "ordinaryTcpReuseQualified": false,
+    "lastClientStatusWriteQualified": false,
+    "lastServerAckConsumptionQualified": false,
+    "actualNn20Qualified": false,
+    "fullAuthenticationQualified": false,
+    "fullSourceNativeClosureQualified": false,
+    "fundingQualified": false,
+    "readerCredentialBoundaryQualified": false,
+    "applicationAcceptance": false,
+    "simultaneousActivePayloadIoQualified": false,
+    "sourceToVendorBinaryEquivalenceProved": false,
+    "productionRuntimeSelected": false,
+    "completeOrdinaryCompatibilityQualified": false
+  },
+  "auditLimits": [
+    "Independent fixed-receipt, exact-source and ownership-correlation audit; it does not re-run authentication or query original private proc tables/logs.",
+    "Reviewed source instrumentation binds the reported single-table and lifecycle observations. No raw service/auth logs, secrets, credentials or live process/kernel tables were read by this auditor.",
+    "The sanitized metrics UnknownHostException classes are retained honestly; valid reads and normal lifecycle succeed, while full network/default/DNS and authentication closure remain unqualified."
+  ],
+  "auditorOperations": {
+    "targetDefinitionsImported": false,
+    "targetCompilerOrRuntimeExecuted": false,
+    "dockerInvoked": false,
+    "credentialOperationExecuted": false,
+    "rawLogsRead": false,
+    "stoppedOrAdverseFixtureInspected": false,
+    "worktreeEdited": false
+  }
+}

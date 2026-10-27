@@ -1,0 +1,23 @@
+{
+  "schema": "prisena-overlap-root-unbound-source-draft-v1",
+  "files": {
+    "codec.py": {
+      "sha256": "3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548",
+      "bytes": 3662,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "f4d3a1bad43d819822748eaf0058a590a67998c931660e291d1f2784f12f32f2",
+      "bytes": 27606,
+      "mode": "0o644"
+    }
+  },
+  "scope": "Authored source-only codec and global container draft; current cohort remains UNBOUND",
+  "ASTOnly": true,
+  "controllerImported": false,
+  "compilerExecuted": false,
+  "credentialOperationExecuted": false,
+  "dockerInvoked": false,
+  "targetExecuted": false,
+  "worktreeEdited": false
+}

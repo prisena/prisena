@@ -1,0 +1,45 @@
+{
+  "schema": "prisena-overlap-host-source-freeze-v2",
+  "status": "source-only-unbound-unexecuted",
+  "root": "/private/tmp/prisena-hdfs-overlap-host-draft-20261028-v2",
+  "files": [
+    {
+      "path": "DESIGN.md",
+      "sha256": "2ef22ac54f7d44e8f5a6aad7367f572866e2707d8b9ae601589428ea87126648",
+      "bytes": 14664,
+      "mode": "0o644"
+    },
+    {
+      "path": "fragment-inventory.json",
+      "sha256": "c4462ddf917996dd3d06a0efe22adca045ed2f45c03209733a5f810e7cdb73d3",
+      "bytes": 4115,
+      "mode": "0o644"
+    },
+    {
+      "path": "run_fixture.py",
+      "sha256": "564344006fdaf531a7b5ee8581b967e24aaa96fbe8c205e2ece7d5a481fe0ae3",
+      "bytes": 56775,
+      "mode": "0o644"
+    },
+    {
+      "path": "v1-to-v2.diff",
+      "sha256": "9080590364cd5b0a161178ed293551f4973ce85ee404e6fccc97125dceb7db51",
+      "bytes": 4715,
+      "mode": "0o644"
+    }
+  ],
+  "preservedV1FreezeSha256": "dd5fe420bea71d165e2333e3746760d9527544072497e313a40ae9eaadc4084e",
+  "v1CompleteTreeBeforeAfterEqual": true,
+  "cohortBinding": "UNBOUND",
+  "driverBinding": "UNBOUND",
+  "sourceOnlyAstParsed": true,
+  "targetDefinitionsImported": false,
+  "targetCompilerExecuted": false,
+  "dockerInvoked": false,
+  "credentialOperationExecuted": false,
+  "targetExecuted": false,
+  "actualPositiveResult": false,
+  "sourceModeAndManifestModeFencesIncluded": true,
+  "runtimeStageEnumCount": 12,
+  "allOtherScopeBoundariesUnchanged": true
+}

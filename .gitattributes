@@ -61,3 +61,9 @@ spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/** whit
 spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/logging/hadoop/LICENSE.txt conflict-marker-size=32
 spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/cache-block/LICENSE.txt conflict-marker-size=32
 spikes/hdfs-dn-coexistence/integration/dual-listener/tcp-reuse/reference/logging/slf4j/LICENSE.txt whitespace=-blank-at-eol,-blank-at-eof
+
+# Preserve the exact borrowed Hadoop cache/configuration source and legal bytes.
+spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/reference/cache-block/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/reference/cache-block/LICENSE.txt conflict-marker-size=32
+# The frozen review delta retains unified-diff blank context lines.
+spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/authored/host/v1-to-v2.diff whitespace=-blank-at-eol
