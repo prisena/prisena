@@ -1877,3 +1877,17 @@ cancellation/source-change/recovery, minimum-window/all appearances, Worker loss
 Retry/ordinary Quit and FD/OFD/scratch cleanup. Remaining matrices, platform,
 release and recordings retain their own gates. ADR-0218 stays Proposed; native
 C++ heap/RSS/read-volume bounds are unqualified.
+
+
+## DuckDB local read-only development rows
+
+[The source-bound record](research/duckdb-local-readonly-development-verification-20261027.md) owns the actual `5f7b5c47` signed ARM
+Open/catalog, selected-table Preview, shared Query/Plan/Profile, source
+refusal/revision/lifetime/loss/retry, Parquet regression and actual
+400×270 System/Light/Dark/normal-Quit observations. The final acceptance source
+is `cf2f1997b94702d893e80ba73150305c37620d65`; current integrated automation remains labelled `cf2f1997`.
+Different App/source identities are not relabelled. ADR-0218 accepts only the
+local native C++ funding exception, preserving managed/source/Job rules; Intel
+runtime, native macOS 26 execution, whole-native memory and release/product
+promotion remain separate. Recording/consumer publication adds presentation
+proof only. Earlier excluded attempts remain excluded in the record.

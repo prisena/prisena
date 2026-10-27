@@ -1,15 +1,18 @@
 # DuckDB native storage leaf
 
-This is an **unaccepted implementation candidate** for proposed
-[ADR-0218](../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
-The development plugin now source-wires selected-table Preview and
-schema-qualified shared-DataFusion Query beside Open/MetadataPreview. Its new
-Open/hint/row Job and value-lifecycle paths pass the scoped `fe0bce50`
-automated cohort (321 tests/four ignored and five-package strict). Matching
-native rows, full matrices, platform and P6 gates remain pending. The earlier `b99d1001` application result
-qualifies the older metadata-only phase.
-No row acceptance or product promotion follows from earlier catalog evidence.
-User SQL remains owned by the shared DataFusion executor.
+[ADR-0218](../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts the exact local-development native C++ funding exception after final
+`cf2f1997b94702d893e80ba73150305c37620d65` gates. Open/catalog, selected-table Preview and schema-qualified
+shared DataFusion Query retain actual managed P/W and source/Job/alias fences.
+[The verification record](../../docs/research/duckdb-local-readonly-development-verification-20261027.md) binds native ARM rows to `5f7b5c47`
+and integrated automation to `cf2f1997`, without relabelling either artifact as
+built from a later docs commit. Heap/RSS/read volume and hard native-call
+latency remain unmeasured. Intel is compile/link-only; broader release/product
+promotion is separate. Default Parquet and the absence of DuckDB writes,
+Generate, remote sources and arbitrary native SQL are unchanged.
+
+The component and metadata checkpoints below remain historical at their named
+sources; pending statements inside those checkpoints describe that stage.
 
 The default feature is empty. Pure limits, identifiers and managed-capacity
 tests compile no C++. Explicit `native` selects exact `libduckdb-sys 1.20000.0`,
@@ -307,3 +310,11 @@ component execution, separate from earlier reused hashes and nonpasses; the
 binds artifacts, features and logs. Full feature/workspace matrices, current
 Intel/release, recordings and a matching confined native application row
 workflow remain pending. ADR-0218 and its native resource boundary are unaccepted.
+
+
+### Final local-development scope
+
+The source-bound final record linked above owns current qualification and
+remaining limits. The original `fe0bce50` scoped automation and `b99d1001`
+metadata App records remain separate; neither is promoted to a new source or
+full native memory proof. Recording/consumer publication is independent.

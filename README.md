@@ -38,20 +38,20 @@ The earlier properties-only acceptance at `c64fb874` remains separate. Snapshot
 inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate
 capability is planned.
 
-The local read-only `duckdb-development.json` selection opens Host-leased
-checkpointed files and projects a paged generic catalog. Its scoped ARM native
-metadata workflow passes at `b99d1001`, including source/refusal/lifetime and
-normal-Quit checks ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
-The current P5 source candidate declares selected-table Preview and
-schema-qualified shared-DataFusion Query, with complete eligible-table hints.
-The scoped five-package automated checkpoint at `fe0bce50` passes 321 tests/four
-ignored and all-target strict checks, including real in-process Hosted row Jobs.
-The matching native row workflow, full matrices and platform/release gates
-remain pending. Earlier metadata, component and frontend checks retain separate
-[source-bound evidence](docs/research/duckdb-row-source-candidate-20261027.md).
-Native heap/RSS/read volume remains unqualified under proposed ADR-0218.
-See the [execution plan](docs/DUCKDB_PLUGIN_PLAN.md); Parquet remains the default
-product and database writes are absent.
+The explicit local read-only `duckdb-development.json` selection supports
+Host-leased DuckDB catalog inspection, selected-table Preview and multi-table
+SQL through the shared DataFusion executor. Whole stored base tables need
+supported primitive columns and no generated expression; views remain metadata.
+[ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts only the qualified local development native C++ funding exception;
+managed values, source ownership and actual Job account-zero remain enforced.
+The [verification record](docs/research/duckdb-local-readonly-development-verification-20261027.md) separates the signed ARM workflow at
+`5f7b5c47`, integrated automation at `cf2f1997` and final `cf2f1997b94702d893e80ba73150305c37620d65` gates.
+Native heap/RSS/read volume are unmeasured. Intel has compile/link-only evidence;
+macOS 26 execution and release/product promotion remain separate. Parquet stays
+the default; DuckDB writes, Generate, remote sources and arbitrary DuckDB SQL
+are absent. The earlier [metadata record](docs/research/duckdb-metadata-native-verification-20261027.md)
+remains bound to `b99d1001`.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet

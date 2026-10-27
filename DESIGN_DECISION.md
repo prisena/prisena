@@ -55,8 +55,11 @@ metadata is the first declared policy, with source-bound
 [native verification](docs/research/duckdb-metadata-native-verification-20261027.md)
 at `b99d1001`. That intermediate workflow grants no row or complete native
 resource acceptance.
-[Proposed ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
-separately drafts the native dependency/resource boundary; it is not adopted.
+[ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts only the qualified local-development native C++ funding exception at
+`cf2f1997b94702d893e80ba73150305c37620d65`, with source-bound gates in the [verification record](docs/research/duckdb-local-readonly-development-verification-20261027.md).
+ADR-0198's partial-exception preface preserves its original body; ADR-0219's
+neutral catalog/source/managed ownership bounds remain unchanged.
 
 [ADR-0219](docs/decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
 records neutral bounded Session Query catalogs: a compatible SDK binding hook,
@@ -493,8 +496,7 @@ ADR-0230 records the owner-approved separate ordinary/GSS DataNode listeners.
 ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
 route for HDFS. The next provisional unreserved record is **ADR-0232**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
-ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
-DuckDB dependency boundary, and ADR-0219 accepts neutral database Query bindings
+ADR-0216/0217 are existing Worker/source contracts; ADR-0218 accepts the local-development DuckDB native C++ funding boundary, and ADR-0219 accepts neutral database Query bindings
 (merged in [#777](https://github.com/prisena/prisena/pull/777)).
 ADR-0220/0221 canonically identify the original accepted HDFS route/cohort and
 credential policies; their provisional 0210/0213 bodies remain verbatim behind

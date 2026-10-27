@@ -200,11 +200,15 @@ neither an atomic filesystem snapshot nor a defense against uncooperative
 in-place writes. Accepted
 [ADR-0217](docs/decisions/0217-admit-declared-standalone-file-read-leases.md)
 owns this source mechanism. The metadata workflow grants no DuckDB row authority.
-The native dependency/resource boundary in proposed
 [ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
-remains unaccepted: C++ heap/RSS and physical-read volume are unmeasured, and the
-buffer-manager setting is not a hard memory ceiling. P5 rows and broader
-resource/release adoption remain separate gates.
+accepts only the qualified local-development native C++ funding exception at
+`cf2f1997b94702d893e80ba73150305c37620d65`. C++ heap/RSS/read volume and hard native-call deadlines remain
+unmeasured; the buffer-manager setting is not a hard memory ceiling. Managed
+Rust/Arrow/control/alias/error payments, actual Job zero, source/FD/final fences
+and stop/drain/reap remain mandatory. The [verification record](docs/research/duckdb-local-readonly-development-verification-20261027.md)
+separates old `b99d1001` metadata, `5f7b5c47` signed ARM rows and current integrated
+automation; no Intel runtime, native macOS 26 execution or release/product
+promotion is claimed. The exception applies to no other reader.
 Remote reading
 Jobs acquire fresh job-bound credentials after capacity is reserved, through the
 Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,

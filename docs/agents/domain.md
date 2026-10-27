@@ -121,8 +121,10 @@ records declared standalone file leases; eight existing declarations omit the
 policy and DuckDB metadata enables it. Its
 [scoped native verification](../research/duckdb-metadata-native-verification-20261027.md)
 binds `b99d1001`, separately from row/resource acceptance.
-[Proposed ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
-reserves native reader/resource adoption.
+[ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts only the named local-development DuckDB native C++ funding exception.
+Its source-bound record and ADR-0198 preface preserve managed/source/Job rules;
+this is no whole-native memory proof or exception for another reader.
 [ADR-0219](../decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
 accepts neutral bounded Session Query catalogs and remains separate from native
 reader/row acceptance.

@@ -1,19 +1,18 @@
-# DuckDB read-only development candidate
+# DuckDB local read-only development plugin
 
-`duckdb-development.json` selects this candidate beside Parquet. The default
-product is unchanged. The current declaration source-wires selected-table
-Preview and schema-qualified shared-DataFusion Query beside Open and Metadata
-Preview. Those callable Jobs pass the scoped `fe0bce50` automated cohort:
-321 tests/four ignored and five-package strict, including actual in-process
-Hosted rows. Matching native application rows and P6 acceptance remain pending. Writes, Generate, remote sources and arbitrary DuckDB SQL remain absent.
-A signed ARM pair at `b99d1001` passes the
-[scoped native metadata workflow](../../../../docs/research/duckdb-metadata-native-verification-20261027.md).
-That source-bound result does not accept P5 rows or the proposed complete
-native resource boundary; automated cohorts remain separately recorded.
-The later integration of merged main `af712b46` changes the shared Query
-request and encoded-result contracts. Its composed application source still
-requires fresh automated and native verification; the earlier source-bound
-results remain historical.
+[ADR-0218](../../../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts the exact local-development native C++ funding exception after final
+`cf2f1997b94702d893e80ba73150305c37620d65` gates. Open/catalog, selected-table Preview and schema-qualified
+shared DataFusion Query retain actual managed P/W and source/Job/alias fences.
+[The verification record](../../../../docs/research/duckdb-local-readonly-development-verification-20261027.md) binds native ARM rows to `5f7b5c47`
+and integrated automation to `cf2f1997`, without relabelling either artifact as
+built from a later docs commit. Heap/RSS/read volume and hard native-call
+latency remain unmeasured. Intel is compile/link-only; broader release/product
+promotion is separate. Default Parquet and the absence of DuckDB writes,
+Generate, remote sources and arbitrary native SQL are unchanged.
+
+The component and metadata checkpoints below remain historical at their named
+sources; pending statements inside those checkpoints describe that stage.
 
 The current picker recognizes `.duckdb` and `.ddb`; the native reader validates
 the actual file. The declaration supplies no extensionless magic rule. The FD
@@ -126,3 +125,11 @@ exceed cooperative controls. Ordinary native database/connection calls serialize
 per database, while independent fetched-chunk copying and consumer waits run
 outside that mutex. Eight active scan connections per database, four database
 owners per process and 128 plan/execution slots per Query are separate caps.
+
+
+### Final local-development scope
+
+The source-bound final record linked above owns current qualification and
+remaining limits. The original `fe0bce50` scoped automation and `b99d1001`
+metadata App records remain separate; neither is promoted to a new source or
+full native memory proof. Recording/consumer publication is independent.

@@ -494,3 +494,15 @@ Worker feature matrix, current P5 Intel/runtime or release cohorts, recordings,
 paired confined/native row workflow or P6 acceptance. P4's `b99d1001` native
 metadata remains separate. Native C++ heap/RSS/read volume is still unqualified;
 ADR-0218 remains Proposed and Parquet remains the only default product.
+
+
+## Later scoped development closeout
+
+The final Rows functionality/policy change binds `cf2f1997b94702d893e80ba73150305c37620d65` after its
+remaining actual gates. [The consolidated record](duckdb-local-readonly-development-verification-20261027.md)
+separates actual `5f7b5c47` signed ARM rows, integrated `cf2f1997` workspace and
+frontend results, final matrix/strict/signed/helper receipts and all historical
+nonpasses below. Earlier fe0/component/Hosted results keep their source labels.
+ADR-0218 is a local native C++ coverage exception, not native memory admission;
+managed/source/alias/Job account-zero requirements remain unchanged. Separate
+P6 recording consumers carry no production or native authority.

@@ -6,6 +6,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Retire a Query binding's providers before its guard after requesting source
+  stop, including admission refusal and unwind. This preserves original schema
+  payment until the binding releases every provider; the complete Job's
+  canonical value hold still spans runtime and encoding cleanup.
+
+- Accept local DuckDB catalog inspection, selected-table Preview and multi-table
+  shared SQL only under ADR-0218's explicit native C++ funding exception at
+  `cf2f1997b94702d893e80ba73150305c37620d65`. Managed payments, raw aliases, source/Job fences and default
+  Parquet remain unchanged; no DuckDB writes/Generate/remote or native SQL.
+  [The verification record](docs/research/duckdb-local-readonly-development-verification-20261027.md) separates signed ARM `5f7b5c47` workflows,
+  current `cf2f1997` automation, final gates and every historical nonpass.
+  Native heap/RSS/read volume and hard native-call limits stay unqualified;
+  Intel compile/link is not runtime/release acceptance.
+
+
 - Preserve the shared retained Query value-owner verification at source
   `7393e45b`, including the matched Parquet Query/Hudi metadata native scope
   ([record](docs/research/query-retained-value-native-verification-20261027.md)).
@@ -31,7 +46,7 @@ interfaces are still experimental.
   sorting exact beyond JavaScript's safe-integer range. Data remains in typed
   Arrow IPC throughout Preview and Query.
 
-- Add a DuckDB row-reader source candidate with native ordinal projection,
+- Historically add a DuckDB row-reader source candidate with native ordinal projection,
   zero-column counting, bounded selected-table windows and funded DataFusion
   providers. Adopt the accepted Query `RetainedValueOwner` interface and retain
   that same owner through the complete bound Job, including early failures.
@@ -43,8 +58,8 @@ interfaces are still experimental.
   ignored and five-package all-target strict, including all ten actual DuckDB
   Hosted and seven neutral lifecycle tests. Recorded pre-rebase activation
   frontend postimages passed 2,433 tests and the development build. These
-  results do not qualify the current rebased composition; current full matrices,
-  a new paired App, Intel/row-native and P6 recordings remain pending.
+  results alone did not qualify a later composition; their remaining gates are
+  historical at that stage. The current source-bound record above owns closeout.
   Historical nonpasses and exact cohorts are preserved in the
   [P5 source record](docs/research/duckdb-row-source-candidate-20261027.md).
 

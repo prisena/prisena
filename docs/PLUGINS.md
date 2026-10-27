@@ -15,36 +15,24 @@ Everything below describes the implemented source tree unless it says
 only; native behavior needs the native checks in
 [Local Acceptance](LOCAL_ACCEPTANCE.md).
 
-**In progress:** local read-only DuckDB browsing, Preview and multi-table Query
-are approved under [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md).
-The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
-adoption and generic database bindings before support claims. Its metadata-only
-selection has scoped ARM native verification at `b99d1001`
-([record](research/duckdb-metadata-native-verification-20261027.md)), including
-source/refusal/lifetime and normal-Quit behavior. Automated cohorts and proposed
-ADR-0218's native resource boundary remain separate. Current P5 declares and
-wires selected-table Preview and schema-qualified Query; these are source
-candidates whose scoped `fe0bce50` automated entrypoint/lifecycle checks pass.
-Paired native rows, full matrices, platform and P6 acceptance remain pending.
-
-The [P5 source candidate](research/duckdb-row-source-candidate-20261027.md) now
-contains projected native scans, bounded selected-table windows and DataFusion
-providers wired through the real adapter and generated declaration. Open emits
-`Some(queryCatalog)`, including an explicit empty catalog when none is eligible;
-whole-catalog bounds refuse rather than publish a partial callable set. It uses the one canonical
-`QueryTableGuard::retained_value_owner` handoff from
-[accepted ADR-0222](https://github.com/prisena/prisena/blob/main/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md),
-with no second public retirement callback. The original admitted value-only Arc
-survives planning, retention, encoding and complete bound-Job teardown; wrappers
-forward the same hold. Raw buffer/Array/timezone/weak aliases retain separate
-original covering ownership. Source shutdown/final verification still precedes
-publication, and actual Job account-zero remains the terminal authority. These
-mechanisms do not turn declaration wiring into runtime/native acceptance.
-The fresh `fe0bce50` batch passes 304 component tests/four ignored, all ten
-actual DuckDB Hosted Jobs and seven unique neutral lifecycle tests (321 total),
-plus five-package all-target strict. The older `005e7bb8` test-only phase and
-activated frontend checks retain their own source/cohort labels. This does not
-qualify a new confined app/Worker row workflow or whole native resource bound.
+**Local DuckDB development:** [ADR-0218](decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts the exact dependency/private bridges and native C++ coverage exception
+only for the final qualified `duckdb-development` cohort `cf2f1997b94702d893e80ba73150305c37620d65`.
+The [verification record](research/duckdb-local-readonly-development-verification-20261027.md) separates signed ARM rows at `5f7b5c47`,
+current integrated automation at `cf2f1997`, final gates and older metadata.
+User SQL stays in DataFusion; Open publishes the complete bounded eligible
+catalog, including present-empty, and selected-table Preview shares the same
+admitted base-table identities. Views/generated or unsupported whole tables
+remain metadata. Source drain, runtime/provider Drop before encoding, the
+canonical original `retained_value_owner`, actual managed payments and Job zero
+checks remain mandatory; escaped controlled values retain their original debit
+and fault the real account. No second retirement hook or invented allowance is
+introduced. The native C++ decoder/catalog/execution/errors/chunks are outside
+P/W under this explicit exception, not funded by a guessed scan allowance.
+Native heap/RSS/read volume and hard native-call deadlines stay unmeasured.
+All other readers keep their full funding requirements. Parquet remains the
+default; no DuckDB writes, Generate, remote sources or arbitrary native SQL.
+Recording/consumer publication is a separate presentation slice.
 
 **Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
@@ -82,7 +70,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
-| `duckdb` | Open, paged retained Metadata Preview, selected-table Data Preview and schema-qualified Query; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); scoped `fe0bce50` automated checks pass (321/four ignored and five-package strict). Paired native rows/full matrices/platform/P6 remain pending; older ARM native evidence is metadata-only at `b99d1001` ([record](research/duckdb-row-source-candidate-20261027.md)); no Generate/writes |
+| `duckdb` | Open, retained Metadata Preview, selected-table Data Preview and schema-qualified shared Query; no frontend module | Explicit local-development scope at `cf2f1997b94702d893e80ba73150305c37620d65` under ADR-0218; [separate source/artifact records](research/duckdb-local-readonly-development-verification-20261027.md). Native C++ funding exception only; managed/source/Job rules preserved. No writes/Generate/remote/native SQL; no RSS or Intel runtime/release claim. |
 
 Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
 profiles; ordinary SQL uses the common current-Task/source-funded binding.
@@ -1298,6 +1286,16 @@ last Bytes/array/error alias release. Source declaration/drain and per-execution
 SDK controls are prepaid before construction, including the selected native
 lock and real channel block storage. A retained checkpoint/error keeps the
 same charge. SourceDrain remains a producer fence, not consumer quiescence.
+
+The local DuckDB exception in ADR-0218 applies only to its exact native C++
+configuration/catalog/decoder/execution/error/chunk boundary. The helper still
+funds actual managed Rust marshalling, copied Arrow buffers/arrays/fields/timezone
+controls and errors, SDK task/channel/drain controls and surviving raw aliases
+from original P/W. Native ownership is not native admission; a buffer-manager
+setting is not a Query debit. Opaque framework container/Arc-shell epilogue
+limits retain their already documented scope, excluding controlled source value
+payloads. Source quiescence, complete retained-owner Drop and actual Job zero
+remain separate fences. No other caller or source receives this exception.
 
 The pure SDK `funded_source_declaration_bytes<F>()` quotes the exact factory
 capture type without constructing or invoking it; the original planning P must
