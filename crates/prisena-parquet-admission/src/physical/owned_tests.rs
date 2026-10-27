@@ -419,7 +419,8 @@ fn independent_allocator_peak_covers_retained_cross_group_batches_and_owner_arcs
 fn empty_file_owned_and_borrowed_routes_finish_without_an_arrow_constructor() {
     let bytes = source(&[], false);
     let mut control = Control::default();
-    let borrowed = prepare(bytes.as_ref(), PhysicalLimits::default(), &mut control).unwrap();
+    let borrowed =
+        crate::physical::prepare(bytes.as_ref(), PhysicalLimits::default(), &mut control).unwrap();
     let before = arrow_handoffs();
     let borrowed_stats = borrowed
         .visit_batches(&[0], 1, &mut control, |_, _| {

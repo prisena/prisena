@@ -5023,6 +5023,7 @@ dependencies = [
  "arrow-schema",
  "bytes",
  "crc32fast",
+ "flate2",
  "miniz_oxide",
  "parquet",
  "polars-parquet-format",

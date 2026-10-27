@@ -20,4 +20,5 @@ parquet = { workspace = true, optional = true }
 polars-parquet-format = { version = "=0.1.0", default-features = false }
 
 [dev-dependencies]
+flate2 = { version = "=1.1.9", default-features = false, features = ["zlib-rs"] }
 parquet = { workspace = true }

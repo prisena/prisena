@@ -25,7 +25,7 @@
   "sourceFiles": [
     {
       "path": "Cargo.lock",
-      "sha256": "b1efb6d83ce693f809ce52d17fcb6a949f5bd4254c9bb65c73c55a1f48c7c0e1"
+      "sha256": "720ea3cb17565603b9789f2ea961c733dd135738d65119632b5c04873651f821"
     },
     {
       "path": "Cargo.toml",

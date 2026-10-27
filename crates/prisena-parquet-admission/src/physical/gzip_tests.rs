@@ -1,8 +1,9 @@
 include!("gzip_fixture_sources.rs");
 use super::*;
 use crate::adversarial::count_allocations;
-use parquet::basic::Compression;
-use parquet::compression::{CodecOptions, create_codec};
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use std::io::Write;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Stop(usize);
@@ -28,15 +29,9 @@ impl PhysicalControl for Control {
     }
 }
 fn encoded(input: &[u8]) -> Vec<u8> {
-    let mut codec = create_codec(
-        Compression::GZIP(Default::default()),
-        &CodecOptions::default(),
-    )
-    .unwrap()
-    .unwrap();
-    let mut out = Vec::new();
-    codec.compress(input, &mut out).unwrap();
-    out
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(input).unwrap();
+    encoder.finish().unwrap()
 }
 fn decode(input: &[u8], out: &mut [u8], work: &mut Work, c: &mut Control) -> Result<(), Control> {
     preflight(input, out.len(), work, c)?.inflate(out, work, c)
