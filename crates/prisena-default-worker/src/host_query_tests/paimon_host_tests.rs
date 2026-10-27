@@ -111,11 +111,7 @@ fn paimon_real_jobs_capture_metadata_and_advertise_finite_append_queries() {
         assert_eq!(open.overview.file_size, None);
         assert_eq!(open.overview.modified_at, None);
         assert!(open.overview.query_tables.is_empty());
-        if profile == "append" {
-            assert_eq!(open.overview.query_columns, ["id", "value"]);
-        } else {
-            assert!(open.overview.query_columns.is_empty());
-        }
+        assert_eq!(open.overview.query_columns, ["id", "value"]);
         assert!(hosted.describes_function("paimon.query"));
         assert!(!hosted.describes_function("paimon.preview"));
         assert!(hosted.live_reads.is_empty());
