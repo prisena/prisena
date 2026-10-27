@@ -56,6 +56,13 @@ impl std::error::Error for SourceControlFailure {
         }
     }
 }
+#[cfg_attr(
+    test,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Keep the original inline Job context; the zero-sized fixture is test-only and must not add a heap allocation"
+    )
+)]
 enum Current {
     Job(JobExecutionContext),
     #[cfg(test)]

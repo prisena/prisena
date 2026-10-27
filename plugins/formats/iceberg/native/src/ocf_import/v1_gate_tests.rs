@@ -92,6 +92,7 @@ fn original_v1_values_and_fees_survive_cancel_or_alive_refusal_during_constructo
                 alive,
                 FormatVersion::V1,
             )
+            .unwrap_err()
         });
         reached_rx.recv_timeout(Duration::from_secs(20)).unwrap();
         let gate = crate::official_quote::bootstrap::enter_constructor().unwrap();
@@ -106,7 +107,7 @@ fn original_v1_values_and_fees_survive_cancel_or_alive_refusal_during_constructo
         }
         drop(gate);
         before_wait.unwrap();
-        let failure = read.join().unwrap().unwrap_err();
+        let failure = read.join().unwrap();
         let Some(Semantic::Current(cause)) = failure.semantic() else {
             panic!("original typed post-wait cause required: {failure:?}")
         };
