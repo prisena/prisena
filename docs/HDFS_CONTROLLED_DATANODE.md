@@ -212,7 +212,7 @@ and the historical proof inventory without relabelling or overwrite. A test JAR,
 source resemblance, client build identity or successful GSS authentication does
 not attest that the deployed endpoint runs the qualified patched cohort.
 
-## Excluded framing prerequisite
+## Excluded component prerequisites
 
 The [component source tree](../spikes/hdfs-dn-coexistence/README.md) now contains
 separately named GSS wire readers with real generated Hadoop protobuf parsing
@@ -224,6 +224,18 @@ throttler, socket/worker drain or ordinary-client coexistence is qualified.
 The declared deadline is not interruption proof, and encoded/decoded limits do
 not fund or bound the provider's internal allocation. The complete selected
 server contract above and evidence gates below remain open.
+
+The [lifecycle prerequisite](../spikes/hdfs-dn-coexistence/lifecycle/README.md)
+now implements one local combined/subset admission controller for opaque stock,
+GSS and domain roles. It owns actual worker construction/start and caller-driven
+join before retirement. Peer close, interrupt and finally do not refund a live
+worker. Selected immutable component maxima are 16 combined and 8 GSS with no
+admission queue; lower validated caps and bounded per-call waits are available.
+Real Pipe/Thread consumers do not qualify actual Hadoop Peer/acceptor wiring,
+domain-watcher handoff, shared throttlers, full socket/startup/shutdown ownership,
+byte funding or failure/hard-death cleanup. These remain separate integration
+gates, and the component limits are not deployed server configuration.
+
 
 ## Required evidence; none supplied by this policy
 

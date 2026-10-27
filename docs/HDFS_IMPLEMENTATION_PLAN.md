@@ -243,10 +243,29 @@ privacy legs, ordinary-client coexistence and all Host/Reader/source/native
 application gates remain pending. Its verification record binds only its own
 frozen component sources, artifacts and finite observations.
 
+The [shared transfer lifecycle prerequisite](../spikes/hdfs-dn-coexistence/lifecycle/README.md)
+now implements actual local admission and real-worker ownership beneath opaque
+stock/GSS/domain listener handles. Its selected constructor ceilings are 16
+combined and 8 GSS, with no waiting admission queue. Peer close, interrupt and
+worker finally cannot refund a live worker; an exclusively owned never-started
+worker must be abandoned, or an actually started worker joined, before retirement.
+A bounded caller-driven reaper retains uncertain obligations and performs no
+automatic close/start retry. Real Pipe/Thread consumers cover ordinary close,
+start-close races, shared/subset pressure, interrupted wait and scoped stop.
+
+This is an excluded standard-library controller with fixed-image pure checks,
+not actual DataNode listener/Peer/receiver integration, shared throttlers,
+domain-watcher ownership, whole-server stop/join, JVM/native byte payment or
+fault/hard-death qualification. Constructor/thread-name/wait limits are component
+restrictions selected under standing delegation, not literal human numeric
+answers or installed operator defaults. Its precise source/artifact/cohort record
+and remaining limits stay in the leaf guide. All actual server, credential,
+source, Host/Reader and native application gates remain open.
+
 The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 
 ## Current completion status
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
 
-The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has a pure excluded framing prerequisite; actual dual-listener/receiver code, ordinary-client coexistence, shared-resource lifecycle and rollout remain unimplemented/unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
+The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has excluded pure framing and local thread-lifecycle prerequisites; actual dual-listener/receiver code, ordinary-client coexistence, shared-resource lifecycle and rollout remain unimplemented/unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
