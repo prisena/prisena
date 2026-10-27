@@ -462,23 +462,24 @@ mod tests {
             );
             let release = Arc::new(AtomicBool::new(false));
             let (entered, ready) = mpsc::channel();
-            let tasks = (0..k)
-                .map(|_| {
-                    let release = Arc::clone(&release);
-                    let entered = entered.clone();
-                    runtime.spawn(async move {
-                        entered.send(std::thread::current().id()).unwrap();
-                        // Occupy a worker until all k are observed, with a release
-                        // even on failure so a wrong builder fails without hanging.
-                        while !release.load(Ordering::SeqCst) {
-                            std::thread::sleep(Duration::from_millis(1));
-                        }
-                    })
-                })
-                .collect::<Vec<_>>();
-            let ids = (0..k)
-                .map(|_| ready.recv_timeout(Duration::from_secs(2)))
-                .collect::<Vec<_>>();
+            let mut tasks = Vec::with_capacity(k as usize);
+            let mut ids = Vec::with_capacity(k as usize);
+            for _ in 0..k {
+                let release = Arc::clone(&release);
+                let entered = entered.clone();
+                tasks.push(runtime.spawn(async move {
+                    entered.send(std::thread::current().id()).unwrap();
+                    // Occupy a worker until all k are observed, with a release
+                    // even on failure so a wrong builder fails without hanging.
+                    while !release.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }));
+                // This deliberately blocking probe must not depend on Tokio
+                // spreading one injected batch before its first worker blocks.
+                // Earlier tasks stay blocked while the next real task enters.
+                ids.push(ready.recv_timeout(Duration::from_secs(2)));
+            }
             release.store(true, Ordering::SeqCst);
             assert!(ids.iter().all(Result::is_ok), "k tasks must enter together");
             assert_eq!(
