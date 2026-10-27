@@ -770,6 +770,9 @@ fn visit_message(
 mod shape;
 pub use shape::*;
 
+mod content;
+pub use content::*;
+
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]

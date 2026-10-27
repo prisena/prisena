@@ -758,3 +758,434 @@ fn duplicate_identity_uses_pool_and_id_but_never_generation_as_a_discriminator()
     });
     assert!(admission(&logical).is_ok());
 }
+
+#[test]
+fn detached_empty_content_uses_no_destination_elements() {
+    let logical = bytes(include_str!("../fixtures/semantic-empty.hex"));
+    let shape = closed(&logical, &mut [], &mut []);
+    let plan = plan_content_copy(&shape).unwrap();
+    assert_eq!(
+        (
+            plan.requirements().block_slots,
+            plan.requirements().pool_bytes
+        ),
+        (0, 0)
+    );
+    let witness = plan.copy_into(&mut [], &mut []).unwrap();
+    assert_eq!(
+        (
+            witness.file_id(),
+            witness.length(),
+            witness.modification_time(),
+            witness.block_count()
+        ),
+        (42, 0, 1, 0)
+    );
+    assert_eq!(witness.block(0), None);
+}
+
+#[test]
+fn detached_two_block_content_preserves_literal_complete_identity() {
+    let logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+    let mut scratch = [BlockShapeSlot::EMPTY; 3];
+    let mut order = [0; 3];
+    let shape = closed(&logical, &mut scratch, &mut order);
+    let plan = plan_content_copy(&shape).unwrap();
+    let req = plan.requirements();
+    assert_eq!((req.block_slots, req.pool_bytes), (2, 4));
+    let mut blocks = [ContentBlockSlot::EMPTY; 2];
+    let mut pools = [0; 4];
+    let witness = plan.copy_into(&mut blocks, &mut pools).unwrap();
+    assert_eq!(
+        (
+            witness.file_id(),
+            witness.length(),
+            witness.modification_time(),
+            witness.block_count()
+        ),
+        (42, 10, 1, 2)
+    );
+    assert_eq!(
+        witness.block(0),
+        Some(BlockContentView {
+            pool_id: "BP",
+            block_id: 1,
+            generation_stamp: 1,
+            offset: 0,
+            length: 4
+        })
+    );
+    assert_eq!(
+        witness.block(1),
+        Some(BlockContentView {
+            pool_id: "BP",
+            block_id: 2,
+            generation_stamp: 2,
+            offset: 4,
+            length: 6
+        })
+    );
+    assert_eq!(witness.block(2), None);
+}
+
+#[test]
+fn detached_comparison_ignores_fresh_private_access_and_uses_content_values() {
+    let logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+    let changed = edited(|s| {
+        s.set(5, V::B(b"another-owner".to_vec()));
+        s.set(8, V::N(900));
+        s.set(10, V::N(9));
+        block_edit(s, 0, |b| {
+            b.nested(5, 0, |t| {
+                t.set(1, V::B(b"new-public-dummy".to_vec()));
+                t.set(2, V::B(std::vec![9;32]));
+            });
+            b.nested(3, 0, |n| {
+                n.nested(1, 0, |id| {
+                    id.set(1, V::B(b"127.0.0.2".to_vec()));
+                    id.set(2, V::B(b"another-host".to_vec()));
+                    id.set(3, V::B(b"dn-2".to_vec()));
+                })
+            });
+            b.set(6, V::B(std::vec![1]));
+            b.set(7, V::N(2));
+            b.set(8, V::B(b"another-storage".to_vec()));
+        });
+    });
+    let (mut a, mut b) = ([BlockShapeSlot::EMPTY; 3], [BlockShapeSlot::EMPTY; 3]);
+    let (mut ao, mut bo) = ([0; 3], [0; 3]);
+    let original = closed(&logical, &mut a, &mut ao);
+    let fresh = closed(&changed, &mut b, &mut bo);
+    let (mut destination, mut pools) = ([ContentBlockSlot::EMPTY; 2], [0; 4]);
+    let witness = plan_content_copy(&original)
+        .unwrap()
+        .copy_into(&mut destination, &mut pools)
+        .unwrap();
+    assert!(witness.same_file_content(&fresh));
+    let (mut second_destination, mut second_pools) = ([ContentBlockSlot::EMPTY; 2], [0; 4]);
+    let other = plan_content_copy(&fresh)
+        .unwrap()
+        .copy_into(&mut second_destination, &mut second_pools)
+        .unwrap();
+    assert!(witness.same_stored_content(&other));
+}
+
+#[test]
+fn detached_copy_survives_original_wire_and_scratch_reuse_and_release() {
+    let mut destination = [ContentBlockSlot::EMPTY; 2];
+    let mut pools = [0; 4];
+    let witness = {
+        let mut logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+        let mut scratch = std::vec![BlockShapeSlot::EMPTY; 3];
+        let mut order = std::vec![0; 3];
+        let shape = closed(&logical, &mut scratch, &mut order);
+        let witness = plan_content_copy(&shape)
+            .unwrap()
+            .copy_into(&mut destination, &mut pools)
+            .unwrap();
+        // The shape's borrow ends here; all original storage is really overwritten
+        // and freed before the retained copied content is first read.
+        logical.fill(0xa5);
+        scratch.fill(BlockShapeSlot::EMPTY);
+        order.fill(0xffff);
+        drop(logical);
+        drop(scratch);
+        drop(order);
+        witness
+    };
+    assert_eq!(witness.file_id(), 42);
+    assert_eq!(
+        witness.block(1),
+        Some(BlockContentView {
+            pool_id: "BP",
+            block_id: 2,
+            generation_stamp: 2,
+            offset: 4,
+            length: 6
+        })
+    );
+}
+
+#[test]
+fn detached_destination_shortage_changes_neither_slots_nor_arena() {
+    let logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+    let (mut scratch, mut order) = ([BlockShapeSlot::EMPTY; 3], [0; 3]);
+    let shape = closed(&logical, &mut scratch, &mut order);
+    let mut blocks = [ContentBlockSlot::EMPTY; 4];
+    let before_blocks = blocks;
+    let mut pools = [0xee; 12];
+    let before_pools = pools;
+    for (block_len, pool_len) in [(1, 12), (4, 3), (0, 0)] {
+        let result = plan_content_copy(&shape)
+            .unwrap()
+            .copy_into(&mut blocks[..block_len], &mut pools[..pool_len]);
+        assert!(matches!(
+            result,
+            Err(ContentCopyError {
+                kind: ContentCopyErrorKind::Capacity,
+                message: "caller content storage"
+            })
+        ));
+        assert!(blocks == before_blocks);
+        assert_eq!(pools, before_pools);
+    }
+}
+
+#[test]
+fn detached_copy_touches_only_used_prefixes_of_exclusive_subset_destinations() {
+    let logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+    let (mut scratch, mut order) = ([BlockShapeSlot::EMPTY; 3], [0; 3]);
+    let shape = closed(&logical, &mut scratch, &mut order);
+    let mut blocks = [ContentBlockSlot::EMPTY; 5];
+    let mut pools = [0xee; 12];
+    {
+        let witness = plan_content_copy(&shape)
+            .unwrap()
+            .copy_into(&mut blocks[1..4], &mut pools[3..10])
+            .unwrap();
+        assert_eq!(witness.block_count(), 2);
+        assert_eq!(witness.block(1).unwrap().pool_id, "BP");
+    }
+    assert!(blocks[0] == ContentBlockSlot::EMPTY);
+    assert!(
+        blocks[3..]
+            .iter()
+            .all(|slot| *slot == ContentBlockSlot::EMPTY)
+    );
+    assert_eq!(&pools[..3], &[0xee; 3]);
+    assert_eq!(&pools[3..7], b"BPBP");
+    assert_eq!(&pools[7..], &[0xee; 5]);
+    // The exclusive borrow ends with the witness; the same storage is reusable.
+    pools.fill(0xcc);
+    let witness = plan_content_copy(&shape)
+        .unwrap()
+        .copy_into(&mut blocks[..2], &mut pools[..4])
+        .unwrap();
+    assert_eq!(witness.block(0).unwrap().length, 4);
+}
+
+fn content_variant(change: usize) -> std::vec::Vec<u8> {
+    edited(|s| match change {
+        0 => s.set(13, V::N(43)),
+        1 => s.set(7, V::N(2)),
+        2 => {
+            s.set(3, V::N(11));
+            s.nested(12, 0, |l| l.set(1, V::N(11)));
+            block_edit(s, 1, |b| b.nested(1, 0, |e| e.set(4, V::N(7))));
+            tail_edit(s, |b| b.nested(1, 0, |e| e.set(4, V::N(7))));
+        }
+        3 => block_edit(s, 0, |b| {
+            b.nested(1, 0, |e| e.set(1, V::B(b"BP-other".to_vec())))
+        }),
+        4 => block_edit(s, 0, |b| b.nested(1, 0, |e| e.set(2, V::N(3)))),
+        5 => block_edit(s, 0, |b| b.nested(1, 0, |e| e.set(3, V::N(3)))),
+        6 => {
+            block_edit(s, 0, |b| b.nested(1, 0, |e| e.set(4, V::N(5))));
+            block_edit(s, 1, |b| {
+                b.set(2, V::N(5));
+                b.nested(1, 0, |e| e.set(4, V::N(5)));
+            });
+            tail_edit(s, |b| {
+                b.set(2, V::N(5));
+                b.nested(1, 0, |e| e.set(4, V::N(5)));
+            });
+        }
+        7 => {
+            block_edit(s, 0, |b| {
+                b.nested(1, 0, |e| {
+                    e.set(2, V::N(2));
+                    e.set(3, V::N(2));
+                })
+            });
+            block_edit(s, 1, |b| {
+                b.nested(1, 0, |e| {
+                    e.set(2, V::N(1));
+                    e.set(3, V::N(1));
+                })
+            });
+            tail_edit(s, |b| {
+                b.nested(1, 0, |e| {
+                    e.set(2, V::N(1));
+                    e.set(3, V::N(1));
+                })
+            });
+        }
+        8 => s.nested(12, 0, |l| {
+            let V::B(b) = &l.0.iter().find(|(f, _)| *f == 2).unwrap().1 else {
+                panic!("block")
+            };
+            let mut only = M::read(b);
+            only.nested(1, 0, |e| e.set(4, V::N(10)));
+            let only = only.write();
+            l.remove(2);
+            l.remove(4);
+            l.0.push((2, V::B(only.clone())));
+            l.0.push((4, V::B(only)));
+        }),
+        _ => panic!("fixture variant"),
+    })
+}
+
+#[test]
+fn detached_original_remains_baseline_after_every_selected_content_mismatch() {
+    let logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+    let (mut scratch, mut order) = ([BlockShapeSlot::EMPTY; 3], [0; 3]);
+    let original = closed(&logical, &mut scratch, &mut order);
+    let (mut destination, mut pools) = ([ContentBlockSlot::EMPTY; 2], [0; 4]);
+    let witness = plan_content_copy(&original)
+        .unwrap()
+        .copy_into(&mut destination, &mut pools)
+        .unwrap();
+    for change in 0..9 {
+        let changed = content_variant(change);
+        let (mut changed_scratch, mut changed_order) = ([BlockShapeSlot::EMPTY; 3], [0; 3]);
+        let fresh = closed(&changed, &mut changed_scratch, &mut changed_order);
+        assert!(!witness.same_file_content(&fresh), "variant {change}");
+        let req = plan_content_copy(&fresh).unwrap().requirements();
+        let mut destination = std::vec![ContentBlockSlot::EMPTY; req.block_slots];
+        let mut pools = std::vec![0;req.pool_bytes];
+        let other = plan_content_copy(&fresh)
+            .unwrap()
+            .copy_into(&mut destination, &mut pools)
+            .unwrap();
+        assert!(
+            !witness.same_stored_content(&other),
+            "stored variant {change}"
+        );
+        assert!(witness.same_file_content(&original));
+        assert_eq!(witness.block(1).unwrap().offset, 4);
+    }
+}
+
+#[test]
+fn detached_copy_preserves_opaque_high_bits_and_exact_utf8_pool_bytes() {
+    let logical = edited(|s| {
+        block_edit(s, 0, |b| {
+            b.nested(1, 0, |e| {
+                e.set(1, V::B("池".as_bytes().to_vec()));
+                e.set(2, V::N(0x8000_0000_0000_0001));
+                e.set(3, V::N(u64::MAX));
+            })
+        })
+    });
+    let (mut scratch, mut order) = ([BlockShapeSlot::EMPTY; 3], [0; 3]);
+    let shape = closed(&logical, &mut scratch, &mut order);
+    let plan = plan_content_copy(&shape).unwrap();
+    assert_eq!(plan.requirements().pool_bytes, 5);
+    let (mut destination, mut pools) = ([ContentBlockSlot::EMPTY; 2], [0; 5]);
+    let witness = plan.copy_into(&mut destination, &mut pools).unwrap();
+    assert_eq!(
+        witness.block(0),
+        Some(BlockContentView {
+            pool_id: "池",
+            block_id: 0x8000_0000_0000_0001,
+            generation_stamp: u64::MAX,
+            offset: 0,
+            length: 4
+        })
+    );
+    assert!(witness.same_file_content(&shape));
+}
+
+fn many_detached_blocks(n: usize) -> std::vec::Vec<u8> {
+    let mut s = status_fixture("two");
+    s.set(3, V::N(n as u64));
+    s.nested(12, 0, |l| {
+        let V::B(b) = &l.0.iter().find(|(f, _)| *f == 2).unwrap().1 else {
+            panic!("block")
+        };
+        let template = M::read(b);
+        l.remove(2);
+        l.remove(4);
+        l.set(1, V::N(n as u64));
+        let mut tail = None;
+        for i in 0..n {
+            let mut block = template.clone();
+            block.set(2, V::N(i as u64));
+            block.nested(1, 0, |e| {
+                e.set(2, V::N(i as u64 + 1));
+                e.set(4, V::N(1));
+            });
+            let block = block.write();
+            tail = Some(block.clone());
+            l.0.push((2, V::B(block)));
+        }
+        l.0.push((4, V::B(tail.unwrap())));
+    });
+    wrap(&s)
+}
+
+#[test]
+fn detached_maximum_main_vector_is_copied_without_the_redundant_tail() {
+    let logical = many_detached_blocks(4095);
+    let mut scratch = std::vec![BlockShapeSlot::EMPTY;4096];
+    let mut order = std::vec![0;4096];
+    let shape = closed(&logical, &mut scratch, &mut order);
+    let plan = plan_content_copy(&shape).unwrap();
+    let req = plan.requirements();
+    assert_eq!((req.block_slots, req.pool_bytes), (4095, 8190));
+    let mut destination = std::vec![ContentBlockSlot::EMPTY;4095];
+    let mut pools = std::vec![0;8190];
+    let before_destination = destination.clone();
+    let before_pools = pools.clone();
+    let short = plan_content_copy(&shape)
+        .unwrap()
+        .copy_into(&mut destination[..4094], &mut pools);
+    assert!(matches!(
+        short,
+        Err(ContentCopyError {
+            kind: ContentCopyErrorKind::Capacity,
+            ..
+        })
+    ));
+    assert!(destination == before_destination);
+    assert_eq!(pools, before_pools);
+    let witness = plan.copy_into(&mut destination, &mut pools).unwrap();
+    assert_eq!(
+        witness.block(4094),
+        Some(BlockContentView {
+            pool_id: "BP",
+            block_id: 4095,
+            generation_stamp: 1,
+            offset: 4094,
+            length: 1
+        })
+    );
+    assert_eq!(witness.block(4095), None);
+    assert!(witness.same_file_content(&shape));
+    let over = many_detached_blocks(4096);
+    assert!(matches!(
+        preflight_get_located_file_info(
+            NnLogicalLength::check(over.len() as u32).unwrap(),
+            &over,
+            7
+        ),
+        Err(WireError {
+            kind: WireErrorKind::Limit,
+            message: "block occurrences",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn detached_quote_reports_current_compiled_elements_and_fixed_wrapper() {
+    let logical = bytes(include_str!("../fixtures/semantic-two-block.hex"));
+    let (mut scratch, mut order) = ([BlockShapeSlot::EMPTY; 3], [0; 3]);
+    let shape = closed(&logical, &mut scratch, &mut order);
+    let req = plan_content_copy(&shape).unwrap().requirements();
+    // Exact selected macOS arm64/Rust 1.98.1 layout, not a wire ABI or allocator quote.
+    assert_eq!(
+        (
+            core::mem::size_of::<ContentBlockSlot>(),
+            req.block_slot_alignment
+        ),
+        (40, 8)
+    );
+    assert_eq!((req.wrapper_bytes, req.wrapper_alignment), (56, 8));
+    assert_eq!((req.element_bytes, req.component_bytes), (84, 140));
+    assert!(req.component_bytes <= MAX_CONTENT_COMPONENT_BYTES);
+    std::println!(
+        "detached layout: slot=40 align=8 wrapper=56 align=8 two-block-elements=84 component=140 max-4095-two-byte-pools-component=172046"
+    );
+}
