@@ -4,8 +4,9 @@ This is an **unaccepted implementation candidate** for proposed
 [ADR-0218](../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
 The development plugin now source-wires selected-table Preview and
 schema-qualified shared-DataFusion Query beside Open/MetadataPreview. Its new
-Open/hint/row Job entrypoints, managed-allocation, execution and matching native
-application gates remain unverified. The earlier `b99d1001` application result
+Open/hint/row Job and value-lifecycle paths pass the scoped `fe0bce50`
+automated cohort (321 tests/four ignored and five-package strict). Matching
+native rows, full matrices, platform and P6 gates remain pending. The earlier `b99d1001` application result
 qualifies the older metadata-only phase.
 No row acceptance or product promotion follows from earlier catalog evidence.
 User SQL remains owned by the shared DataFusion executor.
@@ -100,8 +101,9 @@ ordinal Arrow schema; unsupported tables and views remain explicit metadata.
 `RowAvailability::Available` describes this candidate reader's closed policy,
 not completed native acceptance. The candidate adapter publishes bounded
 eligible-relation hints and providers only after its own complete preflight;
-that new callable path has not run. Macros are never invoked or treated as
-base-table providers.
+that callable path passes real in-process Hosted Jobs at `fe0bce50`, while
+paired native application acceptance remains pending. Macros are never invoked
+or treated as base-table providers.
 
 The actual conversion maps Null, Boolean, signed and unsigned 8/16/32/64-bit
 integers, Float32/64, Utf8, Binary and Date32 to their Arrow 59.3 equivalents.
@@ -170,7 +172,9 @@ using the single canonical `RetainedValueOwner` handoff in
 Retirement refusal conservatively retains the entire original value/payment
 state; the existing Job account-zero fence must then fault rather than reuse
 that payment. This adds no public poison API, second callback or extra credit.
-The new actual native Job path and its failure/alias gates remain unrun.
+Actual in-process Hosted tests at `fe0bce50` verify the original native Buffer
+alias, retained real payment, runtime account fault and source FD/OFD retirement.
+They do not qualify a confined OS process reap, GUI ownership or native heap.
 
 All opaque Schema/Fields/RecordBatch container storage remains an explicit
 bounded framework boundary. Constructor/overlap footprint is withheld before
@@ -285,3 +289,16 @@ activation. The [source record](../../docs/research/duckdb-row-source-candidate-
 preserves the earlier nonpasses and precise artifact scope. These results do
 not qualify the newly declared Open/hints/Preview/Query or real Hosted Jobs,
 strict/full-selection gates, matching confined application rows or release.
+
+
+### P5 scoped automated checkpoint
+
+Clean `fe0bce50` freshly passes this native-feature leaf's 57 tests/one ignored,
+plugin33/one ignored, SDK139 and Query75/two ignored, followed by selected
+Worker Hosted10 and neutral7: 321 passed/four ignored. Five-package all-target
+strict also passes in the exact natural ARM/MAC26 test cohort. This is a fresh
+component execution, separate from earlier reused hashes and nonpasses; the
+[source record](../../docs/research/duckdb-row-source-candidate-20261027.md#scoped-automated-completion-at-fe0bce50)
+binds artifacts, features and logs. Full feature/workspace matrices, current
+Intel/release, recordings and a matching confined native application row
+workflow remain pending. ADR-0218 and its native resource boundary are unaccepted.
