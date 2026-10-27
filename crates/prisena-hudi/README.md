@@ -19,6 +19,31 @@ These pure modules read no files or prove capture closure. The linked guides own
 their bounds, fixture binds and remaining semantic/source gates.
 The only production dependency is the local neutral `prisena-json` leaf.
 
+The main-based H4 foundation candidate also adds pure
+[format-1 log framing](LOG_FRAMING.md),
+[finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md),
+[bounded deltacommit JSON projections](MOR_COMMIT_DECLARATIONS.md), and
+[finite legacy key selection](MOR_KEY_SELECTION.md). The filename getter reuses
+the finite basename grammar for ordinary declarations. No native caller selects
+these APIs. Framing/envelopes, ordinary JSON declarations and key indices grant
+no physical/schema/record/source/payment authority. Complete native snapshot
+merging, deletes and original C/P/W remain pending. The 67 added cases are included in the actual Hudi151 / JSON21 passing
+units and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
+This pure-leaf result does not qualify a native MOR caller.
+
+Current source and original fixture checks (no Cargo):
+
+```sh
+python3 -B crates/prisena-hudi/checks/cow_selection/verify_sources.py
+python3 -B crates/prisena-hudi/checks/log_framing/fixtures.py verify
+python3 -B crates/prisena-hudi/checks/mor_parquet/fixture.py verify --archive /path/to/v6_nonpartitioned.zip
+python3 -B crates/prisena-hudi/checks/mor_commit/verify_fixtures.py --original-root /path/to/original
+```
+
+The last command requires the exact original archive from the recorded official
+source. Unit tests use the tracked bounded member copies. See
+`checks/mor_foundation/SOURCE_PROVENANCE.json` for the candidate source identity.
+
 The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):
 ISO-8859-1 bytes, Java whitespace/comments/separators, odd-backslash natural-line
 continuations, standard properties escapes and exactly four Unicode hex digits.

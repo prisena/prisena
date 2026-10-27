@@ -40,7 +40,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
 | H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2e active namespace/raw capture has scoped exact-source full automated/confined/native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)); H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). H2g native held-member recipe source has focused/independent review in [#781](https://github.com/prisena/prisena/pull/781), now superseded by the combined COW candidate [#797](https://github.com/prisena/prisena/pull/797), bound by the [component record](research/hudi-frozen-cow-recipe-verification-20261026.md). Frozen source `ffd7350` passes full workspace 1,870/0 (28 ignored), strict workspace/all-targets and format; the remaining Worker matrix, confined/paired native acceptance and row stages remain pending |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Combined COW draft [#797](https://github.com/prisena/prisena/pull/797) now declares Open, Data Preview and Query, with real held-source binding, latest logical/physical schema checks, original P/W alias ownership, Preview Some context and a recipe Rows block. Exact source/static fixture reviews are separate from execution: all new Rust, Layout, Some/backend, provider, confined and native row gates remain uncompiled/unrun. H3 is not accepted |
-| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
+| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Pure format-1 framing, finite embedded-Parquet/JSON declarations and legacy key-index selection candidate prepared; Hudi151/JSON21 and strict pass at `2f6cc97b` ([record](research/hudi-mor-foundation-verification-20261027.md)). Final main alignment remains pending; MOR payload/schema/record admission, merge/deletes, source C/P/W and native rows remain pending |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
 | H6 | Integrated acceptance and final documentation | Full affected automated/selection checks; fresh confined and native Open/inspection/Preview/SQL/Run/cancel/change/release checks; system/light/dark and minimum window | Planned |
 
@@ -387,3 +387,33 @@ probe or old acceptance is relabelled as new native evidence.
   from final merge and the exact Rust reference, and proposes finite framed-log,
   checked raw-datum, keyed-merge and native stages. It implements no MOR path
   and grants no source, payment or row authority.
+
+- H4 pure foundation candidate: `log_framing` and
+  `mor_parquet_declarations` compose against the existing main timeline API and
+  the one test-only requested-Layout observer. They add no dependency, engine,
+  source grant or native caller, and do not depend on the separate H3 schema
+  candidate. The first module checks format-1 original-byte framing; the second
+  checks a deliberately finite v6 declaration profile and returns only borrowed
+  embedded-Parquet candidates. A Parquet envelope is not checked footer/pages,
+  Avro/logical schema, records, key uniqueness or a merged snapshot. Original
+  fixture bytes, licenses and bounded source checks accompany the code. The 34
+  new cases and expected main Hudi 118 / JSON 21 unit totals are source inventory,
+  not executed results. Actual integrated tests/strict and all MOR capture,
+  source/payment, aliases, merge/deletes, Preview/Query and native gates remain
+  pending; earlier component or COW evidence is not relabelled for this slice.
+
+- The same H4 pure foundation draft now composes bounded MOR deltacommit JSON
+  declarations and finite legacy key-index selection, with a shared finite name
+  getter. Missing schema, a null metadata parent and an explicit null schema
+  retain distinct evidence. The selector rejects duplicate log changes and all
+  deletions before callbacks, and does not compare base/log ordering in the
+  pinned overwrite-latest profile. At that source-preparation checkpoint, Hudi151/JSON21 tests and strict were
+  UNCOMPILED/UNRUN; the later qualification is recorded below. No native Row/Some, P/W or snapshot authority is enabled.
+
+- Pure H4 foundation source `2f6cc97b` now passes a genuinely cold, unseeded
+  Hudi151/JSON21 run, both actual executable listings and strict all-target
+  Clippy. The [qualification record](research/hudi-mor-foundation-verification-20261027.md)
+  preserves the earlier counter-type compile failure and six-lint strict failure,
+  exact source/origins and finite resource window. Main dependency alignment
+  remains pending before merging #810. This qualifies no native MOR source,
+  checked records, deletes, snapshot or Preview/Query; H4 remains incomplete.

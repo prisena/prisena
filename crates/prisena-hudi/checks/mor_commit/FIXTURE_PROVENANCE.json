@@ -1,0 +1,308 @@
+{
+  "schema": "prisena-hudi-mor-commit-projection-original-fixtures-v1",
+  "source": "apache/hudi-rs",
+  "commit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "scope": "17 exact JSON declaration payloads only, no snapshot/row/native oracle",
+  "tables": [
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/table_uncommitted_log_v6.zip",
+      "bytes": 24847,
+      "sha256": "c89e2213390f4969a0b406b293e804aef6127481f6459acf22241bdb05ba89e4",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i1u.zip",
+      "bytes": 43668,
+      "sha256": "97ab55fe7cf23dd3640221a0e40258cf9dd846429ee06944ef3b9d8ad7d97a44",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip",
+      "bytes": 42817,
+      "sha256": "f0db33e7368f9a1ab07ae0cdd73dfd54ff7810fb9883418e5991969979148708",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_complexkeygen_hivestyle.zip",
+      "bytes": 41107,
+      "sha256": "c8d9b2009c50375a87b4342a20f96f4c35e5e13bb1e4062ed60006b96c31a4a5",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_empty.zip",
+      "bytes": 5062,
+      "sha256": "4f23900df4579db1bf3ae4d502eb0fc3cfae79050d9d7eddb5c980f399723106",
+      "completed_deltacommits": 0
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned.zip",
+      "bytes": 28935,
+      "sha256": "3f94b2b1ffd21485ea3f3a0c0c7dfa8fd298fa83694c8d7a7b64d7c849d32bd1",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip",
+      "bytes": 32214,
+      "sha256": "1c8b1cc895c07bb8b0ec76c28ae101eac065e5ca19769558694d815c39bf5eb6",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_hivestyle_no_metafields.zip",
+      "bytes": 27470,
+      "sha256": "f1d347067c75081f236797d49eb4f26c7e7c697e33650738d53011ef14fb901c",
+      "completed_deltacommits": 1
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.zip",
+      "bytes": 37180,
+      "sha256": "e9a9ae0e486f7086e269a0727e8ad00bf76d80df09d72cac7fbf7cbd1e6991c0",
+      "completed_deltacommits": 2
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "bytes": 46787,
+      "sha256": "7aa5436b7ecddfd505ec695626dd7b614594fc7fdf6a4ad8f62f4c67fb59bcf6",
+      "completed_deltacommits": 2
+    }
+  ],
+  "fixtures": [
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/table_uncommitted_log_v6.zip",
+      "member": "table_uncommitted_log_v6/.hoodie/20260815174505835.deltacommit",
+      "local": "testdata/00.deltacommit",
+      "bytes": 1615,
+      "sha256": "58da6314c5064357d1f0b6b5afb1142234d2756a247c6dfdcf6164fd61a4dc75",
+      "instant": "20260815174505835",
+      "stats": 1,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "INSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 336
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/table_uncommitted_log_v6.zip",
+      "member": "table_uncommitted_log_v6/.hoodie/20260815174512044.deltacommit",
+      "local": "testdata/01.deltacommit",
+      "bytes": 1990,
+      "sha256": "142e08163567d3e206d08ce5e441730ec8c3ad991866420f0d4de7abafdb753b",
+      "instant": "20260815174512044",
+      "stats": 1,
+      "delta_stats": 1,
+      "log_refs": 2,
+      "operation": "UPSERT_PREPPED",
+      "compacted": false,
+      "schema_decoded_bytes": 336
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i1u.zip",
+      "member": "v6_trips_8i1u/.hoodie/20250331030642808.deltacommit",
+      "local": "testdata/02.deltacommit",
+      "bytes": 3474,
+      "sha256": "0b847daba5a90f324920b316915bb637b460a8575461b9da3388bbe68ca38f5e",
+      "instant": "20250331030642808",
+      "stats": 3,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 428
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i1u.zip",
+      "member": "v6_trips_8i1u/.hoodie/20250331030645735.deltacommit",
+      "local": "testdata/03.deltacommit",
+      "bytes": 1960,
+      "sha256": "33400ae2b65274b9dbc0abab99e54ea2df4af33adbfeb6ef9e967ba8e882f4c1",
+      "instant": "20250331030645735",
+      "stats": 1,
+      "delta_stats": 1,
+      "log_refs": 1,
+      "operation": "UPSERT_PREPPED",
+      "compacted": false,
+      "schema_decoded_bytes": 428
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip",
+      "member": "v6_trips_8i3d/.hoodie/20250618054711154.deltacommit",
+      "local": "testdata/04.deltacommit",
+      "bytes": 3474,
+      "sha256": "c5a444f4c002069575a61663f0a3e2ad56340acfa174e6c523ed3ca743d078fe",
+      "instant": "20250618054711154",
+      "stats": 3,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 428
+    },
+    {
+      "archive": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip",
+      "member": "v6_trips_8i3d/.hoodie/20250618054714114.deltacommit",
+      "local": "testdata/05.deltacommit",
+      "bytes": 1960,
+      "sha256": "399a336d8622eedeba5bf9ca2f78992c3e3a7a113dac308ebdeb1db05a44ca59",
+      "instant": "20250618054714114",
+      "stats": 1,
+      "delta_stats": 1,
+      "log_refs": 1,
+      "operation": "DELETE_PREPPED",
+      "compacted": false,
+      "schema_decoded_bytes": 428
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_complexkeygen_hivestyle.zip",
+      "member": "v6_complexkeygen_hivestyle/.hoodie/20250118044623136.deltacommit",
+      "local": "testdata/06.deltacommit",
+      "bytes": 4983,
+      "sha256": "1c89c7c8a50a01dc0ec6b780ea416491e3e7e09e1169cf6a6c379ecc7bcbef12",
+      "instant": "20250118044623136",
+      "stats": 2,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2481
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_complexkeygen_hivestyle.zip",
+      "member": "v6_complexkeygen_hivestyle/.hoodie/20250118044632401.deltacommit",
+      "local": "testdata/07.deltacommit",
+      "bytes": 5288,
+      "sha256": "7c7d51dddb1f05bf4e08d43a2002afacdad48edfe96f37b2216e7d8e984e80e5",
+      "instant": "20250118044632401",
+      "stats": 2,
+      "delta_stats": 1,
+      "log_refs": 1,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2481
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned.zip",
+      "member": "v6_nonpartitioned/.hoodie/20250117083125837.deltacommit",
+      "local": "testdata/08.deltacommit",
+      "bytes": 3814,
+      "sha256": "1ec464dcafc9a6d5d69c4e706d9a02b2385cc22f3abf58e4ad0f7fe893726ae7",
+      "instant": "20250117083125837",
+      "stats": 1,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2373
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned.zip",
+      "member": "v6_nonpartitioned/.hoodie/20250117083136333.deltacommit",
+      "local": "testdata/09.deltacommit",
+      "bytes": 5002,
+      "sha256": "6223017730c19c167fd0838768c64f6039454aac9f834485f4628ca626ab7358",
+      "instant": "20250117083136333",
+      "stats": 2,
+      "delta_stats": 1,
+      "log_refs": 1,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2373
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip",
+      "member": "v6_nonpartitioned_rollback/.hoodie/20250126040823628.deltacommit",
+      "local": "testdata/10.deltacommit",
+      "bytes": 3922,
+      "sha256": "14b5005aee48855f103bbd2690e67812adb9ddc697d5304f4acdf1ba1e892760",
+      "instant": "20250126040823628",
+      "stats": 1,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2481
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_nonpartitioned_rollback.zip",
+      "member": "v6_nonpartitioned_rollback/.hoodie/20250126060846931.deltacommit",
+      "local": "testdata/11.deltacommit",
+      "bytes": 4373,
+      "sha256": "79c585a03376df01662a196ef9654e933e8211497af83eac6877906422db0fc3",
+      "instant": "20250126060846931",
+      "stats": 1,
+      "delta_stats": 1,
+      "log_refs": 3,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2481
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_hivestyle_no_metafields.zip",
+      "member": "v6_simplekeygen_hivestyle_no_metafields/.hoodie/20250123001302994.deltacommit",
+      "local": "testdata/12.deltacommit",
+      "bytes": 5971,
+      "sha256": "8b5b2be4bf6ad14080efbb628edce250dc21e2a943c39c50521c6560145e400d",
+      "instant": "20250123001302994",
+      "stats": 3,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2637
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.zip",
+      "member": "v6_simplekeygen_nonhivestyle/.hoodie/20250121000547796.deltacommit",
+      "local": "testdata/13.deltacommit",
+      "bytes": 4857,
+      "sha256": "9fb11bc2dd73a4f44fc9ea26a9959e64495734434bbbec08910d55b3a9a02c0f",
+      "instant": "20250121000547796",
+      "stats": 2,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2505
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.zip",
+      "member": "v6_simplekeygen_nonhivestyle/.hoodie/20250121000557095.deltacommit",
+      "local": "testdata/14.deltacommit",
+      "bytes": 5162,
+      "sha256": "6c9c353601794a176d2b5d9a01ceff51838aea180334cbfc877484b70a5981f6",
+      "instant": "20250121000557095",
+      "stats": 2,
+      "delta_stats": 1,
+      "log_refs": 1,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2505
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "member": "v6_simplekeygen_nonhivestyle_overwritetable/.hoodie/20250121000647668.deltacommit",
+      "local": "testdata/15.deltacommit",
+      "bytes": 5037,
+      "sha256": "b9c84be3a3926c3e43c84f74699e7810631acb676350595010e0899813ac0a2f",
+      "instant": "20250121000647668",
+      "stats": 2,
+      "delta_stats": 0,
+      "log_refs": 0,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2685
+    },
+    {
+      "archive": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle_overwritetable.zip",
+      "member": "v6_simplekeygen_nonhivestyle_overwritetable/.hoodie/20250121000656060.deltacommit",
+      "local": "testdata/16.deltacommit",
+      "bytes": 5343,
+      "sha256": "bcb0b7fdcf59521d232bf9b1f2ec4dfac28e4c5bd2f1c6026597a907175845f8",
+      "instant": "20250121000656060",
+      "stats": 2,
+      "delta_stats": 1,
+      "log_refs": 1,
+      "operation": "UPSERT",
+      "compacted": false,
+      "schema_decoded_bytes": 2685
+    }
+  ]
+}

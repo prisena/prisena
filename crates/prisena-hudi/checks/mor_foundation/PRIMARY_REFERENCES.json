@@ -1,0 +1,35 @@
+{
+  "scope": "Immutable research references only; no Java build dependency or runtime input",
+  "references": [
+    {
+      "url": "https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-common/src/main/java/org/apache/hudi/common/model/HoodieDeltaWriteStat.java",
+      "gitBlob": "4fee7cdcb6eaa310bc2add9c52c6ab6477172df3",
+      "sha256": "46e76a0ce0d5b22310bf46eb45337509af817644e6882a8093206d4cb3c7fa91"
+    },
+    {
+      "url": "https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-common/src/main/java/org/apache/hudi/common/model/HoodieWriteStat.java",
+      "gitBlob": "095c1b38387c00515042c9f13b612f0631073ae4",
+      "sha256": "15e2bb00a767c4f5241eeab057450a14b31d3a301c46a09330caf56468ee9410"
+    },
+    {
+      "url": "https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-common/src/main/java/org/apache/hudi/common/model/HoodieCommitMetadata.java",
+      "gitBlob": "795e6cfe7a669a38e38cc0a6e8eae90ec4b32954",
+      "sha256": "dfdad825d2a0763a0a176549cda5360fa902f9ea5df87d8c40b3e93445e2721a"
+    },
+    {
+      "url": "https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-client/hudi-client-common/src/main/java/org/apache/hudi/io/HoodieAppendHandle.java",
+      "gitBlob": "ca081fce60f1eb7326e82ba928cb96a5f253b3c4",
+      "sha256": "3002745c61c2afa0670e4ab92a9bef66f8af9310329c3c4a7f9a8daa065aa5df"
+    },
+    {
+      "url": "https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-common/src/main/java/org/apache/hudi/common/model/OverwriteWithLatestAvroPayload.java",
+      "gitBlob": "8be191454b874247167f76e73724f06806555266",
+      "sha256": "64a1cdcc0dd9e537f57c43ea95e44e676034d3264c6048c92d21951ba35d4c4f"
+    },
+    {
+      "url": "https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-common/src/main/java/org/apache/hudi/common/model/HoodiePreCombineAvroRecordMerger.java",
+      "gitBlob": "0a42bdc9aa1de1fb5ce114973d3a8433d5b15347",
+      "sha256": "e1caa9a427963df7b720f6c79c666289322284bd176eadb3dd895f9acb210e39"
+    }
+  ]
+}

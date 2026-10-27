@@ -31,6 +31,10 @@ interfaces are still experimental.
   explicit original-source equivalence. This does not enable table rows;
   [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
 
+- Prepare pure bounded Hudi MOR log framing, deltacommit/embedded-Parquet
+  declarations and finite legacy key-index selection. Current tests/strict
+  pass at `2f6cc97b`; no native MOR rows, source/payment or snapshot authority.
+
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
   Inspection Document. Snapshot/schema and complete bounded manifest metadata

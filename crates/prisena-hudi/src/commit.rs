@@ -3,6 +3,7 @@
 use json::{Index, JsonError, JsonLimits, Kind};
 use prisena_json as json;
 pub use prisena_json::Text;
+pub mod mor;
 use std::{alloc::Layout, ops::Range};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -619,16 +620,15 @@ fn walk<'a, E, F: FnMut() -> Result<(), E>>(
     }
     Ok(count)
 }
-/// Caller supplies one exact completed v6/layout-1 action and textual instant.
-/// This projection neither proves those facts nor selects an instant or files.
-pub fn decode<'a, E>(
+// One original bounded JSON arena for both COW and MOR projections. The caller
+// validates its own prior quote first. This is the pre-existing COW admission
+// sequence, moved without changing checkpoint/work/error order.
+fn indexed<'a, E, F: FnMut() -> Result<(), E>>(
     bytes: &'a [u8],
-    action: Action,
-    instant: &'a str,
-    l: Limits,
-    mut checkpoint: impl FnMut() -> Result<(), E>,
-) -> Result<CommitDeclarations<'a>, Error<E>> {
-    let quote = storage_quote::<E>(bytes.len(), &l)?;
+    instant: &str,
+    l: &Limits,
+    mut checkpoint: F,
+) -> Result<(Index<'a>, Meter<F>, usize), Error<E>> {
     checkpoint().map_err(Error::Interrupted)?;
     if instant.is_empty() || instant.len() > 32 {
         return Err(Error::Shape {
@@ -666,11 +666,25 @@ pub fn decode<'a, E>(
         .and_then(|n| n.checked_add(instant.len()))
         .filter(|n| *n <= l.work_steps)
         .ok_or_else(|| limit("work steps", 0))?;
-    let mut m = Meter {
+    let m = Meter {
         check: checkpoint,
         used,
         cap: l.work_steps,
     };
+    Ok((original, m, index_bytes))
+}
+
+/// Caller supplies one exact completed v6/layout-1 action and textual instant.
+/// This projection neither proves those facts nor selects an instant or files.
+pub fn decode<'a, E>(
+    bytes: &'a [u8],
+    action: Action,
+    instant: &'a str,
+    l: Limits,
+    checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<CommitDeclarations<'a>, Error<E>> {
+    let quote = storage_quote::<E>(bytes.len(), &l)?;
+    let (original, mut m, index_bytes) = indexed(bytes, instant, &l, checkpoint)?;
     object(&original, 0, "commit root")?;
     let operation = optional_text(&original, 0, "operationType", l.operation_bytes, &mut m)?;
     let schema_json = match optional_object(&original, 0, "extraMetadata", &mut m)? {
