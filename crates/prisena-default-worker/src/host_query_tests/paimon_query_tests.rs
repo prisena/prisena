@@ -799,3 +799,7 @@ fn paimon_actual_owned_physical_error_retires_original_values_schema_and_account
 // acceptance and the ordinary closed-Worker artifact remain separate gates.
 #[path = "paimon_pk_query_tests.rs"]
 mod pk_query_tests;
+
+// Private actual-Job Preview cohort; ordinary registration remains unchanged.
+#[path = "paimon_preview_tests.rs"]
+mod preview_tests;

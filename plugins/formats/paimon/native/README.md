@@ -332,3 +332,29 @@ Its separate record binds the actual Host/Worker/C cohort. Release distribution,
 blocked-I/O cancellation, Preview, PK/MOR/DV and admitted evolution remain
 separate or unfinished gates. Historical metadata acceptance is not row
 acceptance. No browser mock is used to claim native integration.
+
+
+## Private Preview actual-Job source checkpoint
+
+A `test-support`-only Rust factory/manifest adds one Preview LiveRead to the
+same generated Paimon wrapper, ordinary Open/classifier and funded Query source.
+The ordinary declaration and `create` still expose no Preview/Some profile.
+Caller-paid Weak Task/pool and actual account observations grant no issuer or
+source authority. The Host tests submit real Open/Preview Jobs, decode RowsFrame,
+claim/ack, check real source-account retirement and encoded-memory release, and
+release real held descriptors. No member ID, context, Task or ledger is invented.
+Their1GiB/active1, one-thread/partition, batch256 profile is a test strategy only;
+it selects no production M/K and proves no allocator/backend bound.
+
+The pure schema/window encoding quote and allocation-free scope bind now happen
+before source execution. EOF supplies measured logical total, then checks the
+completed quote fits that frozen source price before real original-W admission.
+Both append and PK reuse the original ReadScope/Fn4 and full EOF/Required gates;
+PK DV/mapping/merge completes before any logical output. Durable encoded bytes
+remain on the actual nominal result receiver, separate from original source P/W.
+
+All new code/tests are UNCOMPILED/UNRUN. The private static manifest is not a
+shipping declaration and does not qualify ordinary Preview, Rows, Native/App,
+M/K, requested Layout or the selected backend. Current-source unit/strict,
+actual-Job success/failure/cancel/ownership, closed Worker and native Preview
+acceptance plus a reviewed production profile/declaration remain required.

@@ -31,6 +31,10 @@ use declaration::PaimonFunctions;
 mod append_arrays;
 mod append_binding_audit;
 mod append_read;
+// Private test cohort only; absent from the ordinary execution graph.
+// No declared Preview or production Some profile.
+#[cfg(any(test, feature = "test-support"))]
+mod append_preview;
 mod append_sources;
 #[cfg(test)]
 mod append_test_alloc;
@@ -44,7 +48,13 @@ mod pk_dv;
 mod pk_mapping;
 mod pk_output;
 mod pk_sources;
+#[cfg(feature = "test-support")]
+mod private_preview;
 pub use declaration::{MANIFEST, create};
+#[cfg(feature = "test-support")]
+pub use private_preview::{
+    PRIVATE_PREVIEW_MANIFEST, PrivatePreviewObservation, create_private_preview_for_tests,
+};
 
 const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;

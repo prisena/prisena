@@ -469,15 +469,44 @@ pub(super) fn bind(
     session: Arc<CoveredSession<PaimonSession>>,
     request: QueryTableRequest<'_>,
 ) -> Result<QueryTable, AdapterFailure> {
+    bind_with_planning(session, request, 0, |_| Ok(())).map(|binding| {
+        let AppendBinding {
+            source,
+            table,
+            preparation: (),
+        } = binding;
+        drop(source);
+        table
+    })
+}
+
+/// The SAME funded declaration supplies Query and a future Preview stream.
+/// This clone creates no reader, credit, registration, strong Task or runtime.
+/// Keep the table guard alive through consumption and the final Required fence.
+pub(super) struct AppendBinding<T> {
+    pub source: BlockingBatchSource,
+    pub table: QueryTable,
+    pub preparation: T,
+}
+
+/// Prepay caller-owned collector storage in this original P and install its
+/// source-free unwind payment before any fallible source/schema constructor.
+/// Append and ordinary PK keep the same audit, W quote, factory and ReadScope.
+/// Query uses zero extra bytes and the allocation-free unit initializer.
+pub(super) fn bind_with_planning<T>(
+    session: Arc<CoveredSession<PaimonSession>>,
+    request: QueryTableRequest<'_>,
+    extra_bytes: usize,
+    initialize: impl FnOnce(&QueryPlanningOwner) -> Result<T, AdapterFailure>,
+) -> Result<AppendBinding<T>, AdapterFailure> {
     let bindings = rows(&session)?;
     // The checked helper needs a real nonempty physical projection. An
     // all-partition schema is an explicit initial row-profile shortfall.
     if session.inspection.schema().partition_keys.len() == bindings.columns.len() {
         return Err(framework("paimonAllPartitionRowsUnsupported"));
     }
-    let total = planning_bytes(&session, bindings)?;
-    let planning = QueryPlanningOwner::admit(request.task_context, total)
-        .map_err(|_| framework("queryMemoryExhausted"))?;
+    let total = add(planning_bytes(&session, bindings)?, extra_bytes)?;
+    let (planning, preparation) = prepare_planning(request.task_context, total, initialize)?;
     audit_bindings(&session, bindings)?;
     let schema = make_schema(session.inspection.schema(), &bindings.columns, &planning)?;
     let execution_bytes = working_bytes_for(&session)?;
@@ -551,6 +580,7 @@ pub(super) fn bind(
         .drain
         .set(source.drain.clone())
         .map_err(|_| framework("paimonQueryLifecycle"))?;
+    let direct_source = source.clone();
     let partition_storage = planning
         .reserve(arc_bytes::<Partition>()?)
         .map_err(funding)?;
@@ -596,14 +626,29 @@ pub(super) fn bind(
         schema,
         _storage: guard_storage,
     });
-    Ok(QueryTable {
-        provider,
-        metadata: Vec::new(),
-        source_revision,
-        revision_id,
-        binding_profile_id,
-        guard,
+    Ok(AppendBinding {
+        source: direct_source,
+        table: QueryTable {
+            provider,
+            metadata: Vec::new(),
+            source_revision,
+            revision_id,
+            binding_profile_id,
+            guard,
+        },
+        preparation,
     })
+}
+
+fn prepare_planning<T>(
+    task: &Arc<TaskContext>,
+    total: usize,
+    initialize: impl FnOnce(&QueryPlanningOwner) -> Result<T, AdapterFailure>,
+) -> Result<(QueryPlanningOwner, T), AdapterFailure> {
+    let planning =
+        QueryPlanningOwner::admit(task, total).map_err(|_| framework("queryMemoryExhausted"))?;
+    let preparation = initialize(&planning)?;
+    Ok((planning, preparation))
 }
 fn revision_id(revision: &str) -> Result<String, AdapterFailure> {
     // Same SDK query_revision digest branch, with exact fixed-capacity output

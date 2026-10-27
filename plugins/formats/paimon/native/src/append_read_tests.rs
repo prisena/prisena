@@ -719,3 +719,42 @@ async fn actual_original_w_wrapper_shortfall_is_memory_exhaustion_not_a_value_ha
 
 #[path = "append_read_allocation_tests.rs"]
 mod allocation_tests;
+
+#[test]
+fn original_planning_initializer_runs_after_admission_before_any_source_constructor() {
+    let (pool, current, planning) = context();
+    drop(planning);
+    let task = current.task_ctx();
+    let controls = QueryPlanningOwner::control_bytes().unwrap();
+    let bytes = 127;
+    let calls = AtomicUsize::new(0);
+    let failure = prepare_planning(&task, controls + bytes - 1, |original| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        original.reserve(bytes).map_err(funding)
+    });
+    assert!(failure.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(pool.reserved(), 0);
+    let (original, storage) = prepare_planning(&task, controls + bytes, |original| {
+        assert_eq!(pool.reserved(), controls + bytes);
+        original.reserve(bytes).map_err(funding)
+    })
+    .unwrap();
+    assert!(original.reserve(1).is_err());
+    drop(original);
+    assert_eq!(pool.reserved(), controls + bytes);
+    drop(storage);
+    assert_eq!(pool.reserved(), 0);
+    let failed_admission = prepare_planning(&task, controls - 1, |_| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    });
+    assert!(failed_admission.is_err());
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "refused P never enters the initializer"
+    );
+    drop((task, current));
+    assert_eq!(pool.reserved(), 0);
+}
