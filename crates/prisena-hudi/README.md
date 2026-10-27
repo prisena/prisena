@@ -25,20 +25,27 @@ and typed dedicated-delete selection. It now also adds the distinct
 [metadata-only mixed Parquet/Delete declaration view](MOR_PARQUET_DECLARATIONS.md#metadata-only-mixed-declarations-current-uncompiled-candidate)
 over actual captured range metadata, using one private Whole/Meta semantic core.
 That view has no body accessor and defers all payload/version/row admission to W.
-These combined sources, the refactored Whole path and all new tests
-are UNCOMPILED/UNRUN; prior `2f6cc97b` results retain their original source.
+These combined modules are compiled and exercised by the later Hudi282/0
+component result; prior `2f6cc97b` results retain their original source.
 [The import record](checks/mor_integration/SOURCE_IMPORTS.json) binds the immutable
-prepared inputs. No native MOR caller or snapshot/row capability is admitted.
+prepared inputs. The native MOR planner/scan now consumes these APIs under
+its separate actual held-source/P/W/schema/record gates; the leaf grants none
+of those rights by itself.
 
 The main-based H4 foundation candidate also adds pure
 [format-1 log framing](LOG_FRAMING.md),
 [finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md),
 [bounded deltacommit JSON projections](MOR_COMMIT_DECLARATIONS.md), and
 [finite legacy key selection](MOR_KEY_SELECTION.md). The filename getter reuses
-the finite basename grammar for ordinary declarations. No native caller selects
-these APIs. Framing/envelopes, ordinary JSON declarations and key indices grant
-no physical/schema/record/source/payment authority. Complete native snapshot
-merging, deletes and original C/P/W remain pending. The 67 added cases are included in the actual Hudi151 / JSON21 passing
+the finite basename grammar for ordinary declarations. The finite native
+`mor_plan` now decodes actual captured completed JSON and visits its original
+metadata; `mor_scan` visits complete original-W Delete V3 and typed selection
+before row output. Framing/envelopes, JSON declarations and key indices alone
+grant no physical/schema/record/source/payment authority. Source213 has scoped
+closed/native update/delete/lifecycle results; current94 focused212/70/strict/
+frontend checks pass, and its matched native delta is complete. All34 source94
+test selections pass; strict/latest-main integration remain pending.
+See [the integration record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md). The 67 added cases are included in the actual Hudi151 / JSON21 passing
 units and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
 This pure-leaf result does not qualify a native MOR caller.
 

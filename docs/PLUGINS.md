@@ -60,7 +60,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview, finite logical Data Preview/Query; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps four Functions including Preview; unlisted profiles retain explicit shortfalls. |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
-| `hudi` | Open, candidate Data Preview and Query; inline metadata/frozen COW recipe, no frontend module | Local development (`build-configs/hudi-development.json`); finite v6 COW/MOR row source is under qualification. Scoped `4fc02769` [native record](research/hudi-active-metadata-native-verification-20261027.md) covers metadata only; current Some/Worker/App row acceptance and Generate remain unavailable |
+| `hudi` | Open, finite COW/MOR Data Preview and Query; no frontend module | Local development (`build-configs/hudi-development.json`); scoped source213 Worker/native and source94 repair/native-delta checks pass. All 34 source94 Worker test selections pass; two strict test-only assertions keep the official gate failed. Latest-main integration/final qualification pending; writes/Generate unavailable |
 | `duckdb` | Open and paged retained Metadata Preview; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); scoped ARM native metadata workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)); no Preview, Query or Generate |
 
 Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
@@ -171,8 +171,9 @@ fact; original Raw links retain source-member/token offsets. Unsupported schema
 syntax remains inspectable as unavailable plus Raw, while source, cancellation,
 allocation and budget failures fail Open. The same original Open C pays the
 projection and one whole-result count-before-encode pass within the existing
-2 MiB/256-page/1,024-outline ceilings. Combined native tests, real Worker
-recordings and native presentation remain required.
+2 MiB/256-page/1,024-outline ceilings. Source213 has 375 real Worker recording
+files with independent audit0 and scoped native presentation/lifecycle evidence.
+The source94 Properties route repair has its own matched-pair native delta.
 
 Only `hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
 Job, one thread/partition and batch size 1,024. It uses the actual context/Task/runtime
@@ -192,15 +193,17 @@ minting. Panic requests stop and follows central owning-error/runtime cleanup;
 it claims no successful final fence. Original schema/buffer last-Drop and central
 account-zero remain separate obligations.
 
-The coherent components03 run passes 868/0 library tests: Hudi275, JSON21,
-checked helper195, native Hudi plugin211 and SDK166. All five libraries also pass
-all-target strict03; the helper default mode separately passes29 tests and strict.
-The SDK total includes the nine nested Rows invoice cases after the FlatBuffer
-correction. The explicit Hudi helper implements canonical List<flat Struct> and
-exact signed INT64 DECIMAL(10,5), with independent final source review reporting
-zero actionable findings; default/GZIP-only subsets are unchanged. These are
-component results, not acceptance of Some/backend, closed Worker or a matched
-App's rows, native P/W or lifecycle.
+At `213dda21`, five-library tests pass 892/0
+(Hudi282/JSON21/helper212/native-plugin211/SDK166), helper default29/strict and
+full workspace 2905/0 with 30 ignored; strict/wire/Host graph/frontend selection
+pass. Some and spawned COW/MOR gates each pass1/0; H5 has 375 actual recording
+files with independent audit0. Source94 adds focused native212/Hudi-only70,
+strict/frontend and a matched-pair native delta. Its 34 Worker test selections
+pass 4,557/0 (379 ignored), while two strict test-only assertions leave the
+official gate at exit101. Latest-main integration/final qualification remain
+pending. [The source record](research/hudi-cow-mor-integration-verification-20261028.md)
+keeps these scoped checks separate from broader compatibility and unbounded
+provider/alias authority.
 Declared capabilities and source conformance cases are not runtime acceptance. Scoped active-metadata native qualification at
 `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md))
 and properties-only `c64fb874`

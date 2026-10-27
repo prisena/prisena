@@ -135,11 +135,13 @@ before emitting a surviving original row. Query-wide reads share P metadata plus
 two ordinary execution windows; actual P+sum(live W) use one Task pool. Each
 row's exact slice+alias constructor payment follows buffers/errors; a bare schema
 still requires the canonical original-P owner. No failed gate falls back to COW.
-Coherent five-library component tests pass 868/0 with all-target strict; the
-native source map/plan separate these from pending actual Some/backend,
-closed Worker and matched App/native qualification.
+Source213 passes 892 component tests, workspace 2905/0/30 ignored and strict,
+plus real COW/MOR Worker and Some callback gates. Its finite matched-App
+workflow and the94 Properties repair/native delta are recorded separately.
+The94 Worker test selections pass, but strict/final integrated qualification
+remain pending; source, value and account lifetimes stay separate.
 
-Only Hudi Preview selects the source-only 512 MiB local Some profile (one active
+Only Hudi Preview selects the 512 MiB local Some profile (one active
 Job/thread/partition, batch size 1,024). It authenticates ordinary read_table Snapshot
 origin, dispatches/polls on the same runtime and passes the original Task Arc.
 The pre-existing pure ProviderPayment Arc enters the actual unwind slot before
@@ -153,11 +155,13 @@ remain held through encoding. Unwind requests stop and uses central failure
 cleanup without claiming a successful final Required fence.
 Worker runtime join, owning-payload-before-slot release and authoritative
 account-zero are separate central gates. Query continues through shared read-only
-SQL and Run settlement. Coherent library tests and strict pass; actual H3
-Some/backend, closed Worker and matched App/native qualification remain pending.
-The `4fc02769` metadata-only native record does not qualify them. The
+SQL and Run settlement. Source213 and94 scoped Worker/native checks are in
+[the source record](research/hudi-cow-mor-integration-verification-20261028.md). Their completed workflows retain separate source
+and artifact labels. Source94 has 34 passing Worker test selections, two strict
+test-only failures and pending latest-main integration. The `4fc02769` record
+qualifies metadata only. The
 [native guide](../plugins/formats/hudi/native/README.md) owns finite source/read/
-schema/ownership limits; the [plan](HUDI_PLUGIN_PLAN.md) keeps H3/H4/H6 incomplete.
+schema/ownership limits; the [plan](HUDI_PLUGIN_PLAN.md) keeps final stages open.
 
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app

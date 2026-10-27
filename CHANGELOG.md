@@ -6,21 +6,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
-- Add candidate Hudi inspection pages for COW partitions, file groups/slices,
-  observed members, selection transitions and the latest declared logical
-  schema, retaining original Raw links and evidence labels. One original-C
-  encoder checks the complete result size before output allocation. New Rust,
-  actual Worker recordings and native presentation remain uncompiled/unrun;
-  this does not complete H5 acceptance.
+- Verify finite Hudi COW/MOR inspection, Preview and Query at source213 with
+  892 component tests, workspace2905/0/30 ignored, strict, scoped Some/COW/MOR
+  Worker gates and 375 audited real recordings. Its matched App completes the
+  scoped update/delete/cancel/revision/retention/Parquet/FD/normal-Quit workflow.
+  Source94 repairs Properties routing and has a fresh matched-pair native delta;
+  all 34 Worker test selections pass (4,557/0; 379 ignored), but two strict
+  test-only assertions and latest-main integration keep final qualification open.
+  [Source-bound record](docs/research/hudi-cow-mor-integration-verification-20261028.md).
 
-- Connect candidate Hudi MOR Open to original-P metadata/schema planning and a
-  complete original-W legacy overwrite snapshot producer, including typed Delete
-  V3 and full surviving original rows through shared Preview/SQL. Keep candidate
-  evidence separate from row operations and abort every failed admission without
-  base-only fallback. Coherent five-library unit tests pass 868/0 with all-target
-  strict; helper default29/strict also pass. Some/backend, closed Worker and
-  matched App/native row acceptance remain pending in
-  [the Hudi plan](docs/HUDI_PLUGIN_PLAN.md).
+- Add paged Hudi COW declarations/observations, MOR held-member associations and
+  a latest declared logical-schema TreeTable using original Raw links and generic
+  Document blocks. One original-C encoder counts the complete bounded output
+  before allocation. Actual recordings/native views are source-labelled above;
+  declaration pages do not grant physical schema or row authority.
+
+- Connect finite MOR ordinary Open to original-P schema planning and complete
+  original-W overwrite/delete selection, returning surviving original rows through
+  shared Preview/SQL. Failed admission never falls back to base-only/COW.
 
 - Replace Hudi Preview's legacy frame Vec with the actual receiver's prior-paid
   fixed writer and nominal result. Two once-only W scopes on the same original

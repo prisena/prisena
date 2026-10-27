@@ -5,10 +5,10 @@
 facades. The common Query/Preview factory and original-row module are now
 integrated source. Current coherent components03 passes868/0 across five
 libraries, including native-plugin211/helper195, with all-target strict03.
-Earlier component checks retain their separate sources. Actual Some/backend,
-closed Worker, matched App/native row acceptance and broader MOR coverage
-remain separate pending gates. This
-source does not establish native row acceptance or new permission.
+Earlier component checks retain their separate sources. Later source213
+Some/COW/MOR Worker and finite matched-App checks, and the94 native delta, have
+completed. Strict/latest-main integrated qualification and broader MOR coverage
+remain open. This implementation grants no authority beyond its admitted inputs.
 
 `start(scope, values, batch_rows, checkpoint, original_w, &actual_task)` verifies
 the same actual Task and SDK execution lineage, then creates a paid iterator.
@@ -143,14 +143,15 @@ fixture, not the real native held-source/Some path. No synthetic ledger or fixtu
 allowance qualifies the production policy. Existing original-row Layout/each
 fallible-prefix/retainer/P tests remain required at the combined source.
 
-Before acceptance run actual source-bound Rust format/test/strict and full
+The original acceptance checklist requires actual source-bound Rust format/test/strict and full
 checked-helper modes, all original error/allocator prefixes, actual generated
 factory Some Preview/SQL/full-row oracles, no-data typed-empty, COUNT/full-footer
 physical corruption, late fail/no-prefix, cancellation and recovery, source
 mutation/final Required/FD cleanup, retained last-alias P/W, real account-zero,
 blocking/source retirement and spawned Worker termination. These acceptance
-gates remain pending; the library-component unit/strict results above retain
-that narrower scope.
+gates have source213 scoped Worker/native observations and a narrower94 delta;
+latest-main integrated qualification remains pending. Earlier component results
+retain their narrower source scope.
 
 A source-review correction preserves leaf policy/compatibility failure classes:
 framing/Delete/identity/selection limits remain budget refusals, unsupported
@@ -158,8 +159,9 @@ formats/payload wrappers remain unsupported, and genuinely invalid bytes/identit
 remain malformed/schema failures. Original-row errors expose only a borrowed
 private kind plus static axis, preserving their S+B/payment and original E.
 No dynamic cause or permit is extracted. The new enum/actual-zero-work mapping
-regressions are included in coherent native-plugin211/0; actual generated
-Some/source-account qualification remains pending.
+regressions are included in coherent native-plugin211/0. Later source213
+actual Some/account tests pass. Source94 test selections and matched native delta are complete; strict/latest-main
+integrated qualification remains separate and pending.
 
 The existing spawned COW row harness now registers the ignored child
 `hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers`. It uses
@@ -171,5 +173,8 @@ external hold cancellation/recovery, same-PID FD retirement and correlated
 Shutdown/reap are source assertions. Original COW helper bodies remain exact.
 A fresh matched Host/Worker feature/build selection, query-test-controls and
 `PRISENA_SMOKE_WORKER` plus `PRISENA_HUDI_UPSTREAM_ROOT` are required. This gate
-is UNCOMPILED/UNRUN; its presence does not establish Some pool/alias/account-zero
-or native application acceptance.
+passes1/0 at source213 with the matched selected Worker and independently
+checked update/delete/full-row oracles. The actual Some callback gate separately
+checks account/Task/pool retirement. Separate source213 App lifecycle and94
+native-delta evidence is recorded; neither the component nor spawned checks
+alone qualify the latest-main integrated delivery.

@@ -1,6 +1,13 @@
 # Candidate Preview source, staging and encoded-result ownership
 
-This source is **UNCOMPILED/UNRUN**. It does not inherit previous raw-metadata or shared None-profile acceptance. Actual generated COW/MOR Some/account, source/cancel/recovery, requested-Layout, confined Worker and paired native acceptance remain required. The compiled local profile remains512MiB, one active operation/thread/partition, and the existing Rows window/2MiB output bounds. No scope is narrowed to the older16-column flat encoder profile.
+Source `213dda21` passes scoped component/workspace/strict, Some/COW/MOR Worker
+and matched-App checks. Source94 adds a matched-pair repair/native delta. Its
+34 Worker test selections pass 4,557/0 (379 ignored); two strict test-only
+assertions and latest-main integration leave final qualification open.
+[The source record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md)
+keeps these runs separate. The profile remains512MiB/one active operation/
+thread/partition, staging≤100 and the existing2MiB output bound. No family is
+narrowed to the older flat invoice.
 
 ## Three separate payments
 

@@ -3,8 +3,14 @@
 This pure module extends the independent main foundation at `55442f01`.
 Its nineteen new Rust cases pass in the integrated Hudi151 / JSON21 run
 and strict all-target Clippy at `2f6cc97b`; see [the source-bound qualification](../../docs/research/hudi-mor-foundation-verification-20261027.md).
-It has no native caller, dependency, lockfile, generated declaration or capability
-change.
+That `2f6cc97b` result remains a pure-leaf checkpoint. Current native `mor_plan`
+uses `commit_mor::decode` on the actual captured completed JSON and
+`metadata::visit` on its admitted metadata ranges under original P. The module
+itself adds no filesystem/source right, independent payment, dependency/lock or
+row authority. Source213 native results and current94 focused qualification are
+separate from the94 test-selection/native-delta results and pending strict/
+latest-main integration in
+[the integration record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md).
 
 ## Primary shape and semantic boundaries
 

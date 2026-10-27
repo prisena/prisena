@@ -35,9 +35,11 @@ Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md))
 Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
 a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
 validate the latest captured schema and checked physical subset per operation.
-Coherent five-library component tests pass 868/0 with all-target strict; the
-execution plan keeps these results separate from pending COW/MOR rows,
-Some/backend, closed Worker and matched App/native qualification. Scoped native acceptance at `4fc02769` covers active
+Source `213dda21` has scoped COW/MOR Worker and native verification. The
+`94e41b7f` repair has a fresh matched-pair native delta and all 34 Worker test
+selections pass; two strict test-only assertions still fail the official gate.
+Latest-main integration remains under qualification; [the source record](docs/research/hudi-cow-mor-integration-verification-20261028.md)
+keeps each result bound to its source. Scoped native acceptance at `4fc02769` covers active
 metadata only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
 the earlier properties-only `c64fb874` record remains separate. No Hudi write or
 Generate capability is planned.

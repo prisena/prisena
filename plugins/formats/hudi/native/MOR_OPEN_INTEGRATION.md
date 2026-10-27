@@ -1,4 +1,4 @@
-# MOR ordinary Open source integration (native qualification pending)
+# MOR ordinary Open source integration and scoped qualification
 
 The native tree now connects the reviewed member-capture component to the
 ordinary generated Open factory. This source delta is based on assembled leaf/
@@ -43,7 +43,8 @@ retention commits, covered preparation and source verification, Open re-audits,
 drops original construction guards, seals, checks the current Job and publishes.
 CoveredSession still destroys the entire Session before its original global
 admission token. No runtime/observer/source authority is retained in a data-only
-value owner. Actual FD/account-zero/source retirement are separate pending gates.
+value owner. Actual FD/account-zero/source retirement are separate gates with
+source213/94 scoped evidence, not consequences of this type map alone.
 
 ## Scope and remaining gates
 
@@ -60,12 +61,14 @@ See
 [MOR_PLANNING.md](MOR_PLANNING.md), [MOR_ROWS.md](MOR_ROWS.md) and
 [MOR_CANDIDATE.md](MOR_CANDIDATE.md). The native-plugin211 component tests
 pass in coherent components03/strict03; actual Some/Worker/App admission
-remains pending.
+remains pending for the latest-main merged delivery;213 and94 scoped actual
+closed/native lifecycle observations are recorded separately.
 
 The imported capture and Open ownership/document/revision/eligibility/refusal
 unit cases are included in native-plugin211/0. Two additional real-factory
 raw-compatibility test functions are registered as a child module of the
-existing DefaultWorker Hudi Host tests; both remain UNRUN. See
+existing DefaultWorker Hudi Host tests; both actually pass in the current94
+Hudi-only70/0/10ignored run. They retain metadata-only scope. See
 checks/mor_raw_compatibility. Seven capture hosted contract bodies remain
 unwired, and six actual-Open obligations require the real generated factory:
 complete discovery/member binding, every error/cancel/source-mutation prefix,
@@ -91,4 +94,6 @@ abort the whole attempt; there is no after-error fallback. A source unit draft
 checks decoded last-wins/escaped keys and zero allocations; real ordinary-Open
 hosted drafts cover v8/v9, missing/unsupported versions/layouts, no candidate/
 Rows and no candidate discovery. The native unit cases are included in the
-coherent component result; real generated-factory hosted execution remains UNRUN.
+coherent component result; actual213 closed/native execution is now recorded. Those finite observations
+retain separate sources and do not relabel earlier import checkpoints or
+qualify the latest-main merged source.

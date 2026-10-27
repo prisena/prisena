@@ -1,4 +1,4 @@
-# MOR planning/source preparation (native qualification pending)
+# MOR planning/source preparation and scoped qualification
 
 This native source adds original-P preparation over the actual covered
 HudiSession.mor. It creates no new SDK funding/source constructor, Query engine,
@@ -6,7 +6,9 @@ Task/runtime, provider or MOR row authority. The Root-owned common binder now ro
 W source. This planning layer grants no MOR rows or native acceptance. The
 later leaf/helper/SDK results retain their original scopes; current coherent
 components03 passes868/0 with all-five-library strict03. Actual Some/backend,
-closed-Worker and matched App/native P/W/lifecycle gates remain pending.
+closed-Worker and matched App/native P/W/lifecycle gates were pending at that
+checkpoint. The later213 actual scoped native workflow is closed; source94 focused212/70/strict/frontend and native delta pass; all34 test selections
+pass, but two later strict test-only assertions and latest-main integration remain open.
 Source/format checks alone are not execution qualification.
 
 ## Private source seam

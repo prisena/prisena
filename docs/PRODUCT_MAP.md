@@ -47,18 +47,23 @@ pages and a frozen held-member recipe for the narrow v6 COW profile; it reads
 no Parquet rows. Candidate Preview/SQL validate the actual latest captured
 schema and checked physical subset for each operation. A nonempty recipe page
 offers a Rows block without inferred columns or total; empty or unsupported
-recipes refuse row operations. Coherent five-library tests pass 868/0 with
-all-target strict; helper default29/strict also pass. H3 Some/backend, COW/MOR
-row and integrated acceptance remain incomplete.
-The combined MOR source now connects candidate Open, original-P metadata/schema
-admission and a full original-W typed-delete/legacy-overwrite snapshot to the
-same Preview/SQL factory. Complete input selection precedes every full original
-output row. Whole-native Some-profile, closed-Worker and App qualification
-remain pending; implemented source does not establish accepted MOR compatibility.
-Inspection source also adds paged COW declaration/observed-source catalogs
-and a latest declared logical-schema TreeTable with original Raw links. These
-use existing generic Document blocks and one bounded whole-result encoder;
-fresh Worker recording and native presentation gates remain pending.
+recipes refuse row operations. Source213 has completed finite component,
+workspace, Worker/Some and matched-App workflows. Source94 repairs the schema
+Properties route and has its own matched-pair native delta. Its 34 Worker test
+selections pass 4,557/0 (379 ignored), but two strict test-only assertions keep
+the official gate failed; latest-main integration and H6 remain incomplete.
+
+The MOR source connects candidate Open, original-P metadata/schema admission
+and a full original-W typed-delete/legacy-overwrite snapshot to the same
+Preview/SQL factory. Complete input selection precedes every original output
+row. Native source213 update/delete/cancel/revision/retention/normal-Quit checks
+and the narrower94 delta retain their separate source/artifact labels.
+
+Inspection adds paged COW declarations/observations and a latest declared
+logical-schema TreeTable with original Raw links. Existing generic blocks and
+one bounded whole-result encoder serve these pages. The 375 real Worker
+recordings have independent audit0; exact scopes and remaining gates are in
+[the source record](research/hudi-cow-mor-integration-verification-20261028.md).
 The active metadata-only native qualification at `4fc02769`
 ([record](research/hudi-active-metadata-native-verification-20261027.md)) and older
 properties-only `c64fb874` qualification
@@ -388,7 +393,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline metadata/frozen COW recipe; candidate COW/MOR Data Preview and read-only Query | `hudi-development.json` declares all three; rows require per-operation schema/physical admission. Coherent five-library tests868/0 and all-target strict pass; actual Some/backend, closed Worker and matched App/native qualification remain pending. `4fc02769` qualifies metadata only; writes/Generate unavailable |
+| `hudi` | Open, finite COW/MOR Data Preview and read-only Query | `hudi-development.json`; rows require per-operation schema/physical admission. Scoped213 and94 Worker/native evidence is recorded separately; source94 test selections all pass, strict/final integrated qualification remain pending. `4fc02769` remains metadata-only; writes/Generate unavailable |
 | `delta` | Bounded JSON/checkpoint metadata, finite ordinary Document Rows/Preview/SQL, action/CDF declarations and held Parquet footer inspection | Local read-only development (`delta-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 | `iceberg` | Finite current-Snapshot Complete Null/raw-Deflate metadata, labelled JSON compatibility, ordinary Document Rows/Preview/SQL and held Parquet footer inspection; no latest discovery | Local read-only development (`iceberg-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, unavailable families, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 

@@ -1,9 +1,15 @@
 # Bounded dedicated Delete V3 declarations
 
 This source-neutral module decodes declarations from an original
-`log_framing::Frame` of type Delete. Its implementation and sixteen new tests
-are UNCOMPILED/UNRUN in the combined MOR source. It has no native caller,
-filesystem, OCF reader, JVM, Arrow materializer or source/payment authority.
+`log_framing::Frame` of type Delete. Its implementation and sixteen tests are
+included in the later Hudi282/0 component result. Native `mor_scan` now calls
+`delete_v3::visit` on complete original-W frame bytes and applies the typed
+selector before output. This leaf itself still provides no filesystem, OCF
+reader, JVM, Arrow materializer or independent source/payment authority.
+Source213 finite closed/native results and current94 focused212/70/strict/
+frontend checks retain separate source labels. All34 source94 test selections
+pass and its native delta is complete; strict/latest-main integration remain
+pending in [the integration record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md).
 
 `storage_quote`, `measure` and `visit` admit one content-version3 block: the
 big-endian version and datum-length fields followed by exactly one binary Avro

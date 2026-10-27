@@ -25,11 +25,11 @@
   "sourceFiles": [
     {
       "path": "Cargo.lock",
-      "sha256": "2dc7620aae7fb0f61668bc3916fc82a0194c9be8bf6f9c21874e598db7e71606"
+      "sha256": "f922d58293943f9ec6bd56319c8e0bb6275293e3e5c2022ceadaa6df586f1aaf"
     },
     {
       "path": "Cargo.toml",
-      "sha256": "c32ec506f5c8b2431f26caf8c9635d1539c9ee6ec508a1f202d094c1c60b469a"
+      "sha256": "424a09c15497af49a73ac2509f52c8698762914dddd515f2dede40db49c27db6"
     },
     {
       "path": "crates/prisena-hudi/COMMIT.md",
@@ -49,7 +49,7 @@
     },
     {
       "path": "crates/prisena-hudi/DELETE_V3.md",
-      "sha256": "53788627de8c96226e1a623f8eb675c40bc894b890adcc15158599c1a60dcb97"
+      "sha256": "17c8af0057aff126d028e4948107c68a5a749d0487a19a0bf414ab033e9783c4"
     },
     {
       "path": "crates/prisena-hudi/LOG_FRAMING.md",
@@ -57,7 +57,7 @@
     },
     {
       "path": "crates/prisena-hudi/MOR_COMMIT_DECLARATIONS.md",
-      "sha256": "26121e529f27960746824115f87a1ca0b75602a383c0f77630d57f2f989675e4"
+      "sha256": "c4f6edae54306229fb60e370003b94b481cba50801116c22cbf1867d21ffc090"
     },
     {
       "path": "crates/prisena-hudi/MOR_KEY_SELECTION.md",
@@ -69,7 +69,7 @@
     },
     {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "84a22e881242afadfec2a3b41f683448ad826016a56abdafd9843df63679a885"
+      "sha256": "88d16b32c830cba49e0e0fea88370b2719668f90a18f89c2508ece76cda5b78f"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",

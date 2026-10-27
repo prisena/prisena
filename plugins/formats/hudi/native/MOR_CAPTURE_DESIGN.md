@@ -9,7 +9,9 @@ The current binder now connects original-P planning and original-W complete
 records/selection as described in [MOR_CANDIDATE.md](MOR_CANDIDATE.md) and
 [MOR_ROWS.md](MOR_ROWS.md). The unresolved/future wording below records that
 checkpoint, not a present claim that the binder is unwired. Combined native/
-Some/Worker/App acceptance remains pending.
+Some/Worker/App acceptance was pending at that original design checkpoint.
+Actual213 scoped native lifecycle is now closed, while current94 test selections/native delta are complete; two strict test-only
+checks and latest-main integration remain pending; see the current integration record.
 See [the integration record](MOR_OPEN_INTEGRATION.md). The component design body
 below is retained from the reviewed source packet; its future/unwired ordinary-
 Open statements describe that packet's former boundary. They do not describe
