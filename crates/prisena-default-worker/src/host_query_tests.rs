@@ -53,6 +53,9 @@ mod query_preparation_tests;
 mod operation_conformance;
 mod spawned_worker;
 
+#[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
+mod fixture_export;
+
 #[cfg(feature = "plugin-csv")]
 #[path = "host_query_tests/generated_local_callback_tests.rs"]
 mod generated_local_callback_tests;

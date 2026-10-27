@@ -2174,3 +2174,22 @@ mod ordinary_generated;
 #[cfg(all(feature = "query", target_os = "macos"))]
 #[path = "iceberg_spawned_rows_tests.rs"]
 mod spawned_rows;
+
+#[test]
+#[ignore = "exports the existing two257-row ordinary writer to explicit create-new TMP root"]
+fn export_ordinary_iceberg_rows_for_native_acceptance() {
+    let source = ordinary_body(257);
+    crate::host_query_tests::fixture_export::export(
+        &source.root,
+        "PRISENA_ICEBERG_ROWS_EXPORT_ROOT",
+        "iceberg",
+        &[
+            "metadata/selected.json",
+            "metadata/list.avro",
+            "metadata/manifest.avro",
+            "data/part-0.parquet",
+            "data/part-1.parquet",
+        ],
+        json!({"selectedMetadata":"metadata/selected.json","snapshotId":99,"expectedRows":514,"expectedSumId":65792,"expectedCountRegion":384,"schema":["id","region"]}),
+    ).unwrap();
+}

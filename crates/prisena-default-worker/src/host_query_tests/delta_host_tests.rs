@@ -807,3 +807,18 @@ pub(super) fn ordinary_source_descriptors(root: &Path) -> usize {
 #[cfg(all(feature = "query", target_os = "macos"))]
 #[path = "delta_spawned_rows_tests.rs"]
 mod spawned_rows;
+
+#[test]
+#[ignore = "exports the existing601-row ordinary writer to explicit create-new TMP root"]
+fn export_ordinary_delta_rows_for_native_acceptance() {
+    let source = Source::new();
+    let root = source.root.join("ordinary-native-export");
+    ordinary_fixture::fixture(&root, "normal");
+    super::fixture_export::export(
+        &root,
+        "PRISENA_DELTA_ROWS_EXPORT_ROOT",
+        "delta",
+        &["_delta_log/00000000000000000000.json", "part.parquet"],
+        json!({"selectedVersion":0,"expectedRows":601,"expectedSumId":180300,"schema":["id","label","payload","enabled","narrow","region"]}),
+    ).unwrap();
+}
