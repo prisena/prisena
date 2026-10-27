@@ -139,6 +139,7 @@ struct RoutingContext {
     cancelled: Arc<AtomicBool>,
     next_reader: Arc<AtomicUsize>,
     gate: Option<Arc<AdmissionGate>>,
+    original_execution_dv: bool,
 }
 
 impl RoutingContext {
@@ -152,6 +153,7 @@ impl RoutingContext {
             cancelled: Arc::new(AtomicBool::new(false)),
             next_reader: Arc::new(AtomicUsize::new(0)),
             gate: None,
+            original_execution_dv: false,
         }
     }
 
@@ -168,6 +170,22 @@ impl RoutingContext {
 }
 
 impl DeltaReadContext for RoutingContext {
+    fn deletion_vector_read_mode(
+        &self,
+    ) -> deltalake_core::delta_datafusion::DeltaDeletionVectorReadMode {
+        if self.original_execution_dv {
+            deltalake_core::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
+        } else {
+            deltalake_core::delta_datafusion::DeltaDeletionVectorReadMode::KernelPlanning
+        }
+    }
+    fn input_batch_policy(&self) -> deltalake_core::delta_datafusion::DeltaInputBatchPolicy {
+        if self.original_execution_dv {
+            deltalake_core::delta_datafusion::DeltaInputBatchPolicy::PreserveOriginalBatches
+        } else {
+            deltalake_core::delta_datafusion::DeltaInputBatchPolicy::AllowRebatching
+        }
+    }
     fn checkpoint(&self) -> DfResult<()> {
         if self.cancelled.load(Ordering::Acquire) {
             return Err(refused("cancelled scope"));

@@ -15117,7 +15117,7 @@
   },
   "src/delta_datafusion/table_provider/next/scan/exec.rs": {
     "upstream": "450cb19e520737adab04f3fc958dd308441a5fe4ac1f5d156cc634b1d9ef8525",
-    "checked": "de3e3a86c9fc60918af706102e0524c8b809518283b336e4667a3d3cd311a797"
+    "checked": "160eb872736b198baee6e98318ea7ce07a2e9c3b9b0c95a026128f282b006741"
   },
   "src/delta_datafusion/table_provider/next/scan/exec_meta.rs": {
     "upstream": "2c6cdd5b47d0e15cd6bbe038896cafae746b7de84b5681ba57aecfcc695e5682",

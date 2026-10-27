@@ -4608,7 +4608,7 @@
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
      /// first polled, so that predicates set until then can skip files.
      pub(super) fn with_file_pruner(mut self, pruner: Option<Arc<RuntimeScanFilePruner>>) -> Self {
-@@ -219,6 +259,128 @@
+@@ -219,6 +259,179 @@
              input,
              ..Self::clone(self)
          }
@@ -4695,11 +4695,7 @@
 +        crate::delta_datafusion::native_layout::NativeExecutionParts,
 +        crate::delta_datafusion::native_layout::NativeLayoutError,
 +    > {
-+        use crate::delta_datafusion::native_layout::{
-+            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
-+            native_execution_metric_parts,
-+        };
-+        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
++        use crate::delta_datafusion::native_layout::NativeLayoutError;
 +        if self.has_deletion_vectors()
 +            || self.file_pruner.is_some()
 +            || self.file_id_column.is_some()
@@ -4707,6 +4703,61 @@
 +        {
 +            return Err(NativeLayoutError::Profile);
 +        }
++        self.native_execution_prefix_parts(ordinal)
++    }
++
++    /// The same stream-construction prefix for the already selected original
++    /// execution DV path. This is a pure price, never source/mask/Task authority.
++    /// Original masks and physical-row positions keep their separate caller W;
++    /// the metadata maps/marker set keep their original planning payment.
++    pub fn native_original_execution_dv_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::NativeLayoutError;
++        // The held table can contain a DV while this actual selected scan does
++        // not. Reuse the existing NoDV quote and its complete guard verbatim;
++        // never reinterpret a stock Physical state as original execution.
++        if matches!(&self.dv_state, DvExecutionState::NotPresent) {
++            return self.native_execution_parts(ordinal);
++        }
++        let DvExecutionState::OriginalExecution { entries, files, .. } = &self.dv_state else {
++            return Err(NativeLayoutError::Profile);
++        };
++        // Only core's deferred-mask state is priced here. Stock materialized
++        // masks, public file IDs, retained merge ordinals and pruners are not
++        // admitted by sharing this prefix. Never invoke a caller trait in a
++        // supposedly pure quote; actual source/Task checks remain its caller's.
++        if self.read_context.is_none()
++            || files.is_empty()
++            || files.iter().any(|id| !entries.contains_key(id))
++            || entries
++                .values()
++                .any(|entry| entry.keep_mask.is_some() || entry.row_count.is_some())
++            || self.file_pruner.is_some()
++            || self.file_id_column.is_some()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        self.native_execution_prefix_parts(ordinal)
++    }
++
++    fn native_execution_prefix_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::{
++            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
++            native_execution_metric_parts,
++        };
++        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
 +        let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
 +        // BatchAdapterFactory::new first allocates its default ZST factory;
 +        // with_adapter_factory replaces it with the Delta ZST factory. Both
@@ -4737,7 +4788,7 @@
      }
  
      fn has_deletion_vectors(&self) -> bool {
-@@ -275,6 +437,17 @@
+@@ -275,6 +488,17 @@
                      visit(input, expected, sources, file_filter_id, observed)?;
                  }
                  return Ok(());
@@ -4755,7 +4806,7 @@
              }
              let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                  return plan_err!("DV child contains unsupported node {}", plan.name());
-@@ -402,7 +575,8 @@
+@@ -402,7 +626,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -4765,7 +4816,7 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -458,11 +632,14 @@
+@@ -458,11 +683,14 @@
      }
  
      fn input_distribution_requirements(&self) -> InputDistributionRequirements {
@@ -4783,7 +4834,7 @@
              InputDistributionRequirements::new(vec![Distribution::SinglePartition])
          } else {
              InputDistributionRequirements::new(vec![Distribution::UnspecifiedDistribution])
-@@ -486,6 +663,13 @@
+@@ -486,6 +714,13 @@
          if self.has_deletion_vectors() {
              self.validate_dv_child_topology(&input)?;
          }
@@ -4797,7 +4848,7 @@
          match options.children_properties {
              ChildrenPropertiesMode::Keep => {
                  Ok(Arc::new(self.with_new_input_same_properties(input)))
-@@ -509,14 +693,20 @@
+@@ -509,14 +744,20 @@
          target_partitions: usize,
          config: &ConfigOptions,
      ) -> Result<Option<Arc<dyn ExecutionPlan>>> {
@@ -4821,7 +4872,7 @@
          if let Some(input) = self.input.repartitioned(target_partitions, config)? {
              Ok(Some(Arc::new(self.with_new_input(input))))
          } else {
-@@ -529,6 +719,14 @@
+@@ -529,6 +770,14 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
@@ -4836,7 +4887,7 @@
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,12 +763,15 @@
+@@ -565,12 +814,15 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -4852,7 +4903,7 @@
              public_file_ids: Arc::clone(&self.public_file_ids),
              input_file_id_column: self.input_file_id_column.clone(),
              file_id_column: self.file_id_column.clone(),
-@@ -611,6 +812,7 @@
+@@ -611,6 +863,7 @@
          if self.has_deletion_vectors() {
              return None;
          }
@@ -4860,7 +4911,7 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -728,6 +930,7 @@
+@@ -728,6 +981,7 @@
      transforms: Arc<HashMap<String, ExpressionRef>>,
      /// DV masks and Parquet row counts by scan file ID.
      entries: Option<Arc<HashMap<String, DeletionVectorEntry>>>,
@@ -4868,7 +4919,7 @@
      /// Public file paths keyed by compact scan file id.
      public_file_ids: Arc<super::PublicFileIdMap>,
      /// File id column name carried by the input batches for per file correlation.
-@@ -744,10 +947,35 @@
+@@ -744,10 +998,35 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -4904,7 +4955,7 @@
          // Clone the metric so the timer guard does not immutably borrow `self`,
          // which would conflict with the `&mut self` calls below.
          let elapsed = self.baseline_metrics.elapsed_compute().clone();
-@@ -762,7 +990,7 @@
+@@ -762,7 +1041,7 @@
  
          let mut results = Vec::with_capacity(file_runs.len());
          for (file_id, slice) in file_runs {
@@ -4913,7 +4964,7 @@
          }
          Ok(results)
      }
-@@ -772,13 +1000,44 @@
+@@ -772,13 +1051,44 @@
          batch: RecordBatch,
          file_id: String,
          mut file_id_idx: usize,
@@ -4959,7 +5010,7 @@
                  let positions = batch
                      .column(position_idx)
                      .as_any()
-@@ -795,7 +1054,7 @@
+@@ -795,7 +1105,7 @@
                          let position = u64::try_from(position).map_err(|_| {
                              DataFusionError::Execution("negative physical row position".into())
                          })?;
@@ -4968,7 +5019,7 @@
                              return exec_err!(
                                  "physical row position {position} exceeds file bounds"
                              );
-@@ -823,7 +1082,16 @@
+@@ -823,7 +1133,16 @@
          };
          batch.remove_column(file_id_idx);
  
@@ -4986,7 +5037,7 @@
              let evaluator = ARROW_HANDLER
                  .new_expression_evaluator(
                      self.scan_plan.scan.physical_schema().clone(),
-@@ -905,6 +1173,9 @@
+@@ -905,6 +1224,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -4996,7 +5047,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1320,13 @@
+@@ -1049,6 +1371,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -5010,7 +5061,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,12 +3185,15 @@
+@@ -2907,12 +3236,15 @@
              )
          });
          DeltaScanStream {

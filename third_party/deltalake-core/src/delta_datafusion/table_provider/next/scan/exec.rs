@@ -342,11 +342,7 @@ impl DeltaScanExec {
         crate::delta_datafusion::native_layout::NativeExecutionParts,
         crate::delta_datafusion::native_layout::NativeLayoutError,
     > {
-        use crate::delta_datafusion::native_layout::{
-            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
-            native_execution_metric_parts,
-        };
-        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
+        use crate::delta_datafusion::native_layout::NativeLayoutError;
         if self.has_deletion_vectors()
             || self.file_pruner.is_some()
             || self.file_id_column.is_some()
@@ -354,6 +350,61 @@ impl DeltaScanExec {
         {
             return Err(NativeLayoutError::Profile);
         }
+        self.native_execution_prefix_parts(ordinal)
+    }
+
+    /// The same stream-construction prefix for the already selected original
+    /// execution DV path. This is a pure price, never source/mask/Task authority.
+    /// Original masks and physical-row positions keep their separate caller W;
+    /// the metadata maps/marker set keep their original planning payment.
+    pub fn native_original_execution_dv_parts(
+        &self,
+        ordinal: usize,
+    ) -> std::result::Result<
+        crate::delta_datafusion::native_layout::NativeExecutionParts,
+        crate::delta_datafusion::native_layout::NativeLayoutError,
+    > {
+        use crate::delta_datafusion::native_layout::NativeLayoutError;
+        // The held table can contain a DV while this actual selected scan does
+        // not. Reuse the existing NoDV quote and its complete guard verbatim;
+        // never reinterpret a stock Physical state as original execution.
+        if matches!(&self.dv_state, DvExecutionState::NotPresent) {
+            return self.native_execution_parts(ordinal);
+        }
+        let DvExecutionState::OriginalExecution { entries, files, .. } = &self.dv_state else {
+            return Err(NativeLayoutError::Profile);
+        };
+        // Only core's deferred-mask state is priced here. Stock materialized
+        // masks, public file IDs, retained merge ordinals and pruners are not
+        // admitted by sharing this prefix. Never invoke a caller trait in a
+        // supposedly pure quote; actual source/Task checks remain its caller's.
+        if self.read_context.is_none()
+            || files.is_empty()
+            || files.iter().any(|id| !entries.contains_key(id))
+            || entries
+                .values()
+                .any(|entry| entry.keep_mask.is_some() || entry.row_count.is_some())
+            || self.file_pruner.is_some()
+            || self.file_id_column.is_some()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        self.native_execution_prefix_parts(ordinal)
+    }
+
+    fn native_execution_prefix_parts(
+        &self,
+        ordinal: usize,
+    ) -> std::result::Result<
+        crate::delta_datafusion::native_layout::NativeExecutionParts,
+        crate::delta_datafusion::native_layout::NativeLayoutError,
+    > {
+        use crate::delta_datafusion::native_layout::{
+            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
+            native_execution_metric_parts,
+        };
+        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
         let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
         // BatchAdapterFactory::new first allocates its default ZST factory;
         // with_adapter_factory replaces it with the Delta ZST factory. Both

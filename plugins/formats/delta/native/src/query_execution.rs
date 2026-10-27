@@ -1250,7 +1250,12 @@ impl DeltaReadContext for Scope {
         // both real schema factories and all six baseline metric owners/slots.
         // The ordinal is this scope's serialized actual admission count.
         self.retain_planning_request_with(PlanningKind::CoreExecution, |ordinal| {
-            plan.native_execution_parts(ordinal)
+            let parts = if self.original_dv_input() {
+                plan.native_original_execution_dv_parts(ordinal)
+            } else {
+                plan.native_execution_parts(ordinal)
+            };
+            parts
                 .and_then(|parts| {
                     let mapped = super::mapping_source::mode(
                         &self.input.fixture._payment.held.session.inspection,

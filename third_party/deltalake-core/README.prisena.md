@@ -560,3 +560,26 @@ normal row declarations and policy stay None/metadata-only.
 The uncompiled [flat mapping/evolution continuation](../../docs/research/delta-flat-mapping-evolution-source-20261026.md) adds a separate original mapped NoDV typed import, additive CM source terms and one physical Arrow schema owned by the actual replay stream. Existing source policy, legacy calculators, NoStats/DV routes and production None profiles stay unchanged. The new source/Layout requires fresh locked default/checked-data/strict/cohort and actual application qualification; old PASS evidence does not qualify it.
 
 The later [ordinary Delta factory source candidate](../../docs/research/delta-ordinary-row-factory-source-20261026.md) connects this existing checked provider through real Query and LocalLiveRead resources. It changes no inventoried source, legacy calculators, pin, default engine or manifest. Its generated activation, source-funded Rows encoder and pure encoded-result owners remain uncompiled/unqualified and require complete current-source/closed-Worker/native gates. Historical production-None statements above describe their original checkpoints.
+
+
+## Original-execution stream-prefix source repair (2026-10-27)
+
+The ordinary row candidate's before_execution now selects a separate pure
+native_original_execution_dv_parts quote only for its already-admitted original
+DV input. The old native_execution_parts remains NoDV and still refuses every
+DV plan. For that DV branch the new getter requires core's OriginalExecution state, existing
+read context, nonempty bound marker set, no materialized masks, and retains all
+pruner/public-file-ID/retained-row-index refusals. It invokes no caller trait.
+An actual selected scan without DV delegates to the unchanged NoDV getter;
+a DV in another active Add cannot make that safe subset fail. Both getters
+reuse one exact stream-prefix calculation; dynamic mask, physical
+position, filter/derived Arrow and metadata-map storage retain their separate
+original C/P/W owners. This is no new source or row admission.
+
+A frozen df6 Worker actually reproduced the Layout(Profile) refusal; LLDB bound
+it to scan/exec.rs355, called by native Scope::before_execution before child
+execution. The source repair and new independent locked-harness regression are
+UNCOMPILED_UNRUN. Re-run the source inventory, both locked harness modes/strict,
+affected native tests/strict and the three original actual Worker regression
+cases before acceptance. The original complete inventory/manifests/licenses,
+public Scalar alignment refusal and existing NoDV boundaries remain intact.

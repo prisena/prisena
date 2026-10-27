@@ -164,6 +164,11 @@ fn contains_exact(trace: &Trace, bytes: usize, align: usize) -> bool {
 // outside each capture; this validates the source formula, never derives it
 // by subtracting an opaque executor total.
 fn check_execution_metric_requests(exec: &deltalake_core::delta_datafusion::DeltaScanExec) {
+    assert_eq!(
+        exec.native_original_execution_dv_parts(1),
+        exec.native_execution_parts(1),
+        "a selected NoDV scan keeps the exact old quote and guard"
+    );
     use datafusion::physical_plan::metrics::{
         BaselineMetrics, ExecutionPlanMetricsSet, Metric, MetricBuilder,
     };
@@ -525,5 +530,100 @@ async fn genuine_zero_or_one_seed_replay_constructs_two_channels_one_rc_and_send
         drop(control);
         assert_eq!(session.runtime_env().memory_pool.reserved(), 0);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn original_execution_dv_prefix_quote_preserves_the_old_no_dv_and_stock_refusals()
+-> TestResult {
+    let opened = open("table-with-dv-small", 0, Mutation::None).await?;
+    let session = session(&opened, 2, 1, false)?;
+    let mut original = RoutingContext::new(&opened, Refusal::None);
+    original.original_execution_dv = true;
+    let original = Arc::new(original);
+    let original_provider = provider(&opened, original.clone()).await?;
+    let plan = original_provider
+        .scan(&session.state(), None, &[], None)
+        .await?;
+    let node = delta_node(&plan);
+    let exec = node
+        .downcast_ref::<deltalake_core::delta_datafusion::DeltaScanExec>()
+        .unwrap();
+    assert_eq!(
+        exec.native_execution_parts(1),
+        Err(NativeLayoutError::Profile)
+    );
+    assert!(
+        !original
+            .snapshot_events()
+            .iter()
+            .any(|event| matches!(event, Event::DvFooter(_)))
+    );
+    let (_, calls) = allocation_probe::calls(|| {
+        for ordinal in 1..=16 {
+            let parts = exec.native_original_execution_dv_parts(ordinal).unwrap();
+            assert_eq!(
+                parts.stream_box,
+                native_layout::core_controls().unwrap().exec_stream_box
+            );
+            assert_eq!(parts.file_id_string, "__delta_rs_file_id__".len());
+            assert_eq!(
+                parts.total,
+                parts.stream_box
+                    + parts.file_id_string
+                    + parts.metric_records
+                    + parts.metric_slots
+                    + parts.schema_factories
+            );
+        }
+    });
+    assert_eq!(calls, 0, "quote only borrows the original core state");
+    assert_eq!(
+        exec.native_original_execution_dv_parts(0),
+        Err(NativeLayoutError::Profile)
+    );
+    assert_eq!(
+        exec.native_original_execution_dv_parts(usize::MAX),
+        Err(NativeLayoutError::Arithmetic)
+    );
+
+    // Stock planning-time physical masks keep the existing refusal. This test
+    // scans trusted fixture metadata only; it grants no native mask authority.
+    let stock = provider(
+        &opened,
+        Arc::new(RoutingContext::new(&opened, Refusal::None)),
+    )
+    .await?;
+    let stock_plan = stock.scan(&session.state(), None, &[], None).await?;
+    let stock_node = delta_node(&stock_plan);
+    let stock = stock_node
+        .downcast_ref::<deltalake_core::delta_datafusion::DeltaScanExec>()
+        .unwrap();
+    assert_eq!(
+        stock.native_execution_parts(1),
+        Err(NativeLayoutError::Profile)
+    );
+    assert_eq!(
+        stock.native_original_execution_dv_parts(1),
+        Err(NativeLayoutError::Profile)
+    );
+
+    // OriginalExecution does not admit the public file-ID projection family.
+    let named = opened
+        .table
+        .table_provider()
+        .with_file_column("public_source_file")
+        .with_read_context(original)
+        .build()
+        .await?;
+    let named_plan = named.scan(&session.state(), None, &[], None).await?;
+    let named_node = delta_node(&named_plan);
+    let named = named_node
+        .downcast_ref::<deltalake_core::delta_datafusion::DeltaScanExec>()
+        .unwrap();
+    assert_eq!(
+        named.native_original_execution_dv_parts(1),
+        Err(NativeLayoutError::Profile)
+    );
     Ok(())
 }
