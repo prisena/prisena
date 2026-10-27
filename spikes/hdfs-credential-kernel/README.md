@@ -35,7 +35,8 @@ four-lane Worker/native workflow require their separate qualification.
 The [implementation plan](../../docs/HDFS_IMPLEMENTATION_PLAN.md) owns the
 remaining stages. Keep the historical service-ticket proof and its immutable
 source/artifact evidence separate from new qualified code. All test output is
-private temporary build output; no credentials or services are used here.
+private temporary build output; no real user credentials or services are used
+by these component checks.
 
 ## Offline owned GSS first step
 
@@ -69,3 +70,22 @@ transfer to these new artifacts. KCM/Mach, other caches, exports, plugins,
 network/default paths, allocator/drain, relocatable signed packaging and actual
 Reader/Host/application qualification remain open. The interrupted SASL
 validation stays stopped and is not substituted by this loading work.
+
+## Borrowed keytab v2 format
+
+[The keytab kernel](keytab/README.md) validates a bounded complete v2 byte
+inventory and exposes private borrowed structured principal/key views, with no
+implicit identity or algorithm selection. Its selected strict45KiB/256-header/
+64-live-entry format contract is narrower than the general MIT FILE reader.
+It preserves kvno32 override, record boundaries and zero-filled holes/padding,
+and accepts unused other-enctype entries without granting their use. Raw45KiB
+is not proof that a complete vault envelope fits64KiB.
+
+Eighteen public unit tests and five compile-fail contracts, format and strict
+Clippy pass. Ten allowlisted fictional zero-key fixtures agree with the pinned
+MIT FILE reader through public native APIs; they are not authentication or a
+production FILE-keytab source. Actual helper exit/reap precedes exact current
+fixture-copy cleanup. Earlier20 retained public copies were cleaned later and
+are recorded as late cleanup, without a timely historical claim. Native sheet/
+vault/principal/key-role confirmation, MEMORY/TGT/acquisition, all allocation/
+copy/drain owners and Reader/application qualification remain unimplemented.
