@@ -31,7 +31,7 @@ const OPEN: &str = "duckdb.open.v1";
 const CATALOG: &str = "duckdb.catalog.v1";
 const SUFFIXES: [&str; 3] = [".wal", ".wal.checkpoint", ".wal.recovery"];
 static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
-static NATIVE: Mutex<()> = Mutex::new(());
+pub(super) static NATIVE: Mutex<()> = Mutex::new(());
 
 struct Source {
     root: PathBuf,
