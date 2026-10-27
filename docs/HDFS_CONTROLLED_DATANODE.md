@@ -250,6 +250,15 @@ source/artifact/retirement evidence. It does not qualify stock SASL success-PDU,
 Hadoop listener/coexistence, full authentication/resource or native product gates.
 The earlier GSS-only record is preserved without relabelling.
 
+The [runtime and update proposal](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+now supplies the exact experimental API/module manifest and a proposed immutable
+Java-base-plus-two-overlay delivery/update unit. Trust/source delivery, enabled
+startup refusal, requalification and whole-unit rollback are proposed requirements,
+not implemented or accepted delivery behavior. The
+[maintenance-direction choice](https://github.com/prisena/prisena/issues/839)
+remains with the owner beyond the completed limited prototype; no shipping JDK,
+actual receiver integration or application capability is adopted here.
+
 ## Excluded component prerequisites
 
 The [component source tree](../spikes/hdfs-dn-coexistence/README.md) now contains

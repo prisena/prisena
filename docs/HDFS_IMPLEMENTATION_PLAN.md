@@ -71,10 +71,13 @@ unresolved captured-service-key handoff. Both extend the existing DataNode-only
 patch scope. [The runtime boundary choice](https://github.com/prisena/prisena/issues/830)
 now records the owner's explicit limited-prototype permission. The
 [selected finite plan](research/hdfs-controlled-jdk-metadata-prototype-plan-20261027.md)
-and [prototype task](https://github.com/prisena/prisena/issues/832) own the controlled
-JDK direction, exact source/API/build and finite positive implementation. That
-unfinished task blocks actual GSS integration. No production runtime, native key
-handoff, policy relaxation or application adoption follows from this permission.
+and [prototype task](https://github.com/prisena/prisena/issues/832) own the finite
+source/API/build and metadata proof. That task and the separately recorded
+[normal RFC4752 follow-up](https://github.com/prisena/prisena/issues/840) are now
+closed within their stated scopes. The remaining
+[maintained-runtime direction](https://github.com/prisena/prisena/issues/839)
+blocks actual GSS integration. No production runtime, native key handoff, policy
+relaxation or application adoption follows from limited-prototype permission.
 The pure framing/local-thread prerequisites remain valid independently; no new
 positive prototype can replace or retry the interrupted validation.
 
@@ -102,6 +105,14 @@ same actual contexts. The earlier GSS-only result retains its narrower scope.
 Actual DataNode/ordinary coexistence, full authentication/resource closure and
 application adoption remain open. A further maintained-runtime direction must
 remain a human choice beyond the limited prototype.
+
+The [concrete runtime and update proposal](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+now links the exact API/two-module manifest and actual normal protocol proof to a
+proposed immutable Java-base-plus-two-overlay bundle, trust/source delivery,
+startup refusal, requalification and whole-bundle upgrade/rollback model.
+These are reviewable maintenance requirements, not implemented distribution or
+startup/update gates. The owner's long-term runtime-direction answer is pending;
+no experimental JDK is selected as a shipping baseline.
 
 ## Staged implementation
 
