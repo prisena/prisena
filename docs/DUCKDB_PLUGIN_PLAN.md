@@ -845,3 +845,38 @@ mutexes, the four-database/eight-scan limits and all oracles remain untouched.
 
 The original seven failures are preserved. Default-harness workspace execution
 after this test-only isolation is still pending.
+
+### P6 integrated workspace checkpoint and evidence-label repair, 2026-10-27
+
+At clean `74f03cc547bfddbdea04c7fd99a8e87ca7488626`, the complete locked
+workspace test command actually passes with the default parallel harness:
+2,011 passed, zero failed and 30 intentionally ignored across the raw package
+and doc-test summaries. All three prior Query lifecycle cases and all 57 leaf
+tests pass. The original test assertions and production limits remain intact.
+The owned process group exits zero and is empty; the native sys inventory is
+unchanged. These raw workspace totals overlap earlier component suites and
+must not be described as additional unique tests.
+
+The next full all-target Clippy attempt is a preserved nonpass: the original
+no-new-C++ guard stops its owned group while Cargo naturally compiles the leaf's
+owned bridge against the sys headers. The sys core inventory remains unchanged
+and the stopped group is empty. This is neither a Clippy success nor permission
+to force an older artifact. A separately reviewed bridge-only allowance and
+new coordinated execution are required; all other broad/native gates remain
+pending.
+
+The actual recorded DuckDB Browser Mock exposed a presentation error in the
+shared evidence-chip renderer: its general tag style uppercases raw SQL table
+identities, including quoted names and Greek delta. Only chips inside the
+evidence-value container now disable that transform. Raw bindings, producer
+labels, typed values and status tags are unchanged. The corrected frontend
+passes all 2,438 tests (37,875 assertions across 213 files) and its production
+development-selection build; the nine dist files contain no Mock recording.
+Actual recorded Preview, quoted JOIN values, Plan/Profile and six System/Light/
+Dark normal/minimum viewport slots are observed. All three normal-size table
+bindings have computed `text-transform: none`; minimum presentation hides the
+Properties sidebar responsively. Earlier screenshots invalidated by development
+hot reload and a mistaken minimum-sidebar assertion remain excluded. The own
+browser tab and Vite service are closed, System is restored and the viewport
+override reset. These Mock observations cannot qualify native database reads,
+keyboard-grid navigation or the final paired application workflow.
