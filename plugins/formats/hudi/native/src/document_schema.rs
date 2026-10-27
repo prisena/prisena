@@ -511,7 +511,7 @@ fn render<C: FnMut() -> Result<(), AdapterFailure>>(
             }
         }
     }
-    blocks.push(facts(TITLE, rows, BlockProvenance::DecoderNative));
+    blocks.push(properties_facts(TITLE, rows));
     if let Interpretation::Available(schema) = &interpretation {
         blocks.push(tree(
             schema,

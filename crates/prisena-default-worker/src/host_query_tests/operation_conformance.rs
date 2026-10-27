@@ -499,18 +499,26 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
         #[cfg(feature = "plugin-delta")]
         let delta_source =
             (plugin.manifest.id == "delta").then(super::delta_documents::Source::new);
-        #[cfg(feature = "plugin-delta")]
-        let source = delta_source
-            .as_ref()
-            .map_or_else(|| fixture(driver.source), |source| source.root.clone());
-        #[cfg(not(feature = "plugin-delta"))]
-        let source = fixture(driver.source);
         #[cfg(feature = "plugin-hudi")]
         let hudi_source = (plugin.manifest.id == "hudi").then(HudiFixture::new);
-        #[cfg(feature = "plugin-hudi")]
-        let source = hudi_source
-            .as_ref()
-            .map_or(source, |fixture| fixture.root.clone());
+        // Generated table fixtures own their real source until HostedPlugin
+        // retires. Their driver source is a label, not a tracked fixture path;
+        // only the selected tracked-fixture branch may canonicalize it.
+        let source = match plugin.manifest.id {
+            #[cfg(feature = "plugin-delta")]
+            "delta" => delta_source
+                .as_ref()
+                .expect("selected Delta fixture")
+                .root
+                .clone(),
+            #[cfg(feature = "plugin-hudi")]
+            "hudi" => hudi_source
+                .as_ref()
+                .expect("selected Hudi fixture")
+                .root
+                .clone(),
+            _ => fixture(driver.source),
+        };
         #[cfg(feature = "plugin-iceberg")]
         let explicit_metadata = source.join("metadata/00001.metadata.json");
         let selection = match plugin.manifest.target_shape {

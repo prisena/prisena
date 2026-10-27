@@ -359,7 +359,8 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
                 block,
                 Block::KeyValues { rows, tool: Some(BlockTool::Properties), .. } if !rows.is_empty()
             )),
-            "every inline page supplies actual facts to its routed Properties Tool"
+            "inline page {} supplies actual facts to its routed Properties Tool",
+            page.id
         );
         assert!(page.load.is_none());
         assert!(page.detail.is_none());

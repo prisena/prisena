@@ -727,3 +727,50 @@ fn long_valid_declaration_name_retains_original_source_link_and_explicit_cell_sh
         .validate()
         .unwrap();
 }
+
+#[test]
+fn available_and_unavailable_schema_facts_follow_the_routed_properties_tool() {
+    for (declaration, available) in [
+        (
+            r#"{"type":"record","name":"R","fields":[{"name":"id","type":"long"}]}"#,
+            true,
+        ),
+        ("{", false),
+    ] {
+        let bytes = outer(declaration);
+        let document = project_token(&bytes, || Ok(())).unwrap();
+        let page = schema_page(&document);
+        let rows = page
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::KeyValues {
+                    title,
+                    rows,
+                    tool: Some(BlockTool::Properties),
+                    provenance: Some(BlockProvenance::DecoderNative),
+                    ..
+                } if title.as_deref() == Some(TITLE) => Some(rows),
+                _ => None,
+            })
+            .expect("declared-schema must supply its own routed Properties facts");
+        assert!(!rows.is_empty());
+        assert!(
+            rows.iter()
+                .any(|row| row.label == "Evidence scope" && row.value == Value::text(SCOPE))
+        );
+        assert_eq!(
+            page.blocks
+                .iter()
+                .any(|block| matches!(block, Block::TreeTable { .. })),
+            available
+        );
+        if !available {
+            assert!(rows.iter().any(|row| row.label == "Declared logical schema"
+                && matches!(row.value, Value::Absent { .. })));
+        }
+        OpenDocumentResultV1::new(overview(), document)
+            .validate()
+            .unwrap();
+    }
+}
