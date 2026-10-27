@@ -1823,3 +1823,36 @@ Parquet Runs, Hudi active metadata, appearances/minimum window and normal Quit
 are accepted only for that existing-None source/artifact cohort. Main #738
 incorporates the shared runtime fixes; this historical evidence does not qualify
 its new Some bindings or Hudi physical W/COW/MOR rows.
+
+## DuckDB metadata native workflow (2026-10-27)
+
+Use the explicit DuckDB Start action with a disposable closed fixture and the
+`duckdb-development.json` selection. Check schemas, tables/view, complete quoted
+names, columns and grouped constraints through the generic Document; rows,
+Preview and Query must remain absent. Exercise each exact WAL sibling and a
+real existing writer, corrupt-source refusal and recovery; rename/replace an
+open input, retain its old metadata and use Open Latest for a fresh Session.
+Close old/new Files separately and observe the actual FD/OFD owners. Verify a
+real 400×270 window in System/Light/Dark, then Worker-loss/reap, Retry without
+automatic Open, explicit Reopen, last-File release and ordinary native Quit.
+
+The [completed scoped record](research/duckdb-metadata-native-verification-20261027.md)
+binds clean `b99d1001`, the exact signed pair and MAC26 artifact minimum to
+actual macOS 27.0.1 ARM observations. It sees two schemas/three base tables/one
+unbound view, PK/UNIQUE/grouped FK metadata, five explicit refusals and same-pair
+recovery. Rename/Open Latest retains distinct original/replacement FDs and
+independent writer exclusion. All metadata source FDs release after the last
+File, without restarting the Worker. Only `*-min-accepted` images qualify the
+minimum-window evidence; earlier resize attempts and the incorrect Parquet
+route remain excluded.
+
+The same bundle separately passes native Parquet COUNT 6,000 (49 ms, four plan
+phases/255 observations), five-row `region` generation/reopen COUNT 5 (27 ms),
+and retained-Run source-FD release. Deliberate loss of owned DuckDB Worker 47171
+removes its old scratch before Retry; new epoch-3 Worker 74299 opens no source
+until explicit Reopen. Native Cmd+Q then leaves Host 44872 and all observed
+Workers absent; all three exact scratch inodes (538805640, 538904610, 538928255;
+device 16777232) are gone. Fixture hashes are unchanged. The Host's separate
+Generator destination DIR grant remains until Quit and is not counted as a
+source FD. P4 metadata verification does not accept ADR-0218's whole resource
+boundary or P5 DuckDB rows/Query; its automated cohorts remain separately bound.

@@ -15,11 +15,15 @@ Everything below describes the implemented source tree unless it says
 only; native behavior needs the native checks in
 [Local Acceptance](LOCAL_ACCEPTANCE.md).
 
-**Planned:** local read-only DuckDB browsing, Preview and multi-table Query
+**In progress:** local read-only DuckDB browsing, Preview and multi-table Query
 are approved under [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md).
 The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
-adoption and generic database bindings before an application declaration or
-support claim. The implemented plugin contracts below remain unchanged.
+adoption and generic database bindings before support claims. Its metadata-only
+selection has scoped ARM native verification at `b99d1001`
+([record](research/duckdb-metadata-native-verification-20261027.md)), including
+source/refusal/lifetime and normal-Quit behavior. Automated cohorts and proposed
+ADR-0218's native resource boundary remain separate; Preview and Query are
+undeclared until their actual P5 readers and gates are complete.
 
 **Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
@@ -57,6 +61,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
+| `duckdb` | Open and paged retained Metadata Preview; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); scoped ARM native metadata workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)); no Preview, Query or Generate |
 
 Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
 profiles; ordinary SQL uses the common current-Task/source-funded binding.
@@ -644,8 +649,12 @@ The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
 puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
 validation additionally caps source bytes at `i64::MAX`. The policy is retained
 by validated operation selection and deferred Opening routes. It introduces no
-WebView request flag and no source path or FD number. All eight current repository
-plugins omit it; synthetic declarations test its mechanism only.
+WebView request flag and no source path or FD number. The eight earlier
+repository plugins omit it. DuckDB declares the exact three WAL suffixes and
+16 GiB cap. Its first actual application source-admission/metadata workflow is
+[verified at b99d1001](research/duckdb-metadata-native-verification-20261027.md);
+rows/resource adoption remains separate. Synthetic declarations retain their
+generic mechanism scope.
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
 [DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
 
@@ -996,7 +1005,9 @@ public plugin interface.
   parent/basename namespace, not global WAL absence, historical alias recovery
   or Complete crash recovery. Unsupported locks, multiple hard links, present
   siblings and observation errors refuse; no directory scan or path fallback
-  widens authority. No current plugin enables this policy.
+  widens authority. The DuckDB source candidate is the first declaration to enable
+  this policy. Its scoped native metadata record above qualifies the observed
+  application workflow, separately from row/resource acceptance.
 - Table directory observations fence member discovery; they are not a table
   Revision. A format must freeze its selected Version/Snapshot, metadata/member
   witnesses and required negative observations before publication. Root moves

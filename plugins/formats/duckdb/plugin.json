@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v10",
+  "id": "duckdb",
+  "formatId": "duckdb",
+  "targetKind": "duckdbFile",
+  "targetShape": "file",
+  "capabilities": ["open", "metadataPreview"],
+  "functions": {
+    "duckdb.catalog": "retainedProjection",
+    "duckdb.open": "open",
+    "duckdb.recognize": "control"
+  },
+  "sources": ["localFile"],
+  "recognition": { "extensions": [".ddb", ".duckdb"] },
+  "open": {
+    "label": "app.duckdbFile",
+    "hint": "app.duckdbLocalHint",
+    "icon": "dataFile",
+    "order": 90,
+    "picker": "file"
+  },
+  "messages": { "entry": "i18n/en.ts", "moduleExport": "duckdbMessages" },
+  "native": {
+    "adapter": "DuckDbAdapter",
+    "fileReadLease": {
+      "mode": "sharedOfdWholeFile",
+      "maximumSourceBytes": 17179869184,
+      "absentSuffixes": [".wal", ".wal.checkpoint", ".wal.recovery"]
+    }
+  }
+}

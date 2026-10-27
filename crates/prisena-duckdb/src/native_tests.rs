@@ -77,11 +77,13 @@ impl Drop for FixtureWriter {
 fn fixture(path: &Path) {
     let mut writer = FixtureWriter::open(path);
     writer.execute("CREATE SCHEMA \"a\"\"b\"; CREATE SCHEMA public; CREATE TABLE \"a\"\"b\".\"data.\"\"table\"(id BIGINT,text VARCHAR,bytes BLOB,ordinary_default INTEGER DEFAULT 7,doubled BIGINT GENERATED ALWAYS AS(id*2)); INSERT INTO \"a\"\"b\".\"data.\"\"table\"(id,text,bytes) VALUES(1,'one','x'),(2,NULL,NULL),(3,'three','z'); CREATE TABLE public.data(flag BOOLEAN,value DOUBLE); CREATE TABLE doomed(i INTEGER); CREATE VIEW invalid_view AS SELECT * FROM doomed; DROP TABLE doomed; CREATE MACRO duckdb_tables() AS TABLE SELECT 'spoofed'::VARCHAR AS table_name; CREATE MACRO duckdb_columns() AS TABLE SELECT 'spoofed'::VARCHAR AS column_name; CHECKPOINT");
+    writer.execute("CREATE TABLE parent(a BIGINT,b BIGINT,PRIMARY KEY(a,b)); CREATE TABLE child(x BIGINT,y BIGINT,s VARCHAR NOT NULL,UNIQUE(x,y),FOREIGN KEY(x,y) REFERENCES parent(a,b),CHECK(x>=0)); CHECKPOINT");
 }
 fn control(cancelled: &AtomicBool) -> OperationControl<'_> {
     OperationControl {
         deadline: Instant::now() + Duration::from_secs(10),
         cancelled,
+        checkpoint: None,
     }
 }
 
@@ -179,7 +181,7 @@ fn run_confined(mode: &str) {
     };
     fixture(&path);
     let file = File::open(&path).unwrap();
-    let actual_path = if mode == "ownership" {
+    let mut actual_path = if mode == "ownership" {
         let renamed = source_dir.path().join("renamed.duckdb");
         fs::rename(&path, &renamed).unwrap();
         let mut replacement = FixtureWriter::open(&path);
@@ -274,6 +276,22 @@ fn run_confined(mode: &str) {
         FixtureWriter::try_open(&actual_path).is_err(),
         "real writer must remain blocked after sender FD close"
     );
+    let mut replacement_image = None;
+    if mode == "after-open-rename" {
+        let moved = source_dir.path().join("renamed-after-native-open.duckdb");
+        fs::rename(&actual_path, &moved).unwrap();
+        actual_path = moved;
+    } else if mode == "after-open-replacement" {
+        let replacement = source_dir
+            .path()
+            .join("replacement-after-native-open.duckdb");
+        {
+            let mut writer = FixtureWriter::open(&replacement);
+            writer.execute("CREATE TABLE replacement(i INTEGER); CHECKPOINT");
+        }
+        replacement_image = Some(fs::read(&replacement).unwrap());
+        fs::rename(&replacement, &actual_path).unwrap();
+    }
     if mode == "changed" {
         File::open(&actual_path)
             .unwrap()
@@ -299,7 +317,10 @@ fn run_confined(mode: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
     drop(FixtureWriter::open(&actual_path));
-    assert_eq!(fs::read(&actual_path).unwrap(), original);
+    assert_eq!(
+        fs::read(&actual_path).unwrap(),
+        replacement_image.unwrap_or(original)
+    );
 }
 
 #[test]
@@ -309,6 +330,14 @@ fn qualified_catalog_ignores_shadow_macros_and_never_binds_invalid_views() {
 #[test]
 fn original_source_is_retained_across_rename_and_last_native_owner_closes_it() {
     run_confined("ownership");
+}
+#[test]
+fn rename_after_native_open_preserves_the_held_original_revision() {
+    run_confined("after-open-rename");
+}
+#[test]
+fn rename_over_after_native_open_preserves_the_unlinked_original_revision() {
+    run_confined("after-open-replacement");
 }
 #[test]
 fn bounds_and_database_bound_ids_do_not_publish_partial_catalogs() {
@@ -349,7 +378,9 @@ fn confined_catalog_helper() {
             "changed",
             "scratch",
             "renamed-scratch",
-            "ambient"
+            "ambient",
+            "after-open-rename",
+            "after-open-replacement"
         ]
         .contains(&mode.as_str())
     );
@@ -389,6 +420,28 @@ fn confined_catalog_helper() {
         .err()
         .unwrap();
         assert_eq!(error.code, ErrorCode::CatalogLimit);
+        let error = Database::open(
+            source.clone(),
+            OpenLimits {
+                constraints_per_table: 1,
+                ..OpenLimits::default()
+            },
+            &control,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.code, ErrorCode::CatalogLimit);
+        let error = Database::open(
+            source.clone(),
+            OpenLimits {
+                constraints: 1,
+                ..OpenLimits::default()
+            },
+            &control,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.code, ErrorCode::CatalogLimit);
     }
     let database = Database::open(source, OpenLimits::default(), &control).unwrap();
     lane.send(&[2]).unwrap();
@@ -419,6 +472,53 @@ fn confined_catalog_helper() {
                 .unwrap();
             assert_eq!(view.row_availability(), RowAvailability::View);
             assert_eq!(view.columns().len(), 0);
+            assert!(!view.constraints_collected());
+            assert_eq!(view.constraints().len(), 0);
+            let parent = catalog
+                .tables()
+                .find(|table| table.name() == "parent")
+                .unwrap();
+            assert!(parent.constraints_collected());
+            let primary = parent
+                .constraints()
+                .find(|c| c.kind() == ConstraintKind::PrimaryKey)
+                .unwrap();
+            assert_eq!(primary.columns().collect::<Vec<_>>(), ["a", "b"]);
+            assert!(
+                !parent
+                    .constraints()
+                    .any(|c| c.kind() == ConstraintKind::ForeignKey),
+                "derived backreference is not a declared FK"
+            );
+            let child = catalog
+                .tables()
+                .find(|table| table.name() == "child")
+                .unwrap();
+            let unique = child
+                .constraints()
+                .find(|c| c.kind() == ConstraintKind::Unique)
+                .unwrap();
+            assert_eq!(unique.columns().collect::<Vec<_>>(), ["x", "y"]);
+            let foreign = child
+                .constraints()
+                .find(|c| c.kind() == ConstraintKind::ForeignKey)
+                .unwrap();
+            assert_eq!(foreign.columns().collect::<Vec<_>>(), ["x", "y"]);
+            assert_eq!(foreign.foreign_table(), Some("parent"));
+            assert!(foreign.foreign_columns_known());
+            assert_eq!(foreign.foreign_columns().collect::<Vec<_>>(), ["a", "b"]);
+            let check = child
+                .constraints()
+                .find(|c| c.kind() == ConstraintKind::Check)
+                .unwrap();
+            assert!(check.expression().is_some());
+            assert!(!check.columns_complete());
+            assert!(check.normalized_text().starts_with("CHECK("));
+            let not_null = child
+                .constraints()
+                .find(|c| c.kind() == ConstraintKind::NotNull && c.columns().eq(["s"]))
+                .unwrap();
+            assert!(not_null.normalized_text().contains("NOT NULL"));
             assert!(!catalog.tables().any(|t| t.name() == "spoofed"));
             database.check_source(&control).unwrap();
             drop(database);
@@ -461,6 +561,7 @@ fn confined_catalog_helper() {
             let expired = OperationControl {
                 deadline: Instant::now(),
                 cancelled: &cancelled,
+                checkpoint: None,
             };
             assert_eq!(
                 database.check_source(&expired).err().unwrap().code,
@@ -488,6 +589,34 @@ fn confined_catalog_helper() {
                 database.check_source(&control).err().unwrap().code,
                 ErrorCode::SourceChanged
             );
+            drop(database);
+        }
+        "after-open-rename" | "after-open-replacement" => {
+            database.check_source(&control).unwrap();
+            let original = {
+                let native = database.owner.get().native.lock().unwrap();
+                if mode == "after-open-replacement" {
+                    assert_eq!(native.source.metadata().unwrap().nlink(), 0);
+                }
+                Arc::clone(&native.source)
+            };
+            // A fresh native instance must still read the original FD's actual
+            // catalog, not return only an earlier cached metadata projection.
+            let fresh = Database::open(original, OpenLimits::default(), &control).unwrap();
+            assert!(
+                fresh
+                    .catalog()
+                    .tables()
+                    .any(|table| table.name() == "data.\"table")
+            );
+            assert!(
+                !fresh
+                    .catalog()
+                    .tables()
+                    .any(|table| table.name() == "replacement")
+            );
+            fresh.check_source(&control).unwrap();
+            drop(fresh);
             drop(database);
         }
         "scratch" | "renamed-scratch" | "ambient" => {
@@ -603,4 +732,27 @@ fn public_type_ids_match_the_pinned_v1_constants() {
         TypeSupport::from_capi_type(ffi::DUCKDB_TYPE_DUCKDB_TYPE_STRUCT),
         TypeSupport::Unsupported { .. }
     ));
+}
+
+#[test]
+fn borrowed_job_checkpoint_is_checked_without_a_polling_task() {
+    let cancelled = AtomicBool::new(false);
+    let calls = std::cell::Cell::new(0);
+    let checkpoint = || {
+        calls.set(calls.get() + 1);
+        Err(Error::new(
+            ErrorCode::SourceChanged,
+            "real-job-source-checkpoint",
+        ))
+    };
+    let control = OperationControl {
+        deadline: Instant::now() + Duration::from_secs(10),
+        cancelled: &cancelled,
+        checkpoint: Some(&checkpoint),
+    };
+    assert_eq!(
+        control.check_live().err().unwrap().code,
+        ErrorCode::SourceChanged
+    );
+    assert_eq!(calls.get(), 1);
 }

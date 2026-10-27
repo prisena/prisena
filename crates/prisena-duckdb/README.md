@@ -2,8 +2,9 @@
 
 This is an **unaccepted implementation candidate** for proposed
 [ADR-0218](../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
-No format plugin, build selection, DataFusion provider, row scan or product
-capability uses it yet. User SQL remains owned by the shared DataFusion executor.
+The development Open/MetadataPreview plugin integration is in progress; it has
+no completed native application acceptance. No row scan/provider or product
+promotion is admitted. User SQL remains owned by the shared DataFusion executor.
 
 The default feature is empty. Pure limits, identifiers and managed-capacity
 tests compile no C++. Explicit `native` selects exact `libduckdb-sys 1.20000.0`,
@@ -14,7 +15,9 @@ remains authoritative. Native runtime witnesses must be exactly
 ## Interface and ownership
 
 `Database::open` consumes a strong original read-only `Arc<File>`, frozen
-`OpenLimits` and a cooperative cancellation/deadline control. It accepts no
+`OpenLimits` and a cooperative cancellation/deadline control. The optional
+borrowed Job checkpoint runs at the same call/loop fences, without a polling
+task; the caller can preserve its exact source/admission failure. It accepts no
 source path or user SQL. A fresh `duckdb_open_ext` receives only a stack-built
 `/dev/fd/<actual-held-fd>` path. Required configuration is set before Open,
 verified, and locked. The native engine's 64 MiB memory setting is only a
@@ -48,6 +51,13 @@ admitted metadata. Opaque `TableId` values include a checked monotonic database
 identity; a different or later database cannot reuse an old ID by reusing an
 allocator address.
 
+The native content revision matches the SDK file witness: held device/inode,
+size and mtime. A rename or rename-over can change ctime/link count without
+changing that opened object or its bytes, so it does not invalidate the held
+Session. Native opens continue through the exact original FD. Host namespace
+admission (including its original no-follow/nlink/sidecar checks) is separate;
+this revision rule changes none of those admission requirements.
+
 Catalog SQL is fixed and uses fully qualified `system.main` builtins. Views are
 listed without binding them. The leaf never calls global `duckdb_columns()`.
 The pinned legacy VARCHAR API loses embedded NUL bytes. Every source catalog,
@@ -63,8 +73,22 @@ Base-column names/types come from targeted C API v1 descriptions. A private
 targeted C++ bridge reads authoritative generated/default flags with typed
 base-table lookup, exact names/OIDs/count, at most 64 caller-owned flag pairs,
 and fixed caught errors. No C++ object crosses that ABI. `native/catalog_flags.cpp`,
-`native/fd_locator.cpp` and `build.rs` are separate source/build inventory entries. Header/static-core,
+`native/constraints.cpp`, `native/fd_locator.cpp` and `build.rs` are separate source/build inventory entries. Header/static-core,
 compiler/stdlib, target and DEBUG alignment require an actual build/link gate.
+
+Declared constraints use the same typed table/OID/count/context fences. A
+two-pass native call first reports bounded exact output sizes, then writes
+caller-owned integer records and a length-bearing UTF-8 arena allocated only
+after managed admission. Retained metadata owns separate real debits; every
+offset, length, association, kind and count is checked before publication.
+No native object crosses the ABI. NOT NULL retains its logical column;
+UNIQUE/PRIMARY KEY retain a complete grouped association; FOREIGN KEY retains
+its normalized source/target groups and omits primary-side derived backreferences.
+CHECK text is parsed-AST serialization without binding/evaluation, and its
+column dependencies remain explicitly uncollected. Foreign references are
+normalized native metadata, not evidence that the original DDL spelled them
+explicitly. Text is a normalized declaration, not raw DDL or observed data
+validity. Views report constraints uncollected rather than an empty declaration.
 
 Every relation currently reports row unavailability: a view, generated column,
 unsupported native type, or `ReaderNotImplemented`. Metadata type recognition
@@ -99,7 +123,9 @@ the SDK's funding and drain contracts remain unchanged.
 
 Defaults are hard ceilings that a caller may narrow: original file 16 GiB;
 64 schemas; 256 retained tables/views combined; 4,096 base columns total and
-64 per base table; identifier 1,024 UTF-8 bytes; copied metadata 8 MiB; managed
+64 per base table; 4,096 retained constraints total and at most 64 native parsed
+constraints per base table before filtering derived backreferences; identifier
+1,024 UTF-8 bytes; other fields at most 4,096 bytes; copied metadata 8 MiB; managed
 Open/catalog capacity 64 MiB. A count/length overflow refuses the entire
 catalog. The scan-limit value type describes a future ceiling of 8,192 rows,
 1 MiB buffers, 4,096 bytes per variable cell and 16 MiB managed capacity per
@@ -152,3 +178,28 @@ NDEBUG/libc++ `aarch64-apple-darwin` cohort. Intel compilation, application
 feature/artifact cohorts, Host admission binding, providers/scans, paired
 Worker and GUI acceptance remain separate pending gates. ADR-0218 remains
 Proposed.
+
+That preceding record covers the committed P2c metadata/locator candidate.
+The P4 leaf extension then passed 31 native-feature unit tests (one private
+subprocess helper ignored as a direct test) and strict all-target Clippy in the
+same unoptimized NDEBUG/libc++ ARM cohort. It naturally reused the unchanged
+bundled core and rebuilt the changed owned bridge. This includes declared
+constraints and their bounds, the borrowed Job checkpoint, and held-original
+revision checks after native Open followed by rename or rename-over. The
+subprocess cases retain the production sandbox and receive the FD after
+confinement. These leaf results do not verify the plugin adapter, actual Worker
+bootstrap, GUI, rows, or Intel cohort.
+
+### P4 application metadata follow-up
+
+A later signed ARM application/Worker pair at clean `b99d1001` completes the
+[scoped native metadata workflow](../../docs/research/duckdb-metadata-native-verification-20261027.md):
+actual declared Host lease/bootstrap, catalog/constraints, refusal/recovery,
+held-original/Open Latest, native minimum-window/appearances and source/lock/
+loss/Retry/normal-Quit retirement. The native core and three owned bridge
+members, as well as both final executables, report minimum macOS 26.0; GUI
+execution is on 27.0.1 ARM. The record binds its exact archive hashes separately
+from the older component archive and any architecture-only compile checks.
+It introduces no new leaf unit/strict result or Intel/native-26 GUI execution.
+ADR-0218 stays Proposed; row scans, complete native resource accounting and
+release adoption remain separate gates.

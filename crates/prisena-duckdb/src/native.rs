@@ -18,6 +18,10 @@ use crate::{
     TypeSupport,
 };
 
+#[path = "constraints.rs"]
+mod constraints;
+pub use constraints::{ConstraintKind, ConstraintView};
+
 const SUCCESS: ffi::duckdb_state = ffi::duckdb_state_DuckDBSuccess;
 static OWNERS: AtomicUsize = AtomicUsize::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -27,6 +31,9 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub struct OperationControl<'a> {
     pub deadline: Instant,
     pub cancelled: &'a AtomicBool,
+    /// Borrow the owning Job/source admission checkpoint. Native calls remain
+    /// cooperative; this creates no polling task or interrupt-timeout promise.
+    pub checkpoint: Option<&'a dyn Fn() -> Result<()>>,
 }
 impl OperationControl<'_> {
     pub fn check_live(&self) -> Result<()> {
@@ -35,6 +42,9 @@ impl OperationControl<'_> {
         }
         if Instant::now() >= self.deadline {
             return Err(Error::new(ErrorCode::DeadlineExceeded, "native-operation"));
+        }
+        if let Some(checkpoint) = self.checkpoint {
+            checkpoint()?;
         }
         Ok(())
     }
@@ -47,8 +57,6 @@ struct SourceStamp {
     bytes: u64,
     modified: i64,
     modified_ns: i64,
-    changed: i64,
-    changed_ns: i64,
 }
 impl SourceStamp {
     fn of(m: &Metadata) -> Self {
@@ -58,8 +66,6 @@ impl SourceStamp {
             bytes: m.len(),
             modified: m.mtime(),
             modified_ns: m.mtime_nsec(),
-            changed: m.ctime(),
-            changed_ns: m.ctime_nsec(),
         }
     }
 }
@@ -323,6 +329,7 @@ struct Table {
     oid: u64,
     kind: ObjectKind,
     columns: ManagedVec<Column>,
+    constraints: ManagedVec<constraints::Constraint>,
 }
 struct Catalog {
     name: ManagedBytes,
@@ -375,6 +382,7 @@ impl Database {
                 .deadline
                 .min(Instant::now() + Duration::from_secs(10)),
             cancelled: control.cancelled,
+            checkpoint: control.checkpoint,
         };
         if !cfg!(target_os = "macos") {
             return Err(Error::new(
@@ -567,6 +575,19 @@ impl SchemaView<'_> {
     }
 }
 impl TableView<'_> {
+    pub fn constraints_collected(&self) -> bool {
+        self.table.kind == ObjectKind::BaseTable
+    }
+    pub fn constraints(&self) -> impl ExactSizeIterator<Item = ConstraintView<'_>> {
+        self.table
+            .constraints
+            .as_slice()
+            .iter()
+            .map(|constraint| ConstraintView {
+                table: self.table,
+                constraint,
+            })
+    }
     pub fn id(&self) -> TableId {
         TableId {
             owner: self.database.owner.get().id,
@@ -708,6 +729,18 @@ struct MetadataCopy<'a> {
 impl MetadataCopy<'_> {
     fn name(&mut self, value: &str) -> Result<ManagedBytes> {
         Identifier::new(value, self.limits.identifier_bytes)?;
+        self.copy(value)
+    }
+    fn field(&mut self, value: &str) -> Result<ManagedBytes> {
+        if value.is_empty() || value.len() > self.limits.field_bytes || value.contains('\0') {
+            return Err(Error::new(
+                ErrorCode::CatalogLimit,
+                "declared-metadata-field",
+            ));
+        }
+        self.copy(value)
+    }
+    fn copy(&mut self, value: &str) -> Result<ManagedBytes> {
         self.copied = self
             .copied
             .checked_add(value.len())
@@ -774,6 +807,7 @@ fn load_catalog(
         tables: ManagedVec::new(budget, limits.tables)?,
     };
     let mut total_columns = 0_usize;
+    let mut total_constraints = 0_usize;
     for kind in [ObjectKind::BaseTable, ObjectKind::View] {
         let sql=match kind {
             ObjectKind::BaseTable=>c"SELECT database_oid,schema_oid,table_name,table_oid,column_count,system.main.octet_length(system.main.encode(table_name)) FROM system.main.duckdb_tables() WHERE NOT internal AND NOT temporary ORDER BY database_oid,schema_oid,table_oid",
@@ -822,9 +856,19 @@ fn load_catalog(
                 oid: table_oid,
                 kind,
                 columns: ManagedVec::new(budget, count)?,
+                constraints: ManagedVec::new(budget, 0)?,
             };
             if kind == ObjectKind::BaseTable {
                 load_columns(connection, &catalog, &mut table, count, &mut copy, control)?;
+                table.constraints = constraints::load(
+                    connection,
+                    &catalog,
+                    &table,
+                    &mut copy,
+                    limits.constraints - total_constraints,
+                    control,
+                )?;
+                total_constraints += table.constraints.as_slice().len();
             }
             catalog.tables.push(table)?;
         }

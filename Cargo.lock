@@ -5357,6 +5357,7 @@ dependencies = [
  "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-delta",
+ "prisena-plugin-duckdb",
  "prisena-plugin-hudi",
  "prisena-plugin-iceberg",
  "prisena-plugin-orc",
@@ -5625,6 +5626,23 @@ dependencies = [
  "tokio",
  "tracing-core",
  "url",
+]
+
+[[package]]
+name = "prisena-plugin-duckdb"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libduckdb-sys",
+ "prisena-capture",
+ "prisena-duckdb",
+ "prisena-format-plugin-contract",
+ "prisena-format-worker-runtime",
+ "prisena-model",
+ "prisena-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
