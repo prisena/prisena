@@ -215,7 +215,20 @@ fn mismatched_held_log_origin_path_and_schema_protocol_changes_cannot_select_a_s
     let mut wrong = inspection.clone();
     wrong.active_files[0].identity.path = "foreign.parquet".into();
     assert!(original_inputs_from_logs(&wrong, |index| Ok(logs[index].as_slice())).is_err());
-    let mut wrong = inspection.clone();
+    // NoDV permits the finite current-schema evolution family. Exact raw
+    // historic schema equality remains the separate DV-family restriction.
+    // Exercise that refusal on a genuine re-decoded DV Protocol, rather than
+    // expecting the old NoDV-only same-schema rule to return.
+    let mut dv_logs = logs.clone();
+    let mut actions = serde_json::Deserializer::from_slice(&dv_logs[0])
+        .into_iter::<Value>()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert!(actions[0].get("protocol").is_some());
+    actions[0] = json!({"protocol":{"minReaderVersion":3,"minWriterVersion":7,"readerFeatures":["deletionVectors"],"writerFeatures":["deletionVectors"]}});
+    dv_logs[0] = ndjson(&actions);
+    let mut wrong = inspect_logs(&dv_logs).unwrap();
+    borrowed_profile(&wrong).unwrap();
     wrong.history[0]
         .metadata_change
         .as_mut()
