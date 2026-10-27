@@ -843,7 +843,12 @@ fn escaped_real_native_buffer_keeps_original_payment_until_actual_runtime_faults
                     state(&s),
                     JobState::Succeeded | JobState::Failed | JobState::Canceled
                 ),
-                "a nonzero account must not publish normal completion"
+                "a nonzero account must not publish normal completion: {s:?}; escaped={}, adapter_ok={}, reserved={}, bindings={}, owners={}",
+                probe.escaped.lock().unwrap().is_some(),
+                probe.adapter_ok.load(Ordering::Acquire),
+                probe.return_reserved.load(Ordering::Acquire),
+                probe.bindings.load(Ordering::SeqCst),
+                probe.value_owners.load(Ordering::SeqCst)
             ),
             Ok(None) => panic!("accepted native Query disappeared"),
         }
