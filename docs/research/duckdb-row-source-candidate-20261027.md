@@ -3,9 +3,9 @@
 This is a declared source candidate on the P4 metadata implementation, not row
 acceptance. The current declaration and adapter wire selected-table Preview,
 schema-qualified Query and complete eligible-table hints beside Open/Metadata
-Preview. New callable Open/hint/row Jobs, actual Hosted rows and the matched
-native application workflow remain unrun. The older test-only component run
-and frontend build below do not qualify activation. Default Parquet, the engine
+Preview. Activated component and first Hosted execution results are recorded
+below; complete row and matched native application acceptance remain pending.
+The older test-only component run and frontend build do not qualify activation. Default Parquet, the engine
 pins, source lease, native dependency, confinement and wire shapes are unchanged.
 
 ## Historical source cohorts and stack integration
@@ -230,9 +230,9 @@ construction. The whole table must have supported columns and no generated
 column, even when a Query projects fewer columns. Unsupported relations and
 views remain metadata without false callable hints.
 
-These newly callable Open/hints/Preview/Query and real Hosted row tests have
-not executed. The first activated frontend run reported 2,427 passed/five
-failed. A default-environment diagnostic of three suites then reported
+At the initial declaration checkpoint, callable Open/hints/Preview/Query and
+real Hosted row tests had not executed. The later activated attempt is recorded
+below. The first activated frontend run reported 2,427 passed/five failed. A default-environment diagnostic of three suites then reported
 100 passed/two failed: Vite's default-selection check recovered, but two real
 `dataFile` semantic-role collisions remained. They were retained as real
 failures rather than classified as environment-only. Two other declaration assertions
@@ -290,3 +290,38 @@ review remain required. Native C++ heap/RSS, decompression and physical read
 volume stay explicitly outside managed Rust/Arrow quotes. ADR-0218 remains
 Proposed; P4's scoped `b99d1001` metadata acceptance remains historical evidence,
 not P5 row or complete resource acceptance.
+
+## First activated Rust and Hosted checkpoint
+
+At `ab88b6990c05abac145504e7611078d15761eb3f`, the locked natural unified
+five-package test build passes in 45.16 seconds. The four component executables
+then pass **304 tests, zero failed, four ignored**: leaf 57/one ignored,
+plugin 33/one ignored, SDK 139 and Query 75/two ignored. The activated production
+adapter no longer emits the three formerly dormant-provider warnings. The
+existing linker compact-unwind advisory and dependency future-compatibility
+notice remain; neither is suppressed.
+
+The actual Worker lists exactly the expected ten DuckDB Hosted and seven
+neutral lifecycle tests. Its ten-test DuckDB execution ends **five passed,
+five failed**: all five metadata/Open/lease cases pass. The first row case reaches
+the actual post-execution source guard, cancels, and correctly ends Canceled;
+its assertion incorrectly requires no result at all. ADR-0181 instead permits
+an evidence-only result with empty Results and no result coverage. That panic
+poisons the shared test mutex, so the remaining four row cases fail at mutex
+acquisition. They are not four independent runtime failures. The mutation
+branch is not reached by that attempt.
+
+The test correction requires the precise interrupted-Run contract: an available
+reference with zero encoded Results bytes, a fetched empty Results object,
+absent result coverage, Partial Run Evidence, each chunk read once in ordinal
+order, and one acknowledgement. Terminal states, sourceChanged, real account-zero,
+same-Worker recovery and source FD/OFD assertions remain. No production code is
+changed by that correction. A direct sourceChanged error is distinct from an
+actually revoked source, which retains no evidence.
+
+The first failure stops the batch; neutral lifecycle execution and strict
+checks have not run. The owned Hosted process group 15642 is empty. Original
+nonpass logs and component evidence remain under
+`.scratch/p5-actual-*-*ab88b699-activated.json` and
+`.scratch/p5-worker-lists-ab88/`. The corrected test still requires execution;
+this checkpoint does not establish complete native rows or task completion.

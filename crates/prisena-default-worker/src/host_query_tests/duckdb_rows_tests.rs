@@ -755,7 +755,43 @@ fn actual_final_source_guard_cancellation_and_mutation_refuse_publication_then_r
                 JobState::Canceled
             }
         );
-        assert!(failed.result.is_none());
+        // A started interrupted Query may retain evidence, never successful
+        // Rows (ADR-0181). Claim each part once and settle them together.
+        let reference = failed
+            .result
+            .clone()
+            .expect("the started Run retains its partial evidence");
+        assert_eq!(reference.encoded_bytes, 0);
+        let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+        assert!(result.private_result.is_empty());
+        let envelope = result.query_run.expect("the interrupted Run's envelope");
+        assert!(envelope.result_coverage.is_none());
+        assert_eq!(
+            envelope.capture,
+            prisena_format_plugin_contract::QueryCaptureOutcomeV1::Partial
+        );
+        let segment = envelope.evidence_segment;
+        assert!(segment.bytes > 0 && segment.chunks > 0);
+        let mut bytes = Vec::new();
+        for ordinal in 0..segment.chunks {
+            let chunk = hosted
+                .workbench
+                .fetch_evidence_chunk(&job, ordinal)
+                .unwrap()
+                .expect("each evidence chunk is claimed once in order");
+            assert_eq!(chunk.ordinal, ordinal);
+            assert_eq!(chunk.final_chunk, ordinal + 1 == segment.chunks);
+            bytes.extend(chunk.bytes);
+        }
+        assert_eq!(bytes.len() as u64, segment.bytes);
+        let records = super::super::segment_records(&bytes);
+        assert_eq!(records.first().unwrap()["record"], "head");
+        assert_eq!(records.last().unwrap()["record"], "end");
+        assert!(records.iter().any(|record| record["record"] == "planPhase"));
+        hosted
+            .workbench
+            .accept_decoded_result(&job, reference)
+            .unwrap();
         if mutate {
             assert_eq!(failure_code(&failed).as_deref(), Some("sourceChanged"));
         }
