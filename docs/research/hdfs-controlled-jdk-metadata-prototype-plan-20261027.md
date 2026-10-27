@@ -145,3 +145,17 @@ enum and owned consumer retain -Werror and no diagnostics. A genuine original
 selector-missing red then precedes the enum-only green. These checks establish
 source/build/API linkage only; task completion still requires the later genuine
 healthy-context metadata branch.
+
+The [healthy-context fixture](../../spikes/hdfs-jdk-metadata/positive/FIXTURE.md)
+now supplies step4's actual missing-feature RED. Its exact phase-A module JARs
+run with the unchanged context source. Both genuine public contexts establish;
+complete names, mechanism, sides and required effective services match, then the
+acceptor inquiry returns UNAVAILABLE (major16/minor-1), never a metadata value.
+Three processing calls carry976 aggregate token bytes. All eight actual children
+exit0 and are waited; private state is removed afterward, and Docker wait/remove/
+explicit absence completes. The122 source/artifact inputs, core14, tools and
+emitted consumer classes remain stable. Compact hashes and limits are in the
+[verification record](../../spikes/hdfs-jdk-metadata/positive/healthy-red-verification.json).
+The harness passes only its expected failing-query observation. No handler,
+metadata GREEN, protected exchange, SASL/HDFS or full authentication is qualified;
+the successful case must be implemented next in a separate frozen cohort.

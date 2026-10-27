@@ -78,6 +78,15 @@ handoff, policy relaxation or application adoption follows from this permission.
 The pure framing/local-thread prerequisites remain valid independently; no new
 positive prototype can replace or retry the interrupted validation.
 
+The [healthy-context fixture](../spikes/hdfs-jdk-metadata/positive/FIXTURE.md)
+now records the next genuine feature RED: both public Kerberos contexts establish
+with exact identities/mechanism and required effective services, then the new
+acceptor inquiry refuses with UNAVAILABLE while its provider case remains absent.
+The source-bound122-input cohort, actual loopback KDC sockets, eight child waits
+and owned Docker removal are verified. This is a missing-feature observation,
+not successful metadata, SASL/HDFS or application qualification; the provider case
+and same-context positive metadata/protected-message checks remain unfinished.
+
 ## Staged implementation
 
 Each stage ends with a focused, reviewable PR. A checked library API or fixture pass does not by itself qualify its application caller. Implement only a selected route, preserve unrelated user changes, and run the smallest complete affected verification matrix before merge.

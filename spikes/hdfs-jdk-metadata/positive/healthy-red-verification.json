@@ -1,0 +1,182 @@
+{
+  "schema": "prisena-jdk-healthy-red-verification-v1",
+  "status": "actual root normal healthy-context missing-metadata RED; metadata API success remains absent",
+  "historicalRun": {
+    "output": "/private/tmp/prisena-jdk-healthy-red-20261027-a",
+    "locationIsHistoricalNonsecretEvidence": true,
+    "startedAtUtc": "2026-10-27T11:31:53.874155+00:00",
+    "finishedAtUtc": "2026-10-27T11:31:57.079628+00:00",
+    "image": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "receipts": {
+      "parent-audit.json": {
+        "bytes": 3034,
+        "sha256": "275f8aa97da120fc0af9153b6177a4f36a73f14d28ebc88dc23ca7b3069005f9"
+      },
+      "controller.json": {
+        "bytes": 84776,
+        "sha256": "670b68834c037dec968810bea01520cdf8e520df6f9a162e67315194b9b2e19e"
+      },
+      "fixture-result.json": {
+        "bytes": 18263,
+        "sha256": "8fa60fe7e517c9fe868b9953c7a38b983ac469a8d3b0c9620e0b3985d7dc1296"
+      }
+    },
+    "rootSourceFreezeSha256": "5d7503a7caef92c14c2b1defa1530919dbb66f5bea24118f227c8935c3fbefe1",
+    "snapshotManifestSha256": "4d333c6dda0c223562631e899ed081854e0f1b3a85859afca1ca53c853aadb07"
+  },
+  "sourceBinding": {
+    "phaseABase": "93862ff61d964e9986d068c479af6b279362d9a1",
+    "exactExecutionInputSha256": {
+      "run_fixture.py": "eda69cc75412fa6ef1f8b4f8e692a1c8483c229fa7cd5277cbcb4b9aa5551a04",
+      "fixture.py": "2f5f8c918cb721a406f5c04afa61584dd08faf706f86cdc523d0ec3e3dbea35d",
+      "HealthyMetadataRed.java": "7f3bccca99fa6ca02c84a48e75dcff356cf94c29c7abd8e6fd53dc2056631a59",
+      "fixture-cohort.json": "6e58e4794974d9c20212f171383438da1778b0a0e525b9b0c862850ef421bc05"
+    },
+    "mountedSourceFiles": 122,
+    "phaseACoreFiles": 14,
+    "sourceBeforeAfterEqual": true,
+    "snapshotBeforeAfterEqual": true,
+    "coreBeforeAfterEqual": true,
+    "sourceInventorySha256": "b6fc652a9aafb01ac9aa419c7e997bec6d60e38929261a8b06eb27f97afdca9f",
+    "phaseAJarSha256": {
+      "java.security.jgss": "20f72386609ff9c65260ed65108a8dd0b61265bb71969b88ffc06cc4f232c86f",
+      "jdk.security.jgss": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85"
+    },
+    "metadataCaseImplemented": false
+  },
+  "actualPublicConsumer": {
+    "schema": "prisena-healthy-metadata-red-v1",
+    "passed": true,
+    "healthyEstablished": true,
+    "featureRed": true,
+    "inquiryReturned": false,
+    "cleanupReturned": true,
+    "stage": "feature-red-observed",
+    "failureType": "",
+    "inquiryMajor": 16,
+    "inquiryMinor": -1,
+    "processingCalls": 3,
+    "aggregateTokenBytes": 976
+  },
+  "actualChildRetirement": [
+    {
+      "role": "consumer-compile",
+      "pid": 8,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "database-create",
+      "pid": 22,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "client-add",
+      "pid": 23,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "client-export",
+      "pid": 24,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "acceptor-add",
+      "pid": 25,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "acceptor-export",
+      "pid": 26,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "kdc",
+      "pid": 27,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "healthy-java",
+      "pid": 28,
+      "exitCode": 0,
+      "waited": true
+    }
+  ],
+  "forcedKillObserved": false,
+  "actualKdcPidOwnedSockets": [
+    {
+      "protocol": "udp",
+      "local": "0100007F:EF05",
+      "remote": "00000000:0000",
+      "state": "07",
+      "inode": "4221"
+    },
+    {
+      "protocol": "tcp",
+      "local": "0100007F:EF05",
+      "remote": "00000000:0000",
+      "state": "0A",
+      "inode": "4222"
+    }
+  ],
+  "actualClassModuleOrigins": {
+    "sun.security.jgss.krb5.Krb5Context": "file:/input/phase-a/java.security.jgss-prototype.jar",
+    "com.sun.security.jgss.InquireType": "file:/input/phase-a/jdk.security.jgss-prototype.jar",
+    "sun.security.jgss.GSSManagerImpl": "jrt:/java.security.jgss",
+    "sun.security.jgss.krb5.Krb5MechFactory": "jrt:/java.security.jgss",
+    "com.sun.security.auth.module.Krb5LoginModule": "jrt:/jdk.security.auth"
+  },
+  "actualConsumerClasses": {
+    "HealthyMetadataRed$FixtureConfiguration.class": {
+      "sha256": "296c48b0920f97ce001913f98a523600a4b2962ca43b606faf36ae93d0d2171b",
+      "bytes": 2025
+    },
+    "HealthyMetadataRed.class": {
+      "sha256": "545850e887a438cd6b44db8718585303440e3ea6ea5462d3120b81bc3dce437a",
+      "bytes": 12017
+    }
+  },
+  "artifactChecks": {
+    "runtimeToolsAndStaticCandidatesBeforeAfterEqual": true,
+    "moduleJarsAndInputManifestBeforeAfterEqual": true,
+    "consumerClassesBeforeAfterEqual": true,
+    "sourceAndArtifactStable": true
+  },
+  "actualRetirement": {
+    "allOwnedChildrenWaited": true,
+    "privateStateRemovedAfterActualWait": true,
+    "normalContainerExit": true,
+    "ownedDockerWaitRemoveExplicitAbsence": true,
+    "privateDockerConfigRemoved": true
+  },
+  "history": {
+    "phaseA": "The separate selector-only parent JARs/core14 are the exact historical replay prerequisites; this RED precedes any metadata-case delta.",
+    "staticTools": "tool-verification.json retains the earlier normal static collection. Its frozen collectors are historical evidence only; selector-setup-failure retirement was not qualified. Current healthy controllers were independently corrected/reviewed.",
+    "newRunForThisDocumentation": false
+  },
+  "unqualified": {
+    "metadataApiSuccess": true,
+    "greenMetadataAndConfidentialMessage": true,
+    "actualContextEnctypeMetadata": true,
+    "allCredentialRoleEnctypeClosure": true,
+    "fullAuthentication804": true,
+    "completeRuntimeNativeLoaderPluginClosure": true,
+    "adverseOrStoppedValidation": true,
+    "nativeAllocationFunding": true,
+    "credentialErasure": true,
+    "hdfsListenerCoexistence": true,
+    "applicationOrDistributionAdoption": true
+  },
+  "task832": "open; selected metadata handler absent"
+}
