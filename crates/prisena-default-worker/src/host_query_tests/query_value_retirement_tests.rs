@@ -392,7 +392,9 @@ impl DefaultFormatAdapter for Adapter {
             entered.send(()).unwrap();
             std::future::pending::<()>().await;
         }));
-        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Binding runs outside the single-thread Query runtime. Wait in the
+        // blocking source factory once the runtime is actually driving tasks.
+        let entered_rx = Mutex::new(entered_rx);
         let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false)]));
         let held_values = values.clone();
         let held_schema = schema.clone();
@@ -402,6 +404,11 @@ impl DefaultFormatAdapter for Adapter {
             planning.clone(),
             move |requested, checkpoint, owner| {
                 checkpoint()?;
+                entered_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
                 assert!(requested >= 3);
                 assert!(held_values.anchor.lock().unwrap().is_none());
                 held_values.probe.factories.fetch_add(1, Ordering::SeqCst);
