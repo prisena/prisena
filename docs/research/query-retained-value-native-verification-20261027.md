@@ -179,3 +179,23 @@ The full first-parent merge diff-check reports inherited whitespace in the
 immutable HDFS `scoped-source.patch`. That file remains byte-identical to
 published main. The Query change relative to incoming main passes diff-check;
 no source patch is rewritten to hide this historical diagnostic.
+
+## Shared runtime included on published main (2026-10-27)
+
+Main `af712b469b763b896303e42b5f8ae354402acc3f`
+([#738](https://github.com/prisena/prisena/pull/738)) incorporates the complete
+shared retained-value, actual Task Arc and first-stop unwind changes from #772.
+The seven unchanged Rust files are byte-identical to #772 source `12537ef3`;
+the other five retain those changes while adding ordinary Query Job identity,
+a borrowed IPC sink and extra tests. All20 added #772 test functions, including
+the original eight lifecycle regressions and later guard-last/catalog cases,
+are preserved. #772 can therefore be retained as history and superseded for
+runtime delivery; this is a source-inclusion conclusion, not a new test run.
+
+The None-profile statements and automated/native results above retain their
+original source/artifact labels. The later125 first two checks actually passed
+13 tests and strict Clippy; its remaining17 combined commands were not run.
+Neither these records nor main's separate qualification are relabelled as those
+unrun commands. Main's new Delta/Iceberg Some bindings and sink/account additions
+retain their own source-bound gates; this record admits no Hudi physical W,
+Some profile, Preview or COW/MOR rows.

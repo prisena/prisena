@@ -50,13 +50,11 @@ H3 and H4 must produce ordinary generated-factory behavior, not a permanent
 test-only provider. The goal remains active until H6 accepts the implemented
 read-only scope and the remaining limitations are explicit.
 
-The shared original Query value-owner prerequisite is application-qualified at
-`7393e45b`: workspace1,891/0, strict/generated checks, closed11, the full96-command
-Worker checklist and a matched native Parquet Query/Run plus Hudi active-metadata
-regression pass ([record](research/query-retained-value-native-verification-20261027.md)).
-Production guards remain None. This completes that shared prerequisite, not the
-H3 physical/last-buffer W bridge, native Some/provider budget or COW/MOR rows;
-the H3/H4/H6 gates above remain required.
+The shared retained-value prerequisite has recorded existing-None application/
+native acceptance at `7393e45b`
+([record](research/query-retained-value-native-verification-20261027.md)); main
+#738 incorporates its runtime fixes. That source-labelled prerequisite does not
+complete H3 physical/last-buffer W, native Some/provider funding or COW/MOR rows.
 
 ## H1 evidence matrix
 

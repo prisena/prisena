@@ -1164,6 +1164,13 @@ copy or payment. This integration is a source-only candidate; all new Rust and
 combined/native gates remain unrun. Accepted ADR-0222 alone does not qualify the
 ordinary table profiles or the proposed ADR-0229 receiver.
 
+The shared owner/Task/unwind implementation and all20 #772 regressions are now
+incorporated by main `af712b46` (#738); #772's remaining value is its historical
+[component](research/query-retained-value-ownership-verification-20261026.md) and
+[7393 application/native](research/query-retained-value-native-verification-20261027.md)
+records. That existing-None acceptance keeps its original source/artifacts and
+does not qualify the new Delta/Iceberg Some bindings, sink additions or Hudi rows.
+
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.
 Wrappers forward it. Returned tables have a stop-on-Drop owner, with explicit

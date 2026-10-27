@@ -35,7 +35,7 @@ cluster-administration or data-file mutation role.
 | [Define HDFS Connections, mounted paths and Parquet recognition](https://github.com/prisena/prisena/issues/759) | ADR-0227 and HDFS Connections select protocol-qualified settings/native keytab/checks, bounded discovery, generic explicit Open As and fresh witness before reuse. Actual implementation/native configuration/UI gates remain open. |
 | [Choose credential confinement for HDFS reading Jobs](https://github.com/prisena/prisena/issues/812) | ADR-0228 and HDFS Reader select one Host-supervised Reader per reading Job in the same binary, private post-confinement supply, shared aggregate funding and actual exit/reap receipt. Role and Host acquisition implementation/native qualification remain open. |
 | [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) | ADR-0230 records the owner-approved independent stock/GSS listeners and ordinary-only server legacy permission; derivative implementation/positive coexistence remain open. |
-| [Choose a runtime boundary for strict DataNode GSS metadata](https://github.com/prisena/prisena/issues/830) | New source findings require a separate choice before a controlled JDK/provider seam or server MIT/JNI credential boundary is prototyped. No route, runtime adoption or relaxation is selected. |
+| [Choose a runtime boundary for strict DataNode GSS metadata](https://github.com/prisena/prisena/issues/830) | Owner permitted a limited controlled-JDK/provider metadata prototype, tracked separately; production/runtime adoption and full qualification remain open. |
 | [Choose the HDFS integration gates and implementation handoff](https://github.com/prisena/prisena/issues/760) | Frozen coherent source/artifact/server/native matrix and explicit dependency, implementation, application and distribution gates |
 
 [Research bounded HDFS block-vector readers and current source integration](https://github.com/prisena/prisena/issues/787) supplies the current code/client facts for the source decision. The earlier [token-only confined Worker task](https://github.com/prisena/prisena/issues/769) is outside the selected route under ADR-0224; its map disposition is not a passed proof. Accepted ADR bodies remain verbatim behind later status prefacing.
@@ -69,10 +69,23 @@ seam against a new server MIT acceptor bridge. The former changes the runtime
 artifact/update cohort; the latter adds JNI/native lifetime/loading and an
 unresolved captured-service-key handoff. Both extend the existing DataNode-only
 patch scope. [The runtime boundary choice](https://github.com/prisena/prisena/issues/830)
-is open and blocks actual GSS integration in the coexistence task. Neither route,
-prototype execution nor a policy relaxation is adopted by these source reports.
+now records the owner's explicit limited-prototype permission. The
+[selected finite plan](research/hdfs-controlled-jdk-metadata-prototype-plan-20261027.md)
+and [prototype task](https://github.com/prisena/prisena/issues/832) own the controlled
+JDK direction, exact source/API/build and finite positive implementation. That
+unfinished task blocks actual GSS integration. No production runtime, native key
+handoff, policy relaxation or application adoption follows from this permission.
 The pure framing/local-thread prerequisites remain valid independently; no new
 positive prototype can replace or retry the interrupted validation.
+
+The [healthy-context fixture](../spikes/hdfs-jdk-metadata/positive/FIXTURE.md)
+now records the next genuine feature RED: both public Kerberos contexts establish
+with exact identities/mechanism and required effective services, then the new
+acceptor inquiry refuses with UNAVAILABLE while its provider case remains absent.
+The source-bound122-input cohort, actual loopback KDC sockets, eight child waits
+and owned Docker removal are verified. This is a missing-feature observation,
+not successful metadata, SASL/HDFS or application qualification; the provider case
+and same-context positive metadata/protected-message checks remain unfinished.
 
 ## Staged implementation
 

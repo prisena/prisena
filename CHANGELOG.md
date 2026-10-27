@@ -20,15 +20,12 @@ interfaces are still experimental.
   base-only fallback. All combined Rust/native paths remain uncompiled/unrun;
   [the Hudi plan](docs/HUDI_PLUGIN_PLAN.md) retains H3–H6 acceptance gates.
 
-- Retain an original admitted Query value hold through cloned/sliced results,
-  empty schemas and final IPC encoding, while preserving source shutdown and
-  final verification order. The optional shared SDK handoff and focused component
-  checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
-  fresh combined-source application checks and scoped native Parquet Query/Hudi
-  metadata regression pass at `7393e45b` ([record](docs/research/query-retained-value-native-verification-20261027.md)).
-  Production guards remain None; native Some/physical W and Hudi rows remain separate. Shared
-  binding now borrows the exact Task Arc for Weak identity; settlement preserves
-  payload-before-payment cleanup even if its first source stop unwinds.
+- Preserve the shared retained Query value-owner verification at source
+  `7393e45b`, including the matched Parquet Query/Hudi metadata native scope
+  ([record](docs/research/query-retained-value-native-verification-20261027.md)).
+  Main #738 incorporates #772's canonical owner, actual Task Arc and first-stop
+  unwind fixes. Existing results keep their original labels; they do not qualify
+  main's new table Some bindings or Hudi physical W/COW/MOR rows.
 
 - Record the owner-approved separate ordinary/GSS DataNode listener boundary
   in [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md). Ordinary

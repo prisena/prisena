@@ -1758,15 +1758,12 @@ preserves the initial compile nonpass, exact commands and audit scopes; this
 integration is not labelled as a new full matrix or paired native run.
 
 
-## Query retained-value prerequisite: combined source7393 (2026-10-27)
+## Shared retained Query values: preserved7393 acceptance
 
-The [application/native record](research/query-retained-value-native-verification-20261027.md)
-binds clean `7393e45b`, workspace1,891/0, strict/schema checks, closed11 and the
-complete96-command Worker checklist to a new exact Hudi+Parquet debug pair. Ten
-real Parquet Runs cover typed-empty/bounded retained results, execution/planning
-refusal, two cancellations, same-Worker recovery and source revision handling.
-Hudi active-metadata/raw presentation, System/Light/Dark and actual400×270 pass.
-After all File/Run references close, the same three live processes have task-source
-FD0; normal Cmd+Q reaps them and removes both observed scratch paths. This accepts
-existing production None behavior only; native Some/physical W and Hudi COW/MOR
-rows remain separate. Original failed harness/cache attempts remain in the record.
+The [source-bound application/native record](research/query-retained-value-native-verification-20261027.md)
+records source `7393e45b`: workspace1,891/0, strict/schema checks, closed11, the
+96-command Worker checklist and its matched Hudi+Parquet debug App. Ten real
+Parquet Runs, Hudi active metadata, appearances/minimum window and normal Quit
+are accepted only for that existing-None source/artifact cohort. Main #738
+incorporates the shared runtime fixes; this historical evidence does not qualify
+its new Some bindings or Hudi physical W/COW/MOR rows.
