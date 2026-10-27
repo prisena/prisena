@@ -388,3 +388,32 @@ five-second bound, original P/W and all retirement assertions, but waits in
 the SDK's actual blocking source factory after async execution starts. That
 correction still needs a real run. Strict checks have not started. Groups
 87835, 88055 and 88083 are confirmed empty and the batch is returned.
+
+## Neutral lifecycle continuation at 38fcb9a3
+
+At `38fcb9a39d3bada5cfefa49ce730d7b01e599a4e`, the natural five-package test
+build and four exact component hash/feature comparisons pass. DuckDB metadata
+and row test modules are byte-identical to `da842d26`, whose ten actual Hosted
+passes remain qualified there; this test-only neutral change does not relabel
+them as a new execution. The two corrected Hosted retirement tests pass in their
+narrow run. The full five-filter neutral phase then passes **all seven tests**
+with counts 2, 2, 1, 1 and 1. The original canary/runtime, TaskContext, P/W,
+source, encoding, last-alias and real account-fault assertions remain intact.
+No extra Query threads, timeout increase or production scheduling change is used.
+
+The following five-package all-target Clippy stops with its reported
+`vec_init_then_push` error at `query_catalog.rs:234`: an exactly one-element
+hint path was built with capacity one followed by push. The correction uses
+`vec![column.name().to_owned()]`. The original preflight quote already covers
+the same one String slot and UTF-8 bytes; construction's prior reservation,
+raw/encoded one-MiB limits, complete catalog, validation and engine/source
+policies are unchanged. No warning is suppressed or budget enlarged. This
+small production expression change still requires affected hint tests and a
+successful complete strict run. Existing failed strict output is preserved;
+it does not predict whether a later complete run has other findings.
+
+Exact execution status/logs remain under
+`.scratch/p5-actual-*-*38fcb9a3*.json` and the bounded continuation record
+`.scratch/p5-38fc-continuation-results.json`. Strict group 25506 ends with code
+101 and no survivors; the resource slot is returned. Native app/Worker rows,
+remaining matrices, recordings and platform qualifications remain separate.
