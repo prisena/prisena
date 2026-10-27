@@ -310,7 +310,7 @@ impl DuckdbFunctions for DuckDbAdapter {
         context.admit_read_completion()?;
         self.sessions.publish_covered(publication)?;
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,
@@ -347,7 +347,7 @@ impl DuckdbFunctions for DuckDbAdapter {
             2 * MIB,
         )?;
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,
