@@ -134,3 +134,81 @@ physical-read volume remain unmeasured; `memory_limit` is a buffer-manager
 allowance. Metadata verification does not establish a whole-native allocation
 boundary, hard syscall deadline, release suitability or the complete read-only
 DuckDB goal.
+
+
+## Main d01 integration and current metadata automation (2026-10-28)
+
+The metadata branch is now integrated onto main
+`d01ba593fc8039d006bc7183fe2c5787e53f56be`, including merged native-reader
+#779 and the preceding Paimon reader and Query qualification changes. Current
+automated
+checks bind clean `e866f628136a0bb96d5689b58977566a66ddf298`, lock SHA-256
+`650b755e5e1427bd0f47788a1d8d75c39ed63c6dc0fdf9117bd2a73eb7149b1f`.
+DuckDB still exposes only Open and retained Metadata Preview: no DuckDB data
+Preview, Query or Generate. The added operation-conformance Driver uses the
+existing native fixture through ordinary typed `accept_local_source` admission
+and claimed Open, then validates two schemas, four relations and the original
+quoted Unicode identifiers through the retained catalog. It shares the actual
+native process-owner mutex with the other DuckDB Host tests.
+
+The [source-verification record](duckdb-metadata-plugin-source-verification-20261026.md)
+and local `.scratch/p4-metadata-rebase-d01ba593-20261028/audit.json` distinguish
+this integration from the earlier native cohort. The exact audit finds 197
+non-Markdown entries unchanged from `d62c74da` across the DuckDB leaf/plugin,
+SDK, Query, model, contract, Host, Worker runtime, Core and Tauri scopes. Root
+Cargo patches/toolchain are unchanged; all 778 external lock records, including
+dependency lists, are identical. Main adds seven edges in two local Paimon/
+Worker records. Apart from this proposal's existing ADR-0218 changes, all 184
+other decision files retain main's bytes; accepted bodies were not rewritten.
+
+Main also changes optional Parquet-admission physical scalar handling and adds
+Paimon readers/tests and a wire root. Those changes are preserved rather than
+qualified by the old metadata results. A separate inspection of the actual
+pre-integration `5f7b5c47` normal r3 Worker joins Cargo fingerprint checksums from
+Worker through Parquet to Parquet-admission `4429adb3c5f0ccfe`, whose only feature
+is `default` with `default=[]`; `physical` is absent. That record is
+`.scratch/p6-main-02f-r3-pqa-feature-closure.json` in the P6 working tree, SHA-256
+`afdf5727677356b0ccb9f458c8a47905d5ced1544e63b1c4624795599fd6b8ec`.
+It establishes a static Cargo association, not a complete historical rustc/link
+command, a new build or a waiver for future test feature unions.
+
+At clean `e866f628`, the following scoped checks actually pass:
+
+- Plugin tests: eight passed, zero failed, one ignored, with no default features.
+  Worker library tests: 51 passed, zero failed, six ignored, selecting only
+  `plugin-duckdb`; this includes generic operation conformance. Both matching
+  all-target Clippy commands pass with warnings denied. All four commands use
+  locked/offline jobs-one execution, debug information disabled, incremental
+  compilation disabled and minimum macOS 26.0; they do not constitute a full
+  workspace, all-selection matrix or signed-spawned/native App run.
+- Full `wire:check`: 101 Rust-exported schemas and two generated TypeScript
+  outputs are current. `format-host:check` confirms the Host and schema-export
+  graphs are engine-free for both macOS targets; it executes no Intel artifact.
+- Focused Bun declaration/selection/generator checks: 30 passed, zero failed,
+  393 assertions. Official plugin generation/check matches 15 outputs. The
+  DuckDB-development frontend type-check/build passes with 628 modules, nine
+  distribution files and no Browser Mock recordings; the existing large-chunk
+  advisory remains visible. Import boundaries, focused rustfmt, diff checks and
+  1,024 relative links across 18 affected Markdown documents pass separately.
+
+The initial `metadata1` invocation omitted the required owned-bridge CLI flag.
+Its guard stops the first command with exit -15 and records an empty owned
+process group; it is retained as a nonpass, not a test result. A fresh authorized
+`metadata2` window permits only the three inventoried owned bridges, preserves
+the native-core snapshots and completes all four commands with exit zero and
+empty owned groups. The wire/Host window also completes with exit zero.
+Their local status identities are:
+
+| Record under `.scratch/p4-metadata-rebase-d01ba593-20261028/` | SHA-256 |
+| --- | --- |
+| `p4-e866f628-metadata1.metadata-validation.json` (nonpass) | `72e9cf63cc4c9abddc9e79ffa052bef59bf59b41be59ad6dbf5e5cd63c35e11c` |
+| `p4-e866f628-metadata2.metadata-validation.json` | `414d4b642b15a388cfa7c096e2ff31d3fb2d2c117afbe7003b7a9d9d69565ba1` |
+| `p4-e866f628-wire-host1.wire-host.json` | `4e2b6f2b4d6e3a83982cca03acd1d8a0ae6e54c44e72a573c8beeece86e204e3` |
+
+This documentation-only follow-up preserves every non-Markdown tracked byte of
+`e866f628`. Its metadata automation and the earlier `b99d1001` native workflow
+remain separately qualified. Neither that App nor the independent `5f7b5c47`
+row-development App is relabelled as built from this integration or its later
+documentation commit. ADR-0218 remains Proposed; native C++ heap/RSS, physical
+read volume, resource acceptance, DuckDB rows and broader platform/release
+qualification remain outside this metadata record.
