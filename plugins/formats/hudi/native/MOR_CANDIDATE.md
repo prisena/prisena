@@ -2,8 +2,11 @@
 
 Open retains only its original C→covered Session source owner chain. The common
 Query/Preview binder now consumes those same private fields through original-P
-planning and a complete original-W snapshot producer. All new combined Rust and
-native execution remains UNCOMPILED/UNRUN. This is a borrowing map, not an
+planning and a complete original-W snapshot producer. The later Hudi275/JSON21
+leaf checks and prior helper187 result retain their source scope. Current
+coherent components03 passes868/0 (including helper195/native-plugin211/SDK166)
+and all five libraries pass strict03. Some/backend, closed Worker and matched
+App/native execution remain unqualified. This is a borrowing map, not an
 executed result or a new authorization getter; the Session stores no Query P/W,
 parsed schema, reader, Plan or row token.
 
@@ -53,4 +56,5 @@ with no reset per file or rescan. Original P+all live W use the same actual pool
 Source stop/drain/final Required, retained aliases, actual Some account-zero,
 closed Worker and native Preview/SQL/cancel/change/release remain separate gates.
 Typed-empty SQL requires real P schema/Required admission without inventing a
-whole-table Data read. These implemented source paths have not been executed.
+whole-table Data read. Component unit execution does not qualify their actual
+generated-factory Some/closed-Worker/native behavior.

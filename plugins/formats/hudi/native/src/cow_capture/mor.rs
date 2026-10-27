@@ -37,8 +37,6 @@ pub(crate) struct FrozenMorCandidate {
     pub origins: Vec<BaseOrigin>,
     pub held: Vec<HeldCandidate>,
     pub digest: [u8; 32],
-    pub semantic_work_steps: usize,
-    pub tree_work_steps: usize,
 }
 impl FrozenMorCandidate {
     /// Inline shell belongs to the enclosing Session audit once. No source,
@@ -116,6 +114,13 @@ fn arenas(runtime: &CaptureRuntime, latest: &str) -> Result<Arenas, AdapterFailu
     let original = runtime
         .reserve(ResourceDelta::default().working_bytes(native_quote()?))
         .map_err(crate::capture_failure)?;
+    construct_arenas(latest, original)
+}
+// The only production caller validates `latest` and issues this exact original
+// C reservation before entering. Keeping control issuance outside this narrow
+// constructor also makes its three fallible native requests independently
+// injectable; cold Runtime/Notify allocations remain a separate component.
+fn construct_arenas(latest: &str, original: CaptureReservation) -> Result<Arenas, AdapterFailure> {
     let origins = reserve(MAX_GROUPS)?;
     let held = reserve(MAX_HELD)?;
     let mut value = String::new();
@@ -739,8 +744,6 @@ pub(crate) fn capture(
         origins,
         held,
         digest: digest.finalize().into(),
-        semantic_work_steps: w.used,
-        tree_work_steps: tree.work,
     };
     candidate.heap_bytes().ok_or_else(budget)?;
     Ok(CapturedMor { candidate, working })
@@ -787,8 +790,6 @@ pub(crate) fn ownership_fixture(runtime: &CaptureRuntime) -> Result<CapturedMor,
             origins,
             held,
             digest: [7; 32],
-            semantic_work_steps: 0,
-            tree_work_steps: tree.work,
         },
         working,
     })

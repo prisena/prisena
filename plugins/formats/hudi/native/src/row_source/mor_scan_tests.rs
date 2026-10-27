@@ -4,6 +4,7 @@ use super::*;
 use arrow_array::{BooleanArray, Float64Array, Int32Array, Int64Array, StringArray};
 use bytes::Bytes;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use prisena_parquet_admission::physical::PhysicalControl;
 use std::{cell::Cell, sync::atomic::AtomicUsize};
 
 const DELETE: &[u8] =
@@ -70,7 +71,7 @@ fn utf8<'a>(batch: &'a RecordBatch, name: &str, row: usize) -> &'a str {
         .unwrap()
         .value(row)
 }
-fn key<'a>(batch: &'a RecordBatch, row: usize) -> &'a str {
+fn key(batch: &RecordBatch, row: usize) -> &str {
     utf8(batch, "_hoodie_record_key", row)
 }
 
@@ -720,7 +721,6 @@ async fn sdk_original_w_and_physical_lease_survive_producer_drop_until_last_empt
     drop(source);
     drop(original_schema);
     drop(values);
-    drop(p);
     drop(planning);
     drop(task);
     assert!(

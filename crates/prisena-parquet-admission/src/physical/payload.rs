@@ -233,9 +233,7 @@ pub(super) fn plain<C: PhysicalControl>(
                 let mut signed = [if value[0] & 0x80 == 0 { 0 } else { 255 }; 8];
                 signed[3..].copy_from_slice(value);
                 let value = i64::from_be_bytes(signed);
-                if !(-9_999_999_999..=9_999_999_999).contains(&value) {
-                    return Err(invalid("decimal-precision"));
-                }
+                decimal_precision(value)?;
             }
         } else {
             work.bytes(bytes, control)?;
@@ -289,6 +287,34 @@ pub(super) fn plain<C: PhysicalControl>(
         return Err(invalid("plain-trailing-values"));
     }
     Ok(expanded)
+}
+
+fn decimal_precision<E>(value: i64) -> std::result::Result<(), PhysicalError<E>> {
+    if !(-9_999_999_999..=9_999_999_999).contains(&value) {
+        return Err(invalid("decimal-precision"));
+    }
+    Ok(())
+}
+
+/// Only the exact original INT64 DECIMAL(10,5) schema selects this walk. PLAIN
+/// signed integers are little-endian; dictionaries pass their FULL entry count,
+/// including unused entries. No buffer, layout, decoder or cast is constructed.
+pub(super) fn decimal_i64<C: PhysicalControl>(
+    bytes: &[u8],
+    count: usize,
+    work: &mut Work,
+    control: &mut C,
+) -> Result<usize, C> {
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
+    let expected = count.checked_mul(8).ok_or(invalid("plain-size"))?;
+    if bytes.len() != expected {
+        return Err(invalid("plain-value-extent"));
+    }
+    for value in bytes.as_chunks::<8>().0 {
+        work.step(8, control)?;
+        decimal_precision(i64::from_le_bytes(*value))?;
+    }
+    Ok(0)
 }
 
 /// BOOLEAN RLE value payloads have an exact signed-i32 stream length prefix.

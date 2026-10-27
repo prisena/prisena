@@ -47,17 +47,18 @@ pages and a frozen held-member recipe for the narrow v6 COW profile; it reads
 no Parquet rows. Candidate Preview/SQL validate the actual latest captured
 schema and checked physical subset for each operation. A nonempty recipe page
 offers a Rows block without inferred columns or total; empty or unsupported
-recipes refuse row operations. These new Rust/provider/Some-profile/native
-paths are uncompiled/unrun; H3, MOR and integrated acceptance remain incomplete.
+recipes refuse row operations. Coherent five-library tests pass 868/0 with
+all-target strict; helper default29/strict also pass. H3 Some/backend, COW/MOR
+row and integrated acceptance remain incomplete.
 The combined MOR source now connects candidate Open, original-P metadata/schema
 admission and a full original-W typed-delete/legacy-overwrite snapshot to the
 same Preview/SQL factory. Complete input selection precedes every full original
-output row. This combined Rust/Some/closed/native source is uncompiled/unrun;
-implemented source does not establish accepted MOR compatibility.
+output row. Whole-native Some-profile, closed-Worker and App qualification
+remain pending; implemented source does not establish accepted MOR compatibility.
 Inspection source also adds paged COW declaration/observed-source catalogs
 and a latest declared logical-schema TreeTable with original Raw links. These
 use existing generic Document blocks and one bounded whole-result encoder;
-new Rust, Worker recording and native presentation gates remain unrun.
+fresh Worker recording and native presentation gates remain pending.
 The active metadata-only native qualification at `4fc02769`
 ([record](research/hudi-active-metadata-native-verification-20261027.md)) and older
 properties-only `c64fb874` qualification
@@ -365,7 +366,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline metadata/frozen COW recipe; candidate Data Preview and read-only Query | `hudi-development.json` declares all three; narrow v6 COW rows require per-operation schema/physical admission. New Rust/native paths unrun; `4fc02769` qualifies metadata only. MOR snapshot source unrun; writes/Generate unavailable |
+| `hudi` | Open with inline metadata/frozen COW recipe; candidate COW/MOR Data Preview and read-only Query | `hudi-development.json` declares all three; rows require per-operation schema/physical admission. Coherent five-library tests868/0 and all-target strict pass; actual Some/backend, closed Worker and matched App/native qualification remain pending. `4fc02769` qualifies metadata only; writes/Generate unavailable |
 | `delta` | Bounded JSON/checkpoint metadata, finite ordinary Document Rows/Preview/SQL, action/CDF declarations and held Parquet footer inspection | Local read-only development (`delta-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 | `iceberg` | Finite current-Snapshot Complete Null/raw-Deflate metadata, labelled JSON compatibility, ordinary Document Rows/Preview/SQL and held Parquet footer inspection; no latest discovery | Local read-only development (`iceberg-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, unavailable families, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 

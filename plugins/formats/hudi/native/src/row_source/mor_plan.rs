@@ -1,7 +1,7 @@
 //! Original-P metadata/source recipe only. No body, record, delete datum or rows.
 use super::{
     logical_schema::{self, Error},
-    ranges::{Control, HeldRange, ReadError, ReadState},
+    ranges::{Control, HeldRange, Permit, ReadError, ReadState},
     read_allocation::ReadAllocation,
     scan::Values,
 };
@@ -131,16 +131,6 @@ impl Plan {
             .find(|h| h.key() == log_framing::HeaderKey::Schema && &h.value_range() == range)
             .map(|h| h.bytes())
     }
-    pub(super) fn instant(&self, block: usize) -> Option<&[u8]> {
-        let b = self.blocks.get(block)?;
-        self.frame(block)?
-            .headers()
-            .find(|h| {
-                h.key() == log_framing::HeaderKey::InstantTime
-                    && h.value_range() == b.instant_header
-            })
-            .map(|h| h.bytes())
-    }
     pub(super) fn partition<'a>(&self, session: &'a HudiSession, slice: usize) -> Option<&'a str> {
         let candidate = session.mor.as_ref()?;
         let source = self.slices.get(slice)?.base;
@@ -162,6 +152,17 @@ fn budget() -> Error {
 }
 fn read(e: ReadError) -> Error {
     Error::Read(e)
+}
+// Extract the exact existing P subdivision from the closed planning control.
+// Plan storage cannot retain a W permit; no replacement reservation is made.
+fn reserve_planning(control: &mut Control, bytes: usize) -> Result<PlanningLease, Error> {
+    match control
+        .reserve(u64::try_from(bytes).map_err(|_| budget())?)
+        .map_err(read)?
+    {
+        Permit::Planning { _original } => Ok(_original),
+        Permit::Working { .. } => Err(refused("planning-control")),
+    }
 }
 fn layout<T>(n: usize) -> Option<usize> {
     Layout::array::<T>(n).ok().map(|l| l.size())
@@ -253,7 +254,7 @@ impl Work {
         c.checkpoint().map_err(read)
     }
 }
-fn path<'a>(s: &'a HudiSession, source: Source) -> Result<(&'a str, &'a str), Error> {
+fn path(s: &HudiSession, source: Source) -> Result<(&str, &str), Error> {
     let candidate = s.mor.as_ref().ok_or_else(|| refused("no-candidate"))?;
     let p = &candidate
         .physical
@@ -502,9 +503,8 @@ pub(super) fn prepare(scope: &ReadAllocation<ReadState>) -> Result<Values, Error
     let (groups, log_count) = count(candidate)?;
     // These owners are declared before ANY corresponding Vec constructor. On Err
     // or unwind actual partial Vec/metadata payloads drop before their original P.
-    let slots_original = control
-        .reserve(u64::try_from(slots_quote(candidate).ok_or_else(budget)?).map_err(|_| budget())?)
-        .map_err(read)?;
+    let slots_original =
+        reserve_planning(&mut control, slots_quote(candidate).ok_or_else(budget)?)?;
     let mut slices = reserve::<Slice>(groups)?;
     let mut logs = reserve::<Log>(log_count)?;
     let mut blocks = reserve::<Block>(groups)?;
@@ -564,9 +564,7 @@ pub(super) fn prepare(scope: &ReadAllocation<ReadState>) -> Result<Values, Error
             let actual = source(session, h.physical_ordinal)?;
             let extent = usize::try_from(actual.observed_length).map_err(|_| budget())?;
             let q = metadata_ranges::storage_quote(extent, &limits).map_err(|_| budget())?;
-            let original = control
-                .reserve(u64::try_from(q.peak_requested_bytes).map_err(|_| budget())?)
-                .map_err(read)?;
+            let original = reserve_planning(&mut control, q.peak_requested_bytes)?;
             let (source, mut read_control) =
                 HeldRange::planning(scope, actual.member).map_err(read)?;
             let metadata = {

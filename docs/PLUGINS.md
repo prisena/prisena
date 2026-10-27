@@ -56,7 +56,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); scoped metadata native acceptance is recorded in [the Paimon plan](PAIMON_PLUGIN_PLAN.md); row stages remain required |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
-| `hudi` | Open, candidate Data Preview and Query; inline metadata/frozen COW recipe, no frontend module | Local development (`build-configs/hudi-development.json`); new v6 COW row paths uncompiled/unrun. Scoped `4fc02769` [native record](research/hudi-active-metadata-native-verification-20261027.md) covers metadata only; MOR/Generate unavailable |
+| `hudi` | Open, candidate Data Preview and Query; inline metadata/frozen COW recipe, no frontend module | Local development (`build-configs/hudi-development.json`); finite v6 COW/MOR row source is under qualification. Scoped `4fc02769` [native record](research/hudi-active-metadata-native-verification-20261027.md) covers metadata only; current Some/Worker/App row acceptance and Generate remain unavailable |
 
 Current normal factories opt Preview and physical callbacks into Some local
 profiles; ordinary SQL uses the common current-Task/source-funded binding.
@@ -111,8 +111,12 @@ profiles remain metadata-only for row operations.
 Candidate Preview/Query use the same private held-source binder, original
 planning P and actual producer W. Before table binding, every selected physical
 schema must agree and satisfy the original latest commit's bounded logical
-declaration, including ordered names/types/nullability and the property-selected
-five Hudi metadata columns. There is no missing-field fill, virtual column,
+declaration, including ordered user names/types/nullability. An absent or true
+`hoodie.populate.meta.fields` requires the exact five stored metadata fields;
+false permits either that complete observed prefix or data-only fields. The flag
+controls value population, not whether the writer stored the prefix. No prefix
+is fabricated and user-field comparison stays strict. There is no missing-field
+fill, virtual column,
 cast or schema evolution. Binding admits complete topology; executed scans check
 full rows before projection. The StreamingTable supplies no admitted row statistics. Empty
 recipes lack an admitted physical schema and refuse rows. The helper's explicit
@@ -126,8 +130,8 @@ schemas under original P, then complete checked records, typed Delete-v3 and one
 input-wide legacy overwrite merge under actual W before output. Every failure
 aborts without base-only fallback. A separate Rows operation has no inferred
 columns/count. [The native planning and producer guides](../plugins/formats/hudi/native/MOR_CANDIDATE.md)
-own source, work, shared read and alias limits. All combined MOR paths remain
-UNCOMPILED/UNRUN; earlier pure/native metadata results do not qualify them.
+own source, work, shared read and alias limits. Combined MOR source is not yet qualified; earlier pure/native metadata
+results do not qualify its original P/W, Some or row behavior.
 
 Candidate H5 inspection adds generic paged COW partition/group/slice/inventory/
 transition catalogs and a strict latest declared logical-schema TreeTable.
@@ -136,8 +140,8 @@ fact; original Raw links retain source-member/token offsets. Unsupported schema
 syntax remains inspectable as unavailable plus Raw, while source, cancellation,
 allocation and budget failures fail Open. The same original Open C pays the
 projection and one whole-result count-before-encode pass within the existing
-2 MiB/256-page/1,024-outline ceilings. These changes are uncompiled/unrun;
-real Worker recordings and native presentation remain required.
+2 MiB/256-page/1,024-outline ceilings. Combined native tests, real Worker
+recordings and native presentation remain required.
 
 Only `hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
 Job, one thread/partition and batch size 1,024. It uses the actual context/Task/runtime
@@ -145,12 +149,28 @@ and ordinary read_table Snapshot. Rows windows accept limit 1–100 within the J
 allowance, with offset+limit at most 2,097,152 and total None; the actual reader,
 work or result bound can refuse earlier. A nonempty recipe page offers the Rows
 operation without fabricated columns/counts. Query uses the shared read-only
-SQL/Run path and `data` binding. Stop/drain/final Required verification, original
-schema/buffer last-Drop and central account-zero remain separate obligations.
+SQL/Run path and `data` binding. The private Preview binding returns the same
+original P. Two once-only W scopes on that P/task/account separately prepay the
+bounded staging Vec (at most 100 rows/nonempty batches) and new encoder scratch.
+The latter invoice borrows the actual staged typed graph before constructors;
+physical buffers retain their original source W. The actual prior-paid receiver
+writer receives the existing Rows/IPC frame directly and mints the nominal
+result; no legacy result Vec is returned. Ordinary success/error paths drop
+execution aliases and await source cleanup/final Required verification before
+minting. Panic requests stop and follows central owning-error/runtime cleanup;
+it claims no successful final fence. Original schema/buffer last-Drop and central
+account-zero remain separate obligations.
 
-All new H3 Rust, Layout, Some/backend, provider and confined/native row paths
-remain **uncompiled/unrun**. Declared capabilities and source conformance cases
-are not runtime acceptance. Scoped active-metadata native qualification at
+The coherent components03 run passes 868/0 library tests: Hudi275, JSON21,
+checked helper195, native Hudi plugin211 and SDK166. All five libraries also pass
+all-target strict03; the helper default mode separately passes29 tests and strict.
+The SDK total includes the nine nested Rows invoice cases after the FlatBuffer
+correction. The explicit Hudi helper implements canonical List<flat Struct> and
+exact signed INT64 DECIMAL(10,5), with independent final source review reporting
+zero actionable findings; default/GZIP-only subsets are unchanged. These are
+component results, not acceptance of Some/backend, closed Worker or a matched
+App's rows, native P/W or lifecycle.
+Declared capabilities and source conformance cases are not runtime acceptance. Scoped active-metadata native qualification at
 `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md))
 and properties-only `c64fb874`
 ([record](research/hudi-properties-native-verification-20261026.md)) remain
@@ -1165,7 +1185,8 @@ combined/native gates remain unrun. Accepted ADR-0222 alone does not qualify the
 ordinary table profiles or the proposed ADR-0229 receiver.
 
 The shared owner/Task/unwind implementation and all20 #772 regressions are now
-incorporated by main `af712b46` (#738); #772's remaining value is its historical
+incorporated by main `af712b46` (#738). #836 preserves the records and #772 is
+closed as superseded; its evidence remains the historical
 [component](research/query-retained-value-ownership-verification-20261026.md) and
 [7393 application/native](research/query-retained-value-native-verification-20261027.md)
 records. That existing-None acceptance keeps its original source/artifacts and

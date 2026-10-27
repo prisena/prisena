@@ -17,8 +17,21 @@ interfaces are still experimental.
   complete original-W legacy overwrite snapshot producer, including typed Delete
   V3 and full surviving original rows through shared Preview/SQL. Keep candidate
   evidence separate from row operations and abort every failed admission without
-  base-only fallback. All combined Rust/native paths remain uncompiled/unrun;
-  [the Hudi plan](docs/HUDI_PLUGIN_PLAN.md) retains H3–H6 acceptance gates.
+  base-only fallback. Coherent five-library unit tests pass 868/0 with all-target
+  strict; helper default29/strict also pass. Some/backend, closed Worker and
+  matched App/native row acceptance remain pending in
+  [the Hudi plan](docs/HUDI_PLUGIN_PLAN.md).
+
+- Replace Hudi Preview's legacy frame Vec with the actual receiver's prior-paid
+  fixed writer and nominal result. Two once-only W scopes on the same original
+  P/task/account prepay bounded staging and the existing nested Rows encoder's
+  scratch before construction. Preserve original physical-buffer W, schema P,
+  source cleanup/final fences and typed receiver failures. Schema comparison
+  permits the actual fixed metadata prefix or data-only fields when population
+  is false, while user fields remain strict. The explicit helper adds canonical
+  List<flat Struct> and exact INT64 DECIMAL(10,5), with helper195/native-plugin211
+  component tests and final independent source review0. Default/GZIP-only
+  subsets are unchanged; this does not accept Some or native rows.
 
 - Preserve the shared retained Query value-owner verification at source
   `7393e45b`, including the matched Parquet Query/Hudi metadata native scope

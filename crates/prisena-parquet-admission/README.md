@@ -251,7 +251,9 @@ python3 crates/prisena-parquet-admission/checks/gzip/verify_fixtures.py --upstre
 collection profile plus bounded single-member GZIP. Default options and
 `gzip_pages()` retain their original type/collection subset. The new option
 admits unannotated FLOAT/DOUBLE, DATE on INT32, UTC-adjusted TIMESTAMP_MICROS on
-INT64, and exactly fixed-five-byte DECIMAL(10,5), alongside existing scalars.
+INT64, and exactly DECIMAL(10,5) stored as fixed-five-byte big-endian signed
+values or the original Parquet-log INT64 little-endian signed values, alongside
+existing scalars.
 It does not add INT8/INT16, INT96, other timestamp units/local timestamps,
 other decimal widths/parameters, casts or source metadata normalization.
 
@@ -269,20 +271,48 @@ Hudi profile, following prepaid/checkpointed byte traversal. Metadata constructo
 work/storage uses the same actual `FooterStats` terms, including all KV bytes
 and constructor overlap; the larger cap is not an unpriced allocation margin.
 
-Every PLAIN/dictionary decimal entry is interpreted as signed big-endian fixed5
-and checked within -9,999,999,999 through 9,999,999,999 before Arrow, including
-unused dictionary entries. Float/double and logical scalar physical widths are
-exact; their valid bit patterns are retained. The existing paid scan/Arrow
+Every PLAIN/dictionary decimal entry is interpreted in its actual physical
+representation (signed big-endian fixed5 or signed little-endian INT64) and
+checked within -9,999,999,999 through 9,999,999,999 before Arrow, including
+unused dictionary entries. Ordinary INT64 remains an unrestricted integer;
+only exact original Decimal precision10/scale5 selects the INT64 decimal walk.
+Default/GZIP-only, main flat-owned and schema-only scalar admission do not gain
+Decimal support. The full originally paid schema uses the same locked
+parquet_to_arrow_schema(None) conversion, which maps the real INT64 Decimal
+annotation to Decimal128(10,5); no cast, schema hint or virtual value is used.
+Float/double and logical scalar physical widths are exact; their valid bit patterns are retained. The existing paid scan/Arrow
 allowances cover the fixed-width expansion; no new unbounded decoder is called.
 
+The INT64 decimal check adds no retained fields or allocation. Existing Arrow
+allowance is exactly 64 KiB + 512*values + 8*expandedBinary + 8*dictionaryBytes
++ 64*dictionaryValues + 4096*shapeNodes + 32*shapeNameBytes, plus the original
+metadata allowance before constructor entry. Decimal output still uses 16-byte
+values inside that existing 512-per-value and 64-per-dictionary-entry envelope;
+new input width 8 is counted by the same decoded/dictionary byte terms. No
+working cap, new quote, codec or data/source allowance is introduced. New
+INT64 decimal precision/extent/work/cancel/unused-dictionary/schema-mode tests
+remain UNRUN pending the exact helper/native source qualification.
+
 The additional collection forms are the legacy repeated group named `array`
-whose direct scalar fields form List<Struct>, and canonical UTF-8 required Map
-keys with an optional/required direct-scalar Struct value. One repeated ancestor
+whose direct scalar fields form List<Struct>, the standard three-level LIST
+(`list` repeated wrapper and a required/optional `element` direct-scalar Struct)
+observed in the original v6 Parquet log body, and canonical UTF-8 required Map
+keys with an optional/required direct-scalar Struct value. Default/GZIP-only
+options still reject the added Struct element form. Nullable `element` presence
+uses the same per-entry StructSpan reduction as Map values; a null element is
+not an empty container or a present Struct with null fields. One repeated ancestor
 remains the maximum. Projection of these repeated subtrees is complete. Sibling
 entry counts, repetition and container-definition clamps must agree. Optional
 Struct presence inside a repeated collection is checked per entry; optional
 Struct presence above repetition retains the root-row reduction. Null/empty
 containers, null Struct values and null scalar fields remain distinct.
+
+The canonical Struct-element addition uses existing dynamically counted
+`StructSpan`/`RepeatedSpan` slots in both the allocation-free estimate and the
+paid build pass. No projection layout, global cap, codec, source or provider
+statistics changed. Its new real-log/trusted-reader, null/empty/element/field,
+complete projection, malformed topology and sibling-trace tests remain UNRUN
+until the matching new helper/native cohort is actually executed.
 
 The option reaches full metadata topology admission before selection. An
 allocation-free complete-schema walk rejects unsupported scalar/type/collection

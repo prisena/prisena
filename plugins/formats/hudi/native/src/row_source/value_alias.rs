@@ -105,6 +105,7 @@ pub enum AliasError<E> {
     Arrow(ArrowError),
     Interrupted(E),
 }
+#[cfg(test)]
 impl<E> AliasError<E> {
     pub fn into_interrupted(self) -> Option<E> {
         match self {

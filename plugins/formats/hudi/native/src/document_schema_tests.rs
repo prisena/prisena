@@ -268,8 +268,6 @@ fn mor_positive_completed_payload_selection_ignores_pending_and_requires_unique_
         origins: Vec::new(),
         held: Vec::new(),
         digest: [0; 32],
-        semantic_work_steps: 0,
-        tree_work_steps: 0,
     };
     let mut timeline = ActiveTimeline {
         scope: timeline_capture::Scope::Captured,
@@ -566,7 +564,7 @@ fn real_original_c_one_less_reservation_refuses_before_projection_construction()
 #[test]
 fn joint_page_axis_remains_243_with_h5a_and_shared_caps_refuse_without_truncation() {
     assert_eq!(242 + 1, 243);
-    assert!(243 <= MAX_DOCUMENT_PAGES);
+    const { assert!(243 <= MAX_DOCUMENT_PAGES) };
     let mut document = InspectionDocumentV1::new(
         "full",
         Vec::new(),

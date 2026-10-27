@@ -21,8 +21,8 @@ use prisena_hudi::{
     merge_selection::{self, DeleteIdentity, LogChange, RowIdentity, Side},
 };
 use prisena_parquet_admission::physical::{
-    ExactRangeSource, PhysicalControl, PhysicalError, PhysicalLimits, PhysicalOptions,
-    RangeBatchLease, RangeLimits, RangePurpose, prepare_ranges_with_options,
+    ExactRangeSource, PhysicalError, PhysicalLimits, PhysicalOptions, RangeBatchLease, RangeLimits,
+    RangePurpose, prepare_ranges_with_options,
 };
 use prisena_plugin_sdk::{
     blocking_source::{BlockingBatches, ScanCheckpoint},
@@ -650,8 +650,10 @@ impl MorBatches {
                 .checked_add(batch.num_rows())
                 .filter(|n| *n <= MAX_ROWS)
                 .ok_or(Cause::Limit("all input records"))?;
-            let mut limits = value_alias::Limits::default();
-            limits.work = self.work.borrow().graph;
+            let mut limits = value_alias::Limits {
+                work: self.work.borrow().graph,
+                ..value_alias::Limits::default()
+            };
             let q = value_alias::quote::<PhysicalLease, _>(&batch, limits, &mut control)
                 .map_err(alias)?;
             Work::debit(&mut self.work.borrow_mut().graph, q.charged_work)?;
@@ -1033,8 +1035,10 @@ impl MorBatches {
             .output_control
             .as_mut()
             .ok_or(Cause::Refused("missing output W control"))?;
-        let mut limits = value_alias::Limits::default();
-        limits.work = self.work.borrow().graph;
+        let mut limits = value_alias::Limits {
+            work: self.work.borrow().graph,
+            ..value_alias::Limits::default()
+        };
         let q = original_row::quote(batch, address.row, limits, control).map_err(row_error)?;
         // External quote + slice's repeated quote + sliced bridge graph. The
         // full checked graph bounds its slice. Count additional constructor

@@ -752,77 +752,155 @@ fn compact_zero_column_preserves_zero_work_and_entry_exit_checkpoints() {
     assert_eq!((original_control.checks, compact_control.checks), (2, 2));
 }
 
-#[test]
-fn hudi_decimal_dictionary_checks_unused_entries_before_arrow() {
+fn hudi_decimal_metadata(original: &ColumnChunkMetaData, kind: Type) -> ColumnChunkMetaData {
     use parquet::basic::ConvertedType;
-    let decimal = |value: i64| value.to_be_bytes()[3..].to_vec();
-    let body = [decimal(7), decimal(10_000_000_000)].concat();
-    let dict = PageHeader::new(
-        PageType::DICTIONARY_PAGE,
-        10,
-        10,
-        None,
-        None,
-        None,
-        DictionaryPageHeader::new(2, WireEncoding::PLAIN, false),
-        None,
-    );
-    let data = data_header(1, WireEncoding::RLE_DICTIONARY, 2);
-    let (source, original) = chunk(
-        Type::INT32,
-        0,
-        0,
-        &[(dict, body), (data, vec![0, 2])],
-        1,
-        Compression::UNCOMPRESSED,
-    );
-    let primitive = Arc::new(
-        SchemaType::primitive_type_builder("x", Type::FIXED_LEN_BYTE_ARRAY)
-            .with_repetition(Repetition::REQUIRED)
-            .with_length(5)
-            .with_precision(10)
-            .with_scale(5)
-            .with_converted_type(ConvertedType::DECIMAL)
-            .build()
-            .unwrap(),
-    );
+    let primitive = SchemaType::primitive_type_builder("x", kind)
+        .with_repetition(Repetition::REQUIRED)
+        .with_precision(10)
+        .with_scale(5)
+        .with_converted_type(ConvertedType::DECIMAL);
+    let primitive = if kind == Type::FIXED_LEN_BYTE_ARRAY {
+        primitive.with_length(5)
+    } else {
+        primitive
+    };
     let descriptor = Arc::new(ColumnDescriptor::new(
-        primitive,
+        Arc::new(primitive.build().unwrap()),
         0,
         0,
         ColumnPath::new(vec!["x".into()]),
     ));
-    let metadata = ColumnChunkMetaData::builder(descriptor)
-        .set_num_values(1)
+    ColumnChunkMetaData::builder(descriptor)
+        .set_num_values(original.num_values())
         .set_compression(Compression::UNCOMPRESSED)
         .set_data_page_offset(original.data_page_offset())
         .set_dictionary_page_offset(original.dictionary_page_offset())
         .set_total_compressed_size(original.compressed_size())
         .set_total_uncompressed_size(original.uncompressed_size())
         .build()
-        .unwrap();
-    // Data references only entry0; entry1 still must satisfy DECIMAL(10,5).
-    assert!(matches!(
-        scan_column_with_options(
+        .unwrap()
+}
+#[test]
+fn hudi_decimal_dictionary_checks_unused_entries_before_arrow() {
+    for kind in [Type::FIXED_LEN_BYTE_ARRAY, Type::INT64] {
+        let decimal = |value: i64| {
+            if kind == Type::INT64 {
+                value.to_le_bytes().to_vec()
+            } else {
+                value.to_be_bytes()[3..].to_vec()
+            }
+        };
+        let unused = if kind == Type::INT64 {
+            vec![
+                9_999_999_999,
+                -10_000_000_000,
+                10_000_000_000,
+                i64::MIN,
+                i64::MAX,
+            ]
+        } else {
+            vec![9_999_999_999, -10_000_000_000, 10_000_000_000]
+        };
+        for unused in unused {
+            let body = [decimal(7), decimal(unused)].concat();
+            let size = body.len() as i32;
+            let dict = PageHeader::new(
+                PageType::DICTIONARY_PAGE,
+                size,
+                size,
+                None,
+                None,
+                None,
+                DictionaryPageHeader::new(2, WireEncoding::PLAIN, false),
+                None,
+            );
+            let data = data_header(1, WireEncoding::RLE_DICTIONARY, 2);
+            let (source, original) = chunk(
+                Type::INT32,
+                0,
+                0,
+                &[(dict, body), (data, vec![0, 2])],
+                1,
+                Compression::UNCOMPRESSED,
+            );
+            let metadata = hudi_decimal_metadata(&original, kind);
+            // Data references only entry0; every unused entry1 must also fit.
+            let checked = scan_column_with_options(
+                &source,
+                &metadata,
+                false,
+                &PhysicalLimits::default(),
+                super::super::PhysicalOptions::hudi_v6_cow(),
+                &mut Control::default(),
+            );
+            if unused == 9_999_999_999 {
+                assert_eq!(checked.unwrap().dictionary_values, 2);
+            } else {
+                assert!(matches!(
+                    checked,
+                    Err(PhysicalError::Invalid("decimal-precision"))
+                ));
+            }
+            assert!(matches!(
+                scan_column(
+                    &source,
+                    &metadata,
+                    false,
+                    &PhysicalLimits::default(),
+                    &mut Control::default()
+                ),
+                Err(PhysicalError::Unsupported("physical-scalar"))
+            ));
+        }
+    }
+}
+
+#[test]
+fn hudi_int64_decimal_plain_page_precision_precedes_any_value_decoder() {
+    for value in [
+        -9_999_999_999i64,
+        9_999_999_999,
+        -10_000_000_000,
+        10_000_000_000,
+        i64::MIN,
+        i64::MAX,
+    ] {
+        let body = value.to_le_bytes().to_vec();
+        let (source, original) = chunk(
+            Type::INT64,
+            0,
+            0,
+            &[(data_header(1, WireEncoding::PLAIN, 8), body)],
+            1,
+            Compression::UNCOMPRESSED,
+        );
+        let metadata = hudi_decimal_metadata(&original, Type::INT64);
+        let result = scan_column_with_options(
             &source,
             &metadata,
             false,
             &PhysicalLimits::default(),
             super::super::PhysicalOptions::hudi_v6_cow(),
-            &mut Control::default()
-        ),
-        Err(PhysicalError::Invalid("decimal-precision"))
-    ));
-    assert!(matches!(
+            &mut Control::default(),
+        );
+        if (-9_999_999_999..=9_999_999_999).contains(&value) {
+            assert_eq!(result.unwrap().num_values, 1);
+        } else {
+            assert!(matches!(
+                result,
+                Err(PhysicalError::Invalid("decimal-precision"))
+            ));
+        }
+        // The identical bytes under an ordinary unannotated INT64 remain valid.
         scan_column(
             &source,
-            &metadata,
+            &original,
             false,
             &PhysicalLimits::default(),
-            &mut Control::default()
-        ),
-        Err(PhysicalError::Unsupported("physical-scalar"))
-    ));
+            &mut Control::default(),
+        )
+        .unwrap();
+    }
 }
 
 #[test]

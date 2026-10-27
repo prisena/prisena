@@ -74,9 +74,21 @@ fn actual_native_arena_constructors_fit_prior_layout_without_growth_and_keep_ori
     let quote = native_quote().unwrap();
     let runtime = runtime(quote);
     assert_eq!(runtime.progress().working_bytes, 0);
-    let (value, peak, growth) =
-        crate::test_alloc::measure(|| arenas(&runtime, "12345678901234567890123456789012"));
+    // Issue the real original C before observing this native component.
+    // Issuance's cold Runtime controls are outside this component measurement,
+    // not prewarmed or qualified here. The same reservation moves into Arenas;
+    // no second allowance is created.
+    let original = runtime
+        .reserve(ResourceDelta::default().working_bytes(quote))
+        .unwrap();
+    assert!(original.belongs_to(&runtime));
+    let ((value, requests), peak, growth) = crate::test_alloc::measure(|| {
+        let value = construct_arenas("12345678901234567890123456789012", original);
+        (value, crate::test_alloc::requests())
+    });
     let value = value.unwrap();
+    assert_eq!(requests, 3, "origins Vec, held Vec and latest String only");
+    assert!(value._original.belongs_to(&runtime));
     assert_eq!(value.origins.capacity(), MAX_GROUPS);
     assert_eq!(value.held.capacity(), MAX_HELD);
     assert_eq!(value.latest.len(), 32);
@@ -102,11 +114,37 @@ fn each_native_allocation_failure_drops_partial_arrays_before_original_c() {
     let quote = native_quote().unwrap();
     for fail in 1..=3 {
         let runtime = runtime(quote);
-        let _ = runtime.progress();
-        let (result, peak, growth) =
-            crate::test_alloc::measure_with_failure(fail, || arenas(&runtime, "1"));
-        assert!(result.is_err());
-        assert_eq!(runtime.progress().working_bytes, 0);
+        // Inject only native constructors after their real original C was
+        // issued. Measuring arenas() itself first hits macOS's cold Notify
+        // mutex Box in CaptureRuntime::reserve and aborts before Vec admission.
+        let original = runtime
+            .reserve(ResourceDelta::default().working_bytes(quote))
+            .unwrap();
+        assert!(original.belongs_to(&runtime));
+        assert_eq!(runtime.progress().working_bytes, quote);
+        let ((result, requests), peak, growth) =
+            crate::test_alloc::measure_with_failure(fail, || {
+                let result = construct_arenas("1", original);
+                (result, crate::test_alloc::requests())
+            });
+        let error = result.err().expect("each native request must be fallible");
+        // Shared reserve() keeps its original COW capture error/diagnostic;
+        // String reservation keeps the original MOR error. Neither is remapped.
+        let expected = if fail < 3 {
+            super::super::budget()
+        } else {
+            budget()
+        };
+        assert_eq!(error.code, expected.code);
+        assert_eq!(error.subject, expected.subject);
+        assert_eq!(error.diagnostic, expected.diagnostic);
+        // The observer fails once. The original fixed ASCII code/subject use
+        // two Strings, plus one public diagnostic String for shared reserve().
+        // No later native constructor, recovery buffer or SDK control occurs.
+        assert_eq!(requests, fail + if fail < 3 { 3 } else { 2 });
+        let progress = runtime.progress();
+        assert_eq!(progress.working_bytes, 0);
+        assert_eq!(progress.outstanding_reservations, 0);
         assert_eq!(growth, 0);
         assert!(peak as u64 <= quote + crate::error_working_quote());
     }
@@ -210,7 +248,7 @@ fn basename_and_complete_physical_lookup_reuse_the_frozen_profile_without_a_prov
 fn component_c_quote_uses_current_exact_layouts_and_keeps_sdk_and_publish_costs_separate() {
     let total = high_water_quote().unwrap();
     assert!(total >= super::super::builder_quote().unwrap() + native_quote().unwrap());
-    assert!(MAX_HELD <= super::super::MAX_SELECTED);
+    const { assert!(MAX_HELD <= super::super::MAX_SELECTED) };
     assert_eq!(MAX_GROUPS + MAX_LOGS, MAX_HELD);
     let runtime = runtime(total);
     let grant = runtime

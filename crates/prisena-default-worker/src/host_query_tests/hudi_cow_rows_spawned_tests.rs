@@ -1,4 +1,4 @@
-//! Ordinary generated-factory/Host/post-Seatbelt H3 gate; source draft, UNRUN.
+//! Ordinary generated-factory/Host/post-Seatbelt H3 gate; needs a matched Worker.
 //! The test-only stock reader consumes one private checksum-verified fixture
 //! copy. No oracle/parser/source control enters the Worker or native adapter.
 use super::*;
@@ -197,7 +197,21 @@ fn query(hosted: &HostedPlugin, session: &str, sql: &str, retained_rows: u64) ->
         result_rows: retained_rows,
         ..WorkerJobSettingsV1::default()
     };
-    let policy = FrozenHostJobPolicy::new(81, settings, WorkerOpenReadPolicyV1::default()).unwrap();
+    // These cases change retained rows (100 -> 2 -> 100). As in Settings,
+    // transport and acknowledge the actual values before freezing this Job;
+    // an invented future revision cannot authorize a normal Query submission.
+    let registry = hosted._process.worker_registry();
+    let previous = registry.worker_policy_status().unwrap();
+    let revision = previous.committed_revision.checked_add(1).unwrap();
+    registry
+        .apply_worker_job_settings(revision, settings)
+        .unwrap();
+    let acknowledged = registry.worker_policy_status().unwrap();
+    assert_eq!(acknowledged.committed_revision, revision);
+    assert_eq!(acknowledged.applied_revision, Some(revision));
+    assert!(acknowledged.constraint.is_none());
+    let policy =
+        FrozenHostJobPolicy::new(revision, settings, WorkerOpenReadPolicyV1::default()).unwrap();
     let job = hosted
         .workbench
         .submit_session_query(
@@ -225,7 +239,7 @@ fn query(hosted: &HostedPlugin, session: &str, sql: &str, retained_rows: u64) ->
     );
     result
 }
-fn failed_query(hosted: &HostedPlugin, job: &str, expected: &str) {
+fn failed_snapshot(hosted: &HostedPlugin, job: &str, expected: &str) -> JobSnapshot {
     let snapshot = hosted.wait_terminal(job);
     assert_eq!(state(&snapshot), JobState::Failed, "{snapshot:?}");
     assert_eq!(
@@ -233,9 +247,84 @@ fn failed_query(hosted: &HostedPlugin, job: &str, expected: &str) {
         Some(expected),
         "{snapshot:?}"
     );
+    snapshot
+}
+fn failed_live_read(hosted: &HostedPlugin, job: &str, expected: &str, subject: Option<&str>) {
+    let snapshot = failed_snapshot(hosted, job, expected);
+    if let Some(subject) = subject {
+        assert_eq!(
+            snapshot
+                .failure
+                .as_ref()
+                .and_then(|failure| failure.subject.as_deref()),
+            Some(subject),
+            "{snapshot:?}"
+        );
+    }
     assert!(snapshot.result.is_none());
     assert!(hosted.workbench.fetch_result(job).unwrap().is_none());
     forget(hosted, job);
+}
+fn failed_query(hosted: &HostedPlugin, job: &str, expected: &str) {
+    use prisena_format_plugin_contract::QueryCaptureOutcomeV1;
+    let snapshot = failed_snapshot(hosted, job, expected);
+    let Some(reference) = snapshot.result.clone() else {
+        // A planning/binding failure may precede any executable Run evidence.
+        assert!(hosted.workbench.fetch_result(job).unwrap().is_none());
+        forget(hosted, job);
+        return;
+    };
+    // Execution failure retains only its real typed Run Evidence, never rows.
+    // Use the existing Host claim/chunk protocol and acknowledge it exactly as
+    // a failed Run is claimed; silently dropping this result would leak a Job.
+    assert_eq!(reference.encoded_bytes, 0);
+    assert!(reference.evidence_segment.is_some());
+    let result = hosted.workbench.fetch_result(job).unwrap().unwrap();
+    assert_eq!(result.reference, reference);
+    assert!(result.private_result.is_empty());
+    let worker_job = reference
+        .job
+        .as_ref()
+        .and_then(|job| job.job_id.as_deref())
+        .unwrap();
+    let (envelope, segment) = run_evidence_segment(hosted, job);
+    assert_eq!(envelope.run_id, worker_job);
+    assert_eq!(envelope.capture, QueryCaptureOutcomeV1::Partial);
+    assert!(envelope.result_coverage.is_none());
+    let records = segment_records(&segment);
+    let record_kinds = kinds(&records);
+    assert_eq!(record_kinds.first(), Some(&"head"));
+    assert_eq!(record_kinds.last(), Some(&"end"));
+    // Fetch/accept validate the envelope against this actual failed Job,
+    // source Session, settings, policy and Worker epoch through the Host.
+    let receipt = hosted
+        .workbench
+        .accept_decoded_result(job, reference)
+        .unwrap();
+    assert_eq!(
+        receipt.disposition,
+        prisena_format_plugin_contract::grpc_wire::AckDisposition::Claimed
+    );
+    assert!(receipt.attachment.is_none());
+    assert!(receipt.published_generation.is_none());
+    assert!(
+        hosted
+            .workbench
+            .fetch_evidence_chunk(job, 0)
+            .unwrap()
+            .is_none()
+    );
+    assert!(hosted.workbench.fetch_result(job).unwrap().is_none());
+    assert!(hosted.workbench.job_worker(job).is_none());
+    let account = hosted.workbench.ownership_snapshot();
+    assert_eq!(
+        (
+            account.jobs,
+            account.fetched_result_count,
+            account.fetched_result_bytes
+        ),
+        (0, 0, 0)
+    );
 }
 fn forget(hosted: &HostedPlugin, job: &str) {
     let worker = hosted.workbench.job_worker(job).unwrap();
@@ -422,7 +511,7 @@ fn retired_member(pid: libc::pid_t, identity: &std::fs::Metadata) {
 }
 
 #[test]
-#[ignore = "needs matched H3 hudi-development Worker (real Query+Preview+testControls), original bound ZIP, macOS lsof; source draft UNRUN"]
+#[ignore = "needs matched H3 hudi-development Worker (real Query+Preview+testControls), original bound ZIP and macOS lsof"]
 fn hudi_cow_spawned_worker_reads_original_rows_previews_and_recovers() {
     assert!(
         cfg!(feature = "query-test-controls"),
@@ -549,7 +638,12 @@ fn hudi_cow_spawned_worker_reads_original_rows_previews_and_recovers() {
     preview_window(&oracle, &preview(&hosted, &session, 10_000, 2), 10_000, 2);
     for limit in [0, MAX_ROWS_WINDOW + 1] {
         let invalid = preview_job(&hosted, &session, 0, limit);
-        failed_query(&hosted, &invalid, "documentLimitExceeded");
+        failed_live_read(
+            &hosted,
+            &invalid,
+            "invalidDocument",
+            Some("documentLimitExceeded"),
+        );
     }
     preview_window(&oracle, &preview(&hosted, &session, 0, 2), 0, 2);
     assert_eq!(spawned_worker::worker_children(&binary), vec![pid]);
@@ -565,7 +659,7 @@ fn hudi_cow_spawned_worker_reads_original_rows_previews_and_recovers() {
         hosted.submit_function_query("hudi.query", &session, "SELECT COUNT(*) AS n FROM data");
     failed_query(&hosted, &changed, "sourceChanged");
     let changed_preview = preview_job(&hosted, &session, 0, 2);
-    failed_query(&hosted, &changed_preview, "sourceChanged");
+    failed_live_read(&hosted, &changed_preview, "sourceChanged", None);
     let (bad_session, bad_open) = open(&hosted, &fixture.source, "h3-fresh-corrupt-pages");
     assert_recipe_identity(&fixture, &bad_open);
     assert_ne!(

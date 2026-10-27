@@ -308,7 +308,12 @@ fn compare_root<C: PhysicalControl<Error = ReadError>>(
         if fields.len() > cow_schema::MAX_FIELDS + META.len() {
             return Err(mismatch("record-fields"));
         }
-        if populated {
+        // The flag controls value population, not the physical writer schema:
+        // pinned HudiWriteHandle always adds metadata fields. When disabled,
+        // accept only an actually observed, complete fixed prefix or no prefix.
+        // No field is manufactured and user fields still match the declaration.
+        let observed_prefix = fields.first().is_some_and(|field| field.name() == META[0]);
+        if populated || observed_prefix {
             if fields.len() < META.len() {
                 return Err(mismatch("metadata-fields"));
             }

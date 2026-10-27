@@ -27,12 +27,12 @@ Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md))
 Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
 a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
 validate the latest captured schema and checked physical subset per operation.
-These new Rust paths, their resource ownership and native behavior remain
-uncompiled/unrun. Scoped native acceptance at `4fc02769` covers active metadata
-only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
-the earlier properties-only `c64fb874` record remains separate. COW acceptance,
-MOR reads and integrated acceptance are unfinished. No Hudi write or Generate
-capability is planned.
+Coherent five-library component tests pass 868/0 with all-target strict; the
+execution plan keeps these results separate from pending COW/MOR rows,
+Some/backend, closed Worker and matched App/native qualification. Scoped native acceptance at `4fc02769` covers active
+metadata only ([record](docs/research/hudi-active-metadata-native-verification-20261027.md));
+the earlier properties-only `c64fb874` record remains separate. No Hudi write or
+Generate capability is planned.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet

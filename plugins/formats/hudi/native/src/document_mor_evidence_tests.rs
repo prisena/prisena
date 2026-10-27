@@ -291,7 +291,7 @@ fn ordinal_source_bridge_requires_unique_completed_canonical_file_and_existing_r
 fn raw_source_span_or_navigation_mismatch_is_hard_error_before_new_catalogs() {
     for (range, bytes) in [
         (12..12, 20),
-        (13..12, 20),
+        (std::ops::Range { start: 13, end: 12 }, 20),
         (1..21, 20),
         (1..12, timeline_capture::MAX_PAYLOAD_BYTES + 1),
     ] {

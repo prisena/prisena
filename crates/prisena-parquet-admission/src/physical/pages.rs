@@ -125,10 +125,11 @@ impl ColumnScan {
                 options,
                 flat_owned,
             )?;
-        } else if !matches!(
-            physical,
-            Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
-        ) && !(flat_owned && physical == Type::DOUBLE)
+        } else if super::levels::decimal_i64(chunk.column_descr().self_type())
+            || !matches!(
+                physical,
+                Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
+            ) && !(flat_owned && physical == Type::DOUBLE)
         {
             return Err(PhysicalError::Unsupported("physical-scalar"));
         }
@@ -236,6 +237,10 @@ pub(super) fn scan_column_buffer<C: PhysicalControl>(
         declared_decoded,
         ..
     } = scan;
+    // Same checked chunk used by ColumnScan::new_profile; only the explicit
+    // Hudi option can admit its exact Decimal annotation. Keep this local,
+    // rather than enlarging the retained ColumnScan/Scalar layouts.
+    let decimal_i64 = super::levels::decimal_i64(chunk.column_descr().self_type());
     let max_rep = chunk.column_descr().max_rep_level();
     let max_def = chunk.column_descr().max_def_level();
     if max_rep < 0 || max_def < 0 {
@@ -356,22 +361,26 @@ pub(super) fn scan_column_buffer<C: PhysicalControl>(
                     .try_reserve_exact(count)
                     .map_err(|_| PhysicalError::Allocation)?;
             }
-            payload::plain(
-                &buffer,
-                Scalar {
-                    count,
-                    kind: physical,
-                    text,
-                },
-                limits,
-                &mut work,
-                control,
-                if physical == Type::BYTE_ARRAY {
-                    Some(&mut lengths)
-                } else {
-                    None
-                },
-            )?;
+            if decimal_i64 {
+                payload::decimal_i64(&buffer, count, &mut work, control)?;
+            } else {
+                payload::plain(
+                    &buffer,
+                    Scalar {
+                        count,
+                        kind: physical,
+                        text,
+                    },
+                    limits,
+                    &mut work,
+                    control,
+                    if physical == Type::BYTE_ARRAY {
+                        Some(&mut lengths)
+                    } else {
+                        None
+                    },
+                )?;
+            }
             buffers_owned = add(buffers_owned, buffer.capacity(), "owned-bytes")?;
             dictionary = Some(Dictionary {
                 entries: count,
@@ -492,6 +501,9 @@ pub(super) fn scan_column_buffer<C: PhysicalControl>(
                 Encoding::RLE if physical == Type::BOOLEAN => {
                     payload::boolean_rle(value_bytes, non_null, &mut work, control)?;
                     0
+                }
+                Encoding::PLAIN if decimal_i64 => {
+                    payload::decimal_i64(value_bytes, non_null, &mut work, control)?
                 }
                 Encoding::PLAIN => payload::plain(
                     value_bytes,

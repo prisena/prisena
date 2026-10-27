@@ -317,3 +317,103 @@ fn hudi_large_known_text_keeps_utf8_and_original_interruption_failures() {
         assert!(matches!(result, Err(crate::FooterError::Interrupted(actual)) if actual == stop));
     }
 }
+
+#[test]
+fn original_v6_parquet_log_canonical_list_struct_decodes_against_the_trusted_reader() {
+    // Existing exact original type5 content. This is an independent physical
+    // reader oracle only, never native log/source or snapshot admission.
+    const SOURCE: &[u8] = include_bytes!(
+        "../../../../plugins/formats/hudi/native/checks/mor_identity/testdata/log-10-content.parquet"
+    );
+    checked_canonical_rows(SOURCE);
+}
+
+fn checked_canonical_rows(source: &[u8]) {
+    let mut control = Control::new();
+    let prepared = prepare_with_options(
+        source,
+        PhysicalLimits::hudi_v6_cow(),
+        PhysicalOptions::hudi_v6_cow(),
+        &mut control,
+    )
+    .unwrap();
+    let selected = (0..prepared.schema().num_columns()).collect::<Vec<_>>();
+    let mut reference = ParquetRecordBatchReaderBuilder::try_new_with_options(
+        Bytes::copy_from_slice(source),
+        ArrowReaderOptions::new().with_skip_arrow_metadata(true),
+    )
+    .unwrap()
+    .with_batch_size(1)
+    .build()
+    .unwrap();
+    let mut rows = 0;
+    let stats = prepared
+        .visit_batches(&selected, 1, &mut control, |actual, _| {
+            let expected = reference.next().expect("same physical rows").unwrap();
+            assert_eq!(actual.schema(), expected.schema());
+            assert_eq!(actual.num_rows(), expected.num_rows());
+            for (a, b) in actual.columns().iter().zip(expected.columns()) {
+                assert_eq!(a.to_data(), b.to_data());
+            }
+            rows += actual.num_rows();
+            Ok(())
+        })
+        .unwrap();
+    assert!(rows > 0);
+    assert_eq!(stats.rows, rows);
+    assert!(reference.next().is_none());
+    drop(prepared);
+    control.assert_drained();
+}
+
+#[test]
+fn canonical_list_struct_null_empty_null_element_and_null_fields_reach_checked_rows_unchanged() {
+    use arrow_array::{Array, Int32Array, ListArray, RecordBatch, StringArray, StructArray};
+    use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
+    use arrow_schema::{DataType, Field, Schema};
+    use parquet::arrow::ArrowWriter;
+    let entry = StructArray::new(
+        vec![
+            Arc::new(Field::new("a", DataType::Utf8, true)),
+            Arc::new(Field::new("b", DataType::Int32, true)),
+        ]
+        .into(),
+        vec![
+            Arc::new(StringArray::from(vec![None, None, Some("x"), None])),
+            Arc::new(Int32Array::from(vec![None, Some(7), None, Some(9)])),
+        ],
+        Some(NullBuffer::from(vec![false, true, true, true])),
+    );
+    let list = ListArray::new(
+        Arc::new(Field::new("element", entry.data_type().clone(), true)),
+        OffsetBuffer::new(ScalarBuffer::from(vec![0, 0, 0, 1, 2, 4])),
+        Arc::new(entry),
+        Some(NullBuffer::from(vec![false, true, true, true, true])),
+    );
+    let schema = Arc::new(Schema::new(vec![Field::new(
+        "xs",
+        list.data_type().clone(),
+        true,
+    )]));
+    let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(list)]).unwrap();
+    let properties = WriterProperties::builder()
+        .set_compression(Compression::UNCOMPRESSED)
+        .set_dictionary_enabled(false)
+        .set_statistics_enabled(EnabledStatistics::None)
+        .build();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema, Some(properties)).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    checked_canonical_rows(&bytes);
+    for options in [PhysicalOptions::default(), PhysicalOptions::gzip_pages()] {
+        let mut control = Control::new();
+        let before = crate::physical::test_arrow_handoffs();
+        assert!(matches!(
+            prepare_with_options(&bytes, PhysicalLimits::default(), options, &mut control),
+            Err(PhysicalError::Unsupported(_))
+        ));
+        assert_eq!(before, crate::physical::test_arrow_handoffs());
+        control.assert_drained();
+    }
+}

@@ -78,10 +78,9 @@ build contracts; consult the ledger when reviewing that migration.
   `paimon` is the intermediate bounded local metadata plugin
   (`build-configs/paimon-development.json`), with native acceptance tracked
   separately in `docs/PAIMON_PLUGIN_PLAN.md`.
-  `hudi` is a bounded local active-metadata Open plugin
-  (`build-configs/hudi-development.json`); its current source and separate
+  `hudi` selects bounded local Open, COW/MOR Preview and read-only Query
+  (`build-configs/hudi-development.json`); implemented subsets and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
-  Snapshot, Preview and Query admission remain separate.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -96,8 +95,10 @@ build contracts; consult the ledger when reviewing that migration.
   Before changing Hudi dependencies, capture, adapters or acceptance, read
   `docs/HUDI_PLUGIN_PLAN.md`; before changing leaf parsing, selection or storage
   quotes, read `crates/prisena-hudi/README.md`. The source-neutral leaf grants no
-  source or row authority. Its active-metadata Open adapter has scoped native
-  acceptance recorded in the Hudi plan; COW/MOR row acceptance stays separate.
+  source or row authority. Before changing Preview staging or nested frame
+  funding, read `plugins/formats/hudi/native/PREVIEW_FUNDING.md` and
+  `crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md`. Acceptance stays
+  source-bound in the Hudi plan.
   **ORC/Avro reintroduction:** ADR-0184 authorizes new local read-only
   development plugins through the generic path. Read
   `docs/FORMAT_REINTRODUCTION_PLAN.md` before working on them; its stages

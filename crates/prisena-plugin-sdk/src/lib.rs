@@ -62,3 +62,6 @@ pub fn prepare_confined_process() {
     #[cfg(feature = "remote")]
     remote_store::preload_trust_roots();
 }
+
+// Prior original-W invoice for staged, already-source-funded nested Rows.
+pub mod nested_rows_frame_funding;

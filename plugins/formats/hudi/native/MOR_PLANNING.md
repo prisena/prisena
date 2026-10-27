@@ -1,12 +1,13 @@
-# MOR planning/source preparation (SOURCE / UNRUN)
+# MOR planning/source preparation (native qualification pending)
 
 This native source adds original-P preparation over the actual covered
 HudiSession.mor. It creates no new SDK funding/source constructor, Query engine,
 Task/runtime, provider or MOR row authority. The Root-owned common binder now routes to this P preparation and the separate
-W source. All assembled source remains UNRUN; this planning layer alone grants
-no MOR rows or native acceptance.
-All new native Rust, tests, Clippy, allocator/ABI/closed-Worker and native paths
-remain UNCOMPILED/UNRUN. Source/format checks are not executed qualification.
+W source. This planning layer grants no MOR rows or native acceptance. The
+later leaf/helper/SDK results retain their original scopes; current coherent
+components03 passes868/0 with all-five-library strict03. Actual Some/backend,
+closed-Worker and matched App/native P/W/lifecycle gates remain pending.
+Source/format checks alone are not execution qualification.
 
 ## Private source seam
 

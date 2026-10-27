@@ -111,3 +111,85 @@ fn decimal_payload_cancellation_preserves_original_callback_failure() {
         assert_eq!(allocation.calls, 0);
     }
 }
+
+#[test]
+fn int64_decimal_precision_little_endian_extent_and_work_are_checked_without_heap() {
+    let bytes = [
+        (-9_999_999_999i64).to_le_bytes(),
+        9_999_999_999i64.to_le_bytes(),
+    ]
+    .concat();
+    let (result, allocation) =
+        count_allocations(|| decimal_i64(&bytes, 2, &mut Work::new(16), &mut Control::default()));
+    result.unwrap();
+    assert_eq!(allocation.calls, 0);
+    assert!(matches!(
+        decimal_i64(&bytes, 2, &mut Work::new(15), &mut Control::default()),
+        Err(PhysicalError::Limit("work"))
+    ));
+    for value in [-10_000_000_000, 10_000_000_000, i64::MIN, i64::MAX] {
+        let (result, allocation) = count_allocations(|| {
+            decimal_i64(
+                &value.to_le_bytes(),
+                1,
+                &mut Work::new(8),
+                &mut Control::default(),
+            )
+        });
+        assert!(matches!(
+            result,
+            Err(PhysicalError::Invalid("decimal-precision"))
+        ));
+        assert_eq!(allocation.calls, 0);
+    }
+    decimal_i64(
+        &1i64.to_le_bytes(),
+        1,
+        &mut Work::new(8),
+        &mut Control::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        decimal_i64(
+            &1i64.to_be_bytes(),
+            1,
+            &mut Work::new(8),
+            &mut Control::default()
+        ),
+        Err(PhysicalError::Invalid("decimal-precision"))
+    ));
+    for bytes in [&bytes[..15], &bytes[..8], &bytes[..0]] {
+        assert!(matches!(
+            decimal_i64(bytes, 2, &mut Work::new(16), &mut Control::default()),
+            Err(PhysicalError::Invalid("plain-value-extent"))
+        ));
+    }
+    assert!(matches!(
+        decimal_i64(&[], usize::MAX, &mut Work::new(0), &mut Control::default()),
+        Err(PhysicalError::Invalid("plain-size"))
+    ));
+    decimal_i64(&[], 0, &mut Work::new(0), &mut Control::default()).unwrap();
+    // Ordinary INT64 values do not acquire Decimal semantics from their width.
+    check(&i64::MIN.to_le_bytes(), 1, Type::INT64, 8).unwrap();
+}
+
+#[test]
+fn int64_decimal_each_actual_checkpoint_preserves_original_error_without_heap() {
+    let bytes = vec![0; 8 * 1024];
+    let mut good = Control::default();
+    decimal_i64(&bytes, 1024, &mut Work::new(8192), &mut good).unwrap();
+    assert!(good.checks > 1);
+    for stop in 1..=good.checks {
+        let mut control = Control {
+            checks: 0,
+            stop: Some(stop),
+        };
+        let (result, allocation) =
+            count_allocations(|| decimal_i64(&bytes, 1024, &mut Work::new(8192), &mut control));
+        assert_eq!(
+            result.unwrap_err().into_interrupted(),
+            Some("original-interruption")
+        );
+        assert_eq!(allocation.calls, 0);
+    }
+}

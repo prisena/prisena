@@ -2,14 +2,14 @@
 
 Current source additionally wires finite MOR candidate capture through ordinary
 Open under its existing original C/input and covered Session. This new native
-source and its new test drafts are UNCOMPILED/UNRUN. Only exact declared
+source is still awaiting combined native/Some qualification. Only exact declared
 v6/layout1 MERGE_ON_READ selects that finite branch. Other MOR versions/layouts
 preserve the old raw metadata path without a candidate attempt. After an eligible
 attempt starts, any error aborts it; no raw/COW fallback follows. The MOR candidate
 supplies held members/witnesses, not a Snapshot or rows. The common binder now
 routes a retained candidate through actual original-P metadata/schema preparation
 and a complete original-W snapshot producer before any row output. All these new
-MOR Rust/native paths remain UNCOMPILED/UNRUN. See [MOR source integration](MOR_OPEN_INTEGRATION.md),
+MOR paths remain unqualified as a combined native implementation. See [MOR source integration](MOR_OPEN_INTEGRATION.md),
 [planning](MOR_PLANNING.md), [snapshot producer](MOR_ROWS.md) and the
 [read-only source map](MOR_CANDIDATE.md).
 
@@ -17,8 +17,13 @@ The `hudi-development.json` source now declares Open, Data Preview and read-only
 Query. Open captures metadata and a real held base-member recipe for the narrow
 v6 COW profile; it reads no Parquet rows. Candidate row operations separately
 validate latest-schema and checked physical evidence through the actual SDK and
-shared Query runtime. All new H3 Rust, original P/W/Layout, Some/backend, provider
-and confined/native row paths remain **uncompiled/unrun**. H3/H4/H6 are incomplete;
+shared Query runtime. The coherent components03 run passes868/0 library tests:
+Hudi275, JSON21, checked helper195, native Hudi plugin211 and SDK166, with
+all-target strict03 across all five libraries. Helper default29/strict also pass.
+SDK166 includes the nine nested Rows invoice cases after the FlatBuffer fix.
+Canonical-list/exact-INT64-decimal source has component tests and independent
+final review0. Actual native original P/W/Layout, Some/backend, closed Worker
+and matched App row/lifecycle paths remain unqualified. H3/H4/H6 are incomplete;
 MOR acceptance, writes and Generate remain unavailable. Default Parquet remains unchanged.
 Earlier properties/raw native acceptance is not reused for this candidate.
 
@@ -163,12 +168,20 @@ unknown schema semantics refuse. Field order/name/type and nullability must
 match; a required physical field may satisfy a nullable logical field. There is
 no cast, missing-field fill, evolution or virtual column. An absent or exact true
 `hoodie.populate.meta.fields` requires the exact five UTF-8 Hudi columns first;
-exact false omits that prefix, and malformed values refuse.
+exact false accepts either the complete actually stored fixed prefix or data-only
+physical fields, and malformed values refuse. The flag controls population,
+not whether the writer schema contains those fields. No prefix or column is
+manufactured; every real user field still matches the latest declaration.
 
 The explicit [v6 physical option](../../../../crates/prisena-parquet-admission/README.md#explicit-inventoried-hudi-v6-physical-option-source-implementation-unbuilt)
-adds FLOAT/DOUBLE, DATE, UTC timestamp-micros and exactly five-byte DECIMAL(10,5),
-plus the inventoried legacy `List<Struct>`/`Map<Struct>` forms with one repeated
-ancestor. UNCOMPRESSED/SNAPPY and bounded one-member GZIP are candidate codecs;
+adds FLOAT/DOUBLE, DATE, UTC timestamp-micros and exact DECIMAL(10,5), stored
+as either signed big-endian fixed-five-byte values or signed little-endian INT64
+under the original Decimal annotation. It also admits legacy and canonical
+`List<flat Struct>` and `Map<flat Struct>` forms with one repeated ancestor.
+The helper195/native-plugin211 component tests pass; final independent Decimal
+source review has zero actionable findings. Actual Some/Worker/App admission
+remains pending. The earlier physical187 result keeps its original source scope.
+Default and GZIP-only type/collection subsets remain unchanged. UNCOMPRESSED/SNAPPY and bounded one-member GZIP are candidate codecs;
 valid concatenated GZIP members are deliberately unsupported. Unsupported
 types/collections/codecs refuse before projection can bypass topology admission.
 Every selected scan reads full checked rows; the no-stats StreamingTable supplies
@@ -206,6 +219,12 @@ ordinary read_table Snapshot, then executes with the original Task Arc/runtime.
 Windows return total None, including typed empty after a skip. The pre-existing
 P-only ProviderPayment Arc is installed in the real local unwind slot before
 source work, without retaining operational source/Session/Task/runtime state.
+Preview then uses two once-only W scopes on that same P/task/account: exact
+staging Vec storage for at most100 rows/nonempty batches, then the source-derived
+encoder scratch invoice from a pure borrowed walk of the actual staged graph.
+Already owned physical buffers retain source W. The actual prior-paid receiver
+fixed writer receives the existing frame directly and mints the nominal payload;
+there is no complete result Vec. See [the funding guide](PREVIEW_FUNDING.md).
 
 Schema P enters the canonical value-only owner; raw/sliced/zero-visible buffers
 retain their original W bridge. Range facades retain Weak operational allocation
@@ -260,11 +279,13 @@ Registration remains generated. Current H3 source adds Data Preview and Query
 declarations and ordinary success-conformance cases; it adds no private DTO,
 source grant or alternate engine/provider pin. At historical source `ffd7350`,
 full workspace 1,870/0 (28 ignored), strict workspace/all-targets and format passed.
-That result predates the new H3 reader/schema/Preview/Query source. All new Rust
-tests, actual source/value original P/W and requested-Layout/alias/error/panic
-tests, both helper feature modes and GZIP RED/GREEN, Some-slot/backend/retirement
-tests, current full automated/Worker matrix and real closed-Worker/paired GUI
-SQL/Preview/change/cancel/FD/reap gates remain unrun. The closed-Worker row/Preview
+That result predates the new H3 reader/schema/Preview/Query source. Later leaf,
+reconciled-helper and SDK component checks retain their separately stated
+sources above; current coherent components03/strict03 add the five-library
+results without relabelling the older run. Actual Some-slot/backend/retirement,
+current full Worker matrix and real closed-Worker/paired GUI SQL/Preview/change/
+cancel/FD/reap gates remain pending. The first Some-observation gate failed an
+identity assertion and is under repair; no Some success is claimed. The closed-Worker row/Preview
 gate is a separate draft, not an executed result. H3/H4/H6 remain incomplete.
 
 ## MOR ordinary-Open candidate source (unqualified)
@@ -283,8 +304,8 @@ COW retains its existing path. An independent Rows operation has no inferred
 columns, count or Open Snapshot. All new combined execution remains unrun.
 
 Capture, ownership/document/revision/eligibility and new P/W/identity/row-slice
-unit tests, plus real ordinary-Open/source/drop/native gates, remain UNCOMPILED/
-UNRUN at this combined source. Both real generated-factory raw-compatibility
+unit tests and real ordinary-Open/source/drop/native gates remain unqualified
+at this combined source. Both real generated-factory raw-compatibility
 functions are registered in the existing DefaultWorker Hudi Host module; see
 checks/mor_raw_compatibility. Registration/source/hash checks are not execution.
 [MOR_CANDIDATE.md](MOR_CANDIDATE.md) maps existing private evidence; no SDK
@@ -300,8 +321,8 @@ status. Cancellation, SDK/source, allocation and budget errors fail the attempt.
 No physical schema, file agreement, row count, default/evolution or source/Query
 authority comes from this page; create.schema is never a latest fallback. The
 common count-before-encode seam keeps the whole result within the existing
-256-page/1024-outline/2MiB limits. These changes and their tests are SOURCE
-CANDIDATES, UNCOMPILED/UNRUN, not native acceptance or H5 completion.
+256-page/1024-outline/2MiB limits. Native-plugin211/0 includes these component
+tests; actual Worker/native presentation and H5 acceptance remain pending.
 
 The `document_evidence` producer also adds five generic 16-row COW catalogs for
 partitions, file groups, selected slices, observed members and selection
@@ -309,8 +330,8 @@ transitions. These use the same original captured evidence and Open C; no
 additional source I/O, retained Session arena or row authority is introduced.
 MOR has an explicit unavailable COW-catalog scope. The conservative combined
 COW catalog/schema shape is at most 243 pages; actual complete output can still
-refuse the 2 MiB result bound. All 33 new presentation/encoding tests and real
-Worker/native presentation gates remain uncompiled/unrun.
+refuse the 2 MiB result bound. Presentation/encoding unit tests are included
+in native-plugin211/0; real Worker/native presentation gates remain pending.
 
 
 H5c private source candidate adds two16-row generic catalogs from the existing
@@ -322,5 +343,6 @@ never a log-write origin or a log-block/content fact. No new read/parser, P/W,
 Rows/Some authority or Session field is introduced. This independent original-C
 model quote lives through the existing shared whole-document encoder. The
 branch maximum is max(COW243,MOR216), still256pages/1024outline/2MiB; page-axis
-bounds do not promise all maximum text products fit. All H5c Rust/tests remain
-UNCOMPILED/UNRUN pending a separately bound combined-source qualification.
+bounds do not promise all maximum text products fit. H5c unit cases are included
+in coherent native-plugin211/0 and strict03. Actual Worker recordings and native
+presentation remain pending; those component results do not complete H5.

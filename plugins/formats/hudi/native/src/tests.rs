@@ -31,7 +31,7 @@ fn decoded_document(bytes: &[u8]) -> OpenDocumentResultV1 {
     let inspection = inspect(bytes);
     let overview = overview();
     let document = document::open(&inspection, bytes, &overview);
-    let payload = encode_open_document(overview, document).unwrap();
+    let payload = document::encode_open_bounded(overview, document, 2 * MIB, || Ok(())).unwrap();
     let decoded: OpenDocumentResultV1 = serde_json::from_slice(&payload).unwrap();
     decoded.validate().unwrap();
     decoded
@@ -435,11 +435,14 @@ fn inline_document_requested_storage_fits_its_source_derived_prior_quote() {
             stats.occurrences,
             stats.decoded_bytes,
         )
+        .unwrap()
+        .checked_add(document::encoding_working_quote().unwrap())
         .unwrap();
         let (payload, peak, _) = test_alloc::measure(|| {
             let document = document::open(&inspection, &bytes, &overview);
             result_payload(
-                encode_open_document(overview.clone(), document).unwrap(),
+                document::encode_open_bounded(overview.clone(), document, 2 * MIB, || Ok(()))
+                    .unwrap(),
                 2 * MIB,
             )
             .unwrap()

@@ -77,6 +77,19 @@ fn definition<E>(parent: i16, optional: bool) -> std::result::Result<i16, Physic
         .checked_add(i16::from(optional))
         .ok_or(PhysicalError::Invalid("definition-depth"))
 }
+/// The genuine v6 Parquet-log scalar, separate from an ordinary INT64.
+/// Published Arrow conversion uses this original Decimal annotation as well.
+/// No caller flag or physical-width guess supplies the logical semantics.
+pub(super) fn decimal_i64(node: &Type) -> bool {
+    let info = node.get_basic_info();
+    node.is_primitive()
+        && node.get_physical_type() == PhysicalType::INT64
+        && node.get_precision() == 10
+        && node.get_scale() == 5
+        && (matches!(info.logical_type_ref(), Some(LogicalType::Decimal(v))
+            if v.precision == 10 && v.scale == 5)
+            || info.logical_type_ref().is_none() && info.converted_type() == ConvertedType::DECIMAL)
+}
 pub(super) fn scalar<E>(
     node: &Type,
     options: super::PhysicalOptions,
@@ -87,6 +100,11 @@ pub(super) fn scalar<E>(
     let logical = info.logical_type_ref();
     let plain = logical.is_none() && converted == ConvertedType::NONE;
     if options.admits_hudi_v6() {
+        // This profile returns the real Decimal128, never flat-owned Int64.
+        // The separate main flat/schema-only surfaces keep their old subset.
+        if !flat_owned && decimal_i64(node) {
+            return Ok(false);
+        }
         let hudi = match node.get_physical_type() {
             PhysicalType::FLOAT | PhysicalType::DOUBLE if plain => true,
             PhysicalType::INT32
@@ -345,6 +363,33 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                 && items[0].name() == "element"
             {
                 self.leaf(&items[0], entry, Some(entry))?;
+            } else if self.options.admits_hudi_v6()
+                && repeated.name() == "list"
+                && items.len() == 1
+                && !items[0].is_primitive()
+                && items[0].name() == "element"
+                && !items[0].get_fields().is_empty()
+                && self.flat_fields(items[0].get_fields())?
+            {
+                if !self.complete(self.column, count)? {
+                    return Err(PhysicalError::Unsupported(
+                        "complete-list-struct-projection",
+                    ));
+                }
+                let first = self.size.leaves;
+                // The canonical element can itself be null. Reuse the same
+                // per-entry Struct presence reduction used for Map values;
+                // definition(entry)+1 distinguishes null Struct from null field.
+                self.walk(&items[0], entry, false, Some(entry))?;
+                if let Some(plan) = &mut self.plan {
+                    plan.repeated.push(RepeatedSpan {
+                        first,
+                        end: self.size.leaves,
+                        entry_def: entry,
+                        map: false,
+                    });
+                }
+                self.size.repeated += 1;
             } else if self.options.admits_hudi_v6()
                 && repeated.name() == "array"
                 && !items.is_empty()

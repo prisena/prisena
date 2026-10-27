@@ -37,7 +37,7 @@
     },
     {
       "path": "crates/prisena-hudi/COW_SCHEMA.md",
-      "sha256": "8792722a097c8bf4a241bba48a51414fc6da081666efd259b3d40daa53f5903e"
+      "sha256": "98c0911f60260903b5542788eb9514a450521baf1bb3c929239e3dc536a2a3aa"
     },
     {
       "path": "crates/prisena-hudi/COW_SELECTION.md",

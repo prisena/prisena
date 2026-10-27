@@ -18,6 +18,7 @@ fn hudi_projection(text: &str, selected: &[usize]) -> Projection {
     build_with_options(&schema, selected, size, &mut work, &mut Control, options).unwrap()
 }
 const LEGACY: &str = "message root { OPTIONAL group xs (LIST) { REPEATED group array { OPTIONAL BINARY a (UTF8); OPTIONAL INT32 b; } } }";
+const CANONICAL: &str = "message root { OPTIONAL group xs (LIST) { REPEATED group list { OPTIONAL group element { OPTIONAL BINARY a (UTF8); OPTIONAL INT32 b; } } } }";
 const STRUCT_VALUE: &str = "message root { OPTIONAL group m (MAP) { REPEATED group key_value { REQUIRED BINARY key (UTF8); OPTIONAL group value { OPTIONAL DOUBLE a; OPTIONAL BOOLEAN b; } } } }";
 
 #[test]
@@ -54,7 +55,7 @@ fn hudi_map_struct_nullness_is_per_entry_not_per_root_row() {
 }
 #[test]
 fn all_leaf_shape_is_heap_free_profile_closed_and_projection_complete() {
-    for text in [LEGACY, STRUCT_VALUE] {
+    for text in [LEGACY, CANONICAL, STRUCT_VALUE] {
         let schema = SchemaDescriptor::new(Arc::new(parse_message_type(text).unwrap()));
         for options in [PhysicalOptions::default(), PhysicalOptions::gzip_pages()] {
             let (result, allocation) = count_allocations(|| {
@@ -134,4 +135,62 @@ fn complete_shape_refuses_unsupported_unselected_types() {
         Err(PhysicalError::Unsupported("selected-scalar-type"))
     ));
     assert_eq!(allocation.calls, 0);
+}
+
+#[test]
+fn hudi_canonical_list_struct_keeps_null_container_empty_null_element_and_null_field_distinct() {
+    let p = hudi_projection(CANONICAL, &[0, 1]);
+    // Five rows: null list / empty list / one null Struct / present Struct
+    // with a null / two present Structs with independent nullable fields.
+    let a = [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (1, 3)];
+    let b = [(0, 0), (0, 1), (0, 2), (0, 4), (0, 3), (1, 4)];
+    aligned(&p, &[column(&a), column(&b)], 5).unwrap();
+    for wrong in [
+        vec![(0, 1), (0, 1), (0, 2), (0, 4), (0, 3), (1, 4)],
+        vec![(0, 0), (0, 1), (0, 1), (0, 4), (0, 3), (1, 4)],
+        vec![(0, 0), (0, 1), (0, 3), (0, 4), (0, 3), (1, 4)],
+        vec![(0, 0), (0, 1), (0, 2), (0, 4), (0, 3)],
+        vec![(0, 0), (0, 1), (0, 2), (0, 4), (0, 3), (0, 4)],
+    ] {
+        assert!(aligned(&p, &[column(&a), column(&wrong)], 5).is_err());
+    }
+    let required = CANONICAL.replace("OPTIONAL group element", "REQUIRED group element");
+    let p = hudi_projection(&required, &[0, 1]);
+    aligned(
+        &p,
+        &[
+            column(&[(0, 0), (0, 1), (0, 2), (1, 3)]),
+            column(&[(0, 0), (0, 1), (0, 3), (1, 2)]),
+        ],
+        3,
+    )
+    .unwrap();
+}
+
+#[test]
+fn hudi_canonical_list_struct_refuses_nested_annotated_repeated_and_unselected_types() {
+    for text in [
+        CANONICAL.replace("element", "other"),
+        CANONICAL.replace("OPTIONAL group element", "REPEATED group element"),
+        CANONICAL.replace("group element {", "group element (LIST) {"),
+        CANONICAL.replace(
+            "OPTIONAL INT32 b;",
+            "OPTIONAL group b { OPTIONAL INT32 c; }",
+        ),
+        CANONICAL.replace("OPTIONAL INT32 b;", "REPEATED INT32 b;"),
+        CANONICAL.replace("OPTIONAL INT32 b;", "OPTIONAL INT96 b;"),
+    ] {
+        let schema = SchemaDescriptor::new(Arc::new(parse_message_type(&text).unwrap()));
+        let (result, allocation) = count_allocations(|| {
+            estimate_all(
+                &schema,
+                &PhysicalLimits::default(),
+                &mut Work::new(1_000_000),
+                &mut Control,
+                PhysicalOptions::hudi_v6_cow(),
+            )
+        });
+        assert!(matches!(result, Err(PhysicalError::Unsupported(_))));
+        assert_eq!(allocation.calls, 0);
+    }
 }

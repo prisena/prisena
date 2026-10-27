@@ -480,7 +480,25 @@ pub(crate) fn bind(
     session_id: &str,
     request: QueryTableRequest<'_>,
 ) -> Result<QueryTable, AdapterFailure> {
-    bind_inner(adapter, session_id, request, None)
+    // Refuse before even Session lookup/P/source construction. Only the real
+    // Worker may lend this original ordinary Job/account/Task witness.
+    let original = request
+        .query_job
+        .as_ref()
+        .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "binding"))?;
+    original.validate(request.task_context, &request.context)?;
+    if original.window_id() != request.window_id || original.session_id() != session_id {
+        return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+    }
+    bind_inner(adapter, session_id, request, None).map(|bound| bound.table)
+}
+
+/// Original source binding plus its SAME admitted P for local encoder scopes.
+/// The table's providers/guard retire before this pure payment clone. Nothing
+/// here constructs another account, Task, Session, source or runtime.
+pub(crate) struct LocalBinding {
+    pub(crate) table: QueryTable,
+    pub(crate) original_planning: QueryPlanningOwner,
 }
 
 /// Same source/policy constructor for the actual local LiveRead Job. The handle
@@ -491,7 +509,10 @@ pub(crate) fn bind_local(
     session_id: &str,
     request: QueryTableRequest<'_>,
     local: &LocalExecutionHandle,
-) -> Result<QueryTable, AdapterFailure> {
+) -> Result<LocalBinding, AdapterFailure> {
+    if request.query_job.is_some() {
+        return Err(AdapterFailure::new("queryAccountInvalid", "local-binding"));
+    }
     bind_inner(adapter, session_id, request, Some(local))
 }
 
@@ -500,7 +521,7 @@ fn bind_inner(
     session_id: &str,
     request: QueryTableRequest<'_>,
     local: Option<&LocalExecutionHandle>,
-) -> Result<QueryTable, AdapterFailure> {
+) -> Result<LocalBinding, AdapterFailure> {
     let session = adapter
         .sessions
         .owned(session_id, Some(&request.window_id), "session")?;
@@ -658,17 +679,20 @@ fn bind_inner(
     });
     let source_revision = guard.scope.get().session.source_revision.clone();
     let revision_id = wire_revision(&source_revision);
-    Ok(QueryTable {
-        provider,
-        metadata: Vec::new(),
-        source_revision,
-        revision_id,
-        binding_profile_id: if is_mor {
-            "target.hudi.mor-held-v6.v1"
-        } else {
-            "target.hudi.cow-held-v6.v1"
+    Ok(LocalBinding {
+        table: QueryTable {
+            provider,
+            metadata: Vec::new(),
+            source_revision,
+            revision_id,
+            binding_profile_id: if is_mor {
+                "target.hudi.mor-held-v6.v1"
+            } else {
+                "target.hudi.cow-held-v6.v1"
+            },
+            guard,
         },
-        guard,
+        original_planning: planning,
     })
 }
 

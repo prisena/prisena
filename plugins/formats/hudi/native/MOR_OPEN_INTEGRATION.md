@@ -1,4 +1,4 @@
-# MOR ordinary Open source integration (UNRUN)
+# MOR ordinary Open source integration (native qualification pending)
 
 The native tree now connects the reviewed member-capture component to the
 ordinary generated Open factory. This source delta is based on assembled leaf/
@@ -53,12 +53,17 @@ original-P metadata/profile/latest/writer/physical schema preparation and the
 complete original-W snapshot producer. Source-derived private Plan data grants
 no independent permission. Every admission failure aborts the operation without
 raw/base-only fallback; COW keeps its original implementation. The existing
-Some Preview profile and shared SQL executor are used unchanged. See
+Some Preview profile and shared SQL executor remain selected. Preview now uses
+the same original P with separate prior-paid staging/encoder W and the actual
+nominal fixed-writer receiver protocol; see [PREVIEW_FUNDING.md](PREVIEW_FUNDING.md).
+See
 [MOR_PLANNING.md](MOR_PLANNING.md), [MOR_ROWS.md](MOR_ROWS.md) and
-[MOR_CANDIDATE.md](MOR_CANDIDATE.md). These combined paths are UNCOMPILED/UNRUN.
+[MOR_CANDIDATE.md](MOR_CANDIDATE.md). The native-plugin211 component tests
+pass in coherent components03/strict03; actual Some/Worker/App admission
+remains pending.
 
-The imported ten capture tests and ten Open ownership/document/revision/
-eligibility/refusal unit drafts are UNCOMPILED/UNRUN. Two additional real-factory
+The imported capture and Open ownership/document/revision/eligibility/refusal
+unit cases are included in native-plugin211/0. Two additional real-factory
 raw-compatibility test functions are registered as a child module of the
 existing DefaultWorker Hudi Host tests; both remain UNRUN. See
 checks/mor_raw_compatibility. Seven capture hosted contract bodies remain
@@ -85,4 +90,5 @@ member observation. Once an eligible candidate attempt begins, errors still
 abort the whole attempt; there is no after-error fallback. A source unit draft
 checks decoded last-wins/escaped keys and zero allocations; real ordinary-Open
 hosted drafts cover v8/v9, missing/unsupported versions/layouts, no candidate/
-Rows and no candidate discovery. All new Rust/hosted execution remains UNRUN.
+Rows and no candidate discovery. The native unit cases are included in the
+coherent component result; real generated-factory hosted execution remains UNRUN.

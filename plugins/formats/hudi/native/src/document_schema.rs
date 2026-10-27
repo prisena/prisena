@@ -210,10 +210,9 @@ fn choose(
                 && entry.kind == LocalSourceEntryKind::File
                 && entry.name.strip_suffix(".deltacommit")
                     == Some(candidate.latest_completed.as_str())
+                && selected.replace(n).is_some()
             {
-                if selected.replace(n).is_some() {
-                    return Err(mismatch("schema-mor-ambiguous-completion"));
-                }
+                return Err(mismatch("schema-mor-ambiguous-completion"));
             }
         }
         return selected
@@ -359,14 +358,13 @@ fn tree<C: FnMut() -> Result<(), AdapterFailure>>(
         {
             return Err(mismatch("schema-arena-shape"));
         }
-        let name = schema.field_name(n).unwrap_or(if parent.is_none() {
-            "root"
-        } else {
-            match all[parent.unwrap()].kind() {
+        let name = schema.field_name(n).unwrap_or(match parent {
+            None => "root",
+            Some(parent) => match all[parent].kind() {
                 PureNodeKind::Array => "items",
                 PureNodeKind::Map => "values",
                 _ => "type",
-            }
+            },
         });
         // The leaf lookup scans its bounded definition arena; prepay the
         // complete possible scan before calling, rather than hide that work.

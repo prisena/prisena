@@ -3,8 +3,11 @@
 `row_source/mor_scan.rs` implements the W producer over the actual installed
 `mor_plan::Plan`, same TaskContext, QueryWorkingOwner and SDK held-member range
 facades. The common Query/Preview factory and original-row module are now
-integrated source. All new combined Rust/tests remain UNCOMPILED/UNRUN;
-automated/native acceptance and broader MOR coverage remain separate. This
+integrated source. Current coherent components03 passes868/0 across five
+libraries, including native-plugin211/helper195, with all-target strict03.
+Earlier component checks retain their separate sources. Actual Some/backend,
+closed Worker, matched App/native row acceptance and broader MOR coverage
+remain separate pending gates. This
 source does not establish native row acceptance or new permission.
 
 `start(scope, values, batch_rows, checkpoint, original_w, &actual_task)` verifies
@@ -145,8 +148,9 @@ checked-helper modes, all original error/allocator prefixes, actual generated
 factory Some Preview/SQL/full-row oracles, no-data typed-empty, COUNT/full-footer
 physical corruption, late fail/no-prefix, cancellation and recovery, source
 mutation/final Required/FD cleanup, retained last-alias P/W, real account-zero,
-blocking/source retirement and spawned Worker termination. No such executable
-or native success is claimed by this source document.
+blocking/source retirement and spawned Worker termination. These acceptance
+gates remain pending; the library-component unit/strict results above retain
+that narrower scope.
 
 A source-review correction preserves leaf policy/compatibility failure classes:
 framing/Delete/identity/selection limits remain budget refusals, unsupported
@@ -154,7 +158,8 @@ formats/payload wrappers remain unsupported, and genuinely invalid bytes/identit
 remain malformed/schema failures. Original-row errors expose only a borrowed
 private kind plus static axis, preserving their S+B/payment and original E.
 No dynamic cause or permit is extracted. The new enum/actual-zero-work mapping
-regressions remain UNCOMPILED/UNRUN, like the other combined tests.
+regressions are included in coherent native-plugin211/0; actual generated
+Some/source-account qualification remains pending.
 
 The existing spawned COW row harness now registers the ignored child
 `hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers`. It uses

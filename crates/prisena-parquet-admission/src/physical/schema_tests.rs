@@ -445,3 +445,68 @@ fn original_capacity_one_byte_below_quote_refuses_before_construction() {
     drop(prepared);
     assert_eq!(control.live(), 0);
 }
+
+#[test]
+fn hudi_int64_decimal_keeps_original_decimal_schema_and_does_not_widen_main_flat_modes() {
+    let bytes = fixture("message source { OPTIONAL INT64 amount (DECIMAL(10,5)); }");
+    let mut control = Control::new();
+    let prepared = crate::physical::prepare_with_options(
+        &bytes,
+        PhysicalLimits::default(),
+        PhysicalOptions::hudi_v6_cow(),
+        &mut control,
+    )
+    .unwrap();
+    let handoffs = CONSTRUCTORS.with(std::cell::Cell::get);
+    for flat_owned in [false, true] {
+        let (result, stats) = count_allocations(|| {
+            if flat_owned {
+                crate::physical::schema_only::quote_flat_owned::<Permit, (), _>(
+                    &prepared.view(),
+                    &mut control,
+                )
+            } else {
+                crate::physical::schema_only::quote::<Permit, (), _>(&prepared.view(), &mut control)
+            }
+        });
+        assert!(matches!(result, Err(PhysicalError::Unsupported(_))));
+        assert_eq!(stats.calls, 0);
+        assert_eq!(CONSTRUCTORS.with(std::cell::Cell::get), handoffs);
+    }
+    let (flat, stats) = count_allocations(|| {
+        crate::physical::levels::estimate_flat_owned_with_options(
+            prepared.schema(),
+            &[0],
+            &PhysicalLimits::default(),
+            &mut Work::new(100000),
+            &mut control,
+            PhysicalOptions::hudi_v6_cow(),
+        )
+    });
+    assert!(matches!(flat, Err(PhysicalError::Unsupported(_))));
+    assert_eq!(stats.calls, 0);
+    let (owner, stats) = count_allocations(|| prepared.owned_arrow_schema(&mut control).unwrap());
+    assert_eq!(
+        owner.schema().field(0).data_type(),
+        &DataType::Decimal128(10, 5)
+    );
+    assert!(stats.requested_bytes as u64 <= owner._permit.bytes);
+    assert!(stats.peak_requested_bytes as u64 <= owner._permit.bytes);
+    drop(owner);
+    drop(prepared);
+    assert_eq!(control.live(), 0);
+    for options in [PhysicalOptions::default(), PhysicalOptions::gzip_pages()] {
+        let prepared = crate::physical::prepare_with_options(
+            &bytes,
+            PhysicalLimits::default(),
+            options,
+            &mut control,
+        )
+        .unwrap();
+        let (result, stats) = count_allocations(|| prepared.owned_arrow_schema(&mut control));
+        assert!(matches!(result, Err(PhysicalError::Unsupported(_))));
+        assert_eq!(stats.calls, 0);
+        drop(prepared);
+        assert_eq!(control.live(), 0);
+    }
+}

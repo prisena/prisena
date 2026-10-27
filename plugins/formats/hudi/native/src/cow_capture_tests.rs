@@ -174,13 +174,16 @@ fn inline_empty_recipe_projection_is_valid_paid_and_keeps_rows_unqualified() {
         warnings: vec![crate::COW_WARNING.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     };
     let mut document = crate::document::open(&inspection, f.input.properties, &overview);
     let (_, peak, _) = crate::test_alloc::measure(|| {
         crate::document::append_cow(&mut document, &scope, || Ok(())).unwrap()
     });
     assert!(peak as u64 <= crate::document::cow_working_quote().unwrap());
-    let encoded = crate::encode_open_document(overview, document).unwrap();
+    let encoded =
+        crate::document::encode_open_bounded(overview, document, 2 * crate::MIB, || Ok(()))
+            .unwrap();
     let result: prisena_model::document::OpenDocumentResultV1 =
         serde_json::from_slice(&encoded).unwrap();
     result.validate().unwrap();

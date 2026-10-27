@@ -4,7 +4,12 @@ Current-source integration note (2026-10-27): ordinary Open now invokes this
 component through `source_capture::capture` with its actual existing C/input,
 retains the candidate in its covered HudiSession, audits capacities and preserves
 its original finish/verify/guard-drop/seal/publication order. MOR Rows/Preview/
-Query still explicitly refuse before P. All new Rust/native paths remain UNRUN.
+Query were deliberately refused before P at this capture-design checkpoint.
+The current binder now connects original-P planning and original-W complete
+records/selection as described in [MOR_CANDIDATE.md](MOR_CANDIDATE.md) and
+[MOR_ROWS.md](MOR_ROWS.md). The unresolved/future wording below records that
+checkpoint, not a present claim that the binder is unwired. Combined native/
+Some/Worker/App acceptance remains pending.
 See [the integration record](MOR_OPEN_INTEGRATION.md). The component design body
 below is retained from the reviewed source packet; its future/unwired ordinary-
 Open statements describe that packet's former boundary. They do not describe

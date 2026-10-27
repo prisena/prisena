@@ -4,7 +4,9 @@ use super::*;
 use datafusion::execution::{TaskContext, memory_pool::MemoryPool};
 use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
 use prisena_core::SessionReferenceKind;
-use prisena_format_plugin_contract::{PlatformIdentity, grpc_wire::OwnerReference};
+use prisena_format_plugin_contract::{
+    PlatformIdentity, grpc_wire::OwnerReference, worker_policy_revision_v1,
+};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionHandle,
     RetainedProjectionRequest,
@@ -24,6 +26,7 @@ struct Seen {
     job: String,
     worker: String,
     epoch: String,
+    policy_revision: String,
 }
 struct Trace(Mutex<[Option<Seen>; 4]>);
 impl Trace {
@@ -50,8 +53,15 @@ impl Trace {
             job: job.job_id.clone(),
             worker: job.worker_group_id.clone(),
             epoch: job.process_epoch.clone(),
+            policy_revision: job.policy_revision.clone(),
         };
         let mut slots = self.0.lock().unwrap();
+        assert!(
+            slots.iter().flatten().all(|prior| {
+                prior.job != observation.job && prior.policy_revision != observation.policy_revision
+            }),
+            "four distinct actual Worker Jobs and submitted policy revisions"
+        );
         let slot = slots
             .iter_mut()
             .find(|slot| slot.is_none())
@@ -59,21 +69,37 @@ impl Trace {
         *slot = Some(observation);
         // No observation lock or borrowed context escapes into the callback.
     }
-    fn after_terminal(&self, count: usize, terminal: &JobSnapshot) {
-        let job = terminal
-            .job
-            .as_ref()
-            .and_then(|job| job.job_id.as_deref())
-            .expect("actual Worker Job reference");
+    fn after_terminal(&self, count: usize, host_job: &str, terminal: &JobSnapshot) {
+        assert_eq!(
+            terminal.job.as_ref().and_then(|job| job.job_id.as_deref()),
+            Some(host_job),
+            "Workbench snapshots name the submitted Host handle"
+        );
         {
             let slots = self.0.lock().unwrap();
             let seen = slots[count - 1]
                 .as_ref()
                 .expect("actual local callback ran");
+            // Host rewrites snapshot.job to its opaque handle. The unique
+            // submitted policy revision survives in both AdapterJob and every
+            // terminal snapshot, including a failed Job with no result.
             assert_eq!(
-                seen.job, job,
+                seen.policy_revision,
+                worker_policy_revision_v1(u64::try_from(count).unwrap()),
+                "the callback belongs to this exact submitted Preview"
+            );
+            assert_eq!(
+                terminal.job_policy_revision.as_deref(),
+                Some(seen.policy_revision.as_str()),
                 "the observed account is from THIS terminal Job"
             );
+            if let Some(result) = &terminal.result {
+                assert_eq!(
+                    result.job.as_ref().and_then(|job| job.job_id.as_deref()),
+                    Some(seen.job.as_str()),
+                    "result references preserve the actual Worker Job ID"
+                );
+            }
         }
         self.retired(count);
     }
@@ -210,7 +236,14 @@ fn open_fixture(hosted: &HostedPlugin, fixture: &HudiFixture, id: &str) -> Strin
     assert_eq!(open.overview.source_name, "v6_nonpartitioned");
     receipt.attachment.unwrap().session_handle
 }
-fn submit_preview(hosted: &HostedPlugin, session: &str, offset: u64) -> String {
+fn submit_preview(hosted: &HostedPlugin, session: &str, offset: u64, index: usize) -> String {
+    let revision = u64::try_from(index).unwrap();
+    // The Host only prepares acknowledged revisions. Change the revision,
+    // retaining every default setting and resource limit.
+    hosted
+        .connection
+        .apply_worker_job_settings(revision, WorkerJobSettingsV1::default())
+        .unwrap();
     hosted
         .workbench
         .submit_job(
@@ -222,7 +255,14 @@ fn submit_preview(hosted: &HostedPlugin, session: &str, offset: u64) -> String {
                 serde_json::to_vec(&json!({"request":{},"offset":offset,"limit":2})).unwrap(),
             )
             .unwrap(),
-            HostedPlugin::policy(),
+            // Same real policy values; each Preview has a distinct transported
+            // revision so failed terminals also correlate to their callback.
+            FrozenHostJobPolicy::new(
+                revision,
+                WorkerJobSettingsV1::default(),
+                WorkerOpenReadPolicyV1::default(),
+            )
+            .unwrap(),
         )
         .unwrap()
 }
@@ -234,11 +274,11 @@ fn succeeded_preview(
     index: usize,
     expected_rows: u64,
 ) {
-    let job = submit_preview(hosted, session, offset);
+    let job = submit_preview(hosted, session, offset, index);
     let terminal = hosted.wait_terminal(&job);
     // Observe immediately after the actual terminal, before fetch/ack can hide
     // a late release. No arbitrary polling or fresh replacement account is used.
-    trace.after_terminal(index, &terminal);
+    trace.after_terminal(index, &job, &terminal);
     assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
     let (_, receipt) = claim(hosted, &job, |result| {
         let (header, schema, batches) = decode_frame(&result.private_result);
@@ -321,9 +361,9 @@ fn hudi_some_callbacks_retire_accounts_tasks_and_pools_on_success_empty_and_chec
     succeeded_preview(&hosted, &trace, &session, 0, 1, 2);
     succeeded_preview(&hosted, &trace, &session, 10_000, 2, 0);
     let malformed = open_fixture(&hosted, &bad, "some-bad-pages");
-    let job = submit_preview(&hosted, &malformed, 0);
+    let job = submit_preview(&hosted, &malformed, 0, 3);
     let failed = hosted.wait_terminal(&job);
-    trace.after_terminal(3, &failed);
+    trace.after_terminal(3, &job, &failed);
     assert_eq!(state(&failed), JobState::Failed, "{failed:?}");
     assert_eq!(
         failure_code(&failed).as_deref(),

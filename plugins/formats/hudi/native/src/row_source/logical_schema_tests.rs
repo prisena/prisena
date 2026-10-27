@@ -307,7 +307,48 @@ fn metadata_prefix_is_physical_and_property_bound_with_no_virtual_column_fill() 
     fields.push(Field::new("id", DataType::Int32, false));
     let physical = schema(fields);
     compare(&declared, &physical, true, &mut current).unwrap();
-    assert!(compare(&declared, &physical, false, &mut current).is_err());
+    // The property disables population, not the observed writer's fixed prefix.
+    compare(&declared, &physical, false, &mut current).unwrap();
+    for wrong in [
+        schema(
+            physical.fields()[..4]
+                .iter()
+                .map(|f| f.as_ref().clone())
+                .collect(),
+        ),
+        schema({
+            let mut fields = physical
+                .fields()
+                .iter()
+                .map(|f| f.as_ref().clone())
+                .collect::<Vec<_>>();
+            fields.swap(0, 1);
+            fields
+        }),
+        schema({
+            let mut fields = physical
+                .fields()
+                .iter()
+                .map(|f| f.as_ref().clone())
+                .collect::<Vec<_>>();
+            fields[2] = Field::new(META[2], DataType::Int32, true);
+            fields
+        }),
+        schema({
+            let mut fields = physical
+                .fields()
+                .iter()
+                .map(|f| f.as_ref().clone())
+                .collect::<Vec<_>>();
+            fields.insert(5, Field::new("_hoodie_operation", DataType::Utf8, true));
+            fields
+        }),
+    ] {
+        assert!(compare(&declared, &wrong, false, &mut current).is_err());
+    }
+    // Disabling population never suppresses actual declared user-field checks.
+    let changed = flat(r#"{"type":"record","name":"r","fields":[{"name":"id","type":"long"}]}"#);
+    assert_mismatch(compare(&changed, &physical, false, &mut current).unwrap_err());
     assert!(populated_meta(Some("TRUE")).is_err());
     assert!(populated_meta(Some("not-a-boolean")).is_err());
     assert!(populated_meta(None).unwrap());

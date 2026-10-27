@@ -189,7 +189,7 @@ mod hudi_v6;
 
 #[test]
 fn hudi_scalar_profile_is_exact_and_does_not_admit_other_units_or_widths() {
-    let good = "message root { REQUIRED FLOAT f; REQUIRED DOUBLE d; REQUIRED INT32 day (DATE); REQUIRED INT64 stamp (TIMESTAMP(MICROS,true)); REQUIRED FIXED_LEN_BYTE_ARRAY(5) amount (DECIMAL(10,5)); }";
+    let good = "message root { REQUIRED FLOAT f; REQUIRED DOUBLE d; REQUIRED INT32 day (DATE); REQUIRED INT64 stamp (TIMESTAMP(MICROS,true)); REQUIRED FIXED_LEN_BYTE_ARRAY(5) amount (DECIMAL(10,5)); REQUIRED INT64 stored_amount (DECIMAL(10,5)); }";
     let schema = SchemaDescriptor::new(Arc::new(parse_message_type(good).unwrap()));
     for options in [
         crate::physical::PhysicalOptions::default(),
@@ -219,6 +219,8 @@ fn hudi_scalar_profile_is_exact_and_does_not_admit_other_units_or_widths() {
         "REQUIRED INT64 ts (TIMESTAMP(MILLIS,true));",
         "REQUIRED FIXED_LEN_BYTE_ARRAY(6) amount (DECIMAL(10,5));",
         "REQUIRED FIXED_LEN_BYTE_ARRAY(5) amount (DECIMAL(10,4));",
+        "REQUIRED INT64 amount (DECIMAL(10,4));",
+        "REQUIRED INT64 amount (DECIMAL(11,5));",
     ] {
         let schema = SchemaDescriptor::new(Arc::new(
             parse_message_type(&format!("message root {{ {declaration} }}")).unwrap(),

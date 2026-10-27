@@ -747,16 +747,29 @@ fn validate_collections<C: PhysicalControl>(
                     && nodes.get(index + 2).is_some_and(|element| {
                         element.physical.is_some() && matches!(element.repetition, Some(0 | 1))
                     });
+                let canonical_struct = options.admits_hudi_v6()
+                    && wrapper.name == Some("list")
+                    && wrapper.children == Some(1)
+                    && nodes.get(index + 2).is_some_and(|element| {
+                        element.name == Some("element")
+                            && element.physical.is_none()
+                            && matches!(element.repetition, Some(0 | 1))
+                            && element.children.is_some_and(|count| count > 0)
+                            && element.logical.is_none()
+                            && element.converted.is_none()
+                    });
                 let legacy = options.admits_hudi_v6()
                     && wrapper.name == Some("array")
                     && wrapper.children.is_some_and(|count| count > 0);
                 if wrapper.converted.is_some()
                     || wrapper.logical.is_some()
-                    || !(canonical || legacy)
+                    || !(canonical || canonical_struct || legacy)
                 {
                     return Err(PhysicalError::Unsupported("canonical scalar List subset"));
                 }
-                if legacy {
+                if canonical_struct {
+                    flat_struct_fields(nodes, parents, index + 2, work, control)?;
+                } else if legacy {
                     flat_struct_fields(nodes, parents, index + 1, work, control)?;
                 }
             }

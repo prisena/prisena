@@ -179,9 +179,10 @@ reference in the local handle. Prior component/control Layout witnesses do not
 qualify those additions or their selected backend. Require their source/artifact
 cohort and requested-Layout evidence before native P/W admission; test-profile
 lifecycle success and fresh existing-caller compatibility do not substitute for
-that proof. Existing accepted callers retain None profiles; Hudi's candidate
-Preview now selects Some, with its actual controls/backend, original P/W and
-account-zero gates still unrun. The
+that proof. The historical existing-caller checks below used None profiles;
+Hudi's candidate Preview now selects Some. Coherent five-library component tests pass 868/0
+with all-target strict; its actual Some/backend, original P/W and account-zero
+still require native qualification. The
 [execution record](research/local-unwind-payment-proof-20261025.md) separates these gates.
 The clean 122ef ordinary debug-Host/release-Worker build completes in 238.413 s;
 its actual bundled Worker passes confined 7/1/2, with conformance 1 separately
@@ -470,7 +471,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
-| `hudi-development.json` | `parquet` and Hudi Open with candidate Data Preview/read-only Query for the narrow v6 COW profile; new Rust/provider/Some/native gates unrun. `4fc02769` [qualification](research/hudi-active-metadata-native-verification-20261027.md) remains metadata-only; `c64fb874` remains properties-only. Generate is Parquet-only; development `testControls` remain selected |
+| `hudi-development.json` | `parquet` and Hudi Open with candidate COW/MOR Data Preview/read-only Query. Coherent five-library tests868/0 and all-target strict pass; actual Some/backend, closed Worker and matched App/native qualification remain pending. `4fc02769` [qualification](research/hudi-active-metadata-native-verification-20261027.md) remains metadata-only; `c64fb874` remains properties-only. Generate is Parquet-only; development `testControls` remain selected |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |

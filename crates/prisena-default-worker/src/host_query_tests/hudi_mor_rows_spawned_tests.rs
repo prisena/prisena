@@ -1,4 +1,4 @@
-//! Ordinary generated-factory/post-Seatbelt MOR rows gate; SOURCE ONLY / UNRUN.
+//! Ordinary generated-factory/post-Seatbelt MOR rows gate; needs a matched Worker.
 //! Child of hudi_cow_rows_spawned_tests, reusing actual Host/Query/Preview/FD/
 //! shutdown helpers. Stock reads below are private verified fixture oracles only.
 use super::*;
@@ -908,7 +908,7 @@ const DELETE_ENTRIES: &[Entry] = &[
 ];
 
 #[test]
-#[ignore = "needs matched MOR hudi-development Worker/query-test-controls, two exact original ZIPs and macOS lsof; SOURCE ONLY UNRUN"]
+#[ignore = "needs matched MOR hudi-development Worker/query-test-controls, two exact original ZIPs and macOS lsof"]
 fn hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers() {
     assert!(cfg!(feature = "query-test-controls"));
     let _serialized = spawned_worker::one_spawned_worker_at_a_time();
@@ -976,7 +976,7 @@ fn hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers() {
             hosted.submit_function_query("hudi.query", &initial, "SELECT COUNT(*) AS n FROM data");
         failed_query(&hosted, &changed, "sourceChanged");
         let changed_preview = preview_job(&hosted, &initial, 0, 2);
-        failed_query(&hosted, &changed_preview, "sourceChanged");
+        failed_live_read(&hosted, &changed_preview, "sourceChanged", None);
         let (bad_session, bad_open) = mor_open(&fixture, &hosted, "h4-fresh-bad-base-page");
         assert_ne!(
             opened.overview.source_revision,
@@ -1029,7 +1029,7 @@ fn hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers() {
         );
         failed_query(&hosted, &bad_count, "hudiMalformedPhysical");
         let bad_preview = preview_job(&hosted, &bad_session, 0, 2);
-        failed_query(&hosted, &bad_preview, "hudiMalformedPhysical");
+        failed_live_read(&hosted, &bad_preview, "hudiMalformedPhysical", None);
         release(&hosted, &bad_session);
         retired_member(pid, &bad_log_identity);
         restore.recover(&original_log);

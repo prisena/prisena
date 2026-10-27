@@ -9,6 +9,7 @@ use arrow_array::RecordBatch;
 use datafusion::physical_plan::{ExecutionPlan, SendableRecordBatchStream, execute_stream};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, LocalExecutionResourceProfile,
+    PayloadMemoryError,
 };
 use prisena_parquet_admission::physical::PhysicalLimits;
 use prisena_plugin_sdk::adapter::{
@@ -16,7 +17,14 @@ use prisena_plugin_sdk::adapter::{
     QueryTableRequest, RetainedValueOwner,
 };
 use prisena_plugin_sdk::document_support::{
-    RowsWindow, decode_rows_request, encode_rows_frame_from_iter,
+    MAX_ROWS_RESPONSE_BYTES, RowsWindow, decode_rows_request,
+};
+use prisena_plugin_sdk::nested_rows_frame_funding::{
+    RowsArrayBounds, encode_staged_rows_frame_with_source_funding, rows_staging_quote,
+    staged_rows_frame_quote,
+};
+use prisena_plugin_sdk::query_funding::{
+    FundingError, QueryEncodingScope, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
 };
 use serde::Deserialize;
 use std::future::poll_fn;
@@ -87,18 +95,21 @@ struct Attempt {
     plan: Option<Arc<dyn ExecutionPlan>>,
     table: QueryTable,
     _values: RetainedValueOwner,
+    // Pure SAME original P, after every stream/provider/schema/value alias.
+    original_planning: QueryPlanningOwner,
 }
 impl Attempt {
-    fn new(table: QueryTable) -> Result<Self, AdapterFailure> {
-        let Some(values) = table.guard.retained_value_owner() else {
-            table.guard.request_stop();
+    fn new(binding: crate::row_source::LocalBinding) -> Result<Self, AdapterFailure> {
+        let Some(values) = binding.table.guard.retained_value_owner() else {
+            binding.table.guard.request_stop();
             return Err(refused("value-owner"));
         };
         Ok(Self {
             stream: None,
             plan: None,
-            table,
+            table: binding.table,
             _values: values,
+            original_planning: binding.original_planning,
         })
     }
     fn stop_execution(&mut self) {
@@ -152,6 +163,161 @@ impl Iterator for Batches<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StagingError {
+    Budget,
+    Allocation,
+    Capacity,
+}
+impl StagingError {
+    fn failure(self) -> AdapterFailure {
+        match self {
+            Self::Budget => budget("staging-storage"),
+            Self::Allocation => AdapterFailure::new("hudiPreviewAllocationFailed", "staging"),
+            Self::Capacity => refused("staging-capacity"),
+        }
+    }
+}
+fn budget(subject: &'static str) -> AdapterFailure {
+    AdapterFailure::new("hudiPreviewBudgetExceeded", subject)
+}
+fn quote_failure(error: FundingError) -> AdapterFailure {
+    match error {
+        FundingError::ControlStorage => {
+            AdapterFailure::new("hudiPreviewEncodingUnsupported", "bounded-nested-profile")
+        }
+        FundingError::Capacity | FundingError::Arithmetic => budget("encoding-quote"),
+        FundingError::ResourceContext | FundingError::Accounting | FundingError::Platform => {
+            refused("encoding-quote-context")
+        }
+    }
+}
+fn receiver_failure(error: PayloadMemoryError) -> AdapterFailure {
+    match error {
+        PayloadMemoryError::Canceled => AdapterFailure::canceled(),
+        PayloadMemoryError::Capacity => budget("result-storage"),
+        PayloadMemoryError::Closed | PayloadMemoryError::Shutdown => {
+            AdapterFailure::new("hudiPreviewResultUnavailable", "result-receiver")
+        }
+        PayloadMemoryError::Foreign | PayloadMemoryError::Invariant => {
+            refused("result-receiver-identity")
+        }
+    }
+}
+fn working_scope(
+    original: &QueryPlanningOwner,
+    actual: &LocalLiveReadContext<'_>,
+    bytes: usize,
+    subject: &'static str,
+) -> Result<QueryWorkingOwner, AdapterFailure> {
+    let mut scope = QueryEncodingScope::bind(original, actual.task_context, bytes)
+        .map_err(|_| budget(subject))?;
+    scope.enter(original, actual.task_context).map_err(|error| {
+        drop(error);
+        budget(subject)
+    })
+}
+
+/// Preview has only the native streaming source plus a LIMIT. COW's finite
+/// member/row-group population bounds empty source yields; MOR emits one
+/// selected original row per nonempty output. This conservative transport-work
+/// bound supplies no table row count and never becomes provider statistics.
+fn empty_batch_limit() -> Result<usize, AdapterFailure> {
+    PhysicalLimits::hudi_v6_cow()
+        .footer
+        .max_row_groups
+        .checked_mul(crate::cow_capture::MAX_SELECTED)
+        .filter(|n| *n != 0)
+        .ok_or_else(|| refused("empty-batch-bound"))
+}
+#[derive(Default)]
+struct StageCounts {
+    rows: usize,
+    nonempty: usize,
+    empty: usize,
+}
+impl StageCounts {
+    fn offer(
+        &mut self,
+        rows: usize,
+        limit: usize,
+        empty_limit: usize,
+    ) -> Result<bool, AdapterFailure> {
+        if rows == 0 {
+            self.empty = self
+                .empty
+                .checked_add(1)
+                .ok_or_else(|| budget("empty-batch-work"))?;
+            if self.empty > empty_limit {
+                return Err(budget("empty-batch-work"));
+            }
+            return Ok(false);
+        }
+        let total = self
+            .rows
+            .checked_add(rows)
+            .filter(|n| *n <= limit)
+            .ok_or_else(|| refused("source-row-window"))?;
+        self.nonempty = self
+            .nonempty
+            .checked_add(1)
+            .filter(|n| *n <= limit)
+            .ok_or_else(|| refused("source-batch-window"))?;
+        self.rows = total;
+        Ok(true)
+    }
+}
+/// Only this Vec's backing invoice is new staging W. The moved batches'
+/// original physical W is already attached to their buffers. Vec and every
+/// batch/array alias deallocate BEFORE this same original storage fee refunds.
+struct StagedBatches {
+    batches: Vec<RecordBatch>,
+    counts: StageCounts,
+    _storage: WorkingLease,
+}
+impl StagedBatches {
+    fn new(work: &QueryWorkingOwner, capacity: usize) -> Result<Self, StagingError> {
+        let quote = rows_staging_quote(capacity).map_err(|_| StagingError::Capacity)?;
+        let storage = work
+            .reserve(quote.scratch_bytes())
+            .map_err(|_| StagingError::Budget)?;
+        let mut staged = Self {
+            batches: Vec::new(),
+            counts: StageCounts::default(),
+            _storage: storage,
+        };
+        staged
+            .batches
+            .try_reserve_exact(capacity)
+            .map_err(|_| StagingError::Allocation)?;
+        if staged.batches.capacity() != capacity {
+            return Err(StagingError::Capacity);
+        }
+        Ok(staged)
+    }
+    fn collect(
+        &mut self,
+        mut source: impl Iterator<Item = Result<RecordBatch, AdapterFailure>>,
+        limit: usize,
+        empty_limit: usize,
+        mut checkpoint: impl FnMut() -> Result<(), AdapterFailure>,
+    ) -> Result<(), AdapterFailure> {
+        while self.counts.rows < limit {
+            checkpoint()?;
+            let Some(next) = source.next() else { break };
+            let batch = next?;
+            if self.counts.offer(batch.num_rows(), limit, empty_limit)? {
+                if self.batches.len() == self.batches.capacity() {
+                    return Err(refused("staging-capacity"));
+                }
+                // Move only. No take/slice/value reconstruction or cloning.
+                self.batches.push(batch);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Called synchronously by the generated local hook on the Worker's blocking
 /// caller. The borrowed actual runtime is already outside block_on here.
 pub(super) fn execute(
@@ -173,10 +339,13 @@ pub(super) fn execute(
         .session_id
         .as_deref()
         .ok_or_else(|| refused("session"))?;
+    // Move the already framework-owned identifier; no pre-P native String copy.
+    // Receiver/context identities were minted independently from the original
+    // dispatch and never borrow this mutable callback Job's owner field.
     let window_id = job
         .owner
         .window_id
-        .as_deref()
+        .take()
         .ok_or_else(|| refused("owner-window"))?;
     // bind derives its private policy from THIS retained Session. No arbitrary
     // QueryLimits are supplied by Preview and no stronger Session is created.
@@ -184,11 +353,29 @@ pub(super) fn execute(
         .local_execution
         .as_ref()
         .ok_or_else(|| refused("actual-local-account"))?;
-    let table = crate::row_source::bind_local(
+    let receiver = context
+        .live_read_result_receiver()
+        .ok_or_else(|| refused("result-receiver"))?;
+    let maximum = receiver
+        .frozen_bounds()
+        .payload_bytes
+        .min(MAX_ROWS_RESPONSE_BYTES);
+    if maximum != job.result_policy.payload_bytes.min(MAX_ROWS_RESPONSE_BYTES) {
+        return Err(refused("frozen-result-bounds"));
+    }
+    let capacity = usize::try_from(maximum).map_err(|_| refused("result-capacity"))?;
+    let result_quote = receiver
+        .encoded_bytes_quote(capacity)
+        .map_err(receiver_failure)?;
+    let result_permit = receiver.reserve(result_quote).map_err(receiver_failure)?;
+    let mut writer = receiver
+        .writer(&context, result_permit, capacity)
+        .map_err(|error| receiver_failure(error.error()))?;
+    let binding = crate::row_source::bind_local(
         adapter,
         session_id,
         QueryTableRequest {
-            window_id: window_id.to_owned(),
+            window_id,
             source: job.source.take(),
             credential: job.credential.take(),
             context: context.clone(),
@@ -198,8 +385,8 @@ pub(super) fn execute(
         },
         local,
     )?;
-    let mut attempt = Attempt::new(table)?;
-    let frame = (|| {
+    let mut attempt = Attempt::new(binding)?;
+    let frame = (|| -> Result<(), AdapterFailure> {
         let dataframe = actual
             .session
             .read_table(Arc::clone(&attempt.table.provider))
@@ -244,108 +431,99 @@ pub(super) fn execute(
         let stream = attempt.stream.as_mut().ok_or_else(|| refused("stream"))?;
         let schema = stream.schema();
         let columns = schema.fields().len() as u64;
-        let batches = Batches {
-            stream,
-            guard: attempt.table.guard.as_ref(),
-            actual: &actual,
-            context: &context,
-            done: false,
+        let rows_window = RowsWindow {
+            offset: window.offset,
+            limit: window.limit,
+            total: None,
+            scope: &[],
+            unavailable: None,
+            total_columns: columns,
+            annotations: &[],
+            notes: &[],
+            warnings: &[],
         };
-        // The external _values hold keeps the SAME original schema payment
-        // through this existing helper's retainer/schema/header/IPC aliases.
-        // Buffer aliases independently retain their original physical W bridge.
-        // total=None: neither declarations nor footer counts become row evidence.
-        encode_rows_frame_from_iter(
-            schema,
-            batches,
-            RowsWindow {
-                offset: window.offset,
-                limit: window.limit,
-                total: None,
-                scope: &[],
-                unavailable: None,
-                total_columns: columns,
-                annotations: &[],
-                notes: &[],
-                warnings: &[],
+        let staging_quote = rows_staging_quote(limit).map_err(quote_failure)?;
+        let staging_work = working_scope(
+            &attempt.original_planning,
+            &actual,
+            staging_quote.working_bytes(),
+            "staging-working",
+        )?;
+        let mut staged = StagedBatches::new(&staging_work, limit).map_err(StagingError::failure)?;
+        staged.collect(
+            Batches {
+                stream,
+                guard: attempt.table.guard.as_ref(),
+                actual: &actual,
+                context: &context,
+                done: false,
             },
-            job.result_policy.payload_bytes,
+            limit,
+            empty_batch_limit()?,
+            || context.check_cancelled(),
+        )?;
+        // The staged values already have source W. This next quote is a PURE
+        // borrowed bounded walk; it performs no to_data/array construction.
+        // It prices actual spans, not fixed32MiB times every IPC message.
+        let bounds = RowsArrayBounds::default();
+        let quote = staged_rows_frame_quote(&schema, &staged.batches, &rows_window, bounds)
+            .map_err(quote_failure)?;
+        let encoding_work = working_scope(
+            &attempt.original_planning,
+            &actual,
+            quote.working_bytes(),
+            "encoding-working",
+        )?;
+        // Schema P remains in Attempt. Input buffers keep physical W; this
+        // separate encoder W prepays all NEW retainer/header/IPC scratch.
+        // Final bytes are independently paid by the receiver's fixed writer.
+        encode_staged_rows_frame_with_source_funding(
+            &encoding_work,
+            schema,
+            &staged.batches,
+            rows_window,
+            bounds,
+            maximum,
+            &mut writer,
         )
     })();
     // This executes on BOTH frame success and ordinary error/cancel. First drop
     // every execution alias, then await producer/activity cleanup and Required
     // verification on the same runtime. Keep source and value grants alive.
+    let frame = frame.map_err(|original| {
+        if let Some(error) = writer.failure() {
+            receiver_failure(error)
+        } else {
+            original
+        }
+    });
     attempt.stop_execution();
     let final_result = actual
         .runtime
         .block_on(attempt.table.guard.validate_after_execution());
     let result = match frame {
         Err(original) => {
-            // Keep the original actionable row/frame/source failure; cleanup's
-            // error is destroyed while its covering guard still lives.
             drop(final_result);
             Err(original)
         }
-        Ok(bytes) => {
-            final_result?;
-            context.check_cancelled()?;
-            Ok(AdapterResult {
-                private_result: bytes.into(),
-                published_session_id: None,
-                query_run: None,
-                generation_result: None,
-            })
-        }
+        Ok(()) => final_result,
     };
     drop(attempt);
-    // Worker owns the actual task/Session/runtime join and then the Job seals
-    // account-zero before result preparation. This callback cannot assert that
-    // zero while those centrally owned constructors are still alive.
-    result
+    result?;
+    context.admit_read_completion()?;
+    let payload = writer
+        .mint(&context)
+        .map_err(|error| receiver_failure(error.error()))?;
+    // Only independently paid result bytes escape. Worker then drops its
+    // actual Task/Session, joins runtime, and checks original local account-zero.
+    Ok(AdapterResult {
+        private_result: payload,
+        published_session_id: None,
+        query_run: None,
+        generation_result: None,
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_the_explicit_preview_operation_gets_the_finite_profile() {
-        let Some(profile) = profile(OPERATION) else {
-            panic!("closed profile")
-        };
-        assert_eq!(profile.resources.memory_bytes(), LOCAL_MEMORY_BYTES);
-        assert_eq!(profile.resources.max_active(), 1);
-        assert_eq!(profile.execution.executor_threads, 1);
-        assert_eq!(profile.execution.target_partitions, 1);
-        assert_eq!(profile.execution.batch_size, 1024);
-        assert!(profile.execution.enforce_batch_size_in_joins);
-        for operation in ["hudi.open.v1", "hudi.query.v1", "parquet.preview.v1", ""] {
-            assert!(super::profile(operation).is_none());
-        }
-    }
-    #[test]
-    fn window_bounds_include_skip_and_keep_the_requested_limit_exact() {
-        let max =
-            PhysicalLimits::hudi_v6_cow().footer.max_rows * crate::cow_capture::MAX_SELECTED as u64;
-        assert_eq!(checked_window(0, 100, 100).unwrap(), (0, 100));
-        assert_eq!(
-            checked_window(max - 1, 1, 100).unwrap(),
-            ((max - 1) as usize, 1)
-        );
-        assert!(checked_window(max, 1, 100).is_err());
-        assert!(checked_window(u64::MAX, 1, 100).is_err());
-        assert!(checked_window(0, 101, 101).is_err());
-        assert!(checked_window(0, 0, 100).is_err());
-        assert!(checked_window(0, 2, 1).is_err());
-    }
-    #[test]
-    fn private_request_is_closed_and_has_no_sql_or_source_override() {
-        assert!(serde_json::from_str::<Request>("{}").is_ok());
-        for source in [
-            r#"{"sql":"select 1"}"#,
-            r#"{"source":"/tmp/table"}"#,
-            r#"{"limit":1}"#,
-        ] {
-            assert!(serde_json::from_str::<Request>(source).is_err());
-        }
-    }
-}
+#[path = "preview_tests.rs"]
+mod tests;

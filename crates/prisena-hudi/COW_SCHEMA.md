@@ -13,8 +13,10 @@ they satisfy the latest declaration. A caller-supplied boolean or arena grants
 no row authority.
 
 The admitted declaration subset contains records, arrays, string-keyed maps,
-boolean/int/long/float/double/bytes/string, date, timestamp-micros and fixed-size
-decimal(10,5) with five physical bytes. Nullable values use a two-branch,
+boolean/int/long/float/double/bytes/string, date, timestamp-micros and a fixed
+Avro decimal(10,5) declaration of size five. This is a declaration constraint;
+the native comparator and checked helper separately admit the actual physical
+representation. Nullable values use a two-branch,
 null-first union. Names/fullnames, namespaces, duplicate fields and duplicate
 definitions are checked. The subset admits at most one repeated ancestor.
 Missing defaults are allowed; an explicit null default requires a nullable field.
@@ -42,9 +44,10 @@ and surviving-capacity facts separately. Caller input and callback/error storage
 remain outside this quote. Interrupted callbacks preserve their original error.
 
 Six immutable latest commit/replace declarations bind to the existing COW fixture
-inventory. The sixteen new semantic, bound, cancellation and requested-Layout
-unit cases are source only and **uncompiled/unrun** at this preparation stage.
-Their presence is not source, native, Arrow or Query acceptance.
+inventory. These sixteen semantic/bound/cancellation/requested-Layout cases and
+the inner-declaration cases below are included in the later source-labelled
+Hudi275/0 component result. That leaf result admits no native source, Arrow,
+Some profile or Query rows; later native/helper extensions need fresh gates.
 
 ```sh
 cargo test -p prisena-hudi --locked --offline
@@ -56,9 +59,9 @@ The [execution plan](../../docs/HUDI_PLUGIN_PLAN.md) records application gates
 separately. The [native guide](../../plugins/formats/hudi/native/README.md) owns
 actual captured-source, original P/W, physical comparison and row acceptance.
 
-## Borrowed inner declarations (source candidate)
+## Borrowed inner declarations
 
-An additive, unqualified entry `inspect_inner(bytes, form, limits, checkpoint)`
+An additive entry `inspect_inner(bytes, form, limits, checkpoint)`
 borrows ORIGINAL inner Avro JSON bytes. `inner_storage_quote(input_bytes, limits)`
 is an independent prior quote: decoded-source copy0, plus the same bounded JSON
 index/nodes/names/definitions/scratch. No outer token is manufactured and no user
@@ -81,6 +84,6 @@ stripped, synthesized or normalized. Original outer behavior remains strict.
 The exact2906B official v6 type5 header contains those five empty docs and21 root
 fields. Its original raw log span[59,2965) and source/license identity are bound in
 checks/cow_schema_inner/FIXTURE_PROVENANCE.json. The14 new semantic, form, quote,
-limit, error/checkpoint and single-observer Layout cases are UNCOMPILED/UNRUN;
-original16 outer cases remain unchanged. Neither source/fixture inspection nor a
+limit, error/checkpoint and single-observer Layout cases are included in the
+same Hudi275/0 leaf component result; original16 outer cases remain unchanged. Neither source/fixture inspection nor a
 returned arena admits native capture, original C/P/W, physical schema or rows.

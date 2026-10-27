@@ -89,7 +89,10 @@ Actual funded producers receive W from that same Task/P; ranges carry Weak
 operational state and pure payment. Bare buffers retain their original W lease,
 and the canonical value owner retains original schema P without a source-capable
 Session/Task/runtime. Required changes refuse; later ordinary commits cannot
-advance the frozen recipe. There is no schema evolution/default fill or virtual
+advance the frozen recipe. `hoodie.populate.meta.fields=false` controls value
+population; the observed schema may retain the exact five-field metadata prefix
+or contain only user fields. User names, order, nullability and types still obey
+the strict comparison. There is no schema evolution/default fill or virtual
 metadata-column constructor.
 
 The combined MOR source uses the same covered input and frozen candidate,
@@ -100,19 +103,27 @@ before emitting a surviving original row. Query-wide reads share P metadata plus
 two ordinary execution windows; actual P+sum(live W) use one Task pool. Each
 row's exact slice+alias constructor payment follows buffers/errors; a bare schema
 still requires the canonical original-P owner. No failed gate falls back to COW.
-All new combined MOR paths are uncompiled/unrun; the native source map/plan
-separate implemented source from required runtime/native acceptance.
+Coherent five-library component tests pass 868/0 with all-target strict; the
+native source map/plan separate these from pending actual Some/backend,
+closed Worker and matched App/native qualification.
 
 Only Hudi Preview selects the source-only 512 MiB local Some profile (one active
 Job/thread/partition, batch size 1,024). It authenticates ordinary read_table Snapshot
 origin, dispatches/polls on the same runtime and passes the original Task Arc.
 The pre-existing pure ProviderPayment Arc enters the actual unwind slot before
-source work. Stream/plan aliases drop before source drain/final verification;
-typed-empty/schema values remain held through encoding. Worker runtime join,
-owning-payload-before-slot release and authoritative account-zero are separate
-central gates. Query continues through shared read-only SQL and Run settlement.
-All new H3 Rust/provider/Some/Layout/native paths are uncompiled/unrun; the
-`4fc02769` metadata-only native record does not qualify them. The
+source work. Preview retains the original P and uses two W invoices from that
+same P: bounded staging of at most 100 rows/nonempty batches, then the borrowed
+actual-shape encoder quote and direct encode into the real receiver's fixed
+writer. The nominal payload is minted after final read admission; no legacy
+output Vec conversion supplies it. Ordinary returns drop stream/plan aliases
+before awaiting source cleanup/final verification; typed-empty/schema values
+remain held through encoding. Unwind requests stop and uses central failure
+cleanup without claiming a successful final Required fence.
+Worker runtime join, owning-payload-before-slot release and authoritative
+account-zero are separate central gates. Query continues through shared read-only
+SQL and Run settlement. Coherent library tests and strict pass; actual H3
+Some/backend, closed Worker and matched App/native qualification remain pending.
+The `4fc02769` metadata-only native record does not qualify them. The
 [native guide](../plugins/formats/hudi/native/README.md) owns finite source/read/
 schema/ownership limits; the [plan](HUDI_PLUGIN_PLAN.md) keeps H3/H4/H6 incomplete.
 
