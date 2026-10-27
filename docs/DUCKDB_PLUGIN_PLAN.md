@@ -763,3 +763,27 @@ unchanged; the recorder uses its existing fixed neutral temporary copy.
 Other plugins' recordings are outside this change. Source/temporary/output
 identity and hashes, four actual consumption results, remaining matrices and
 the matching final confined/native application workflow must still be recorded.
+
+### P6 real Worker recording checkpoint, 2026-10-27
+
+The existing ignored recorder actually ran at clean producer
+`957601033dbec0fabfe5371eaca02f512d03fd29`, selected with only
+`plugin-duckdb,query`: exact listing one test, then one passing recording test.
+It created 29 real files (561,158 bytes): Open/index, 18 retained projections,
+three Preview windows and the same quoted three-table JOIN in collect/off
+profiles. The original fixture and every other frozen input/recording remained
+unchanged; all three owned process groups exited and the neutral source has no
+remaining FD owner. No new bundled-core compilation occurred.
+
+The first consumption run passed three tests and failed one invalid comparison
+between the source Revision and its SDK wire ID. The test-only correction uses
+the existing Query frame decoder with the actual Job, SQL and raw source
+Revision, checks the stable native target across both profiles, and retains the
+existing Evidence decoder. The corrected four tests pass with 50 assertions;
+all 29 original recording hashes and the neutral source remain unchanged. The
+first nonpass is preserved; no recording or production binding was rewritten.
+
+This closes real recording/finite consumption only. Current-main integration,
+broader checks, browser presentation and the final paired native row workflow
+remain pending. See the [recording record](research/duckdb-browser-recording-verification-20261027.md)
+for exact producer/artifact and output provenance.
