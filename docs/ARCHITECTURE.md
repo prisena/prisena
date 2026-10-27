@@ -47,9 +47,10 @@ The [current source-bound record](research/paimon-production-pk-query-verificati
 records the local #798/#802 shared-source integration and Paimon caller updates:
 shared payload carriers, compatibility with the QueryCatalog field while refusing
 an unaudited catalog, and current delegation binding to the original held source.
-Frontend build/tests and plugin checks pass. The changed ordinary Rust cohort is
-UNCOMPILED/UNRUN and not natively accepted; old private component and append
-acceptance evidence is not transferred. Preview remains None. P5/P6 remain open
+Frontend checks pass at the integration checkpoint. Source `171b9dab` passes native
+unit/strict in both modes and the full in-process Paimon Worker namespace; fresh
+ordinary Worker, confined-child and paired native checks remain pending. Old
+private component and append acceptance evidence is not transferred. Preview remains None. P5/P6 remain open
 in [the plan](PAIMON_PLUGIN_PLAN.md).
 The engine-free wire crate owns the unchanged plugin request types.
 
@@ -820,8 +821,9 @@ clones exist. Display labels cannot substitute for this identity, and no path,
 member, grant, account or descriptor is acquired by matching. Both native test
 observers forward it, preserving the #775 access observer alongside listing-only
 behavior. Actual Job/Task, Session ownership, source drain and final Required
-fences remain independent. New source/tests are UNCOMPILED_UNRUN; no format
-capability is activated.
+fences remain independent. The selected Paimon cohort has [source-bound shared
+component results](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures)
+at `30bb6e41` / `46c138f4`; these activate no format capability or native adoption.
 
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
@@ -2150,8 +2152,9 @@ ledger has64MiB/64-operation Rust operational ceilings, not a source invoice.
 Actual source stop/drain/final Required and local/Query account-zero remain before
 terminal publication. No production format opt-in, dependency, wire DTO, source
 permission or new executor is introduced. This parent slice is source-only and
-its new Rust tests are UNCOMPILED_UNRUN; current automated/native gates must bind
-the final combined source before acceptance.
+selected-cohort Rust unit results remain bound to `30bb6e41` and shared
+strict/projection to `46c138f4` in the [Paimon record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures).
+Current combined/native gates must still bind their actual source before acceptance.
 
 
 The separate source-only encoding companion uses original P and exact TaskWeak
@@ -2159,4 +2162,6 @@ through a one-use QueryEncodingScope and existing W admission. Its source-derive
 flat Rows invoice is paid before asking the bounded iterator; input buffers keep
 their original ownership and the final fixed sink keeps a distinct pure-result
 permit. This CPU path mints no source/Job/account authority or production profile.
-New companion Rust tests remain UNCOMPILED_UNRUN on the shared718 graph.
+Selected-cohort companion SDK unit results remain bound to `30bb6e41` and shared
+strict/projection to `46c138f4` in the [Paimon record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures);
+they do not qualify the final combined/native cohort.

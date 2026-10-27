@@ -284,9 +284,10 @@ qualify release distribution or unlisted row profiles.
 The normal finite PK source retains `f3260699` as a historical checkpoint. The
 [current record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
 now records local shared #798/#802 source integration and Paimon caller updates,
-with frontend build/tests and plugin checks passing. The changed ordinary
-production Rust cohort remains UNCOMPILED/UNRUN and not natively accepted.
-Normal build/Worker/native gates stay separate from private predecessor components
+with frontend checks passing at that checkpoint. Source `171b9dab` passes native
+unit/strict in both modes and the full in-process Paimon Worker namespace. A
+fresh ordinary Worker, actual confined child and paired native Query remain
+pending. These gates stay separate from private predecessor components
 and the accepted `ed2a1203` append cohort. Preview remains None; this pending
 section does not record a completed PK workflow.
 

@@ -24,8 +24,9 @@ at `ed2a1203`; that acceptance remains bound to its append source/artifacts.
 The normal entry point now implements finite primary-key MOR and the narrower
 DV profile. The [current shared-source integration](docs/research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
 includes #798/#802 and the Paimon caller updates; frontend build/tests and plugin
-checks pass. Its ordinary production Rust cohort remains **UNCOMPILED/UNRUN
-and not natively accepted**. Preview and the remaining P5/P6 scope stay
+checks pass at that checkpoint. Source `171b9dab` passes native unit/strict in both
+modes and the full in-process Paimon Worker namespace; fresh ordinary Worker,
+confined-child and paired native checks remain pending. Preview and the remaining P5/P6 scope stay
 incomplete. The [adapter guide](plugins/formats/paimon/native/README.md)
 states the exact supported profiles, refusals and pending gates.
 
@@ -138,7 +139,9 @@ capabilities from native acceptance. The default product remains Parquet.
 Paimon (`paimon-development.json`) adds bounded metadata inspection and a
 finite append Query profile with scoped `ed2a1203` native acceptance and a
 finite normal-entry PK Query implementation. The current shared-source integration
-passes frontend checks; ordinary production Rust and native gates remain unrun.
+passes frontend checks. Source `171b9dab` passes focused native unit/strict and
+in-process Paimon Worker tests; ordinary Worker, confined-child and native gates
+remain pending.
 Preview and final combined stages are tracked in the
 [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md). Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
