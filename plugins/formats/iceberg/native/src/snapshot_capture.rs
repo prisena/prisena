@@ -31,6 +31,8 @@ use super::local_reference::{ReferenceError, local_member_path};
 use super::ocf_import::{self, Control, Owned};
 use super::source_control::{OriginalCaptureControl, SourceControlFailure};
 
+#[cfg(test)]
+mod classification_tests;
 mod publication;
 pub(super) use publication::RetainedTransfer;
 #[cfg(feature = "test-support")]
@@ -372,7 +374,16 @@ impl SnapshotCaptureFailure<SourceControlFailure, CaptureReservation> {
             Cause::Cache(error) => chain(error),
             Cause::Recipe(error) => chain(error),
             Cause::Import(error) => chain(error),
-            Cause::Rows(_) => FailureClass::Unsupported,
+            Cause::Rows(error) => match error {
+                crate::row_runtime::members::Error::Current(error) => current(error),
+                crate::row_runtime::members::Error::Source(error) => FailureClass::Adapter(error),
+                crate::row_runtime::members::Error::Reference(ReferenceError::Invalid(_))
+                | crate::row_runtime::members::Error::Refused(_) => FailureClass::Unsupported,
+                crate::row_runtime::members::Error::Reference(ReferenceError::Allocation) => {
+                    FailureClass::Budget
+                }
+                crate::row_runtime::members::Error::Reference(error) => chain(error),
+            },
         }
     }
 }

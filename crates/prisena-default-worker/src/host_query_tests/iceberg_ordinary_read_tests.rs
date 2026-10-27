@@ -377,6 +377,42 @@ fn generated_ordinary_open_document_preview_and_registered_sql_share_one_capture
     assert_eq!(scalar(&decode_frame(&totals.frame).2[0], 0), 514);
 }
 #[test]
+fn generated_ordinary_missing_live_member_preserves_source_failure_without_json_fallback_and_recovers()
+ {
+    let source = body(2);
+    std::fs::remove_file(source.root.join("data/part-0.parquet")).unwrap();
+    let (hosted, seen) = normal();
+    let (job, terminal) = submit(&hosted, &source, "ordinary-missing-live-member");
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(
+        failure_code(&terminal).as_deref(),
+        Some("sourceTreeNotFound")
+    );
+    assert!(
+        terminal.result.is_none(),
+        "no JSON-only success after row capture"
+    );
+    assert!(hosted.workbench.fetch_result(&job).unwrap().is_none());
+    assert_eq!(seen.opens.load(Ordering::SeqCst), 1);
+    assert!(seen.local.lock().unwrap().is_empty());
+    assert!(seen.query.lock().unwrap().is_empty());
+    let until = Instant::now() + Duration::from_secs(5);
+    while source.descriptors() != 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        source.descriptors(),
+        0,
+        "failed Open releases actual descriptors"
+    );
+    let fresh = body(2);
+    let (session, _) = open_normal(&hosted, &fresh, "ordinary-missing-member-recovery");
+    let count = hosted.claim_function_query("iceberg.query", &session, "SELECT COUNT(*) FROM data");
+    assert_eq!(scalar(&decode_frame(&count.frame).2[0], 0), 4);
+    accounts_retired(&seen);
+    released(&hosted, &session, &fresh);
+}
+#[test]
 fn generated_ordinary_required_source_change_refuses_preview_and_sql_then_same_host_recovers() {
     let source = body(257);
     let (hosted, seen) = normal();
