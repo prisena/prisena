@@ -1,5 +1,9 @@
 # Explicit metadata source-build mode
 
+The [normal RFC4752 follow-up](rfc4752-positive/README.md) separately verifies
+layer negotiation and one confidential application record. The GSS-only GREEN
+and the compiler mode retain their original limited scopes.
+
 The separate [healthy GREEN fixture](green/README.md) now records actual metadata
 availability/freshness and one same-context confidential public message. The
 source/compiler mode below retains its narrower scope and unchanged inputs.

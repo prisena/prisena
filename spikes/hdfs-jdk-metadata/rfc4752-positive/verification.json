@@ -1,0 +1,245 @@
+{
+  "schema": "prisena-rfc4752-normal-verification-v1",
+  "status": "actual finite manually driven normal RFC4752 auth-conf exchange and one RFC4422 framed record; final PR review remains separate",
+  "historicalRun": {
+    "output": "/private/tmp/prisena-rfc4752-normal-positive-20261027-a",
+    "locationIsHistoricalNonsecretEvidence": true,
+    "startedAtUtc": "2026-10-27T13:22:02.816571+00:00",
+    "finishedAtUtc": "2026-10-27T13:22:06.292906+00:00",
+    "image": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "inputFreeze": {
+      "path": "/private/tmp/prisena-rfc4752-normal-final-inputs-20261027.json",
+      "sha256": "ad072704f91bb542e003d96ca8c60407a9b8fc0e58282dcaef18128f06230f5d"
+    },
+    "snapshotManifestSha256": "7c2a2ff803f79694f9b49b8da0cf4c9a57af25b515bd6273fa5c37a27071784a",
+    "receipts": {
+      "parent-audit.json": {
+        "bytes": 4036,
+        "sha256": "98db0d9eb94e50cae0213ca3b0d47f2f7796d691ab9274e5acff85038b11e024"
+      },
+      "controller.json": {
+        "bytes": 23021,
+        "sha256": "3e9a0a5396e374c3123ed252b4136f0632d58c539e404c0a5e050ab99a686509"
+      },
+      "fixture-result.json": {
+        "bytes": 28912,
+        "sha256": "568c5d78671c8f8f5a543c36aabaefe5533a566433f0c7e1122f2ddf33c615e9"
+      }
+    }
+  },
+  "sourceBinding": {
+    "mountedInputFiles": 22,
+    "additionalInputManifest": true,
+    "coreFiles": 14,
+    "exactExecutionAndSourceNoteSha256": {
+      "Rfc4752Positive.java": "8121ba3dd14871dea2676398745124c79be8990f36bb6c6bdeccf6a9fbf64cc4",
+      "fixture.py": "b63653252bbbb3913c14d21612837be1f4a2648bb1b7e7f98278735824d7de5d",
+      "cohort.json": "e7a1f31c2472b11f9b0601ccacbdd61a24bbf5d7162ffe7113230cbed5422aa5",
+      "SOURCE.md": "8aaf75b2afd2b41725fbe1d3be03a7d3d8eeddc8573bcf0d41e7c0eeaf914a70",
+      "run_fixture.py": "40548160913fcb1c0113ebb13dac145ebd80d60179d4ce5e20e595874f08c9c4"
+    },
+    "sourceBeforeAfterEqual": true,
+    "snapshotBeforeAfterEqual": true,
+    "coreBeforeAfterEqual": true,
+    "helperDefinitionsVerifiedBeforeImport": true,
+    "gssOnlyHistoryIsNotNewRfcEvidence": true
+  },
+  "moduleBuildB": {
+    "rootAuditSha256": "271caa53370a91c8d6b8f73aba98809dc21ddc4bf3f00d07c64cbe935fbd33eb",
+    "compilerReceiptSha256": "574c871bf07745d4660c969b1b4265a6f897384d8ae17111a12826ebfd755b0f",
+    "sourceChangesSha256": "8e1de64bdc3cc67c486b9db3a2163f0a96d879ccce7819488bac989305d43774",
+    "sourceFreezeSha256": "b53938738733ae4201e3f847914770c54c9dcc194d60465b38bb64357fd2de46",
+    "moduleJarSha256": {
+      "java.security.jgss": "13863b7f1a987c3c1972c1e9f094eb223b85bd450136728435621d61c20578ee",
+      "jdk.security.jgss": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85"
+    }
+  },
+  "actualPublicConsumer": {
+    "schema": "prisena-rfc4752-normal-positive-v1",
+    "passed": true,
+    "healthyEstablished": true,
+    "metadataVerified": true,
+    "emptySaslResponseConsumed": true,
+    "finalClientOutputWasNull": true,
+    "finalClientOutputBytes": 0,
+    "layerNegotiated": true,
+    "selfAuthorized": true,
+    "controlPropertiesVerified": true,
+    "metadataAfterLayerVerified": true,
+    "messageVerified": true,
+    "applicationPropertiesVerified": true,
+    "postMessageMetadataVerified": true,
+    "metadataQueries": 3,
+    "controlWrapCalls": 2,
+    "controlUnwrapCalls": 2,
+    "applicationWrapCalls": 1,
+    "applicationUnwrapCalls": 1,
+    "offerTokenBytes": 44,
+    "selectionTokenBytes": 44,
+    "wrappedTokenBytes": 104,
+    "applicationRecordBytes": 108,
+    "serverReceiveMax": 65536,
+    "clientReceiveMax": 32768,
+    "clientSendPlaintextLimit": 65455,
+    "serverSendPlaintextLimit": 32687,
+    "publicMessageBytes": 32,
+    "metadata": [
+      1,
+      1,
+      1,
+      20,
+      32,
+      1,
+      62,
+      62,
+      0
+    ],
+    "cleanupReturned": true,
+    "stage": "rfc4752-positive-observed",
+    "failureType": "",
+    "gssMajor": -1,
+    "gssMinor": -1,
+    "processingCalls": 3,
+    "aggregateTokenBytes": 976
+  },
+  "normalProtocolChoices": {
+    "layer": 4,
+    "serverOfferPlaintextHex": "04010000",
+    "clientSelectionPlaintextHex": "04008000",
+    "authorizationSuffixBytes": 0,
+    "defaultSelfAuthorization": "only exact actually checked GSS source principal",
+    "negotiationPrivacy": false,
+    "applicationPrivacy": true,
+    "qop": 0,
+    "supplementaryFlagsRequiredClear": true,
+    "applicationDirection": "acceptor-to-initiator",
+    "recordPrefixBytes": 4,
+    "negotiatedCapExcludesPrefix": true
+  },
+  "observedProtectionKeyRole": {
+    "value": 1,
+    "meaning": "INITIATOR_SUBKEY",
+    "allRolesQualified": false
+  },
+  "actualClassModuleOrigins": {
+    "sun.security.jgss.krb5.Krb5Context": "file:/input/modules/java.security.jgss-prototype.jar",
+    "com.sun.security.jgss.InquireType": "file:/input/modules/jdk.security.jgss-prototype.jar",
+    "sun.security.jgss.GSSManagerImpl": "jrt:/java.security.jgss",
+    "sun.security.jgss.krb5.Krb5MechFactory": "jrt:/java.security.jgss",
+    "com.sun.security.auth.module.Krb5LoginModule": "jrt:/jdk.security.auth"
+  },
+  "actualConsumerClasses": {
+    "Rfc4752Positive$FixtureConfiguration.class": {
+      "sha256": "ffa63eadbdfae281fe5dab53e6d901888eadee6cca80535821222d2525abd737",
+      "bytes": 2016
+    },
+    "Rfc4752Positive.class": {
+      "sha256": "a86509c8fe20007fe82bf01695c0125c2603616737abbfc413be62b44e19e003",
+      "bytes": 21041
+    }
+  },
+  "actualChildRetirement": [
+    {
+      "role": "consumer-compile",
+      "pid": 8,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "database-create",
+      "pid": 22,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "client-add",
+      "pid": 23,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "client-export",
+      "pid": 24,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "acceptor-add",
+      "pid": 25,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "acceptor-export",
+      "pid": 26,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "kdc",
+      "pid": 27,
+      "exitCode": 0,
+      "waited": true
+    },
+    {
+      "role": "rfc4752-java",
+      "pid": 28,
+      "exitCode": 0,
+      "waited": true
+    }
+  ],
+  "forcedKillObserved": false,
+  "actualKdcPidOwnedSockets": [
+    {
+      "protocol": "udp",
+      "local": "0100007F:EF05",
+      "remote": "00000000:0000",
+      "state": "07",
+      "inode": "12372"
+    },
+    {
+      "protocol": "tcp",
+      "local": "0100007F:EF05",
+      "remote": "00000000:0000",
+      "state": "0A",
+      "inode": "12373"
+    }
+  ],
+  "artifactChecks": {
+    "inputAndBindingsBeforeAfterEqual": true,
+    "runtimeToolsStaticCandidatesBeforeAfterEqual": true,
+    "consumerClassesBeforeAfterEqual": true,
+    "sourceToolsModulesClassesStable": true
+  },
+  "actualRetirement": {
+    "allOwnedChildrenWaited": true,
+    "allOwnedChildrenExitedZero": true,
+    "privateStateRemovedAfterAllActualWaits": true,
+    "normalContainerExit": true,
+    "ownedDockerWaitRemoveExplicitAbsence": true,
+    "privateDockerConfigRemoved": true
+  },
+  "scopeHistory": {
+    "originalRequirement": "normal RFC4752 auth-conf exchange on metadata-observed contexts from hdfs-gss-provider-options-20261027.md",
+    "priorGreenScope": "remains GSS-only; no RFC layer-negotiation evidence is retroactively transferred",
+    "newOutcomeRecord": "source/driver/cohort remain byte-exact; actual protocol outcomes are recorded here",
+    "newRunForThisDocumentation": false
+  },
+  "unqualified": {
+    "stockSaslClientServer": true,
+    "generalInteroperability": true,
+    "fullAuthenticationSourceNativeClosure": true,
+    "hadoopRpcDataNode": true,
+    "ordinaryClientCoexistence": true,
+    "allProtectionKeyAndCredentialRoles": true,
+    "adverseOrStoppedValidation": true,
+    "allocationFunding": true,
+    "credentialErasure": true,
+    "applicationRuntimeOrDistributionAdoption": true
+  }
+}

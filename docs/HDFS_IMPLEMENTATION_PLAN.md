@@ -93,6 +93,16 @@ effective services/no held delegation, independent caller arrays and one normal
 artifact/child/container receipts qualify this finite metadata question only;
 full authentication, actual dual-listener and application gates remain open.
 
+The original finite proposal additionally required normal RFC4752 layer
+negotiation. The [separate protocol fixture](../spikes/hdfs-jdk-metadata/rfc4752-positive/README.md)
+now passes that already-authorized item: empty final adapter response,
+integrity-protected auth-conf-only selection, opposite wrapped-token maxima and
+one correctly prefixed confidential32-byte record with coherent metadata on the
+same actual contexts. The earlier GSS-only result retains its narrower scope.
+Actual DataNode/ordinary coexistence, full authentication/resource closure and
+application adoption remain open. A further maintained-runtime direction must
+remain a human choice beyond the limited prototype.
+
 ## Staged implementation
 
 Each stage ends with a focused, reviewable PR. A checked library API or fixture pass does not by itself qualify its application caller. Implement only a selected route, preserve unrelated user changes, and run the smallest complete affected verification matrix before merge.

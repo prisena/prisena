@@ -242,6 +242,14 @@ now passes actual strict metadata/fresh-array and one same-context confidential
 message checks. This finite metadata result supplies no ordinary-client, SASL,
 DataNode listener, production credential handoff or native application acceptance.
 
+The [normal RFC4752 follow-up](../spikes/hdfs-jdk-metadata/rfc4752-positive/README.md)
+now verifies the original finite proposal's missing layer offer/selection and
+one confidential RFC4422 application record on those same real contexts. It is
+a manually driven normal mechanism proof with actual MessageProp/peer-limit and
+source/artifact/retirement evidence. It does not qualify stock SASL success-PDU,
+Hadoop listener/coexistence, full authentication/resource or native product gates.
+The earlier GSS-only record is preserved without relabelling.
+
 ## Excluded component prerequisites
 
 The [component source tree](../spikes/hdfs-dn-coexistence/README.md) now contains
