@@ -57,6 +57,7 @@ fn scan(
 
 #[test]
 fn native_streaming_preserves_primitive_extrema_nulls_string_nul_blob_and_timestamp_units() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE t AS SELECT true AS b, '-128'::TINYINT AS i8, '-32768'::SMALLINT AS i16, '-2147483648'::INTEGER AS i32, '-9223372036854775808'::BIGINT AS i64, 255::UTINYINT AS u8, 65535::USMALLINT AS u16, 4294967295::UINTEGER AS u32, 18446744073709551615::UBIGINT AS u64, 1.25::FLOAT AS f32, -2.5::DOUBLE AS f64, 'a'||chr(0)||'β' AS s, from_hex('00ff00') AS blob, DATE '1970-01-03' AS d, '1970-01-01 00:00:02'::TIMESTAMP_S AS ts, '1970-01-01 00:00:02.003'::TIMESTAMP_MS AS tm, '1970-01-01 00:00:02.003004'::TIMESTAMP AS tu, '1970-01-01 00:00:02.003004005'::TIMESTAMP_NS AS tn, '1970-01-01 00:00:02+00'::TIMESTAMPTZ AS tz; INSERT INTO t VALUES(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)",
         |database, control| {
@@ -112,6 +113,7 @@ fn native_streaming_preserves_primitive_extrema_nulls_string_nul_blob_and_timest
 
 #[test]
 fn native_special_floats_false_and_empty_values_match_persisted_capi_vectors() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE special(id INTEGER,f32 FLOAT,f64 DOUBLE,b BOOLEAN,s VARCHAR,blob BLOB); INSERT INTO special VALUES (0,'NaN'::FLOAT,'NaN'::DOUBLE,false,'',from_hex('')),(1,'Infinity'::FLOAT,'Infinity'::DOUBLE,true,'β',from_hex('00ff00')),(2,'-Infinity'::FLOAT,'-Infinity'::DOUBLE,false,'a'||chr(0)||'β',from_hex('ff')),(3,'-0'::FLOAT,'-0'::DOUBLE,true,'',from_hex('')),(4,'0'::FLOAT,'0'::DOUBLE,false,'',from_hex('')),(5,NULL,NULL,NULL,NULL,NULL)",
         |database, control| {
@@ -251,6 +253,7 @@ fn native_special_floats_false_and_empty_values_match_persisted_capi_vectors() {
 #[test]
 fn actual_projection_skips_huge_unselected_values_reorders_duplicates_and_preserves_zero_column_counts()
  {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE t AS SELECT i::INTEGER AS i, repeat('x',4097) AS huge FROM range(5000) r(i)",
         |database, control| {
@@ -294,6 +297,7 @@ fn actual_projection_skips_huge_unselected_values_reorders_duplicates_and_preser
 
 #[test]
 fn thirty_three_duplicate_ordinals_fit_one_funded_schema_and_retire_all_original_anchors() {
+    let _native_test_guard = native_fixture_guard();
     struct Keeper(Arc<AtomicUsize>);
     impl Drop for Keeper {
         fn drop(&mut self) {
@@ -352,6 +356,7 @@ fn thirty_three_duplicate_ordinals_fit_one_funded_schema_and_retire_all_original
 
 #[test]
 fn partial_chunk_copy_obeys_combined_buffer_capacity_and_empty_tables_are_real_eof() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE t AS SELECT i::BIGINT AS a, i::BIGINT AS b FROM range(100) r(i); CREATE TABLE empty(i INTEGER)",
         |database, control| {
@@ -377,6 +382,7 @@ fn partial_chunk_copy_obeys_combined_buffer_capacity_and_empty_tables_are_real_e
 
 #[test]
 fn sixty_four_nullable_wide_columns_split_a_native_vector_before_the_one_mib_cap() {
+    let _native_test_guard = native_fixture_guard();
     let columns = (0..64)
         .map(|i| format!("NULL::BIGINT AS c{i}"))
         .collect::<Vec<_>>()
@@ -419,6 +425,7 @@ fn sixty_four_nullable_wide_columns_split_a_native_vector_before_the_one_mib_cap
 
 #[test]
 fn whole_table_policy_refuses_generated_views_and_unsupported_types_before_prepare() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE generated(i INTEGER,g INTEGER GENERATED ALWAYS AS(i+1));CREATE TABLE nested(i INTEGER,a INTEGER[]);CREATE VIEW v AS SELECT 1 AS i",
         |database, control| {
@@ -434,6 +441,7 @@ fn whole_table_policy_refuses_generated_views_and_unsupported_types_before_prepa
 
 #[test]
 fn ordinary_persisted_default_sequence_is_not_evaluated_by_fixed_column_projection() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE SEQUENCE seq START 5;CREATE TABLE t(i BIGINT DEFAULT nextval('seq'));INSERT INTO t DEFAULT VALUES",
         |database, control| {
@@ -475,6 +483,7 @@ fn ordinary_persisted_default_sequence_is_not_evaluated_by_fixed_column_projecti
 
 #[test]
 fn nonfinite_date_and_timestamp_are_explicitly_unavailable() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE d AS SELECT DATE 'infinity' AS value;CREATE TABLE t AS SELECT TIMESTAMP '-infinity' AS value",
         |database, control| {
@@ -493,6 +502,7 @@ fn nonfinite_date_and_timestamp_are_explicitly_unavailable() {
 
 #[test]
 fn independent_scan_connections_progress_with_live_batches_and_fail_closed_at_the_finite_cap() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE t AS SELECT i::BIGINT AS i FROM range(5000) r(i)",
         |database, control| {
@@ -526,6 +536,7 @@ fn independent_scan_connections_progress_with_live_batches_and_fail_closed_at_th
 
 #[test]
 fn exact_weak_stop_generation_does_not_cancel_another_or_later_connection() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE t AS SELECT i::INTEGER AS i FROM range(5000) r(i)",
         |database, control| {
@@ -562,6 +573,7 @@ fn exact_weak_stop_generation_does_not_cancel_another_or_later_connection() {
 
 #[test]
 fn every_cooperative_scan_fence_preserves_cleanup_and_allows_a_fresh_execution() {
+    let _native_test_guard = native_fixture_guard();
     with_database(
         "CREATE TABLE t AS SELECT 7::INTEGER AS i",
         |database, base| {
@@ -621,6 +633,7 @@ fn every_cooperative_scan_fence_preserves_cleanup_and_allows_a_fresh_execution()
 
 #[test]
 fn checkpoint_unwind_preserves_owned_native_out_handles_and_the_original_panic() {
+    let _native_test_guard = native_fixture_guard();
     const SQL: &str = "CREATE TABLE t AS SELECT 7::INTEGER AS i";
     let total = AtomicUsize::new(0);
     with_database(SQL, |database, base| {
@@ -707,6 +720,7 @@ fn checkpoint_unwind_preserves_owned_native_out_handles_and_the_original_panic()
 
 #[test]
 fn native_rows_keep_the_original_opened_inode_after_rename_over_and_unlink() {
+    let _native_test_guard = native_fixture_guard();
     let temporary = tempfile::tempdir().unwrap();
     let path = temporary.path().join("selected.duckdb");
     let replacement = temporary.path().join("replacement.duckdb");
@@ -749,6 +763,7 @@ fn native_rows_keep_the_original_opened_inode_after_rename_over_and_unlink() {
 
 #[test]
 fn already_paid_empty_stream_schema_needs_no_first_fetch_and_outlives_closed_cursor() {
+    let _native_test_guard = native_fixture_guard();
     with_database("CREATE TABLE empty(i INTEGER)", |database, control| {
         let (mut cursor, retirement) =
             scan(database, "empty", &[0], ScanLimits::default(), control);
@@ -767,6 +782,7 @@ fn already_paid_empty_stream_schema_needs_no_first_fetch_and_outlives_closed_cur
 
 #[test]
 fn dead_stop_control_keeps_payment_but_releases_the_original_database_and_source() {
+    let _native_test_guard = native_fixture_guard();
     struct Keeper(Arc<AtomicUsize>);
     impl Drop for Keeper {
         fn drop(&mut self) {

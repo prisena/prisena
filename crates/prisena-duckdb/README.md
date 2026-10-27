@@ -224,6 +224,11 @@ cargo test --locked -p prisena-duckdb --features native
 cargo clippy --locked -p prisena-duckdb --features native --all-targets -- -D warnings
 ```
 
+Independent native fixtures share a test-only admission mutex so the default
+parallel harness does not consume the four-database process limit across
+unrelated cases. Each test keeps its original internal scan/interrupt
+concurrency, cap refusals and cleanup assertions.
+
 Use one isolated target and the exact compiler/build environment when running
 the expensive native build. `build.rs` records target/profile/DEBUG/header and
 compiler arguments in its `OUT_DIR/native-cohort.txt`. Native fixture tests
