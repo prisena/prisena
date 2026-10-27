@@ -60,7 +60,7 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-pub(crate) const WARNING: &str = "Open captures a fixed Snapshot or explicit schema-only state, exact schemas and bounded manifest metadata without reading data or deletion-vector payloads. Read-only SQL supports the admitted finite append and primary-key profiles; unsupported profiles remain metadata-only and Preview remains unadmitted.";
+pub(crate) const WARNING: &str = "Open captures metadata for a fixed Snapshot or schema-only state without reading data or deletion-vector payloads. Read-only SQL supports finite append/primary-key profiles; unsupported profiles remain metadata-only. Preview remains unadmitted.";
 
 /// Caller-paid Rust-only observations from the existing private PK test slot.
 /// Fixed scalars carry no Task, source, owner, permission or additional credit.
