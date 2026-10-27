@@ -1,0 +1,786 @@
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/net/TcpPeerServer.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/net/TcpPeerServer.java
+@@ -20,6 +20,7 @@
+ import java.io.IOException;
+ import java.net.InetSocketAddress;
+ import java.net.ServerSocket;
++import java.net.Socket;
+ import java.net.SocketTimeoutException;
+ import java.nio.channels.ServerSocketChannel;
+ 
+@@ -35,6 +36,7 @@
+   static final Logger LOG = LoggerFactory.getLogger(TcpPeerServer.class);
+ 
+   private final ServerSocket serverSocket;
++  private volatile Socket unresolvedAcceptedSocket;
+ 
+   /**
+    * Create a non-secure TcpPeerServer.
+@@ -50,6 +52,26 @@
+     this.serverSocket = (socketWriteTimeout > 0) ?
+           ServerSocketChannel.open().socket() : new ServerSocket();
+     Server.bind(serverSocket, bindAddr, backlogLength);
++  }
++
++  private TcpPeerServer(ServerSocket unbound) {
++    this.serverSocket = unbound;
++  }
++
++  /** The development group retains the returned unbound owner before bind can fail. */
++  public static TcpPeerServer createUnboundForPrisena(int socketWriteTimeout) throws IOException {
++    if (socketWriteTimeout <= 0) throw new IOException("NIO TCP write-timeout support required");
++    return new TcpPeerServer(ServerSocketChannel.open().socket());
++  }
++
++  public void bindForPrisena(InetSocketAddress address, int backlog) throws IOException {
++    if (serverSocket.isBound() || serverSocket.isClosed()) throw new IOException("fresh TCP bind owner required");
++    Server.bind(serverSocket, address, backlog);
++  }
++
++  public void setAcceptTimeoutForPrisena(int millis) throws IOException {
++    if (millis < 1 || millis > 1000) throw new IOException("bounded TCP accept timeout required");
++    serverSocket.setSoTimeout(millis);
+   }
+ 
+   /**
+@@ -82,8 +104,21 @@
+ 
+   @Override
+   public Peer accept() throws IOException, SocketTimeoutException {
+-    Peer peer = DFSUtilClient.peerFromSocket(serverSocket.accept());
+-    return peer;
++    if (unresolvedAcceptedSocket != null) throw new IOException("accepted socket close remains uncertain");
++    Socket accepted = serverSocket.accept();
++    try {
++      return DFSUtilClient.peerFromSocket(accepted);
++    } catch (IOException | RuntimeException | Error failure) {
++      // DFSUtilClient already attempts close in its failure finally. Its helper
++      // does not return that close outcome. Never retry and overwrite uncertainty.
++      unresolvedAcceptedSocket = accepted;
++      throw failure;
++    }
++  }
++
++  /** Persistent observation only; never retries an uncertain accepted-Socket close. */
++  public boolean hasUnresolvedConversionCloseForPrisena() {
++    return unresolvedAcceptedSocket != null;
+   }
+ 
+   @Override
+@@ -93,11 +128,8 @@
+   
+   @Override
+   public void close() throws IOException {
+-    try {
+-      serverSocket.close();
+-    } catch(IOException e) {
+-      LOG.error("error closing TcpPeerServer: ", e);
+-    }
++    serverSocket.close();
++    if (unresolvedAcceptedSocket != null) throw new IOException("accepted socket close remains uncertain");
+   }
+ 
+   @Override
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocol/datatransfer/Receiver.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocol/datatransfer/Receiver.java
+@@ -149,6 +149,11 @@
+   /** Receive OP_READ_BLOCK */
+   private void opReadBlock() throws IOException {
+     OpReadBlockProto proto = OpReadBlockProto.parseFrom(vintPrefixed(in));
++    processReadBlock(proto);
++  }
++
++  /** Trusted decoded READ_BLOCK handoff; callers own any prior wire admission. */
++  protected final void processReadBlock(OpReadBlockProto proto) throws IOException {
+     TraceScope traceScope = continueTraceSpan(proto.getHeader(),
+         proto.getClass().getSimpleName());
+     try {
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataNode.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataNode.java
+@@ -402,6 +402,8 @@
+   final AtomicInteger xmitsInProgress = new AtomicInteger();
+   Daemon dataXceiverServer = null;
+   DataXceiverServer xserver = null;
++  private final UserGroupInformation prisenaCapturedLogin;
++  private PrisenaDualTransferServer prisenaTransfers;
+   Daemon localDataXceiverServer = null;
+   ShortCircuitRegistry shortCircuitRegistry = null;
+   ThreadGroup threadGroup = null;
+@@ -501,6 +503,7 @@
+   @InterfaceAudience.LimitedPrivate("HDFS")
+   DataNode(final Configuration conf) throws DiskErrorException {
+     super(conf);
++    this.prisenaCapturedLogin = null;
+     this.tracer = createTracer(conf);
+     this.fileIoProvider = new FileIoProvider(conf, this);
+     this.fileDescriptorPassingDisabledReason = null;
+@@ -533,99 +536,125 @@
+            final List<StorageLocation> dataDirs,
+            final StorageLocationChecker storageLocationChecker,
+            final SecureResources resources) throws IOException {
++    this(conf, dataDirs, storageLocationChecker, resources, null);
++  }
++
++  private DataNode(final Configuration conf,
++           final List<StorageLocation> dataDirs,
++           final StorageLocationChecker storageLocationChecker,
++           final SecureResources resources,
++           final UserGroupInformation capturedLogin) throws IOException {
+     super(conf);
+-    this.tracer = createTracer(conf);
+-    this.fileIoProvider = new FileIoProvider(conf, this);
+-    this.dataSetLockManager = new DataSetLockManager(conf, this);
+-    this.blockScanner = new BlockScanner(this);
+-    this.lastDiskErrorCheck = 0;
+-    this.maxNumberOfBlocksToLog = conf.getLong(DFS_MAX_NUM_BLOCKS_TO_LOG_KEY,
+-        DFS_MAX_NUM_BLOCKS_TO_LOG_DEFAULT);
+-
+-    this.usersWithLocalPathAccess = Arrays.asList(
+-        conf.getTrimmedStrings(DFSConfigKeys.DFS_BLOCK_LOCAL_PATH_ACCESS_USER_KEY));
+-    this.connectToDnViaHostname = conf.getBoolean(
+-        DFSConfigKeys.DFS_DATANODE_USE_DN_HOSTNAME,
+-        DFSConfigKeys.DFS_DATANODE_USE_DN_HOSTNAME_DEFAULT);
+-    this.supergroup = conf.get(DFSConfigKeys.DFS_PERMISSIONS_SUPERUSERGROUP_KEY,
+-        DFSConfigKeys.DFS_PERMISSIONS_SUPERUSERGROUP_DEFAULT);
+-    this.isPermissionEnabled = conf.getBoolean(
+-        DFSConfigKeys.DFS_PERMISSIONS_ENABLED_KEY,
+-        DFSConfigKeys.DFS_PERMISSIONS_ENABLED_DEFAULT);
+-    this.pipelineSupportECN = conf.getBoolean(
+-        DFSConfigKeys.DFS_PIPELINE_ECN_ENABLED,
+-        DFSConfigKeys.DFS_PIPELINE_ECN_ENABLED_DEFAULT);
+-    this.pipelineSupportSlownode = conf.getBoolean(
+-        DFSConfigKeys.DFS_PIPELINE_SLOWNODE_ENABLED,
+-        DFSConfigKeys.DFS_PIPELINE_SLOWNODE_ENABLED_DEFAULT);
+-
+-    confVersion = "core-" +
+-        conf.get("hadoop.common.configuration.version", "UNSPECIFIED") +
+-        ",hdfs-" +
+-        conf.get("hadoop.hdfs.configuration.version", "UNSPECIFIED");
+-
+-    this.volumeChecker = new DatasetVolumeChecker(conf, new Timer());
+-    this.xferService =
+-        HadoopExecutors.newCachedThreadPool(new Daemon.DaemonFactory());
+-
+-    // Determine whether we should try to pass file descriptors to clients.
+-    if (conf.getBoolean(HdfsClientConfigKeys.Read.ShortCircuit.KEY,
+-              HdfsClientConfigKeys.Read.ShortCircuit.DEFAULT)) {
+-      String reason = DomainSocket.getLoadingFailureReason();
+-      if (reason != null) {
+-        LOG.warn("File descriptor passing is disabled because {}", reason);
+-        this.fileDescriptorPassingDisabledReason = reason;
++    this.prisenaCapturedLogin = capturedLogin;
++    // The enabled group remains in one rollback transaction through every
++    // constructor initialization, including all work after startDataNode.
++    try {
++      this.tracer = createTracer(conf);
++      this.fileIoProvider = new FileIoProvider(conf, this);
++      this.dataSetLockManager = new DataSetLockManager(conf, this);
++      this.blockScanner = new BlockScanner(this);
++      this.lastDiskErrorCheck = 0;
++      this.maxNumberOfBlocksToLog = conf.getLong(DFS_MAX_NUM_BLOCKS_TO_LOG_KEY,
++          DFS_MAX_NUM_BLOCKS_TO_LOG_DEFAULT);
++
++      this.usersWithLocalPathAccess = Arrays.asList(
++          conf.getTrimmedStrings(DFSConfigKeys.DFS_BLOCK_LOCAL_PATH_ACCESS_USER_KEY));
++      this.connectToDnViaHostname = conf.getBoolean(
++          DFSConfigKeys.DFS_DATANODE_USE_DN_HOSTNAME,
++          DFSConfigKeys.DFS_DATANODE_USE_DN_HOSTNAME_DEFAULT);
++      this.supergroup = conf.get(DFSConfigKeys.DFS_PERMISSIONS_SUPERUSERGROUP_KEY,
++          DFSConfigKeys.DFS_PERMISSIONS_SUPERUSERGROUP_DEFAULT);
++      this.isPermissionEnabled = conf.getBoolean(
++          DFSConfigKeys.DFS_PERMISSIONS_ENABLED_KEY,
++          DFSConfigKeys.DFS_PERMISSIONS_ENABLED_DEFAULT);
++      this.pipelineSupportECN = conf.getBoolean(
++          DFSConfigKeys.DFS_PIPELINE_ECN_ENABLED,
++          DFSConfigKeys.DFS_PIPELINE_ECN_ENABLED_DEFAULT);
++      this.pipelineSupportSlownode = conf.getBoolean(
++          DFSConfigKeys.DFS_PIPELINE_SLOWNODE_ENABLED,
++          DFSConfigKeys.DFS_PIPELINE_SLOWNODE_ENABLED_DEFAULT);
++
++      confVersion = "core-" +
++          conf.get("hadoop.common.configuration.version", "UNSPECIFIED") +
++          ",hdfs-" +
++          conf.get("hadoop.hdfs.configuration.version", "UNSPECIFIED");
++
++      this.volumeChecker = new DatasetVolumeChecker(conf, new Timer());
++      this.xferService =
++          HadoopExecutors.newCachedThreadPool(new Daemon.DaemonFactory());
++
++      // Determine whether we should try to pass file descriptors to clients.
++      if (conf.getBoolean(HdfsClientConfigKeys.Read.ShortCircuit.KEY,
++                HdfsClientConfigKeys.Read.ShortCircuit.DEFAULT)) {
++        String reason = DomainSocket.getLoadingFailureReason();
++        if (reason != null) {
++          LOG.warn("File descriptor passing is disabled because {}", reason);
++          this.fileDescriptorPassingDisabledReason = reason;
++        } else {
++          LOG.info("File descriptor passing is enabled.");
++          this.fileDescriptorPassingDisabledReason = null;
++        }
+       } else {
+-        LOG.info("File descriptor passing is enabled.");
+-        this.fileDescriptorPassingDisabledReason = null;
+-      }
+-    } else {
+-      this.fileDescriptorPassingDisabledReason =
+-          "File descriptor passing was not configured.";
+-      LOG.debug(this.fileDescriptorPassingDisabledReason);
+-    }
+-
+-    this.socketFactory = NetUtils.getDefaultSocketFactory(conf);
+-
+-    try {
+-      hostName = getHostName(conf);
+-      LOG.info("Configured hostname is {}", hostName);
+-      startDataNode(dataDirs, resources);
+-    } catch (IOException ie) {
+-      shutdown();
+-      throw ie;
+-    }
+-    final int dncCacheMaxSize =
+-        conf.getInt(DFS_DATANODE_NETWORK_COUNTS_CACHE_MAX_SIZE_KEY,
+-            DFS_DATANODE_NETWORK_COUNTS_CACHE_MAX_SIZE_DEFAULT) ;
+-    datanodeNetworkCounts =
+-        CacheBuilder.newBuilder()
+-            .maximumSize(dncCacheMaxSize)
+-            .build(new CacheLoader<String, Map<String, Long>>() {
+-              @Override
+-              public Map<String, Long> load(String key) {
+-                final Map<String, Long> ret = new ConcurrentHashMap<>();
+-                ret.put(NETWORK_ERRORS, 0L);
+-                return ret;
+-              }
+-            });
+-
+-    initOOBTimeout();
+-    this.storageLocationChecker = storageLocationChecker;
+-    long ecReconstuctReadBandwidth = conf.getLongBytes(
+-        DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_READ_BANDWIDTHPERSEC_KEY,
+-        DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_READ_BANDWIDTHPERSEC_DEFAULT);
+-    long ecReconstuctWriteBandwidth = conf.getLongBytes(
+-        DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_WRITE_BANDWIDTHPERSEC_KEY,
+-        DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_WRITE_BANDWIDTHPERSEC_DEFAULT);
+-    this.ecReconstuctReadThrottler = ecReconstuctReadBandwidth > 0 ?
+-        new DataTransferThrottler(100, ecReconstuctReadBandwidth) : null;
+-    this.ecReconstuctWriteThrottler = ecReconstuctWriteBandwidth > 0 ?
+-        new DataTransferThrottler(100, ecReconstuctWriteBandwidth) : null;
+-    double congestionRationTmp = conf.getDouble(DFSConfigKeys.DFS_PIPELINE_CONGESTION_RATIO,
+-        DFSConfigKeys.DFS_PIPELINE_CONGESTION_RATIO_DEFAULT);
+-    this.congestionRatio = congestionRationTmp > 0 ?
+-        congestionRationTmp : DFSConfigKeys.DFS_PIPELINE_CONGESTION_RATIO_DEFAULT;
++        this.fileDescriptorPassingDisabledReason =
++            "File descriptor passing was not configured.";
++        LOG.debug(this.fileDescriptorPassingDisabledReason);
++      }
++
++      this.socketFactory = NetUtils.getDefaultSocketFactory(conf);
++
++      try {
++        hostName = getHostName(conf);
++        LOG.info("Configured hostname is {}", hostName);
++        startDataNode(dataDirs, resources);
++      } catch (IOException ie) {
++        // Retain the original stock-only cleanup boundary. Enabled rollback is outermost.
++        if (prisenaTransfers == null) shutdown();
++        throw ie;
++      }
++      final int dncCacheMaxSize =
++          conf.getInt(DFS_DATANODE_NETWORK_COUNTS_CACHE_MAX_SIZE_KEY,
++              DFS_DATANODE_NETWORK_COUNTS_CACHE_MAX_SIZE_DEFAULT) ;
++      datanodeNetworkCounts =
++          CacheBuilder.newBuilder()
++              .maximumSize(dncCacheMaxSize)
++              .build(new CacheLoader<String, Map<String, Long>>() {
++                @Override
++                public Map<String, Long> load(String key) {
++                  final Map<String, Long> ret = new ConcurrentHashMap<>();
++                  ret.put(NETWORK_ERRORS, 0L);
++                  return ret;
++                }
++              });
++
++      initOOBTimeout();
++      this.storageLocationChecker = storageLocationChecker;
++      long ecReconstuctReadBandwidth = conf.getLongBytes(
++          DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_READ_BANDWIDTHPERSEC_KEY,
++          DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_READ_BANDWIDTHPERSEC_DEFAULT);
++      long ecReconstuctWriteBandwidth = conf.getLongBytes(
++          DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_WRITE_BANDWIDTHPERSEC_KEY,
++          DFSConfigKeys.DFS_DATANODE_EC_RECONSTRUCT_WRITE_BANDWIDTHPERSEC_DEFAULT);
++      this.ecReconstuctReadThrottler = ecReconstuctReadBandwidth > 0 ?
++          new DataTransferThrottler(100, ecReconstuctReadBandwidth) : null;
++      this.ecReconstuctWriteThrottler = ecReconstuctWriteBandwidth > 0 ?
++          new DataTransferThrottler(100, ecReconstuctWriteBandwidth) : null;
++      double congestionRationTmp = conf.getDouble(DFSConfigKeys.DFS_PIPELINE_CONGESTION_RATIO,
++          DFSConfigKeys.DFS_PIPELINE_CONGESTION_RATIO_DEFAULT);
++      this.congestionRatio = congestionRationTmp > 0 ?
++          congestionRationTmp : DFSConfigKeys.DFS_PIPELINE_CONGESTION_RATIO_DEFAULT;
++      if (prisenaTransfers != null) {
++        // All constructor fields now exist before either transfer acceptor can run.
++        prisenaTransfers.startBeforeNameNodeRegistration();
++        prisenaTransfers.requireRunning();
++        blockPoolManager.refreshNamenodes(getConf());
++      }
++    } catch (IOException | RuntimeException | Error failure) {
++      if (prisenaTransfers != null) {
++        try { shutdown(); }
++        catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
++      }
++      throw failure;
++    }
+   }
+ 
+   @Override  // ReconfigurableBase
+@@ -1659,6 +1688,24 @@
+   }
+ 
+   private void initDataXceiver() throws IOException {
++    if (PrisenaDualTransferServer.enabled(getConf())) {
++      if (secureResources != null || prisenaCapturedLogin == null) {
++        throw new IOException("explicit post-login UGI and non-privileged two-TCP bootstrap required");
++      }
++      // The group is retained before either bind can fail.
++      this.threadGroup = new ThreadGroup("dataXceiverServer");
++      this.prisenaTransfers = new PrisenaDualTransferServer(
++          this, getConf(), prisenaCapturedLogin, threadGroup);
++      int backlog = getConf().getInt(
++          CommonConfigurationKeysPublic.IPC_SERVER_LISTEN_QUEUE_SIZE_KEY,
++          CommonConfigurationKeysPublic.IPC_SERVER_LISTEN_QUEUE_SIZE_DEFAULT);
++      prisenaTransfers.bind(DataNode.getStreamingAddr(getConf()), backlog,
++          dnConf.getTransferSocketRecvBufferSize());
++      xserver = prisenaTransfers.canonicalServer();
++      streamingAddr = prisenaTransfers.stockAddress(); // Only this stock endpoint is NN-advertised.
++      this.shortCircuitRegistry = ShortCircuitRegistry.disabledForPrisena();
++      return;
++    }
+     // find free port or use privileged port provided
+     TcpPeerServer tcpPeerServer;
+     if (secureResources != null) {
+@@ -1953,7 +2000,7 @@
+     blockRecoveryWorker = new BlockRecoveryWorker(this);
+ 
+     blockPoolManager = new BlockPoolManager(this);
+-    blockPoolManager.refreshNamenodes(getConf());
++    if (prisenaTransfers == null) blockPoolManager.refreshNamenodes(getConf());
+ 
+     // Create the ReadaheadPool from the DataNode context so we can
+     // exit without having to explicitly shutdown its thread pool.
+@@ -2522,6 +2569,19 @@
+    * Otherwise, deadlock might occur.
+    */
+   public void shutdown() {
++    if (prisenaTransfers != null) {
++      try {
++        // Existing ordinary OOB advice uses the one canonical peer/xceiver map.
++        if (shutdownForUpgrade && xserver != null) xserver.sendOOBToPeers();
++      } finally {
++        shouldRun = false;
++        try { prisenaTransfers.stopAndJoin(); }
++        catch (IOException incomplete) {
++          // Do not tear down storage or manufacture zero metrics while owners remain.
++          throw new IllegalStateException("development transfer shutdown is incomplete or uncertain", incomplete);
++        }
++      }
++    }
+     stopMetricsLogger();
+     if (plugins != null) {
+       for (ServicePlugin p : plugins) {
+@@ -2638,7 +2698,7 @@
+       } catch (InterruptedException ie) {
+       }
+     }
+-    if (metrics != null) {
++    if (metrics != null && prisenaTransfers == null) {
+       metrics.setDataNodeActiveXceiversCount(0);
+       metrics.setDataNodeReadActiveXceiversCount(0);
+       metrics.setDataNodeWriteActiveXceiversCount(0);
+@@ -3198,16 +3258,34 @@
+    *  If this thread is specifically interrupted, it will stop waiting.
+    */
+   public void runDatanodeDaemon() throws IOException {
++    if (prisenaTransfers == null) {
++      startDatanodeServices();
++      return;
++    }
++    // Covers both standard createDataNode and direct instantiate+run callers.
++    // The factory must never lose its only handle while enabled listeners survive.
++    try {
++      startDatanodeServices();
++    } catch (IOException | RuntimeException | Error failure) {
++      try { shutdown(); }
++      catch (RuntimeException | Error cleanup) { failure.addSuppressed(cleanup); }
++      throw failure;
++    }
++  }
++
++  private void startDatanodeServices() throws IOException {
+ 
+     // Verify that blockPoolManager has been started.
+     if (!isDatanodeUp()) {
+       throw new IOException("Failed to instantiate DataNode.");
+     }
+ 
+-    // start dataXceiveServer
+-    dataXceiverServer.start();
+-    if (localDataXceiverServer != null) {
+-      localDataXceiverServer.start();
++    // The enabled development group already started both acceptors before NN registration.
++    if (prisenaTransfers != null) {
++      prisenaTransfers.requireRunning();
++    } else {
++      dataXceiverServer.start();
++      if (localDataXceiverServer != null) localDataXceiverServer.start();
+     }
+     ipcServer.setTracer(tracer);
+     ipcServer.start();
+@@ -3256,9 +3334,12 @@
+     }
+     Collection<StorageLocation> dataLocations = getStorageLocations(conf);
+     UserGroupInformation.setConfiguration(conf);
++    PrisenaDualTransferServer.validateBeforeLogin(conf);
+     SecurityUtil.login(conf, DFS_DATANODE_KEYTAB_FILE_KEY,
+         DFS_DATANODE_KERBEROS_PRINCIPAL_KEY, getHostName(conf));
+-    return makeInstance(dataLocations, conf, resources);
++    UserGroupInformation captured = PrisenaDualTransferServer.enabled(conf)
++        ? PrisenaDualTransferServer.captureAfterLogin(conf) : null;
++    return makeInstance(dataLocations, conf, resources, captured);
+   }
+ 
+   /**
+@@ -3387,6 +3468,12 @@
+    */
+   static DataNode makeInstance(Collection<StorageLocation> dataDirs,
+       Configuration conf, SecureResources resources) throws IOException {
++    return makeInstance(dataDirs, conf, resources, null);
++  }
++
++  private static DataNode makeInstance(Collection<StorageLocation> dataDirs,
++      Configuration conf, SecureResources resources,
++      UserGroupInformation captured) throws IOException {
+     List<StorageLocation> locations;
+     StorageLocationChecker storageLocationChecker =
+         new StorageLocationChecker(conf, new Timer());
+@@ -3398,7 +3485,7 @@
+     DefaultMetricsSystem.initialize("DataNode");
+ 
+     assert locations.size() > 0 : "number of data directories should be > 0";
+-    return new DataNode(conf, locations, storageLocationChecker, resources);
++    return new DataNode(conf, locations, storageLocationChecker, resources, captured);
+   }
+ 
+   @Override
+@@ -4001,8 +4088,8 @@
+ 
+   @Override // ClientDatanodeProtocol
+   public long getBalancerBandwidth() {
+-    DataXceiverServer dxcs =
+-                       (DataXceiverServer) this.dataXceiverServer.getRunnable();
++    DataXceiverServer dxcs = prisenaTransfers == null
++        ? (DataXceiverServer) this.dataXceiverServer.getRunnable() : xserver;
+     return dxcs.balanceThrottler.getBandwidth();
+   }
+   
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java
+@@ -49,6 +49,8 @@
+ import org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos.ShortCircuitShmResponseProto;
+ import org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos.Status;
+ import org.apache.hadoop.hdfs.protocolPB.PBHelperClient;
++import org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssDataTransferReceiver;
++import org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos.OpReadBlockProto;
+ import org.apache.hadoop.hdfs.security.token.block.BlockKey;
+ import org.apache.hadoop.hdfs.security.token.block.BlockTokenIdentifier;
+ import org.apache.hadoop.hdfs.server.datanode.BlockChecksumHelper.BlockChecksumComputer;
+@@ -114,6 +116,9 @@
+   private final DataNode datanode;
+   private final DNConf dnConf;
+   private final DataXceiverServer dataXceiverServer;
++  // Immutable trusted-worker injection, never selected from peer or wire hints.
++  private final PrisenaGssDataTransferReceiver prisenaGssReceiver;
++
+   private final boolean connectToDnViaHostname;
+   private long opStartTime; //the start time of receiving an Op
+   private final InputStream socketIn;
+@@ -131,12 +136,27 @@
+   
+   public static DataXceiver create(Peer peer, DataNode dn,
+       DataXceiverServer dataXceiverServer) throws IOException {
+-    return new DataXceiver(peer, dn, dataXceiverServer);
++    return new DataXceiver(peer, dn, dataXceiverServer, null);
++  }
++
++  /**
++   * Called only inside the admitted GSS worker after its explicit context and
++   * receiver are constructed there. The bootstrap retains receiver ownership
++   * and must close it in its own finally, observing every close failure.
++   * This method does not create a context, acquire credentials or select roles.
++   */
++  static DataXceiver createGss(Peer peer, DataNode dn,
++      DataXceiverServer dataXceiverServer,
++      PrisenaGssDataTransferReceiver receiver) throws IOException {
++    if (receiver == null) throw new IOException("Missing GSS receiver");
++    return new DataXceiver(peer, dn, dataXceiverServer, receiver);
+   }
+   
+   private DataXceiver(Peer peer, DataNode datanode,
+-      DataXceiverServer dataXceiverServer) throws IOException {
++      DataXceiverServer dataXceiverServer,
++      PrisenaGssDataTransferReceiver receiver) throws IOException {
+     super(FsTracer.get(null));
++    this.prisenaGssReceiver = receiver;
+     this.peer = peer;
+     this.dnConf = datanode.getDnConf();
+     this.socketIn = peer.getInputStream();
+@@ -233,12 +253,22 @@
+       peer.setWriteTimeout(datanode.getDnConf().socketWriteTimeout);
+       InputStream input = socketIn;
+       try {
+-        IOStreamPair saslStreams = datanode.saslServer.receive(peer, socketOut,
+-          socketIn, datanode.getXferAddress().getPort(),
+-          datanode.getDatanodeId());
+-        input = new BufferedInputStream(saslStreams.in,
+-            smallBufferSize);
+-        socketOut = saslStreams.out;
++        if (prisenaGssReceiver == null) {
++          IOStreamPair saslStreams = datanode.saslServer.receive(peer, socketOut,
++            socketIn, datanode.getXferAddress().getPort(),
++            datanode.getDatanodeId());
++          input = new BufferedInputStream(saslStreams.in,
++              smallBufferSize);
++          socketOut = saslStreams.out;
++        } else {
++          prisenaGssReceiver.negotiate();
++          IOStreamPair gssStreams = prisenaGssReceiver.streams();
++          // Keep the exact protected stream as BlockSender's baseStream. A raw
++          // SocketOutputStream would permit its transferTo fast path to bypass GSS.
++          input = gssStreams.in;
++          socketOut = gssStreams.out;
++
++        }
+       } catch (InvalidMagicNumberException imne) {
+         if (imne.isHandshake4Encryption()) {
+           LOG.info("Failed to read expected encryption handshake from client " +
+@@ -263,6 +293,7 @@
+       do {
+         updateCurrentThreadName("Waiting for operation #" + (opsProcessed + 1));
+ 
++        OpReadBlockProto prisenaRead = null;
+         try {
+           if (opsProcessed != 0) {
+             assert dnConf.socketKeepaliveTimeout > 0;
+@@ -270,7 +301,16 @@
+           } else {
+             peer.setReadTimeout(dnConf.socketTimeout);
+           }
+-          op = readOp();
++          if (prisenaGssReceiver == null) {
++            op = readOp();
++          } else {
++            // Version/op and complete logical protobuf bounds are admitted
++            // before metrics, processOp or any body handler on every reuse.
++            java.util.Optional<OpReadBlockProto> next = prisenaGssReceiver.readReadBlock();
++            if (next.isEmpty()) break;
++            prisenaRead = next.get();
++            op = Op.READ_BLOCK;
++          }
+         } catch (InterruptedIOException ignored) {
+           // Time out while we wait for client rpc
+           break;
+@@ -296,7 +336,13 @@
+           firstOp = op;
+           incrReadWriteOpMetrics(op);
+         }
+-        processOp(op);
++        if (prisenaRead == null) {
++          processOp(op);
++        } else {
++          // Reuse Receiver's original trace/conversion/readBlock handoff.
++          // Existing read-token, storage, checksum and throttler code survives.
++          processReadBlock(prisenaRead);
++        }
+         ++opsProcessed;
+       } while ((peer != null) &&
+           (!peer.isClosed() && dnConf.socketKeepaliveTimeout > 0));
+@@ -624,8 +670,9 @@
+         // If we sent the entire range, then we should expect the client
+         // to respond with a Status enum.
+         try {
+-          ClientReadStatusProto stat = ClientReadStatusProto.parseFrom(
+-              PBHelperClient.vintPrefixed(in));
++          ClientReadStatusProto stat = prisenaGssReceiver == null
++              ? ClientReadStatusProto.parseFrom(PBHelperClient.vintPrefixed(in))
++              : prisenaGssReceiver.readClientReadStatus();
+           if (!stat.hasStatus()) {
+             LOG.warn("Client {} did not send a valid status code " +
+                 "after reading. Will close connection.",
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiverServer.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiverServer.java
+@@ -56,6 +56,8 @@
+ 
+   private final PeerServer peerServer;
+   private final DataNode datanode;
++  private final PrisenaDualTransferServer prisenaDual;
++  private final Peer[] prisenaCountedPeers = new Peer[16];
+   private final HashMap<Peer, Thread> peers = new HashMap<>();
+   private final HashMap<Peer, DataXceiver> peersXceiver = new HashMap<>();
+   private final Lock lock = new ReentrantLock();
+@@ -183,6 +185,12 @@
+ 
+   DataXceiverServer(PeerServer peerServer, Configuration conf,
+       DataNode datanode) {
++    this(peerServer, conf, datanode, null);
++  }
++
++  DataXceiverServer(PeerServer peerServer, Configuration conf,
++      DataNode datanode, PrisenaDualTransferServer prisenaDual) {
++    this.prisenaDual = prisenaDual;
+     this.peerServer = peerServer;
+     this.datanode = datanode;
+ 
+@@ -236,6 +244,7 @@
+ 
+   @Override
+   public void run() {
++    if (prisenaDual != null) throw new IllegalStateException("dual owner owns both acceptors");
+     Peer peer = null;
+     while (datanode.shouldRun && !datanode.shutdownForUpgrade) {
+       try {
+@@ -310,6 +319,7 @@
+   }
+ 
+   void kill() {
++    if (prisenaDual != null) { prisenaDual.requestStop(); return; }
+     assert (datanode.shouldRun == false || datanode.shutdownForUpgrade) :
+       "shoudRun should be set to false or restarting should be true"
+       + " before killing";
+@@ -328,6 +338,7 @@
+ 
+   void addPeer(Peer peer, Thread t, DataXceiver xceiver)
+       throws IOException {
++    if (prisenaDual != null) { prisenaAddPeer(peer, t, xceiver); return; }
+     lock.lock();
+     try {
+       if (closed) {
+@@ -342,6 +353,7 @@
+   }
+ 
+   void closePeer(Peer peer) {
++    if (prisenaDual != null) { prisenaClosePeer(peer); return; }
+     lock.lock();
+     try {
+       peers.remove(peer);
+@@ -406,6 +418,7 @@
+    * Close all peers and clear the map.
+    */
+   void closeAllPeers() {
++    if (prisenaDual != null) { prisenaDual.requestStop(); return; }
+     LOG.info("Closing all peers.");
+     lock.lock();
+     try {
+@@ -480,6 +493,7 @@
+ 
+   @VisibleForTesting
+   PeerServer getPeerServer() {
++    if (prisenaDual != null) throw new IllegalStateException("dual listener raw server cannot escape");
+     return peerServer;
+   }
+ 
+@@ -501,6 +515,10 @@
+    * @param peer The peer to release
+    */
+   void releasePeer(Peer peer) {
++    if (prisenaDual != null) {
++      prisenaDual.markFailed();
++      throw new IllegalStateException("domain peer handoff is outside two-TCP development cohort");
++    }
+     lock.lock();
+     try {
+       peers.remove(peer);
+@@ -509,6 +527,57 @@
+     } finally {
+       lock.unlock();
+     }
++  }
++
++
++  /** Stop registration without clearing peers, counters or live-worker obligations. */
++  void prisenaStopRegistration() {
++    lock.lock();
++    try { closed = true; } finally { lock.unlock(); }
++  }
++
++  private void prisenaAddPeer(Peer peer, Thread worker, DataXceiver xceiver) throws IOException {
++    lock.lock();
++    try {
++      if (closed || !(peer instanceof PrisenaLeasedPeer) || peers.containsKey(peer)) {
++        throw new IOException("controlled peer registration refused");
++      }
++      int slot = -1;
++      for (int index = 0; index < prisenaCountedPeers.length; index++) {
++        if (prisenaCountedPeers[index] == null) { slot = index; break; }
++      }
++      if (slot < 0) throw new IOException("finite canonical peer registration exhausted");
++      try {
++        peers.put(peer, worker);
++        peersXceiver.put(peer, xceiver);
++        datanode.metrics.incrDataNodeActiveXceiversCount();
++        prisenaCountedPeers[slot] = peer;
++      } catch (Throwable failure) {
++        peers.remove(peer);
++        peersXceiver.remove(peer);
++        prisenaDual.markUncertain();
++        throw new IOException("canonical peer registration remains uncertain");
++      }
++    } finally { lock.unlock(); }
++  }
++
++  private void prisenaClosePeer(Peer peer) {
++    lock.lock();
++    try {
++      peers.remove(peer);
++      peersXceiver.remove(peer);
++      for (int index = 0; index < prisenaCountedPeers.length; index++) {
++        if (prisenaCountedPeers[index] == peer) {
++          prisenaCountedPeers[index] = null;
++          try { datanode.metrics.decrDataNodeActiveXceiversCount(); }
++          catch (Throwable failure) { prisenaDual.markUncertain(); }
++          break;
++        }
++      }
++      // The leased Peer and its stream aliases route this through requestPeerClose.
++      IOUtils.closeStream(peer);
++      if (peers.isEmpty()) noPeers.signalAll();
++    } finally { lock.unlock(); }
+   }
+ 
+   /**
+@@ -535,6 +604,9 @@
+   }
+ 
+   public void setMaxXceiverCount(int xceiverCount) {
++    if (prisenaDual != null && xceiverCount != 16) {
++      throw new IllegalArgumentException("development combined16/GSS8 limits require restart/new qualification");
++    }
+     Preconditions.checkArgument(xceiverCount > 0,
+         "dfs.datanode.max.transfer.threads should be larger than 0");
+     maxXceiverCount = xceiverCount;
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/ShortCircuitRegistry.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/ShortCircuitRegistry.java
+@@ -154,6 +154,17 @@
+   private final HashMultimap<ExtendedBlockId, Slot> slots =
+       HashMultimap.create(0, 1);
+   
++  /** Actual disabled registry for the domain-disabled development TCP cohort. */
++  static ShortCircuitRegistry disabledForPrisena() {
++    return new ShortCircuitRegistry();
++  }
++
++  private ShortCircuitRegistry() {
++    this.enabled = false;
++    this.shmFactory = null;
++    this.watcher = null;
++  }
++
+   public ShortCircuitRegistry(Configuration conf) throws IOException {
+     boolean enabled = false;
+     SharedFileDescriptorFactory shmFactory = null;
