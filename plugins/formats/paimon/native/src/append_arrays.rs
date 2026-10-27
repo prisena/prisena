@@ -94,16 +94,33 @@ impl std::error::Error for ForwardError {
 /// source-specific requirement on behalf of a decoder adapter.
 pub(super) struct LeasedBatch<L> {
     batch: RecordBatch,
-    first_physical_row: u64,
+    first_physical_row: Option<u64>,
     physical: Option<L>,
 }
 impl<L> LeasedBatch<L> {
     pub(super) fn from_parts((batch, first_physical_row, lease): (RecordBatch, u64, L)) -> Self {
         Self {
             batch,
-            first_physical_row,
+            first_physical_row: Some(first_physical_row),
             physical: Some(lease),
         }
+    }
+    /// Owned logical output has no physical-row ordinal. It uses the same paid
+    /// buffer handoff, without inventing source provenance for merged values.
+    pub(super) fn from_owned_values(batch: RecordBatch, lease: L) -> Self {
+        Self {
+            batch,
+            first_physical_row: None,
+            physical: Some(lease),
+        }
+    }
+    /// Borrow only while the original lease remains in this hold. PK callers
+    /// copy values into separately prepaid storage; raw aliases must not escape.
+    pub(super) fn batch_ref(&self) -> &RecordBatch {
+        &self.batch
+    }
+    pub(super) fn first_physical_row(&self) -> Option<u64> {
+        self.first_physical_row
     }
 }
 
@@ -261,6 +278,29 @@ pub(super) fn forward<L: Send + Sync + 'static>(
     logical_schema: SchemaRef,
     working: &QueryWorkingOwner,
 ) -> Result<(RecordBatch, u64), ForwardError> {
+    let first = input.first_physical_row.ok_or(ForwardError::Shape)?;
+    let batch = forward_values_inner(input, logical_schema, working)?;
+    Ok((batch, first))
+}
+
+/// Value-only owned output shares all original alias/accounting constructors;
+/// it supplies no physical-row observation and returns none.
+pub(super) fn forward_owned_values<L: Send + Sync + 'static>(
+    input: LeasedBatch<L>,
+    logical_schema: SchemaRef,
+    working: &QueryWorkingOwner,
+) -> Result<RecordBatch, ForwardError> {
+    if input.first_physical_row.is_some() {
+        return Err(ForwardError::Shape);
+    }
+    forward_values_inner(input, logical_schema, working)
+}
+
+fn forward_values_inner<L: Send + Sync + 'static>(
+    input: LeasedBatch<L>,
+    logical_schema: SchemaRef,
+    working: &QueryWorkingOwner,
+) -> Result<RecordBatch, ForwardError> {
     let bytes = requested_wrapper_bytes(&input, &logical_schema)?;
     let storage = working.reserve(bytes).map_err(ForwardError::Funding)?;
     #[cfg(test)]
@@ -296,7 +336,7 @@ pub(super) fn forward<L: Send + Sync + 'static>(
         .map_err(|_| ForwardError::Shape)?;
     #[cfg(test)]
     test_construction_step(4);
-    Ok((batch, hold.original.first_physical_row))
+    Ok(batch)
 }
 
 fn rebuild<L: Send + Sync + 'static>(

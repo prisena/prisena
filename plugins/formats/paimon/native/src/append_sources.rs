@@ -18,7 +18,7 @@ use std::path::Path;
 use prisena_format_worker_runtime::{AdapterFailure, JobExecutionContext, LocalSourceWitness};
 use prisena_paimon::append::{
     self, AppendAdmission, AppendError, AppendInput, AppendLimits, AppendRecipe, AppendRefusal,
-    ScalarKind,
+    ColumnRef, FileRecipe, ScalarKind,
 };
 use prisena_paimon::{manifest, partition};
 use prisena_plugin_sdk::local_table::{TableInputCapture, TableMemberId};
@@ -38,6 +38,8 @@ const PROFILE: &[u8] = b"ordinary-append/parquet-uncompressed/flat-v1";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RowRefusal {
     Profile(AppendRefusal),
+    PrimaryKey(prisena_paimon::pk::Refusal),
+    PrimaryKeyLimit(&'static str),
     AppendLimit(&'static str),
     ManifestLimit(manifest::ManifestLimit),
     InvalidPartition,
@@ -53,6 +55,68 @@ pub(super) enum RowRefusal {
 pub(super) enum RowAdmission {
     MetadataOnly(RowRefusal),
     Append(RowBindings),
+    PrimaryKey(super::pk_sources::Bindings),
+}
+impl RowAdmission {
+    pub(super) fn bindings(&self) -> Option<&RowBindings> {
+        match self {
+            Self::MetadataOnly(_) => None,
+            Self::Append(rows) => Some(rows),
+            Self::PrimaryKey(rows) => Some(&rows.base),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Domain {
+    Append,
+    PrimaryKey,
+}
+impl Domain {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Append => REVISION_PREFIX,
+            Self::PrimaryKey => "rev·paimon-pk-held-v1·",
+        }
+    }
+    fn tag(self) -> &'static [u8] {
+        match self {
+            Self::Append => b"prisena-paimon-append-held-source-v1\0",
+            Self::PrimaryKey => b"prisena-paimon-pk-held-source-v1\0",
+        }
+    }
+    fn profile(self) -> &'static [u8] {
+        match self {
+            Self::Append => PROFILE,
+            Self::PrimaryKey => {
+                b"ordinary-pk/field-id-user-sequence-typed-partition/parquet-uncompressed/flat-v2"
+            }
+        }
+    }
+}
+/// Source-only shape shared by the two separately admitted pure recipes.
+/// It is not an append/PK semantic admission token or a source factory.
+pub(super) struct HeldRecipe<'a> {
+    pub schema_id: i64,
+    pub snapshot_id: Option<i64>,
+    pub columns: Vec<ColumnRef<'a>>,
+    pub files: Vec<FileRecipe>,
+    pub requested_storage_bytes: usize,
+}
+impl<'a> From<AppendRecipe<'a>> for HeldRecipe<'a> {
+    fn from(recipe: AppendRecipe<'a>) -> Self {
+        Self {
+            schema_id: recipe.schema_id,
+            snapshot_id: recipe.snapshot_id,
+            columns: recipe.columns,
+            files: recipe.files,
+            requested_storage_bytes: recipe.requested_storage_bytes,
+        }
+    }
+}
+pub(super) enum Held {
+    Unavailable(RowRefusal),
+    Bindings(RowBindings),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,9 +165,15 @@ impl RowBindings {
 /// Pure source-level requested storage; it is not a new runtime reservation,
 /// production Query budget, stack/RSS bound or native allocator qualification.
 pub(super) fn working_storage_bytes() -> Result<usize, AdapterFailure> {
+    let leaf = append::working_storage_bytes();
+    let leaf = leaf.max(prisena_paimon::pk::working_storage_bytes());
+    let extra = super::pk_sources::extra_open_storage_bytes();
     checked_add(
-        checked_add(append::working_storage_bytes(), RECIPE_STORAGE_BYTES)?,
-        maximum_bindings_bytes()?,
+        checked_add(
+            checked_add(leaf, RECIPE_STORAGE_BYTES)?,
+            maximum_bindings_bytes()?,
+        )?,
+        extra,
     )
 }
 fn maximum_bindings_bytes() -> Result<usize, AdapterFailure> {
@@ -138,11 +208,23 @@ fn capacity(
     metadata_members: usize,
     data_members: usize,
 ) -> Result<Option<RowRefusal>, AdapterFailure> {
+    capacity_with_extra(metadata_members, data_members, 0)
+}
+/// Shared original capture headroom: metadata + data + DV payloads, one root and
+/// the same four verifier descriptors. No second descriptor/member account.
+pub(super) fn capacity_with_extra(
+    metadata_members: usize,
+    data_members: usize,
+    extra_members: usize,
+) -> Result<Option<RowRefusal>, AdapterFailure> {
     let limits = input::table_input_limits();
-    if metadata_members > input::MAX_MEMBERS || data_members > MAX_FILES {
+    if metadata_members > input::MAX_MEMBERS
+        || data_members > MAX_FILES
+        || extra_members > MAX_FILES
+    {
         return Err(invalid());
     }
-    let members = checked_add(metadata_members, data_members)?;
+    let members = checked_add(checked_add(metadata_members, data_members)?, extra_members)?;
     if members > limits.max_members {
         return Ok(Some(RowRefusal::MemberCapacity));
     }
@@ -249,16 +331,31 @@ pub(super) fn capture(
             return Ok(RowAdmission::MetadataOnly(reason));
         }
     };
+    match capture_planned(recipe.into(), Domain::Append, inspection, capture, context)? {
+        Held::Unavailable(reason) => Ok(RowAdmission::MetadataOnly(reason)),
+        Held::Bindings(rows) => Ok(RowAdmission::Append(rows)),
+    }
+}
+
+/// Shared original-capture constructor. Caller supplies a completed pure recipe
+/// while the original semantic64MiB is still live; this never creates authority.
+pub(super) fn capture_planned(
+    recipe: HeldRecipe<'_>,
+    domain: Domain,
+    inspection: &Inspection,
+    capture: &mut TableInputCapture,
+    context: &JobExecutionContext,
+) -> Result<Held, AdapterFailure> {
     if let Some(reason) = capacity(inspection.members.len(), recipe.files.len())? {
         context.admit_read_completion()?;
-        return Ok(RowAdmission::MetadataOnly(reason));
+        return Ok(Held::Unavailable(reason));
     }
     if recipe.columns.len() > MAX_COLUMNS
         || recipe.requested_storage_bytes > RECIPE_STORAGE_BYTES
         || working_storage_bytes()? > 2 * 1024 * 1024
     {
         context.admit_read_completion()?;
-        return Ok(RowAdmission::MetadataOnly(RowRefusal::BindingCapacity));
+        return Ok(Held::Unavailable(RowRefusal::BindingCapacity));
     }
     // Validate every source-free path/reference before the first native open.
     for file in &recipe.files {
@@ -298,13 +395,23 @@ pub(super) fn capture(
             nullable: column.nullable,
         });
     }
-    let mut revision = Revision::new(
-        &inspection.source_revision,
-        recipe.schema_id,
-        recipe.snapshot_id,
-        &columns,
-        recipe.files.len(),
-    )?;
+    let mut revision = match domain {
+        Domain::Append => Revision::new(
+            &inspection.source_revision,
+            recipe.schema_id,
+            recipe.snapshot_id,
+            &columns,
+            recipe.files.len(),
+        )?,
+        Domain::PrimaryKey => Revision::for_domain(
+            domain,
+            &inspection.source_revision,
+            recipe.schema_id,
+            recipe.snapshot_id,
+            &columns,
+            recipe.files.len(),
+        )?,
+    };
     for file in recipe.files {
         // From this point onward, including a failing first observe attempt,
         // never return MetadataOnly. A poisoned/incomplete native capture dies.
@@ -348,10 +455,10 @@ pub(super) fn capture(
         revision: revision.finish()?,
     };
     bindings.retained_bytes()?;
-    Ok(RowAdmission::Append(bindings))
+    Ok(Held::Bindings(bindings))
 }
 
-fn verify_observation<'a>(
+pub(super) fn verify_observation<'a>(
     path: &str,
     declared_size: u64,
     witness: LocalSourceWitness,
@@ -387,9 +494,27 @@ struct Revision {
     output: String,
     expected_files: usize,
     observed_files: usize,
+    domain: Domain,
 }
 impl Revision {
     fn new(
+        metadata_revision: &str,
+        schema_id: i64,
+        snapshot_id: Option<i64>,
+        columns: &[ColumnBinding],
+        files: usize,
+    ) -> Result<Self, AdapterFailure> {
+        Self::for_domain(
+            Domain::Append,
+            metadata_revision,
+            schema_id,
+            snapshot_id,
+            columns,
+            files,
+        )
+    }
+    fn for_domain(
+        domain: Domain,
         metadata_revision: &str,
         schema_id: i64,
         snapshot_id: Option<i64>,
@@ -404,8 +529,8 @@ impl Revision {
             return Err(invalid());
         }
         let mut hash = Sha256::new();
-        hash.update(b"prisena-paimon-append-held-source-v1\0");
-        hash_bytes(&mut hash, PROFILE);
+        hash.update(domain.tag());
+        hash_bytes(&mut hash, domain.profile());
         hash_bytes(&mut hash, metadata_revision.as_bytes());
         hash.update(schema_id.to_le_bytes());
         hash_optional_i64(&mut hash, snapshot_id);
@@ -418,9 +543,9 @@ impl Revision {
         // Reserve the complete fixed output BEFORE observing the first member.
         let mut output = String::new();
         output
-            .try_reserve_exact(REVISION_BYTES)
+            .try_reserve_exact(domain.prefix().len() + 64)
             .map_err(|_| allocation())?;
-        if output.capacity() != REVISION_BYTES {
+        if output.capacity() != domain.prefix().len() + 64 {
             return Err(allocation());
         }
         Ok(Self {
@@ -428,6 +553,7 @@ impl Revision {
             output,
             expected_files: files,
             observed_files: 0,
+            domain,
         })
     }
     fn file(
@@ -480,17 +606,137 @@ impl Revision {
         if self.observed_files != self.expected_files {
             return Err(invalid());
         }
-        self.output.push_str(REVISION_PREFIX);
+        self.output.push_str(self.domain.prefix());
         for byte in self.hash.finalize() {
             const HEX: &[u8; 16] = b"0123456789abcdef";
             self.output.push(HEX[usize::from(byte >> 4)] as char);
             self.output.push(HEX[usize::from(byte & 15)] as char);
         }
-        if self.output.len() != REVISION_BYTES || self.output.capacity() != REVISION_BYTES {
+        if self.output.len() != self.domain.prefix().len() + 64
+            || self.output.capacity() != self.domain.prefix().len() + 64
+        {
             return Err(allocation());
         }
         Ok(self.output)
     }
+}
+/// Borrowed fields appended inside the existing PK revision; not a recipe,
+/// reader, namespace or authority object, and never retained by a Session.
+pub(super) struct DvRevisionFields<'a> {
+    pub payloads: &'a [Option<super::pk_sources::DvPayload>; 16],
+    pub payload_count: usize,
+    pub ranges: &'a [Option<prisena_paimon::deletion_association::Range>; 16],
+    pub role: prisena_paimon::deletion_association::IndexRole,
+}
+pub(super) fn pk_dv_revision(
+    inspection: &Inspection,
+    base: &RowBindings,
+    dv: DvRevisionFields<'_>,
+    work: &mut super::pk_cache::Work,
+    check: &mut impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<String, AdapterFailure> {
+    let DvRevisionFields {
+        payloads,
+        payload_count,
+        ranges,
+        role,
+    } = dv;
+    let mut charge = |n: usize| {
+        work.charge(n, check).map_err(|e| match e {
+            super::pk_cache::Error::Interrupted(cause) => cause,
+            _ => budget(),
+        })
+    };
+    charge(
+        inspection.source_revision.len() + base.columns.len() * size_of::<ColumnBinding>() + 128,
+    )?;
+    let mut revision = Revision::for_domain(
+        Domain::PrimaryKey,
+        &inspection.source_revision,
+        base.schema_id,
+        base.snapshot_id,
+        &base.columns,
+        base.files.len(),
+    )?;
+    for file in &base.files {
+        let entry = inspection
+            .entries
+            .get(file.entry_index)
+            .ok_or_else(invalid)?;
+        charge(
+            entry.partition.len() + entry.file.file_name.len() + file.relative_path.len() + 256,
+        )?;
+        revision.file(
+            entry,
+            &file.relative_path,
+            file.declared_size,
+            file.declared_rows,
+            file.witness,
+            || Ok(()),
+        )?;
+    }
+    // Length-framed optional fields inside the EXISTING PK revision, not a
+    // parallel DV revision namespace or source identity.
+    charge(64)?;
+    revision.hash.update([
+        1,
+        u8::from(role == prisena_paimon::deletion_association::IndexRole::Complete),
+    ]);
+    revision.hash.update((payload_count as u64).to_le_bytes());
+    for payload in payloads.iter().take(payload_count) {
+        let payload = payload.as_ref().ok_or_else(invalid)?;
+        let metadata = inspection
+            .indexes
+            .first()
+            .and_then(|i| i.entries.get(payload.index_record))
+            .ok_or_else(invalid)?;
+        charge(
+            payload.relative_path.len()
+                + metadata.partition.len()
+                + metadata.index_type.len()
+                + metadata.file_name.len()
+                + 128,
+        )?;
+        revision
+            .hash
+            .update((payload.index_record as u64).to_le_bytes());
+        hash_bytes(&mut revision.hash, &metadata.partition);
+        revision.hash.update(metadata.version.to_le_bytes());
+        revision.hash.update(metadata.bucket.to_le_bytes());
+        hash_bytes(&mut revision.hash, metadata.index_type.as_bytes());
+        hash_bytes(&mut revision.hash, metadata.file_name.as_bytes());
+        revision.hash.update(metadata.file_size.to_le_bytes());
+        revision.hash.update(metadata.row_count.to_le_bytes());
+        hash_bytes(&mut revision.hash, payload.relative_path.as_bytes());
+        hash_witness(&mut revision.hash, payload.witness);
+    }
+    revision
+        .hash
+        .update((base.files.len() as u64).to_le_bytes());
+    for (ordinal, range) in ranges.iter().enumerate().take(base.files.len()) {
+        charge(8 * 8)?;
+        revision.hash.update((ordinal as u64).to_le_bytes());
+        match range {
+            None => revision.hash.update([0]),
+            Some(range) => {
+                revision.hash.update([1]);
+                for n in [
+                    range.payload as u64,
+                    range.range_ordinal as u64,
+                    range.file_entry as u64,
+                    range.offset,
+                    range.declared_body_bytes,
+                    range.declared_cardinality,
+                ] {
+                    revision.hash.update(n.to_le_bytes());
+                }
+            }
+        }
+    }
+    revision.finish()
+}
+pub(super) fn pk_dv_revision_storage_bytes() -> usize {
+    size_of::<Revision>() + REVISION_BYTES + size_of::<DvRevisionFields<'_>>()
 }
 fn kind_tag(kind: ScalarKind) -> u8 {
     match kind {
@@ -552,15 +798,25 @@ fn hash_witness(hash: &mut Sha256, witness: LocalSourceWitness) {
         hash.update(value.to_le_bytes());
     }
 }
+fn revision_capacity(revision: &String) -> bool {
+    if revision.starts_with(REVISION_PREFIX) {
+        return revision.len() == REVISION_BYTES && revision.capacity() == REVISION_BYTES;
+    }
+    {
+        let prefix = Domain::PrimaryKey.prefix();
+        if revision.starts_with(prefix) {
+            return revision.len() == prefix.len() + 64 && revision.capacity() == prefix.len() + 64;
+        }
+    }
+    false
+}
 fn audit_bindings<'a>(
     columns_capacity: usize,
     files_capacity: usize,
     paths: impl IntoIterator<Item = &'a String>,
     revision: &String,
 ) -> Result<usize, AdapterFailure> {
-    if columns_capacity > MAX_COLUMNS
-        || files_capacity > MAX_FILES
-        || revision.capacity() != REVISION_BYTES
+    if columns_capacity > MAX_COLUMNS || files_capacity > MAX_FILES || !revision_capacity(revision)
     {
         return Err(budget());
     }

@@ -332,10 +332,71 @@ fn paimon_query_actual_jobs_cover_real_empty_extrema_id_order_and_manifest_parti
     }
 }
 
+fn pk_reference_rows(table: &str) -> Vec<Vec<JsonValue>> {
+    let oracle: JsonValue = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-data/paimon-standard-v1/METADATA_ORACLE.json"
+    )))
+    .unwrap();
+    let case = oracle["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["table"] == table)
+        .max_by_key(|case| case["snapshotId"].as_u64().unwrap())
+        .unwrap();
+    assert_eq!(case["literalRowsPassed"], true);
+    serde_json::from_value(case["logicalRows"].clone()).unwrap()
+}
+
 #[test]
-fn paimon_query_metadata_only_mor_and_dv_refuse_rows_without_losing_inspection() {
+fn paimon_query_normal_factory_merges_mor_and_applies_dv_before_sql() {
     for table in ["pk_mor", "pk_dv"] {
         let source = Source::new(table);
+        let (hosted, ledger) = hosted();
+        let (session, opened) = open(&hosted, &source, table).unwrap();
+        assert_eq!(opened.overview.query_columns, ["id", "value"]);
+        let expected = pk_reference_rows(table);
+        let before = projected(&hosted, &session, json!({"section":"files"}));
+        let all = claimed(
+            &hosted,
+            &ledger,
+            &session,
+            "SELECT * FROM data ORDER BY id",
+            "off",
+        );
+        assert_eq!(result_rows(&all), expected);
+        let count = claimed(
+            &hosted,
+            &ledger,
+            &session,
+            "SELECT COUNT(*) FROM data",
+            "off",
+        );
+        assert_eq!(result_rows(&count), vec![vec![json!(expected.len())]]);
+        let old = claimed(
+            &hosted,
+            &ledger,
+            &session,
+            "SELECT * FROM data WHERE value='b' LIMIT 1",
+            "off",
+        );
+        assert!(result_rows(&old).is_empty());
+        assert_eq!(
+            projected(&hosted, &session, json!({"section":"files"})),
+            before
+        );
+    }
+}
+
+#[test]
+fn paimon_query_unsupported_pk_profiles_refuse_rows_without_losing_inspection() {
+    for table in ["pk_mor", "pk_dv"] {
+        let source = Source::new(table);
+        let path = source.0.join("schema/schema-0");
+        let mut schema: JsonValue = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        schema["options"]["merge-engine"] = json!("partial-update");
+        std::fs::write(path, serde_json::to_vec(&schema).unwrap()).unwrap();
         let (hosted, ledger) = hosted();
         let (session, opened) = open(&hosted, &source, table).unwrap();
         assert!(opened.overview.query_columns.is_empty());
@@ -637,16 +698,17 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
     }
     for profile in ["pk_mor", "pk_dv"] {
         let source = Source::new(profile);
-        let (session, _) = open(&hosted, &source, profile).unwrap();
+        let (session, opened) = open(&hosted, &source, profile).unwrap();
+        assert_eq!(opened.overview.query_columns, ["id", "value"]);
         let before = projected(&hosted, &session, json!({"section":"files"}));
-        let job = hosted.submit_function_query("paimon.query", &session, "SELECT * FROM data");
-        let terminal = hosted.wait_terminal(&job);
-        assert_eq!(state(&terminal), JobState::Failed);
-        assert_eq!(
-            failure_code(&terminal).as_deref(),
-            Some("paimonRowsUnavailable")
+        let result = claimed(
+            &hosted,
+            &ledger,
+            &session,
+            "SELECT * FROM data ORDER BY id",
+            "off",
         );
-        no_results(&hosted, &job, &terminal);
+        assert_eq!(result_rows(&result), pk_reference_rows(profile));
         assert_eq!(
             projected(&hosted, &session, json!({"section":"files"})),
             before
@@ -732,3 +794,8 @@ fn paimon_actual_owned_physical_error_retires_original_values_schema_and_account
     assert_eq!(result_rows(&count), vec![vec![json!(4)]]);
     assert_eq!(observed.returned.load(Ordering::SeqCst), 2);
 }
+
+// Observer-backed PK regression uses the same production classifier. Native
+// acceptance and the ordinary closed-Worker artifact remain separate gates.
+#[path = "paimon_pk_query_tests.rs"]
+mod pk_query_tests;

@@ -1,0 +1,76 @@
+{
+  "scope": "Pending one DISTINCT fourth official-Java reference case; not a retry/overwrite of earlier three-table output; no native promotion admission",
+  "jars": [
+    {
+      "file": "paimon-bundle-2.1.0.jar",
+      "bytes": 51065260,
+      "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+    },
+    {
+      "file": "snappy-java-1.1.10.8.jar",
+      "bytes": 2445419,
+      "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+    },
+    {
+      "file": "lz4-java-1.10.4.jar",
+      "bytes": 792420,
+      "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+    },
+    {
+      "file": "jsr305-1.3.9.jar",
+      "bytes": 33015,
+      "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+    },
+    {
+      "file": "hadoop-client-api-3.3.4.jar",
+      "bytes": 19458635,
+      "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+    },
+    {
+      "file": "hadoop-client-runtime-3.3.4.jar",
+      "bytes": 30085504,
+      "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+    },
+    {
+      "file": "commons-logging-1.1.3.jar",
+      "bytes": 62050,
+      "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+    },
+    {
+      "file": "slf4j-api-1.7.36.jar",
+      "bytes": 41125,
+      "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+    },
+    {
+      "file": "slf4j-simple-1.7.36.jar",
+      "bytes": 15333,
+      "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+    }
+  ],
+  "javaHome": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle",
+  "jdkRelease": "IMPLEMENTOR=\"Oracle Corporation\"\nJAVA_RUNTIME_VERSION=\"17.0.12+8-LTS-286\"\nJAVA_VERSION=\"17.0.12\"\nJAVA_VERSION_DATE=\"2024-07-16\"\nLIBC=\"default\"\nMODULES=\"java.base java.compiler java.datatransfer java.xml java.prefs java.desktop java.instrument java.logging java.management java.security.sasl java.naming java.rmi java.management.rmi java.net.http java.scripting java.security.jgss java.transaction.xa java.sql java.sql.rowset java.xml.crypto java.se java.smartcardio jdk.accessibility jdk.internal.jvmstat jdk.attach jdk.charsets jdk.compiler jdk.crypto.ec jdk.crypto.cryptoki jdk.dynalink jdk.internal.ed jdk.editpad jdk.hotspot.agent jdk.httpserver jdk.incubator.foreign jdk.incubator.vector jdk.internal.le jdk.internal.opt jdk.internal.vm.ci jdk.internal.vm.compiler jdk.internal.vm.compiler.management jdk.jartool jdk.javadoc jdk.jcmd jdk.management jdk.management.agent jdk.jconsole jdk.jdeps jdk.jdwp.agent jdk.jdi jdk.jfr jdk.jlink jdk.jpackage jdk.jshell jdk.jsobject jdk.jstatd jdk.localedata jdk.management.jfr jdk.naming.dns jdk.naming.rmi jdk.net jdk.nio.mapmode jdk.random jdk.sctp jdk.security.auth jdk.security.jgss jdk.unsupported jdk.unsupported.desktop jdk.xml.dom jdk.zipfs\"\nOS_ARCH=\"aarch64\"\nOS_NAME=\"Darwin\"\nSOURCE=\".:git:07ffa068aba2 open:git:0a76e5efa83d\"\n",
+  "javacSha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1",
+  "javaSha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026",
+  "environmentPolicy": "Removed Java/classpath/proxy and AWS/Hadoop/Yarn/Azure/GCS/Google hints without recording values",
+  "status": "preparing",
+  "limits": {
+    "physicalRows": 16,
+    "dataFiles": 8,
+    "otherWarehouseFiles": 32,
+    "warehouseFiles": 40,
+    "oneFileBytes": 1048576,
+    "warehouseBytes": 4194304,
+    "reportBytes": 131072,
+    "sourceBytes": 1048576,
+    "combinedLogsBytes": 1048576,
+    "classesBytes": 8388608,
+    "runtimeHeap": "512MiB",
+    "compilerHeap": "64MiB",
+    "tableTimeoutSeconds": 120,
+    "javaHomeAndTmp": "inside exclusive new attempt directory"
+  },
+  "priorCheckpoint": {
+    "path": "/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/checkpoint.json",
+    "sha256": "e097702c8b8359b5f6f3d674c4e380d7f4de7b4443218f7e1e5e5a76bb9bb59a"
+  }
+}

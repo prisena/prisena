@@ -1,0 +1,32 @@
+{
+  "inputFenceBefore": "92a931cc3b65cb830062bf859b09bd7018015fc0bc48930f3c37514efec075a4",
+  "inputFenceAfter": "92a931cc3b65cb830062bf859b09bd7018015fc0bc48930f3c37514efec075a4",
+  "stageRunnerSha256": "5a80449614e9aac73c86c8e73ed80f2f6bae98bbbae8a04de584dc5377029961",
+  "name": "05-compile-v2",
+  "argv": [
+    "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javac",
+    "-J-Xmx64m",
+    "-J-XX:+UseSerialGC",
+    "-J-XX:ActiveProcessorCount=1",
+    "-J-Djava.io.tmpdir=/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/tmp",
+    "-J-Duser.home=/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/home",
+    "-g:none",
+    "--release",
+    "17",
+    "-encoding",
+    "UTF-8",
+    "-cp",
+    "/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar:/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar:/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar:/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar:/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+    "-d",
+    "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/classes-v2",
+    "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/attempt02/PaimonEmptyDeleteReference.java"
+  ],
+  "pid": 26362,
+  "exitCode": 0,
+  "seconds": 0.8597923340275884,
+  "failure": null,
+  "logSha256": "cb3fca3bfa759e331ef34cc72947498f99b0bc87bbb0d06e0b4e7a52259455e3",
+  "logBytes": 193,
+  "freeBytesAfter": 19169280000,
+  "environmentPolicy": "minimal allowlist; no Java/classpath/proxy/cloud/Hadoop hints"
+}

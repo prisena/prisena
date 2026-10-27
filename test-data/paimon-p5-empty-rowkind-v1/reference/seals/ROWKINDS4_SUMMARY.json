@@ -1,0 +1,218 @@
+{
+  "status": "passed reference-only exact5 four-RowKinds natural public writer and official reader",
+  "scope": "No live/target/fixture/dependency/native/SDK/PW/adoption or source-to-JAR claim",
+  "source": {
+    "bytes": 39208,
+    "sha256": "b8648d8192c3a48880aeb98cc274c61f5ecf994620060122088ff23ed5448125"
+  },
+  "classes": {
+    "PaimonRowKindsReference$1.class": {
+      "bytes": 1194,
+      "sha256": "cbee120c82284112df11ef1ececde1150035cea2547e8b53a5bfc84ca7539f75"
+    },
+    "PaimonRowKindsReference$1Header.class": {
+      "bytes": 899,
+      "sha256": "e3964d7fce46caf1114c36e7fb4c8921bdb54047a6e5493d3915c6a5fca7108b"
+    },
+    "PaimonRowKindsReference$2.class": {
+      "bytes": 1454,
+      "sha256": "363258531a024f860bee6ef64944d0afcc823f4dab2b4dfacaf2f04db100190b"
+    },
+    "PaimonRowKindsReference.class": {
+      "bytes": 49354,
+      "sha256": "19e978c13a2517ad0a6afe5e5181ddbffcb47b096ea480005dc320cab259591d"
+    }
+  },
+  "loadedPublishedClassEntriesVerified": {
+    "PaimonRowKindsReference": "19e978c13a2517ad0a6afe5e5181ddbffcb47b096ea480005dc320cab259591d",
+    "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+    "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+    "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+    "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+    "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+    "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+    "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+    "org.apache.paimon.deletionvectors.BitmapDeletionVector": "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+    "org.apache.paimon.deletionvectors.DeletionVector": "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+    "org.apache.paimon.deletionvectors.DeletionVectorsIndexFile": "2cf8dc13afe936ff8c3eabe734418538ecf7ee17227a2ed94c4d91e5e6898a0c",
+    "org.apache.paimon.index.IndexFileMeta": "e0a4c00298fd5df30053b2215a1f261deefee6c692362db8a5fde98fa7a5eaff",
+    "org.apache.paimon.manifest.IndexManifestEntry": "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+    "org.apache.paimon.io.DataIncrement": "4f4a902e72f9ec47924ebc75090de4b1c96c4c2942fbcec66356716dd7a6d646",
+    "org.apache.paimon.io.CompactIncrement": "e50b899829e6ac6d2cdf3b447c5591470949c917718dff0cf4108b79fda60c99",
+    "org.apache.paimon.table.sink.CommitMessageImpl": "1897136fc9a7ab4bc33bea051bcb44523b231f1ff8e2cf285ed9c0e2b86f1cf8",
+    "org.apache.paimon.table.sink.BatchTableCommit": "71be5bca8c76a8878461c524c539b48dfae233b3151fc86758fb7fe4ff804de0",
+    "org.apache.paimon.predicate.PredicateBuilder": "f04abcf5a9191aae8808eba901d030bd342090838b09e781c33e259b77750857",
+    "org.apache.paimon.types.RowKind": "daf086909627f0ca352fd78663d14305fdfcb105bfed9c60d97ce33be97a9ac7",
+    "org.apache.paimon.table.sink.BatchTableWrite": "7ee2c0ee7a93152ece283f08b7f7f0546fc77be5e2039629abb1b41ac85b077a",
+    "org.apache.paimon.catalog.CachingCatalog": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a"
+  },
+  "actualCommand": {
+    "inputFenceBefore": "4fdbc32818702135af10b018a6f6ea155d88faf8a967322d30bc74a66bdfba69",
+    "inputFenceAfter": "4fdbc32818702135af10b018a6f6ea155d88faf8a967322d30bc74a66bdfba69",
+    "stageRunnerSha256": "11374bf576dfdbdfe5f6b310750aa82e1f131c6a5abe9d9af75588834bce86fc",
+    "name": "02-official-run",
+    "argv": [
+      "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/java",
+      "-Xmx256m",
+      "-XX:+UseSerialGC",
+      "-XX:ActiveProcessorCount=1",
+      "-Djava.util.concurrent.ForkJoinPool.common.parallelism=1",
+      "-Djava.io.tmpdir=/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/tmp",
+      "-Duser.home=/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/home",
+      "-Dfile.encoding=UTF-8",
+      "-cp",
+      "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/classes-v1:/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar:/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar:/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar:/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar:/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+      "PaimonRowKindsReference",
+      "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/generated-v1",
+      "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/attempt01/PaimonRowKindsReference.java"
+    ],
+    "pid": 32570,
+    "exitCode": 0,
+    "seconds": 1.7872764999046922,
+    "failure": null,
+    "logSha256": "af86863d707d6bac1ae1ceb52e3be61907ab57ab12b04b7e4f505af3366324a5",
+    "logBytes": 17627,
+    "freeBytesAfter": 18432000000,
+    "environmentPolicy": "minimal allowlist; no Java/classpath/proxy/cloud/Hadoop hints"
+  },
+  "report": {
+    "bytes": 55592,
+    "sha256": "d713fcefbc89258d998dfbf9918ab6e2a2bb4420ae91e3c7bda9beebaa0b453b"
+  },
+  "members": 27,
+  "parquets": 5,
+  "actualPhysicalRows": 7,
+  "inputEvents": 7,
+  "physicalRowKindsInCommitFileOrder": [
+    0,
+    0,
+    2,
+    1,
+    3,
+    0,
+    0
+  ],
+  "updateBefore1PhysicallyPreserved": true,
+  "rowKind1Observation": {
+    "path": "warehouse/fixture.db/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+    "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93",
+    "physicalOrdinal": 0,
+    "key": 1,
+    "internalSequence": 3,
+    "rowKind": 1,
+    "values": {
+      "id": 1,
+      "value": "after"
+    }
+  },
+  "literalSnapshotChecksPassed": 5,
+  "officialPredicateChecksPassed": 5,
+  "logicalTransitions": [
+    {
+      "stage": "INSERT0",
+      "snapshotId": 1,
+      "activeFileCount": 1,
+      "officialDefaultBatchLogicalRows": [
+        {
+          "id": 1,
+          "value": "before"
+        },
+        {
+          "id": 2,
+          "value": "delete"
+        }
+      ],
+      "literalRowsPassed": true
+    },
+    {
+      "stage": "UPDATE_AFTER2",
+      "snapshotId": 2,
+      "activeFileCount": 2,
+      "officialDefaultBatchLogicalRows": [
+        {
+          "id": 1,
+          "value": "after"
+        },
+        {
+          "id": 2,
+          "value": "delete"
+        }
+      ],
+      "literalRowsPassed": true
+    },
+    {
+      "stage": "UPDATE_BEFORE1",
+      "snapshotId": 3,
+      "activeFileCount": 3,
+      "officialDefaultBatchLogicalRows": [
+        {
+          "id": 2,
+          "value": "delete"
+        }
+      ],
+      "literalRowsPassed": true
+    },
+    {
+      "stage": "DELETE3",
+      "snapshotId": 4,
+      "activeFileCount": 4,
+      "officialDefaultBatchLogicalRows": [],
+      "literalRowsPassed": true
+    },
+    {
+      "stage": "REINSERT",
+      "snapshotId": 5,
+      "activeFileCount": 5,
+      "officialDefaultBatchLogicalRows": [
+        {
+          "id": 1,
+          "value": "revived-1"
+        },
+        {
+          "id": 2,
+          "value": "revived-2"
+        }
+      ],
+      "literalRowsPassed": true
+    }
+  ],
+  "profile": {
+    "file.format": "parquet",
+    "file.compression": "uncompressed",
+    "bucket": "1",
+    "merge-engine": "deduplicate",
+    "write-only": "true"
+  },
+  "sourceOnlyFacts": {
+    "commit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+    "CoreOptionsIgnoreUpdateBeforeDefault": false,
+    "sourceReferences": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/source-reference-inventory.json",
+    "publishedJarBehaviorSeparate": true
+  },
+  "immutableFence": {
+    "firstOracleSealSha256": "d4ea22ace7ee6cba10b6a0949b1d59d3c052ce7e2333931d2b7e6abecb8ba9aa",
+    "firstOracleAll189FilesUnchanged": true,
+    "original229Before": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "original229After": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "allEqual": true,
+    "nineJarJdkAndOriginalDriverIdentities": true,
+    "source48_before_after_in_commands": true
+  },
+  "combinedWithFirstOracle": {
+    "parquets": 14,
+    "actualPhysicalRows": 21,
+    "inputEvents": 20,
+    "warehouseBytes": 119211,
+    "capsuleBytesBeforeThisSummary": 2139086,
+    "newDiskLimitBytes": 134217728,
+    "warehouseLimitBytes": 16777216
+  },
+  "freeBytesNow": 18309120000,
+  "noFurtherJVMOrMatrix": true
+}

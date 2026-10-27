@@ -1,0 +1,2036 @@
+{
+  "scope": "Selected closure evidence only; no source/member/SDK/payment/token authority. Distinct metadata roles are retained even if a member name repeats.",
+  "cases": [
+    {
+      "actualTable": "mor_all_delete",
+      "snapshotId": 1,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_all_delete/snapshot/snapshot-1",
+          "bytes": 632,
+          "sha256": "a929934125c2bfcb427004109fe7736bc34c8a32e38c5775e2baaec8e0b18fca"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_all_delete/schema/schema-0",
+          "bytes": 465,
+          "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-af184d21-ba1a-460d-841d-9d6bffa7f3f6-0",
+          "bytes": 1158,
+          "sha256": "9155c0b7bc6485be4acc2380ada74be922c346707941f9954b067667342b24e2",
+          "declaredBytes": 1158
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-af184d21-ba1a-460d-841d-9d6bffa7f3f6-1",
+          "bytes": 1263,
+          "sha256": "77fbb88cb6cbfbeabca487cd46788c8ec34791f4d5143ab3d13668489851da41",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0",
+          "bytes": 2198,
+          "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+          "bytes": 1039,
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0",
+          "bytes": 2198,
+          "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-af184d21-ba1a-460d-841d-9d6bffa7f3f6-0",
+          "bytes": 1158,
+          "sha256": "9155c0b7bc6485be4acc2380ada74be922c346707941f9954b067667342b24e2"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-af184d21-ba1a-460d-841d-9d6bffa7f3f6-1",
+          "bytes": 1263,
+          "sha256": "77fbb88cb6cbfbeabca487cd46788c8ec34791f4d5143ab3d13668489851da41"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/schema/schema-0",
+          "bytes": 465,
+          "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/snapshot/snapshot-1",
+          "bytes": 632,
+          "sha256": "a929934125c2bfcb427004109fe7736bc34c8a32e38c5775e2baaec8e0b18fca"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_all_delete",
+      "snapshotId": 2,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_all_delete/snapshot/snapshot-2",
+          "bytes": 632,
+          "sha256": "85fe3a2f91a8bff199e1228fc03ce67df9101b947f670e5f5ee5c1e8eb561d25"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_all_delete/schema/schema-0",
+          "bytes": 465,
+          "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-fef17c65-6c8b-4527-b395-59d7bd78276d-0",
+          "bytes": 1263,
+          "sha256": "17449e3a4af59547d2f12b7ef87fd7da9e4c7cb2201786739648243ebf45da74",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0",
+          "bytes": 2198,
+          "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-fef17c65-6c8b-4527-b395-59d7bd78276d-1",
+          "bytes": 1263,
+          "sha256": "99e819a99e6ec35235d9a8111a418b8c1dd22b472cdb8a32abe391c9a66da21c",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-40d78561-4387-4019-8eaf-0b96dfca244c-0",
+          "bytes": 2196,
+          "sha256": "3030367077e9e18593ac91d99a623ab4452024cc87d7aba57eeafab321db79d6"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+          "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            3,
+            3
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+          "bytes": 1039,
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+          "bytes": 1039,
+          "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-40d78561-4387-4019-8eaf-0b96dfca244c-0",
+          "bytes": 2196,
+          "sha256": "3030367077e9e18593ac91d99a623ab4452024cc87d7aba57eeafab321db79d6"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0",
+          "bytes": 2198,
+          "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-fef17c65-6c8b-4527-b395-59d7bd78276d-0",
+          "bytes": 1263,
+          "sha256": "17449e3a4af59547d2f12b7ef87fd7da9e4c7cb2201786739648243ebf45da74"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-fef17c65-6c8b-4527-b395-59d7bd78276d-1",
+          "bytes": 1263,
+          "sha256": "99e819a99e6ec35235d9a8111a418b8c1dd22b472cdb8a32abe391c9a66da21c"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/schema/schema-0",
+          "bytes": 465,
+          "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/snapshot/snapshot-2",
+          "bytes": 632,
+          "sha256": "85fe3a2f91a8bff199e1228fc03ce67df9101b947f670e5f5ee5c1e8eb561d25"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_all_delete",
+      "snapshotId": 3,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_all_delete/snapshot/snapshot-3",
+          "bytes": 632,
+          "sha256": "54816b69e39ad9e478f19c235fe6755add849fcd777cc46d66f5ceb055a61bd5"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_all_delete/schema/schema-0",
+          "bytes": 465,
+          "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-6e2e7855-3ac9-4196-83be-4440ac1a1c73-0",
+          "bytes": 1292,
+          "sha256": "185760d8a0dd56bfd00c05d0e24e13dd6e22b161af8843665a5e909b104cd15b",
+          "declaredBytes": 1292
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0",
+          "bytes": 2198,
+          "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-40d78561-4387-4019-8eaf-0b96dfca244c-0",
+          "bytes": 2196,
+          "sha256": "3030367077e9e18593ac91d99a623ab4452024cc87d7aba57eeafab321db79d6"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-6e2e7855-3ac9-4196-83be-4440ac1a1c73-1",
+          "bytes": 1263,
+          "sha256": "a494161ac758c95367116bf527e12fcb20ebbdcf1e94a6a9f448f17635ba1947",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-f119514e-fd8e-4cdf-863a-87528369dc5a-0",
+          "bytes": 2189,
+          "sha256": "56557a849c06bda7f72a633378c99024c45dbf7cb12283d6825faacbc4533328"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+          "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            3,
+            3
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-22c80c1a-a96c-45f2-b5d9-e5b9f2e3afe8-0.parquet",
+          "sha256": "87b791b064780781feabffb02396d2b50e13add3d328758516b6c1ce6db0c68d",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-22c80c1a-a96c-45f2-b5d9-e5b9f2e3afe8-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-22c80c1a-a96c-45f2-b5d9-e5b9f2e3afe8-0.parquet",
+          "bytes": 1034,
+          "sha256": "87b791b064780781feabffb02396d2b50e13add3d328758516b6c1ce6db0c68d"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+          "bytes": 1039,
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+          "bytes": 1039,
+          "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-40d78561-4387-4019-8eaf-0b96dfca244c-0",
+          "bytes": 2196,
+          "sha256": "3030367077e9e18593ac91d99a623ab4452024cc87d7aba57eeafab321db79d6"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0",
+          "bytes": 2198,
+          "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-f119514e-fd8e-4cdf-863a-87528369dc5a-0",
+          "bytes": 2189,
+          "sha256": "56557a849c06bda7f72a633378c99024c45dbf7cb12283d6825faacbc4533328"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-6e2e7855-3ac9-4196-83be-4440ac1a1c73-0",
+          "bytes": 1292,
+          "sha256": "185760d8a0dd56bfd00c05d0e24e13dd6e22b161af8843665a5e909b104cd15b"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/manifest/manifest-list-6e2e7855-3ac9-4196-83be-4440ac1a1c73-1",
+          "bytes": 1263,
+          "sha256": "a494161ac758c95367116bf527e12fcb20ebbdcf1e94a6a9f448f17635ba1947"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/schema/schema-0",
+          "bytes": 465,
+          "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+        },
+        {
+          "fixtureMember": "tables/mor_all_delete/snapshot/snapshot-3",
+          "bytes": 632,
+          "sha256": "54816b69e39ad9e478f19c235fe6755add849fcd777cc46d66f5ceb055a61bd5"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "dv_all_delete",
+      "snapshotId": 2,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/dv_all_delete/snapshot/snapshot-2",
+          "bytes": 633,
+          "sha256": "eca42de7c5e0be95593367e14fd4a0625022449bcc76feb811d2242458fc8d66"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/dv_all_delete/schema/schema-0",
+          "bytes": 541,
+          "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-2",
+          "bytes": 1263,
+          "sha256": "b494008cda6a0fdf895fe897bca978ce94d4ee87aeda75cfa45b387dfe715731",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0",
+          "bytes": 2198,
+          "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-3",
+          "bytes": 1263,
+          "sha256": "5bd9294466ccd3daf6adf0925a5137638315a61dae54362693b9648d278ae19c",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1",
+          "bytes": 2208,
+          "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/dv_all_delete/bucket-0/data-3d4214a9-7258-444b-a30f-e325e52e9629-0.parquet",
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 5,
+            "fileName": "data-3d4214a9-7258-444b-a30f-e325e52e9629-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/dv_all_delete/bucket-0/data-3d4214a9-7258-444b-a30f-e325e52e9629-0.parquet",
+          "bytes": 1039,
+          "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0",
+          "bytes": 2198,
+          "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1",
+          "bytes": 2208,
+          "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-2",
+          "bytes": 1263,
+          "sha256": "b494008cda6a0fdf895fe897bca978ce94d4ee87aeda75cfa45b387dfe715731"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-3",
+          "bytes": 1263,
+          "sha256": "5bd9294466ccd3daf6adf0925a5137638315a61dae54362693b9648d278ae19c"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/schema/schema-0",
+          "bytes": 541,
+          "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/snapshot/snapshot-2",
+          "bytes": 633,
+          "sha256": "eca42de7c5e0be95593367e14fd4a0625022449bcc76feb811d2242458fc8d66"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "dv_all_delete",
+      "snapshotId": 4,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/dv_all_delete/snapshot/snapshot-4",
+          "bytes": 634,
+          "sha256": "3eec2af64928a94491fe953b3e0f7f0071c475e5ba506b437c6023497bc95254"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/dv_all_delete/schema/schema-0",
+          "bytes": 541,
+          "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-2",
+          "bytes": 1303,
+          "sha256": "41201dd122a5b3124c491435c482988c49b859e8252fdfd41b9713e3c15ce9a3",
+          "declaredBytes": 1303
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0",
+          "bytes": 2198,
+          "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1",
+          "bytes": 2208,
+          "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-0",
+          "bytes": 2196,
+          "sha256": "fb7e080f64fe3ed87d25c0af69d64b45fbf582c43e8a961b94c7f9c5eecdbf50"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-3",
+          "bytes": 1265,
+          "sha256": "e39471b27862e1810bab1d59bf4fee5f281987589e825d3ff6fed6ba6c0036b2",
+          "declaredBytes": 1265
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-1",
+          "bytes": 2235,
+          "sha256": "af43f1dcfb1e009adffdbc0a06a7f76e405cd3bdf6e793a5465544360a52627f"
+        }
+      ],
+      "activeDataFiles": [],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-0",
+          "bytes": 2196,
+          "sha256": "fb7e080f64fe3ed87d25c0af69d64b45fbf582c43e8a961b94c7f9c5eecdbf50"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-1",
+          "bytes": 2235,
+          "sha256": "af43f1dcfb1e009adffdbc0a06a7f76e405cd3bdf6e793a5465544360a52627f"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0",
+          "bytes": 2198,
+          "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1",
+          "bytes": 2208,
+          "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-2",
+          "bytes": 1303,
+          "sha256": "41201dd122a5b3124c491435c482988c49b859e8252fdfd41b9713e3c15ce9a3"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-3",
+          "bytes": 1265,
+          "sha256": "e39471b27862e1810bab1d59bf4fee5f281987589e825d3ff6fed6ba6c0036b2"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/schema/schema-0",
+          "bytes": 541,
+          "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/snapshot/snapshot-4",
+          "bytes": 634,
+          "sha256": "3eec2af64928a94491fe953b3e0f7f0071c475e5ba506b437c6023497bc95254"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "dv_all_delete",
+      "snapshotId": 6,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/dv_all_delete/snapshot/snapshot-6",
+          "bytes": 633,
+          "sha256": "63f9bd4297cbbd5edd77c5c9dd53f93e8812ecf17cc8c8f92dee81aedf6cd7b9"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/dv_all_delete/schema/schema-0",
+          "bytes": 541,
+          "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-2",
+          "bytes": 1341,
+          "sha256": "03ce5383a013d91a5c3024134f2e3c098a13f17367197369c84b4e93432a41f4",
+          "declaredBytes": 1341
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0",
+          "bytes": 2198,
+          "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1",
+          "bytes": 2208,
+          "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-0",
+          "bytes": 2196,
+          "sha256": "fb7e080f64fe3ed87d25c0af69d64b45fbf582c43e8a961b94c7f9c5eecdbf50"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-1",
+          "bytes": 2235,
+          "sha256": "af43f1dcfb1e009adffdbc0a06a7f76e405cd3bdf6e793a5465544360a52627f"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-bdcf4b74-b0b4-45ae-b052-09bf4ad5ab3f-0",
+          "bytes": 2187,
+          "sha256": "f8f4797f238bf9926532e3414afe647ffcd077678ecf3a5cad411f86f6aded01"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-3",
+          "bytes": 1263,
+          "sha256": "e282a130dd52128dbe467ad0d19d677453c3ef75ba51faaaf2e9889490e8aadc",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-bdcf4b74-b0b4-45ae-b052-09bf4ad5ab3f-1",
+          "bytes": 2198,
+          "sha256": "e365246068155db062ba0f37d05bd1e6c6dde5791a25964616ecb3b7a6d6135e"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/dv_all_delete/bucket-0/data-f32dd905-04e2-43a2-a875-8a92631e41a6-0.parquet",
+          "sha256": "2c100c06c833118f11645d41faed6f13343ee5568c4fa1ae1f410d03f39b10be",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 5,
+            "fileName": "data-f32dd905-04e2-43a2-a875-8a92631e41a6-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/dv_all_delete/bucket-0/data-f32dd905-04e2-43a2-a875-8a92631e41a6-0.parquet",
+          "bytes": 1034,
+          "sha256": "2c100c06c833118f11645d41faed6f13343ee5568c4fa1ae1f410d03f39b10be"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-0",
+          "bytes": 2196,
+          "sha256": "fb7e080f64fe3ed87d25c0af69d64b45fbf582c43e8a961b94c7f9c5eecdbf50"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-1",
+          "bytes": 2235,
+          "sha256": "af43f1dcfb1e009adffdbc0a06a7f76e405cd3bdf6e793a5465544360a52627f"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-bdcf4b74-b0b4-45ae-b052-09bf4ad5ab3f-0",
+          "bytes": 2187,
+          "sha256": "f8f4797f238bf9926532e3414afe647ffcd077678ecf3a5cad411f86f6aded01"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-bdcf4b74-b0b4-45ae-b052-09bf4ad5ab3f-1",
+          "bytes": 2198,
+          "sha256": "e365246068155db062ba0f37d05bd1e6c6dde5791a25964616ecb3b7a6d6135e"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0",
+          "bytes": 2198,
+          "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1",
+          "bytes": 2208,
+          "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-2",
+          "bytes": 1341,
+          "sha256": "03ce5383a013d91a5c3024134f2e3c098a13f17367197369c84b4e93432a41f4"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-3",
+          "bytes": 1263,
+          "sha256": "e282a130dd52128dbe467ad0d19d677453c3ef75ba51faaaf2e9889490e8aadc"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/schema/schema-0",
+          "bytes": 541,
+          "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+        },
+        {
+          "fixtureMember": "tables/dv_all_delete/snapshot/snapshot-6",
+          "bytes": 633,
+          "sha256": "63f9bd4297cbbd5edd77c5c9dd53f93e8812ecf17cc8c8f92dee81aedf6cd7b9"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "snapshotId": 1,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-1",
+          "bytes": 632,
+          "sha256": "3f49c18682d371af39e05263b7b6f840b91e8c78f88985d5c62105a72f45886d"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-d13c727f-8627-49a3-98ce-155d25166f63-0",
+          "bytes": 1158,
+          "sha256": "4a34ef95e8e25718a54b64b02c1f0d0a036c0515483373850d27b05949956eee",
+          "declaredBytes": 1158
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-d13c727f-8627-49a3-98ce-155d25166f63-1",
+          "bytes": 1263,
+          "sha256": "9d51769a47883f414cf288b9fd2ab2fd0b9689366b02baff96fd756c892bd0e1",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "bytes": 1069,
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-d13c727f-8627-49a3-98ce-155d25166f63-0",
+          "bytes": 1158,
+          "sha256": "4a34ef95e8e25718a54b64b02c1f0d0a036c0515483373850d27b05949956eee"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-d13c727f-8627-49a3-98ce-155d25166f63-1",
+          "bytes": 1263,
+          "sha256": "9d51769a47883f414cf288b9fd2ab2fd0b9689366b02baff96fd756c892bd0e1"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-1",
+          "bytes": 632,
+          "sha256": "3f49c18682d371af39e05263b7b6f840b91e8c78f88985d5c62105a72f45886d"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "snapshotId": 2,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-2",
+          "bytes": 632,
+          "sha256": "26bc0634a2b0de0ade2a6291858f68056abe7a5e3c11abdce0f5f0ef8d8ef3dc"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-96a62aaa-4459-4c9d-97d4-7fe45bdc7079-0",
+          "bytes": 1263,
+          "sha256": "817d125ec76036f4ff8d127bcec86de80be2dd6d91baf4f7878eb8bb549f751a",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-96a62aaa-4459-4c9d-97d4-7fe45bdc7079-1",
+          "bytes": 1260,
+          "sha256": "ea799ff05a9c7306dbaa483188ae3270a43ee0e659cc2e20c1aa0b346933aa51",
+          "declaredBytes": 1260
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            2
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "bytes": 1021,
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "bytes": 1069,
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-96a62aaa-4459-4c9d-97d4-7fe45bdc7079-0",
+          "bytes": 1263,
+          "sha256": "817d125ec76036f4ff8d127bcec86de80be2dd6d91baf4f7878eb8bb549f751a"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-96a62aaa-4459-4c9d-97d4-7fe45bdc7079-1",
+          "bytes": 1260,
+          "sha256": "ea799ff05a9c7306dbaa483188ae3270a43ee0e659cc2e20c1aa0b346933aa51"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-2",
+          "bytes": 632,
+          "sha256": "26bc0634a2b0de0ade2a6291858f68056abe7a5e3c11abdce0f5f0ef8d8ef3dc"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "snapshotId": 3,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-3",
+          "bytes": 632,
+          "sha256": "3dc8031292b251c163198c235a3ec2a2cbf0e477405c263c5158284547446b8f"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-745f0907-4b4f-443f-b302-5840e27900e6-0",
+          "bytes": 1290,
+          "sha256": "98efd00485ecf05dd56e34e66cfe3a3a79da9a24a120cca74ce63ca34ca479fb",
+          "declaredBytes": 1290
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-745f0907-4b4f-443f-b302-5840e27900e6-1",
+          "bytes": 1260,
+          "sha256": "75f91dc9dbca8fe78b55cdc28376f8d19819a90230275050cd5b9a4613a12794",
+          "declaredBytes": 1260
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0",
+          "bytes": 2191,
+          "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            2
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+          "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            1
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+          "bytes": 1021,
+          "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "bytes": 1021,
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "bytes": 1069,
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0",
+          "bytes": 2191,
+          "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-745f0907-4b4f-443f-b302-5840e27900e6-0",
+          "bytes": 1290,
+          "sha256": "98efd00485ecf05dd56e34e66cfe3a3a79da9a24a120cca74ce63ca34ca479fb"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-745f0907-4b4f-443f-b302-5840e27900e6-1",
+          "bytes": 1260,
+          "sha256": "75f91dc9dbca8fe78b55cdc28376f8d19819a90230275050cd5b9a4613a12794"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-3",
+          "bytes": 632,
+          "sha256": "3dc8031292b251c163198c235a3ec2a2cbf0e477405c263c5158284547446b8f"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "snapshotId": 4,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-4",
+          "bytes": 632,
+          "sha256": "8694286780986bd4e214329a207673fb60b9d9cdf0ff1c98bd351efbdf1c1b3c"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-46b26334-bd7f-4f8e-adb0-6d1b3d4256bb-0",
+          "bytes": 1318,
+          "sha256": "4690d0a63c3ea0b510d0bc8e77d8ab5f6591607dab2561e5cef75d05a45b60e9",
+          "declaredBytes": 1318
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0",
+          "bytes": 2191,
+          "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-46b26334-bd7f-4f8e-adb0-6d1b3d4256bb-1",
+          "bytes": 1260,
+          "sha256": "e40acb953328ebbe476090c8ba157d6f1492191665715949f1f571ad3bd33401",
+          "declaredBytes": 1260
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-6612e7e3-eeea-4010-b41a-534283499f4a-0",
+          "bytes": 2187,
+          "sha256": "906d95a7a0f76ce9f7d66df28ffe7a9311f10cba9e1d4272a70fea5f465e455a"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            2
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+          "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            1
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+          "sha256": "242005f56af3e0bcb48e267e8e69c16b68b576c2c49f07e1a8b021dd965516c4",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            3
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+          "bytes": 1021,
+          "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "bytes": 1021,
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+          "bytes": 1028,
+          "sha256": "242005f56af3e0bcb48e267e8e69c16b68b576c2c49f07e1a8b021dd965516c4"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "bytes": 1069,
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0",
+          "bytes": 2191,
+          "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-6612e7e3-eeea-4010-b41a-534283499f4a-0",
+          "bytes": 2187,
+          "sha256": "906d95a7a0f76ce9f7d66df28ffe7a9311f10cba9e1d4272a70fea5f465e455a"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-46b26334-bd7f-4f8e-adb0-6d1b3d4256bb-0",
+          "bytes": 1318,
+          "sha256": "4690d0a63c3ea0b510d0bc8e77d8ab5f6591607dab2561e5cef75d05a45b60e9"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-46b26334-bd7f-4f8e-adb0-6d1b3d4256bb-1",
+          "bytes": 1260,
+          "sha256": "e40acb953328ebbe476090c8ba157d6f1492191665715949f1f571ad3bd33401"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-4",
+          "bytes": 632,
+          "sha256": "8694286780986bd4e214329a207673fb60b9d9cdf0ff1c98bd351efbdf1c1b3c"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "snapshotId": 5,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-5",
+          "bytes": 632,
+          "sha256": "863b286afb3e4d66bcf0546e9c6146200f988664c66c3bac6f9961e4b12bbbf3"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-03474e83-19ad-45f1-a980-fa549399a771-0",
+          "bytes": 1344,
+          "sha256": "828cd87b8d5d74d77d50f841a96dcd385ac0f1a875cf346319a1ed8d2ed99675",
+          "declaredBytes": 1344
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0",
+          "bytes": 2191,
+          "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-6612e7e3-eeea-4010-b41a-534283499f4a-0",
+          "bytes": 2187,
+          "sha256": "906d95a7a0f76ce9f7d66df28ffe7a9311f10cba9e1d4272a70fea5f465e455a"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-03474e83-19ad-45f1-a980-fa549399a771-1",
+          "bytes": 1263,
+          "sha256": "5b597b325736e6eb6c121db7cbd49bbda78db3f8c3b58664bd78997be812870b",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-c5908273-5c92-42cb-85ad-1484ad77b32f-0",
+          "bytes": 2211,
+          "sha256": "6ec46a56d5aa3b04719b9c6a978de717ee4b9686f55b53464e1411f5699e0ac6"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            2
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+          "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            1
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+          "sha256": "242005f56af3e0bcb48e267e8e69c16b68b576c2c49f07e1a8b021dd965516c4",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            3
+          ]
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-f6d201c8-820c-4c98-8665-33e2c4eac8a7-0.parquet",
+          "sha256": "e20841c1525053fee23cdc04e315e2a4b4254801363a9c32680ff231b04548ba",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 0,
+            "fileName": "data-f6d201c8-820c-4c98-8665-33e2c4eac8a7-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+          "bytes": 1021,
+          "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+          "bytes": 1021,
+          "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+          "bytes": 1028,
+          "sha256": "242005f56af3e0bcb48e267e8e69c16b68b576c2c49f07e1a8b021dd965516c4"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+          "bytes": 1069,
+          "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-f6d201c8-820c-4c98-8665-33e2c4eac8a7-0.parquet",
+          "bytes": 1087,
+          "sha256": "e20841c1525053fee23cdc04e315e2a4b4254801363a9c32680ff231b04548ba"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0",
+          "bytes": 2191,
+          "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-6612e7e3-eeea-4010-b41a-534283499f4a-0",
+          "bytes": 2187,
+          "sha256": "906d95a7a0f76ce9f7d66df28ffe7a9311f10cba9e1d4272a70fea5f465e455a"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0",
+          "bytes": 2190,
+          "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0",
+          "bytes": 2205,
+          "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-c5908273-5c92-42cb-85ad-1484ad77b32f-0",
+          "bytes": 2211,
+          "sha256": "6ec46a56d5aa3b04719b9c6a978de717ee4b9686f55b53464e1411f5699e0ac6"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-03474e83-19ad-45f1-a980-fa549399a771-0",
+          "bytes": 1344,
+          "sha256": "828cd87b8d5d74d77d50f841a96dcd385ac0f1a875cf346319a1ed8d2ed99675"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/manifest/manifest-list-03474e83-19ad-45f1-a980-fa549399a771-1",
+          "bytes": 1263,
+          "sha256": "5b597b325736e6eb6c121db7cbd49bbda78db3f8c3b58664bd78997be812870b"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/schema/schema-0",
+          "bytes": 465,
+          "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+        },
+        {
+          "fixtureMember": "tables/mor_rowkinds4/snapshot/snapshot-5",
+          "bytes": 632,
+          "sha256": "863b286afb3e4d66bcf0546e9c6146200f988664c66c3bac6f9961e4b12bbbf3"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "dv_api_compact_fullmask",
+      "snapshotId": 2,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/dv_api_compact_fullmask/snapshot/snapshot-2",
+          "bytes": 633,
+          "sha256": "5ad2d041248439f84d4a0273a5ca783295517513be44a196c4bc96e87ee9d0bf"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/dv_api_compact_fullmask/schema/schema-0",
+          "bytes": 541,
+          "sha256": "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-2",
+          "bytes": 1263,
+          "sha256": "74a556300a992cb84141636f9968d820bb5011c4a07308fcdd2acf1482f11843",
+          "declaredBytes": 1263
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+          "bytes": 2197,
+          "sha256": "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-3",
+          "bytes": 1265,
+          "sha256": "ec3cb500eceb26d00f2f419090debc10ade1637f740291f42f37962af3aa0d52",
+          "declaredBytes": 1265
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+          "bytes": 2207,
+          "sha256": "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+          "sha256": "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 5,
+            "fileName": "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "KnownAbsent",
+      "selectedPayloads": [],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+          "bytes": 1039,
+          "sha256": "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+          "bytes": 2197,
+          "sha256": "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+          "bytes": 2207,
+          "sha256": "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-2",
+          "bytes": 1263,
+          "sha256": "74a556300a992cb84141636f9968d820bb5011c4a07308fcdd2acf1482f11843"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-3",
+          "bytes": 1265,
+          "sha256": "ec3cb500eceb26d00f2f419090debc10ade1637f740291f42f37962af3aa0d52"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/schema/schema-0",
+          "bytes": 541,
+          "sha256": "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/snapshot/snapshot-2",
+          "bytes": 633,
+          "sha256": "5ad2d041248439f84d4a0273a5ca783295517513be44a196c4bc96e87ee9d0bf"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "dv_api_compact_fullmask",
+      "snapshotId": 3,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/dv_api_compact_fullmask/snapshot/snapshot-3",
+          "bytes": 710,
+          "sha256": "bb490279f7189860b7bd0238b3473c0d9362c44e2c02c39e137dcf4c555d665a"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/dv_api_compact_fullmask/schema/schema-0",
+          "bytes": 541,
+          "sha256": "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+          "bytes": 1275,
+          "sha256": "75f3c5f75eb0a7e3e17f9ae913b4bae2bcab9ce94c9d9462b5a96303af8927ec",
+          "declaredBytes": 1275
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+          "bytes": 2197,
+          "sha256": "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+          "bytes": 2207,
+          "sha256": "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-5095679e-0479-47be-9c06-caac66f04af1-1",
+          "bytes": 1158,
+          "sha256": "a0c19e5da01b671928bd4ff4aa21b26eda62f223b74385a64a7babd426badb33",
+          "declaredBytes": 1158
+        },
+        {
+          "role": "selectedIndexManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+          "bytes": 1415,
+          "sha256": "ec7d2d3609f5206ebd25db2e331334f8113394a096ef2e1611d4f5624e0e5aec"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+          "sha256": "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241",
+          "declaredPhysicalRows": 2,
+          "actualPhysicalRows": 2,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 5,
+            "fileName": "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0,
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "Complete",
+      "selectedPayloads": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/index/index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+          "kind": "ADD",
+          "partitionHex": "000000000000000000000000",
+          "bucket": 0,
+          "indexType": "DELETION_VECTORS",
+          "fileName": "index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+          "fileSize": 33,
+          "declaredRangeCount": 1,
+          "rawSha256": "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e",
+          "actualVersion": 1,
+          "ranges": [
+            {
+              "target": "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+              "offset": 1,
+              "declaredBodyBytes": 24,
+              "actualFullSpanBytes": 32,
+              "declaredCardinality": 2,
+              "officialReadCardinality": 2,
+              "actualPhysicalRows": 2,
+              "deletedOrdinals": [
+                0,
+                1
+              ],
+              "membership": [
+                {
+                  "physicalOrdinal": 0,
+                  "deleted": true
+                },
+                {
+                  "physicalOrdinal": 1,
+                  "deleted": true
+                }
+              ],
+              "allPhysicalRowsDeleted": true,
+              "targetActive": true,
+              "crc32": 1353145396,
+              "crcPassed": true,
+              "frameHex": "000000185e43f2d03a3000000100000000000100100000000000010050a75c34"
+            }
+          ]
+        }
+      ],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+          "bytes": 1039,
+          "sha256": "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/index/index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+          "bytes": 33,
+          "sha256": "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+          "bytes": 1415,
+          "sha256": "ec7d2d3609f5206ebd25db2e331334f8113394a096ef2e1611d4f5624e0e5aec"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+          "bytes": 2197,
+          "sha256": "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+          "bytes": 2207,
+          "sha256": "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+          "bytes": 1275,
+          "sha256": "75f3c5f75eb0a7e3e17f9ae913b4bae2bcab9ce94c9d9462b5a96303af8927ec"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-5095679e-0479-47be-9c06-caac66f04af1-1",
+          "bytes": 1158,
+          "sha256": "a0c19e5da01b671928bd4ff4aa21b26eda62f223b74385a64a7babd426badb33"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/schema/schema-0",
+          "bytes": 541,
+          "sha256": "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/snapshot/snapshot-3",
+          "bytes": 710,
+          "sha256": "bb490279f7189860b7bd0238b3473c0d9362c44e2c02c39e137dcf4c555d665a"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    },
+    {
+      "actualTable": "dv_api_compact_fullmask",
+      "snapshotId": 5,
+      "scope": "Complete selected metadata/data/payload reference closure copied byte-exact; excludes unselected history but retains it in table inventory. This is not SDK source authority/Recipe.",
+      "metadataRoles": [
+        {
+          "role": "selectedSnapshot",
+          "fixtureMember": "tables/dv_api_compact_fullmask/snapshot/snapshot-5",
+          "bytes": 711,
+          "sha256": "d7a8d25fd902a0bd8476fbda12df6a7c756b19bd5278a2371b46e087108b26f8"
+        },
+        {
+          "role": "selectedSchema",
+          "fixtureMember": "tables/dv_api_compact_fullmask/schema/schema-0",
+          "bytes": 541,
+          "sha256": "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b"
+        },
+        {
+          "role": "baseManifestList",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+          "bytes": 1303,
+          "sha256": "497212afe380fc3a84e203515cf583329c8130a0f79643ecc6982f3ac54f888f",
+          "declaredBytes": 1303
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+          "bytes": 2197,
+          "sha256": "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+          "bytes": 2207,
+          "sha256": "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362"
+        },
+        {
+          "role": "baseManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-0",
+          "bytes": 2190,
+          "sha256": "f8db1793f22e4b2fda3087a8af407b98d18036c0bad3f007e1be0c425cb5032a"
+        },
+        {
+          "role": "deltaManifestList",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-3",
+          "bytes": 1268,
+          "sha256": "9bcb6362314b24892bfe85755fc20af4c00549a231ab8888c6cc4845de0c95e1",
+          "declaredBytes": 1268
+        },
+        {
+          "role": "deltaManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-1",
+          "bytes": 2291,
+          "sha256": "eb29ddc7a8d64add4bf6ac16e10d5bd0658fc328fb7948e79684ee7de38af3e6"
+        },
+        {
+          "role": "selectedIndexManifest",
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/index-manifest-51dc5e41-9085-4deb-9c57-5559ee557552-0",
+          "bytes": 1373,
+          "sha256": "d5c31ee74ec65161e3b0b4ad602c9c384691731c38b31aa4023673017fc6586b"
+        }
+      ],
+      "activeDataFiles": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+          "sha256": "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+          "declaredPhysicalRows": 1,
+          "actualPhysicalRows": 1,
+          "schemaId": 0,
+          "fullIdentity": {
+            "partitionHex": "000000000000000000000000",
+            "bucket": 0,
+            "level": 5,
+            "fileName": "data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+            "extraFiles": [],
+            "embeddedIndexHex": null,
+            "externalPath": null
+          },
+          "actualRowKinds": [
+            0
+          ]
+        }
+      ],
+      "selectedIndexRole": "Complete",
+      "selectedPayloads": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/index/index-3cddc84b-7195-4c90-9351-cb7427c77c6a-0",
+          "kind": "ADD",
+          "partitionHex": "000000000000000000000000",
+          "bucket": 0,
+          "indexType": "DELETION_VECTORS",
+          "fileName": "index-3cddc84b-7195-4c90-9351-cb7427c77c6a-0",
+          "fileSize": 1,
+          "declaredRangeCount": 0,
+          "rawSha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+          "actualVersion": 1,
+          "ranges": []
+        }
+      ],
+      "allReferencedMembers": [
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+          "bytes": 1034,
+          "sha256": "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/index/index-3cddc84b-7195-4c90-9351-cb7427c77c6a-0",
+          "bytes": 1,
+          "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/index-manifest-51dc5e41-9085-4deb-9c57-5559ee557552-0",
+          "bytes": 1373,
+          "sha256": "d5c31ee74ec65161e3b0b4ad602c9c384691731c38b31aa4023673017fc6586b"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-0",
+          "bytes": 2190,
+          "sha256": "f8db1793f22e4b2fda3087a8af407b98d18036c0bad3f007e1be0c425cb5032a"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-1",
+          "bytes": 2291,
+          "sha256": "eb29ddc7a8d64add4bf6ac16e10d5bd0658fc328fb7948e79684ee7de38af3e6"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+          "bytes": 2197,
+          "sha256": "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+          "bytes": 2207,
+          "sha256": "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+          "bytes": 1303,
+          "sha256": "497212afe380fc3a84e203515cf583329c8130a0f79643ecc6982f3ac54f888f"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-3",
+          "bytes": 1268,
+          "sha256": "9bcb6362314b24892bfe85755fc20af4c00549a231ab8888c6cc4845de0c95e1"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/schema/schema-0",
+          "bytes": 541,
+          "sha256": "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b"
+        },
+        {
+          "fixtureMember": "tables/dv_api_compact_fullmask/snapshot/snapshot-5",
+          "bytes": 711,
+          "sha256": "d7a8d25fd902a0bd8476fbda12df6a7c756b19bd5278a2371b46e087108b26f8"
+        }
+      ],
+      "allReferencesPresentInInventory": true,
+      "namespaceContext": "Original complete snapshot directory names and unchanged LATEST/EARLIEST remain in tables. Tests may narrow only a disposable Source copy; no canonical hint rewrite."
+    }
+  ]
+}

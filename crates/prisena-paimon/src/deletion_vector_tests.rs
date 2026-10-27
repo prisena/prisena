@@ -748,3 +748,79 @@ fn independent_published_java_candidates_and_normalized_roundtrips_match() {
     }
     assert!(total_probes >= 60);
 }
+
+#[test]
+fn prefix_geometry_matches_official_frames_without_granting_admission() {
+    let oracle: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-data/paimon-pk-oracle-v1/oracle.json"
+    ))
+    .unwrap();
+    // The existing independent Java record supplies exact original frame bytes.
+    let vectors = oracle["deletionVectors"].as_array().unwrap();
+    assert_eq!(vectors.len(), 2);
+    for vector in vectors {
+        let stored = hex(vector["originalStoredFrameHex"].as_str().unwrap());
+        let prefix = stored[..8].try_into().unwrap();
+        let declared = vector["declaredLength"].as_u64().unwrap();
+        let count = vector["declaredCardinality"].as_u64().unwrap();
+        let (geometry, allocations) = measured(|| inspect_bitmap32_prefix(prefix, declared));
+        assert_eq!(allocations, 0);
+        assert_eq!(geometry, Ok(stored.len()));
+        let frame = SelectedFrame {
+            stored: &stored[..8],
+            declared_body_bytes: declared,
+            declared_cardinality: count,
+            index_version: 1,
+            physical_rows: MAX_ROWS,
+        };
+        assert_eq!(
+            admit(frame, Limits::default(), live),
+            Err(Error::Invalid("exact stored span"))
+        );
+        let mut changed = stored.clone();
+        let end = changed.len() - 1;
+        changed[end] ^= 1;
+        assert_eq!(inspect_bitmap32_prefix(prefix, declared), Ok(changed.len()));
+        assert_eq!(
+            admit(selected(&changed, count, MAX_ROWS), Limits::default(), live),
+            Err(Error::Invalid("checksum"))
+        );
+    }
+}
+
+#[test]
+fn prefix_geometry_checks_signed_length_declaration_and_encoding_before_span() {
+    fn prefix(length: u32, magic: u32) -> [u8; 8] {
+        let mut prefix = [0; 8];
+        prefix[..4].copy_from_slice(&length.to_be_bytes());
+        prefix[4..].copy_from_slice(&magic.to_be_bytes());
+        prefix
+    }
+    for length in [4, 22, 24, i32::MAX as u32] {
+        let prefix = prefix(length, MAGIC);
+        assert_eq!(
+            inspect_bitmap32_prefix(&prefix, u64::from(length)),
+            Ok(length as usize + 8)
+        );
+        assert_eq!(
+            inspect_bitmap32_prefix(&prefix, u64::from(length) + 1),
+            Err(Error::Invalid("body length"))
+        );
+    }
+    for length in [0, 1, 3, 0x8000_0000, u32::MAX] {
+        assert_eq!(
+            inspect_bitmap32_prefix(&prefix(length, MAGIC), u64::from(length)),
+            Err(Error::Invalid("body length"))
+        );
+    }
+    for magic in [0, 1, 1681511377_u32.swap_bytes(), MAGIC.swap_bytes()] {
+        assert_eq!(
+            inspect_bitmap32_prefix(&prefix(22, magic), 22),
+            Err(Error::Unsupported("Bitmap32 magic"))
+        );
+    }
+    assert_eq!(
+        inspect_bitmap32_prefix(&prefix(4, MAGIC), u64::MAX),
+        Err(Error::Invalid("body length"))
+    );
+}

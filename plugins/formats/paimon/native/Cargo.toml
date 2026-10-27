@@ -1,7 +1,7 @@
 [package]
 name = "prisena-plugin-paimon"
 version = "0.1.0"
-description = "Bounded local Paimon inspection and finite append Query"
+description = "Bounded local Paimon inspection and finite append/primary-key Query"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.95"

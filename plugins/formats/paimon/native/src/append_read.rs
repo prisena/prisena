@@ -61,7 +61,7 @@ use sha2::{Digest, Sha256};
 
 use super::PaimonSession;
 use super::append_arrays::{self, LeasedBatch};
-use super::append_sources::{ColumnBinding, RowAdmission, RowBindings};
+use super::append_sources::{ColumnBinding, DataBinding, RowAdmission, RowBindings};
 
 const MAX_COLUMNS: usize = 32;
 const MAX_FILES: usize = 16;
@@ -124,6 +124,7 @@ fn copied(value: &str) -> Result<String, AdapterFailure> {
 fn rows(session: &PaimonSession) -> Result<&RowBindings, AdapterFailure> {
     match &session.rows {
         RowAdmission::Append(rows) => Ok(rows),
+        RowAdmission::PrimaryKey(rows) => Ok(&rows.base),
         RowAdmission::MetadataOnly(_) => Err(framework("paimonRowsUnavailable")),
     }
 }
@@ -448,6 +449,19 @@ fn planning_bytes(
     Ok(bytes)
 }
 
+/// Source-only quotes observed on an actual captured unit Session. This creates
+/// no P/W owner and grants no source/row authority.
+#[cfg(test)]
+pub(super) fn private_pk_quotes(session: &PaimonSession) -> Result<(usize, usize), AdapterFailure> {
+    let RowAdmission::PrimaryKey(binding) = &session.rows else {
+        return Err(framework("paimonInvalidBinding"));
+    };
+    Ok((
+        planning_bytes(session, &binding.base)?,
+        pk_working_bytes(binding)?,
+    ))
+}
+
 /// Root must have authenticated the Session owner/current delegated source.
 /// No capability is enabled here. The exact current input/bindings are audited
 /// under P before schemas/providers/read controls are constructed.
@@ -464,8 +478,24 @@ pub(super) fn bind(
     let total = planning_bytes(&session, bindings)?;
     let planning = QueryPlanningOwner::admit(request.task_context, total)
         .map_err(|_| framework("queryMemoryExhausted"))?;
-    super::append_binding_audit::validate(bindings, &session.source, &session.inspection)?;
+    audit_bindings(&session, bindings)?;
     let schema = make_schema(session.inspection.schema(), &bindings.columns, &planning)?;
+    let execution_bytes = working_bytes_for(&session)?;
+    #[cfg(feature = "test-support")]
+    if matches!(&session.rows, RowAdmission::PrimaryKey(_))
+        && let Some(observer) = session
+            .private_pk_after_file_eof
+            .as_ref()
+            .and_then(Weak::upgrade)
+    {
+        // Same single caller-paid observer as EOF. Both quotes succeeded and
+        // native original P was admitted; no source/Task/owner enters telemetry.
+        observer(super::PrivatePkTestEvent::RequestedLayout {
+            planning_bytes: total,
+            working_bytes: execution_bytes,
+        });
+    }
+    let binding_profile_id = binding_profile(&session);
     let limits = RangeLimits::bounded_columns();
     let metadata = (limits.max_requested_bytes)
         .checked_mul(MAX_FILES as u64)
@@ -504,7 +534,7 @@ pub(super) fn bind(
     });
     let source = funded_task_table_blocking_batch_source(
         Arc::clone(&schema.schema),
-        working_bytes()?,
+        execution_bytes,
         planning.clone(),
         reads,
         make_factory(
@@ -571,7 +601,7 @@ pub(super) fn bind(
         metadata: Vec::new(),
         source_revision,
         revision_id,
-        binding_profile_id: PROFILE,
+        binding_profile_id,
         guard,
     })
 }
@@ -622,6 +652,7 @@ impl Error for Cause {
 enum Failure {
     Cause(Cause),
     Physical(PhysicalError<Cause>),
+    Pk(super::pk_cache::Error<Cause>),
     Forward(append_arrays::ForwardError),
     Schema,
     Rows,
@@ -638,6 +669,9 @@ impl fmt::Debug for OwnedError {
 }
 impl fmt::Display for OwnedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if matches!(&self.cause, Failure::Pk(_)) {
+            return f.write_str("Paimon checked PK read failed");
+        }
         f.write_str("Paimon checked append read failed")
     }
 }
@@ -651,6 +685,7 @@ impl Error for OwnedError {
                 prisena_parquet_admission::FooterError::Interrupted(cause),
             )) => Some(cause),
             Failure::Forward(error) => Some(error),
+            Failure::Pk(error) => Some(error),
             _ => None,
         }
     }
@@ -659,6 +694,10 @@ fn error(error: Failure, storage: WorkingLease, scope: &ReadScope) -> DataFusion
     // SDK cooperative stop identity must remain the exact top-level Shared Arc;
     // otherwise its driver correctly records an unknown source fault on LIMIT.
     let error = match error {
+        Failure::Pk(super::pk_cache::Error::Interrupted(Cause::Consumer(original))) => {
+            drop(storage);
+            return original;
+        }
         Failure::Cause(Cause::Consumer(original))
         | Failure::Physical(PhysicalError::Interrupted(Cause::Consumer(original)))
         | Failure::Physical(PhysicalError::Footer(
@@ -678,6 +717,16 @@ fn error(error: Failure, storage: WorkingLease, scope: &ReadScope) -> DataFusion
 
 fn failure_fault(error: &Failure) -> Fault {
     match error {
+        Failure::Pk(super::pk_cache::Error::Funding(_))
+        | Failure::Pk(super::pk_cache::Error::Interrupted(Cause::Funding(_)))
+        | Failure::Pk(super::pk_cache::Error::Forward(append_arrays::ForwardError::Funding(_))) => {
+            Fault::Funding
+        }
+        Failure::Pk(super::pk_cache::Error::Interrupted(Cause::Canceled)) => Fault::Canceled,
+        Failure::Pk(super::pk_cache::Error::Invalid(
+            "physical EOF/count" | "incomplete selected files",
+        )) => Fault::Rows,
+        Failure::Pk(super::pk_cache::Error::Forward(_)) => Fault::Forward,
         Failure::Cause(Cause::Funding(_))
         | Failure::Physical(PhysicalError::Interrupted(Cause::Funding(_)))
         | Failure::Physical(PhysicalError::Footer(
@@ -798,6 +847,100 @@ fn working_bytes() -> Result<usize, AdapterFailure> {
     }
     Ok(bytes)
 }
+fn audit_bindings(session: &PaimonSession, bindings: &RowBindings) -> Result<(), AdapterFailure> {
+    if let RowAdmission::PrimaryKey(pk) = &session.rows {
+        return super::pk_binding_audit::validate(pk, &session.source, &session.inspection);
+    }
+    super::append_binding_audit::validate(bindings, &session.source, &session.inspection)
+}
+fn binding_profile(_session: &PaimonSession) -> &'static str {
+    if matches!(&_session.rows, RowAdmission::PrimaryKey(_)) {
+        return "target.paimon.pk-held.v1";
+    }
+    PROFILE
+}
+fn working_bytes_for(_session: &PaimonSession) -> Result<usize, AdapterFailure> {
+    if let RowAdmission::PrimaryKey(pk) = &_session.rows {
+        return pk_working_bytes(pk);
+    }
+    working_bytes()
+}
+fn pk_columns(
+    rows: &RowBindings,
+) -> Result<[prisena_paimon::merge::Column; MAX_COLUMNS], AdapterFailure> {
+    use prisena_paimon::merge::{Column, Kind};
+    if rows.columns.is_empty() || rows.columns.len() > MAX_COLUMNS {
+        return Err(framework("paimonInvalidBinding"));
+    }
+    let mut columns = [Column {
+        kind: Kind::Unsupported,
+        nullable: true,
+    }; MAX_COLUMNS];
+    for (index, column) in rows.columns.iter().enumerate() {
+        columns[index] = Column {
+            kind: match column.kind {
+                ScalarKind::Boolean => Kind::Boolean,
+                ScalarKind::Int => Kind::Int,
+                ScalarKind::BigInt => Kind::BigInt,
+                ScalarKind::String => Kind::String,
+            },
+            nullable: column.nullable,
+        };
+    }
+    Ok(columns)
+}
+fn dv_failure(error: super::pk_dv::Error<Cause>) -> Failure {
+    match error {
+        super::pk_dv::Error::Interrupted(cause) => Failure::Cause(cause),
+        super::pk_dv::Error::Cache(cause) => Failure::Pk(cause),
+        super::pk_dv::Error::Read(cause) => Failure::Cause(Cause::Table(cause)),
+        super::pk_dv::Error::Invalid(axis) | super::pk_dv::Error::Unsupported(axis) => {
+            Failure::Pk(super::pk_cache::Error::Invalid(axis))
+        }
+        super::pk_dv::Error::Limit(axis) => Failure::Pk(super::pk_cache::Error::Limit(axis)),
+    }
+}
+struct PkState {
+    cache: super::pk_cache::Cache,
+    mapping: Option<super::pk_mapping::Bound>,
+    work: super::pk_cache::Work,
+    dv_mask: super::pk_dv::Mask,
+    dv_versions: [u8; 16],
+    dv_headers_done: bool,
+    next_row: usize,
+    sealed: bool,
+    // Cache/owned state drops before its original box/control credit.
+    _storage: WorkingLease,
+}
+fn pk_state_bytes() -> Result<usize, AdapterFailure> {
+    add(size_of::<PkState>(), super::pk_output::control_bytes())
+}
+fn pk_working_bytes(pk: &super::pk_sources::Bindings) -> Result<usize, AdapterFailure> {
+    let columns = pk_columns(&pk.base)?;
+    let selected = &columns[..pk.base.columns.len()];
+    let mut bytes = funded_source_execution_control_bytes().map_err(funding)?;
+    for term in [
+        usize::try_from(PhysicalLimits::default().max_working_bytes).map_err(|_| overflow())?,
+        CALLBACK_BYTES,
+        scan_storage_bytes()?,
+        prisena_paimon::field_mapping::working_storage_bytes(),
+        size_of::<OwnedError>(),
+        pk_state_bytes()?,
+        super::pk_dv::read_storage_bytes().map_err(|_| overflow())?,
+        super::pk_dv::control_bytes::<Cause>(),
+        super::pk_cache::quote(selected)
+            .map_err(|_| overflow())?
+            .requested_storage_bytes,
+        super::pk_output::maximum_storage_bytes(selected).map_err(|_| overflow())?,
+    ] {
+        bytes = add(bytes, term)?;
+    }
+    if bytes > 192 * 1024 * 1024 {
+        return Err(framework("paimonQueryBudget"));
+    }
+    Ok(bytes)
+}
+
 fn make_factory(
     link: ScopeLink,
     schema: Arc<SchemaOwner>,
@@ -841,6 +984,91 @@ fn make_factory(
                 ));
             }
         };
+        let pk = if let RowAdmission::PrimaryKey(binding) = &scope.session.rows {
+            let result = (|| -> Result<Box<PkState>, Failure> {
+                let state_storage = working
+                    .reserve(pk_state_bytes().map_err(|_| Failure::Allocation)?)
+                    .map_err(|e| Failure::Cause(Cause::Funding(e)))?;
+                let columns = pk_columns(&binding.base).map_err(|_| Failure::Schema)?;
+                let mut cache = super::pk_cache::Cache::new(
+                    &columns[..binding.base.columns.len()],
+                    binding.key_field_index,
+                    binding.base.files.len(),
+                    &working,
+                )
+                .map_err(|e| Failure::Pk(super::pk_cache::from_static(e)))?;
+                let mut work = super::pk_cache::Work::new(192 * 1024 * 1024)
+                    .map_err(|e| Failure::Pk(super::pk_cache::from_static(e)))?;
+                cache
+                    .configure(
+                        binding.file_groups,
+                        binding.group_count,
+                        binding.user_sequence,
+                        &mut work,
+                        &mut || {
+                            checkpoint().map_err(Cause::Consumer)?;
+                            if scope.context.is_cancelled() {
+                                return Err(Cause::Canceled);
+                            }
+                            Ok(())
+                        },
+                    )
+                    .map_err(Failure::Pk)?;
+                super::pk_binding_audit::validate_dv(
+                    binding,
+                    &scope.session.source,
+                    &scope.session.inspection,
+                    &mut work,
+                    &mut || {
+                        checkpoint().map_err(Cause::Consumer)?;
+                        if scope.context.is_cancelled() {
+                            return Err(Cause::Canceled);
+                        }
+                        Ok(())
+                    },
+                )
+                .map_err(Failure::Pk)?;
+                if binding.dv_enabled {
+                    cache
+                        .require_dv(&mut work, &mut || {
+                            checkpoint().map_err(Cause::Consumer)?;
+                            if scope.context.is_cancelled() {
+                                return Err(Cause::Canceled);
+                            }
+                            Ok(())
+                        })
+                        .map_err(Failure::Pk)?;
+                }
+                work.charge(
+                    super::pk_dv::WORDS * size_of::<u64>() + size_of::<[u8; 16]>() + 1,
+                    &mut || {
+                        checkpoint().map_err(Cause::Consumer)?;
+                        if scope.context.is_cancelled() {
+                            return Err(Cause::Canceled);
+                        }
+                        Ok(())
+                    },
+                )
+                .map_err(Failure::Pk)?;
+                Ok(Box::new(PkState {
+                    cache,
+                    mapping: None,
+                    work,
+                    dv_mask: super::pk_dv::Mask::empty(),
+                    dv_versions: [0; 16],
+                    dv_headers_done: false,
+                    next_row: 0,
+                    sealed: false,
+                    _storage: state_storage,
+                }))
+            })();
+            match result {
+                Ok(state) => Some(state),
+                Err(cause) => return Err(error(cause, error_storage, &scope)),
+            }
+        } else {
+            None
+        };
         let scan = Scan {
             cursor: None,
             link: link.clone(),
@@ -853,6 +1081,8 @@ fn make_factory(
             file: 0,
             mapping: Mapping::default(),
             stopped: false,
+            pk,
+            pk_finished: false,
             error_storage: Some(error_storage),
             _storage: storage,
         };
@@ -871,11 +1101,21 @@ struct Scan {
     file: usize,
     mapping: Mapping,
     stopped: bool,
+    pk: Option<Box<PkState>>,
+    pk_finished: bool,
     error_storage: Option<WorkingLease>,
     _storage: WorkingLease,
 }
 impl Scan {
     fn next_batch(&mut self) -> Result<Option<RecordBatch>, Failure> {
+        {
+            if self.pk_finished {
+                return Ok(None);
+            }
+            if self.pk.is_some() {
+                return self.next_pk_batch();
+            }
+        }
         loop {
             (self.checkpoint)().map_err(|cause| Failure::Cause(Cause::Consumer(cause)))?;
             if self.scope.context.is_cancelled() {
@@ -914,24 +1154,7 @@ impl Scan {
                 if self.file == bindings.files.len() {
                     return Ok(None);
                 }
-                let binding = &bindings.files[self.file];
-                if binding.declared_size > MAX_FILE_EXTENT {
-                    return Err(Failure::Physical(PhysicalError::Limit("range file extent")));
-                }
-                let source = Source {
-                    scope: self.link.clone(),
-                    reads: self.execution.clone(),
-                    member: binding.member,
-                    length: binding.witness.length,
-                };
-                let mut control = Control {
-                    scope: self.link.clone(),
-                    checkpoint: Arc::clone(&self.checkpoint),
-                    working: self.working.clone(),
-                };
-                let prepared =
-                    prepare_ranges(source, (), RangeLimits::bounded_columns(), &mut control)
-                        .map_err(Failure::Physical)?;
+                let (prepared, control) = self.prepare_file(&bindings.files[self.file])?;
                 self.mapping = schema_mapping(
                     prepared.schema(),
                     self.scope.session.inspection.schema(),
@@ -948,6 +1171,297 @@ impl Scan {
                 );
             }
         }
+    }
+    fn prepare_file(
+        &self,
+        binding: &DataBinding,
+    ) -> Result<
+        (
+            prisena_parquet_admission::physical::RangePreparedParquet<Source, WorkingLease, ()>,
+            Control,
+        ),
+        Failure,
+    > {
+        if binding.declared_size > MAX_FILE_EXTENT {
+            return Err(Failure::Physical(PhysicalError::Limit("range file extent")));
+        }
+        let source = Source {
+            scope: self.link.clone(),
+            reads: self.execution.clone(),
+            member: binding.member,
+            length: binding.witness.length,
+        };
+        let mut control = Control {
+            scope: self.link.clone(),
+            checkpoint: Arc::clone(&self.checkpoint),
+            working: self.working.clone(),
+        };
+        let prepared = prepare_ranges(source, (), RangeLimits::bounded_columns(), &mut control)
+            .map_err(Failure::Physical)?;
+        Ok((prepared, control))
+    }
+    fn next_pk_batch(&mut self) -> Result<Option<RecordBatch>, Failure> {
+        let mut pk = self.pk.take().ok_or(Failure::Schema)?;
+        let result = (|| {
+            let scope = Arc::clone(&self.scope);
+            let checkpoint = Arc::clone(&self.checkpoint);
+            let mut check = || {
+                checkpoint().map_err(Cause::Consumer)?;
+                if scope.context.is_cancelled() {
+                    return Err(Cause::Canceled);
+                }
+                Ok(())
+            };
+            if !pk.sealed {
+                let RowAdmission::PrimaryKey(binding) = &scope.session.rows else {
+                    return Err(Failure::Schema);
+                };
+                if binding.dv_enabled && !pk.dv_headers_done {
+                    let context = super::pk_dv::Context {
+                        input: &scope.session.source,
+                        reads: &self.execution,
+                        job: &scope.context,
+                    };
+                    for ordinal in 0..binding.dv_payload_count {
+                        let payload = binding.dv_payloads[ordinal]
+                            .as_ref()
+                            .ok_or(Failure::Schema)?;
+                        pk.dv_versions[ordinal] = super::pk_dv::read_version(
+                            &context,
+                            payload.member,
+                            payload.declared_size,
+                            &mut pk.work,
+                            &mut check,
+                        )
+                        .map_err(dv_failure)?;
+                    }
+                    pk.dv_headers_done = true;
+                }
+                loop {
+                    pk.work.charge(1, &mut check).map_err(Failure::Pk)?;
+                    let bindings = rows(&self.scope.session).map_err(|_| Failure::Schema)?;
+                    let RowAdmission::PrimaryKey(binding) = &self.scope.session.rows else {
+                        return Err(Failure::Schema);
+                    };
+                    // self.file is the visit position; provenance always uses the
+                    // original binding index, including EOF/observer events.
+                    let actual_file = if self.file < bindings.files.len() {
+                        binding.file_order[self.file]
+                    } else {
+                        bindings.files.len()
+                    };
+                    if self.file > bindings.files.len()
+                        || (self.file < bindings.files.len() && actual_file >= bindings.files.len())
+                    {
+                        return Err(Failure::Schema);
+                    }
+                    if let Some(cursor) = &mut self.cursor {
+                        match cursor.next() {
+                            Some(Ok(batch)) => {
+                                let mapping = &pk.mapping.as_ref().ok_or(Failure::Schema)?.mapping;
+                                let input = LeasedBatch::from_parts(batch.into_parts());
+                                let partition = super::pk_sources::decode_partition(
+                                    self.scope.session.inspection.schema(),
+                                    &self.scope.session.inspection.entries
+                                        [bindings.files[actual_file].entry_index]
+                                        .partition,
+                                    &mut pk.work,
+                                    &mut check,
+                                )
+                                .map_err(Failure::Pk)?;
+                                pk.cache
+                                    .ingest_mapped(
+                                        input,
+                                        mapping,
+                                        partition.values(),
+                                        actual_file,
+                                        &mut pk.work,
+                                        &mut check,
+                                    )
+                                    .map_err(Failure::Pk)?;
+                            }
+                            Some(Err(cause)) => return Err(Failure::Physical(cause)),
+                            None => {
+                                if !cursor.is_complete() {
+                                    return Err(Failure::Rows);
+                                }
+                                let actual_rows = cursor.stats().rows as u64;
+                                pk.cache
+                                    .complete_file(
+                                        actual_file,
+                                        actual_rows,
+                                        bindings.files[actual_file].declared_rows,
+                                        &mut pk.work,
+                                        &mut check,
+                                    )
+                                    .map_err(Failure::Pk)?;
+                                self.cursor = None;
+                                pk.mapping = None;
+                                #[cfg(feature = "test-support")]
+                                if let Some(observer) = self
+                                    .scope
+                                    .session
+                                    .private_pk_after_file_eof
+                                    .as_ref()
+                                    .and_then(Weak::upgrade)
+                                {
+                                    observer(super::PrivatePkTestEvent::FileEof {
+                                        file: actual_file,
+                                        actual_rows,
+                                    });
+                                }
+                                if binding.dv_enabled {
+                                    if let Some(range) = binding.dv_ranges[actual_file] {
+                                        if range.file_entry
+                                            != bindings.files[actual_file].entry_index
+                                            || range.payload >= binding.dv_payload_count
+                                        {
+                                            return Err(Failure::Schema);
+                                        }
+                                        let payload = binding.dv_payloads[range.payload]
+                                            .as_ref()
+                                            .ok_or(Failure::Schema)?;
+                                        let context = super::pk_dv::Context {
+                                            input: &scope.session.source,
+                                            reads: &self.execution,
+                                            job: &scope.context,
+                                        };
+                                        super::pk_dv::read_mask(
+                                            &context,
+                                            super::pk_dv::Frame {
+                                                member: payload.member,
+                                                member_length: payload.declared_size,
+                                                offset: range.offset,
+                                                body: range.declared_body_bytes,
+                                                cardinality: range.declared_cardinality,
+                                            },
+                                            pk.dv_versions[range.payload],
+                                            actual_rows,
+                                            &mut pk.dv_mask,
+                                            &mut pk.work,
+                                            &mut check,
+                                        )
+                                        .map_err(dv_failure)?;
+                                        pk.cache
+                                            .apply_file_mask(
+                                                actual_file,
+                                                Some(pk.dv_mask.words()),
+                                                &mut pk.work,
+                                                &mut check,
+                                            )
+                                            .map_err(Failure::Pk)?;
+                                    } else {
+                                        // Known-unmapped comes only from complete association.
+                                        pk.cache
+                                            .apply_file_mask(
+                                                actual_file,
+                                                None,
+                                                &mut pk.work,
+                                                &mut check,
+                                            )
+                                            .map_err(Failure::Pk)?;
+                                    }
+                                }
+                                self.file += 1;
+                            }
+                        }
+                    } else {
+                        if self.file == bindings.files.len() {
+                            break;
+                        }
+                        let (prepared, control) =
+                            self.prepare_file(&bindings.files[actual_file])?;
+                        let RowAdmission::PrimaryKey(binding) = &self.scope.session.rows else {
+                            return Err(Failure::Schema);
+                        };
+                        let original = self
+                            .scope
+                            .session
+                            .inspection
+                            .schemas
+                            .get(binding.file_schemas[actual_file])
+                            .ok_or(Failure::Schema)?;
+                        if original.schema.id
+                            != self.scope.session.inspection.entries
+                                [bindings.files[actual_file].entry_index]
+                                .file
+                                .schema_id
+                        {
+                            return Err(Failure::Schema);
+                        }
+                        let bound = super::pk_mapping::bind_file(
+                            prepared.schema(),
+                            self.scope.session.inspection.schema(),
+                            &original.schema,
+                            binding.key_field_index,
+                            binding.stored_key_field_id,
+                            &mut pk.work,
+                            &mut check,
+                        )
+                        .map_err(|error| match error {
+                            super::pk_mapping::Error::Interrupted(cause) => Failure::Cause(cause),
+                            super::pk_mapping::Error::Work => {
+                                Failure::Pk(super::pk_cache::Error::Limit("work"))
+                            }
+                            super::pk_mapping::Error::Schema | super::pk_mapping::Error::Limit => {
+                                Failure::Schema
+                            }
+                        })?;
+                        pk.work
+                            .charge(bound.mapping.target_count, &mut check)
+                            .map_err(Failure::Pk)?;
+                        if &bound.columns[..bound.mapping.target_count] != pk.cache.columns()
+                            || bound.user_sequence != binding.user_sequence
+                        {
+                            return Err(Failure::Schema);
+                        }
+                        self.cursor = Some(
+                            prepared
+                                .reader_with_flat_signed_int8(
+                                    &bound.selected[..bound.mapping.selected_count],
+                                    super::pk_output::BATCH,
+                                    control,
+                                )
+                                .map_err(Failure::Physical)?,
+                        );
+                        pk.mapping = Some(bound);
+                    }
+                }
+                pk.cache
+                    .finish(&mut pk.work, &mut check)
+                    .map_err(Failure::Pk)?;
+                pk.sealed = true;
+            }
+            let total = pk.cache.winner_count().ok_or(Failure::Schema)?;
+            if pk.next_row == total {
+                return Ok(None);
+            }
+            let count = super::pk_output::BATCH.min(total - pk.next_row);
+            let batch = super::pk_output::build(
+                &pk.cache,
+                pk.next_row,
+                count,
+                Arc::clone(&self.schema.schema),
+                &self.working,
+                &mut pk.work,
+                &mut check,
+            )
+            .map_err(Failure::Pk)?;
+            pk.next_row = pk
+                .next_row
+                .checked_add(batch.num_rows())
+                .ok_or(Failure::Rows)?;
+            Ok(Some(batch))
+        })();
+        if result.is_ok() && pk.sealed && pk.cache.winner_count() == Some(pk.next_row) {
+            // Output copies own independent original W; cache has no remaining
+            // aliases and retires before producer/source/runtime quiescence.
+            self.pk_finished = true;
+            drop(pk);
+        } else {
+            self.pk = Some(pk);
+        }
+        result
     }
 }
 impl Iterator for Scan {

@@ -1,0 +1,765 @@
+{
+  "status": "FROZEN first successful reference capsule; no subsequent writes in this root",
+  "summary": {
+    "bytes": 16446,
+    "sha256": "73210e9e344b4f467831c1936aff5a690de9d98526806b16753ad08bb12cfde8"
+  },
+  "files": {
+    "01-public-api-command.json": {
+      "bytes": 952,
+      "sha256": "1d3e6d45ec47ffe777f19267e68dbc796fba935a4f53d33930e67734a8eb892a"
+    },
+    "01-public-api.json": {
+      "bytes": 1245,
+      "sha256": "0a7d308b67d3c18d17882e65d2d89372e9ffcc0c3535fda85f755a3df36cb125"
+    },
+    "01-public-api.log": {
+      "bytes": 17364,
+      "sha256": "8ba33159ac8039023487922019a4353aba0cccc24ca30df5eae62c4ad06e58bf"
+    },
+    "02-public-extra-command.json": {
+      "bytes": 911,
+      "sha256": "9376bbc23498e077526b423148f59d44bfeb189c2f066e202c886093b1f8ef7d"
+    },
+    "02-public-extra.json": {
+      "bytes": 1205,
+      "sha256": "1ed6c7b7fb536fa4dc1307cbde85690d038d8f5c411453c02e1eba3034208713"
+    },
+    "02-public-extra.log": {
+      "bytes": 28349,
+      "sha256": "32db2fa03ea2dde1e9d49d0cdacdd26ad796670f19d815dfd6e13f6b1672bb33"
+    },
+    "03-public-physical-command.json": {
+      "bytes": 752,
+      "sha256": "8e3d2616cf692071ddddc98eb5eccaeddf58bee41882ac9a88e72bb01acde74d"
+    },
+    "03-public-physical.json": {
+      "bytes": 1046,
+      "sha256": "2f8c7573ad8b574d750f17dcf4d57e28e31b018cde0e7d0e4fcd8cb4f6424644"
+    },
+    "03-public-physical.log": {
+      "bytes": 15897,
+      "sha256": "b2ee8341c24a294e6b461842e839d4b4affe1429f6c5acef2ebce138109544e4"
+    },
+    "04-compile-v1-command.json": {
+      "bytes": 1507,
+      "sha256": "4bb94339fc5e4224dcfc5dbaae9085b767141d726e4b375cd2cf47caca6a4a02"
+    },
+    "04-compile-v1.json": {
+      "bytes": 1798,
+      "sha256": "d99661e7271222e1768d975c088609edb12f6bda72f9ade4a30c05a2e3bfa4c2"
+    },
+    "04-compile-v1.log": {
+      "bytes": 618,
+      "sha256": "fa81437d86477a8ce56e9ea9d33c39aeb42dfa113445375dcd30de1546bc5efa"
+    },
+    "05-compile-v2-command.json": {
+      "bytes": 1507,
+      "sha256": "5a8750fe62c4b93f9d1b103466d861c0297df53e8746f7751611d49cad15b30e"
+    },
+    "05-compile-v2.json": {
+      "bytes": 2068,
+      "sha256": "0c44f11b9be73cb108f2ac3eb011546d9de152cf30f31634d624bb641472534c"
+    },
+    "05-compile-v2.log": {
+      "bytes": 193,
+      "sha256": "cb3fca3bfa759e331ef34cc72947498f99b0bc87bbb0d06e0b4e7a52259455e3"
+    },
+    "06-official-run-v2-command.json": {
+      "bytes": 1618,
+      "sha256": "1a77d336d3dbe25213ca7d1196f8ae0b91653af7ff3d0a1d8c7506fc72de2f15"
+    },
+    "06-official-run-v2.json": {
+      "bytes": 2180,
+      "sha256": "0987f3b1104715f6f46fe0d8ef067c758c201ebccaef595ed4a79860c7e70651"
+    },
+    "06-official-run-v2.log": {
+      "bytes": 45178,
+      "sha256": "961800996f5aa5b440f45f85ff22254c39038d5beb6be2195c2435a0faf8c6be"
+    },
+    "FIRST_ORACLE_SUMMARY.json": {
+      "bytes": 16446,
+      "sha256": "73210e9e344b4f467831c1936aff5a690de9d98526806b16753ad08bb12cfde8"
+    },
+    "PROPOSAL.md": {
+      "bytes": 4842,
+      "sha256": "07fc15bc91bff2dd8d8ec16a6417562414c59b8324bf0266c10e47fd1e2856d2"
+    },
+    "README.md": {
+      "bytes": 6034,
+      "sha256": "283fb9fc69bd63f1ecd15a072893fb6efcf398ac44cf9515ef821450f35fbd99"
+    },
+    "attempt01/PaimonEmptyDeleteReference.java": {
+      "bytes": 37627,
+      "sha256": "2c176dbb1c9df60207a22072d04792e96771eb42b51d5f2e0f7a8f4fc2185cdf"
+    },
+    "attempt02/PaimonEmptyDeleteReference.java": {
+      "bytes": 37644,
+      "sha256": "8b195f886266af028714c09584177e1b767112ba54943afdc9ee187872b25f72"
+    },
+    "classes-v2/PaimonEmptyDeleteReference$1.class": {
+      "bytes": 1200,
+      "sha256": "e1e7e8f3058f9c1ee2d41fe27ff59be23ed52f164454d34d0c7de035c6a86aad"
+    },
+    "classes-v2/PaimonEmptyDeleteReference$1Header.class": {
+      "bytes": 905,
+      "sha256": "0a75f6491d23cb7da1835cd9c31894e10f570dcdbe87d837917a61c192f92486"
+    },
+    "classes-v2/PaimonEmptyDeleteReference$2.class": {
+      "bytes": 1460,
+      "sha256": "4db7a937dd6fb3e4c651643e6a36ce3021a069dafe1ebd3160bb294c49eb981c"
+    },
+    "classes-v2/PaimonEmptyDeleteReference.class": {
+      "bytes": 48346,
+      "sha256": "86f761c7970553cbf57d48c7459a5332afacbb7e27310dacddfad0b5ca1a5605"
+    },
+    "generated-v2/report.json": {
+      "bytes": 120901,
+      "sha256": "bb11384f3628352a98c06cf0bf372da8372e3aec820b78355967dd0acd54094d"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/bucket-0/data-3d4214a9-7258-444b-a30f-e325e52e9629-0.parquet": {
+      "bytes": 1039,
+      "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/bucket-0/data-89e2342b-e340-45d2-a3eb-5a34f5b7bbb2-0.parquet": {
+      "bytes": 1039,
+      "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/bucket-0/data-f32dd905-04e2-43a2-a875-8a92631e41a6-0.parquet": {
+      "bytes": 1034,
+      "sha256": "2c100c06c833118f11645d41faed6f13343ee5568c4fa1ae1f410d03f39b10be"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-0": {
+      "bytes": 2196,
+      "sha256": "fb7e080f64fe3ed87d25c0af69d64b45fbf582c43e8a961b94c7f9c5eecdbf50"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-01653a3c-9023-4cf8-892f-32155f993254-1": {
+      "bytes": 2235,
+      "sha256": "af43f1dcfb1e009adffdbc0a06a7f76e405cd3bdf6e793a5465544360a52627f"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-bdcf4b74-b0b4-45ae-b052-09bf4ad5ab3f-0": {
+      "bytes": 2187,
+      "sha256": "f8f4797f238bf9926532e3414afe647ffcd077678ecf3a5cad411f86f6aded01"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-bdcf4b74-b0b4-45ae-b052-09bf4ad5ab3f-1": {
+      "bytes": 2198,
+      "sha256": "e365246068155db062ba0f37d05bd1e6c6dde5791a25964616ecb3b7a6d6135e"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-0": {
+      "bytes": 2198,
+      "sha256": "c6d5ec8b498c3a681fdd5ca069f73f2bb5507681cade4189650c578d6cc3f625"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-f1367ddb-ea1a-4643-b9e9-4204eae6d2e8-1": {
+      "bytes": 2208,
+      "sha256": "4356e20e2a54fb2bcabcff97fd2ba30ae83e02c0e40ea46da513bb89a57ba43c"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-0": {
+      "bytes": 1274,
+      "sha256": "0ad68ef62fb118b7d5ef45d1698e228e7e21a42bbf76d913edd77013aff99a29"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-1": {
+      "bytes": 1260,
+      "sha256": "dad75f136f4b0a736e34dcc99a26fa93cf3042c267c061ca92b6c72071a1a8d2"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-2": {
+      "bytes": 1303,
+      "sha256": "41201dd122a5b3124c491435c482988c49b859e8252fdfd41b9713e3c15ce9a3"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-71cad90d-32ba-428c-a064-81936f393457-3": {
+      "bytes": 1265,
+      "sha256": "e39471b27862e1810bab1d59bf4fee5f281987589e825d3ff6fed6ba6c0036b2"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-0": {
+      "bytes": 1158,
+      "sha256": "7931f01dfe0af944bdb17808fb598d226a6ba836d51958baa0389015c371d347"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-1": {
+      "bytes": 1263,
+      "sha256": "1b947b8fa0fcafdc5111f17dc8d12d1405e9cd517fee58b28abed069b983cb9a"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-2": {
+      "bytes": 1263,
+      "sha256": "b494008cda6a0fdf895fe897bca978ce94d4ee87aeda75cfa45b387dfe715731"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-8c5bd3eb-7ad6-4ca3-b2f1-2c1db31fe470-3": {
+      "bytes": 1263,
+      "sha256": "5bd9294466ccd3daf6adf0925a5137638315a61dae54362693b9648d278ae19c"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-0": {
+      "bytes": 1317,
+      "sha256": "4f3144f2125cd527e56b2604ced18b35e10269024ab575d26c503f2a6b5d5b3b"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-1": {
+      "bytes": 1257,
+      "sha256": "05aea8765008ca229c42b42787b4e05b0bdc4bff7980468d8a20f3246831f805"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-2": {
+      "bytes": 1341,
+      "sha256": "03ce5383a013d91a5c3024134f2e3c098a13f17367197369c84b4e93432a41f4"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/manifest/manifest-list-ad1fbf77-35e2-483b-a549-e24b74bb13b6-3": {
+      "bytes": 1263,
+      "sha256": "e282a130dd52128dbe467ad0d19d677453c3ef75ba51faaaf2e9889490e8aadc"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/schema/schema-0": {
+      "bytes": 541,
+      "sha256": "a0e20bcdc9208cb3552a20ff74fbc45e207e7a9ad0a8c89cddd464ad07f474c8"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/EARLIEST": {
+      "bytes": 1,
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/LATEST": {
+      "bytes": 1,
+      "sha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/snapshot-1": {
+      "bytes": 632,
+      "sha256": "e967567cadc3afb97089919bcb5bf6ab4be796e676e545488fc91af57c250fc7"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/snapshot-2": {
+      "bytes": 633,
+      "sha256": "eca42de7c5e0be95593367e14fd4a0625022449bcc76feb811d2242458fc8d66"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/snapshot-3": {
+      "bytes": 632,
+      "sha256": "0ab83d52daf076732ee65b90a31d0fe28bc2f304af26b309ad03fbfdccb2b428"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/snapshot-4": {
+      "bytes": 634,
+      "sha256": "3eec2af64928a94491fe953b3e0f7f0071c475e5ba506b437c6023497bc95254"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/snapshot-5": {
+      "bytes": 632,
+      "sha256": "20598e7bbceb2886b297fc7bb266e1f8ab9f2f3c0e4fb706faf11453489ed5dc"
+    },
+    "generated-v2/warehouse/fixture.db/dv_all_delete/snapshot/snapshot-6": {
+      "bytes": 633,
+      "sha256": "63f9bd4297cbbd5edd77c5c9dd53f93e8812ecf17cc8c8f92dee81aedf6cd7b9"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/bucket-0/data-2d9bf5b0-93ea-438c-b33d-f8855fb10f60-0.parquet": {
+      "bytes": 1039,
+      "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/bucket-0/data-5517f0ad-106f-440b-afeb-f9d5d2b30f63-0.parquet": {
+      "bytes": 1034,
+      "sha256": "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/bucket-0/data-8d41bb69-0aca-4c11-864e-f40cdd6cf50f-0.parquet": {
+      "bytes": 1034,
+      "sha256": "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/index/index-5e4e702c-1ec4-4200-a37a-a2590aac650a-0": {
+      "bytes": 1,
+      "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/index/index-ef0e0583-c078-40d1-bf66-febf5df6e726-0": {
+      "bytes": 33,
+      "sha256": "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/index-manifest-7674e178-856a-4602-9d09-e9853946f158-0": {
+      "bytes": 1370,
+      "sha256": "d4b2e48055d1d9fdb683ed08d63750b0537f341e18d8389440c0af26d31aef67"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/index-manifest-78052739-6575-4316-bb4c-7335ab731236-0": {
+      "bytes": 1415,
+      "sha256": "1b92f4945c49da75e13abacf4a19af93cc8b47b66d06a9474f981dfb6c339561"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-431689e1-9d77-4563-afe6-bf07b1c11da6-0": {
+      "bytes": 2189,
+      "sha256": "42266630198b21839be14af5ddb1d3d81ea2f33d45c8ad38a1b7d4d6bca9676e"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-431689e1-9d77-4563-afe6-bf07b1c11da6-1": {
+      "bytes": 2287,
+      "sha256": "0a9b4c41f10dbea8de5f6d393a815d827e4a1b13b4546d6f82fe3d1cb9176b95"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-fb3956a9-081d-4ddd-97b3-3d9586fcafe6-0": {
+      "bytes": 2197,
+      "sha256": "0891dcaf2a0e9d9006c54e0c25902948ddf62b223d9b078dc55ef0e2ece5493f"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-fb3956a9-081d-4ddd-97b3-3d9586fcafe6-1": {
+      "bytes": 2208,
+      "sha256": "ee06ae67ef068800f0f3f3d311e9022fa7d6152c91711c4806b96567d3896cfc"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-179903f1-5f6d-4fbf-9602-35ab876250fe-0": {
+      "bytes": 1276,
+      "sha256": "bc321200b6aa5efd69345d4b56e39606940b5492d3231549a79e10b6abdbb96a"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-179903f1-5f6d-4fbf-9602-35ab876250fe-1": {
+      "bytes": 1263,
+      "sha256": "46c46748b286fcf789c112f101310faa685526dbb9a866d8b6df44cde94753f5"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-179903f1-5f6d-4fbf-9602-35ab876250fe-2": {
+      "bytes": 1301,
+      "sha256": "d1e3366e079786854870670fc845bc824f1d0ef26764ce90f93958729b4fd8e5"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-179903f1-5f6d-4fbf-9602-35ab876250fe-3": {
+      "bytes": 1268,
+      "sha256": "e4a02eedf7d7f9601d405b76333fb976cc2024c9967ac6d99f4ee35da3602c5e"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-d27e53d1-4bec-4495-bc61-371d7945acfe-0": {
+      "bytes": 1276,
+      "sha256": "db7bf8a708c9e42ed0928883c88785cc56d694d3122494e6dc1765e809b40b68"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-d27e53d1-4bec-4495-bc61-371d7945acfe-1": {
+      "bytes": 1158,
+      "sha256": "a60ee17d4543af1e9872563f21c397cc364548b3654db8165976d6cae886c1df"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-df8195ec-1b2d-4a78-920d-4c413c4eb3c1-0": {
+      "bytes": 1158,
+      "sha256": "3ece3a1a4824c2c7f2dd6b66034799e81b7b728f797b6f6d76749f07abd906e6"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-df8195ec-1b2d-4a78-920d-4c413c4eb3c1-1": {
+      "bytes": 1263,
+      "sha256": "3f5c8365da1fa2089c7837e031548c92f4ab44d809bd6938f2bed94ba48dcf25"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-df8195ec-1b2d-4a78-920d-4c413c4eb3c1-2": {
+      "bytes": 1263,
+      "sha256": "83a58269db8d5ce6eda5b8520ec6725f4b4854eafd73877323e04106d28a33e4"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/manifest/manifest-list-df8195ec-1b2d-4a78-920d-4c413c4eb3c1-3": {
+      "bytes": 1264,
+      "sha256": "e08e99f407a5ce71d879229397cad7a59620a33477ca36287f5f5c5ccfb1a888"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/schema/schema-0": {
+      "bytes": 541,
+      "sha256": "f9aad7746df25509d3c4d4267fccac50e0f32b62f9bf3e873c47bb892fbfd367"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/EARLIEST": {
+      "bytes": 1,
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/LATEST": {
+      "bytes": 1,
+      "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/snapshot-1": {
+      "bytes": 632,
+      "sha256": "fab01e447d9d0e6bf88e7d9f8a9562550dc095e4fb8ed00596105893ca237659"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/snapshot-2": {
+      "bytes": 633,
+      "sha256": "84573e1e89bd70dfb6d23a73576c3f865e2cf013a40f408a8d7085e3dddb404c"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/snapshot-3": {
+      "bytes": 712,
+      "sha256": "c7fe8eec0c52cd8a53f1a385c5c10b13e5e8609ab43ec646001582a8ca7d5bcb"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/snapshot-4": {
+      "bytes": 709,
+      "sha256": "11bb2e51d9750ff02e44b919caeb1866b4b7c82bfb3edeec72a005a0f692785c"
+    },
+    "generated-v2/warehouse/fixture.db/dv_api_fullmask/snapshot/snapshot-5": {
+      "bytes": 711,
+      "sha256": "28ca2f3eb236a2e1144b9a37fe67e90666acfc7ebf0498d08ab677dde6d19368"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/bucket-0/data-22c80c1a-a96c-45f2-b5d9-e5b9f2e3afe8-0.parquet": {
+      "bytes": 1034,
+      "sha256": "87b791b064780781feabffb02396d2b50e13add3d328758516b6c1ce6db0c68d"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet": {
+      "bytes": 1039,
+      "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet": {
+      "bytes": 1039,
+      "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-40d78561-4387-4019-8eaf-0b96dfca244c-0": {
+      "bytes": 2196,
+      "sha256": "3030367077e9e18593ac91d99a623ab4452024cc87d7aba57eeafab321db79d6"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-a90dff53-c815-447e-a6e2-6b0d7ec49b18-0": {
+      "bytes": 2198,
+      "sha256": "ede9b3f7cca43d9cbe9d7b8b9e624202338a0ea86f9409649f198097943fb64e"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-f119514e-fd8e-4cdf-863a-87528369dc5a-0": {
+      "bytes": 2189,
+      "sha256": "56557a849c06bda7f72a633378c99024c45dbf7cb12283d6825faacbc4533328"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-list-6e2e7855-3ac9-4196-83be-4440ac1a1c73-0": {
+      "bytes": 1292,
+      "sha256": "185760d8a0dd56bfd00c05d0e24e13dd6e22b161af8843665a5e909b104cd15b"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-list-6e2e7855-3ac9-4196-83be-4440ac1a1c73-1": {
+      "bytes": 1263,
+      "sha256": "a494161ac758c95367116bf527e12fcb20ebbdcf1e94a6a9f448f17635ba1947"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-list-af184d21-ba1a-460d-841d-9d6bffa7f3f6-0": {
+      "bytes": 1158,
+      "sha256": "9155c0b7bc6485be4acc2380ada74be922c346707941f9954b067667342b24e2"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-list-af184d21-ba1a-460d-841d-9d6bffa7f3f6-1": {
+      "bytes": 1263,
+      "sha256": "77fbb88cb6cbfbeabca487cd46788c8ec34791f4d5143ab3d13668489851da41"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-list-fef17c65-6c8b-4527-b395-59d7bd78276d-0": {
+      "bytes": 1263,
+      "sha256": "17449e3a4af59547d2f12b7ef87fd7da9e4c7cb2201786739648243ebf45da74"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/manifest/manifest-list-fef17c65-6c8b-4527-b395-59d7bd78276d-1": {
+      "bytes": 1263,
+      "sha256": "99e819a99e6ec35235d9a8111a418b8c1dd22b472cdb8a32abe391c9a66da21c"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/schema/schema-0": {
+      "bytes": 465,
+      "sha256": "86c646bbe14fe53b044c9077bd1ff92999e2b2a76b216c93a348ac01c8cdceb3"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/snapshot/LATEST": {
+      "bytes": 1,
+      "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/snapshot/snapshot-1": {
+      "bytes": 632,
+      "sha256": "a929934125c2bfcb427004109fe7736bc34c8a32e38c5775e2baaec8e0b18fca"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/snapshot/snapshot-2": {
+      "bytes": 632,
+      "sha256": "85fe3a2f91a8bff199e1228fc03ce67df9101b947f670e5f5ee5c1e8eb561d25"
+    },
+    "generated-v2/warehouse/fixture.db/mor_all_delete/snapshot/snapshot-3": {
+      "bytes": 632,
+      "sha256": "54816b69e39ad9e478f19c235fe6755add849fcd777cc46d66f5ceb055a61bd5"
+    },
+    "old229-after.json": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "old229-before.json": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "preflight.json": {
+      "bytes": 27948,
+      "sha256": "8760d34fcebc63da70a8931cf1869e33a186f765364954cecca48b5d62d73ebf"
+    },
+    "prepare_driver.py": {
+      "bytes": 26841,
+      "sha256": "1238b62f95b43bac64c7e708d55fe71bcabea0a928372188c9a8a3b4dcede803"
+    },
+    "seal-preparation-attempt01.json": {
+      "bytes": 153,
+      "sha256": "e6fd20cc5e2babd6452a03b4971cb7f3738ef25fd34d148c769a745ce289dcf3"
+    },
+    "seal_first_oracle.py": {
+      "bytes": 9392,
+      "sha256": "bc0d816750cf02135711a80f77a297a9eb83453ab5e5a19f111ef928cd22743a"
+    },
+    "seal_first_oracle_v2.py": {
+      "bytes": 9442,
+      "sha256": "26a89819243d0a1cc9b34d0cc475b8aee1741b29c0c922823f4d4e69a861fd0d"
+    },
+    "source-reference/docs/docs/concepts/spec/datafile.md": {
+      "bytes": 5142,
+      "sha256": "9d1bfddc258c950624d3c3ecef62904d95949d8f8a3eb41e98e9f3fc3105fb78"
+    },
+    "source-reference/docs/docs/primary-key-table/merge-engine/index.md": {
+      "bytes": 3489,
+      "sha256": "43df810d519caee601227acdda554b69e19a10f2b6f2257719bec12f1354f3b9"
+    },
+    "source-reference/docs/docs/primary-key-table/sequence-rowkind.mdx": {
+      "bytes": 6694,
+      "sha256": "4d575ed7c3c5123e38cdcad22be53b0c7a5d78c182b2ea588cd45debf6583706"
+    },
+    "source-reference/docs/docs/primary-key-table/table-mode.md": {
+      "bytes": 6161,
+      "sha256": "e7c9aade0ce53903697d6700a5443d2ca1de7de1dad2bf1dca71cdaf3caed552"
+    },
+    "source-reference/paimon-api/src/main/java/org/apache/paimon/CoreOptions.java": {
+      "bytes": 281448,
+      "sha256": "1d759d2ecae54780705314c6d46e601df56c11f655849dd330b3cee73be59a33"
+    },
+    "source-reference/paimon-api/src/main/java/org/apache/paimon/lookup/LookupStrategy.java": {
+      "bytes": 1746,
+      "sha256": "f02ea0be5af1b290cedf12a078845c50cc594c5bdfb087a32b1eaf6cf1a4c78e"
+    },
+    "source-reference/paimon-api/src/main/java/org/apache/paimon/table/SpecialFields.java": {
+      "bytes": 7753,
+      "sha256": "3184bf7f5385cd12a8ac1f9843ab39a89c5baf4591b7b8325d505f8ebe4fb556"
+    },
+    "source-reference/paimon-api/src/main/java/org/apache/paimon/types/RowKind.java": {
+      "bytes": 4898,
+      "sha256": "fd3523eb142ea2e6ff3559cfea7dd8814b2f02ec77926b0183d4814f12875af6"
+    },
+    "source-reference/paimon-common/src/main/java/org/apache/paimon/casting/CastExecutors.java": {
+      "bytes": 10957,
+      "sha256": "f2c006e247cfe313cffddf7ce18a35d37ec16393953c704f5b1758cfa7f9010e"
+    },
+    "source-reference/paimon-common/src/main/java/org/apache/paimon/casting/NumericPrimitiveCastRule.java": {
+      "bytes": 2248,
+      "sha256": "71570597c070de1ffb3780fee371297ea1da4b27bde707287796dda358be34a2"
+    },
+    "source-reference/paimon-common/src/main/java/org/apache/paimon/data/BinaryRow.java": {
+      "bytes": 16551,
+      "sha256": "6abddf1a0e042b3e8a4dd2322b6125b8e9e4c81a1ca8fba1d324d798ace16009"
+    },
+    "source-reference/paimon-common/src/main/java/org/apache/paimon/utils/FieldsComparator.java": {
+      "bytes": 1224,
+      "sha256": "574b4ce9c94f7942c1a94dd7086f33f92c21c1dc02c438e7fd8ce89897c6cfdf"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/AbstractFileStore.java": {
+      "bytes": 23994,
+      "sha256": "db266d4416659f9e32a9dea10f6a7e2eff6fd81c742ddabcc60b36ae8e4a72cb"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/KeyValue.java": {
+      "bytes": 6748,
+      "sha256": "979ef69019a367e61c6d029ec0e5da59cd2eb54320ef48231a7227bf2aa1970c"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/KeyValueFileStore.java": {
+      "bytes": 9968,
+      "sha256": "9cc492c463ec65c6a6cc08705c8e265ce10d96309f2999487658af7a0afcb566"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/KeyValueSerializer.java": {
+      "bytes": 3615,
+      "sha256": "bcd428a51f8cbb1cfb495ac56637b602261dd7347027be4b09201f0d8ceebcda"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/ApplyDeletionFileRecordIterator.java": {
+      "bytes": 2694,
+      "sha256": "73090e69e14d972e35a4a5d79e50f203a191e9e3c17be2059108acad461bb657"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/ApplyDeletionVectorReader.java": {
+      "bytes": 2884,
+      "sha256": "c47e42528953e12bb232658b4f3ae00dab76f7dd9ff84d85189c86ebba3f3784"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/Bitmap64DeletionVector.java": {
+      "bytes": 7446,
+      "sha256": "62c080efda51a5462cb97b71d1544a9da782553979bdc680ae05f4383bda5020"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/BitmapDeletionVector.java": {
+      "bytes": 4970,
+      "sha256": "17d4f2221df67249dcefd1ab1fbe2c0ebad774370b08b2f1ca2bb09cff64541a"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionFileWriter.java": {
+      "bytes": 2754,
+      "sha256": "8b80229a124779ba19c923f22d754157cddd9342328b737ccc7dada6988310d1"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVector.java": {
+      "bytes": 7709,
+      "sha256": "116b3bfe566536b02b2bb757ce724489bf0e57f0e76d300ab963ca1bba9f6925"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorChecksum.java": {
+      "bytes": 2042,
+      "sha256": "fffe09cd2847ae42002e525e9ff6b7960a874caa15a2759950573968e1a71c38"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorIndexFileWriter.java": {
+      "bytes": 3583,
+      "sha256": "399b58ee4b030edd5217d616dc8766853be8f4afe8ee85aa8589df3a7cf8d86b"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorsIndexFile.java": {
+      "bytes": 8362,
+      "sha256": "3f36524bb2b1fec154f22f936e249101b3d9aa46e2f1b646abf8d892dc98086d"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/format/FileFormatDiscover.java": {
+      "bytes": 1662,
+      "sha256": "e3f8a5bb5fa105c8640bf088e48ef9438b79e4827464890961c0772d2863701f"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/index/DeletionVectorMeta.java": {
+      "bytes": 3142,
+      "sha256": "139e4f0e9815dccf72160828d6d8979ea222de6f2e54722290faa1bcd10b4d71"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/index/IndexFileHandler.java": {
+      "bytes": 13276,
+      "sha256": "ecba4911b7f03d9a891cac517bed35d8710f01f6796bdea08fd39f7b64f55366"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/index/IndexFileMeta.java": {
+      "bytes": 5954,
+      "sha256": "cf424eddbee86feb726296d45887474cde29f5a5913140b55a43b8d9af0dbbcc"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/index/IndexFileMetaSerializer.java": {
+      "bytes": 5631,
+      "sha256": "aa2d4d5383c1ca51b8a017775de338e31df110fffd5d6bdff43b87f0dd814fca"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/index/IndexInDataFileDirPathFactory.java": {
+      "bytes": 2275,
+      "sha256": "91d2960dfb9d8f12f30157c02702b18e80c349ee5f33daecc2547b042b2496f8"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/index/IndexPathFactory.java": {
+      "bytes": 1139,
+      "sha256": "ad5179ec03e358d576736b8465e85c6428eebb4dccfefc84b0d039d07f1164b6"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/io/DataFilePathFactory.java": {
+      "bytes": 8434,
+      "sha256": "892f4ced4d4e2064caa40795ffde5acacf234d68c70402565faabe54f994f0c9"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/io/KeyValueDataFileRecordReader.java": {
+      "bytes": 3229,
+      "sha256": "5ed21008ba0b3839817881f45e8070d39dd2807c07b0f85d938b0e3076713d10"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/io/KeyValueFileReaderFactory.java": {
+      "bytes": 15727,
+      "sha256": "8925953713129fb04aa8f81b13a79dd3c388abbb11823bc2d296a5c4ac1741bb"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntry.java": {
+      "bytes": 5241,
+      "sha256": "4312ca61e8a3ad10186c098a77c4d6f219bf8d70c89f4584553424389b291cc0"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntrySerializer.java": {
+      "bytes": 6013,
+      "sha256": "805aa6a52e7745eb78c5143a71bc50bf0d087c048f45b8fc04afaaec92476487"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFile.java": {
+      "bytes": 6647,
+      "sha256": "a09c9adbae0d6378bf0bf1b1b295964a59ccc9f232ecce7989905e7b044b7485"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFileHandler.java": {
+      "bytes": 14725,
+      "sha256": "860955fca7aa39557330199f8331f478ba8cc1811bf339141c34842cdd972d77"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/DropDeleteReader.java": {
+      "bytes": 2256,
+      "sha256": "cda69624ab11d98e0b5d890f584f9258dcc43dd4b24a5f355282bbc9b0614ad3"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/MergeSorter.java": {
+      "bytes": 10676,
+      "sha256": "ef729203a6a0f9ca9d08ce552949f14c04379e3ed39d1158a70fe7641e47da5d"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/DeduplicateMergeFunction.java": {
+      "bytes": 2712,
+      "sha256": "3a46c545ad209f567ff13ea45b7f0121e07323cfc6755de65f9420d656b62da2"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/MergeFunctionFactory.java": {
+      "bytes": 1397,
+      "sha256": "280ac21dcaeda966120614d96a174a3324dee6c2485a1327116d040729ffb1e0"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/MergeTreeCompactManagerFactory.java": {
+      "bytes": 20522,
+      "sha256": "f132fce003141ef825a1f37c8af2a299a2eb2ea080915051b37b4168d93e7c2a"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReader.java": {
+      "bytes": 2429,
+      "sha256": "888200ed5ae2ad148a2ada27a6b8e8e113cf30e1339767b9b794681acab34114"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReaderWithLoserTree.java": {
+      "bytes": 4495,
+      "sha256": "80f120e5ca4d8255bb03eae8962bc510aa290025bd58380424899fe85213937c"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReaderWithMinHeap.java": {
+      "bytes": 9555,
+      "sha256": "a3f0c19f5d6be4dbffa59727c29e63ec50f6d8429353c6e3211cb5be75bf884b"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/operation/AbstractFileStoreWrite.java": {
+      "bytes": 37082,
+      "sha256": "074264a07fa119877018e68e66e376afd079653755081c5ddf225c871b3474b1"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/operation/KeyValueFileStoreScan.java": {
+      "bytes": 14534,
+      "sha256": "ee3950c10a659aa963ba862f6a5c67157aa3fe39466069eea0682a85aa6068f5"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/operation/KeyValueFileStoreWrite.java": {
+      "bytes": 10770,
+      "sha256": "70db7d10cd9fa124de5b78f57cc587744ea6ff2cecdb764e18d9fe73d9bf1c44"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/operation/MergeFileSplitRead.java": {
+      "bytes": 23544,
+      "sha256": "99d97f5eebda23f044a9fb64cd8063480c80b8a02d0a72c462a60675eedfa31f"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/operation/RawFileSplitRead.java": {
+      "bytes": 16222,
+      "sha256": "a0fb2cebea7251cac260bd02370deb72bed104b3f7fd2010a7e9c0938125c7ef"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/schema/KeyValueFieldsExtractor.java": {
+      "bytes": 1495,
+      "sha256": "6fbedb39114bd869614e6110e0d41bc1055130ed37dd6adff4d0e8b0921ef908"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/schema/SchemaEvolutionUtil.java": {
+      "bytes": 13563,
+      "sha256": "c612f1ae99a2c4b5a55411b2fcce2e44036d28d1cfdb978485ff194fc9b847c0"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/schema/SchemaValidation.java": {
+      "bytes": 105886,
+      "sha256": "0c03783030d476f364e38572cbaa369ee4df2806f3f885ecb0973e8ea01d927c"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyFileStoreTable.java": {
+      "bytes": 10477,
+      "sha256": "9f54dec1bef52cf8405602013f81ddc0e4f052c26039a81b433a8cae368fbf88"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyTableUtils.java": {
+      "bytes": 6621,
+      "sha256": "93c85e83d6fa6e715c7d3ce8e9f05d9cb67104b6890148a570adb92cdb687396"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/source/AbstractBatchTableScan.java": {
+      "bytes": 10965,
+      "sha256": "dfdcc715f3d66493bc89b1253be968fb770cac2a7c70988d27cc5bd2a9a5e322"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/source/KeyValueTableRead.java": {
+      "bytes": 10272,
+      "sha256": "58de9f48eef45c5c3a3f89a7e134f3d2e5bb9959f4d9a29b79db47b6a6c9bfb1"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/source/PrimaryKeyBatchScan.java": {
+      "bytes": 8761,
+      "sha256": "150efe326e6fd71d7451b2367a9c571547fcc4b17778d6f8e8425673abd90f35"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/source/snapshot/SnapshotReaderImpl.java": {
+      "bytes": 30070,
+      "sha256": "f35f055e1c142d7646837c7767ad64371f9a8f79f1b6d48a2f70c483e4d4984b"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/source/splitread/MergeFileSplitReadProvider.java": {
+      "bytes": 2509,
+      "sha256": "36af39ca6415f3290103e4a7dff7fca5bff41624d63ba72c64d208461b172348"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/table/source/splitread/PrimaryKeyTableRawFileSplitReadProvider.java": {
+      "bytes": 2353,
+      "sha256": "22ac46590545770d781309dc5d4a684c96b62c882dee8497f036edd330e54436"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/utils/FileStorePathFactory.java": {
+      "bytes": 13988,
+      "sha256": "0f2c4eadcecb3a8d95d706eab5d916987fc7648683105887331704fb21cdeb15"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/utils/KeyComparatorSupplier.java": {
+      "bytes": 1834,
+      "sha256": "2441f83ac07dfe85f73dd985e2a427f66edcec0ca42ac4d5783c8d0c0d5d3e2e"
+    },
+    "source-reference/paimon-core/src/main/java/org/apache/paimon/utils/UserDefinedSeqComparator.java": {
+      "bytes": 3263,
+      "sha256": "aef8b056127672b567de4eaf690438598dd7f326e6c65e17a02b42f843300351"
+    },
+    "source-reference/paimon-core/src/test/java/org/apache/paimon/deletionvectors/DeletionVectorTest.java": {
+      "bytes": 13467,
+      "sha256": "ee58933e56a92dcd9494259a2986e0a147834858f7167bdf75814bced79fe12c"
+    },
+    "source-reference/paimon-core/src/test/java/org/apache/paimon/deletionvectors/DeletionVectorsIndexFileTest.java": {
+      "bytes": 20278,
+      "sha256": "720d98e6798db27709e3f9287169a3e66832f7405f8ec28d9b587a68043e8ebb"
+    },
+    "source-reference/paimon-core/src/test/java/org/apache/paimon/mergetree/MergeSorterTest.java": {
+      "bytes": 8233,
+      "sha256": "7ec754fc1fb024339b97706b68ee605455214eca6475177a4da2471114f43dee"
+    },
+    "source-reference/paimon-core/src/test/java/org/apache/paimon/mergetree/compact/SortMergeReaderTestBase.java": {
+      "bytes": 4779,
+      "sha256": "d2838a0ac992def57ae8115ec35c7312d9577fd11353f93585695cc849edebe6"
+    },
+    "source-reference/paimon-core/src/test/java/org/apache/paimon/schema/SchemaEvolutionUtilTest.java": {
+      "bytes": 4382,
+      "sha256": "ba16d44ca5e45e2fe7a116948a321cea58c1575a83d63d878e6b841c4245ea35"
+    },
+    "source-reference/paimon-core/src/test/java/org/apache/paimon/table/DeletionVectorsMergeOnReadTest.java": {
+      "bytes": 5825,
+      "sha256": "b3786b0bce2b5784a4f7b31b291c1ae951dcd60c24aa9ac5df49661d404f2560"
+    },
+    "source-reference/paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetFileFormat.java": {
+      "bytes": 6192,
+      "sha256": "d2d9ae4dd9b2bebf51135f475955c5d42f420adf3e038c17c868f86b85bce769"
+    },
+    "source-reference/paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetFileFormatFactory.java": {
+      "bytes": 1303,
+      "sha256": "9c604f782ff8c997cc9aba9c83239b9e99fc4912d9864408b44153e072c0cfd4"
+    },
+    "source-reference/paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetReaderFactory.java": {
+      "bytes": 27961,
+      "sha256": "baf0e606462c346e40f8533952c7238c111245b892e25c3a4c1b9367ad960f12"
+    },
+    "source-reference-inventory.json": {
+      "bytes": 49077,
+      "sha256": "cd901b44763cc0d745f3d522050d14fbc018127c617873adf29d6cf8dd5cb713"
+    },
+    "stage-v1-before-expanded-fences.py": {
+      "bytes": 2704,
+      "sha256": "01a3b7771beebc207142acfaaba7989a7eba1b75457386ddc94457da4bcfff88"
+    },
+    "stage.py": {
+      "bytes": 4020,
+      "sha256": "5a80449614e9aac73c86c8e73ed80f2f6bae98bbbae8a04de584dc5377029961"
+    }
+  }
+}

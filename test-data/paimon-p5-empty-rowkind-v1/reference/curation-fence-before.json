@@ -1,0 +1,31 @@
+{
+  "threeCapsules": {
+    "first": {
+      "root": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt",
+      "seal": "FIRST_ORACLE_SEAL.json",
+      "sealSha256": "d4ea22ace7ee6cba10b6a0949b1d59d3c052ce7e2333931d2b7e6abecb8ba9aa",
+      "inventoriedFiles": 189,
+      "allBytesMatch": true
+    },
+    "rowkinds": {
+      "root": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9",
+      "seal": "ROWKINDS4_SEAL.json",
+      "sealSha256": "5b46b82ea4d2897d48c8d971f1dfcaf101adb75eee8c751df22df3d1e82f42ca",
+      "inventoriedFiles": 48,
+      "allBytesMatch": true
+    },
+    "compact": {
+      "root": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f",
+      "seal": "COMPACT_FULLMASK_SEAL.json",
+      "sealSha256": "4cd970a341247c9bd6bfe4d8b20e3570cb22773f5cd6f3819e47c2abdc3e9121",
+      "inventoriedFiles": 52,
+      "allBytesMatch": true
+    }
+  },
+  "old229": {
+    "root": "/Users/xunixhuang/.codex/worktrees/paimon-dv-protocol/prisena",
+    "count": 229,
+    "manifestSha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f",
+    "allBytesMatch": true
+  }
+}

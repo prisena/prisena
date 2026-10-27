@@ -12,7 +12,10 @@ use prisena_format_worker_runtime::AdapterFailure;
 use prisena_paimon::{append::ScalarKind, json::LogicalType, manifest::FileKind};
 use prisena_plugin_sdk::local_table::FrozenTableInput;
 
-use super::{append_sources::RowBindings, input::Inspection};
+use super::{
+    append_sources::{DataBinding, RowBindings},
+    input::Inspection,
+};
 
 fn invalid() -> AdapterFailure {
     AdapterFailure::new("paimonInvalidMetadata", "append-binding-coherence")
@@ -49,6 +52,33 @@ pub(super) fn validate(
     {
         return Err(invalid());
     }
+    validate_columns(rows, schema)?;
+    for (ordinal, file) in rows.files.iter().enumerate() {
+        let entry = inspection
+            .entries
+            .get(file.entry_index)
+            .ok_or_else(invalid)?;
+        validate_member(rows.schema_id, file, entry, source)?;
+        if !entry_suffix_matches(&file.relative_path, &entry.file.file_name, entry.bucket) {
+            return Err(invalid());
+        }
+        if rows.files[..ordinal].iter().any(|previous| {
+            previous.entry_index == file.entry_index
+                || previous.member == file.member
+                || previous.relative_path == file.relative_path
+                || (previous.witness.device == file.witness.device
+                    && previous.witness.inode == file.witness.inode)
+        }) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_columns(
+    rows: &RowBindings,
+    schema: &prisena_paimon::json::Schema,
+) -> Result<(), AdapterFailure> {
     for (ordinal, column) in rows.columns.iter().enumerate() {
         if column.field_index != ordinal {
             return Err(invalid());
@@ -71,38 +101,30 @@ pub(super) fn validate(
             return Err(invalid());
         }
     }
-    for (ordinal, file) in rows.files.iter().enumerate() {
-        let entry = inspection
-            .entries
-            .get(file.entry_index)
-            .ok_or_else(invalid)?;
-        let declared_size = u64::try_from(entry.file.file_size).map_err(|_| invalid())?;
-        let declared_rows = match entry.file.row_count {
-            -1 => None,
-            n if n >= 0 => Some(n as u64),
-            _ => return Err(invalid()),
-        };
-        if entry.kind != FileKind::Add
-            || entry.file.schema_id != rows.schema_id
-            || declared_size != file.declared_size
-            || declared_rows != file.declared_rows
-            || file.relative_path.len() > 4096
-            || !entry_suffix_matches(&file.relative_path, &entry.file.file_name, entry.bucket)
-            || source.member_path(file.member)? != Path::new(&file.relative_path)
-            || source.member_size(file.member)? != file.declared_size
-            || source.member_witness(file.member)? != file.witness
-        {
-            return Err(invalid());
-        }
-        if rows.files[..ordinal].iter().any(|previous| {
-            previous.entry_index == file.entry_index
-                || previous.member == file.member
-                || previous.relative_path == file.relative_path
-                || (previous.witness.device == file.witness.device
-                    && previous.witness.inode == file.witness.inode)
-        }) {
-            return Err(invalid());
-        }
+    Ok(())
+}
+pub(super) fn validate_member(
+    schema_id: i64,
+    file: &DataBinding,
+    entry: &prisena_paimon::manifest::ManifestEntry,
+    source: &FrozenTableInput,
+) -> Result<(), AdapterFailure> {
+    let declared_size = u64::try_from(entry.file.file_size).map_err(|_| invalid())?;
+    let declared_rows = match entry.file.row_count {
+        -1 => None,
+        n if n >= 0 => Some(n as u64),
+        _ => return Err(invalid()),
+    };
+    if entry.kind != FileKind::Add
+        || entry.file.schema_id != schema_id
+        || declared_size != file.declared_size
+        || declared_rows != file.declared_rows
+        || file.relative_path.len() > 4096
+        || source.member_path(file.member)? != Path::new(&file.relative_path)
+        || source.member_size(file.member)? != file.declared_size
+        || source.member_witness(file.member)? != file.witness
+    {
+        return Err(invalid());
     }
     Ok(())
 }

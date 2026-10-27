@@ -1,0 +1,716 @@
+{
+  "schemaVersion": "prisena-paimon-empty-rowkind-provenance-v1",
+  "status": "new exclusive temporary curation candidate, not applied/committed/native-qualified",
+  "createdAtUTC": "2026-10-27T00:16:41.586451+00:00",
+  "fixtureId": "paimon-p5-empty-rowkind-v1",
+  "originalTablesByteIdentical": true,
+  "originalLATESTSchemaSnapshotManifestIndexParquetNotRewritten": true,
+  "actualTableNamesPreserved": [
+    "mor_all_delete",
+    "dv_all_delete",
+    "mor_rowkinds4",
+    "dv_api_compact_fullmask"
+  ],
+  "noArchivedV1Restoration": true,
+  "positiveTables": {
+    "mor_all_delete": {
+      "actualTableName": "mor_all_delete",
+      "sourceCapsule": "first",
+      "sourceTablePath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/generated-v2/warehouse/fixture.db/mor_all_delete",
+      "fixtureTableRoot": "tables/mor_all_delete",
+      "memberCount": 17,
+      "memberBytes": 19559,
+      "schemaId": 0,
+      "schemaVersion": 3,
+      "originalFields": [
+        {
+          "id": 0,
+          "name": "id",
+          "type": "INT NOT NULL"
+        },
+        {
+          "id": 1,
+          "name": "value",
+          "type": "STRING"
+        }
+      ],
+      "storedOptions": {
+        "bucket": "1",
+        "write-only": "true",
+        "file.compression": "uncompressed",
+        "file.format": "parquet",
+        "merge-engine": "deduplicate"
+      },
+      "allOriginalSnapshotIds": [
+        1,
+        2,
+        3
+      ],
+      "positiveSnapshotIds": [
+        1,
+        2,
+        3
+      ],
+      "allMembersByteIdentical": true,
+      "latestBytesPreserved": {
+        "snapshot/LATEST": {
+          "bytes": 1,
+          "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+        }
+      }
+    },
+    "dv_all_delete": {
+      "actualTableName": "dv_all_delete",
+      "sourceCapsule": "first",
+      "sourceTablePath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/generated-v2/warehouse/fixture.db/dv_all_delete",
+      "fixtureTableRoot": "tables/dv_all_delete",
+      "memberCount": 30,
+      "memberBytes": 35900,
+      "schemaId": 0,
+      "schemaVersion": 3,
+      "originalFields": [
+        {
+          "id": 0,
+          "name": "id",
+          "type": "INT NOT NULL"
+        },
+        {
+          "id": 1,
+          "name": "value",
+          "type": "STRING"
+        }
+      ],
+      "storedOptions": {
+        "bucket": "1",
+        "file.compression": "uncompressed",
+        "merge-engine": "deduplicate",
+        "file.format": "parquet",
+        "lookup-compact": "radical",
+        "deletion-vectors.enabled": "true",
+        "lookup-wait": "true"
+      },
+      "allOriginalSnapshotIds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "positiveSnapshotIds": [
+        2,
+        4,
+        6
+      ],
+      "allMembersByteIdentical": true,
+      "latestBytesPreserved": {
+        "snapshot/EARLIEST": {
+          "bytes": 1,
+          "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+        },
+        "snapshot/LATEST": {
+          "bytes": 1,
+          "sha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+        }
+      }
+    },
+    "mor_rowkinds4": {
+      "actualTableName": "mor_rowkinds4",
+      "sourceCapsule": "rowkinds",
+      "sourceTablePath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/generated-v1/warehouse/fixture.db/mor_rowkinds4",
+      "fixtureTableRoot": "tables/mor_rowkinds4",
+      "memberCount": 27,
+      "memberBytes": 32515,
+      "schemaId": 0,
+      "schemaVersion": 3,
+      "originalFields": [
+        {
+          "id": 0,
+          "name": "id",
+          "type": "INT NOT NULL"
+        },
+        {
+          "id": 1,
+          "name": "value",
+          "type": "STRING"
+        }
+      ],
+      "storedOptions": {
+        "bucket": "1",
+        "write-only": "true",
+        "file.compression": "uncompressed",
+        "file.format": "parquet",
+        "merge-engine": "deduplicate"
+      },
+      "allOriginalSnapshotIds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "positiveSnapshotIds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "allMembersByteIdentical": true,
+      "latestBytesPreserved": {
+        "snapshot/LATEST": {
+          "bytes": 1,
+          "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        }
+      }
+    },
+    "dv_api_compact_fullmask": {
+      "actualTableName": "dv_api_compact_fullmask",
+      "sourceCapsule": "compact",
+      "sourceTablePath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+      "fixtureTableRoot": "tables/dv_api_compact_fullmask",
+      "memberCount": 29,
+      "memberBytes": 31243,
+      "schemaId": 0,
+      "schemaVersion": 3,
+      "originalFields": [
+        {
+          "id": 0,
+          "name": "id",
+          "type": "INT NOT NULL"
+        },
+        {
+          "id": 1,
+          "name": "value",
+          "type": "STRING"
+        }
+      ],
+      "storedOptions": {
+        "bucket": "1",
+        "file.compression": "uncompressed",
+        "merge-engine": "deduplicate",
+        "file.format": "parquet",
+        "lookup-compact": "radical",
+        "deletion-vectors.enabled": "true",
+        "lookup-wait": "true"
+      },
+      "allOriginalSnapshotIds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "positiveSnapshotIds": [
+        2,
+        3,
+        5
+      ],
+      "allMembersByteIdentical": true,
+      "latestBytesPreserved": {
+        "snapshot/EARLIEST": {
+          "bytes": 1,
+          "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+        },
+        "snapshot/LATEST": {
+          "bytes": 1,
+          "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        }
+      }
+    }
+  },
+  "inheritedSeals": {
+    "first": {
+      "root": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt",
+      "seal": "FIRST_ORACLE_SEAL.json",
+      "sealSha256": "d4ea22ace7ee6cba10b6a0949b1d59d3c052ce7e2333931d2b7e6abecb8ba9aa",
+      "inventoriedFiles": 189,
+      "allBytesMatch": true
+    },
+    "rowkinds": {
+      "root": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9",
+      "seal": "ROWKINDS4_SEAL.json",
+      "sealSha256": "5b46b82ea4d2897d48c8d971f1dfcaf101adb75eee8c751df22df3d1e82f42ca",
+      "inventoriedFiles": 48,
+      "allBytesMatch": true
+    },
+    "compact": {
+      "root": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f",
+      "seal": "COMPACT_FULLMASK_SEAL.json",
+      "sealSha256": "4cd970a341247c9bd6bfe4d8b20e3570cb22773f5cd6f3819e47c2abdc3e9121",
+      "inventoriedFiles": 52,
+      "allBytesMatch": true
+    }
+  },
+  "exactReferenceCopies": [
+    {
+      "fixturePath": "reference-tools/PaimonEmptyDeleteReference.java",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/attempt02/PaimonEmptyDeleteReference.java",
+      "bytes": 37644,
+      "sha256": "8b195f886266af028714c09584177e1b767112ba54943afdc9ee187872b25f72",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/raw/first-report.json",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/generated-v2/report.json",
+      "bytes": 120901,
+      "sha256": "bb11384f3628352a98c06cf0bf372da8372e3aec820b78355967dd0acd54094d",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/seals/FIRST_ORACLE_SEAL.json",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/FIRST_ORACLE_SEAL.json",
+      "bytes": 38470,
+      "sha256": "d4ea22ace7ee6cba10b6a0949b1d59d3c052ce7e2333931d2b7e6abecb8ba9aa",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/seals/FIRST_ORACLE_SUMMARY.json",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/FIRST_ORACLE_SUMMARY.json",
+      "bytes": 16446,
+      "sha256": "73210e9e344b4f467831c1936aff5a690de9d98526806b16753ad08bb12cfde8",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/first-05-compile-v2.json",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/05-compile-v2.json",
+      "bytes": 2068,
+      "sha256": "0c44f11b9be73cb108f2ac3eb011546d9de152cf30f31634d624bb641472534c",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/first-05-compile-v2.log",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/05-compile-v2.log",
+      "bytes": 193,
+      "sha256": "cb3fca3bfa759e331ef34cc72947498f99b0bc87bbb0d06e0b4e7a52259455e3",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/first-06-official-run-v2.json",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/06-official-run-v2.json",
+      "bytes": 2180,
+      "sha256": "0987f3b1104715f6f46fe0d8ef067c758c201ebccaef595ed4a79860c7e70651",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/first-06-official-run-v2.log",
+      "sourceCapsule": "first",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/06-official-run-v2.log",
+      "bytes": 45178,
+      "sha256": "961800996f5aa5b440f45f85ff22254c39038d5beb6be2195c2435a0faf8c6be",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference-tools/PaimonRowKindsReference.java",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/attempt01/PaimonRowKindsReference.java",
+      "bytes": 39208,
+      "sha256": "b8648d8192c3a48880aeb98cc274c61f5ecf994620060122088ff23ed5448125",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/raw/rowkinds-report.json",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/generated-v1/report.json",
+      "bytes": 55592,
+      "sha256": "d713fcefbc89258d998dfbf9918ab6e2a2bb4420ae91e3c7bda9beebaa0b453b",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/seals/ROWKINDS4_SEAL.json",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/ROWKINDS4_SEAL.json",
+      "bytes": 9140,
+      "sha256": "5b46b82ea4d2897d48c8d971f1dfcaf101adb75eee8c751df22df3d1e82f42ca",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/seals/ROWKINDS4_SUMMARY.json",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/ROWKINDS4_SUMMARY.json",
+      "bytes": 9228,
+      "sha256": "198d5e84a126c3e07c6403fdbf6ce4da6b4e1b96ee6d6f38ec4bd1d8082d3321",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/rowkinds-01-compile.json",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/01-compile.json",
+      "bytes": 2050,
+      "sha256": "73713c2726863826571e23be2668344a2b6b6a82ec221323dd1fb1c6d34aa0c2",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/rowkinds-01-compile.log",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/01-compile.log",
+      "bytes": 187,
+      "sha256": "df7e32f610a60420765444efebb6e61b2d73a7d5dd0c28429fffae831a7b5bd3",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/rowkinds-02-official-run.json",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/02-official-run.json",
+      "bytes": 2156,
+      "sha256": "302e3d85d4baa91ec0efca845b9f18ab846e95252b1a6106b50866b1b0a91a82",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/rowkinds-02-official-run.log",
+      "sourceCapsule": "rowkinds",
+      "originalPath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/02-official-run.log",
+      "bytes": 17627,
+      "sha256": "af86863d707d6bac1ae1ceb52e3be61907ab57ab12b04b7e4f505af3366324a5",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference-tools/PaimonCompactFullMaskReference.java",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/attempt01/PaimonCompactFullMaskReference.java",
+      "bytes": 38120,
+      "sha256": "1e0abeb3aa59e13d3732cac00e260d6038f2d0722695ebb76b73b68f0d2ce67f",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/raw/compact-report.json",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/report.json",
+      "bytes": 44972,
+      "sha256": "7d9c38a80d7246e97e6699b6b9a9f7aa38bbe21d48bbb53c475113198715f5d3",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/seals/COMPACT_FULLMASK_SEAL.json",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/COMPACT_FULLMASK_SEAL.json",
+      "bytes": 10191,
+      "sha256": "4cd970a341247c9bd6bfe4d8b20e3570cb22773f5cd6f3819e47c2abdc3e9121",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/seals/COMPACT_FULLMASK_SUMMARY.json",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/COMPACT_FULLMASK_SUMMARY.json",
+      "bytes": 10525,
+      "sha256": "915e9b3c3e57acc681ca93f60e1bab54eb137def5913d4ddaa180bb9c29abc24",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/compact-02-compile.json",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/02-compile.json",
+      "bytes": 2084,
+      "sha256": "bb1f213baaf64d9cac76ef20f9ccea3f52a3493092fbcfd4a7374f269e8c1ead",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/compact-02-compile.log",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/02-compile.log",
+      "bytes": 201,
+      "sha256": "e08796d732d638e420637a5a7a229c3f3675d84f892ef0ae86e4388595e993e8",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/compact-03-official-run.json",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/03-official-run.json",
+      "bytes": 2205,
+      "sha256": "e49d3a70478f4c248efa129889f484ad29341229984a3f9bd6b1229a00d13317",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/commands/compact-03-official-run.log",
+      "sourceCapsule": "compact",
+      "originalPath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/03-official-run.log",
+      "bytes": 13162,
+      "sha256": "82f87e0136cb65d1c2d80a3f51307f67b736a0ec7508acf859d676d4abf05954",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/history/first-javac-red.log",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/04-compile-v1.log",
+      "bytes": 618,
+      "sha256": "fa81437d86477a8ce56e9ea9d33c39aeb42dfa113445375dcd30de1546bc5efa",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/history/first-javac-red-command.json",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/04-compile-v1.json",
+      "bytes": 1798,
+      "sha256": "d99661e7271222e1768d975c088609edb12f6bda72f9ade4a30c05a2e3bfa4c2",
+      "exactByteCopy": true
+    },
+    {
+      "fixturePath": "reference/source-reference-inventory.json",
+      "originalPath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/source-reference-inventory.json",
+      "bytes": 49077,
+      "sha256": "cd901b44763cc0d745f3d522050d14fbc018127c617873adf29d6cf8dd5cb713",
+      "exactByteCopy": true
+    }
+  ],
+  "sources": {
+    "officialCommit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+    "referenceInventory": "reference/source-reference-inventory.json",
+    "selectedSourceFiles": 75,
+    "fullJavaSourceFilesCopied": false,
+    "jarOrClassBinariesCopied": false,
+    "sourceToJarRebuildProven": false
+  },
+  "history": {
+    "firstCompileRed": "reference/history/first-javac-red.log",
+    "firstCompileCommand": "reference/history/first-javac-red-command.json",
+    "firstCompileFailedSourceSHA": "2c176dbb1c9df60207a22072d04792e96771eb42b51d5f2e0f7a8f4fc2185cdf",
+    "compilationRepair": "first successful driver is byte-exact attempt02, new ArrayList around published Collection result; old failure unmodified",
+    "morCompactionRefusal": "original NoopCompactManager exception and no new Snapshot remain in reference/commands/first-06-official-run-v2.log and raw report; write-only option was never changed",
+    "nonpositiveObservations": [
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/2",
+        "actualTable": "mor_all_delete",
+        "snapshotId": 2,
+        "stage": "FULL_COMPACT_NO_NEW_SNAPSHOT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/4",
+        "actualTable": "dv_all_delete",
+        "snapshotId": 1,
+        "stage": "INSERT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/6",
+        "actualTable": "dv_all_delete",
+        "snapshotId": 3,
+        "stage": "DELETE_ALL",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [
+          {
+            "id": 1,
+            "value": "a"
+          },
+          {
+            "id": 2,
+            "value": "b"
+          }
+        ],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/8",
+        "actualTable": "dv_all_delete",
+        "snapshotId": 4,
+        "stage": "FULL_COMPACT_NO_NEW_SNAPSHOT",
+        "commitKind": "COMPACT",
+        "actualDefaultRows": [],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/9",
+        "actualTable": "dv_all_delete",
+        "snapshotId": 5,
+        "stage": "REINSERT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/11",
+        "actualTable": "dv_api_fullmask",
+        "snapshotId": 1,
+        "stage": "API_VARIANT_INSERT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "excluded OVERWRITE reference table"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/12",
+        "actualTable": "dv_api_fullmask",
+        "snapshotId": 2,
+        "stage": "API_VARIANT_INSERT",
+        "commitKind": "COMPACT",
+        "actualDefaultRows": [
+          {
+            "id": 1,
+            "value": "a"
+          },
+          {
+            "id": 2,
+            "value": "b"
+          }
+        ],
+        "reason": "excluded OVERWRITE reference table"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/13",
+        "actualTable": "dv_api_fullmask",
+        "snapshotId": 3,
+        "stage": "API_CONSTRUCTED_FULL_MASK",
+        "commitKind": "OVERWRITE",
+        "actualDefaultRows": [],
+        "reason": "excluded OVERWRITE reference table"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/14",
+        "actualTable": "dv_api_fullmask",
+        "snapshotId": 4,
+        "stage": "API_VARIANT_REINSERT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "excluded OVERWRITE reference table"
+      },
+      {
+        "sourceReport": "reference/raw/first-report.json",
+        "jsonPointer": "/observations/15",
+        "actualTable": "dv_api_fullmask",
+        "snapshotId": 5,
+        "stage": "API_VARIANT_REINSERT",
+        "commitKind": "COMPACT",
+        "actualDefaultRows": [
+          {
+            "id": 2,
+            "value": "revived"
+          }
+        ],
+        "reason": "excluded OVERWRITE reference table"
+      },
+      {
+        "sourceReport": "reference/raw/compact-report.json",
+        "jsonPointer": "/observations/0",
+        "actualTable": "dv_api_compact_fullmask",
+        "snapshotId": 1,
+        "stage": "API_VARIANT_INSERT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      },
+      {
+        "sourceReport": "reference/raw/compact-report.json",
+        "jsonPointer": "/observations/3",
+        "actualTable": "dv_api_compact_fullmask",
+        "snapshotId": 4,
+        "stage": "API_VARIANT_REINSERT",
+        "commitKind": "APPEND",
+        "actualDefaultRows": [],
+        "reason": "raw intermediate default-L0 visibility or repeated same-Snapshot control; not a positive literal case"
+      }
+    ],
+    "unsupportedOverwriteFact": "reference/history/unsupported-overwrite-fact.json",
+    "unsupportedOverwriteWholeTableCopied": false
+  },
+  "verification": {
+    "noJvmCargoTargetsLiveSourcesFixturesDependenciesOrPRChanges": true,
+    "old229BeforeAfterFence": {
+      "manifest": "immutable-inputs.json",
+      "fileCount": 229,
+      "manifestSha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f",
+      "before": "reference/curation-fence-before.json",
+      "after": "reference/curation-fence-after.json",
+      "allEqual": true,
+      "source": "byte-exact original fixed old229 map, not a new SDK input/authority object"
+    },
+    "new14ParquetsAnd103MembersExact": true,
+    "candidateMembersCannotMintSDKAuthority": true,
+    "selectedMetadataRolesAndAllReferencedMembers": "selected-closures.json",
+    "fourteenClosureMemberCounts": [
+      {
+        "table": "mor_all_delete",
+        "snapshotId": 1,
+        "members": 6
+      },
+      {
+        "table": "mor_all_delete",
+        "snapshotId": 2,
+        "members": 8
+      },
+      {
+        "table": "mor_all_delete",
+        "snapshotId": 3,
+        "members": 10
+      },
+      {
+        "table": "dv_all_delete",
+        "snapshotId": 2,
+        "members": 7
+      },
+      {
+        "table": "dv_all_delete",
+        "snapshotId": 4,
+        "members": 8
+      },
+      {
+        "table": "dv_all_delete",
+        "snapshotId": 6,
+        "members": 11
+      },
+      {
+        "table": "mor_rowkinds4",
+        "snapshotId": 1,
+        "members": 6
+      },
+      {
+        "table": "mor_rowkinds4",
+        "snapshotId": 2,
+        "members": 8
+      },
+      {
+        "table": "mor_rowkinds4",
+        "snapshotId": 3,
+        "members": 10
+      },
+      {
+        "table": "mor_rowkinds4",
+        "snapshotId": 4,
+        "members": 12
+      },
+      {
+        "table": "mor_rowkinds4",
+        "snapshotId": 5,
+        "members": 14
+      },
+      {
+        "table": "dv_api_compact_fullmask",
+        "snapshotId": 2,
+        "members": 7
+      },
+      {
+        "table": "dv_api_compact_fullmask",
+        "snapshotId": 3,
+        "members": 9
+      },
+      {
+        "table": "dv_api_compact_fullmask",
+        "snapshotId": 5,
+        "members": 11
+      }
+    ]
+  },
+  "remainingQualification": [
+    "root review and application of this curation",
+    "current frozen29 Worker source-specific child-module implementation and actual Job tests",
+    "same original P/W/source/FD/EOF/frame/account/final-fence gates",
+    "matching native artifact and GUI acceptance before adoption"
+  ],
+  "sourceReadScope": "original paths in raw reports/commands are historical diagnostic labels; fixtureMember fields are additional mapping, never read authority or a rewritten original observation"
+}

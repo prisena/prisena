@@ -1,6 +1,8 @@
-//! Local bounded Paimon inspection and finite ordinary-append Query.
+//! Local bounded Paimon inspection and finite append/primary-key Query.
 use std::mem::size_of;
 use std::sync::Arc;
+#[cfg(feature = "test-support")]
+use std::sync::Weak;
 use std::time::Instant;
 
 use prisena_capture::{
@@ -36,13 +38,35 @@ mod append_test_alloc;
 mod declaration;
 mod document;
 mod input;
+mod pk_binding_audit;
+mod pk_cache;
+mod pk_dv;
+mod pk_mapping;
+mod pk_output;
+mod pk_sources;
 pub use declaration::{MANIFEST, create};
 
 const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-pub(crate) const WARNING: &str = "Open captures a fixed Snapshot, exact schemas and bounded manifest metadata without reading data or deletion-vector payloads. Read-only SQL requires the finite ordinary append profile; Preview and primary-key rows remain unadmitted.";
+pub(crate) const WARNING: &str = "Open captures a fixed Snapshot or explicit schema-only state, exact schemas and bounded manifest metadata without reading data or deletion-vector payloads. Read-only SQL supports the admitted finite append and primary-key profiles; unsupported profiles remain metadata-only and Preview remains unadmitted.";
+
+/// Caller-paid Rust-only observations from the existing private PK test slot.
+/// Fixed scalars carry no Task, source, owner, permission or additional credit.
+/// Neither this enum nor the private selector is a WebView/DTO/profile hook.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrivatePkTestEvent {
+    FileEof {
+        file: usize,
+        actual_rows: u64,
+    },
+    RequestedLayout {
+        planning_bytes: usize,
+        working_bytes: usize,
+    },
+}
 
 pub(crate) struct PaimonAdapter {
     sessions: SessionStore<CoveredSession<PaimonSession>>,
@@ -50,6 +74,8 @@ pub(crate) struct PaimonAdapter {
     before_final_fence: Option<Arc<dyn Fn() + Send + Sync>>,
     #[cfg(feature = "test-support")]
     native_access_observer: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-support")]
+    private_pk_after_file_eof: Option<Arc<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
 }
 struct PaimonSession {
     source_reference: String,
@@ -57,6 +83,11 @@ struct PaimonSession {
     inspection: input::Inspection,
     overview: DocumentOverviewV1,
     rows: append_sources::RowAdmission,
+    // Borrow the caller-paid test barrier from the adapter. No opaque closure
+    // allocation enters the sealed Session retained graph; adapter fields drop
+    // Sessions before their original strong observer owner.
+    #[cfg(feature = "test-support")]
+    private_pk_after_file_eof: Option<Weak<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
 }
 impl PaimonSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
@@ -77,6 +108,17 @@ impl PaimonSession {
                                     "Row storage accounting overflowed.",
                                 )
                             })? as u64,
+                    )
+                    .ok_or_else(|| {
+                        budget_failure("session-retention", "Row storage accounting overflowed.")
+                    })?
+            }
+            append_sources::RowAdmission::PrimaryKey(rows) => {
+                pk_binding_audit::validate(rows, &self.source, &self.inspection)?;
+                rows.retained_bytes()?
+                    .checked_add(
+                        (size_of::<append_sources::RowAdmission>()
+                            - size_of::<pk_sources::Bindings>()) as u64,
                     )
                     .ok_or_else(|| {
                         budget_failure("session-retention", "Row storage accounting overflowed.")
@@ -127,6 +169,21 @@ fn row_refusal_subject(reason: append_sources::RowRefusal) -> &'static str {
             P::FileLayout => "data-file layout",
             P::Partition(axis) => axis,
         },
+        R::PrimaryKey(reason) => match reason {
+            prisena_paimon::pk::Refusal::NoSnapshot => "PK selected Snapshot",
+            prisena_paimon::pk::Refusal::Version => "PK source version",
+            prisena_paimon::pk::Refusal::Key => "PK single signed INT32 key",
+            prisena_paimon::pk::Refusal::Partition => "PK partition grouping",
+            prisena_paimon::pk::Refusal::Options => "PK table options",
+            prisena_paimon::pk::Refusal::LogicalType => "PK logical type",
+            prisena_paimon::pk::Refusal::SnapshotFeature => "PK Snapshot features",
+            prisena_paimon::pk::Refusal::IndexOrChangelog => "PK DV/index/changelog semantics",
+            prisena_paimon::pk::Refusal::FileFeature => "PK data-file features",
+            prisena_paimon::pk::Refusal::SchemaEvolution => "PK schema evolution",
+            prisena_paimon::pk::Refusal::FileLayout => "PK file layout",
+            prisena_paimon::pk::Refusal::DeletionVectors(axis) => axis,
+        },
+        R::PrimaryKeyLimit(axis) => axis,
         R::AppendLimit(axis) | R::UnsupportedPartition(axis) | R::PartitionLimit(axis) => axis,
         R::ManifestLimit(axis) => match axis {
             M::Policy => "manifest policy",
@@ -190,7 +247,7 @@ fn query_column_hints(
     rows: &append_sources::RowAdmission,
     inspection: &input::Inspection,
 ) -> Result<Vec<String>, AdapterFailure> {
-    let append_sources::RowAdmission::Append(bindings) = rows else {
+    let Some(bindings) = rows.bindings() else {
         return Ok(Vec::new());
     };
     // At most 32 names of 255 bytes, constructed under the original Open
@@ -221,8 +278,28 @@ impl PaimonAdapter {
             before_final_fence: None,
             #[cfg(feature = "test-support")]
             native_access_observer: None,
+            #[cfg(feature = "test-support")]
+            private_pk_after_file_eof: None,
         }
     }
+}
+
+/// Legacy Rust-only PK observer hook for current-Job tests. The normal and
+/// observed adapters select the same finite append/PK classifier from the
+/// captured Schema; this hook adds no profile selector, source factory, runtime,
+/// ledger, namespace or WebView API. Test-support execution alone does not
+/// qualify the ordinary application artifact or native workflow.
+/// The existing optional caller-paid observer receives only measured-file EOF
+/// or source-derived requested P/W scalar events. It cannot acquire a Job/source/
+/// Task/working owner, select another profile, or create an independent source.
+#[cfg(feature = "test-support")]
+pub fn create_private_pk_for_tests(
+    admission: Arc<SessionAdmission>,
+    after_file_eof: Option<Arc<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = PaimonAdapter::new(admission);
+    adapter.private_pk_after_file_eof = after_file_eof;
+    Arc::new(declaration::PaimonPlugin(adapter))
 }
 
 /// Fault injection after covered preparation, over the normal submitted Job's
@@ -382,8 +459,14 @@ impl PaimonFunctions for PaimonAdapter {
         // Original semantic payment is still live; all metadata decoder scratch
         // has drained before this bounded recipe/binding overlap. The one SDK
         // capture owns metadata and selected data descriptor holds together.
-        let rows = append_sources::capture(&inspection, &mut capture, &context)?;
-        if let append_sources::RowAdmission::Append(bindings) = &rows {
+        // Only the captured selected Schema chooses the existing finite
+        // classifier. A refused PK profile never retries the append reader.
+        let rows = if inspection.schema().primary_keys.is_empty() {
+            append_sources::capture(&inspection, &mut capture, &context)?
+        } else {
+            pk_sources::capture(&inspection, &mut capture, &context)?
+        };
+        if let Some(bindings) = rows.bindings() {
             inspection.source_revision = bindings.revision.clone();
         }
         context.admit_read_completion()?;
@@ -428,6 +511,8 @@ impl PaimonFunctions for PaimonAdapter {
             inspection,
             overview,
             rows,
+            #[cfg(feature = "test-support")]
+            private_pk_after_file_eof: self.private_pk_after_file_eof.as_ref().map(Arc::downgrade),
         };
         let audit = session.retained_audit()?;
         let semantic = audit

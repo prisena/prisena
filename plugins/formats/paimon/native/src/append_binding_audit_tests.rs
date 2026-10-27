@@ -63,6 +63,9 @@ impl Fixture {
         source
     }
     fn official(profile: &str) -> Self {
+        Self::official_from("paimon-append-read-v1", profile)
+    }
+    fn official_from(suite: &str, profile: &str) -> Self {
         fn copy(from: &Path, to: &Path) {
             for item in std::fs::read_dir(from).unwrap() {
                 let item = item.unwrap();
@@ -78,7 +81,8 @@ impl Fixture {
         }
         let source = Self::new();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../test-data/paimon-append-read-v1")
+            .join("../../../../test-data")
+            .join(suite)
             .join(profile);
         copy(&fixture, &source.0);
         source
@@ -102,6 +106,7 @@ enum Mode {
     Cancel,
     NormalOpen,
     MetadataOpen,
+    PrimaryKeyOpen,
 }
 #[derive(Default)]
 struct Observed {
@@ -120,7 +125,10 @@ impl FormatWorkerAdapter for Adapter {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
-        if matches!(self.mode, Mode::NormalOpen | Mode::MetadataOpen) {
+        if matches!(
+            self.mode,
+            Mode::NormalOpen | Mode::MetadataOpen | Mode::PrimaryKeyOpen
+        ) {
             let result = self.native.open(job, context)?;
             let session = self
                 .native
@@ -149,6 +157,40 @@ impl FormatWorkerAdapter for Adapter {
                         .source_revision
                         .starts_with("rev·paimon-append-held-v1·")
                 );
+            } else if matches!(self.mode, Mode::PrimaryKeyOpen) {
+                assert_eq!(session.overview.query_columns, ["id", "value"]);
+                let RowAdmission::PrimaryKey(rows) = &session.rows else {
+                    panic!("official finite private PK fixture")
+                };
+                let (valid, allocations) = measured(|| {
+                    super::super::pk_binding_audit::validate(
+                        rows,
+                        &session.source,
+                        &session.inspection,
+                    )
+                });
+                valid?;
+                assert_eq!(allocations, 0, "cached PK audit allocates no storage");
+                assert_eq!(session.inspection.snapshot.as_ref().unwrap().id, 4);
+                assert_eq!(rows.key_field_index, 0);
+                assert_eq!(rows.stored_key_field_id, 1_073_741_823);
+                assert_eq!(rows.base.files.len(), 4);
+                assert_eq!(session.overview.source_revision, rows.base.revision);
+                assert!(rows.base.revision.starts_with("rev·paimon-pk-held-v1·"));
+                for file in &rows.base.files {
+                    assert_eq!(session.source.member_size(file.member)?, file.declared_size);
+                    assert_eq!(
+                        session.source.member_path(file.member)?,
+                        Path::new(&file.relative_path)
+                    );
+                }
+                let (planning, working) = super::super::append_read::private_pk_quotes(&session)?;
+                assert!(planning > 0);
+                assert!(working > 64 * 1024 * 1024 && working <= 192 * 1024 * 1024);
+                eprintln!("PRIVATE_PK_REQUESTED_LAYOUT planning={planning} working={working}");
+                self.observed
+                    .files
+                    .store(rows.base.files.len(), Ordering::SeqCst);
             } else {
                 assert_eq!(
                     session.overview.query_columns,
@@ -482,6 +524,8 @@ fn run_probe(
         inspection,
         overview,
         rows,
+        #[cfg(feature = "test-support")]
+        private_pk_after_file_eof: None,
     };
     let (valid, allocations) = measured(|| validated(&session));
     valid?;
@@ -532,7 +576,9 @@ fn run_probe(
                 "cached agreement is not fresh Required verification"
             );
         }
-        Mode::Cancel | Mode::NormalOpen | Mode::MetadataOpen => unreachable!(),
+        Mode::Cancel | Mode::NormalOpen | Mode::MetadataOpen | Mode::PrimaryKeyOpen => {
+            unreachable!()
+        }
     }
     Ok(())
 }
@@ -846,4 +892,53 @@ fn data_member_changed_after_covered_preparation_refuses_open_publication_and_re
     );
     assert!(hosted.adapter.observed.complete.load(Ordering::SeqCst));
     recovered.release().unwrap();
+}
+
+#[test]
+fn private_pk_open_uses_original_capture_ids_and_distinct_paid_retained_closure() {
+    // This is the ordinary current submitted Open Job over a disposable copy of
+    // the pinned official table. It grants no production PK/Query acceptance.
+    let fixture = Fixture::official_from("paimon-standard-v1", "pk_mor");
+    let hosted = Hosted::new(Mode::PrimaryKeyOpen);
+    let mut job = hosted.submit(&fixture.0);
+    let terminal = hosted.terminal(&mut job);
+    assert_eq!(
+        JobState::try_from(terminal.state).unwrap(),
+        JobState::Succeeded,
+        "{terminal:?}"
+    );
+    assert_eq!(hosted.adapter.observed.files.load(Ordering::SeqCst), 4);
+    assert!(hosted.adapter.observed.complete.load(Ordering::SeqCst));
+    let reference = terminal.result.unwrap();
+    let session = reference
+        .published_session
+        .as_ref()
+        .unwrap()
+        .session_id
+        .clone()
+        .unwrap();
+    let result = hosted.connection.fetch_result(reference.clone()).unwrap();
+    let open: prisena_model::document::OpenDocumentResultV1 =
+        serde_json::from_slice(&result.private_result).unwrap();
+    open.validate().unwrap();
+    assert!(
+        open.overview
+            .source_revision
+            .starts_with("rev·paimon-pk-held-v1·")
+    );
+    assert_eq!(open.overview.query_columns, ["id", "value"]);
+    assert!(open.overview.query_tables.is_empty());
+    job.acknowledge_result(reference).unwrap();
+    hosted
+        .connection
+        .release_session(
+            OwnerReference {
+                kind: OwnerKind::Session as i32,
+                window_id: Some(WINDOW.into()),
+                owner_id: Some(session),
+            },
+            open.overview.session_id,
+        )
+        .unwrap();
+    job.release().unwrap();
 }

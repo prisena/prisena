@@ -1,0 +1,219 @@
+{
+  "status": "passed reference-only real COMPACT selected fullmask and subsequent official-writer reinsert",
+  "scope": "Closes the oracle commit-kind gap only; no native/currentJob/PW/SDK/adoption or production OVERWRITE scope expansion",
+  "priorGap": "First sealed fullmask Snapshot3 was actual OVERWRITE and remains immutable reference-only; this independent attempt uses public CompactIncrement.newIndexFiles and verifies actual COMPACT from source Snapshot bytes",
+  "source": {
+    "bytes": 38120,
+    "sha256": "1e0abeb3aa59e13d3732cac00e260d6038f2d0722695ebb76b73b68f0d2ce67f"
+  },
+  "driverClasses": {
+    "PaimonCompactFullMaskReference$1.class": {
+      "bytes": 1208,
+      "sha256": "563b6aedb048ef0aef5871433c83ffa5680179f5e0ff630cd6ae80836707b470"
+    },
+    "PaimonCompactFullMaskReference$1Header.class": {
+      "bytes": 913,
+      "sha256": "a723ddbc0801cd5ada1a4eb10f2b4b73e23ed972df2eb81c599e280a53ac458d"
+    },
+    "PaimonCompactFullMaskReference$2.class": {
+      "bytes": 1468,
+      "sha256": "2d2ef385e13c0b70f8b4d9ed6a3eee765cdf01b6bdb30c8a10e61a41b4517930"
+    },
+    "PaimonCompactFullMaskReference.class": {
+      "bytes": 48819,
+      "sha256": "3b7f3d2f60839226339bfa85c66073f2310092f7b0522e9f82d54537bc2cba73"
+    }
+  },
+  "loadedApiClassResourcesMatchedBundle": {
+    "PaimonCompactFullMaskReference": "3b7f3d2f60839226339bfa85c66073f2310092f7b0522e9f82d54537bc2cba73",
+    "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+    "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+    "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+    "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+    "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+    "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+    "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+    "org.apache.paimon.deletionvectors.BitmapDeletionVector": "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+    "org.apache.paimon.deletionvectors.DeletionVector": "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+    "org.apache.paimon.deletionvectors.DeletionVectorsIndexFile": "2cf8dc13afe936ff8c3eabe734418538ecf7ee17227a2ed94c4d91e5e6898a0c",
+    "org.apache.paimon.index.IndexFileMeta": "e0a4c00298fd5df30053b2215a1f261deefee6c692362db8a5fde98fa7a5eaff",
+    "org.apache.paimon.manifest.IndexManifestEntry": "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+    "org.apache.paimon.io.DataIncrement": "4f4a902e72f9ec47924ebc75090de4b1c96c4c2942fbcec66356716dd7a6d646",
+    "org.apache.paimon.io.CompactIncrement": "e50b899829e6ac6d2cdf3b447c5591470949c917718dff0cf4108b79fda60c99",
+    "org.apache.paimon.table.sink.CommitMessageImpl": "1897136fc9a7ab4bc33bea051bcb44523b231f1ff8e2cf285ed9c0e2b86f1cf8",
+    "org.apache.paimon.table.sink.BatchTableCommit": "71be5bca8c76a8878461c524c539b48dfae233b3151fc86758fb7fe4ff804de0",
+    "org.apache.paimon.predicate.PredicateBuilder": "f04abcf5a9191aae8808eba901d030bd342090838b09e781c33e259b77750857",
+    "org.apache.paimon.catalog.CachingCatalog": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a"
+  },
+  "publishedPublicBytecode": {
+    "bytes": 118089,
+    "sha256": "9a2d5aa3f5d6c789faf37c3900479850cd30597f37f113d0e1fe7ba07b5cb953"
+  },
+  "actualCommand": {
+    "inputFenceBefore": "0cae2f26d4c8b82b251210ccf50edf8f7526dd5722fe665ca8a741ab8c5d9f00",
+    "inputFenceAfter": "0cae2f26d4c8b82b251210ccf50edf8f7526dd5722fe665ca8a741ab8c5d9f00",
+    "stageRunnerSha256": "24d7ae8df0ca81a95363c3ebcd840d18179d81d6f6b0ba3765c708c13780ca8d",
+    "name": "03-official-run",
+    "argv": [
+      "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/java",
+      "-Xmx256m",
+      "-XX:+UseSerialGC",
+      "-XX:ActiveProcessorCount=1",
+      "-Djava.util.concurrent.ForkJoinPool.common.parallelism=1",
+      "-Djava.io.tmpdir=/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/tmp",
+      "-Duser.home=/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/home",
+      "-Dfile.encoding=UTF-8",
+      "-cp",
+      "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/classes-v1:/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar:/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar:/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar:/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar:/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+      "PaimonCompactFullMaskReference",
+      "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1",
+      "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/attempt01/PaimonCompactFullMaskReference.java"
+    ],
+    "pid": 45755,
+    "exitCode": 0,
+    "seconds": 1.8754781669704244,
+    "failure": null,
+    "logSha256": "82f87e0136cb65d1c2d80a3f51307f67b736a0ec7508acf859d676d4abf05954",
+    "logBytes": 13162,
+    "freeBytesAfter": 14786560000,
+    "environmentPolicy": "minimal allowlist; no Java/classpath/proxy/cloud/Hadoop hints"
+  },
+  "report": {
+    "bytes": 44972,
+    "sha256": "7d9c38a80d7246e97e6699b6b9a9f7aa38bbe21d48bbb53c475113198715f5d3"
+  },
+  "snapshot3": {
+    "source": {
+      "bytes": 710,
+      "sha256": "bb490279f7189860b7bd0238b3473c0d9362c44e2c02c39e137dcf4c555d665a"
+    },
+    "actualCommitKind": "COMPACT",
+    "version": 3,
+    "activeFiles": 1,
+    "level": 5,
+    "storedSchemaOptions": {
+      "file.format": "parquet",
+      "file.compression": "uncompressed",
+      "bucket": "1",
+      "merge-engine": "deduplicate",
+      "deletion-vectors.enabled": "true",
+      "lookup-wait": "true",
+      "lookup-compact": "radical"
+    },
+    "actualPhysicalRows": 2,
+    "declaredSnapshotTotalRecordCount": 2,
+    "actualOfficialDefaultLogicalRows": 0,
+    "officialPlanFiles": 1,
+    "selectedIndexManifest": "index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+    "indexPayload": {
+      "bytes": 33,
+      "sha256": "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e"
+    },
+    "frame": {
+      "target": "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "offset": 1,
+      "declaredBodyBytes": 24,
+      "actualFullSpanBytes": 32,
+      "declaredCardinality": 2,
+      "officialReadCardinality": 2,
+      "actualPhysicalRows": 2,
+      "deletedOrdinals": [
+        0,
+        1
+      ],
+      "membership": [
+        {
+          "physicalOrdinal": 0,
+          "deleted": true
+        },
+        {
+          "physicalOrdinal": 1,
+          "deleted": true
+        }
+      ],
+      "allPhysicalRowsDeleted": true,
+      "targetActive": true,
+      "crc32": 1353145396,
+      "crcPassed": true,
+      "frameHex": "000000185e43f2d03a3000000100000000000100100000000000010050a75c34"
+    }
+  },
+  "snapshot5": {
+    "source": {
+      "bytes": 711,
+      "sha256": "d7a8d25fd902a0bd8476fbda12df6a7c756b19bd5278a2371b46e087108b26f8"
+    },
+    "actualCommitKind": "COMPACT",
+    "actualOfficialDefaultLogicalRows": [
+      {
+        "id": 2,
+        "value": "revived"
+      }
+    ],
+    "selectedIndexPayload": {
+      "bytes": 1,
+      "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+    },
+    "payloadVersion": 1,
+    "declaredRangeCount": 0,
+    "ranges": []
+  },
+  "origin": "API-constructed variant with official BitmapDeletionVector + DeletionVectorsIndexFile returned IndexFileMeta; DataIncrement.emptyIncrement + public CompactIncrement(empty before/after/changelog,[returnedMeta],empty deleted) + real CommitMessage/BatchTableCommit; no Snapshot/OCF rewrite/private committer/reflection",
+  "sourceFacts": {
+    "commit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+    "naturalCompactDVExample": "first sealed source-reference/paimon-core/src/main/java/org/apache/paimon/operation/AbstractFileStoreWrite.java:278-282",
+    "sourceInventory": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/source-reference-inventory.json",
+    "sourceToJarBuildClaim": false
+  },
+  "members": 29,
+  "parquetFiles": 3,
+  "actualUniquePhysicalRows": 4,
+  "inputRows": 3,
+  "literalLatestChecks": 3,
+  "intermediateNoLiteral": 2,
+  "actualValueFilterChecks": 2,
+  "immutableInputs": {
+    "priorCapsules": {
+      "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt": {
+        "seal": {
+          "bytes": 38470,
+          "sha256": "d4ea22ace7ee6cba10b6a0949b1d59d3c052ce7e2333931d2b7e6abecb8ba9aa"
+        },
+        "file_count": 189,
+        "all_unchanged": true
+      },
+      "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9": {
+        "seal": {
+          "bytes": 9140,
+          "sha256": "5b46b82ea4d2897d48c8d971f1dfcaf101adb75eee8c751df22df3d1e82f42ca"
+        },
+        "file_count": 48,
+        "all_unchanged": true
+      }
+    },
+    "original229Before": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "original229After": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "nineJarsJdkAndOldDriversReverified": true,
+    "source48fenceInEachCommand": true
+  },
+  "cumulativeLimits": {
+    "originalTwoOraclesParquets": 14,
+    "thisExplicitlyAuthorizedAdditionalMax": 3,
+    "actualTotalParquets": 17,
+    "totalPhysicalRows": 25,
+    "totalInputEvents": 23,
+    "warehouseBytes": 150454,
+    "warehouseCap": 16777216,
+    "capsuleBytesBeforeThisSummary": 2632345,
+    "capsuleCap": 134217728,
+    "nativePerInputActiveFileLimitNotChanged": 16
+  },
+  "freeBytesNow": 14499840000,
+  "noOtherCommandsScheduled": true
+}

@@ -4826,6 +4826,7 @@ dependencies = [
  "prisena-format-worker-runtime",
  "prisena-generator",
  "prisena-model",
+ "prisena-paimon",
  "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-delta",

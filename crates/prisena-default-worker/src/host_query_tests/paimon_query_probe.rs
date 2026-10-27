@@ -4,6 +4,9 @@
 //! wrapper controls alone receive their own original central-pool planning P;
 //! that extra test bill is not a native constructor/allocator qualification.
 use super::*;
+use datafusion::arrow::array::{Array, Int32Array, StringArray};
+use datafusion::arrow::buffer::Buffer;
+use datafusion::arrow::datatypes::Schema;
 use datafusion::catalog::{Session, TableProvider};
 use datafusion::common::Statistics;
 use datafusion::error::{DataFusionError, Result as EngineResult};
@@ -18,7 +21,7 @@ use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{PlatformIdentity, QuerySettingsSnapshotV1};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
-    RetainedProjectionRequest,
+    QueryMemoryUsage, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
     DefaultFormatAdapter, GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest,
@@ -30,7 +33,7 @@ use std::alloc::Layout;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
-use std::sync::{Mutex, Weak};
+use std::sync::{Mutex, OnceLock, Weak};
 use std::task::{Context, Poll, Waker};
 
 const OBSERVER_P: usize = 128 * 1024;
@@ -46,6 +49,214 @@ struct Identity {
     task: Weak<TaskContext>,
     runtime: Weak<RuntimeEnv>,
     pool: Weak<dyn MemoryPool>,
+}
+// Caller-owned fixed telemetry. It holds no lease or strong source/Task/runtime
+// owner. The query-funded witness below is the only owner of raw aliases.
+#[derive(Default)]
+pub(super) struct ValueReadout {
+    ledger: Mutex<Option<Weak<QueryMemoryLedger>>>,
+    witness: Mutex<Option<Weak<ValueWitness>>>,
+    pub(super) getters: AtomicUsize,
+    observation: Mutex<Option<ValueObservation>>,
+    requested_layout: OnceLock<RequestedLayout>,
+    layout_events: AtomicUsize,
+}
+impl ValueReadout {
+    /// Called only by the original private PK observer's scalar layout event.
+    /// OnceLock/atomics record fixed values without allocation or new credit.
+    pub(super) fn record_requested_layout(&self, planning_bytes: usize, working_bytes: usize) {
+        self.layout_events.fetch_add(1, Ordering::SeqCst);
+        let _ = self.requested_layout.set(RequestedLayout {
+            planning_bytes,
+            working_bytes,
+        });
+    }
+    pub(super) fn observation(&self) -> ValueObservation {
+        self.observation
+            .lock()
+            .unwrap()
+            .expect("value owner dropped during encode")
+    }
+    pub(super) fn has_witness(&self) -> bool {
+        self.witness.lock().unwrap().is_some()
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RequestedLayout {
+    pub(super) planning_bytes: usize,
+    pub(super) working_bytes: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RawReading {
+    pub(super) rows: usize,
+    pub(super) ids: [i32; 4],
+    pub(super) offsets: [i32; 5],
+    pub(super) values: [u8; 6],
+    pub(super) pointers: [usize; 3],
+}
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ValueMoment {
+    pub(super) usage: Option<QueryMemoryUsage>,
+    pub(super) pool_reserved: Option<usize>,
+    pub(super) task_live: bool,
+    pub(super) runtime_live: bool,
+    pub(super) schema_live: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ValueObservation {
+    pub(super) raw: Option<RawReading>,
+    pub(super) wrong_shape: bool,
+    // Before aliases; after Int32; after Utf8 offsets; after last Utf8 values.
+    pub(super) moments: [ValueMoment; 4],
+    pub(super) inner_owner_present: bool,
+    pub(super) requested_layout: Option<RequestedLayout>,
+    pub(super) layout_events: usize,
+}
+struct RawAliases {
+    ids: Buffer,
+    offsets: Buffer,
+    values: Buffer,
+    reading: RawReading,
+}
+struct ValueWitness {
+    aliases: OnceLock<RawAliases>,
+    requested_layout: Option<RequestedLayout>,
+    wrong_shape: AtomicBool,
+    readout: Arc<ValueReadout>,
+    task: Option<Weak<TaskContext>>,
+    runtime: Option<Weak<RuntimeEnv>>,
+    pool: Option<Weak<dyn MemoryPool>>,
+    schema: Option<Weak<Schema>>,
+    ledger: Option<Weak<QueryMemoryLedger>>,
+    inner: Option<RetainedValueOwner>,
+    // Explicitly taken last in Drop, after all aliases and weak controls.
+    paid: Option<PlanningLease>,
+}
+impl ValueWitness {
+    fn capture(&self, batch: &RecordBatch) {
+        if self.aliases.get().is_some() {
+            return;
+        }
+        let Some(ids) = batch
+            .columns()
+            .first()
+            .and_then(|a| a.as_any().downcast_ref::<Int32Array>())
+        else {
+            self.wrong_shape.store(true, Ordering::SeqCst);
+            return;
+        };
+        let Some(values) = batch
+            .columns()
+            .get(1)
+            .and_then(|a| a.as_any().downcast_ref::<StringArray>())
+        else {
+            self.wrong_shape.store(true, Ordering::SeqCst);
+            return;
+        };
+        if batch.num_columns() != 2
+            || batch.num_rows() != 4
+            || ids.null_count() != 0
+            || values.null_count() != 0
+            || ids.values().len() != 4
+            || values.value_offsets().len() != 5
+            || values.value_data().len() != 6
+        {
+            self.wrong_shape.store(true, Ordering::SeqCst);
+            return;
+        }
+        let mut reading = RawReading {
+            rows: batch.num_rows(),
+            ids: [0; 4],
+            offsets: [0; 5],
+            values: [0; 6],
+            pointers: [
+                ids.values().inner().as_ptr() as usize,
+                values.offsets().inner().inner().as_ptr() as usize,
+                values.values().as_ptr() as usize,
+            ],
+        };
+        reading.ids.copy_from_slice(ids.values());
+        reading.offsets.copy_from_slice(values.value_offsets());
+        reading.values.copy_from_slice(values.value_data());
+        // Buffer::clone retains the actual first source buffers and their
+        // native W payment. No replacement Arrow arrays or payload allocation.
+        let _ = self.aliases.set(RawAliases {
+            ids: ids.values().inner().clone(),
+            offsets: values.offsets().inner().inner().clone(),
+            values: values.values().clone(),
+            reading,
+        });
+    }
+    fn moment(&self) -> ValueMoment {
+        // usage() returns fixed Copy counters under the existing ledger lock;
+        // neither this path nor the temporary Weak upgrades allocate.
+        ValueMoment {
+            usage: self
+                .ledger
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .map(|l| l.usage()),
+            pool_reserved: self
+                .pool
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .map(|p| p.reserved()),
+            task_live: self.task.as_ref().and_then(Weak::upgrade).is_some(),
+            runtime_live: self.runtime.as_ref().and_then(Weak::upgrade).is_some(),
+            schema_live: self.schema.as_ref().and_then(Weak::upgrade).is_some(),
+        }
+    }
+}
+impl Drop for ValueWitness {
+    fn drop(&mut self) {
+        let before = self.moment();
+        let (raw, moments) = if let Some(aliases) = self.aliases.take() {
+            let RawAliases {
+                ids,
+                offsets,
+                values,
+                reading,
+            } = aliases;
+            drop(ids);
+            let after_ids = self.moment();
+            drop(offsets);
+            let after_offsets = self.moment();
+            drop(values);
+            (
+                Some(reading),
+                [before, after_ids, after_offsets, self.moment()],
+            )
+        } else {
+            (None, [before; 4])
+        };
+        // Drop records only: assertions run after the actual execute/encoder.
+        let observation = ValueObservation {
+            raw,
+            wrong_shape: self.wrong_shape.load(Ordering::SeqCst),
+            moments,
+            inner_owner_present: self.inner.is_some(),
+            requested_layout: self.requested_layout,
+            layout_events: self.readout.layout_events.load(Ordering::SeqCst),
+        };
+        *self
+            .readout
+            .observation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(observation);
+        // No weak control tail can outlive the P that covers this Arc object.
+        self.readout
+            .witness
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        self.task.take();
+        self.runtime.take();
+        self.pool.take();
+        self.schema.take();
+        self.ledger.take();
+        self.inner.take();
+        self.paid.take();
+    }
 }
 #[derive(Default)]
 pub(super) struct Probe {
@@ -63,8 +274,17 @@ pub(super) struct Probe {
     final_mutation: Mutex<Option<PathBuf>>,
     root: Mutex<Option<PathBuf>>,
     pub(super) source_fds_at_execute: AtomicUsize,
+    pub(super) source_batches: AtomicUsize,
+    pub(super) expected_binding: Mutex<Option<&'static str>>,
+    pub(super) value_readout: Option<Arc<ValueReadout>>,
 }
 impl Probe {
+    pub(super) fn value_aliases() -> Arc<Self> {
+        Arc::new(Self {
+            value_readout: Some(Arc::new(ValueReadout::default())),
+            ..Default::default()
+        })
+    }
     pub(super) fn hold_first() -> Arc<Self> {
         Arc::new(Self {
             hold: AtomicBool::new(true),
@@ -118,6 +338,7 @@ struct Binding {
     probe: Arc<Probe>,
     task: Weak<TaskContext>,
     planning: QueryPlanningOwner,
+    value_witness: Option<Weak<ValueWitness>>,
     _paid: PlanningLease,
 }
 struct Adapter {
@@ -140,7 +361,18 @@ impl DefaultFormatAdapter for Adapter {
         id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        let planning = QueryPlanningOwner::admit(request.task_context, OBSERVER_P)
+        // The existing wrapper allowance remains separate from the exact new
+        // inline alias/control Arc Layout, INCLUDING its copied RequestedLayout.
+        // ValueReadout is caller-owned fixed telemetry. Reserve the concrete
+        // ValueWitness/Binding/Guard layouts before constructing their Arcs.
+        let observer_p = OBSERVER_P
+            .checked_add(if self.probe.value_readout.is_some() {
+                arc_bytes::<ValueWitness>()
+            } else {
+                0
+            })
+            .expect("bounded observer Layout");
+        let planning = QueryPlanningOwner::admit(request.task_context, observer_p)
             .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "paimon-test-observer"))?;
         let paid = planning.reserve(arc_bytes::<Binding>()).unwrap();
         let task = Arc::downgrade(request.task_context);
@@ -155,11 +387,39 @@ impl DefaultFormatAdapter for Adapter {
             });
         }
         self.probe.bindings.fetch_add(1, Ordering::SeqCst);
+        let runtime = Arc::downgrade(&request.task_context.runtime_env());
+        let pool = Arc::downgrade(request.task_context.memory_pool());
         let mut table = self.inner.table_provider(id, request)?;
+        if let Some(expected) = *self.probe.expected_binding.lock().unwrap() {
+            assert_eq!(table.binding_profile_id, expected);
+            assert!(table.source_revision.starts_with("rev·paimon-pk-held-v1·"));
+        }
+        let (value_owner, value_witness) = if let Some(readout) = &self.probe.value_readout {
+            let witness_paid = planning.reserve(arc_bytes::<ValueWitness>()).unwrap();
+            let witness = Arc::new(ValueWitness {
+                aliases: OnceLock::new(),
+                requested_layout: readout.requested_layout.get().copied(),
+                wrong_shape: AtomicBool::new(false),
+                readout: Arc::clone(readout),
+                task: Some(task.clone()),
+                runtime: Some(runtime),
+                pool: Some(pool),
+                schema: Some(Arc::downgrade(&table.provider.schema())),
+                ledger: readout.ledger.lock().unwrap().clone(),
+                inner: table.guard.retained_value_owner(),
+                paid: Some(witness_paid),
+            });
+            let weak = Arc::downgrade(&witness);
+            *readout.witness.lock().unwrap() = Some(weak.clone());
+            (Some(RetainedValueOwner::from_arc(witness)), Some(weak))
+        } else {
+            (None, None)
+        };
         let binding = Arc::new(Binding {
             probe: Arc::clone(&self.probe),
             task,
             planning,
+            value_witness,
             _paid: paid,
         });
         let paid = binding.planning.reserve(arc_bytes::<Table>()).unwrap();
@@ -172,6 +432,7 @@ impl DefaultFormatAdapter for Adapter {
         table.guard = Arc::new(Guard {
             inner: table.guard,
             binding,
+            value_owner,
             _paid: paid,
         });
         Ok(table)
@@ -338,7 +599,17 @@ impl Stream for ObservedStream {
             }
             return Poll::Ready(this.pending.take().map(Ok));
         }
-        match this.inner.as_mut().poll_next(cx) {
+        let result = this.inner.as_mut().poll_next(cx);
+        if let Poll::Ready(Some(Ok(batch))) = &result {
+            if let Some(witness) = this.binding.value_witness.as_ref().and_then(Weak::upgrade) {
+                witness.capture(batch);
+            }
+            this.binding
+                .probe
+                .source_batches
+                .fetch_add(1, Ordering::SeqCst);
+        }
+        match result {
             Poll::Ready(Some(Ok(batch)))
                 if this.binding.probe.hold_once.swap(false, Ordering::SeqCst) =>
             {
@@ -366,11 +637,24 @@ impl RecordBatchStream for ObservedStream {
 struct Guard {
     inner: Arc<dyn QueryTableGuard>,
     binding: Arc<Binding>,
+    value_owner: Option<RetainedValueOwner>,
     _paid: PlanningLease,
 }
 impl QueryTableGuard for Guard {
     fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
-        self.inner.retained_value_owner()
+        if let Some(owner) = &self.value_owner {
+            self.binding
+                .probe
+                .value_readout
+                .as_ref()
+                .unwrap()
+                .getters
+                .fetch_add(1, Ordering::SeqCst);
+            // Only an Arc clone of the owner constructed at original admission.
+            Some(owner.clone())
+        } else {
+            self.inner.retained_value_owner()
+        }
     }
     fn request_stop(&self) {
         self.binding.probe.release();
@@ -458,10 +742,25 @@ pub(super) fn hosted(probe: &Arc<Probe>) -> (HostedPlugin, Arc<QueryMemoryLedger
         .iter()
         .find(|plugin| plugin.manifest.id == "paimon")
         .unwrap();
-    let adapter = Arc::new(Adapter {
-        inner: (compiled.create)(Arc::new(
+    hosted_with_adapter(
+        probe,
+        (compiled.create)(Arc::new(
             prisena_plugin_sdk::session_admission::SessionAdmission::default(),
         )),
+    )
+}
+/// Same Host/runtime/assembly observation, with an explicitly chosen Rust test
+/// adapter. This creates no replacement source/Task/ledger/operation namespace.
+pub(super) fn hosted_with_adapter(
+    probe: &Arc<Probe>,
+    inner: Arc<dyn DefaultFormatAdapter>,
+) -> (HostedPlugin, Arc<QueryMemoryLedger>) {
+    let compiled = crate::plugin_factories::COMPILED
+        .iter()
+        .find(|plugin| plugin.manifest.id == "paimon")
+        .unwrap();
+    let adapter = Arc::new(Adapter {
+        inner,
         probe: Arc::clone(probe),
     });
     let assembly =
@@ -469,6 +768,9 @@ pub(super) fn hosted(probe: &Arc<Probe>) -> (HostedPlugin, Arc<QueryMemoryLedger
             .unwrap();
     let inner = assembly.runtime_adapter();
     let ledger = inner.query_memory_ledger().unwrap();
+    if let Some(readout) = &probe.value_readout {
+        *readout.ledger.lock().unwrap() = Some(Arc::downgrade(&ledger));
+    }
     let runtime = Arc::new(Runtime {
         inner,
         probe: Arc::clone(probe),

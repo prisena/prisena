@@ -256,6 +256,36 @@ fn container_end(bytes: &[u8], start: usize, cardinality: usize, run: bool) -> O
     start.checked_add(size)
 }
 
+/// Inspect exactly the length and magic of a caller-held eight-byte prefix.
+/// The returned size is the complete Bitmap32 frame (body plus length and CRC),
+/// calculated only after the Bitmap32 magic is confirmed. No source I/O or heap
+/// allocation occurs here. The caller pays this fixed scalar check and must apply its
+/// own source/range/storage limits before reading that span.
+///
+/// Success supplies only geometry: it verifies no index version, checksum,
+/// portable bitmap, cardinality or physical row count and returns no view.
+/// Other encodings refuse without interpreting their stored-span convention.
+pub fn inspect_bitmap32_prefix(
+    prefix: &[u8; 8],
+    declared_body_bytes: u64,
+) -> Result<usize, Error<std::convert::Infallible>> {
+    prefix_stored_bytes(prefix, declared_body_bytes)
+}
+
+fn prefix_stored_bytes<E>(prefix: &[u8; 8], declared_body_bytes: u64) -> Result<usize, Error<E>> {
+    let length = u32::from_be_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]);
+    if length > i32::MAX as u32 || length < 4 || u64::from(length) != declared_body_bytes {
+        return Err(Error::Invalid("body length"));
+    }
+    if u32::from_be_bytes([prefix[4], prefix[5], prefix[6], prefix[7]]) != MAGIC {
+        return Err(Error::Unsupported("Bitmap32 magic"));
+    }
+    usize::try_from(length)
+        .ok()
+        .and_then(|length| length.checked_add(8))
+        .ok_or(Error::Limit("body length"))
+}
+
 /// The only admission constructor. CRC32 IEEE and the entire portable bitmap
 /// are validated before any borrowing view is returned. A malformed member,
 /// exhausted budget or original interruption returns no partially checked view.
@@ -304,19 +334,16 @@ pub fn admit<E>(
     if frame.declared_cardinality > frame.physical_rows {
         return Err(Error::Invalid("cardinality exceeds physical rows"));
     }
-    let invalid = Error::Invalid("truncated frame");
-    let length = be32(frame.stored, 0).ok_or(invalid)?;
-    if length > i32::MAX as u32 || length < 4 || u64::from(length) != frame.declared_body_bytes {
-        return Err(Error::Invalid("body length"));
-    }
-    let length = usize::try_from(length).map_err(|_| Error::Limit("body length"))?;
-    let body_end = length.checked_add(4).ok_or(Error::Limit("body length"))?;
-    if body_end.checked_add(4) != Some(frame.stored.len()) {
+    let prefix: &[u8; 8] = frame
+        .stored
+        .get(..8)
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(Error::Invalid("truncated frame"))?;
+    let stored_bytes = prefix_stored_bytes(prefix, frame.declared_body_bytes)?;
+    if stored_bytes != frame.stored.len() {
         return Err(Error::Invalid("exact stored span"));
     }
-    if be32(frame.stored, 4) != Some(MAGIC) {
-        return Err(Error::Unsupported("Bitmap32 magic"));
-    }
+    let body_end = stored_bytes - 4;
     let body = frame
         .stored
         .get(4..body_end)
