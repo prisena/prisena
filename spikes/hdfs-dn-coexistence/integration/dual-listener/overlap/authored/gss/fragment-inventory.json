@@ -1,0 +1,176 @@
+{
+  "schema": "prisena-overlap-gss-fragment-inventory-v1",
+  "status": "source-only-unbound-unexecuted",
+  "output": {
+    "path": "client-src/prisena/fixture/OverlapGssReader.java",
+    "sha256": "9c5aec57ae3afea39dee4dd6fa6fef693ff63ff99d450709b7b84a37b997f374",
+    "bytes": 42000,
+    "mode": "0o644"
+  },
+  "fragments": [
+    {
+      "kind": "new-source-only-driver",
+      "label": "imports-class-constants",
+      "outputStartByte": 0,
+      "bytes": 2792,
+      "sha256": "a9695adf953f1af723d8e73775a4b478ab8381bc1488aa040f90f10951edd128"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-H-uncertain-retention",
+      "source": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sourceSha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "sourceStartByte": 2990,
+      "sourceEndExclusiveByte": 3659,
+      "sourceStartLine": 64,
+      "sourceEndLineInclusive": 79,
+      "originalBytes": 669,
+      "originalSha256": "8d39541fe16391d63ccc995964a0e35b23f73e9d42e83e78653da41b1cd62811",
+      "edits": [],
+      "outputStartByte": 2792,
+      "bytes": 669,
+      "sha256": "8d39541fe16391d63ccc995964a0e35b23f73e9d42e83e78653da41b1cd62811"
+    },
+    {
+      "kind": "new-source-only-driver",
+      "label": "private-constructor-owning-failure",
+      "outputStartByte": 3461,
+      "bytes": 76,
+      "sha256": "8c6610d1b9dc839a5f98562d37bf2c97f96736621c2565f990ae0bf283e1f494"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-H-Facts",
+      "source": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sourceSha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "sourceStartByte": 3693,
+      "sourceEndExclusiveByte": 4466,
+      "sourceStartLine": 82,
+      "sourceEndLineInclusive": 110,
+      "originalBytes": 773,
+      "originalSha256": "79273547f472d257f3f03cd871f7e29b9468face76db93e6aa87f598cd568224",
+      "edits": [],
+      "outputStartByte": 3537,
+      "bytes": 773,
+      "sha256": "79273547f472d257f3f03cd871f7e29b9468face76db93e6aa87f598cd568224"
+    },
+    {
+      "kind": "new-source-only-driver",
+      "label": "new-driver-facts",
+      "outputStartByte": 4310,
+      "bytes": 1397,
+      "sha256": "fd87f214afd3d258de631f3efc5ca20b40698f15f05001f57c8257d865b4382c"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-H-require-raw-framing-protection",
+      "source": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sourceSha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "sourceStartByte": 4466,
+      "sourceEndExclusiveByte": 6434,
+      "sourceStartLine": 111,
+      "sourceEndLineInclusive": 157,
+      "originalBytes": 1968,
+      "originalSha256": "146e7e528d7ed1a42cab2660d2e3cc2ab3a95457f18511d7c1ad5adf10220cb0",
+      "edits": [],
+      "outputStartByte": 5707,
+      "bytes": 1968,
+      "sha256": "146e7e528d7ed1a42cab2660d2e3cc2ab3a95457f18511d7c1ad5adf10220cb0"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-H-verifyOracle",
+      "source": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sourceSha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "sourceStartByte": 6434,
+      "sourceEndExclusiveByte": 6710,
+      "sourceStartLine": 158,
+      "sourceEndLineInclusive": 162,
+      "originalBytes": 276,
+      "originalSha256": "e7f2b04ecedf3e8e3c1b5e28f2d9e148a2544341369dc6152d509b3c559ec6d8",
+      "edits": [],
+      "outputStartByte": 7675,
+      "bytes": 276,
+      "sha256": "e7f2b04ecedf3e8e3c1b5e28f2d9e148a2544341369dc6152d509b3c559ec6d8"
+    },
+    {
+      "kind": "edited-original-fragment",
+      "label": "E-oracle-retention-alias-only",
+      "source": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/client-src/prisena/fixture/OrdinaryTcpReuse.java",
+      "sourceSha256": "5cdb8c39d1f28f92bd4160134832fc3eb2fc53e492fb3830813234c377f10778",
+      "sourceStartByte": 3794,
+      "sourceEndExclusiveByte": 4835,
+      "sourceStartLine": 107,
+      "sourceEndLineInclusive": 131,
+      "originalBytes": 1041,
+      "originalSha256": "ec2cecbc7f9baf494a03f56ac54d6dd149db50464bdaa9a9d78773ffea012856",
+      "edits": [
+        {
+          "before": "retain(input);",
+          "after": "retainUncertain(input);",
+          "occurrences": 1
+        }
+      ],
+      "outputStartByte": 7951,
+      "bytes": 1050,
+      "sha256": "e83086182aa967e6994a54c42093f78996d23d048a708b2537a4209d5ce3600c"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-H-locations",
+      "source": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sourceSha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "sourceStartByte": 10975,
+      "sourceEndExclusiveByte": 12469,
+      "sourceStartLine": 254,
+      "sourceEndLineInclusive": 277,
+      "originalBytes": 1494,
+      "originalSha256": "d3d2086e60765a5d065b4be4b5b8455b7dc15a922ad38e350147b7c749651627",
+      "edits": [],
+      "outputStartByte": 9001,
+      "bytes": 1494,
+      "sha256": "d3d2086e60765a5d065b4be4b5b8455b7dc15a922ad38e350147b7c749651627"
+    },
+    {
+      "kind": "original-fragment",
+      "label": "unchanged-H-GssClient-session",
+      "source": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sourceSha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "sourceStartByte": 12469,
+      "sourceEndExclusiveByte": 28923,
+      "sourceStartLine": 278,
+      "sourceEndLineInclusive": 600,
+      "originalBytes": 16454,
+      "originalSha256": "3c307118cbac5428e68e96357eafbd34e2a8b4a4d21ef1b303abc7fd412752f1",
+      "edits": [],
+      "outputStartByte": 10495,
+      "bytes": 16454,
+      "sha256": "3c307118cbac5428e68e96357eafbd34e2a8b4a4d21ef1b303abc7fd412752f1"
+    },
+    {
+      "kind": "new-source-only-driver",
+      "label": "new-bounded-phase-and-owner-driver",
+      "outputStartByte": 26949,
+      "bytes": 15051,
+      "sha256": "65c2ddf0bdd677b94ce4be34b8ae5530a9da854c6f00f223c7e003c136199cb7"
+    }
+  ],
+  "completeSourceOrigins": [
+    {
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/normal/client-src/prisena/fixture/CoexistenceNormal.java",
+      "sha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "bytes": 37988,
+      "mode": "0o644"
+    },
+    {
+      "path": "/private/tmp/prisena-tcp-reuse-assembly-20261028-e/client-src/prisena/fixture/OrdinaryTcpReuse.java",
+      "sha256": "5cdb8c39d1f28f92bd4160134832fc3eb2fc53e492fb3830813234c377f10778",
+      "bytes": 17310,
+      "mode": "0o644"
+    }
+  ],
+  "noOriginalModified": true,
+  "compilerExecuted": false,
+  "targetImported": false,
+  "targetExecuted": false
+}

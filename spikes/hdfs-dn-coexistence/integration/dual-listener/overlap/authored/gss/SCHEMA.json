@@ -1,0 +1,441 @@
+{
+  "schema": "prisena-overlap-gss-source-schema-v1",
+  "status": "source-only-unbound-unexecuted",
+  "recordPrefix": "PRISENA_OVERLAP_GSS ",
+  "recordSchema": "prisena-overlap-gss-v1",
+  "maximumAsciiLineBytesIncludingPrefix": 4096,
+  "exactFieldCount": 62,
+  "fields": {
+    "schema": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string"
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "cleanlyWithdrawn": {
+      "type": "boolean"
+    },
+    "localOracleValidated": {
+      "type": "boolean"
+    },
+    "loginReturned": {
+      "type": "boolean"
+    },
+    "closedFileObserved": {
+      "type": "boolean"
+    },
+    "sixBlockShapeObserved": {
+      "type": "boolean"
+    },
+    "blocks": {
+      "type": "integer"
+    },
+    "firstBlockName": {
+      "type": "string"
+    },
+    "readyReported": {
+      "type": "boolean"
+    },
+    "goReceived": {
+      "type": "boolean"
+    },
+    "earlyWithdrawn": {
+      "type": "boolean"
+    },
+    "commandBytesConsumed": {
+      "type": "integer"
+    },
+    "gssSessionOwnerSaved": {
+      "type": "boolean"
+    },
+    "gssSessionConstructionUncertain": {
+      "type": "boolean"
+    },
+    "gssOpenAttempted": {
+      "type": "boolean"
+    },
+    "gssOpenReturned": {
+      "type": "boolean"
+    },
+    "gssNegotiated": {
+      "type": "boolean"
+    },
+    "readReturned": {
+      "type": "boolean"
+    },
+    "oracleMatched": {
+      "type": "boolean"
+    },
+    "logicalReadOffset": {
+      "type": "integer"
+    },
+    "logicalReadBytes": {
+      "type": "integer"
+    },
+    "heldReported": {
+      "type": "boolean"
+    },
+    "finishReceived": {
+      "type": "boolean"
+    },
+    "controlEofObserved": {
+      "type": "boolean"
+    },
+    "gssRangeReads": {
+      "type": "integer"
+    },
+    "gssBlockReads": {
+      "type": "integer"
+    },
+    "gssAckWrites": {
+      "type": "integer"
+    },
+    "gssPackets": {
+      "type": "integer"
+    },
+    "gssChecksumChunks": {
+      "type": "integer"
+    },
+    "gssWraps": {
+      "type": "integer"
+    },
+    "gssUnwraps": {
+      "type": "integer"
+    },
+    "maxReceivedToken": {
+      "type": "integer"
+    },
+    "gssFinishAttempted": {
+      "type": "boolean"
+    },
+    "gssCleanEof": {
+      "type": "boolean"
+    },
+    "gssCloseAttempted": {
+      "type": "boolean"
+    },
+    "gssCloseReturned": {
+      "type": "boolean"
+    },
+    "gssCloseUncertain": {
+      "type": "boolean"
+    },
+    "filesystemCloseAttempted": {
+      "type": "boolean"
+    },
+    "filesystemCloseReturned": {
+      "type": "boolean"
+    },
+    "filesystemCloseUncertain": {
+      "type": "boolean"
+    },
+    "logoutAttempted": {
+      "type": "boolean"
+    },
+    "logoutReturned": {
+      "type": "boolean"
+    },
+    "logoutUncertain": {
+      "type": "boolean"
+    },
+    "hierarchyCloseSkipped": {
+      "type": "boolean"
+    },
+    "uncertainOwnerRetained": {
+      "type": "boolean"
+    },
+    "loginCreationUncertain": {
+      "type": "boolean"
+    },
+    "filesystemCreationUncertain": {
+      "type": "boolean"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "failureStage": {
+      "type": "string"
+    },
+    "failureClass": {
+      "type": "string"
+    },
+    "lastServerAckConsumptionQualified": {
+      "type": "boolean"
+    },
+    "fourEstablishedMixedPeersAfterValidReadsObserved": {
+      "type": "boolean"
+    },
+    "transportQualified": {
+      "type": "boolean"
+    },
+    "actualNn20Qualified": {
+      "type": "boolean"
+    },
+    "fullAuthenticationQualified": {
+      "type": "boolean"
+    },
+    "fullSourceNativeClosureQualified": {
+      "type": "boolean"
+    },
+    "fundingQualified": {
+      "type": "boolean"
+    },
+    "readerCredentialBoundaryQualified": {
+      "type": "boolean"
+    },
+    "applicationAcceptance": {
+      "type": "boolean"
+    }
+  },
+  "allowedStages": [
+    "arguments",
+    "ready",
+    "gss-session-create",
+    "gss-open",
+    "one-valid-gss-read",
+    "read-held",
+    "gss-finish",
+    "gss-close",
+    "filesystem-create",
+    "closed-file-witness",
+    "filesystem-close",
+    "explicit-keytab-login",
+    "logout",
+    "one-valid-read-and-close-complete",
+    "early-withdrawn-complete"
+  ],
+  "allowedFailureStages": [
+    "",
+    "arguments",
+    "ready",
+    "gss-session-create",
+    "gss-open",
+    "one-valid-gss-read",
+    "read-held",
+    "gss-finish",
+    "gss-close",
+    "filesystem-create",
+    "closed-file-witness",
+    "filesystem-close",
+    "explicit-keytab-login",
+    "logout",
+    "one-valid-read-and-close-complete",
+    "early-withdrawn-complete"
+  ],
+  "fixedConstants": {
+    "schema": "prisena-overlap-gss-v1",
+    "mode": "gss",
+    "lastServerAckConsumptionQualified": false,
+    "fourEstablishedMixedPeersAfterValidReadsObserved": false,
+    "transportQualified": false,
+    "actualNn20Qualified": false,
+    "fullAuthenticationQualified": false,
+    "fullSourceNativeClosureQualified": false,
+    "fundingQualified": false,
+    "readerCredentialBoundaryQualified": false,
+    "applicationAcceptance": false
+  },
+  "role": {
+    "success": [
+      "gss-1",
+      "gss-2"
+    ],
+    "failureMayBeEmptyBeforeValidatedArguments": true
+  },
+  "firstBlockName": {
+    "value": "empty before valid witness, otherwise public blk_ plus signed long block ID",
+    "maximumCharacters": 24
+  },
+  "failureClass": {
+    "value": "empty or actual Throwable class name restricted to [A-Za-z0-9_.$]{1,256}; fallback unreported",
+    "messagesOrStacksExported": false
+  },
+  "successPredicates": {
+    "passed": true,
+    "cleanlyWithdrawn": false,
+    "requiredTrue": [
+      "localOracleValidated",
+      "loginReturned",
+      "closedFileObserved",
+      "sixBlockShapeObserved",
+      "readyReported",
+      "goReceived",
+      "gssSessionOwnerSaved",
+      "gssOpenAttempted",
+      "gssOpenReturned",
+      "gssNegotiated",
+      "readReturned",
+      "oracleMatched",
+      "heldReported",
+      "finishReceived",
+      "controlEofObserved",
+      "gssFinishAttempted",
+      "gssCleanEof",
+      "gssCloseAttempted",
+      "gssCloseReturned",
+      "filesystemCloseAttempted",
+      "filesystemCloseReturned",
+      "logoutAttempted",
+      "logoutReturned"
+    ],
+    "requiredFalse": [
+      "earlyWithdrawn",
+      "gssSessionConstructionUncertain",
+      "gssCloseUncertain",
+      "filesystemCloseUncertain",
+      "logoutUncertain",
+      "hierarchyCloseSkipped",
+      "uncertainOwnerRetained",
+      "loginCreationUncertain",
+      "filesystemCreationUncertain"
+    ],
+    "exactIntegers": {
+      "blocks": 6,
+      "commandBytesConsumed": 10,
+      "logicalReadOffset": 17,
+      "logicalReadBytes": 1025,
+      "gssRangeReads": 1,
+      "gssBlockReads": 1,
+      "gssAckWrites": 1
+    },
+    "boundedPositiveIntegers": {
+      "gssPackets": [
+        2,
+        512
+      ],
+      "gssChecksumChunks": [
+        1,
+        128
+      ],
+      "gssWraps": [
+        1,
+        4096
+      ],
+      "gssUnwraps": [
+        1,
+        4096
+      ],
+      "maxReceivedToken": [
+        1,
+        512
+      ]
+    },
+    "stage": "one-valid-read-and-close-complete",
+    "failureStage": "",
+    "failureClass": "",
+    "allQualificationFlagsFalse": [
+      "lastServerAckConsumptionQualified",
+      "fourEstablishedMixedPeersAfterValidReadsObserved",
+      "transportQualified",
+      "actualNn20Qualified",
+      "fullAuthenticationQualified",
+      "fullSourceNativeClosureQualified",
+      "fundingQualified",
+      "readerCredentialBoundaryQualified",
+      "applicationAcceptance"
+    ],
+    "requiresNoOwningThrowable": true
+  },
+  "cleanWithdrawalPredicates": {
+    "passed": false,
+    "cleanlyWithdrawn": true,
+    "stage": "early-withdrawn-complete",
+    "prepared": true,
+    "earlyWithdrawn": true,
+    "controlEofObserved": true,
+    "commandBytesConsumed": [
+      0,
+      7
+    ],
+    "filesystemAndLogoutReturned": true,
+    "uncertaintyAndFailureAbsent": true,
+    "noPositiveQualification": true,
+    "processExit": 0,
+    "noGoSessionOpenReadHeldOrGssFinishOrCloseAttempt": true
+  },
+  "processExit": {
+    "normalSuccess": 0,
+    "cleanEarlyWithdrawal": 0,
+    "otherFailureOrResultOutputUncertain": 1
+  },
+  "commandGrammar": {
+    "first": [
+      "GO\\n",
+      "FINISH\\n + EOF",
+      "EOF"
+    ],
+    "normalAfterGo": "FINISH\\n + EOF",
+    "normalCommandBytes": 10,
+    "preGoWithdrawalCreatesDataNodePeer": false
+  },
+  "markers": [
+    "READY",
+    "READ_HELD"
+  ],
+  "classShapeAnticipatedNotCompiled": [
+    "prisena.fixture.OverlapGssReader",
+    "prisena.fixture.OverlapGssReader$Facts",
+    "prisena.fixture.OverlapGssReader$DriverFacts",
+    "prisena.fixture.OverlapGssReader$GssClient",
+    "prisena.fixture.OverlapGssReader$GssClient$1",
+    "prisena.fixture.OverlapGssReader$GssClient$2"
+  ],
+  "compilerExecuted": false,
+  "targetExecuted": false,
+  "integerBoundsIncludingFailure": {
+    "blocks": [
+      0,
+      6
+    ],
+    "commandBytesConsumed": [
+      0,
+      11
+    ],
+    "logicalReadOffset": [
+      -1,
+      17
+    ],
+    "logicalReadBytes": [
+      0,
+      1025
+    ],
+    "gssRangeReads": [
+      0,
+      1
+    ],
+    "gssBlockReads": [
+      0,
+      1
+    ],
+    "gssAckWrites": [
+      0,
+      1
+    ],
+    "gssPackets": [
+      0,
+      512
+    ],
+    "gssChecksumChunks": [
+      0,
+      128
+    ],
+    "gssWraps": [
+      0,
+      4096
+    ],
+    "gssUnwraps": [
+      0,
+      4096
+    ],
+    "maxReceivedToken": [
+      0,
+      512
+    ]
+  }
+}

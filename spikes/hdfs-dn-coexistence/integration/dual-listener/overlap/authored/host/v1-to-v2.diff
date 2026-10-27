@@ -1,0 +1,81 @@
+--- v1/run_fixture.py
++++ v2/run_fixture.py
+@@ -37,6 +37,21 @@
+ PHASE_POLICY = {'readySeconds':30, 'groupSeconds':2, 'perCensusSeconds':1,
+     'readerWaitSeconds':10, 'maxFdEntries':1024, 'maxFdLinkChars':4096,
+     'maxProcTcpBytes':65536, 'maxTcpRows':512}
++# Fixed stages from the source-only root controller; no target definition is imported.
++RUNTIME_STAGES = (
++    'source-admission',
++    'strict-normal-and-extra-compile',
++    'private-configuration-after-compile',
++    'private-database-and-keytabs',
++    'normal-nn-format-and-start',
++    'normal-dual-dn-start',
++    'unchanged-normal-seed-consumer',
++    'four-normal-readers-ready',
++    'four-valid-reads-and-two-censuses',
++    'four-reader-close-and-wait',
++    'normal-owned-services-stop',
++    'normal-four-peer-overlap-observed',
++)
+ MAX_INPUT = 8388608
+ MAX_MANIFEST = 131072
+ MAX_FILE = 2097152
+@@ -242,12 +257,14 @@
+     return h_contents, h_facts, h_manifest, contents, facts, manifest
+ 
+ 
+-def snapshot_equal(directory, contents, manifest):
++def snapshot_equal(directory, contents, facts, manifest):
++    # Own V2 source helper: retain actual content AND file-identity facts, including mode.
+     check(not any(p.is_symlink() for p in directory.rglob('*')), 'snapshot symlink refused')
+     actual = {str(p.relative_to(directory)) for p in directory.rglob('*') if p.is_file()}
+-    return (actual == set(contents) | {'input-manifest.json'}
+-            and all(read_input(directory / name)[0] == value for name, value in contents.items())
+-            and read_input(directory / 'input-manifest.json', MAX_MANIFEST)[0] == manifest)
++    expected_manifest = {'sha256':digest(manifest), 'bytes':len(manifest), 'mode':'0o644'}
++    return (set(facts) == set(contents) and actual == set(contents) | {'input-manifest.json'}
++            and all(read_input(directory / name) == (value, facts[name]) for name, value in contents.items())
++            and read_input(directory / 'input-manifest.json', MAX_MANIFEST) == (manifest, expected_manifest))
+ 
+ 
+ def write_snapshot(directory, contents, facts, manifest):
+@@ -261,7 +278,7 @@
+     with (directory / 'input-manifest.json').open('xb') as stream:
+         stream.write(manifest)
+     (directory / 'input-manifest.json').chmod(0o644)
+-    check(snapshot_equal(directory, contents, manifest), 'new source snapshot differs')
++    check(snapshot_equal(directory, contents, facts, manifest), 'new source snapshot differs')
+ 
+ 
+ def boolean(value):
+@@ -534,7 +551,7 @@
+     fields(value, INITIAL_FIELDS, OPTIONAL_FIELDS + FAILURE_FIELDS)
+     bounded_tree(value)
+     check(value['schema'] == 'prisena-four-peer-overlap-runtime-v1', 'overlap-runtime-schema-differs')
+-    identifier(value['stage'], 96)
++    check(value['stage'] in RUNTIME_STAGES, 'fixed-runtime-stage-required')
+     for name in INITIAL_FIELDS:
+         if name not in ('schema', 'stage', 'children'):
+             boolean(value[name])
+@@ -796,8 +813,8 @@
+         check((image['Id'], image['Os'], image['Architecture']) == (IMAGE, 'linux', 'arm64'), 'image/platform differs')
+         record['image'] = {k: image.get(k) for k in ('Id', 'Os', 'Architecture', 'RepoDigests')}
+         current = collect(root, repository, normal, cohort, h_cohort, h, modules, server)
+-        check(current == before and snapshot_equal(baseline, h_contents, h_manifest)
+-              and snapshot_equal(extra, contents, manifest), 'source changed before dispatch')
++        check(current == before and snapshot_equal(baseline, h_contents, h_facts, h_manifest)
++              and snapshot_equal(extra, contents, facts, manifest), 'source changed before dispatch')
+         arguments = ['run', '--name', name, '--pull', 'never', '--label', LABEL + '=' + name, '--user', '0:0',
+             '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+             '--tmpfs', '/state:rw,nosuid,nodev,noexec,size=384m,mode=700',
+@@ -869,7 +886,7 @@
+             after = collect(root, repository, normal, cohort, h_cohort, h, modules, server)
+             record['hSourceAfter'], record['extraSourceAfter'] = after[1], after[4]
+             record['sourcesBeforeAfterEqual'] = after == before
+-            record['twoSnapshotsBeforeAfterEqual'] = snapshot_equal(baseline, h_contents, h_manifest) and snapshot_equal(extra, contents, manifest)
++            record['twoSnapshotsBeforeAfterEqual'] = snapshot_equal(baseline, h_contents, h_facts, h_manifest) and snapshot_equal(extra, contents, facts, manifest)
+             record['dockerCliBeforeAfterEqual'] = h.binary_sha(docker) == record['dockerCliSha256']
+         except BaseException as error:
+             record['postcheckFailureType'] = type(error).__name__

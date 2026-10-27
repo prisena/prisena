@@ -1,0 +1,32 @@
+{
+  "schema": "prisena-overlap-root-unbound-source-draft-v1",
+  "files": {
+    "codec.py": {
+      "sha256": "3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548",
+      "bytes": 3662,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "0a07c9412ae605c096077518771b5739afa2ff4fba22fd038626f7f1085455e6",
+      "bytes": 28263,
+      "mode": "0o644"
+    }
+  },
+  "scope": "Authored source-only codec and global container draft; current cohort remains UNBOUND",
+  "ASTOnly": true,
+  "controllerImported": false,
+  "compilerExecuted": false,
+  "credentialOperationExecuted": false,
+  "dockerInvoked": false,
+  "targetExecuted": false,
+  "worktreeEdited": false,
+  "revision": 2,
+  "previousFreeze": {
+    "path": "/private/tmp/prisena-hdfs-overlap-root-draft-20261028-v1-preserved/source-freeze.json",
+    "sha256": "12adf1b8b7dc432d182f54f41a16298bd20dc875dc4c7d24f3e1680d39288495",
+    "originalSourcePreserved": true
+  },
+  "changes": [
+    "After retirement, actual wait/forced summaries derive only from retained process records; zero exit requires a started actual waited process, matching Host failure DTO"
+  ]
+}

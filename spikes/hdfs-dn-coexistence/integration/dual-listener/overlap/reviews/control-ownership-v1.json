@@ -1,0 +1,73 @@
+{
+  "schema": "prisena-overlap-control-independent-static-review-v1",
+  "reviewerTask": "/root/overlap_control_ownership_review",
+  "reviewedDate": "2026-10-28",
+  "scope": "Independent static ownership, protocol and passive-observer review of the unbound four-reader control seam; not a complete host, cohort, leaf or runtime acceptance review",
+  "status": "changes-requested",
+  "inputs": {
+    "group.py": {"sha256":"165f11756d3442daedb56e99468412bf6ec931fb4d9e9094d791f9bcc113e009","bytes":13561,"mode":"0o644"},
+    "observer.py": {"sha256":"6ad99e1bd9a2e284acebd9ddea2dfa018746d5c6e397ea6aa825b9a8933d84fd","bytes":6737,"mode":"0o644"},
+    "SCHEMA.md": {"sha256":"21d09ee020020b69e62196e765a370e643e95398938b39ea622ba4ba09bc3498","bytes":5748,"mode":"0o644"},
+    "DESIGN.md": {"sha256":"c7d1fea34c9501b07b0b37259f72d2186b8f0094c80bba72097057bdbb3b0705","bytes":5517,"mode":"0o644"},
+    "source-freeze.json": {"sha256":"3f8587bc467bd3fdc69d42f5d78d37571759ee804ecaf6fbf765986ff6635769","bytes":2950,"mode":"0o644"},
+    "root-fixture-context.py": {"sha256":"f4d3a1bad43d819822748eaf0058a590a67998c931660e291d1f2784f12f32f2","bytes":27606,"mode":"0o644"},
+    "root-codec-context.py": {"sha256":"3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548","bytes":3662,"mode":"0o644"},
+    "passed-E-controller-reference.py": {"sha256":"ce26bef4eb17960d063755c445c6aa1adc2633104636e1e20d4ace1c3c642000","bytes":47468,"mode":"0o644"},
+    "immutable-H-controller-reference.py": {"sha256":"69613bd499347b37d6140c10625ab41f420aa7e2b5d9668b888092108d4b805f","bytes":46904,"mode":"0o644"}
+  },
+  "findings": [
+    {
+      "priority": 2,
+      "title": "Retain an actual wait path independent of H log-bound checks",
+      "file": "/private/tmp/prisena-hdfs-overlap-control-draft-20261028/group.py",
+      "startLine": 262,
+      "endLine": 275,
+      "body": "retire_all performs every reap attempt through H.Children.wait. That helper calls bounds() before Popen.wait, so a persistent log/collector bound exception can prevent all three attempts from ever reaching the actual wait. The final call at line275 then escapes to the outer catch, skipping both an independently bounded direct wait and the remaining owner close. These readers deliberately are absent from H.live, so H retirement cannot supply the missing wait. The passed E Probe.retire retained a final direct process.wait for precisely this separated owner. This leaves the combined ledger unwaited and can leave a reader unreaped during a failed fixture rather than completing required ownership retirement.",
+      "requestedChange": "Preserve a bounded direct actual Popen.wait path for every started reader after any H wait/collector or signal exception; update actualWaitReturned and exitCode only on its returned result. Keep the first failure and timeout/forced flags sticky, continue all four owners, and preserve the existing at-most-once stdin-close rule. Do not turn an independently reaped failed case into qualification.",
+      "sourceBasis": [
+        "H.Children.wait lines302-315 calls bounds before each actual Popen.wait",
+        "H.Children.retire_all only visits H.live, while OwnedReaders explicitly excludes readers from H.live",
+        "Passed E Probe.retire lines293-295 has a final direct process.wait when actualWaitReturned is false",
+        "The overlap source plan and control SCHEMA require actual retirement of each started owner after failure"
+      ]
+    }
+  ],
+  "p1Count": 0,
+  "p2Count": 1,
+  "independentStaticChecks": [
+    "Read complete group.py, observer.py, DESIGN.md and SCHEMA.md",
+    "Read shared codec and root four-reader launch, common deadline, census, comparison and retirement call context",
+    "Read immutable H Children implementation and passed E separate-probe lifecycle/reference primitives",
+    "Independently checked all listed file SHA256, byte counts and modes using read-only shell utilities",
+    "Extracted E fd_sockets through proc_tcp source span and compared its SHA256 and byte length with observer copied span; both exactly 1860 bytes with SHA256475013468ba5aaf76cd32385588961044d9b391815b19877cf986434181e70d7",
+    "Four actual owner records are appended before first Popen, and all four Popen results are retained before READY await",
+    "Normal command grammar is exact GO3 and FINISH7 with attempt-before-write, bounded actual returned counts, sticky close uncertainty and no retry of an uncertain command or close",
+    "Marker polling interleaves the four owners and requires READY then READ_HELD with actual alive checks; parent uses one common first-GO through FINISH deadline",
+    "Observer uses five distinct actual live process handles and same bounded numeric network namespace before and after one DN TCP table read",
+    "Observer surrounds that one 64KiB/512-row table with stable five-owner FD maps/counts, then selects all four client-owned and four DN-owned reversed ESTABLISHED endpoints with exact 2stock19966/2gss19968 ports",
+    "Observer emits selected endpoint and bounded table metadata only; it emits no resource grant, private server counter, raw proc table or qualification flag",
+    "Root context calls two actual complete censuses under at most1second each within the same2second group deadline, compares stable selected endpoint identities and sends FINISH only afterwards"
+  ],
+  "limitations": [
+    "Root fixture and codec are context-only unbound drafts; this review does not admit them or claim complete controller/host validation",
+    "No final source/cohort or compiled class/origin authority exists in this review",
+    "A static review does not demonstrate that the valid four-reader handshake/read/observation work fits the fixed deadline"
+  ],
+  "worktreeWritten": false,
+  "targetImported": false,
+  "targetCallableExecuted": false,
+  "testsExecuted": false,
+  "compilerExecuted": false,
+  "dockerInvoked": false,
+  "credentialOperationExecuted": false,
+  "networkOperationExecuted": false,
+  "rawAuthOrServiceLogsRead": false,
+  "stoppedSaslTreeInspected": false,
+  "fourEstablishedMixedPeersAfterValidReadsObserved": false,
+  "actualNn20Qualified": false,
+  "fullAuthenticationQualified": false,
+  "fullSourceNativeClosureQualified": false,
+  "fundingQualified": false,
+  "readerCredentialBoundaryQualified": false,
+  "applicationAcceptance": false
+}

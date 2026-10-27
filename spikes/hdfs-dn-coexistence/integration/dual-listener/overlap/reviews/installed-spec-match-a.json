@@ -1,0 +1,359 @@
+{
+  "schema": "prisena-overlap-installed-source-spec-match-v1",
+  "reviewer": "/root/overlap_bound_spec_review",
+  "sourceRoot": "/private/tmp/prisena-hdfs-overlap-assembly-20261028-a",
+  "installedRoot": "/Users/xunixhuang/.codex/worktrees/hdfs-client-research/prisena/spikes/hdfs-dn-coexistence/integration/dual-listener/overlap",
+  "sourceFileCount": 64,
+  "exactFileSetAndSha256BytesModeEqual": true,
+  "reviewedTriples": {
+    "cohort.json": {
+      "sha256": "bb0b64e38cbe3d71428ab26607d928eff9823053c68849a4589825a0691eccc9",
+      "bytes": 27602,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "b34a7a3caaa54116ea48ca1cb6098eb39748cbda2cdefad8ff078e1c206bef51",
+      "bytes": 28319,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "b68e3f88d683cb7952c7a9dc5fad92226c756b987832e41df131659d35f14f13",
+      "bytes": 56897,
+      "mode": "0o644"
+    }
+  },
+  "priorSourceReview": {
+    "path": "/private/tmp/prisena-hdfs-overlap-bound-spec-review-20261028.json",
+    "sha256": "989d42d728013325334abbd60bf7338105ddd1fbc7753a6a94f56bcb52eccf07",
+    "counts": {
+      "P1": 0,
+      "P2": 0
+    }
+  },
+  "sourceFacts": {
+    "observer.py": {
+      "sha256": "6ad99e1bd9a2e284acebd9ddea2dfa018746d5c6e397ea6aa825b9a8933d84fd",
+      "bytes": 6737,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "b68e3f88d683cb7952c7a9dc5fad92226c756b987832e41df131659d35f14f13",
+      "bytes": 56897,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "b34a7a3caaa54116ea48ca1cb6098eb39748cbda2cdefad8ff078e1c206bef51",
+      "bytes": 28319,
+      "mode": "0o644"
+    },
+    "source-inventory.json": {
+      "sha256": "de0b415ed70b3fa5044490fc3e721d93221f12f71737147d097aa17a9f704f98",
+      "bytes": 28472,
+      "mode": "0o644"
+    },
+    "cohort.json": {
+      "sha256": "bb0b64e38cbe3d71428ab26607d928eff9823053c68849a4589825a0691eccc9",
+      "bytes": 27602,
+      "mode": "0o644"
+    },
+    "contracts.py": {
+      "sha256": "d0e424d7568dfc056e44e5c64cddcf10428c08acad7614142036e1df7cd1a1ca",
+      "bytes": 22757,
+      "mode": "0o644"
+    },
+    "group.py": {
+      "sha256": "5025005bc15efe037eb5cce9359c8851382886a052c816387bf4a64034ba74fa",
+      "bytes": 14712,
+      "mode": "0o644"
+    },
+    "codec.py": {
+      "sha256": "3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548",
+      "bytes": 3662,
+      "mode": "0o644"
+    },
+    "borrowed/tcp-reuse/run_fixture.py": {
+      "sha256": "3437f45c9bc2605005505ab5dc2b895d338b7ae779d77b122e0e51e9c62be302",
+      "bytes": 55845,
+      "mode": "0o644"
+    },
+    "borrowed/tcp-reuse/fixture.py": {
+      "sha256": "ce26bef4eb17960d063755c445c6aa1adc2633104636e1e20d4ace1c3c642000",
+      "bytes": 47468,
+      "mode": "0o644"
+    },
+    "borrowed/tcp-reuse/cohort.json": {
+      "sha256": "61a0d88e86ab44c59d3be358af54cb58b03570905e6f5dc07ebee35cecfc5cfa",
+      "bytes": 28471,
+      "mode": "0o644"
+    },
+    "borrowed/H/CoexistenceNormal.java": {
+      "sha256": "e3026b752748f5bb122d98b97744777be9305c541d1f52ad5161d9d7d97f9edc",
+      "bytes": 37988,
+      "mode": "0o644"
+    },
+    "borrowed/tcp-reuse/client-src/prisena/fixture/OrdinaryTcpReuse.java": {
+      "sha256": "5cdb8c39d1f28f92bd4160134832fc3eb2fc53e492fb3830813234c377f10778",
+      "bytes": 17310,
+      "mode": "0o644"
+    },
+    "authored/gss/fragment-inventory.json": {
+      "sha256": "3061281ea9ba3cc5b08f2fcbc729f95ca085d333c63b9bc2a6856be4c760bda0",
+      "bytes": 7589,
+      "mode": "0o644"
+    },
+    "authored/gss/source-freeze.json": {
+      "sha256": "1d91cc01835fd5ae5448695e1b315d8239818d2ebb203580a6dafe153365e4ee",
+      "bytes": 1299,
+      "mode": "0o644"
+    },
+    "authored/gss/SCHEMA.json": {
+      "sha256": "048044c32c1fae0a36354737ce78486c677b23ee68ffbcf344e91a4ac3e2f80b",
+      "bytes": 9469,
+      "mode": "0o644"
+    },
+    "authored/gss/DESIGN.md": {
+      "sha256": "f8bcfbf4b540bbe84c579fbdaddc7b33928be026455b27155442cb724881f1c1",
+      "bytes": 8810,
+      "mode": "0o644"
+    },
+    "authored/host/run_fixture.py": {
+      "sha256": "564344006fdaf531a7b5ee8581b967e24aaa96fbe8c205e2ece7d5a481fe0ae3",
+      "bytes": 56775,
+      "mode": "0o644"
+    },
+    "authored/host/v1-to-v2.diff": {
+      "sha256": "9080590364cd5b0a161178ed293551f4973ce85ee404e6fccc97125dceb7db51",
+      "bytes": 4715,
+      "mode": "0o644"
+    },
+    "authored/host/fragment-inventory.json": {
+      "sha256": "c4462ddf917996dd3d06a0efe22adca045ed2f45c03209733a5f810e7cdb73d3",
+      "bytes": 4115,
+      "mode": "0o644"
+    },
+    "authored/host/source-freeze.json": {
+      "sha256": "f06ce9327c0d4fb5fe1a892bf73dd5bf031ceef9992fb6bc60191ffd56609743",
+      "bytes": 1437,
+      "mode": "0o644"
+    },
+    "authored/host/DESIGN.md": {
+      "sha256": "2ef22ac54f7d44e8f5a6aad7367f572866e2707d8b9ae601589428ea87126648",
+      "bytes": 14664,
+      "mode": "0o644"
+    },
+    "authored/plan/prisena-hdfs-overlap-source-map-20261028.json": {
+      "sha256": "49fced37cd29bd4fa806ff491fd55d27ced24abb7b65b6dbfe6d92c3ef40d179",
+      "bytes": 8286,
+      "mode": "0o644"
+    },
+    "authored/plan/prisena-hdfs-overlap-source-plan-20261028.md": {
+      "sha256": "505608f253d1508b95a88f24445d585d6e87dd188721a8686645435e09f2c164",
+      "bytes": 13708,
+      "mode": "0o644"
+    },
+    "authored/contracts/source-freeze.json": {
+      "sha256": "3d1d86289c03011fe0b4df6b3baf98523583aa1a520fc555a0f02ac3a9c9325f",
+      "bytes": 4159,
+      "mode": "0o644"
+    },
+    "authored/contracts/contracts.py": {
+      "sha256": "d0e424d7568dfc056e44e5c64cddcf10428c08acad7614142036e1df7cd1a1ca",
+      "bytes": 22757,
+      "mode": "0o644"
+    },
+    "authored/contracts/schema-map.json": {
+      "sha256": "82beb6d24e4d5d8406b329bc0f2552efced0ca94490851da58bc3d778996eae2",
+      "bytes": 16499,
+      "mode": "0o644"
+    },
+    "authored/contracts/DESIGN.md": {
+      "sha256": "c6064931eee107f75f356934b0b2d7733a4d64261b091e79e99ed77764162908",
+      "bytes": 9853,
+      "mode": "0o644"
+    },
+    "authored/root/fixture.py": {
+      "sha256": "0a07c9412ae605c096077518771b5739afa2ff4fba22fd038626f7f1085455e6",
+      "bytes": 28263,
+      "mode": "0o644"
+    },
+    "authored/root/source-freeze.json": {
+      "sha256": "058db312dee31be79f740a8bf62477ab847205ab69b8b5f1795641594f5b991e",
+      "bytes": 1143,
+      "mode": "0o644"
+    },
+    "authored/root/codec.py": {
+      "sha256": "3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548",
+      "bytes": 3662,
+      "mode": "0o644"
+    },
+    "authored/stock/OverlapStockReader.java": {
+      "sha256": "49ee59ddfada67fc8a16ea601794bbcf432066b63a539686b0cc88b70d8db741",
+      "bytes": 18818,
+      "mode": "0o644"
+    },
+    "authored/stock/source-freeze.json": {
+      "sha256": "56e3eab468eda4ecd9f37f0ee330bbb313069741c0bd0ff7aed4feb291ebd1d7",
+      "bytes": 9254,
+      "mode": "0o644"
+    },
+    "authored/stock/SCHEMA.json": {
+      "sha256": "400f3cb750a562432933be272997aeedc14f198aac076e158d7ae8a49f21898f",
+      "bytes": 14897,
+      "mode": "0o644"
+    },
+    "authored/stock/DESIGN.md": {
+      "sha256": "6deb8f4621fe74cef73bea223d96d23543d20854fe5017846ce5739e39f160a3",
+      "bytes": 11820,
+      "mode": "0o644"
+    },
+    "authored/control/observer.py": {
+      "sha256": "6ad99e1bd9a2e284acebd9ddea2dfa018746d5c6e397ea6aa825b9a8933d84fd",
+      "bytes": 6737,
+      "mode": "0o644"
+    },
+    "authored/control/SCHEMA.md": {
+      "sha256": "50487cf43ef4cc9119b207129edeca47e7b290cf8143c9b10a9e4accfee75a08",
+      "bytes": 5830,
+      "mode": "0o644"
+    },
+    "authored/control/source-freeze.json": {
+      "sha256": "c0d07cd901d4f83ee71ba0c9cc3c8588c719d7c1a5430dce3a02bed97ca9c4a4",
+      "bytes": 3889,
+      "mode": "0o644"
+    },
+    "authored/control/group.py": {
+      "sha256": "5025005bc15efe037eb5cce9359c8851382886a052c816387bf4a64034ba74fa",
+      "bytes": 14712,
+      "mode": "0o644"
+    },
+    "authored/control/DESIGN.md": {
+      "sha256": "543080ad7414e8e4d8a0562c499dfc9a335f24ca40ca9484d8ed0b02897eb53a",
+      "bytes": 6036,
+      "mode": "0o644"
+    },
+    "authored/gss/client-src/prisena/fixture/OverlapGssReader.java": {
+      "sha256": "9c5aec57ae3afea39dee4dd6fa6fef693ff63ff99d450709b7b84a37b997f374",
+      "bytes": 42000,
+      "mode": "0o644"
+    },
+    "authored/host/prior-v1/run_fixture.py": {
+      "sha256": "9a28a5144c70ed17fe5c791fc61108068993c0a94b5a466b9ff48daf42304aaf",
+      "bytes": 55911,
+      "mode": "0o644"
+    },
+    "authored/host/prior-v1/fragment-inventory.json": {
+      "sha256": "2d548a47c1c69fe1dd5f1e8715027e6a69e9a763f083408146094d18c24f2af3",
+      "bytes": 7849,
+      "mode": "0o644"
+    },
+    "authored/host/prior-v1/source-freeze.json": {
+      "sha256": "dd5fe420bea71d165e2333e3746760d9527544072497e313a40ae9eaadc4084e",
+      "bytes": 1503,
+      "mode": "0o644"
+    },
+    "authored/host/prior-v1/DESIGN.md": {
+      "sha256": "aa66bc55e1b84f8fb16ba22087c39d66470cfe9116c5bfa8dca3c57a97e852db",
+      "bytes": 12985,
+      "mode": "0o644"
+    },
+    "authored/root/prior-v1/fixture.py": {
+      "sha256": "f4d3a1bad43d819822748eaf0058a590a67998c931660e291d1f2784f12f32f2",
+      "bytes": 27606,
+      "mode": "0o644"
+    },
+    "authored/root/prior-v1/source-freeze.json": {
+      "sha256": "12adf1b8b7dc432d182f54f41a16298bd20dc875dc4c7d24f3e1680d39288495",
+      "bytes": 686,
+      "mode": "0o644"
+    },
+    "authored/root/prior-v1/codec.py": {
+      "sha256": "3a0ff8df61b816bf13f68d4393afbded159cc21b5e47d9297dddf7a0c1534548",
+      "bytes": 3662,
+      "mode": "0o644"
+    },
+    "authored/control/prior-v1/observer.py": {
+      "sha256": "6ad99e1bd9a2e284acebd9ddea2dfa018746d5c6e397ea6aa825b9a8933d84fd",
+      "bytes": 6737,
+      "mode": "0o644"
+    },
+    "authored/control/prior-v1/SCHEMA.md": {
+      "sha256": "21d09ee020020b69e62196e765a370e643e95398938b39ea622ba4ba09bc3498",
+      "bytes": 5748,
+      "mode": "0o644"
+    },
+    "authored/control/prior-v1/source-freeze.json": {
+      "sha256": "3f8587bc467bd3fdc69d42f5d78d37571759ee804ecaf6fbf765986ff6635769",
+      "bytes": 2950,
+      "mode": "0o644"
+    },
+    "authored/control/prior-v1/group.py": {
+      "sha256": "165f11756d3442daedb56e99468412bf6ec931fb4d9e9094d791f9bcc113e009",
+      "bytes": 13561,
+      "mode": "0o644"
+    },
+    "authored/control/prior-v1/DESIGN.md": {
+      "sha256": "c7d1fea34c9501b07b0b37259f72d2186b8f0094c80bba72097057bdbb3b0705",
+      "bytes": 5517,
+      "mode": "0o644"
+    },
+    "client-src/prisena/fixture/OverlapGssReader.java": {
+      "sha256": "9c5aec57ae3afea39dee4dd6fa6fef693ff63ff99d450709b7b84a37b997f374",
+      "bytes": 42000,
+      "mode": "0o644"
+    },
+    "client-src/prisena/fixture/OverlapStockReader.java": {
+      "sha256": "49ee59ddfada67fc8a16ea601794bbcf432066b63a539686b0cc88b70d8db741",
+      "bytes": 18818,
+      "mode": "0o644"
+    },
+    "reference/cache-block/HdfsClientConfigKeys.java": {
+      "sha256": "1a4173e4414d808ecb56aebd7b247163658c62fc189914feea8a6d63cd87c608",
+      "bytes": 25707,
+      "mode": "0o755"
+    },
+    "reference/cache-block/mode-evidence.json": {
+      "sha256": "5310da68dcbc472aa29599406b82bf8c659ddaa8cdb6856b83be2cd654be7763",
+      "bytes": 26924,
+      "mode": "0o644"
+    },
+    "reference/cache-block/source-inventory.json": {
+      "sha256": "34fb549e1699337a7ca79ce6ca44b34cc1855861e08d5179765a53f23210c78e",
+      "bytes": 3746,
+      "mode": "0o644"
+    },
+    "reference/cache-block/packet.json": {
+      "sha256": "b3b62bba16215df5c0a1aecbe872c4bab2a441077d73e08083bb361422a41d2d",
+      "bytes": 1600,
+      "mode": "0o644"
+    },
+    "reference/cache-block/NOTICE.txt": {
+      "sha256": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "bytes": 1541,
+      "mode": "0o644"
+    },
+    "reference/cache-block/FACTS.md": {
+      "sha256": "6ae0b6496d76907827ffe664a7777baf3adbbba87dda2782d9d6870b3a174a2b",
+      "bytes": 940,
+      "mode": "0o644"
+    },
+    "reference/cache-block/LICENSE.txt": {
+      "sha256": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "bytes": 15886,
+      "mode": "0o644"
+    },
+    "reference/cache-block/Block.java": {
+      "sha256": "c47a2f1ca7a89039de9c5b7ec92311c9cac7db2ac32b81faea3264ced8ec31d6",
+      "bytes": 9525,
+      "mode": "0o644"
+    },
+    "reference/cache-block/ExtendedBlock.java": {
+      "sha256": "65674dc6f2bd34cf1f94f8b80eef87bf64ca937d00d6c216ba4b4117d6255d05",
+      "bytes": 3350,
+      "mode": "0o644"
+    }
+  },
+  "targetImported": false,
+  "compilerExecuted": false,
+  "targetExecuted": false,
+  "findings": []
+}

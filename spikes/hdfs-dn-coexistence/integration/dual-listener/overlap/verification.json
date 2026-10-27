@@ -1,0 +1,113 @@
+{
+  "schema": "prisena-four-peer-overlap-verification-ledger-v1",
+  "scope": "Excluded finite four-established-mixed-peers-after-valid-reads observation only; frozen input documents retain creation-time flags",
+  "cases": {
+    "A": {
+      "record": "case-a-root-verification.json",
+      "sha256": "7745e6289419a7449e66382c1cacfbeadf10b1f9efb5be1b3ea0cf8d59769e34",
+      "bytes": 27256,
+      "mode": "0o644",
+      "passed": true
+    }
+  },
+  "reviews": {
+    "reviews/source-standards-a.json": {
+      "sha256": "f2abe9df359120eff0d8ef3d7be54f69edca566f826202a729f35e1f1b24f908",
+      "bytes": 16500,
+      "mode": "0o644"
+    },
+    "reviews/source-spec-a.json": {
+      "sha256": "989d42d728013325334abbd60bf7338105ddd1fbc7753a6a94f56bcb52eccf07",
+      "bytes": 4491,
+      "mode": "0o644"
+    },
+    "reviews/source-spec-audit-a.json": {
+      "sha256": "e3945252084638b3c2b4774c4aff2f22cbc685c687ed3e6affee694fe4dc749e",
+      "bytes": 13335,
+      "mode": "0o644"
+    },
+    "reviews/installed-spec-match-a.json": {
+      "sha256": "b93d41a034b0f643fbafcdd182aaa8d4faf2ffd526ffeb930b80134fef5cda9f",
+      "bytes": 12584,
+      "mode": "0o644"
+    },
+    "reviews/runtime-standards-a.json": {
+      "sha256": "e1fd085503357eafd11f87f1beb33c6c599a7905858164435fb2efb137319f4c",
+      "bytes": 14232,
+      "mode": "0o644"
+    },
+    "reviews/runtime-spec-a.json": {
+      "sha256": "31b8d539c29c3e40f0bee52a08d58466c0be8ab4a39e2b6aafc7da305f7ae664",
+      "bytes": 26840,
+      "mode": "0o644"
+    },
+    "reviews/control-ownership-v1.json": {
+      "sha256": "ca2f5d6c62f373673c05e9c1accfd3ce7cb94f53fbe66ada9c328896888adac3",
+      "bytes": 6350,
+      "mode": "0o644"
+    },
+    "reviews/control-ownership-v2.json": {
+      "sha256": "9529f65aac50a9b0ab0c24eeea6a883d486f7cb422497635d488c0c4809912d6",
+      "bytes": 4887,
+      "mode": "0o644"
+    },
+    "reviews/host-mode-v1.json": {
+      "sha256": "eac416c6d3bed795f647156fac797f1696dcb58412f362f7c1728f3ed085ac20",
+      "bytes": 8887,
+      "mode": "0o644"
+    },
+    "reviews/host-mode-v2.json": {
+      "sha256": "66873d879d49553fd9c11859ab29f38572c3141bc31038f589bae0f4b53e76c8",
+      "bytes": 4834,
+      "mode": "0o644"
+    },
+    "reviews/leafs.json": {
+      "sha256": "eebf5615d2ba67b90aa586c7eb7d2a504b43486877860c8537aa4b1bc17052a6",
+      "bytes": 4748,
+      "mode": "0o644"
+    },
+    "reviews/root-contracts.json": {
+      "sha256": "7624c18a7cd32544541f1e8531ea6047449ee85614d31d8691e890022bd96aaf",
+      "bytes": 4826,
+      "mode": "0o644"
+    }
+  },
+  "currentSource": {
+    "cohort.json": {
+      "sha256": "bb0b64e38cbe3d71428ab26607d928eff9823053c68849a4589825a0691eccc9",
+      "bytes": 27602,
+      "mode": "0o644"
+    },
+    "fixture.py": {
+      "sha256": "b34a7a3caaa54116ea48ca1cb6098eb39748cbda2cdefad8ff078e1c206bef51",
+      "bytes": 28319,
+      "mode": "0o644"
+    },
+    "run_fixture.py": {
+      "sha256": "b68e3f88d683cb7952c7a9dc5fad92226c756b987832e41df131659d35f14f13",
+      "bytes": 56897,
+      "mode": "0o644"
+    },
+    "source-inventory.json": {
+      "sha256": "de0b415ed70b3fa5044490fc3e721d93221f12f71737147d097aa17a9f704f98",
+      "bytes": 28472,
+      "mode": "0o644"
+    }
+  },
+  "originalH105Unchanged": true,
+  "priorPassedTcp67Unchanged": true,
+  "fourEstablishedMixedPeersAfterValidReadsObservedForExactCaseA": true,
+  "simultaneousActiveReadsQualified": false,
+  "sharedResourcesOrThrottlerQualified": false,
+  "generalOrdinaryLoadQualified": false,
+  "normalRestartOrRolloutQualified": false,
+  "ordinaryTcpReuseQualified": false,
+  "lastClientStatusWriteQualified": false,
+  "lastServerAckConsumptionQualified": false,
+  "actualNn20Qualified": false,
+  "fullAuthenticationQualified": false,
+  "fullSourceNativeClosureQualified": false,
+  "fundingQualified": false,
+  "readerCredentialBoundaryQualified": false,
+  "applicationAcceptance": false
+}

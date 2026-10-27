@@ -356,4 +356,18 @@ ceiling was exhausted; actual client/DN counts are340/383. It leaves source auth
 funding and service capacities unchanged. The source-derived first-ACK inference
 qualifies neither final status write nor final server consumption.
 
+The separate [four-peer normal case A](../spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/VERIFICATION.md)
+now observes two ordinary and two GSS ESTABLISHED peers after real valid reads
+against the same actual DN/storage. Two censuses bind all eight reversed
+PID-owned endpoints in one shared TCP table, with stable inode/FD/tuple identity.
+Ordinary readers each match65536 bytes and preserve position zero; GSS readers
+each match offset17/length1025. The censuses take102ms/21ms and first GO through
+all FINISH/EOF writes takes409ms inside fixed2s/1s bounds. All20 actual child
+waits return0 with normal service/KDC/container/private-state retirement and
+stable source/runtime/class identities. H105 and TCP67 stay immutable; the new
+64-input cohort includes its own exact sources, mode inventory and independent
+source/runtime reviews. This finite presence observation does not qualify
+simultaneous active payload reads, combined resource pressure, shared funding or
+throttler behavior, general ordinary load, restart or rolling changes.
+
 This is a normal linux/arm64 cached historical-Java cohort, not full modern/native acceptance or an operator/shipping baseline. Actual NN20 metadata, broader ordinary-load compatibility, concurrent shared-resource/throttler behavior, restart/rollout, global-login invariants, full credential/source/native allocation/funding, Host/Reader and application gates remain open. Original context sources, exact patch and the compiler record retain their own scope; no positive result retries or replaces the stopped qualification.
