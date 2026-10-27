@@ -92,14 +92,44 @@ impl ColumnScan {
         options: super::PhysicalOptions,
         control: &mut C,
     ) -> Result<Self, C> {
+        Self::new_profile(chunk, limits, options, control, false)
+    }
+    #[cfg(test)]
+    pub(super) fn new_flat_owned<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_flat_owned_with_options(chunk, limits, super::PhysicalOptions::default(), control)
+    }
+    pub(super) fn new_flat_owned_with_options<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        options: super::PhysicalOptions,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_profile(chunk, limits, options, control, true)
+    }
+    fn new_profile<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        options: super::PhysicalOptions,
+        control: &mut C,
+        flat_owned: bool,
+    ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         let physical = chunk.column_descr().physical_type();
         if options.admits_hudi_v6() {
-            super::levels::scalar::<C::Error>(chunk.column_descr().self_type(), options)?;
+            super::levels::scalar::<C::Error>(
+                chunk.column_descr().self_type(),
+                options,
+                flat_owned,
+            )?;
         } else if !matches!(
             physical,
             Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
-        ) {
+        ) && !(flat_owned && physical == Type::DOUBLE)
+        {
             return Err(PhysicalError::Unsupported("physical-scalar"));
         }
         if !matches!(

@@ -57,6 +57,7 @@ struct Probe {
     source_checks: AtomicUsize,
     planning_bytes: usize,
     mode: Mode,
+    previous_context: std::sync::Mutex<Option<JobExecutionContext>>,
 }
 impl Probe {
     fn new(mode: Mode, planning_bytes: usize) -> Self {
@@ -73,6 +74,7 @@ impl Probe {
             source_checks: AtomicUsize::new(0),
             planning_bytes,
             mode,
+            previous_context: std::sync::Mutex::new(None),
         }
     }
 }
@@ -216,8 +218,58 @@ impl DefaultFormatAdapter for PreparationAdapter {
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
         if !self.probe.once.swap(false, Ordering::SeqCst) {
+            if let Some(previous) = self.probe.previous_context.lock().unwrap().take() {
+                let job = request
+                    .query_job
+                    .as_ref()
+                    .expect("next actual ordinary Query Job");
+                job.validate(request.task_context, &request.context)
+                    .unwrap();
+                assert_eq!(
+                    job.validate(request.task_context, &previous)
+                        .unwrap_err()
+                        .code,
+                    "queryAccountInvalid"
+                );
+                // Only a negative fixture retains the previous real context;
+                // it drops here before the next table is constructed.
+                drop(previous);
+            }
             return self.inner.table_provider(id, request);
         }
+        *self.probe.previous_context.lock().unwrap() = Some(request.context.clone());
+        let job = request
+            .query_job
+            .as_ref()
+            .expect("actual ordinary Query Job");
+        assert_eq!(
+            job.task_session_id_bytes(),
+            request.task_context.session_id().len()
+        );
+        let task_owners = Arc::strong_count(request.task_context);
+        job.validate(request.task_context, &request.context)
+            .unwrap();
+        assert_eq!(Arc::strong_count(request.task_context), task_owners);
+        // Negative fixture: same resources/config still do not make a new
+        // Task allocation the original executing Arc. Never used for work.
+        let foreign = Arc::new(TaskContext::new(
+            None,
+            request.task_context.session_id(),
+            request.task_context.session_config().clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            request.task_context.runtime_env(),
+        ));
+        assert_eq!(
+            job.validate(&foreign, &request.context).unwrap_err().code,
+            "queryAccountInvalid"
+        );
+        drop(foreign);
+        assert_eq!(job.session_id(), id);
+        assert_eq!(job.window_id(), request.window_id);
+        assert!(job.account().belongs_to(job.job_id()));
         let planning = QueryPlanningOwner::admit(request.task_context, self.probe.planning_bytes)
             .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "binding"))?;
         assert_eq!(request.task_context.memory_pool().name(), "QueryMemoryPool");
@@ -405,6 +457,7 @@ impl ExecutionPlan for PreparationExec {
         partition: usize,
         context: Arc<TaskContext>,
     ) -> EngineResult<SendableRecordBatchStream> {
+        assert!(Weak::ptr_eq(&self.binding.task, &Arc::downgrade(&context)));
         self.binding.check(&context, true)?;
         self.binding.probe.executions.fetch_add(1, Ordering::SeqCst);
         self.inner.execute(partition, context)
@@ -848,7 +901,7 @@ impl DefaultFormatAdapter for CatalogPreparationAdapter {
                 default_table: None,
             });
             open.validate().unwrap();
-            result.private_result = serde_json::to_vec(&open).unwrap();
+            result.private_result = serde_json::to_vec(&open).unwrap().into();
         }
         Ok(result)
     }

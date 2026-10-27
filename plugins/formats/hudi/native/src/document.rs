@@ -494,3 +494,9 @@ mod evidence;
 pub(super) use evidence::{
     append as append_cow_evidence, working_quote as cow_evidence_working_quote,
 };
+
+#[path = "document_mor_evidence.rs"]
+mod mor_evidence;
+pub(super) use mor_evidence::{
+    append as append_mor_evidence, working_quote as mor_evidence_working_quote,
+};

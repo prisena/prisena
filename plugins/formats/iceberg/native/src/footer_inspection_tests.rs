@@ -1,0 +1,55 @@
+use super::*;
+use prisena_model::document::{LinkTarget, Value};
+#[test]
+fn actual_seven_field_navigation_request_preserves_all_identity_and_fits_validator_bound() {
+    for role in [Role::Data, Role::PositionDelete, Role::EqualityDelete] {
+        let value = document::navigation(u32::MAX, u32::MAX, role, [0xff; 32]);
+        let Value::Link {
+            target: LinkTarget::DeferredPage { page },
+            ..
+        } = value
+        else {
+            panic!("actual deferred navigation")
+        };
+        assert_eq!(page.load.function_id, "iceberg.physical");
+        assert_eq!(page.load.request.as_object().unwrap().len(), 7);
+        let mut request = page.load.request.clone();
+        request["offset"] = serde_json::json!(u32::MAX);
+        request["rowGroup"] = serde_json::json!(u32::MAX);
+        request["section"] = serde_json::json!("rowGroups");
+        assert!(serde_json::to_vec(&request).unwrap().len() <= 256);
+        let parsed: Request = serde_json::from_value(request).unwrap();
+        assert_eq!(parsed.role, role);
+        assert_eq!(parsed.occurrence, u32::MAX);
+        assert_eq!(parsed.entry, u32::MAX);
+        assert!(revision_matches(&parsed.revision, [0xff; 32]));
+        assert!(page.id.contains(role.name()));
+        page.load.validate().unwrap();
+    }
+}
+#[test]
+fn revision_is_exact_canonical_and_not_a_path_or_prefix_selector() {
+    let original = [0xab; 32];
+    let canonical = prisena_model::document::hex_of(&original);
+    assert!(revision_matches(&canonical, original));
+    assert!(!revision_matches(&canonical[..62], original));
+    assert!(!revision_matches(&(canonical.clone() + "00"), original));
+    assert!(!revision_matches(&canonical.to_uppercase(), original));
+    assert!(!revision_matches(&canonical, [0xac; 32]));
+}
+#[test]
+fn request_rejects_unknown_fields_roles_and_noninteger_selectors_without_a_decoder_fallback() {
+    let valid =
+        serde_json::json!({"occurrence":0,"entry":0,"role":"data","revision":"00".repeat(32)});
+    for (key, value) in [
+        ("path", serde_json::json!("data/part-0.parquet")),
+        ("role", serde_json::json!("unknown")),
+        ("entry", serde_json::json!(-1)),
+        ("offset", serde_json::json!(1.5)),
+    ] {
+        let mut input = valid.clone();
+        input[key] = value;
+        assert!(serde_json::from_value::<Request>(input).is_err());
+    }
+    let _: Request = serde_json::from_value(valid).unwrap();
+}

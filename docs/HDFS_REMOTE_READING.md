@@ -3,13 +3,18 @@
 **Selected contract; application implementation and native qualification pending.** This guide owns the first HDFS source/validation/budget contract under [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md). [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) owns service credentials/controlled DN, [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) owns protection, and the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) owns execution status. Current remote code remains S3; these numerical ceilings are selected acceptance requirements, not measured supported capacity or implemented enforcement.
 
 The isolated [source kernel](../spikes/hdfs-source-kernel/README.md) implements
-allocation-free borrowed response framing/schema/count checks and an exact-cohort
-closed-file semantic shape over caller scratch. Its32 unit tests,4 compile-fail
-contracts and pinned official-protobuf fixtures qualify those finite parsers
+allocation-free borrowed response framing/schema/count checks, an exact-cohort
+closed-file semantic shape over caller scratch, and a detached non-secret
+content copy into exclusive caller-provided storage. Its component unit,
+lifetime and pinned official-protobuf checks qualify these finite interfaces
 only. The unchanged4096 wire-block-occurrence cap includes the separate tail,
-so this slice permits at most4095 main blocks plus that copy. It provides no
-owning bound witness or decoder, Job funding, actual transport, source/revision/
-drain or native application acceptance.
+so this slice permits at most4095 main blocks plus that copy. The detached
+content retains every selected content field independently of token-bearing
+wire and scratch. Its16MiB component quote covers the compiled wrapper, used
+typed-slot extents and copied pool bytes; complete backing allocations, joint
+decoded observations and all other simultaneous owners still require actual
+caller payment. It supplies no bound source authority, owning access decoder,
+Job funding, transport, revision/drain or native application acceptance.
 
 [HDFS Connections](HDFS_CONNECTIONS.md) and [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) own the selected non-secret configuration, native credential input, Check/recognition/activation and recovery contract. Those flows remain unimplemented and natively unaccepted. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) refine reading ownership, private handoff and shared aggregate funding; all Reader enforcement/native gates remain unimplemented.
 
@@ -38,6 +43,8 @@ One explicit NN endpoint and principal are immutable Connection access configura
 Logical endpoint checks do not claim an OS firewall. Current `Confinement.network` grants broad remote-IP access and mDNS for remote plugins. The proof helper's NN/DN-only profile did not test the real application profile. ADR-0228 now selects a Host-supervised single-Job Reader role of the same binary, with non-secret bootstrap, numeric NN/DN-only confinement and post-confinement Hello before private secret delivery. The existing Format Worker/S3 profile stays unchanged and gets no HDFS credentials. Actual no-KDC/default-file/DNS denial is required only of the credential-holding Reader and remains unqualified; delivered bytes are not egress-confined by this choice. [Reader qualification](https://github.com/prisena/prisena/issues/813) and [integration handoff](https://github.com/prisena/prisena/issues/760) remain open. No Host body broker is selected.
 
 The source kernel permits only read-only `getLocatedFileInfo` and `getListing` application RPCs to that fixed NN; their explicit SASL/RPC framing is separately checked. No writer/lease-renewal/delegation-token, hidden server-default/data-encryption-key, HA/observer/failover, redirect or alternate-namespace RPC path is admitted. Host KDC exchange has its separate bounded acquisition authority. Validate response call IDs, method/status coherence and all byte/string/correlation fields before use.
+
+[ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) select an independent GSS-only READ_BLOCK listener beside the ordinary Hadoop endpoint. Keep NN advertisement stock, explicitly map advertised endpoint to GSS connect endpoint/SPN and freeze only the latter in Reader connection authority. Neither metadata, a port number nor successful GSS attests the server binary. Ordinary legacy permission does not authorize client downgrade, endpoint expansion or a new source baseline. New server/coexistence and actual client/Reader qualification remain open.
 
 ## First policy ceilings
 

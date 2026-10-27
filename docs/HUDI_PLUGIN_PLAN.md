@@ -461,3 +461,15 @@ probe or old acceptance is relabelled as new native evidence.
   composition review, direct format and diff checks only. Its 33 new Rust tests,
   allocator/error/cancel gates, real Worker recordings and native three-theme /
   minimum-window presentation remain uncompiled/unrun. H5 is not accepted.
+
+- Current main synchronization preserves the complete Query/SDK runtime already
+  incorporated by #738; #836 preserves the original7393 verification history,
+  and #772 is closed as superseded. The combined Hudi source also adds two
+  bounded MOR observed-member/Required-held association catalogs; their links
+  name original associated BASE declarations, never log content or a merged
+  Snapshot. Their 13 new tests and all native presentation gates remain unrun.
+  Fresh combined leaf tests pass Hudi275/JSON21. The reconciled Parquet helper
+  passes default29/physical187 and both strict modes after the preserved default
+  Map-fixture failure was minimally corrected. These component results do not
+  qualify the Hudi native source, Some profile or rows. The actual Some receiver
+  payload and original-W Rows-encoding integration are still being completed.

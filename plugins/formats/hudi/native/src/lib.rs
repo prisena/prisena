@@ -424,6 +424,7 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(source_capture::high_water_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::cow_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::cow_evidence_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::mor_evidence_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::schema_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::encoding_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
@@ -519,6 +520,19 @@ impl HudiFunctions for HudiAdapter {
                 ResourceDelta::default().working_bytes(document::cow_evidence_working_quote()?),
             )
             .map_err(capture_failure)?;
+        // Independent H5c original-C contribution, never unpaid COW credit.
+        let mor_evidence_working = if captured_sources.mor.is_some() {
+            Some(
+                runtime
+                    .reserve(
+                        ResourceDelta::default()
+                            .working_bytes(document::mor_evidence_working_quote()?),
+                    )
+                    .map_err(capture_failure)?,
+            )
+        } else {
+            None
+        };
         let timeline_document_working = runtime
             .reserve(
                 ResourceDelta::default().working_bytes(document::timeline_working_quote(
@@ -621,25 +635,38 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             },
         )?;
-        document::append_cow_evidence(
-            &mut document,
-            &captured_sources.cow,
-            timeline.entries.len(),
-            |ordinal| {
-                let member = timeline
-                    .entries
-                    .get(ordinal)
-                    .and_then(|entry| entry.payload)
-                    .ok_or_else(|| {
-                        AdapterFailure::new("hudiDocumentEvidenceMismatch", "captured-metadata")
-                    })?;
-                capture.metadata_bytes(member).map(|bytes| bytes.as_ref())
-            },
-            || {
-                runtime.check_live().map_err(capture_failure)?;
-                context.authorize_read_attempt()
-            },
-        )?;
+        if let Some(candidate) = &captured_sources.mor {
+            document::append_mor_evidence(
+                &mut document,
+                candidate,
+                &timeline,
+                |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?;
+        } else {
+            document::append_cow_evidence(
+                &mut document,
+                &captured_sources.cow,
+                timeline.entries.len(),
+                |ordinal| {
+                    let member = timeline
+                        .entries
+                        .get(ordinal)
+                        .and_then(|entry| entry.payload)
+                        .ok_or_else(|| {
+                            AdapterFailure::new("hudiDocumentEvidenceMismatch", "captured-metadata")
+                        })?;
+                    capture.metadata_bytes(member).map(|bytes| bytes.as_ref())
+                },
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?;
+        }
         let private_result = result_payload(
             document::encode_open_bounded(
                 overview,
@@ -694,6 +721,7 @@ impl HudiFunctions for HudiAdapter {
         drop(bytes);
         drop(cow_document_working);
         drop(cow_evidence_working);
+        drop(mor_evidence_working);
         drop(captured_sources.working);
         drop(timeline_document_working);
         drop(timeline_working);
@@ -713,7 +741,7 @@ impl HudiFunctions for HudiAdapter {
         // actual PreparedResult ownership/settlement; no Open runtime or Job
         // back-reference is retained by the Session or response.
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

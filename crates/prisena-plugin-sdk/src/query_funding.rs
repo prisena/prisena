@@ -11,9 +11,14 @@
 //! their real owners must retain covering leases through every buffer alias.
 //!
 //! A caller admits planning P before its metadata constructors and shares that
-//! owner across scans. The existing blocking producer alone mints execution W
-//! from its actual TaskContext. Each W also owns P, so a retained working lease
+//! owner across scans. The blocking producer and the explicit one-use
+//! [`QueryEncodingScope`] mint execution W from an authenticated actual Task.
+//! Existing P admission still proves resources only; the encoding scope separately
+//! binds the exact Task allocation at its witnessed bind point. Each W also owns
+//! P, so a retained working lease
 //! keeps both real charges. No owner stores a TaskContext or strong RuntimeEnv.
+
+pub use crate::encoding_scope::QueryEncodingScope;
 
 use std::alloc::Layout;
 use std::fmt;
@@ -167,7 +172,8 @@ struct WorkingEnvelope {
 /// One real planning charge. Clones share its single fixed atomic subdivision.
 #[derive(Clone)]
 pub struct QueryPlanningOwner(Arc<PlanningEnvelope>);
-/// One actual producer execution's charge. Only the SDK execution path mints it.
+/// One actual source or witnessed output-encoding execution charge.
+/// Only the corresponding SDK admission path mints it.
 #[derive(Clone)]
 pub struct QueryWorkingOwner(Arc<WorkingEnvelope>);
 impl fmt::Debug for QueryPlanningOwner {

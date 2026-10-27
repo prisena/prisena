@@ -9,7 +9,7 @@ use datafusion::logical_expr::{LogicalPlan, LogicalPlanBuilder};
 use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
 
 #[path = "allocation_trace.rs"]
-mod allocation_trace;
+pub(in crate::host_query_tests) mod allocation_trace;
 #[path = "snapshot_quote.rs"]
 mod snapshot_quote;
 use allocation_trace as trace;

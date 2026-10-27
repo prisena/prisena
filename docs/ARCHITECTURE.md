@@ -17,6 +17,18 @@ in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-2
 and the archive branch `archive/v1-formats-20260926`. They are not an
 alternative execution path.
 
+## Current table implementation and evidence
+
+The finite ordinary Delta/Iceberg local read-only source has scoped native
+verification at f985, including actual Some Preview/physical callbacks.
+Original Task/P/C/W, held-source/final fences and source-free encoded-result
+ownership remain distinct. The [current table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+records the explicit cross-source compiler checks, original 661 component reuse,
+new f985 App/Worker and confined tests, and the [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md).
+The full feature matrix passes by explicit 4d6/0bf source composition; final
+PR review/publication remains pending. Dated source checkpoints
+below retain their original uncompiled/metadata-only status as history.
+
 ## Planned HDFS source and Reader role
 
 [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
@@ -108,9 +120,13 @@ Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
 [BUILD](BUILD.md) owns prerequisites, lock identity and verification sources.
-The metadata adapter does not invoke the provider. The six local profiles in
-that qualification remain None and Delta remains Open+MetadataPreview only.
-Hudi's later candidate Some Preview path has separate pending gates below.
+The earlier accepted metadata adapter did not invoke the provider. The ordinary
+Delta implementation invokes the checked binder and opts `delta.preview.v1` and
+`delta.physical.v1` into actual LocalLiveRead accounts; Iceberg similarly opts
+its Preview and physical callbacks. The finite local workflow has scoped
+f985 native verification; its passing feature-matrix composition and pending
+final review/publication remain separately source-bound.
+Hudi's candidate Some Preview path has separate pending gates below.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
 shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
@@ -738,9 +754,7 @@ focused10 and standard13 observations retain their identities. Fresh89f3befd
 on main586a724a repeats Snapshot18/focused10 and passes five-format existing-
 caller native compatibility, including retained Runs, source FD0 on the same
 live Workers before normal Quit and process reaping. Current-parent13 standard
-gates also pass at89f; the historical638 totals are not relabelled. Those
-recorded production adapters used None; that native regression does not qualify
-Hudi's later candidate Some profile. The test-only partial quote
+gates also pass at89f; the historical638 totals are not relabelled. At that historical checkpoint all production adapters remained None; that native regression does not qualify the later ordinary Delta Some source candidate or Hudi candidate Some profile. The test-only partial quote
 retains4 required evidence items and supplies no complete Preview allocation
 or provider-row admission. ADR-0206 remains Proposed. The
 [plugin contract](PLUGINS.md#optional-local-liveread-resource-accounts),
@@ -810,6 +824,20 @@ stop precedes runtime cleanup; table Drop is a fallback, and a pre-return native
 binding attempt owns its own stop obligation. Stop/final validation/runtime join
 and last paid value/error release remain distinct fences. No new runtime, pool,
 Query weight or source/RSS account is created.
+The binding request borrows the retained `Arc<TaskContext>` itself, so native
+readers can capture its Weak identity before later Fn4 execution. The Worker
+already owns that Arc; forwarding the borrow adds no strong copy or Task.
+Ordinary funded binding also borrows the original Job/account witness after
+Worker verification of the concrete pool's same ledger/account. It retains
+no credential and creates no account or LocalLiveRead handle. Native admission
+still checks the current Session/window/source and actual Task/P; an absent,
+foreign or retired witness is refused by that funded path.
+
+A separately prepaid immutable Query result token may cross source retirement
+to actual Arrow encoding. It retains schema/value P only, never a readable
+Session, Task, provider/plan or runtime. Payload fields precede the token in
+stack owners so zero-column/zero-row output and unwind release values first.
+This does not replace source stop/join/final validation or terminal account-zero.
 
 SDK synchronous scans share one producer/account/drain module. The direct
 `blocking_batch_source` variant admits working bytes in the supplied actual
@@ -831,6 +859,17 @@ runtime/pool/exact immutable options, explicitly distinct from full Session or
 source authority. Opaque DF/Tokio task/engine wrappers and scheduler/tracing
 remain owned/drained by the existing runtime, outside this source/RSS account.
 The single source producer/drain and existing legacy paths are shared.
+The source-only one-use `QueryEncodingScope` additionally binds a witnessed
+actual Task allocation to the same original P before output encoding. Its enter
+uses the original actual pool/account and zero source-driver bytes; it starts
+no producer/runtime/account and does not change P's resource-only contract.
+The shared closed flat Rows source quote derives W from actual schema/metadata,
+<=100 rows and named original retainer/header/default IPC/FlatBuffers requests,
+including four-byte UTF8 characters and original Binary truncation. Its prior
+lease lasts through all temporary encoding values on return/error/unwind.
+Separately paid final LiveRead receiver bytes retain no source P/W. Source
+aliases, drain/final Required and native adoption remain separate; these new
+shared source/tests have not been compiled or run.
 An additive Fn4 funded-table entrance also borrows the exact executing
 TaskContext Arc alongside the same original W. The queued/running producer
 holds that Arc only through its actual cleanup, before dropping W/P and source
@@ -865,6 +904,19 @@ Safe aliases retain original payment after source quiescence. Covering native
 Session retention is supplied by the optional ADR-0203 publication below;
 Preview policy and table-provider/row adoption remain required. Mechanism tests
 grant none of that row authority.
+
+The frozen native table input can check a fresh delegation through the same
+runtime authority matcher: both live grants, exact Source Reference/form and
+selected metadata, and actual held-directory device/inode. The matcher borrows
+resource-owned descriptor Arcs only for metadata checks and retains none after
+return; source release still retires grant resources while stale authority
+clones exist. Display labels cannot substitute for this identity; root rename-and-replacement
+is rejected even when labels agree. No path,
+member, grant, account or descriptor is acquired by matching. Both native test
+observers forward it, preserving the #775 access observer alongside listing-only
+behavior. Actual Job/Task, Session ownership, source drain and final Required
+fences remain independent. New source/tests are UNCOMPILED_UNRUN; no format
+capability is activated.
 
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
@@ -1762,7 +1814,28 @@ no-follow tree ceilings. Adapters may tighten them. Directory listing and
 member-open temporary descriptors are admitted before opening; the final
 retained audit independently measures the frozen input contribution.
 
-The Iceberg JSON metadata adapter uses no listing. It captures one explicitly
+The normal Iceberg metadata factory source now selects a finite Complete path
+or labelled JSON compatibility from the same once-captured leaf inspection.
+This finite ordinary-Open path has the recorded component/App/closed-Worker
+bindings and scoped native verification at f985; the feature matrix passes by
+explicit source composition, while final review/publication remains pending. The admitted
+V2 flat/unpartitioned profile follows only the current Snapshot local list and
+manifest metadata under the explicit `NativeZlibRsDeflateV1` Complete policy.
+That policy admits Null and strict raw Deflate from the same captured Header;
+Snappy/Zstandard/Bzip2/XZ remain unsupported even when compiled. The original
+Open control prepays the existing codec prepass and independent checked-reader
+state before construction. Schema, Values, official normalization, owning
+failures and retained response aliases retain their original payments. The
+recorded component reuse and f985 App chain bind this finite profile; the
+feature matrix passes by explicit source composition, with final review/publication open. Other V1/V2 declarations retain the JSON path.
+Complete selection never falls back after bad references, codec/constructor or
+publication failure. Open holds admitted data/delete descriptors; payload bodies
+are read only by their separately admitted logical Preview/Query. Both stores
+share one SessionAdmission; the metadata-only retained facts contain no original
+Open Job/control/deadline. The actual Open receiver owns encoded bytes before
+original W drains and unchanged audit/final source fence/seal publishes.
+
+The JSON compatibility path uses no listing. It captures one explicitly
 selected regular JSON member under the Host-delivered table root, with a 64 KiB
 source ceiling. `prisena-iceberg` owns bounded JSON admission and immutable
 declarations; it has no filesystem or official Iceberg/provider dependency.
@@ -1788,8 +1861,17 @@ explicit output/temporary bounds; no new retained reservation or changed Open/
 Session account is claimed. A declaration containing a parsed float
 is unavailable as a parsed table projection; its original bytes remain in raw
 JSON. Exact signed/unsigned integer projections retain their renderer bounds.
-Locations and metadata/manifest references remain declarations. No latest-file
-discovery, manifest/data/delete access or row provider is admitted. The
+Locations/history remain declarations on this JSON path. The Complete path
+uses an initial130-member/133-descriptor inventory,8MiB total metadata source
+bytes,64KiB selected JSON and1MiB referenced OCF members; retained/working caps
+remain16/32MiB. JSON Sessions also carry that inventory bookkeeping. Complete
+retained pages use the actual source-free projection account through the final
+encoded/framing alias. Their eight-record/512-byte windows coexist with funded
+legacy32-record/raw pages. Legacy prior quotes include skipped-key clones and
+full declaration serialization before truncation. No source read/old Open
+control/second semantic tree funds these projections. The legacy JSON-only
+projection behavior and prior source-bound acceptance remain distinct. No
+latest-file discovery, data/delete body or ordinary row provider is admitted. The
 [leaf guide](../crates/prisena-iceberg/README.md) owns exact syntax/known-integer
 bounds and absent/null/empty semantics. Earlier automated checks remain bound
 to267f430b and the corrected raw8dc8fbb6/test-onlya9ec61e9 follow-up. Checks on
@@ -1831,8 +1913,8 @@ An internal gated strict active-data strategy
 has strict in-process source verification and separate normal-factory native
 regression at `fa33a003`, including File/Run release and normal Quit, recorded in
 the [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md).
-The current factory keeps metadata-only behavior; strict test-support exercises
-the same Open path. Pure candidate
+At that historical checkpoint the factory kept metadata-only behavior; strict
+test-support exercised the same Open path. Pure candidate
 classification precedes active Add descriptor binding in the existing joint
 128/133 profile. Original paid/audited shallow recipe/Add IDs live in the same
 covered Session, and required data witnesses join the strict source revision.
@@ -1840,6 +1922,22 @@ Case aliases and actual metadata/hint object aliases refuse data roles. This
 reads no data payload and supplies no provider/row authority; in-process strict
 composition, previous confined member mechanism and current native metadata
 acceptance remain separate evidence.
+
+The private checked constructor source now admits an original contiguous JSON
+recipe of1..64 logs (the unchanged ordinary leaf commit cap),32KiB aggregate raw
+logs,8KiB schemaString and0..16 final active Adds. Current Protocol and same
+schema/partition metadata are borrowed from real leaf Add/Remove replay. An
+active Add is matched to its own original Json{version,physical line}, raw
+identity and once-decoded held path; last-log/path-only guesses cannot choose
+tags presence. Native and core recipe copies receive each real held log's
+witness/bytes and the actual selected Version. Source-derived C prices each
+original/cloned URL/ParsedLogPath Vec and each selected Add-line parser; SDK
+Required work keeps its own actual source payment. Every required log and final
+active file remains fenced; removed data does not acquire authority. Source is
+implemented but uncompiled/unverified. Normal declarations stay metadata-only/
+None; fixed NoPredicate and genuine zero-Add EmptyExec rules are unchanged.
+The [source ledger](research/delta-json-tail-source-binding-20261026.md) owns
+these intermediate bounds and outstanding C/P/W/source/alias/native gates.
 
 The optional `prisena-delta/checkpoints` entry is the native adapter's one
 checkpoint path. JSON and typed Parquet actions share semantic constructors
@@ -2180,3 +2278,157 @@ message; the failed capture acquires no Schema payment. Consumer tests and
 requested-Layout checks, full standard/Worker checks and fresh affected native
 regression pass at their recorded sources. The [verification record](research/value-key-guards-verification-20261024.md)
 binds these stages; historical acceptance retains its original source identities.
+
+
+The next Iceberg flat-evolution source checkpoint retains the original selected
+schema and physical descriptor/field-ID distinction. A physical Int32 field may
+feed the same-ID current Long, and a missing optional scalar without an explicit
+initial default may be filled by the original RecordBatchTransformer. Its actual
+per-batch output buffers receive prior original-W payment and existing immutable
+last-alias receipts; the selected output Schema keeps the separate original P
+escrow through real framing. Actual decoded rows remain the row carrier for
+COUNT and projections containing only added fields. This source is uncompiled/
+unverified and grants no normal factory Rows capability; partition/composite
+delete/default and broader evolution qualification remains required.
+
+
+Historical pre-f985 mapping checkpoint: the uncompiled Delta mapping source retains an original checked metadata view, original official read-plan and original per-batch normalization under the source-authenticated BatchOwner. Raw physical evidence precedes target-schema application; the existing Delta transform supplies logical names. A per-stream physical Arrow schema now survives Pending/EOF polls, with the original checkpoint on every poll. The actual new controls/metadata and first errors need source/artifact/requested-Layout requalification; previous ABI/native evidence does not qualify this implementation. See [the source record](research/delta-flat-mapping-evolution-source-20261026.md).
+
+The source-only [ADR-0229](decisions/0229-own-local-live-read-encoded-results.md)
+implementation gives actual compiled local LiveReads a distinct frozen-bound
+result receiver on the existing pure payload ledger. Its prior-funded fixed
+`io::Write` sink writes the existing Rows frame/Arrow IPC directly and mints only
+for that real current Job/phase. Actual compiled-local returns require the
+direct current-issuer payload and reject Vec/opaque Shared wrappers; arbitrary
+legacy AsRef contents are not recursively inspected. A private payload owns just bytes and its nominal
+result permit through framing last Drop; it retains no P/W, Task/runtime, source
+or callback context. The source arrays/model still drain/drop under original
+accounts before engine join and local zero/seal. Open/Query behavior, permissions,
+wire and production profile selection are unchanged; new tests/native acceptance
+remain unrun.
+
+The ordinary Delta candidate preserves the executing Task/central Snapshot identity, original Direct C/P/W, stop/drain/final Required and value last-Drop. A pure LiveRead result receiver owns final encoded bytes after account-zero; actual Rows scratch has a separate same-Task original-W invoice. Open transfers its originally paid Vec into an independently paid receiver before dropping working at seal. See the [source record](research/delta-ordinary-row-factory-source-20261026.md) for exact160/165 member/descriptor and Preview100/payload2MiB caps and unrun gates.
+
+
+The ordinary Iceberg row activation candidate reuses its one original Open
+capture/retained publication and stores only descriptor-bound facts plus a typed
+unavailable reason. Its generated SQL hook forwards the actual ordinary witness
+to the existing paid provider/checked guard; its finite Local Preview uses the
+same executed PlanArc and actual central Task, original physical source W and a
+separately derived shared encoding W. Offset slices occur after that prior
+encoding lease. The typed LiveRead result receiver owns final bytes without
+source P/W; native stop/drain/final Required and original Arrow/plan/schema owners
+finish before runtime join/account-zero/seal. No private engine, fixture store or
+Task/runtime enters retained state. These activation sources and real factory
+fixtures are uncompiled/unrun; full combined/native qualification and remaining
+P6 families are not replaced by this finite candidate.
+ ### Delta action and CDC evidence handoff (P7-A source candidate)
+
+The original bounded JSON decoder records a small action occurrence before
+reducer consumption: Copy kind/flags, physical line, and raw offset/length. The
+containing commit supplies Version; ordinal is the occurrence Vec index.
+Original Add/Remove dataChange/DV declarations survive replacements. Original
+CDC typed values move into each commit without another decoder/body clone.
+Original Meter prepayment covers new typed history slots, bounded Vec growth,
+CDF configuration comparison and final actual semantic ownership. Checkpoints
+initialize known metadata state without synthesizing earlier commits or Add
+origins.
+
+New Actions/CDF callbacks borrow the immutable retained Session only while
+building. A private bounded model builder pays each requested
+Vec/String/Box/JSON Map allocation before construction, through the actual
+retained-projection context. Separate prior requests cover model validation and
+serializer scratch. An exact fixed-output JSON Vec and its actual type-erased
+Arc control are paid by that same result ledger before allocation; the encoded
+owner carries only its original permit through AdapterPayload/result/framing
+last alias, with no Session/source/Job back-edge. Model payments drop only after
+their model. The Open navigation additions use the real unsealed Open account
+and keep their model guard through the caller's existing Open encoding; they do
+not borrow a sealed Open for retained callbacks. The rebased ordinary Open keeps
+its adopted document working payment and owned receiver: P7 navigation is
+installed before document_rows::install and complete encoding, and the existing
+receiver takes prior ownership before the original Open W drains. No accepted
+ordinary row, Query, source or resource interface is replaced.
+
+Action/member windows are100 rows; raw action windows are8KiB, with continuous
+hex at most16KiB if a UTF-8 boundary is split. Requests accept only typed
+Version/ordinal/offset identities; no paths or latest/source discovery. CDC
+declarations and historical eligibility diagnostics are not file existence,
+readable CDF rows, a replacement for current `data`, or a default CDF SQL table.
+All new Rust/Host cases remain UNCOMPILED_UNRUN; full source/C/P/W/Worker/native
+qualification and the remaining local CDF/physical-child work are separate.
+
+
+The source-only canonical Query value-owner integration follows accepted
+[ADR-0222](https://github.com/prisena/prisena/blob/15c40d08269d2a141cb38794db149a01b486b794/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+and the shared implementation in draft #772. One optional
+`QueryTableGuard::retained_value_owner` hold is acquired before SQL/planning and
+kept by the original RowRetainer/RetainedRows through IPC consumption, including
+unpolled preparation, zero rows, trimming, writer error and unwind. Delta’s
+original SchemaResultOwner and Iceberg’s original SchemaEscrow are erased from
+their same pre-admitted Arcs; forwarding guards introduce no wrapper, account,
+Task or source back-edge. The former late settlement/result-transport hold is
+removed. Original executing Task Arc/account/pool identity, exact plan metrics,
+source stop/drain/final Required and last-alias/account-zero remain required.
+Local Preview keeps source-owned scratch under its original same-Task P/W and
+passes only a mutable borrow of the independent fixed result writer; original
+source/value retirement still precedes receiver mint and runtime seal. No
+capability, permission, dependency or numeric policy changes. All combined Rust
+and native qualification for this candidate remains unrun.
+
+
+The source-only Iceberg held-footer metadata consumer lives in native
+`footer_inspection`, private `footer_source` and `footer_document`. Its one
+consumed nominal token binds exact actual Task Weak and same original P/Job/
+CoveredSession; no SDK issuer, account, provider, executor or path opener is
+added. QueryTableReads performs initial/final Required and synchronous Metadata
+reads over the existing opaque BoundMember; ColumnChunk is refused. Borrowed
+helper footer declarations are copied into an original-P bounded model and
+streamed into the distinct LiveRead fixed sink, then source/model/P retire before
+mint. Pages preserve occurrence, entry, role, section, group and eight-item
+window identity; counters are ObservedRead and physical declarations are
+SourceArtifact. At that source checkpoint whole native funding/Worker/artifact/GUI
+qualification was pending; the finite f985 workflow now has the separate
+source/component/App/closed/native record linked above.
+
+
+## Shared result-ownership source candidate
+
+ADR-0222's single RetainedValueOwner is acquired from the admitted common Query
+binding before registration/SQL planning and follows schema/Arrow aliases through
+retention and IPC. Binding provider/schema fields precede the guard in Drop order.
+Main's Session Query catalog/layout/registration remains the authority boundary.
+ADR-0229's separate nominal LiveRead fixed writer transfers only encoded bytes and
+its original pure-result permit through AdapterPayload/Runtime/gRPC last alias;
+it retains no Task, source, Scope, issuer or original P/W. One Worker payload
+ledger has64MiB/64-operation Rust operational ceilings, not a source invoice.
+Actual source stop/drain/final Required and local/Query account-zero remain before
+terminal publication. No production format opt-in, dependency, wire DTO, source
+permission or new executor is introduced. This parent slice is source-only and
+its new Rust tests are UNCOMPILED_UNRUN; current automated/native gates must bind
+the final combined source before acceptance.
+
+
+The separate source-only encoding companion uses original P and exact TaskWeak
+through a one-use QueryEncodingScope and existing W admission. Its source-derived
+flat Rows invoice is paid before asking the bounded iterator; input buffers keep
+their original ownership and the final fixed sink keeps a distinct pure-result
+permit. This CPU path mints no source/Job/account authority or production profile.
+New companion Rust tests remain UNCOMPILED_UNRUN on the shared718 graph.
+
+
+### Delta source-free owning error controls (2026-10-27 source change)
+
+Pure DV/range/file-error quotation returns only its static refusal or Layout
+error; the actual caller restores the same typed native cause. Official mapping
+and DV errors box only the original kernel cause. Original W receipts remain
+in the outer native error, after the cause Box field, covering both payload
+Drop and the subsequent Box allocation deallocation. Each mapping projection,
+read-plan and batch-fixup prefix independently prepays the actual kernel-error
+Box Layout. DV replaces its old native-error control term with that actual
+Box Layout before official decoding. The error carries no source callback,
+Task, scope or new account. `Display` and `source()` still expose the original
+kernel cause; SDK checkpoint `Shared` identities and existing first-error
+owners are unchanged. Native range/error wrapper quotes use their actual
+resulting types. Fresh compiled Layout, unit and strict evidence is required;
+prior artifact/native results do not qualify this changed owner layout.

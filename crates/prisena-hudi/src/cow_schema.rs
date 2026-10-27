@@ -843,10 +843,10 @@ impl<'s, E, F: FnMut() -> Result<(), E>> Walk<'_, 's, F> {
                             self.unsupported(type_id, "nullable String stored metadata field")
                         );
                     }
-                    if let Some(doc) = self.field(at, "doc")? {
-                        if !self.is(doc, "")? {
-                            return Err(self.unsupported(doc, "empty stored metadata field doc"));
-                        }
+                    if let Some(doc) = self.field(at, "doc")?
+                        && !self.is(doc, "")?
+                    {
+                        return Err(self.unsupported(doc, "empty stored metadata field doc"));
                     }
                 }
                 // INNER_FORM_END

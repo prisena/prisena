@@ -513,7 +513,7 @@ impl<'a, E> WireInput<E> for Whole<'a> {
 struct Parser<'u, 'l, 'm, C, I> {
     input: I,
     limits: &'l Limits,
-    meter: &'m mut Meter<'_, C>,
+    meter: &'m mut Meter<'u, C>,
     at: usize,
     end: usize,
     stats: Measurement,

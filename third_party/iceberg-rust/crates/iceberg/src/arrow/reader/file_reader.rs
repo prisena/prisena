@@ -24,11 +24,11 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use futures::{FutureExt, StreamExt, TryFutureExt, TryStreamExt};
 use parquet::arrow::arrow_reader::ArrowReaderOptions;
-use parquet::arrow::async_reader::AsyncFileReader;
+use parquet::arrow::async_reader::{AsyncFileReader, MetadataFetch};
 use parquet::file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader};
 
 use super::ParquetReadOptions;
-use crate::io::{FileMetadata, FileRead};
+use crate::io::{FileMetadata, FileRead, ReadPurpose};
 
 /// ArrowFileReader is a wrapper around a FileRead that impls parquets AsyncFileReader.
 pub struct ArrowFileReader {
@@ -58,7 +58,7 @@ impl AsyncFileReader for ArrowFileReader {
     fn get_bytes(&mut self, range: Range<u64>) -> BoxFuture<'_, parquet::errors::Result<Bytes>> {
         Box::pin(
             self.r
-                .read(range.start..range.end)
+                .read_classified(range.start..range.end, ReadPurpose::Data)
                 .map_err(|err| parquet::errors::ParquetError::External(Box::new(err))),
         )
     }
@@ -82,7 +82,7 @@ impl AsyncFileReader for ArrowFileReader {
             // Fetch merged ranges concurrently.
             let fetched: Vec<Bytes> = futures::stream::iter(fetch_ranges.iter().cloned())
                 .map(|range| async move {
-                    r.read(range)
+                    r.read_classified(range, ReadPurpose::Data)
                         .await
                         .map_err(|e| parquet::errors::ParquetError::External(Box::new(e)))
                 })
@@ -132,11 +132,25 @@ impl AsyncFileReader for ArrowFileReader {
                 .with_metadata_options(metadata_options)
                 .with_decryption_properties(decryption_properties);
             let size = self.meta.size;
-            let meta = reader.load_and_finish(self, size).await?;
+            let meta = reader
+                .load_and_finish(MetadataRanges(self.r.as_ref()), size)
+                .await?;
 
             Ok(Arc::new(meta))
         }
         .boxed()
+    }
+}
+
+struct MetadataRanges<'a>(&'a dyn FileRead);
+
+impl MetadataFetch for MetadataRanges<'_> {
+    fn fetch(&mut self, range: Range<u64>) -> BoxFuture<'_, parquet::errors::Result<Bytes>> {
+        Box::pin(
+            self.0
+                .read_classified(range, ReadPurpose::Metadata)
+                .map_err(|error| parquet::errors::ParquetError::External(Box::new(error))),
+        )
     }
 }
 

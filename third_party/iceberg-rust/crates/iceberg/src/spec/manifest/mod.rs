@@ -2286,3 +2286,17 @@ mod tests {
         assert!(!log.contains("more than once"), "{log}");
     }
 }
+
+
+impl Manifest {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut checked_records::retained_storage::Audit,
+    ) -> std::result::Result<(), checked_records::retained_storage::Refusal> {
+        checked_records::retained_storage::manifest_deep(
+            &self.metadata,
+            &self.entries,
+            a,
+        )
+    }
+}

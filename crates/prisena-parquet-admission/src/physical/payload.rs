@@ -228,7 +228,7 @@ pub(super) fn plain<C: PhysicalControl>(
             return Err(invalid("plain-value-extent"));
         }
         if kind == Type::FIXED_LEN_BYTE_ARRAY {
-            for value in bytes.chunks_exact(5) {
+            for value in bytes.as_chunks::<5>().0 {
                 work.step(5, control)?;
                 let mut signed = [if value[0] & 0x80 == 0 { 0 } else { 255 }; 8];
                 signed[3..].copy_from_slice(value);

@@ -298,6 +298,15 @@ pub struct FileMetadata {
     pub size: u64,
 }
 
+/// Semantic source-read purpose supplied by the actual reader call site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadPurpose {
+    /// File framing, footer or Page-index metadata.
+    Metadata,
+    /// Data or delete-file column payload.
+    Data,
+}
+
 /// Trait for reading file.
 ///
 /// # TODO
@@ -309,12 +318,21 @@ pub trait FileRead: Send + Sync + Unpin + 'static {
     ///
     /// TODO: we can support reading non-contiguous bytes in the future.
     async fn read(&self, range: Range<u64>) -> Result<Bytes>;
+
+    /// Read with the caller's semantic purpose, preserving legacy readers by default.
+    async fn read_classified(&self, range: Range<u64>, _purpose: ReadPurpose) -> Result<Bytes> {
+        self.read(range).await
+    }
 }
 
 #[async_trait::async_trait]
 impl<T: AsRef<dyn FileRead> + Send + Sync + Unpin + 'static> FileRead for T {
     async fn read(&self, range: Range<u64>) -> Result<Bytes> {
         self.as_ref().read(range).await
+    }
+
+    async fn read_classified(&self, range: Range<u64>, purpose: ReadPurpose) -> Result<Bytes> {
+        self.as_ref().read_classified(range, purpose).await
     }
 }
 

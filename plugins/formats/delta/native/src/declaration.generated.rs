@@ -14,7 +14,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
@@ -33,7 +33,15 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     query_table_layout: QueryTableLayoutV1::DataWithMetadata,
     functions: &[
         DeclaredFunction {
+            id: "delta.actions",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
             id: "delta.bytes",
+            class: OperationClassV1::RetainedProjection,
+        },
+        DeclaredFunction {
+            id: "delta.cdf",
             class: OperationClassV1::RetainedProjection,
         },
         DeclaredFunction {
@@ -55,6 +63,18 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         DeclaredFunction {
             id: "delta.open",
             class: OperationClassV1::Open,
+        },
+        DeclaredFunction {
+            id: "delta.physical",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "delta.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "delta.query",
+            class: OperationClassV1::EngineExecution,
         },
         DeclaredFunction {
             id: "delta.raw",
@@ -112,8 +132,14 @@ pub(crate) trait DeltaFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
+    /// `delta.actions`: a projection of one retained Session; no source read.
+    fn actions(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
     /// `delta.bytes`: a projection of one retained Session; no source read.
     fn bytes(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.cdf`: a projection of one retained Session; no source read.
+    fn cdf(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
     /// `delta.checkpoint`: a projection of one retained Session; no source read.
     fn checkpoint(
@@ -137,6 +163,28 @@ pub(crate) trait DeltaFunctions: PluginSessions {
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.physical`: a live read of one owned Session's source.
+    fn physical(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `delta.query`: bind one owned Session's declared Query layout;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 
     /// `delta.raw`: a projection of one retained Session; no source read.
     fn raw(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
@@ -184,8 +232,18 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "delta.open.v1" => self.0.open(job, context),
+            "delta.physical.v1" => self.0.physical(job, context),
+            "delta.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.query(session_id, request)
     }
 
     fn project_retained(
@@ -193,7 +251,9 @@ impl<T: DeltaFunctions> DefaultFormatAdapter for DeltaPlugin<T> {
         request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
         match request.operation_key.as_str() {
+            "delta.actions.v1" => self.0.actions(request),
             "delta.bytes.v1" => self.0.bytes(request),
+            "delta.cdf.v1" => self.0.cdf(request),
             "delta.checkpoint.v1" => self.0.checkpoint(request),
             "delta.files.v1" => self.0.files(request),
             "delta.history.v1" => self.0.history(request),

@@ -7,9 +7,10 @@ rust-version = "1.94"
 
 [features]
 default = []
-physical = ["dep:arrow-array", "dep:arrow-schema", "dep:bytes", "dep:crc32fast", "dep:parquet", "dep:snap", "dep:miniz_oxide"]
+physical = ["dep:arrow-buffer", "dep:arrow-array", "dep:arrow-schema", "dep:bytes", "dep:crc32fast", "dep:parquet", "dep:snap", "dep:miniz_oxide"]
 
 [dependencies]
+arrow-buffer = { version = "=59.3.0", default-features = false, optional = true }
 arrow-array = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }
 bytes = { version = "=1.12.1", optional = true }

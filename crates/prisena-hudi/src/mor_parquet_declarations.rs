@@ -1226,6 +1226,8 @@ pub fn visit<'a, E>(
     second.actual_work = m.used;
     Ok(second)
 }
+// The frozen test-only oracle intentionally exercises this same suite too.
+#[allow(clippy::duplicate_mod)]
 #[cfg(test)]
 #[path = "mor_parquet_declarations_tests.rs"]
 mod tests;

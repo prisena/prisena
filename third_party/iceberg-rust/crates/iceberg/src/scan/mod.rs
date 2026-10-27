@@ -22,7 +22,7 @@ use cache::*;
 mod context;
 use context::*;
 mod metadata_reader;
-pub use metadata_reader::ScanMetadataReader;
+pub use metadata_reader::{InlineScanMetadataReader, ScanMetadataReader};
 mod task;
 
 use std::collections::HashMap;
@@ -46,7 +46,9 @@ use crate::metadata_columns::{
     RESERVED_FIELD_ID_PARTITION, get_metadata_field_id, is_metadata_column_name,
 };
 use crate::runtime::Runtime;
-use crate::spec::{DataContentType, Schema, SchemaRef, SnapshotRef, SortOrderRef, StructType};
+use crate::spec::{
+    DataContentType, ManifestContentType, Schema, SchemaRef, SnapshotRef, SortOrderRef, StructType,
+};
 use crate::table::Table;
 use crate::util::available_parallelism;
 use crate::{Error, ErrorKind, Result};
@@ -149,7 +151,14 @@ pub struct TableScanBuilder<'a> {
 
 impl<'a> TableScanBuilder<'a> {
     pub(crate) fn new(table: &'a Table) -> Self {
-        let num_cpus = available_parallelism().get();
+        Self::new_with_parallelism(table, available_parallelism())
+    }
+
+    /// Construct using an explicitly known finite parallelism value from the
+    /// caller's actual runtime options. This probes no OS state and creates no
+    /// runtime/task; default scan() retains its original OS-probe behavior.
+    pub fn new_with_parallelism(table: &'a Table, parallelism: std::num::NonZeroUsize) -> Self {
+        let num_cpus = parallelism.get();
 
         Self {
             table,
@@ -413,6 +422,63 @@ impl TableScan {
         self.plan_data_files(|ctx| ctx.into_file_scan_task()).await
     }
 
+    /// Plan once from admitted captured metadata on the caller's existing task.
+    /// Uses the same official manifest/data/delete predicates, populated index
+    /// and task builder. It creates no channel, runtime or scheduled task. The
+    /// caller owns original planning payment, cancellation and output aliases.
+    pub fn plan_files_inline(
+        &self,
+        metadata: &dyn InlineScanMetadataReader,
+    ) -> Result<Vec<FileScanTask>> {
+        metadata.check_live()?;
+        let Some(plan) = self.plan_context.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let list = metadata.manifest_list_now(&plan.snapshot, &plan.table_metadata)?;
+        let mut deletes = Vec::new();
+        for parent in list
+            .entries()
+            .iter()
+            .filter(|parent| parent.content == ManifestContentType::Deletes)
+        {
+            metadata.check_live()?;
+            let ManifestSelection::Keep(predicate) = plan.select_manifest(parent)? else {
+                continue;
+            };
+            let context = plan.create_manifest_file_context(parent, predicate, None, None);
+            let manifest = metadata.manifest_now(context.manifest_file())?;
+            for entry in manifest.entries() {
+                metadata.check_live()?;
+                if let Some(delete) = Self::select_delete_entry(context.entry_context(entry))? {
+                    deletes.push(delete);
+                }
+            }
+        }
+        let index = DeleteFileIndex::from_entries(deletes)?;
+        let mut tasks = Vec::new();
+        for parent in list
+            .entries()
+            .iter()
+            .filter(|parent| parent.content == ManifestContentType::Data)
+        {
+            metadata.check_live()?;
+            let ManifestSelection::Keep(predicate) = plan.select_manifest(parent)? else {
+                continue;
+            };
+            let context =
+                plan.create_manifest_file_context(parent, predicate, None, Some(index.clone()));
+            let manifest = metadata.manifest_now(context.manifest_file())?;
+            for entry in manifest.entries() {
+                metadata.check_live()?;
+                let entry = context.entry_context(entry);
+                if Self::select_data_entry(&entry)? {
+                    tasks.push(entry.into_file_scan_task_now()?);
+                }
+            }
+        }
+        Ok(tasks)
+    }
+
     pub(crate) async fn plan_cow_rewrite_files(
         &self,
     ) -> Result<BoxStream<'static, Result<crate::cow_rewrite::CowRewriteFile>>> {
@@ -549,6 +615,47 @@ impl TableScan {
         Ok(planned_file_rx.boxed())
     }
 
+    /// Read one inline captured plan through the admitted physical callback.
+    /// No core planner/index/delete background task or second runtime is made.
+    pub fn to_arrow_checked_inline(
+        &self,
+        metadata: &dyn InlineScanMetadataReader,
+        physical: Arc<dyn crate::arrow::CheckedParquetReader>,
+    ) -> Result<ScanResult> {
+        let tasks = self.plan_files_inline(metadata)?;
+        self.read_planned_checked_inline(tasks, physical)
+    }
+
+    /// Execute the already-created inline tasks without re-reading captured
+    /// metadata or scheduling a second planner. The concrete caller keeps the
+    /// original task/metadata/planning owner alive through every stream/value
+    /// alias and prepays all decoder/delete/transformation allocations.
+    pub fn read_planned_checked_inline(
+        &self,
+        tasks: Vec<FileScanTask>,
+        physical: Arc<dyn crate::arrow::CheckedParquetReader>,
+    ) -> Result<ScanResult> {
+        let processing = physical.processing_control();
+        let owner = match &processing {
+            Some(control) => Some(control.before_reader(crate::arrow::checked_reader_layouts())?),
+            None => None,
+        };
+        let mut reader = ArrowReaderBuilder::new_with_parallelism(
+            self.file_io.clone(),
+            self.runtime.clone(),
+            std::num::NonZeroUsize::MIN,
+        );
+        if let Some(size) = self.batch_size {
+            reader = reader.with_batch_size(size);
+        }
+        match (processing, owner) {
+            (Some(control), Some(owner)) => reader
+                .build()
+                .read_checked_inline_paid(tasks, physical, control, owner),
+            _ => reader.build().read_checked_inline(tasks, physical),
+        }
+    }
+
     /// Returns an [`ArrowRecordBatchStream`].
     pub async fn to_arrow(&self) -> Result<ArrowRecordBatchStream> {
         let mut arrow_reader_builder =
@@ -578,18 +685,10 @@ impl TableScan {
         self.plan_context.as_ref().map(|x| &x.snapshot)
     }
 
-    async fn process_data_manifest_entry<T, F, Fut>(
-        manifest_entry_context: ManifestEntryContext,
-        mut planned_file_tx: Sender<Result<T>>,
-        build_result: F,
-    ) -> Result<()>
-    where
-        F: Fn(ManifestEntryContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<T>> + Send + 'static,
-    {
+    fn select_data_entry(manifest_entry_context: &ManifestEntryContext) -> Result<bool> {
         // skip processing this manifest entry if it has been marked as deleted
         if !manifest_entry_context.manifest_entry.is_alive() {
-            return Ok(());
+            return Ok(false);
         }
 
         // abort the plan if we encounter a manifest entry for a delete file
@@ -617,7 +716,7 @@ impl TableScan {
             // skip any data file whose partition data indicates that it can't contain
             // any data that matches this scan's filter
             if !expression_evaluator.eval(manifest_entry_context.manifest_entry.data_file())? {
-                return Ok(());
+                return Ok(false);
             }
 
             // skip any data file whose metrics don't match this scan's filter
@@ -626,27 +725,19 @@ impl TableScan {
                 manifest_entry_context.manifest_entry.data_file(),
                 false,
             )? {
-                return Ok(());
+                return Ok(false);
             }
         }
 
-        // congratulations! the manifest entry has made its way through the
-        // entire plan without getting filtered out. Build the planned file before
-        // sending so delete-file lookup preserves the original scan timing.
-        planned_file_tx
-            .send(Ok(build_result(manifest_entry_context).await?))
-            .await?;
-
-        Ok(())
+        Ok(true)
     }
 
-    async fn process_delete_manifest_entry(
+    fn select_delete_entry(
         manifest_entry_context: ManifestEntryContext,
-        mut delete_file_ctx_tx: Sender<DeleteFileContext>,
-    ) -> Result<()> {
+    ) -> Result<Option<DeleteFileContext>> {
         // skip processing this manifest entry if it has been marked as deleted
         if !manifest_entry_context.manifest_entry.is_alive() {
-            return Ok(());
+            return Ok(None);
         }
 
         // abort the plan if we encounter a manifest entry that is not for a delete file
@@ -669,16 +760,46 @@ impl TableScan {
             // skip any data file whose partition data indicates that it can't contain
             // any data that matches this scan's filter
             if !expression_evaluator.eval(manifest_entry_context.manifest_entry.data_file())? {
-                return Ok(());
+                return Ok(None);
             }
         }
 
-        delete_file_ctx_tx
-            .send(DeleteFileContext {
-                manifest_entry: manifest_entry_context.manifest_entry.clone(),
-                partition_spec_id: manifest_entry_context.partition_spec_id,
-            })
+        Ok(Some(DeleteFileContext {
+            manifest_entry: manifest_entry_context.manifest_entry.clone(),
+            partition_spec_id: manifest_entry_context.partition_spec_id,
+        }))
+    }
+
+    async fn process_data_manifest_entry<T, F, Fut>(
+        manifest_entry_context: ManifestEntryContext,
+        mut planned_file_tx: Sender<Result<T>>,
+        build_result: F,
+    ) -> Result<()>
+    where
+        F: Fn(ManifestEntryContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<T>> + Send + 'static,
+    {
+        if !Self::select_data_entry(&manifest_entry_context)? {
+            return Ok(());
+        }
+
+        // congratulations! the manifest entry has made its way through the
+        // entire plan without getting filtered out. Build the planned file before
+        // sending so delete-file lookup preserves the original scan timing.
+        planned_file_tx
+            .send(Ok(build_result(manifest_entry_context).await?))
             .await?;
+
+        Ok(())
+    }
+
+    async fn process_delete_manifest_entry(
+        manifest_entry_context: ManifestEntryContext,
+        mut delete_file_ctx_tx: Sender<DeleteFileContext>,
+    ) -> Result<()> {
+        if let Some(context) = Self::select_delete_entry(manifest_entry_context)? {
+            delete_file_ctx_tx.send(context).await?;
+        }
 
         Ok(())
     }
@@ -3028,4 +3149,13 @@ mod tests {
             .collect();
         assert_eq!(y, (1100..1200).collect::<Vec<i64>>());
     }
+}
+
+/// Inline planning's actual private type layouts. Pure reflection: no input,
+/// constructor, cache initialization, payment or source authority is created.
+pub fn checked_inline_planning_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 9] {
+    let [a, b, c] = checked_inline_planning_cache_layouts();
+    let [d, e, f, g, h, i] = crate::delete_file_index::checked_inline_planning_index_layouts();
+    [a, b, c, d, e, f, g, h, i]
 }

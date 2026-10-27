@@ -189,8 +189,8 @@
     "upstream": null
   },
   "crates/datafusion/src/read/mod.rs": {
-    "bytes": 1035,
-    "checked": "cf2669095c87ff84e61da443446f4dc15f81475983b0de1d93a637df0fec63a0",
+    "bytes": 1117,
+    "checked": "6378b588cfd7e0ad46d9e42339edeb7c3a9a0c90b0dfe68fca715c366ac91958",
     "kind": "file",
     "mode": "100644",
     "upstream": "f0622b8c12f4c577bc88a60f3c829e3091f97e8add27d97d4f751f2fefcfa315"
@@ -203,11 +203,18 @@
     "upstream": "3499a0c20699427e044c2cc02151c7564252a28f38b7cde56f5084b847e97530"
   },
   "crates/datafusion/src/read/scan.rs": {
-    "bytes": 11267,
-    "checked": "0f26fece1bb1dfe16ec305505c99e783242ab1c76469a4cc43e5f61da0f342e6",
+    "bytes": 14835,
+    "checked": "ccb34c20bca0cd3e9f1832f01153695243ec4bc1c967c30cddc8e92dfecb1ee2",
     "kind": "file",
     "mode": "100644",
     "upstream": "278283f6e3c222d472670b788603ea29fd5f75af339bd9b9f63d7cb99842cc0d"
+  },
+  "crates/datafusion/src/read/scan_stream.rs": {
+    "bytes": 4323,
+    "checked": "5a208a398362b19ecbcd5e5f804e011b8b86b7cc1166979028e39978ca00ea4b",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": null
   },
   "crates/datafusion/src/table_provider/catalog_table_provider.rs": {
     "bytes": 23474,
@@ -231,8 +238,8 @@
     "upstream": "36ead903783775707cb0f7b97dd530aaa901de9b0cfa0637384c0bdc633f86e3"
   },
   "crates/datafusion/src/table_provider/static_table_provider.rs": {
-    "bytes": 12829,
-    "checked": "8af78c81597bb0d2129a0989c36e76be92e641545bf2df9ec3d62fdcc651d686",
+    "bytes": 16602,
+    "checked": "762a1519bd175aebb6b8ebf240c72ecf2e0649e52f4dc1134096bbb8c3b2a0f1",
     "kind": "file",
     "mode": "100644",
     "upstream": "d23c2ba6d77c34ff40373eb300593f5b4c8dd69c3ee19280f4da2bc697f8c2dc"

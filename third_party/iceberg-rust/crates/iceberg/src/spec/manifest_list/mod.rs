@@ -97,6 +97,10 @@ impl ManifestList {
         &MANIFEST_LIST_AVRO_SCHEMA_V1
     }
 
+    pub(crate) fn v1_reader_schema_if_initialized() -> Option<&'static apache_avro::Schema> {
+        once_cell::sync::Lazy::get(&MANIFEST_LIST_AVRO_SCHEMA_V1)
+    }
+
     /// Get the entries in the manifest list.
     pub fn entries(&self) -> &[ManifestFile] {
         &self.entries
@@ -371,5 +375,15 @@ mod test {
             ManifestList::parse_with_version(&bs, FormatVersion::V3).unwrap();
 
         assert_eq!(manifest_list, parsed_manifest_list);
+    }
+}
+
+
+impl ManifestList {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+    ) -> std::result::Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        crate::spec::checked_records::retained_storage::list_deep(&self.entries, a)
     }
 }

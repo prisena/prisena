@@ -117,6 +117,8 @@ struct PhysicalFileIdentity {
 }
 
 struct ReplayedScanFiles {
+    /// Original-execution DV files; no planning-time data read/mask exists.
+    execution_dvs: HashSet<String>,
     files: Vec<ScanFileContext>,
     transforms: HashMap<String, Arc<Expression>>,
     dvs: HashMap<String, Vec<bool>>,
@@ -248,6 +250,10 @@ pub(super) async fn replay_deletion_vectors(
     file_selection: Option<&ResolvedFileSelection>,
     read_context: Option<Arc<dyn DeltaReadContext>>,
 ) -> Result<Vec<DeletionVectorSelection>> {
+    let original_execution = read_context.as_ref().is_some_and(|context| {
+        context.deletion_vector_read_mode()
+            == crate::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
+    });
     let mut stream = ScanFileStream::new(
         engine,
         &scan_plan.scan,
@@ -267,6 +273,9 @@ pub(super) async fn replay_deletion_vectors(
                     .and_then(|()| normalize_dv_keep_mask_for_api(keep_mask, num_records, &url))
                     .map(|mask| (url.to_string(), mask))
                     .map_err(DeltaTableError::from),
+                None if original_execution => Err(DeltaTableError::generic(
+                    "DV mask API requires the original checked execution",
+                )),
                 None => Err(DeltaTableError::generic(
                     "Invariant violation: DV task spawned for file without deletion vector",
                 )),
@@ -410,6 +419,15 @@ async fn replay_files(
     file_selection: Option<&ResolvedFileSelection>,
     read_context: Option<Arc<dyn DeltaReadContext>>,
 ) -> Result<ReplayedScanFiles> {
+    let error_context = read_context.clone();
+    let deferred_error = |reason: &'static str| match &error_context {
+        Some(context) => context.original_execution_dv_error(reason),
+        None => DataFusionError::Execution(reason.to_owned()),
+    };
+    let execution_dvs = read_context.as_ref().is_some_and(|context| {
+        context.deletion_vector_read_mode()
+            == crate::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
+    });
     let mut stream = ScanFileStream::new(
         engine,
         &scan_plan.scan,
@@ -443,21 +461,48 @@ async fn replay_files(
         })
         .collect();
 
-    let dv_stream = stream.dv_stream.build();
-    let dvs_by_url: HashMap<_, _> = dv_stream
-        .try_filter_map(|(url, dv, num_records, cardinality)| {
-            ready(match dv {
-                Some(mask) => validate_dv_mask(&mask, num_records, cardinality, &url)
-                    .map(|()| Some((url.to_string(), mask)))
-                    .map_err(DeltaTableError::from),
-                None => Err(DeltaTableError::generic(
-                    "Invariant violation: DV task returned no selection vector",
-                )),
+    let mut dv_stream = stream.dv_stream.build();
+    let (dvs_by_url, mut deferred_by_url) = if execution_dvs {
+        let mut deferred = HashSet::new();
+        while let Some((url, mask, _, _)) = dv_stream.try_next().await? {
+            if mask.is_some() {
+                return Err(deferred_error(
+                    "original execution DV unexpectedly materialized during planning",
+                ));
+            }
+            if !deferred.insert(url.to_string()) {
+                return Err(deferred_error("original execution DV repeats a file"));
+            }
+        }
+        (HashMap::new(), deferred)
+    } else {
+        let dvs_by_url: HashMap<_, _> = dv_stream
+            .try_filter_map(|(url, dv, num_records, cardinality)| {
+                ready(match dv {
+                    Some(mask) => validate_dv_mask(&mask, num_records, cardinality, &url)
+                        .map(|()| Some((url.to_string(), mask)))
+                        .map_err(DeltaTableError::from),
+                    None => Err(DeltaTableError::generic(
+                        "Invariant violation: DV task returned no selection vector",
+                    )),
+                })
             })
-        })
-        .try_collect()
-        .await?;
+            .try_collect()
+            .await?;
+        (dvs_by_url, HashSet::new())
+    };
     let dvs = remap_deletion_vectors_to_internal_file_ids(&files, dvs_by_url)?;
+    let mut execution_dvs = HashSet::new();
+    for (index, file) in files.iter().enumerate() {
+        if deferred_by_url.remove(file.file_url.as_str()) {
+            execution_dvs.insert(compact_internal_file_id(index));
+        }
+    }
+    if !deferred_by_url.is_empty() {
+        return Err(deferred_error(
+            "original execution DV has no selected file binding",
+        ));
+    }
 
     let metrics = ExecutionPlanMetricsSet::new();
     // A gauge, because a runtime filter can skip planned files.
@@ -465,6 +510,7 @@ async fn replay_files(
     files_scanned.add(stream.metrics.num_scanned);
 
     Ok(ReplayedScanFiles {
+        execution_dvs,
         files,
         transforms,
         dvs,
@@ -600,6 +646,7 @@ async fn get_data_scan_plan(
 ) -> Result<Arc<dyn ExecutionPlan>> {
     checkpoint(read_context.as_ref())?;
     let ReplayedScanFiles {
+        execution_dvs,
         files,
         transforms,
         dvs,
@@ -607,7 +654,7 @@ async fn get_data_scan_plan(
         metrics,
         ..
     } = replayed;
-    let has_deletion_vectors = !dvs.is_empty();
+    let has_deletion_vectors = !dvs.is_empty() || !execution_dvs.is_empty();
     let mut partition_stats = HashMap::new();
     let log_counts: Vec<_> = files.iter().map(|file| file.num_records).collect();
 
@@ -755,9 +802,27 @@ async fn get_data_scan_plan(
             .try_collect::<Vec<_>>()
             .await?;
         entries.extend(loaded);
-        DvExecutionState::Physical {
-            entries: Arc::new(entries),
-            physical_file_identities: Arc::new(identities),
+        if execution_dvs.is_empty() {
+            DvExecutionState::Physical {
+                entries: Arc::new(entries),
+                physical_file_identities: Arc::new(identities),
+            }
+        } else {
+            if entries.keys().any(|id| !identities.contains_key(id)) {
+                return Err(match &read_context {
+                    Some(context) => context.original_execution_dv_error(
+                        "original execution DV changed physical identity",
+                    ),
+                    None => DataFusionError::Execution(
+                        "original execution DV changed physical identity".to_owned(),
+                    ),
+                });
+            }
+            DvExecutionState::OriginalExecution {
+                entries: Arc::new(entries),
+                physical_file_identities: Arc::new(identities),
+                files: Arc::new(execution_dvs),
+            }
         }
     } else {
         DvExecutionState::NotPresent
@@ -1069,6 +1134,7 @@ async fn get_read_plan(
                 state,
                 DeltaFileSourceRequest {
                     store_url: &store_url,
+                    files: &files,
                     table_schema: &table_schema,
                     parquet_options: &pq_options,
                 },

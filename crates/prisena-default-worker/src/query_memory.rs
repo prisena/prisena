@@ -114,6 +114,12 @@ impl std::fmt::Display for QueryMemoryPool {
 }
 
 impl QueryMemoryPool {
+    /// Only the concrete Worker pool can authenticate its original Query
+    /// ledger/account. A matching name or current byte count is insufficient.
+    pub(crate) fn is_query_account(&self, actual: &QueryMemoryAccount) -> bool {
+        matches!(&self.account, MemoryAccount::Query(account) if account.is_same_account(actual))
+    }
+
     pub(crate) fn new(local: Arc<dyn MemoryPool>, account: QueryMemoryAccount) -> Self {
         Self {
             local,

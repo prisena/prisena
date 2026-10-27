@@ -619,8 +619,10 @@ fn replay_checkpoint<I: DeltaCheckpointInput>(
     }
     reducer.finish_checkpoint(input, meter)?;
     input.checkpoint().map_err(DeltaError::Input)?;
+    let state = reducer.checkpoint_state(input, meter)?;
     Ok(DeltaCheckpointRecipe {
         version: planned.version,
+        state,
         instance: planned.instance,
         format,
         members,

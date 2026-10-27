@@ -144,10 +144,19 @@ fn exact_listing_prior_refuses_one_less_before_listing_and_preserves_payload_cou
     let (access, input, _, _) = listed(false);
     let (_, current) = context(32 * 1024 * 1024);
     let listing = QueryTableReads::verification_listing_bytes(input.namespaces[0].limits).unwrap();
-    let required = p_controls(&current)
-        + QueryTableReads::control_bytes().unwrap()
-        + QueryTableReads::verification_error_bytes().unwrap()
-        + listing;
+    let (attempt, quote_allocations) = crate::funding_test_alloc::measure(|| {
+        QueryTableReads::required_verification_attempt_bytes(&input)
+    });
+    let attempt = attempt.unwrap();
+    assert_eq!(
+        quote_allocations.calls, 0,
+        "sealed input dimensions are borrowed"
+    );
+    assert_eq!(
+        attempt,
+        QueryTableReads::verification_error_bytes().unwrap() + listing
+    );
+    let required = p_controls(&current) + QueryTableReads::control_bytes().unwrap() + attempt;
     for p in [required - 1, required] {
         let (_, reads) = scope(&input, &current, p, limits(100));
         let before = access.lists.load(Ordering::Acquire);
@@ -181,6 +190,56 @@ fn exact_listing_prior_refuses_one_less_before_listing_and_preserves_payload_cou
             "stat/list are not Metadata or Data payload"
         );
     }
+}
+
+#[test]
+fn sealed_attempt_quote_excludes_discovery_and_reuses_sequential_listing_storage() {
+    let (discovery, input, _, _) = listed(true);
+    let (_, current) = context(32 * 1024 * 1024);
+    let attempt = QueryTableReads::required_verification_attempt_bytes(&input).unwrap();
+    assert_eq!(
+        attempt,
+        QueryTableReads::verification_error_bytes().unwrap()
+    );
+    let p = p_controls(&current) + QueryTableReads::control_bytes().unwrap() + attempt;
+    let (_, reads) = scope(&input, &current, p, limits(100));
+    let before = discovery.lists.load(Ordering::Acquire);
+    verify(&reads, &input).unwrap();
+    assert_eq!(discovery.lists.load(Ordering::Acquire), before);
+    drop(reads);
+
+    let (access, _old_input, _, runtime) = listed(false);
+    fs::create_dir(access.files.root.join("second-required")).unwrap();
+    fs::write(access.files.root.join("second-required/evidence"), b"v1").unwrap();
+    let mut capture =
+        TableInputCapture::from_access(access.clone(), runtime, TableInputLimits::default())
+            .unwrap();
+    for path in ["required", "second-required"] {
+        capture
+            .list(
+                LocalSourceDirectory::Descendant(Path::new(path)),
+                ObservationVerification::Required,
+                &mut || Ok(()),
+            )
+            .unwrap();
+    }
+    let input = capture.finish(&mut || Ok(())).unwrap();
+    let bodies = input
+        .namespaces
+        .iter()
+        .map(|namespace| QueryTableReads::verification_listing_bytes(namespace.limits).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(bodies.len(), 2);
+    let attempt = QueryTableReads::required_verification_attempt_bytes(&input).unwrap();
+    let error = QueryTableReads::verification_error_bytes().unwrap();
+    assert_eq!(attempt, error + bodies.iter().copied().max().unwrap());
+    assert!(attempt < error + bodies.iter().sum::<usize>());
+    let p = p_controls(&current) + QueryTableReads::control_bytes().unwrap() + attempt;
+    let (_, reads) = scope(&input, &current, p, limits(100));
+    let before = access.lists.load(Ordering::Acquire);
+    verify(&reads, &input).unwrap();
+    assert_eq!(access.lists.load(Ordering::Acquire), before + 2);
+    assert_eq!(reads.snapshot(), QueryReadSnapshot::default());
 }
 
 #[test]

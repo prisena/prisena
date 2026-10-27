@@ -54,7 +54,7 @@ use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
 
 pub use retention::{
     RetainedRows, RetainedValueOwner, RowRetainer, TabularRetention, empty_ipc_stream,
-    encode_ipc_stream,
+    encode_ipc_stream, write_ipc_stream,
 };
 
 // These are the hard maxima admitted by ADR-0142's validated Worker Job

@@ -553,7 +553,9 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 if matches!(&request, ValueRequest::FilePartition { .. }) {
                     &f.partition_values
                 } else {
-                    &f.tags
+                    f.tags
+                        .as_ref()
+                        .ok_or_else(|| failure("delta-value-file-tag-absent"))?
                 },
                 *entry,
                 *part,

@@ -44,8 +44,13 @@ impl ExpressionEvaluator {
     /// to see if this [`DataFile`] could possibly contain data that matches
     /// the scan's filter.
     pub(crate) fn eval(&self, data_file: &DataFile) -> Result<bool> {
-        let mut visitor = ExpressionEvaluatorVisitor::new(data_file.partition());
+        self.eval_partition(data_file.partition())
+    }
 
+    /// Evaluate the same original visitor against an already-held typed
+    /// partition. This borrows facts only; it creates no DataFile, source or I/O.
+    pub(crate) fn eval_partition(&self, partition: &Struct) -> Result<bool> {
+        let mut visitor = ExpressionEvaluatorVisitor::new(partition);
         visit(&mut visitor, &self.partition_filter)
     }
 }
@@ -266,6 +271,38 @@ mod tests {
         PartitionSpecRef, PrimitiveType, Schema, SchemaRef, Struct, Transform, Type,
         UnboundPartitionField,
     };
+
+    #[test]
+    fn borrowed_typed_partition_reuses_original_null_empty_unicode_visitor() {
+        let schema = Arc::new(
+            Schema::builder()
+                .with_fields([Arc::new(NestedField::optional(
+                    1000,
+                    "part_s",
+                    Type::Primitive(PrimitiveType::String),
+                ))])
+                .build()
+                .unwrap(),
+        );
+        for value in [None, Some(""), Some("分区-東")] {
+            let partition = Struct::from_iter([value.map(Literal::string)]);
+            let is_null = ExpressionEvaluator::new(
+                Reference::new("part_s")
+                    .is_null()
+                    .bind(schema.clone(), true)
+                    .unwrap(),
+            );
+            assert_eq!(is_null.eval_partition(&partition).unwrap(), value.is_none());
+            let keep = ExpressionEvaluator::new(
+                Reference::new("part_s")
+                    .is_null()
+                    .or(Reference::new("part_s").not_equal_to(Datum::string("")))
+                    .bind(schema.clone(), true)
+                    .unwrap(),
+            );
+            assert_eq!(keep.eval_partition(&partition).unwrap(), value != Some(""));
+        }
+    }
 
     fn create_partition_spec(r#type: PrimitiveType) -> Result<(PartitionSpecRef, SchemaRef)> {
         let schema = Schema::builder()

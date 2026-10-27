@@ -41,7 +41,7 @@ pub(crate) struct AddFields {
     pub partition_values: BTreeMap<String, Option<String>>,
     pub dv: Option<DvFields>,
     pub stats_raw: Option<String>,
-    pub tags: BTreeMap<String, Option<String>>,
+    pub tags: Option<BTreeMap<String, Option<String>>>,
     pub base_row_id: Option<u64>,
     pub default_row_commit_version: Option<u64>,
     pub clustering_provider: Option<String>,
@@ -459,7 +459,10 @@ pub(crate) fn from_json<I: DeltaInput>(
                 partition_values: required_map(o.remove("partitionValues"), "partition values")?,
                 dv: json_dv(o.remove("deletionVector"))?,
                 stats_raw: json::optional_string(&mut o, "stats", "add statistics")?,
-                tags: json::string_map(o.remove("tags"), "add tags")?,
+                tags: match o.remove("tags") {
+                    None | Some(Value::Null) => None,
+                    value => Some(json::string_map(value, "add tags")?),
+                },
                 base_row_id: json::optional_unsigned(&mut o, "baseRowId", "add")?,
                 default_row_commit_version: json::optional_unsigned(
                     &mut o,

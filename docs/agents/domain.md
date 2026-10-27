@@ -136,8 +136,17 @@ ADR-0225 selects the first HDFS 20-only GSSAPI algorithm policy.
 ADR-0226 selects the first ordinary closed-file HDFS observed-witness contract.
 ADR-0227 selects explicit HDFS Connection/mount/activation configuration.
 ADR-0228 selects the same-binary per-Job HDFS Reader and final-receipt boundary.
-The next provisional unreserved ID is ADR-0229; coordinate against current main
+ADR-0229 is reserved by the active [Integrate ordinary checked Delta and Iceberg query sources](https://github.com/prisena/prisena/pull/738) proposal.
+ADR-0230 records the owner-approved independent stock/GSS DataNode listener
+boundary; ordinary-server legacy permission never authorizes Prisena downgrade.
+The next provisional unreserved ID is ADR-0231; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
+
+[Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)
+records the separately gated source-free local LiveRead result owner and shared
+encoding companion. Its former Proposed ID0224 was renumbered to0229 after
+main allocated0224 to the Accepted HDFS policy. The accepted bodies and the
+historical proposal body are preserved; this numbering update enables no profile.
 [ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
 owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
 Consult it before changing HDFS client selection, library delivery or protection
@@ -166,3 +175,5 @@ reap receipt. They partially refine ADR-0155/0167/0224/0226 without rewriting
 earlier bodies; role/acquisition/loading/native gates remain unimplemented. Token-only task #769
 is off the selected route, not passed; research/component checks create no root
 dependency, production deployment authority or application/native capability.
+
+[ADR-0230](../decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](../HDFS_CONTROLLED_DATANODE.md) select separate stock/GSS listeners, fixed GSS READ_BLOCK dispatch, explicit endpoint mapping and shared server resource/startup/shutdown ownership. They preserve the client20-only/no-fallback and Reader contracts; the new server cohort is unimplemented and unqualified.

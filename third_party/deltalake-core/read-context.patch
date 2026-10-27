@@ -1,6 +1,6 @@
 --- a/src/delta_datafusion/mod.rs
 +++ b/src/delta_datafusion/mod.rs
-@@ -99,7 +99,13 @@
+@@ -99,7 +99,14 @@
  mod session;
  pub use session::SessionFallbackPolicy;
  pub(crate) use session::{SessionResolveContext, resolve_session_state};
@@ -9,14 +9,15 @@
 +mod read_context;
  mod table_provider;
 +pub use read_context::{
-+    DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
++    DeltaBatchProjectionPayment, DeltaDeletionVectorReadMode, DeltaDvMaskView, DeltaFileSource,
++    DeltaFileSourceRequest, DeltaInputBatchPolicy, DeltaMetadataActivity, DeltaReadContext,
 +};
  pub(crate) mod utils;
  
  impl From<DeltaTableError> for DataFusionError {
 --- a/src/delta_datafusion/native_layout.rs
 +++ b/src/delta_datafusion/native_layout.rs
-@@ -0,0 +1,1469 @@
+@@ -0,0 +1,2410 @@
 +//! Pure requested-Layout components for the closed native reconciled profile.
 +//! No pool, constructor, registry, I/O or user-derived global cache lives here.
 +//! Component arithmetic does not itself grant source/provider/row authority.
@@ -467,6 +468,41 @@
 +        })
 +    }
 +}
++impl ReconciledInputLayout {
++    /// Selected zero-through-sixteen-Add direct constructor prefix. The older public
++    /// seven-component calculator stays unchanged. With no Add, reconciled.rs
++    /// skips every scan_value/StructData row and the entire create_many builder
++    /// branch, including private ARROW_HANDLER access; those three seed terms
++    /// are therefore zero rather than unused one-row funding headroom.
++    pub fn direct_constructor_components(self) -> R<ReconciledConstructorLayout> {
++        if self.active_adds > 16
++            || !(1..=64).contains(&self.recipe_members)
++            || self.partition_columns > 1
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        self.direct_components()
++    }
++    /// Source-reflected counterpart for an actual complete checkpoint recipe.
++    /// Counters must come from the caller's original captured recipe; no caller
++    /// dimensions alone grant source/row or original-payment authority.
++    pub fn checkpoint_constructor_components(
++        self,
++        recipe: CheckpointRecipeLayout,
++    ) -> R<ReconciledConstructorLayout> {
++        recipe.validate(self)?;
++        self.direct_components()
++    }
++    fn direct_components(self) -> R<ReconciledConstructorLayout> {
++        let mut parts = self.constructor_components()?;
++        if self.active_adds == 0 {
++            parts.canonical_scalars = 0;
++            parts.seed_payload = 0;
++            parts.seed_controls = 0;
++        }
++        Ok(parts)
++    }
++}
 +fn slice_arc_bytes<T>(count: usize) -> R<usize> {
 +    let body = Layout::array::<T>(count).map_err(|_| NativeLayoutError::Arithmetic)?;
 +    arc_layout(body)
@@ -548,6 +584,34 @@
 +        shape.schema_storage()?,
 +        mul(3 * 22, arrow_buffer_control()?)?,
 +    ])
++}
++
++/// Format-owned requests in one actual Delta stream-construction prefix.
++/// This excludes the child DataFusion executor and every decoded row buffer.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct NativeExecutionParts {
++    /// Actual DeltaScanStream Box payload.
++    pub stream_box: usize,
++    /// Clone of this plan's actual synthetic file-ID String.
++    pub file_id_string: usize,
++    /// Six Metric Arcs, four Count/Time Arcs and two Timestamp Arcs.
++    pub metric_records: usize,
++    /// Source-derived shared metric Vec request-history upper.
++    pub metric_slots: usize,
++    /// Default then Delta-specific schema-adapter factory Arc requests.
++    pub schema_factories: usize,
++    /// Checked sum of the independent requests above.
++    pub total: usize,
++}
++
++/// Initial pointer backing requested by the fresh format metric registry.
++/// Its Metric/Gauge controls are separately included in metadata components.
++pub fn native_metadata_metric_slots_bytes() -> R<usize> {
++    datafusion_layout::initial_metric_slots()
++}
++
++pub(crate) fn native_execution_metric_parts(ordinal: usize) -> R<[usize; 2]> {
++    datafusion_layout::execution_metrics(ordinal)
 +}
 +
 +/// Actual core-owned control Layouts. Dynamic Vec/Map/string storage remains
@@ -654,6 +718,7 @@
 +    /// iterator Box, StateInfo Arc, transform Vec/Arc, evaluators, metrics,
 +    /// schema clones, expressions, maps, strings, per-row metadata, dedup.
 +    /// This does not include Arrow evaluation, core/native or channel costs.
++    /// Legacy alignment<=8 kernel request families; this is not a total caller bill.
 +    pub fn kernel_components(self) -> R<[usize; 12]> {
 +        self.validate()?;
 +        let c = foreign::components(&self)?;
@@ -674,6 +739,58 @@
 +    }
 +}
 +
++/// Sealed NoDV/NoStats metadata source parts on the actual native align16
++/// cohort. These parts still exclude native context/engine, physical planning,
++/// source/producer controls, first errors and the caller's full P/W bill.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct NativeMetadataKernelParts {
++    /// The twelve source-owned kernel families, in the legacy documented order.
++    pub kernel: [usize; 12],
++    /// StateInfo independently calls StructField::make_physical for each
++    /// ordinary flat field. Each fresh MakePhysical pushes one &str path into
++    /// its own cap4 Vec. It does not enter a root Struct, so sibling stack stays
++    /// empty. Existing schema/string envelopes do not pay this request family.
++    pub physical_field_paths: usize,
++    /// The later ScanFile visitor's independent raw partition map and its
++    /// original UTF-8 key/value copies; not borrowed from DF stats or C.
++    pub scan_file_partition_map: usize,
++}
++impl ReconciledInputLayout {
++    /// Sealed native Expr/Scalar-align16 metadata families and independent
++    /// StateInfo paths; grants no complete planning/execution or row authority.
++    pub fn native_metadata_kernel_components(self) -> R<NativeMetadataKernelParts> {
++        self.metadata_kernel_parts(foreign::native_components(&self)?)
++    }
++    /// Same selected native families for an explicitly validated original
++    /// checkpoint/base-plus-tail recipe; JSON-only entry keeps its own domain.
++    pub fn checkpoint_metadata_kernel_components(
++        self,
++        recipe: CheckpointRecipeLayout,
++    ) -> R<NativeMetadataKernelParts> {
++        self.metadata_kernel_parts(foreign::checkpoint_components(&self, recipe)?)
++    }
++    fn metadata_kernel_parts(self, c: foreign::ForeignComponents) -> R<NativeMetadataKernelParts> {
++        Ok(NativeMetadataKernelParts {
++            kernel: [
++                c.kernel_scan_arc,
++                c.opaque_iterator_box,
++                c.state_info_arc,
++                c.transform_spec_arc_and_vec,
++                c.evaluator_arcs,
++                c.metrics_arc,
++                c.schema_payload,
++                c.expression_payload,
++                c.map_payload,
++                c.string_payload,
++                c.row_metadata_payload,
++                c.dedup_table,
++            ],
++            physical_field_paths: mul(self.fields, array::<&str>(4)?)?,
++            scan_file_partition_map: foreign::scan_file_partition_map(&self)?,
++        })
++    }
++}
++
 +impl ReconciledInputLayout {
 +    /// Concrete DF55.1 components in this order: per-scan control/dynamic,
 +    /// per-execution control/dynamic, one metrics set, one metric record/value.
@@ -682,6 +799,38 @@
 +    pub fn datafusion_components(self) -> R<[usize; 6]> {
 +        self.validate()?;
 +        let c = datafusion_layout::components(&self, &core_controls()?)?;
++        Ok([
++            c.scan_controls,
++            c.scan_dynamic,
++            c.execution_controls,
++            c.execution_dynamic,
++            c.metric_set,
++            c.metric_record,
++        ])
++    }
++    /// Native DF ScalarValue/EquivalenceClass-align16 projection components.
++    /// This narrow 0..16-Add recipe grants no complete caller or row authority.
++    pub fn native_metadata_datafusion_components(self) -> R<[usize; 6]> {
++        self.validate()?;
++        self.metadata_datafusion_parts(datafusion_layout::native_components(
++            &self,
++            &core_controls()?,
++        )?)
++    }
++    /// Native checkpoint metadata uses the same actual DF types and source
++    /// families, with separate checked recipe geometry; no global gate changes.
++    pub fn checkpoint_metadata_datafusion_components(
++        self,
++        recipe: CheckpointRecipeLayout,
++    ) -> R<[usize; 6]> {
++        self.validate()?;
++        self.metadata_datafusion_parts(datafusion_layout::checkpoint_components(
++            &self,
++            &core_controls()?,
++            recipe,
++        )?)
++    }
++    fn metadata_datafusion_parts(self, c: datafusion_layout::Components) -> R<[usize; 6]> {
 +        Ok([
 +            c.scan_controls,
 +            c.scan_dynamic,
@@ -983,8 +1132,12 @@
 +                    arc_bytes::<arrow::datatypes::Schema>()?,
 +                    size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
 +                    // Scalar.to_array uses make_builder(String, run_rows). Initial
-+                    // byte capacity is1024, growing old+new <=2048+256*rows;
-+                    // offset capacity rows+1, bitmap <=64+rows. Each finished
++                    // byte Vec capacity starts1024. RawVec amortized growth
++                    // takes max(old*2, required); its request history sums to
++                    // <=2048+4*value_bytes*run_rows (no per-value64B rounding).
++                    // The one nullable partition's actual UTF-8 bytes come from
++                    // this original input; no fixed per-row string bound exists.
++                    // Offset capacity rows+1, bitmap <=64+rows. Each finished
 +                    // buffer owns its actual Arrow control; reset offsets use4i32.
 +                    size_of::<StringBuilder>(),
 +                    arc_bytes::<StringArray>()?,
@@ -996,7 +1149,7 @@
 +                    16,
 +                ])?,
 +            )?;
-+            variable = 256 + 4 + 1;
++            variable = add(mul(4, self.partition_value_bytes)?, 4 + 1)?;
 +        }
 +        Ok([fixed, variable])
 +    }
@@ -1174,6 +1327,14 @@
 +            == tracing::level_filters::LevelFilter::OFF
 +        && tracing::log::max_level() == tracing::log::LevelFilter::Off
 +}
++/// Current selected tracing/log filters only. This does not inspect a dispatcher
++/// or certify a constructor caller; native code must separately prove its actual
++/// NoSubscriber and stable no-setter call tree. The legacy ever-flag gate above
++/// intentionally retains its stronger historical refusal.
++pub fn direct_constructor_trace_filters_off() -> bool {
++    tracing::level_filters::LevelFilter::current() == tracing::level_filters::LevelFilter::OFF
++        && tracing::log::max_level() == tracing::log::LevelFilter::Off
++}
 +fn array<T>(n: usize) -> R<usize> {
 +    Layout::array::<T>(n)
 +        .map(|layout| layout.size())
@@ -1267,7 +1428,7 @@
 +}
 +
 +/// The direct legacy constructor additions, under the private caller's original
-+/// one V0 commit, one Add, flat5/empty-field-metadata/empty-configuration profile.
++/// one V0 commit, zero-or-one Add, flat5/empty-field-metadata/empty-configuration profile.
 +/// These are candidate source parts: actual allocator/target qualification is
 +/// independent and must precede use outside the test-support fixture.
 +#[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1305,13 +1466,146 @@
 +    /// All original/cloned recipe Vec, ParsedLogPath string and URL work.
 +    /// Replaces, rather than supplements, the old partial `recipe` component.
 +    pub recipe_and_url: usize,
-+    /// One serde stream scratch shared by shallow ignored-value/identifier work.
++    /// Independent serde scratch for each selected original active Add line.
 +    pub tags_presence_scratch: usize,
++    /// Escaped original JSON path may need one Cow-owned String per Add; the
++    /// sum of decoded token lengths cannot exceed aggregate held JSON bytes.
++    pub tags_path_strings: usize,
 +    /// User logical Arrow conversion and the second physical schema.
 +    pub provider_schema: usize,
 +    /// Actual official provider ArcInner; excludes all scan/plan/stream controls.
 +    pub provider_arc: usize,
 +}
++/// Actual checkpoint naming families plus original tail/sidecar dimensions.
++/// Reflection only; no source, payment, publication or row authority.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct CheckpointRecipeLayout {
++    /// Original contiguous JSON tail commits (zero for a base-only recipe).
++    pub json_files: usize,
++    /// Original classic single-part Parquet checkpoint root (zero or one).
++    pub classic_parts: usize,
++    /// All original numbered Parquet parts, in their captured part order.
++    pub multipart_parts: usize,
++    /// Original UUID JSON checkpoint root (zero or one).
++    pub uuid_json_parts: usize,
++    /// Original UUID Parquet checkpoint root (zero or one).
++    pub uuid_parquet_parts: usize,
++    /// Held Required sidecars; not parsed checkpoint roots or commits.
++    pub sidecars: usize,
++    /// Active Adds whose original source row is JSON, including an inline root.
++    pub json_origin_adds: usize,
++}
++impl CheckpointRecipeLayout {
++    fn roots(self) -> R<usize> {
++        sum([
++            self.classic_parts,
++            self.multipart_parts,
++            self.uuid_json_parts,
++            self.uuid_parquet_parts,
++        ])
++    }
++    fn validate(self, input: ReconciledInputLayout) -> R<()> {
++        let roots = self.roots()?;
++        let kinds = usize::from(self.classic_parts != 0)
++            + usize::from(self.multipart_parts != 0)
++            + usize::from(self.uuid_json_parts != 0)
++            + usize::from(self.uuid_parquet_parts != 0);
++        if self.json_files > 64
++            || !(1..=32).contains(&roots)
++            || self.sidecars > 32
++            || kinds != 1
++            || self.classic_parts > 1
++            || self.uuid_json_parts > 1
++            || self.uuid_parquet_parts > 1
++            || sum([roots, self.json_files, self.sidecars])? != input.recipe_members
++            || input.recipe_members > 128
++            || self.json_origin_adds > input.active_adds
++            || input.active_adds > 16
++            || input.partition_columns > 1
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        Ok(())
++    }
++    fn bytes(self, canonical_root_bytes: usize) -> R<usize> {
++        let root = add(mul(3, canonical_root_bytes)?, 8)?;
++        let log_root = add(root, "_delta_log/".len())?;
++        let json = "_delta_log/00000000000000000000.json".len();
++        let classic = "_delta_log/00000000000000000000.checkpoint.parquet".len();
++        let multipart =
++            "_delta_log/00000000000000000000.checkpoint.0000000001.0000000032.parquet".len();
++        let uuid_json =
++            "_delta_log/00000000000000000000.checkpoint.11111111-1111-4111-8111-111111111111.json"
++                .len();
++        let uuid_parquet="_delta_log/00000000000000000000.checkpoint.11111111-1111-4111-8111-111111111111.parquet".len();
++        let families = [
++            (self.json_files, json, 1usize, 3usize),
++            (self.classic_parts, classic, 2, 7),
++            (self.multipart_parts, multipart, 4, 7),
++            (self.uuid_json_parts, uuid_json, 3, 4),
++            (self.uuid_parquet_parts, uuid_parquet, 3, 7),
++        ];
++        let mut joins = 0usize;
++        let mut url_clones = 0usize;
++        let mut names = 0usize;
++        let mut suffixes = 0usize;
++        for (count, path, suffix, extension) in families {
++            let url = add(root, path)?;
++            joins = add(joins, mul(count, vec_peak::<u8>(path, url)?)?)?;
++            url_clones = add(url_clones, mul(mul(2, count)?, url)?)?; // core clone + core reparse
++            names = add(
++                names,
++                mul(mul(3, count)?, add(path - "_delta_log/".len(), extension)?)?,
++            )?; // original/clone/reparse
++            suffixes = add(suffixes, mul(mul(2, count)?, vec_peak::<&str>(0, suffix)?)?)?;
++        }
++        let latest = usize::from(self.json_files != 0);
++        // Only genuine tail commits create a latest duplicate. A base-only
++        // checkpoint never acquires a fictitious commit/Version0.
++        url_clones = add(url_clones, mul(mul(3, latest)?, add(root, json)?)?)?;
++        names = add(
++            names,
++            mul(
++                mul(3, latest)?,
++                "00000000000000000000.json".len() + "json".len(),
++            )?,
++        )?;
++        suffixes = add(suffixes, mul(latest, vec_peak::<&str>(0, 1)?)?)?;
++        let parsed = add(self.roots()?, self.json_files)?;
++        sum([
++            mul(
++                2,
++                Layout::array::<delta_kernel::path::ParsedLogPath>(parsed)
++                    .map_err(|_| NativeLayoutError::Arithmetic)?
++                    .size(),
++            )?,
++            "file:///".len(),
++            vec_peak::<u8>("file:///".len(), root)?,
++            vec_peak::<u8>(0, root)?,
++            canonical_root_bytes,
++            joins,
++            url_clones,
++            names,
++            suffixes,
++            // Locked buoyant_kernel0.28.1 parse_path_part::<String> makes this
++            // temporary36B UUID value in original AND core reparse, even though
++            // ParsedLogPath::file_type retains no UUID String.
++            mul(
++                mul(2, add(self.uuid_json_parts, self.uuid_parquet_parts)?)?,
++                36,
++            )?,
++            mul(2, vec_peak::<u8>("_delta_log/".len(), log_root)?)?,
++            log_root,
++            mul(2, root)?,
++        ])
++    }
++}
++#[derive(Clone, Copy)]
++enum DirectRecipe {
++    Json,
++    Checkpoint(CheckpointRecipeLayout),
++}
++
 +impl ReconciledInputLayout {
 +    /// No Snapshot, provider, engine, source read or subscriber is constructed.
 +    /// Fixed schema caches used by constructor_components must be inventoried
@@ -1321,9 +1615,39 @@
 +        canonical_root_bytes: usize,
 +        log_bytes: usize,
 +    ) -> R<DirectConstructorAdditions> {
++        self.direct_additions_for_recipe(canonical_root_bytes, log_bytes, DirectRecipe::Json)
++    }
++    /// Actual checkpoint counterpart, with the same source-owned request
++    /// families and exact naming/clone history. Sidecars are held evidence,
++    /// never manufactured ParsedLogPaths or another metadata decoder.
++    pub fn checkpoint_constructor_additions(
++        self,
++        canonical_root_bytes: usize,
++        json_bytes: usize,
++        recipe: CheckpointRecipeLayout,
++    ) -> R<DirectConstructorAdditions> {
++        recipe.validate(self)?;
++        self.direct_additions_for_recipe(
++            canonical_root_bytes,
++            json_bytes,
++            DirectRecipe::Checkpoint(recipe),
++        )
++    }
++    fn direct_additions_for_recipe(
++        self,
++        canonical_root_bytes: usize,
++        log_bytes: usize,
++        recipe_kind: DirectRecipe,
++    ) -> R<DirectConstructorAdditions> {
 +        self.validate()?;
-+        if self.active_adds != 1
-+            || self.recipe_members != 1
++        match recipe_kind {
++            DirectRecipe::Json if !(1..=64).contains(&self.recipe_members) => {
++                return Err(NativeLayoutError::Profile);
++            }
++            DirectRecipe::Checkpoint(recipe) => recipe.validate(self)?,
++            DirectRecipe::Json => {}
++        }
++        if self.active_adds > 16
 +            || self.partition_columns > 1
 +            || canonical_root_bytes > 4096
 +            || canonical_root_bytes == 0
@@ -1342,6 +1666,11 @@
 +            return Err(NativeLayoutError::Platform);
 +        }
 +        let scratch = direct_constructor_scratch(self)?;
++        // The zero-row reconciled import still builds metadata/configuration,
++        // but never constructs canonical rows or calls Arrow create_many.
++        let seed = self.active_adds; // exact selected count0..16, never a grant
++        let batch = usize::from(seed != 0);
++
 +        let scalar_layouts = direct_constructor_scalar_layouts(self.map_entries)?;
 +        // reconciled::scan_value collects five Result<Scalar>s. GenericShunt
 +        // exposes lower hint0; selected Vec grows4->8 at the fifth value.
@@ -1388,7 +1717,7 @@
 +                vec_peak::<ArrayRef>(0, 2)?,
 +            ])?,
 +        )?;
-+        let row_value_references = Layout::array::<&[Scalar]>(1)
++        let row_value_references = Layout::array::<&[Scalar]>(seed)
 +            .map_err(|_| NativeLayoutError::Arithmetic)?
 +            .size();
 +        let metadata_partition_vectors = mul(
@@ -1402,41 +1731,50 @@
 +        let root = add(mul(3, canonical_root_bytes)?, 8)?;
 +        let log_root = add(root, "_delta_log/".len())?;
 +        let member = add(root, "_delta_log/00000000000000000000.json".len())?;
++        let n = self.recipe_members;
 +        let urls = sum([
-+            // Literal file:/// parse, one cloned/root-mutated URL; one decode
-+            // scratch and stripped object_store Path owned String. No FS calls.
++            // One canonical root parser/mutation/decode and object-store Path.
 +            "file:///".len(),
 +            vec_peak::<u8>("file:///".len(), root)?,
 +            vec_peak::<u8>(0, root)?,
 +            canonical_root_bytes,
-+            // Three Url::join parser serializations: original member, original
-+            // log root, and core root/recipe comparison. Their source growth
-+            // upper includes every requested realloc and old/new coexistence.
-+            vec_peak::<u8>("_delta_log/00000000000000000000.json".len(), member)?,
++            // Each original selected member gets its own Url::join history.
++            mul(
++                n,
++                vec_peak::<u8>("_delta_log/00000000000000000000.json".len(), member)?,
++            )?,
++            // Native log root and core root/recipe comparison, independent of N.
 +            mul(2, vec_peak::<u8>("_delta_log/".len(), log_root)?)?,
-+            // Five member URL clones: original latest duplicate, two listed
-+            // clones and two per-member reparse FileMeta clones.
-+            mul(5, member)?,
++            // Native latest1; core listed clone(N+1); per-member reparse(N+1).
++            mul(add(mul(2, n)?, 3)?, member)?,
 +            log_root,
-+            // TableConfiguration plus MaterializedFiles::identity root clones.
++            // TableConfiguration and MaterializedFiles identity root clones.
 +            mul(2, root)?,
 +        ])?;
 +        let recipe = sum([
-+            // Original and core-cloned one-member Vec; latest is inline in the
-+            // already-quoted LogSegment/Snapshot controls, not another Vec.
++            // Exact original N-member Vec and core listed Vec clone. Latest
++            // remains inline in already-quoted LogSegment/Snapshot controls.
 +            mul(
 +                2,
-+                Layout::array::<delta_kernel::path::ParsedLogPath>(1)
++                Layout::array::<delta_kernel::path::ParsedLogPath>(n)
 +                    .map_err(|_| NativeLayoutError::Arithmetic)?
 +                    .size(),
 +            )?,
-+            // Six owned filename+extension sets across the initial parse,
-+            // original duplicate, two listed clones and two reparse results.
-+            mul(6, "00000000000000000000.json".len() + "json".len())?,
-+            // Each of the three actual parses collects one suffix &str.
-+            mul(3, vec_peak::<&str>(0, 1)?)?,
++            // Original N, native latest1, listed clone N+1, reparse N+1.
++            mul(
++                add(mul(3, n)?, 3)?,
++                "00000000000000000000.json".len() + "json".len(),
++            )?,
++            // Original N parses plus core reparse N+1 each collect a suffix Vec.
++            mul(add(mul(2, n)?, 1)?, vec_peak::<&str>(0, 1)?)?,
 +            urls,
 +        ])?;
++        let (recipe, json_adds) = match recipe_kind {
++            DirectRecipe::Json => (recipe, self.active_adds),
++            DirectRecipe::Checkpoint(layout) => {
++                (layout.bytes(canonical_root_bytes)?, layout.json_origin_adds)
++            }
++        };
 +        let f = self.fields;
 +        let provider_schema = sum([
 +            // Kernel try_collect<Vec<Field>>, Fields conversion pointer work,
@@ -1454,11 +1792,18 @@
 +            // grows independently while Arrow's later data Vec also exists.
 +            // Every original UTF-8 byte expands by at most3; count this full
 +            // selected String request history, not the Arrow payload budget.
-+            encoded_path_scalar: vec_peak::<u8>(0, mul(3, self.path_bytes)?)?,
++            encoded_path_scalar: if seed <= 1 {
++                vec_peak::<u8>(0, mul(3, self.path_bytes)?)?
++            } else {
++                // A separate PercentEncode::to_string per Add. Summing the
++                // selected min-cap8 old/new envelope gives 16*A +12*sum(path),
++                // so many short names cannot borrow one aggregated Vec's minimum.
++                add(mul(16, seed)?, mul(12, self.path_bytes)?)?
++            },
 +            configuration_partition_sets: scratch.partition_sets,
 +            physical_rewrite_scratch: scratch.physical_rewrite,
 +            column_default_walk: scratch.column_defaults,
-+            canonical_field_vectors: scratch.canonical_fields,
++            canonical_field_vectors: mul(seed, scratch.canonical_fields)?,
 +            // Four old canonical deep-clone envelopes contain eight MapType
 +            // Boxes/name Strings. Successful tags=None creates nine Boxes:
 +            // row fields2, constants fields2, tags Null1, nested validation2,
@@ -1466,29 +1811,626 @@
 +            // tags=Some instead has eight Boxes and two inline map names.
 +            // Thus every success needs at most one extra Box and two fixed
 +            // "map" name Strings. Do not spend unused IndexMap carrier bytes.
-+            canonical_validation_types: add(
-+                size_of::<delta_kernel::schema::MapType>(),
-+                mul(2, "map".len())?,
++            canonical_validation_types: mul(
++                seed,
++                add(
++                    size_of::<delta_kernel::schema::MapType>(),
++                    mul(2, "map".len())?,
++                )?,
 +            )?,
-+            constants_scalar_vector,
-+            seed_field_references,
-+            nested_array_references,
-+            map_finish_field_arcs,
-+            map_finish_name_strings,
-+            map_finish_fields_slices,
-+            map_finish_vectors,
++            constants_scalar_vector: mul(seed, constants_scalar_vector)?,
++            seed_field_references: mul(batch, seed_field_references)?,
++            nested_array_references: mul(batch, nested_array_references)?,
++            map_finish_field_arcs: mul(batch, map_finish_field_arcs)?,
++            map_finish_name_strings: mul(batch, map_finish_name_strings)?,
++            map_finish_fields_slices: mul(batch, map_finish_fields_slices)?,
++            map_finish_vectors: mul(batch, map_finish_vectors)?,
 +            row_value_references,
 +            metadata_partition_vectors,
 +            recipe_and_url: recipe,
-+            tags_presence_scratch: vec_peak::<u8>(0, log_bytes)?,
++            // A separate SliceRead parser for each active Add's own physical
++            // source line. Sum of selected line lengths <= aggregate log bytes;
++            // per-line min-cap8 old/new histories cannot borrow one Vec minimum.
++            tags_presence_scratch: if json_adds == 0 {
++                0
++            } else {
++                add(mul(16, json_adds)?, mul(4, log_bytes)?)?
++            },
++            tags_path_strings: if json_adds == 0 { 0 } else { log_bytes },
 +            provider_schema,
 +            provider_arc: arc_layout(next[0])?,
 +        })
 +    }
 +}
++
++/// Original held DV dimensions only, never a source/admission token.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct ExecutionDvInputLayout {
++    /// Actual DV-bearing Adds, at most the actual active Add count.
++    pub vectors: usize,
++    /// Sum of original encoded inline/UUID path strings.
++    pub path_bytes: usize,
++}
++/// Additional original DV Scalar containers; builder payload is selected in
++/// execution_dv_constructor_components, not paid again by this structure.
++#[derive(Clone, Copy, Debug)]
++pub struct ExecutionDvConstructorParts {
++    /// New five-value Result collect: independent cap4 and cap8 bodies.
++    pub scalar_vectors: usize,
++    /// Original DV fields Vec5 and Scalar::Struct.data_type's separate Vec5.
++    pub field_vectors: usize,
++    /// Original DV StructData fields clone these actual five canonical names.
++    pub field_names: usize,
++}
++impl ExecutionDvInputLayout {
++    fn validate(self, input: ReconciledInputLayout) -> R<()> {
++        if self.vectors > input.active_adds
++            || self.path_bytes > 32768
++            || self.vectors == 0 && self.path_bytes != 0
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        Ok(())
++    }
++}
++impl ReconciledInputLayout {
++    /// Direct original-DV constructor counterpart. Other original seven-term
++    /// families retain their documented source geometry; the two actual DV
++    /// StringBuilder data extents replace their null-only payload branches.
++    pub fn execution_dv_constructor_components(
++        self,
++        recipe: Option<CheckpointRecipeLayout>,
++        dv: ExecutionDvInputLayout,
++    ) -> R<ReconciledConstructorLayout> {
++        dv.validate(self)?;
++        let mut parts = match recipe {
++            Some(recipe) => self.checkpoint_constructor_components(recipe)?,
++            None => self.direct_constructor_components()?,
++        };
++        let a = self.active_adds;
++        parts.seed_payload = if a == 0 {
++            0
++        } else {
++            sum([
++                string_builder(a, a, mul(3, self.path_bytes)?)?,
++                string_builder(a, a, self.stats_bytes)?,
++                string_builder(a, a, dv.vectors)?,
++                string_builder(a, a, dv.path_bytes)?,
++                string_builder(a, a, 0)?,
++                string_builder(a, self.partition_entries, self.partition_key_bytes)?,
++                string_builder(a, self.partition_entries, self.partition_value_bytes)?,
++                string_builder(a, self.tag_entries, self.tag_key_bytes)?,
++                string_builder(a, self.tag_entries, self.tag_value_bytes)?,
++                mul(5, primitive_builder::<i64>(a)?)?,
++                mul(2, primitive_builder::<i32>(a)?)?,
++                mul(2, add(mul(add(a, 1)?, 4)?, bitmap(a, a)?)?)?,
++                mul(2, bitmap(a, a)?)?,
++            ])?
++        };
++        Ok(parts)
++    }
++    /// The additional entered Scalar/field Vec requests for a genuine DV. The
++    /// outer type validation's canonical DV StructType IndexMap/name clone is
++    /// the same old source family as Null(DVType). DV Some additionally clones
++    /// its temporary fields Vec before constructing that type; pay it here.
++    pub fn execution_dv_constructor_parts(
++        self,
++        dv: ExecutionDvInputLayout,
++    ) -> R<ExecutionDvConstructorParts> {
++        self.validate()?;
++        dv.validate(self)?;
++        let schema = delta_kernel::scan::scan_row_schema();
++        let DataType::Struct(fields) = schema
++            .field("deletionVector")
++            .ok_or(NativeLayoutError::Platform)?
++            .data_type()
++        else {
++            return Err(NativeLayoutError::Platform);
++        };
++        if fields.fields().len() != 5 {
++            return Err(NativeLayoutError::Platform);
++        }
++        let names = fields
++            .fields()
++            .try_fold(0usize, |n, field| add(n, field.name.len()))?;
++        Ok(ExecutionDvConstructorParts {
++            scalar_vectors: mul(dv.vectors, add(array::<Scalar>(4)?, array::<Scalar>(8)?)?)?,
++            field_vectors: mul(dv.vectors, mul(2, array::<StructField>(5)?)?)?,
++            field_names: mul(dv.vectors, names)?,
++        })
++    }
++}
++
++impl ReconciledInputLayout {
++    /// Original flat transform controls, plus the one real DV row-number column
++    /// and its additional remove_column SchemaBuilder. The Boolean filter's
++    /// copied payload is separately paid from the authenticated actual batch.
++    /// This pure scheduling dimension grants no deletion-vector authority.
++    pub fn flat_dv_or_no_dv_transform_components(self, dv: bool) -> R<[usize; 2]> {
++        let mut parts = self.flat_row_transform_components()?;
++        if !dv {
++            return Ok(parts);
++        }
++        let original_width = add(self.fields, 1)?;
++        let width = add(original_width, 1)?;
++        let max_array = [
++            arc_bytes::<arrow::array::BooleanArray>()?,
++            arc_bytes::<Int32Array>()?,
++            arc_bytes::<Int64Array>()?,
++            arc_bytes::<StringArray>()?,
++            arc_bytes::<arrow::array::BinaryArray>()?,
++            arc_bytes::<arrow::array::DictionaryArray<arrow::datatypes::UInt16Type>>()?,
++        ]
++        .into_iter()
++        .max()
++        .ok_or(NativeLayoutError::Profile)?;
++        let run_vec_delta = vec_peak::<ArrayRef>(0, width)?
++            .checked_sub(vec_peak::<ArrayRef>(0, original_width)?)
++            .ok_or(NativeLayoutError::Arithmetic)?;
++        parts[0] = add(
++            parts[0],
++            sum([
++                max_array,
++                run_vec_delta,
++                vec_peak::<arrow::datatypes::FieldRef>(0, width)?,
++                slice_arc_bytes::<arrow::datatypes::FieldRef>(original_width)?,
++                arc_bytes::<arrow::datatypes::Schema>()?,
++            ])?,
++        )?;
++        Ok(parts)
++    }
++}
++
++/// Extra source families entered only by original-execution DVs. None of these
++/// terms is borrowed from the old empty-DV/NoStats metadata proof.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct ExecutionDvPlanningParts {
++    /// Two actual descriptor-path reads: kernel ScanFileVisitor and core view.
++    pub descriptor_strings: usize,
++    /// Deferred URL markers, URL/compact-ID sets and their live payloads.
++    pub deferred_sets: usize,
++    /// Original no-mask entries and actual per-file physical identities.
++    pub physical_dv_state: usize,
++    /// True RowNumber Field/extension metadata, Fields and additional Schema.
++    pub virtual_schema: usize,
++}
++impl ReconciledInputLayout {
++    /// Source-only planning additions for the sealed original-execution mode.
++    /// <=16 marker messages use the same actual tuple and first32-slot block
++    /// already prepaid by CoreControls. No DV task is spawned or mask decoded;
++    /// the independent block proof does not authorize the stock async DV route.
++    pub fn execution_dv_planning_components(
++        self,
++        dv: ExecutionDvInputLayout,
++    ) -> R<ExecutionDvPlanningParts> {
++        self.validate()?;
++        dv.validate(self)?;
++        if dv.vectors == 0 {
++            return Ok(ExecutionDvPlanningParts {
++                descriptor_strings: 0,
++                deferred_sets: 0,
++                physical_dv_state: 0,
++                virtual_schema: 0,
++            });
++        }
++        let a = self.active_adds;
++        let d = dv.vectors;
++        let urls = add(mul(a, self.root_url_bytes)?, mul(3, self.path_bytes)?)?;
++        let entry = foreign::foreign_fields([
++            Layout::new::<Option<Vec<bool>>>(),
++            Layout::new::<Option<u64>>(),
++        ])?;
++        let entry_bucket = foreign::foreign_fields([Layout::new::<String>(), entry])?;
++        let identity = foreign::foreign_fields([
++            Layout::new::<datafusion::execution::object_store::ObjectStoreUrl>(),
++            Layout::new::<object_store::ObjectMeta>(),
++        ])?;
++        let identity_bucket = foreign::foreign_fields([Layout::new::<String>(), identity])?;
++        let entries = mul(2, hash_bytes(a, entry_bucket.size(), entry_bucket.align())?)?;
++        let identities = mul(
++            2,
++            hash_bytes(a, identity_bucket.size(), identity_bucket.align())?,
++        )?;
++        let maps = mul(2, arc_bytes::<std::collections::HashMap<String, ()>>()?)?;
++        let width = add(self.fields, 2)?;
++        let field_name = "__delta_rs_physical_position".len();
++        let extension_strings = "ARROW:extension:name".len()
++            + "parquet.virtual.row_number".len()
++            + "ARROW:extension:metadata".len();
++        Ok(ExecutionDvPlanningParts {
++            descriptor_strings: add(mul(2, dv.path_bytes)?, d)?,
++            deferred_sets: sum([
++                mul(2, growing_hash::<String>(d)?)?,
++                arc_bytes::<std::collections::HashSet<String>>()?,
++                mul(2, urls)?,
++                mul(2, d)?,
++            ])?,
++            physical_dv_state: sum([
++                entries,
++                identities,
++                maps,
++                mul(4, a)?,
++                urls,
++                mul(a, "file:///".len())?,
++            ])?,
++            virtual_schema: sum([
++                arc_bytes::<arrow::datatypes::Field>()?,
++                field_name,
++                growing_hash::<(String, String)>(2)?,
++                extension_strings,
++                array::<arrow::datatypes::FieldRef>(1)?,
++                slice_arc_bytes::<arrow::datatypes::FieldRef>(1)?,
++                vec_peak::<arrow::datatypes::FieldRef>(add(self.fields, 1)?, width)?,
++                slice_arc_bytes::<arrow::datatypes::FieldRef>(width)?,
++                arc_bytes::<arrow::datatypes::Schema>()?,
++                // Per-file no-Stats aggregation now includes the virtual slot.
++                mul(
++                    3,
++                    vec_peak::<datafusion::common::ColumnStatistics>(0, width)?
++                        .checked_sub(vec_peak::<datafusion::common::ColumnStatistics>(
++                            0,
++                            add(self.fields, 1)?,
++                        )?)
++                        .ok_or(NativeLayoutError::Arithmetic)?,
++                )?,
++            ])?,
++        })
++    }
++}
++
++/// Source extents of the separate closed flat column-mapped NoDV family.
++/// A quote is not evidence that a caller has admitted the original metadata.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct MappedInputLayout {
++    pub physical_name_bytes: usize,
++    pub id_digits: usize,
++    /// Additional non-ASCII lowercase RawVec growth, derived without allocation
++    /// from each actual logical name; old initial name body stays separate.
++    pub logical_lowercase_growth: usize,
++}
++#[derive(Clone, Copy, Debug)]
++pub struct MappedConstructorParts {
++    pub metadata_maps: usize,
++    pub metadata_strings: usize,
++    pub failed_number_attempts: usize,
++    pub logical_lowercase_growth: usize,
++    pub mapping_validation: usize,
++    pub provider_metadata: usize,
++    pub physical_names: usize,
++    pub total: usize,
++}
++fn mapped_metadata_payload(
++    fields: usize,
++    physical: usize,
++    maps_per_field: usize,
++    parquet_id: bool,
++) -> R<usize> {
++    use delta_kernel::schema::MetadataValue;
++    let entries = if parquet_id { 3 } else { 2 };
++    let keys = "delta.columnMapping.id".len()
++        + "delta.columnMapping.physicalName".len()
++        + if parquet_id {
++            "parquet.field.id".len()
++        } else {
++            0
++        };
++    mul(
++        maps_per_field,
++        sum([
++            mul(fields, h::<(String, MetadataValue)>(entries)?)?,
++            mul(fields, keys)?,
++            physical,
++        ])?,
++    )
++}
++impl ReconciledInputLayout {
++    /// Additional original-C requests; the old empty-metadata constructor body
++    /// is unchanged. Current JSON has exactly two original CM keys per field.
++    pub fn mapped_constructor_parts(self, mapped: MappedInputLayout) -> R<MappedConstructorParts> {
++        self.validate()?;
++        let f = self.fields;
++        if mapped.physical_name_bytes == 0
++            || mapped.physical_name_bytes > mul(f, 64)?
++            || mapped.id_digits < f
++            || mapped.id_digits > mul(f, 10)?
++            || mapped.logical_lowercase_growth > mul(mul(f, 64)?, 48)?
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        let p = mapped.physical_name_bytes;
++        let k2 = "delta.columnMapping.id".len() + "delta.columnMapping.physicalName".len();
++        // parse logical; logical_to_physical_metadata clone; with_name clone;
++        // logical subset clone. The parsed map can grow, so add its previous
++        // table as well. with_metadata's moved map and physical subset each
++        // own a three-entry table. No String copy is charged for moved entries.
++        let metadata_maps = sum([
++            mul(
++                mul(5, f)?,
++                h::<(String, delta_kernel::schema::MetadataValue)>(2)?,
++            )?,
++            mul(
++                mul(2, f)?,
++                h::<(String, delta_kernel::schema::MetadataValue)>(3)?,
++            )?,
++        ])?;
++        // Four original-key copies + physical-subset original keys; inserted
++        // parquet key + its subset clone. Untagged String Content and its
++        // successful String clone are separate, giving six physical payloads.
++        let metadata_strings = sum([
++            mul(mul(5, f)?, k2)?,
++            mul(mul(2, f)?, "parquet.field.id".len())?,
++            mul(6, p)?,
++        ])?;
++        // MetadataValue is untagged Number,String,... . Every physicalName
++        // first tries i64, creates one serde_json owning error, then succeeds
++        // as String. Source ErrorCode has only Io(Error), Message(Box<str>) or
++        // empty variants; ErrorImpl adds line/column. Format request history
++        // includes growth plus into_boxed_str's distinct final shrink body.
++        let code = foreign::foreign_variants([
++            Layout::new::<std::io::Error>(),
++            Layout::new::<Box<str>>(),
++        ])?;
++        let error =
++            foreign::foreign_fields([code, Layout::new::<usize>(), Layout::new::<usize>()])?;
++        // Full geometric formatter requests <=4*final, plus final shrink.
++        let failed_number_attempts = sum([
++            mul(f, error.size())?,
++            mul(
++                5,
++                add(mul(f, "invalid type: string \"\", expected i64".len())?, p)?,
++            )?,
++        ])?;
++        let mapping_validation = sum([
++            growing_hash::<(i64, &str)>(f)?,
++            growing_hash::<(&str, &str)>(f)?,
++        ])?;
++        // DeltaScanNext::new's one logical TryIntoArrow: metadata HashMap2,
++        // all original keys, physicalName values and serde_json::to_string's
++        // Vec::with_capacity(128) for each numeric id (then String reuses it).
++        let provider_metadata = sum([
++            mul(f, h::<(String, String)>(2)?)?,
++            mul(f, k2)?,
++            p,
++            mul(f, 128)?,
++        ])?;
++        // Physical root and physical-data subset each own field+IndexMap key.
++        // Existing empty-metadata logical-name families remain separate.
++        let physical_names = mul(4, p)?;
++        let total = sum([
++            metadata_maps,
++            metadata_strings,
++            failed_number_attempts,
++            mapping_validation,
++            provider_metadata,
++            physical_names,
++            // Only parsed logical StructType::try_new needs Unicode folding;
++            // physical and subset constructors use ASCII/new_unchecked.
++            mapped.logical_lowercase_growth,
++        ])?;
++        Ok(MappedConstructorParts {
++            metadata_maps,
++            metadata_strings,
++            failed_number_attempts,
++            logical_lowercase_growth: mapped.logical_lowercase_growth,
++            mapping_validation,
++            provider_metadata,
++            physical_names,
++            total,
++        })
++    }
++}
++/// Actual selected kernel physical schema projection, prior original W. The
++/// public original StructType::project clones metadata; this is not a resolver.
++pub fn mapped_projection_bytes(schema: &StructType) -> R<usize> {
++    use delta_kernel::schema::{MetadataValue, PrimitiveType};
++    let f = schema.fields().len();
++    if f > 16
++        || schema.fields().any(|field| {
++            !matches!(
++                field.data_type(),
++                DataType::Primitive(
++                    PrimitiveType::Boolean
++                        | PrimitiveType::Integer
++                        | PrimitiveType::Long
++                        | PrimitiveType::String
++                        | PrimitiveType::Binary
++                )
++            )
++        })
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    let mut dynamic = 0;
++    for field in schema.fields() {
++        dynamic = add(dynamic, mul(3, field.name().len())?)?;
++        dynamic = add(
++            dynamic,
++            h::<(String, MetadataValue)>(field.metadata().len())?,
++        )?;
++        for (key, value) in field.metadata() {
++            dynamic = add(dynamic, key.len())?;
++            match value {
++                MetadataValue::Number(_) => {}
++                MetadataValue::String(text) => dynamic = add(dynamic, text.len())?,
++                _ => return Err(NativeLayoutError::Profile),
++            }
++        }
++    }
++    sum([
++        arc_bytes::<StructType>()?,
++        index_map::<String, StructField>(f)?,
++        growing_hash::<String>(f)?,
++        vec_peak::<StructField>(0, f)?,
++        array::<&str>(f)?,
++        dynamic,
++        "struct".len(),
++    ])
++}
++
++#[derive(Clone, Copy, Debug)]
++pub struct MappedPlanningParts {
++    pub logical_projection: usize,
++    pub physical_rewrite: usize,
++    pub parsed_metadata: usize,
++    pub arrow_metadata: usize,
++    pub physical_names: usize,
++    pub empty_transform: usize,
++    pub total: usize,
++}
++impl ReconciledInputLayout {
++    /// Mapping-dependent additions to the existing finite NoStats scan source
++    /// families. Stats schema request units retain their full source upper even
++    /// when a nullable/count transform drops annotations. No predicates enter.
++    pub fn mapped_planning_parts(self, mapped: MappedInputLayout) -> R<MappedPlanningParts> {
++        self.mapped_constructor_parts(mapped)?;
++        let f = self.fields;
++        let p = mapped.physical_name_bytes;
++        let k2 = "delta.columnMapping.id".len() + "delta.columnMapping.physicalName".len();
++        let k3 = k2 + "parquet.field.id".len();
++        let logical_projection = add(
++            mapped_metadata_payload(f, p, 1, false)?,
++            mapped.logical_lowercase_growth,
++        )?;
++        // StateInfo invokes a NEW MakePhysical per field: one seen-id table
++        // each, two original-metadata clones and a moved three-key table.
++        let physical_rewrite = sum([
++            mul(f, h::<(i64, &str)>(1)?)?,
++            mapped_metadata_payload(f, p, 2, false)?,
++            mul(f, h::<(String, delta_kernel::schema::MetadataValue)>(3)?)?,
++            mul(f, "parquet.field.id".len())?,
++        ])?;
++        // parsed_input_schema's five forward stats units + three conversion
++        // units are independently allocated; up to three CM entries survive
++        // each source unit. Back-conversion retains the original CM id as a
++        // String; parquet.field.id alone is parsed to Number.
++        let parsed_metadata = sum([
++            mapped_metadata_payload(f, p, 8, true)?,
++            mul(3, mapped.id_digits)?,
++            // Five forward/three conversion schema source units may each
++            // validate original logical names. Keep their fold growth owned
++            // by these same units, even when a transform strips annotations.
++            mul(8, mapped.logical_lowercase_growth)?,
++        ])?;
++        // One logical conversion in KernelScanPlan::try_new; two physical
++        // conversions (plan and once-only ScanFileStream cache). The existing
++        // stats_arrow six field-unit rounds are each bounded by the same
++        // actual mapped metadata (three per original field).
++        let arrow_metadata = sum([
++            mul(f, h::<(String, String)>(2)?)?,
++            mul(f, k2)?,
++            p,
++            mul(f, 128)?,
++            mul(
++                2,
++                sum([
++                    mul(f, h::<(String, String)>(3)?)?,
++                    mul(f, k3)?,
++                    p,
++                    mul(mul(2, f)?, 128)?,
++                ])?,
++            )?,
++            mul(
++                6,
++                sum([
++                    mul(f, h::<(String, String)>(3)?)?,
++                    mul(f, k3)?,
++                    p,
++                    mul(mul(2, f)?, 128)?,
++                ])?,
++            )?,
++        ])?;
++        // MakePhysical's moved new field name, last_physical_field clone,
++        // new StructType key and its ASCII lowercase: four name units. Stats traversal path
++        // plus owned ColumnName: two. Plan+replay TryIntoArrow field names:
++        // two. At most one partition transform predecessor: bounded by one
++        // complete field-name unit. Each is additional to old logical extents.
++        let physical_names = sum([mul(4, p)?, mul(2, p)?, mul(2, p)?, p])?;
++        // Mapping without a partition still creates Some(Arc<TransformSpec>)
++        // and one real empty StructPatch Expression Arc for each active Add.
++        let empty_transform = if self.partition_columns == 0 {
++            sum([
++                arc_bytes::<Vec<()>>()?,
++                mul(
++                    self.active_adds,
++                    arc_bytes::<delta_kernel::expressions::Expression>()?,
++                )?,
++            ])?
++        } else {
++            0
++        };
++        let total = sum([
++            logical_projection,
++            physical_rewrite,
++            parsed_metadata,
++            arrow_metadata,
++            physical_names,
++            empty_transform,
++        ])?;
++        Ok(MappedPlanningParts {
++            logical_projection,
++            physical_rewrite,
++            parsed_metadata,
++            arrow_metadata,
++            physical_names,
++            empty_transform,
++            total,
++        })
++    }
++    /// The actual mapping transform exists even when there is no partition.
++    /// Retains old flat_row_transform_components body and DV interpretation.
++    pub fn mapped_row_transform_components(self) -> R<[usize; 2]> {
++        let [mut fixed, variable] = self.flat_row_transform_components()?;
++        if self.partition_columns == 0 {
++            let f = self.fields;
++            fixed = add(
++                fixed,
++                sum([
++                    arc_bytes::<delta_kernel::engine::arrow_expression::DefaultExpressionEvaluator>(
++                    )?,
++                    size_of::<StructType>(),
++                    index_map::<String, StructField>(f)?,
++                    mul(2, self.field_name_bytes)?,
++                    6,
++                    // Empty StructPatch skips evaluate_expression and directly
++                    // invokes apply_schema once. Payload buffers are borrowed.
++                    mul(f, arc_bytes::<arrow::datatypes::Field>()?)?,
++                    vec_peak::<arrow::datatypes::Field>(0, f)?,
++                    slice_arc_bytes::<arrow::datatypes::FieldRef>(f)?,
++                    self.field_name_bytes,
++                    mul(3, vec_peak::<ArrayRef>(0, f)?)?,
++                    arc_bytes::<StructArray>()?,
++                    arc_bytes::<arrow::datatypes::Schema>()?,
++                    size_of::<delta_kernel::engine::arrow_data::ArrowEngineData>(),
++                ])?,
++            )?;
++        }
++        Ok([fixed, variable])
++    }
++}
++/// Additional current logical field-metadata clone, independent of old empty
++/// schema controls. Used before DeltaScanStream's output_type and evaluator
++/// deep clones. Does not construct an output, adapter or permission.
++pub fn mapped_logical_metadata_clone(schema: &StructType) -> R<usize> {
++    let mut q = 0;
++    for field in schema.fields() {
++        q = add(
++            q,
++            h::<(String, delta_kernel::schema::MetadataValue)>(field.metadata().len())?,
++        )?;
++        for (key, value) in field.metadata() {
++            q = add(q, key.len())?;
++            match value {
++                delta_kernel::schema::MetadataValue::Number(_) => {}
++                delta_kernel::schema::MetadataValue::String(text) => q = add(q, text.len())?,
++                _ => return Err(NativeLayoutError::Profile),
++            }
++        }
++    }
++    Ok(q)
++}
 --- a/src/delta_datafusion/native_layout_datafusion.rs
 +++ b/src/delta_datafusion/native_layout_datafusion.rs
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,588 @@
 +//! Requested-Layout components of the fixed DF55.1 file/column route.
 +//! This retains official work-stealing/morsel logic. Only unnameable foreign
 +//! controls use complete source-field/variant uppers; public types use Layout.
@@ -1593,6 +2535,35 @@
 +    )
 +}
 +
++// The sole count_files_scanned Gauge is registered into a fresh Vec. The
++// selected Rust Vec<Arc<Metric>>::push minimum is four pointer slots. Its
++// Metric/value controls are the separately priced metadata metric_record.
++pub(super) fn initial_metric_slots() -> R<usize> {
++    Ok(Layout::array::<Arc<Metric>>(4)
++        .map_err(|_| super::NativeLayoutError::Arithmetic)?
++        .size())
++}
++
++// BaselineMetrics::new registers exactly two Timestamp and four Count/Time
++// values, each in its own Metric Arc. Empty labels and enum metric names own
++// no Strings. The ordinal is the checked caller's actual total execute count;
++// any one Delta plan's shared metrics Vec has at most one initial gauge plus
++// six records per such execution, even when rebuilds share that Vec. Pricing
++// its complete geometric request history at each call covers fresh and shared
++// sets without assuming execution order or borrowing another request family.
++pub(super) fn execution_metrics(ordinal: usize) -> R<[usize; 2]> {
++    if ordinal == 0 {
++        return Err(super::NativeLayoutError::Profile);
++    }
++    let records = sum([
++        mul(6, arc_bytes::<Metric>()?)?,
++        mul(4, arc_bytes::<AtomicUsize>()?)?,
++        mul(2, arc_bytes::<parking_lot::Mutex<Option<DateTime<Utc>>>>()?)?,
++    ])?;
++    let slots = vec_peak::<Arc<Metric>>(0, add(1, mul(6, ordinal)?)?)?;
++    Ok([records, slots])
++}
++
 +// Exact source mapping callsites for a <=16 pure-Column native projection:
 +// ProjectionMapping owns an IndexMap<Expr,ProjectionTargets>, then normalize
 +// owns a second mapping; EqGroup creates new_classes plus disjoint IndexSets
@@ -1600,11 +2571,10 @@
 +// enters: DeltaScanExec constructs empty EquivalenceProperties. Consequently
 +// projected_orderings/dependency-map remain empty, constants are absent and
 +// each target belongs to one disjoint class (no bridge allocation expansion).
-+fn projection(fields: usize, names: usize) -> R<usize> {
++fn projection(fields: usize, names: usize, classes: usize) -> R<usize> {
 +    type E = Arc<dyn PhysicalExpr>;
 +    let mapping = index_map::<E, ProjectionTargets>(fields)?;
 +    let targets = mul(fields, vec_peak::<(E, usize)>(0, fields)?)?;
-+    let classes = index_map::<E, EquivalenceClass>(fields)?;
 +    let class_sets = mul(fields, index_map::<E, ()>(fields)?)?;
 +    sum([
 +        arc_bytes::<ProjectionExec>()?,
@@ -1630,6 +2600,163 @@
 +    core: &super::CoreControls,
 +) -> R<Components> {
 +    input.validate()?;
++    components_with_classes(
++        input,
++        core,
++        index_map::<Arc<dyn PhysicalExpr>, EquivalenceClass>(input.fields)?,
++    )
++}
++
++pub(super) fn native_components(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++) -> R<Components> {
++    native_components_for(input, core, 64)
++}
++pub(super) fn checkpoint_components(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++    recipe: super::CheckpointRecipeLayout,
++) -> R<Components> {
++    recipe.validate(*input)?;
++    native_components_for(input, core, 128)
++}
++fn native_components_for(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++    recipe_limit: usize,
++) -> R<Components> {
++    input.validate()?;
++    if !cfg!(all(
++        target_os = "macos",
++        target_arch = "aarch64",
++        target_pointer_width = "64"
++    )) || std::mem::align_of::<datafusion::scalar::ScalarValue>() != 16
++        || std::mem::align_of::<EquivalenceClass>() != 16
++        || input.active_adds > 16
++        || !(1..=recipe_limit).contains(&input.recipe_members)
++    {
++        return Err(super::NativeLayoutError::Platform);
++    }
++    let mut parts = components_with_classes(input, core, native_equivalence_map(input.fields)?)?;
++    // to_partitioned_file first creates file_value, then clones it into the
++    // one-element partition_values Vec. The shared legacy scalar term prices
++    // that Vec plus its cloned key/value Boxes/String; the original temporary
++    // independently owns another key DataType Box, ScalarValue Box and ID.
++    // Compact IDs 0..15 use at most two bytes each. Do not borrow transform-map
++    // String or Vec storage for these two actual original Box requests.
++    parts.scan_dynamic = add(
++        parts.scan_dynamic,
++        mul(
++            input.active_adds,
++            sum([
++                size_of::<arrow::datatypes::DataType>(),
++                size_of::<datafusion::scalar::ScalarValue>(),
++                2,
++            ])?,
++        )?,
++    )?;
++    // scan::partitioned_files_to_file_groups_with_limit debug-only ownership
++    // check creates an independent HashMap<String,usize>, one Path Display
++    // String and its cloned key for every actual file. Release builds do not
++    // enter this block; neither URL payload nor another map pays this family.
++    if cfg!(debug_assertions) {
++        let paths = add(
++            mul(input.active_adds, input.root_url_bytes)?,
++            mul(3, input.path_bytes)?,
++        )?;
++        parts.scan_dynamic = add(
++            parts.scan_dynamic,
++            sum([
++                growing_hash::<(String, usize)>(input.active_adds)?,
++                mul(2, paths)?,
++            ])?,
++        )?;
++    }
++    // Legacy components retain their original byte contract. In the native
++    // multi-file route the adapters create a future/planner/morsel per file,
++    // not once for the entire DataSourceExec. They may run sequentially, but
++    // each request is independently prepaid before the official execution.
++    let additional = input.active_adds.saturating_sub(1);
++    parts.execution_controls = add(
++        parts.execution_controls,
++        mul(additional, per_file_controls()?)?,
++    )?;
++    // Ready planner/morsel queues can retain up to A entries, and each file's
++    // ReadyStream independently creates its one Box<Morsel> Vec.
++    if additional != 0 {
++        parts.execution_dynamic = sum([
++            parts.execution_dynamic,
++            vec_peak::<Box<dyn MorselPlanner>>(0, input.active_adds)?,
++            vec_peak::<Box<dyn Morsel>>(0, input.active_adds)?,
++            mul(additional, size_of::<Box<dyn Morsel>>())?,
++        ])?;
++    }
++    Ok(parts)
++}
++fn per_file_controls() -> R<usize> {
++    sum([
++        planner_future()?.size(),
++        size_of::<
++            futures::future::BoxFuture<'static, datafusion::error::Result<Box<dyn MorselPlanner>>>,
++        >(),
++        mul(2, planner()?.size())?,
++        size_of::<BoxStream<'static, datafusion::error::Result<RecordBatch>>>(),
++        size_of::<PartitionedFile>(),
++    ])
++}
++
++fn native_equivalence_map(count: usize) -> R<usize> {
++    // IndexMap2.14 IndexMapCore owns HashTable<usize> plus Vec<Bucket<K,V>>.
++    // Bucket has precisely hash:usize, key:E, value:EquivalenceClass. The
++    // latter contains Option<AcrossPartitions::Uniform(Option<ScalarValue>)>,
++    // so Decimal128 keeps alignment16 even when constants are actually None.
++    // Pay the complete field-permutation upper and real alignment, separately
++    // from the older helper's unchanged alignment<=8 source profile.
++    let bucket = foreign_fields([
++        Layout::new::<usize>(),
++        Layout::new::<Arc<dyn PhysicalExpr>>(),
++        Layout::new::<EquivalenceClass>(),
++    ])?;
++    if count == 0 {
++        return Ok(0);
++    }
++    let buckets = if count < 4 {
++        4
++    } else if count < 8 {
++        8
++    } else if count < 15 {
++        16
++    } else {
++        count
++            .checked_mul(8)
++            .and_then(|n| n.checked_div(7))
++            .and_then(usize::checked_next_power_of_two)
++            .ok_or(super::NativeLayoutError::Arithmetic)?
++    };
++    let usable = if buckets < 8 {
++        buckets - 1
++    } else {
++        buckets / 8 * 7
++    };
++    let entries = mul(count.max(usable), bucket.size())?;
++    // As in the existing IndexMap source family, old/new table and entry
++    // storage may overlap on growth. There is no borrowed unrelated margin.
++    mul(
++        2,
++        add(
++            super::hash_bytes(count, size_of::<usize>(), std::mem::align_of::<usize>())?,
++            entries,
++        )?,
++    )
++}
++
++fn components_with_classes(
++    input: &ReconciledInputLayout,
++    core: &super::CoreControls,
++    classes: usize,
++) -> R<Components> {
++    input.validate()?;
 +    let a = input.active_adds;
 +    let f = input.fields;
 +    let width = add(f, 1)?;
@@ -1649,7 +2776,7 @@
 +        mul(3, arc_bytes::<PlanProperties>()?)?,
 +        arc_bytes::<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>()?,
 +        mul(a, arc_bytes::<Statistics>()?)?,
-+        projection(f, input.field_name_bytes)?,
++        projection(f, input.field_name_bytes, classes)?,
 +    ])?;
 +    let replay_map = growing_hash::<(
 +        url::Url,
@@ -1894,7 +3021,7 @@
 +}
 --- a/src/delta_datafusion/native_layout_foreign.rs
 +++ b/src/delta_datafusion/native_layout_foreign.rs
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,515 @@
 +//! Foreign requested-Layout components for the exact same-Version seed route.
 +//!
 +//! This is arithmetic, not a constructor, reader, semantic replay implementation,
@@ -2220,10 +3347,9 @@
 +    foreign_fields([Layout::new::<String>(), node])
 +}
 +
-+pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
++fn read_profile(input: &ReconciledInputLayout) -> R<()> {
 +    input.validate()?;
-+    if align_of::<Expression>() > 8
-+        || align_of::<ColumnName>() > 8
++    if align_of::<ColumnName>() > 8
 +        || input.partition_columns > 1
 +        || input.field_name_bytes > mul(input.fields, 64)?
 +        || input.partition_entries > input.active_adds
@@ -2232,6 +3358,86 @@
 +    {
 +        return Err(NativeLayoutError::Profile);
 +    }
++    Ok(())
++}
++pub(super) fn components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
++    read_profile(input)?;
++    // Preserve the old public component's narrower alignment gate.
++    if align_of::<Expression>() > 8 {
++        return Err(NativeLayoutError::Profile);
++    }
++    source_components(input)
++}
++// Native metadata values are counted from the admitted original UTF-8 bodies,
++// independently of field/partition-name bounds. The legacy64B value profile
++// above remains unchanged. Raw-map materialization and parsed String Scalar
++// already use2*(key_bytes+value_bytes) in source_components; neither assumes
++// value64. The later ScanFile visitor owns its separate raw map below.
++fn native_read_profile(input: &ReconciledInputLayout) -> R<()> {
++    input.validate()?;
++    if align_of::<ColumnName>() > 8
++        || input.partition_columns > 1
++        || input.field_name_bytes > mul(input.fields, 64)?
++        || input.partition_entries != mul(input.active_adds, input.partition_columns)?
++        || input.partition_key_bytes > mul(input.partition_entries, 64)?
++        || input.partition_value_bytes > input.source_string_bytes
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    Ok(())
++}
++// scan/state.rs:213 -> MapItem::materialize (engine_data.rs:205--213)
++// creates another HashMap/key/value copy after transform parsing. It is not
++// a row transform or the DF partition-statistics scalar family.
++pub(super) fn scan_file_partition_map(input: &ReconciledInputLayout) -> R<usize> {
++    sum([
++        // ScanFile visits each original row separately: even one entry
++        // requests its own minimum HashMap body for every file.
++        mul(
++            input.active_adds,
++            h::<(String, String)>(input.partition_columns)?,
++        )?,
++        input.partition_key_bytes,
++        input.partition_value_bytes,
++    ])
++}
++
++/// The same source field/variant inventory on the separately qualified native
++/// Scalar16/Expression16 profile. This does not relax the older/global gate.
++pub(super) fn native_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
++    native_components_for(input, 64)
++}
++pub(super) fn checkpoint_components(
++    input: &ReconciledInputLayout,
++    recipe: super::CheckpointRecipeLayout,
++) -> R<ForeignComponents> {
++    recipe.validate(*input)?;
++    native_components_for(input, 128)
++}
++fn native_components_for(
++    input: &ReconciledInputLayout,
++    recipe_limit: usize,
++) -> R<ForeignComponents> {
++    native_read_profile(input)?;
++    if !cfg!(all(
++        target_os = "macos",
++        target_arch = "aarch64",
++        target_pointer_width = "64"
++    )) || align_of::<Expression>() != 16
++        || align_of::<Scalar>() != 16
++        || !(1..=16).contains(&input.fields)
++        || input.active_adds > 16
++        || !(1..=recipe_limit).contains(&input.recipe_members)
++        || input.schema_json_bytes > 8192
++    {
++        return Err(NativeLayoutError::Profile);
++    }
++    // foreign_fields rounds every complete field to its actual maximum
++    // alignment; foreign_variants adds the source tag and rounds again. Public
++    // Scalar-containing Expression Arc/tuple Layouts already retain align16.
++    source_components(input)
++}
++fn source_components(input: &ReconciledInputLayout) -> R<ForeignComponents> {
 +    let a = input.active_adds;
 +    let f = input.fields;
 +    let p = input.partition_columns;
@@ -2425,7 +3631,7 @@
 +}
 --- a/src/delta_datafusion/read_context.rs
 +++ b/src/delta_datafusion/read_context.rs
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,484 @@
 +//! Caller-owned checked read implementations for the Delta provider.
 +//! This seam is not itself a parser, budget, source authority or executor.
 +use crate::kernel::DeletionVectorDescriptor;
@@ -2460,6 +3666,11 @@
 +    pub store_url: &'a ObjectStoreUrl,
 +    /// Full, unprojected physical/partition/virtual schema required by Delta.
 +    pub table_schema: &'a TableSchema,
++    /// Exact official replay-selected whole files and compact partition IDs,
++    /// borrowed before this same list moves into FileScanConfig. A checked
++    /// source can bind them to its held Add closure without inventing an ID
++    /// from log order or treating an untrusted file-id String as authority.
++    pub files: &'a [PartitionedFile],
 +    /// Parquet policy resolved from this scan's actual frozen Session.
 +    pub parquet_options: &'a TableParquetOptions,
 +}
@@ -2508,6 +3719,58 @@
 +    fn checkpoint(&self) -> Result<()>;
 +}
 +
++/// Chooses the existing official decoder's scheduling boundary only. This
++/// value authenticates no source, input, row count, mask or payment.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum DeltaDeletionVectorReadMode {
++    /// Original/default kernel load during metadata planning.
++    KernelPlanning,
++    /// The actual checked FileOpener creates a paid mask after its original W.
++    OriginalExecution,
++}
++/// A short borrow from the actual input-bound projection payment. The ceiling
++/// limits allocation; it is not a claim that all physical rows were decoded.
++/// An execution marker without this genuine receipt is always an error.
++pub struct DeltaDvMaskView<'a> {
++    /// Original official kernel keep mask. Omitted trailing positions are live.
++    pub keep_mask: &'a [bool],
++    /// Same source's checked footer/strict allocation ceiling.
++    pub physical_rows_allocation_bound: u64,
++}
++
++/// Prior payment for one actual batch projection, including its first error.
++/// Native callers bind the input to its original execution owner before this
++/// object is built. Completion must cover every newly derived owning Arrow
++/// buffer, even when no input column survives the official Delta transform.
++/// The object is process-local and supplies no source or pool authority.
++pub trait DeltaBatchProjectionPayment: Debug + Send + 'static {
++    /// Borrow a mask bound to this actual input's original execution W and
++    /// compact file identity. Default/NoDV payments supply no such authority.
++    fn checked_deletion_vector(&self, _file_id: &str) -> Result<Option<DeltaDvMaskView<'_>>> {
++        Ok(None)
++    }
++    /// Runs after the actual transform has released its local temporaries.
++    /// Preserve an original typed cooperative failure; other escaping causes
++    /// and successful derived values retain their original covering payment.
++    fn complete(
++        self: Box<Self>,
++        result: Result<Vec<arrow::record_batch::RecordBatch>>,
++    ) -> Result<Vec<arrow::record_batch::RecordBatch>>;
++}
++
++/// Physical input batching required by a checked format source. This is a
++/// plan-shape constraint only: it authenticates no source, value or payment.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum DeltaInputBatchPolicy {
++    /// Preserve the ordinary provider/optimizer behavior.
++    AllowRebatching,
++    /// The format transform consumes original source-owned batch receipts.
++    /// Rebatching may run above DeltaScanExec after that format handoff, but
++    /// must not copy/merge its private physical input first. The context still
++    /// validates actual child/source/Task identities and every batch token.
++    PreserveOriginalBatches,
++}
++
 +/// One operation's non-serializable source, memory and cooperative lifetime.
 +///
 +/// Methods receive the actual frozen Session for each scan. Implementations
@@ -2525,6 +3788,11 @@
 +pub trait DeltaReadContext: Debug + Send + Sync + 'static {
 +    /// Check cancellation, deadline and source revocation before a handoff.
 +    fn checkpoint(&self) -> Result<()>;
++    /// Constrain only this format node's input. Existing contexts retain the
++    /// ordinary topology; this is not caller source/row admission or a budget.
++    fn input_batch_policy(&self) -> DeltaInputBatchPolicy {
++        DeltaInputBatchPolicy::AllowRebatching
++    }
 +    /// Optional owner for the actual metadata replay closure. Existing callers
 +    /// retain their behavior. Reconciled typed seeds require Some and never
 +    /// queue work if registration fails. Implementations prepay any Box first.
@@ -2560,6 +3828,17 @@
 +    /// Legacy contexts retain their existing validation and need no handoff.
 +    fn bind_execution_task(&self, _actual: &Arc<TaskContext>) -> Result<()> {
 +        Ok(())
++    }
++    /// Admit the format-owned stream-construction prefix before the actual
++    /// child executes. Checked callers quote this exact plan and retain its
++    /// original payment through derived values/errors. Legacy contexts keep
++    /// their existing exact-Task handoff, without gaining budget authority.
++    fn before_execution(
++        &self,
++        _plan: &super::DeltaScanExec,
++        actual: &Arc<TaskContext>,
++    ) -> Result<()> {
++        self.bind_execution_task(actual)
 +    }
 +    /// Create a fresh checked metadata engine for this scan's actual Session.
 +    fn kernel_engine(&self, session: &dyn Session) -> Result<Arc<dyn Engine>>;
@@ -2600,9 +3879,42 @@
 +    /// idempotent while reservations cover actual overlapping owners.
 +    fn admit_data_file(&self, file_url: &Url, declared_size: u64) -> Result<()>;
 +
-+    /// Admit exact inline/external framing, Roaring structure, cardinality,
-+    /// highest index and physical row bound before kernel conversion. Prepay
-+    /// overlapping decoder/mask/padding costs and retain them in this context.
++    /// Prepay the complete actual official batch_project prefix before it
++    /// allocates file runs, transforms, masks, projected arrays or its result
++    /// queue. Existing contexts retain their unqualified legacy behavior.
++    /// Checked callers return Some only from an original input/execution token,
++    /// never from a supplied byte count, boolean or a replacement W account.
++    fn before_batch_projection(
++        &self,
++        _input: &arrow::record_batch::RecordBatch,
++        _file_id_column: &str,
++        _output_schema: &arrow::datatypes::SchemaRef,
++    ) -> Result<Option<Box<dyn DeltaBatchProjectionPayment>>> {
++        Ok(None)
++    }
++
++    /// Legacy/default callers retain their original kernel-planning path.
++    /// OriginalExecution defers only data/mask work; original descriptor and
++    /// source identity still pass admit_deletion_vector in planning, and the
++    /// real batch must later supply its original paid projection receipt.
++    fn deletion_vector_read_mode(&self) -> DeltaDeletionVectorReadMode {
++        DeltaDeletionVectorReadMode::KernelPlanning
++    }
++
++    /// Own an invariant refusal entered only by explicit OriginalExecution.
++    /// A checked native caller returns its original prepaid first-error owner;
++    /// default stock contexts keep the ordinary static DataFusion failure.
++    /// This creates no source, decoder, payment or authority on its own.
++    fn original_execution_dv_error(&self, reason: &'static str) -> DataFusionError {
++        DataFusionError::Execution(reason.to_owned())
++    }
++
++    /// KernelPlanning admits exact framing, structure, cardinality and row
++    /// bounds and prepays the decoder/mask before its planning-time conversion.
++    /// OriginalExecution authenticates only this original descriptor/member
++    /// here. Its checked physical caller must later validate the original bytes
++    /// and prepay the official decoder/mask from its actual execution W before
++    /// conversion, then expose only an input-bound paid projection receipt.
 +    fn admit_deletion_vector(
 +        &self,
 +        file_url: &Url,
@@ -3199,7 +4511,55 @@
  use crate::kernel::ARROW_HANDLER;
  use crate::kernel::arrow::engine_ext::ExpressionEvaluatorExt;
  
-@@ -133,6 +134,8 @@
+@@ -62,24 +63,42 @@
+         /// Object store and metadata for each child file ID.
+         physical_file_identities: Arc<super::PhysicalFileIdentityMap>,
+     },
++    /// Same physical guards, with mask ownership on each original input's W.
++    OriginalExecution {
++        entries: Arc<HashMap<String, DeletionVectorEntry>>,
++        physical_file_identities: Arc<super::PhysicalFileIdentityMap>,
++        files: Arc<HashSet<String>>,
++    },
+ }
+ 
+ impl DvExecutionState {
+     fn is_present(&self) -> bool {
+-        matches!(self, Self::Physical { .. })
++        matches!(self, Self::Physical { .. } | Self::OriginalExecution { .. })
+     }
+ 
+     fn entries(&self) -> Option<&Arc<HashMap<String, DeletionVectorEntry>>> {
+         match self {
+             Self::NotPresent => None,
+-            Self::Physical { entries, .. } => Some(entries),
+-        }
+-    }
+-
++            Self::Physical { entries, .. } | Self::OriginalExecution { entries, .. } => {
++                Some(entries)
++            }
++        }
++    }
++
++    fn execution_files(&self) -> Option<&Arc<HashSet<String>>> {
++        match self {
++            Self::OriginalExecution { files, .. } => Some(files),
++            _ => None,
++        }
++    }
+     fn physical_file_identities(&self) -> Option<&super::PhysicalFileIdentityMap> {
+         match self {
+             Self::NotPresent => None,
+             Self::Physical {
++                physical_file_identities,
++                ..
++            }
++            | Self::OriginalExecution {
+                 physical_file_identities,
+                 ..
+             } => Some(physical_file_identities),
+@@ -133,6 +152,8 @@
      partition_stats: HashMap<String, ColumnStatistics>,
      /// Selects the files to read when the scan starts, see [`super::RuntimeFileFilter`].
      file_pruner: Option<Arc<RuntimeScanFilePruner>>,
@@ -3208,7 +4568,27 @@
  }
  
  impl DisplayAs for DeltaScanExec {
-@@ -184,6 +187,7 @@
+@@ -168,6 +189,19 @@
+ }
+ 
+ impl DeltaScanExec {
++    /// Borrow the exact physical input used by this node, without cloning an
++    /// Arc or children Vec. Inspection alone authenticates no source/receipt.
++    pub fn input(&self) -> &Arc<dyn ExecutionPlan> {
++        &self.input
++    }
++    fn preserves_original_batches(&self) -> bool {
++        self.read_context.as_ref().is_some_and(|context| {
++            matches!(
++                context.input_batch_policy(),
++                crate::delta_datafusion::DeltaInputBatchPolicy::PreserveOriginalBatches
++            )
++        })
++    }
+     pub(super) fn new(
+         scan_plan: Arc<KernelScanPlan>,
+         input: Arc<dyn ExecutionPlan>,
+@@ -184,6 +218,7 @@
              .then(|| scan_plan.contract.file_id_field.name().to_owned());
          let properties = plan_properties(&scan_plan, &input);
          Self {
@@ -3216,7 +4596,7 @@
              scan_plan,
              input,
              transforms,
-@@ -198,6 +202,11 @@
+@@ -198,6 +233,11 @@
          }
      }
  
@@ -3228,7 +4608,7 @@
      /// Read only the files that `pruner` keeps. The scan then executes its input when it is
      /// first polled, so that predicates set until then can skip files.
      pub(super) fn with_file_pruner(mut self, pruner: Option<Arc<RuntimeScanFilePruner>>) -> Self {
-@@ -219,6 +228,78 @@
+@@ -219,6 +259,179 @@
              input,
              ..Self::clone(self)
          }
@@ -3271,12 +4651,10 @@
 +        let scalar = |v: &Precision<ScalarValue>| match v {
 +            Precision::Absent => Ok(0),
 +            Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
-+                let n = v.as_ref().map_or(0, String::len);
-+                if n > 64 {
-+                    Err(NativeLayoutError::Profile)
-+                } else {
-+                    Ok(n)
-+                }
++                // String::clone requests its current UTF-8 length. This is
++                // the actual held statistic, counted before Self::clone, not a
++                // field-name bound or a fixed allowance for partition values.
++                Ok(v.as_ref().map_or(0, String::len))
 +            }
 +            _ => Err(NativeLayoutError::Profile),
 +        };
@@ -3304,10 +4682,113 @@
 +            // constraints/equality/order collections: no separate allocation.
 +        }
 +        Ok(n)
++    }
++
++    /// Requested storage for this plan's sealed NoDV stream prefix. The
++    /// ordinal comes from the checked caller's actual execution admission,
++    /// not a supplied partition count or a replacement Task. It bounds the
++    /// shared metrics Vec even across optimizer clones of this same plan.
++    pub fn native_execution_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::NativeLayoutError;
++        if self.has_deletion_vectors()
++            || self.file_pruner.is_some()
++            || self.file_id_column.is_some()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        self.native_execution_prefix_parts(ordinal)
++    }
++
++    /// The same stream-construction prefix for the already selected original
++    /// execution DV path. This is a pure price, never source/mask/Task authority.
++    /// Original masks and physical-row positions keep their separate caller W;
++    /// the metadata maps/marker set keep their original planning payment.
++    pub fn native_original_execution_dv_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::NativeLayoutError;
++        // The held table can contain a DV while this actual selected scan does
++        // not. Reuse the existing NoDV quote and its complete guard verbatim;
++        // never reinterpret a stock Physical state as original execution.
++        if matches!(&self.dv_state, DvExecutionState::NotPresent) {
++            return self.native_execution_parts(ordinal);
++        }
++        let DvExecutionState::OriginalExecution { entries, files, .. } = &self.dv_state else {
++            return Err(NativeLayoutError::Profile);
++        };
++        // Only core's deferred-mask state is priced here. Stock materialized
++        // masks, public file IDs, retained merge ordinals and pruners are not
++        // admitted by sharing this prefix. Never invoke a caller trait in a
++        // supposedly pure quote; actual source/Task checks remain its caller's.
++        if self.read_context.is_none()
++            || files.is_empty()
++            || files.iter().any(|id| !entries.contains_key(id))
++            || entries
++                .values()
++                .any(|entry| entry.keep_mask.is_some() || entry.row_count.is_some())
++            || self.file_pruner.is_some()
++            || self.file_id_column.is_some()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
++        {
++            return Err(NativeLayoutError::Profile);
++        }
++        self.native_execution_prefix_parts(ordinal)
++    }
++
++    fn native_execution_prefix_parts(
++        &self,
++        ordinal: usize,
++    ) -> std::result::Result<
++        crate::delta_datafusion::native_layout::NativeExecutionParts,
++        crate::delta_datafusion::native_layout::NativeLayoutError,
++    > {
++        use crate::delta_datafusion::native_layout::{
++            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
++            native_execution_metric_parts,
++        };
++        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
++        let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
++        // BatchAdapterFactory::new first allocates its default ZST factory;
++        // with_adapter_factory replaces it with the Delta ZST factory. Both
++        // ArcInner requests exist even though their payload types are empty.
++        let schema_factories = arc_bytes::<DefaultPhysicalExprAdapterFactory>()?
++            .checked_add(arc_bytes::<DeltaPhysicalExprAdapterFactory>()?)
++            .ok_or(NativeLayoutError::Arithmetic)?;
++        let mut parts = NativeExecutionParts {
++            stream_box: core_controls()?.exec_stream_box,
++            file_id_string: self.input_file_id_column.len(),
++            metric_records,
++            metric_slots,
++            schema_factories,
++            total: 0,
++        };
++        parts.total = [
++            parts.stream_box,
++            parts.file_id_string,
++            parts.metric_records,
++            parts.metric_slots,
++            parts.schema_factories,
++        ]
++        .into_iter()
++        .try_fold(0usize, |sum, term| {
++            sum.checked_add(term).ok_or(NativeLayoutError::Arithmetic)
++        })?;
++        Ok(parts)
      }
  
      fn has_deletion_vectors(&self) -> bool {
-@@ -275,6 +356,17 @@
+@@ -275,6 +488,17 @@
                      visit(input, expected, sources, file_filter_id, observed)?;
                  }
                  return Ok(());
@@ -3325,7 +4806,7 @@
              }
              let Some(source_exec) = plan.downcast_ref::<DataSourceExec>() else {
                  return plan_err!("DV child contains unsupported node {}", plan.name());
-@@ -402,7 +494,8 @@
+@@ -402,7 +626,8 @@
          }
  
          stats.column_statistics = new_stats;
@@ -3335,7 +4816,25 @@
              // Child statistics describe physical Parquet rows. This node reports conservative
              // bounds unless the DV index contains numRecords.
              stats = stats.to_inexact();
-@@ -486,6 +579,13 @@
+@@ -458,11 +683,14 @@
+     }
+ 
+     fn input_distribution_requirements(&self) -> InputDistributionRequirements {
+-        if self.scan_plan.contract.retained_row_index_field().is_some()
++        if self.preserves_original_batches()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
+             || self.has_deletion_vectors()
+         {
+-            // DeltaScanExec requires one stream to preserve physical row order for retained row
+-            // indexes. DV scans also use one stream.
++            // Original source receipt buffers must reach the format transform
++            // without an intervening copying/merging repartition. The default
++            // benefits_from_input_partitioning derives false from SinglePartition.
++            // Retained row indexes and DV scans keep their existing constraint.
+             InputDistributionRequirements::new(vec![Distribution::SinglePartition])
+         } else {
+             InputDistributionRequirements::new(vec![Distribution::UnspecifiedDistribution])
+@@ -486,6 +714,13 @@
          if self.has_deletion_vectors() {
              self.validate_dv_child_topology(&input)?;
          }
@@ -3349,7 +4848,21 @@
          match options.children_properties {
              ChildrenPropertiesMode::Keep => {
                  Ok(Arc::new(self.with_new_input_same_properties(input)))
-@@ -517,6 +617,9 @@
+@@ -509,14 +744,20 @@
+         target_partitions: usize,
+         config: &ConfigOptions,
+     ) -> Result<Option<Arc<dyn ExecutionPlan>>> {
+-        if self.scan_plan.contract.retained_row_index_field().is_some()
++        if self.preserves_original_batches()
++            || self.scan_plan.contract.retained_row_index_field().is_some()
+             || self.has_deletion_vectors()
+         {
+-            // A DeltaScanStream stores row ordinals for one execution partition.
+-            // DataFusion can split a file across streams after repartitioning.
++            // A checked source receipt is not recreated by file splitting or
++            // rebatching. Generic query repartition may occur above this format
++            // node after its original ownership-preserving transformation.
++            // Retained row ordinal and DV callers keep their existing behavior.
              return Ok(None);
          }
  
@@ -3359,14 +4872,14 @@
          if let Some(input) = self.input.repartitioned(target_partitions, config)? {
              Ok(Some(Arc::new(self.with_new_input(input))))
          } else {
-@@ -529,6 +632,14 @@
+@@ -529,6 +770,14 @@
          partition: usize,
          context: Arc<TaskContext>,
      ) -> Result<SendableRecordBatchStream> {
 +        checkpoint(self.read_context.as_ref())?;
 +        if let Some(read_context) = &self.read_context {
 +            read_context.validate_execution(context.as_ref())?;
-+            read_context.bind_execution_task(&context)?;
++            read_context.before_execution(self, &context)?;
 +        }
 +        // The exact actual task, not a replacement from planning Session,
 +        // covers delayed FileOpener callbacks for this complete execution.
@@ -3374,7 +4887,7 @@
          // Normal planning enforces this through EnforceDistribution. Keep this check for
          // callers that build DeltaScanExec directly or replace its child plan.
          let retains_row_index = self.scan_plan.contract.retained_row_index_field().is_some();
-@@ -565,6 +676,8 @@
+@@ -565,12 +814,15 @@
          };
  
          Ok(Box::pin(DeltaScanStream {
@@ -3383,7 +4896,14 @@
              scan_plan: Arc::clone(&self.scan_plan),
              kernel_type: Arc::clone(self.scan_plan.scan.logical_schema()).into(),
              input,
-@@ -611,6 +724,7 @@
+             baseline_metrics: BaselineMetrics::new(&self.metrics, partition),
+             transforms: Arc::clone(&self.transforms),
+             entries: self.dv_state.entries().cloned(),
++            execution_dv_files: self.dv_state.execution_files().cloned(),
+             public_file_ids: Arc::clone(&self.public_file_ids),
+             input_file_id_column: self.input_file_id_column.clone(),
+             file_id_column: self.file_id_column.clone(),
+@@ -611,6 +863,7 @@
          if self.has_deletion_vectors() {
              return None;
          }
@@ -3391,7 +4911,15 @@
          let new_input = self.input.with_fetch(limit)?;
          Some(Arc::new(self.with_new_input_same_properties(new_input)))
      }
-@@ -744,6 +858,11 @@
+@@ -728,6 +981,7 @@
+     transforms: Arc<HashMap<String, ExpressionRef>>,
+     /// DV masks and Parquet row counts by scan file ID.
+     entries: Option<Arc<HashMap<String, DeletionVectorEntry>>>,
++    execution_dv_files: Option<Arc<HashSet<String>>>,
+     /// Public file paths keyed by compact scan file id.
+     public_file_ids: Arc<super::PublicFileIdMap>,
+     /// File id column name carried by the input batches for per file correlation.
+@@ -744,10 +998,35 @@
      pending: VecDeque<RecordBatch>,
      /// Cached schema adapter for efficient batch adaptation across batches
      schema_adapter: super::SchemaAdapter,
@@ -3403,7 +4931,113 @@
  }
  
  impl DeltaScanStream {
-@@ -905,6 +1024,9 @@
+     fn batch_project(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
++        let payment = match &self.read_context {
++            Some(context) => context.before_batch_projection(
++                &batch,
++                &self.input_file_id_column,
++                &self.schema(),
++            )?,
++            None => None,
++        };
++        let result = self.batch_project_inner(batch, payment.as_deref());
++        match payment {
++            Some(payment) => payment.complete(result),
++            None => result,
++        }
++    }
++
++    fn batch_project_inner(
++        &mut self,
++        batch: RecordBatch,
++        payment: Option<&dyn crate::delta_datafusion::DeltaBatchProjectionPayment>,
++    ) -> Result<Vec<RecordBatch>> {
+         // Clone the metric so the timer guard does not immutably borrow `self`,
+         // which would conflict with the `&mut self` calls below.
+         let elapsed = self.baseline_metrics.elapsed_compute().clone();
+@@ -762,7 +1041,7 @@
+ 
+         let mut results = Vec::with_capacity(file_runs.len());
+         for (file_id, slice) in file_runs {
+-            results.push(self.batch_project_single_file(slice, file_id, file_id_idx)?);
++            results.push(self.batch_project_single_file(slice, file_id, file_id_idx, payment)?);
+         }
+         Ok(results)
+     }
+@@ -772,13 +1051,44 @@
+         batch: RecordBatch,
+         file_id: String,
+         mut file_id_idx: usize,
++        payment: Option<&dyn crate::delta_datafusion::DeltaBatchProjectionPayment>,
+     ) -> Result<RecordBatch> {
+         let mut batch = if let Some(entries) = &self.entries {
+             let entry = entries.get(&file_id).ok_or_else(|| {
+                 DataFusionError::Execution(format!("unknown compact file id '{file_id}'"))
+             })?;
+             let position_idx = batch.schema().index_of(super::PHYSICAL_POSITION_COLUMN)?;
+-            let mut filtered = if let Some(mask) = &entry.keep_mask {
++            let execution_mask = if self
++                .execution_dv_files
++                .as_ref()
++                .is_some_and(|files| files.contains(&file_id))
++            {
++                let view = payment
++                    .ok_or_else(|| {
++                        internal_datafusion_err!("original execution DV has no paid input receipt")
++                    })?
++                    .checked_deletion_vector(&file_id)?
++                    .ok_or_else(|| {
++                        internal_datafusion_err!(
++                            "original execution DV has no matching original mask"
++                        )
++                    })?;
++                if view.keep_mask.len() as u64 > view.physical_rows_allocation_bound {
++                    return exec_err!("original DV mask exceeds its checked allocation bound");
++                }
++                Some(view)
++            } else {
++                None
++            };
++            let mask = execution_mask
++                .as_ref()
++                .map(|view| view.keep_mask)
++                .or(entry.keep_mask.as_deref());
++            let row_bound = execution_mask
++                .as_ref()
++                .map(|view| view.physical_rows_allocation_bound)
++                .or(entry.row_count);
++            let mut filtered = if let Some(mask) = mask {
+                 let positions = batch
+                     .column(position_idx)
+                     .as_any()
+@@ -795,7 +1105,7 @@
+                         let position = u64::try_from(position).map_err(|_| {
+                             DataFusionError::Execution("negative physical row position".into())
+                         })?;
+-                        if entry.row_count.is_some_and(|count| position >= count) {
++                        if row_bound.is_some_and(|count| position >= count) {
+                             return exec_err!(
+                                 "physical row position {position} exceeds file bounds"
+                             );
+@@ -823,7 +1133,16 @@
+         };
+         batch.remove_column(file_id_idx);
+ 
+-        let result = if let Some(transform) = self.transforms.get(&file_id) {
++        // Checked COUNT carries real decoded cardinality after removing the
++        // synthetic ID. With no input or target fields there is nothing to
++        // rename/insert; kernel apply_schema's StructArray::try_new cannot
++        // construct an empty-field struct with a preserved row count.
++        let empty_checked_projection = self.read_context.is_some()
++            && batch.num_columns() == 0
++            && matches!(&self.kernel_type, KernelDataType::Struct(fields) if fields.fields().next().is_none());
++        let result = if empty_checked_projection {
++            batch
++        } else if let Some(transform) = self.transforms.get(&file_id) {
+             let evaluator = ARROW_HANDLER
+                 .new_expression_evaluator(
+                     self.scan_plan.scan.physical_schema().clone(),
+@@ -905,6 +1224,9 @@
      type Item = Result<RecordBatch>;
  
      fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
@@ -3413,7 +5047,7 @@
          if let Some(batch) = self.pending.pop_front() {
              return self
                  .baseline_metrics
-@@ -1049,6 +1171,13 @@
+@@ -1049,6 +1371,13 @@
      runs.push((file_id, batch.slice(start, batch.num_rows() - start)));
  
      Ok(runs)
@@ -3427,7 +5061,7 @@
  }
  
  #[cfg(test)]
-@@ -2907,6 +3036,8 @@
+@@ -2907,12 +3236,15 @@
              )
          });
          DeltaScanStream {
@@ -3436,6 +5070,13 @@
              scan_plan,
              kernel_type,
              input,
+             baseline_metrics: BaselineMetrics::new(&ExecutionPlanMetricsSet::new(), 0),
+             transforms: Arc::new(HashMap::new()),
+             entries,
++            execution_dv_files: None,
+             public_file_ids: Arc::new(public_file_ids),
+             input_file_id_column,
+             file_id_column,
 --- a/src/delta_datafusion/table_provider/next/scan/mod.rs
 +++ b/src/delta_datafusion/table_provider/next/scan/mod.rs
 @@ -48,6 +48,8 @@
@@ -3458,7 +5099,16 @@
  use crate::{
      DeltaTableError,
      delta_datafusion::{
-@@ -130,8 +136,11 @@
+@@ -111,6 +117,8 @@
+ }
+ 
+ struct ReplayedScanFiles {
++    /// Original-execution DV files; no planning-time data read/mask exists.
++    execution_dvs: HashSet<String>,
+     files: Vec<ScanFileContext>,
+     transforms: HashMap<String, Arc<Expression>>,
+     dvs: HashMap<String, Vec<bool>>,
+@@ -130,8 +138,11 @@
      limit: Option<usize>,
      file_selection: Option<&ResolvedFileSelection>,
      runtime_filter: Option<&RuntimeFileFilter>,
@@ -3471,7 +5121,7 @@
          && selection.active_file_ids.is_empty()
      {
          return Ok(Arc::new(EmptyExec::new(
-@@ -145,11 +154,16 @@
+@@ -145,11 +156,16 @@
          config.clone(),
          stream,
          file_selection,
@@ -3489,7 +5139,7 @@
          let map_file = |(file_index, f): (usize, &ScanFileContext)| {
              Ok((
                  compact_internal_file_id(file_index),
-@@ -201,6 +215,7 @@
+@@ -201,6 +217,7 @@
              engine,
              &replayed.files,
              replayed.files_scanned.clone(),
@@ -3497,7 +5147,7 @@
              // The file id is the partition column after the Parquet file columns
              Column::new(
                  scan_plan.contract.file_id_field.name(),
-@@ -209,7 +224,15 @@
+@@ -209,7 +226,15 @@
          ))
      });
  
@@ -3514,12 +5164,16 @@
  }
  
  /// Load deletion-vector keep masks for the selected files.
-@@ -223,12 +246,14 @@
+@@ -223,12 +248,18 @@
      config: &DeltaScanConfig,
      stream: ScanMetadataStream,
      file_selection: Option<&ResolvedFileSelection>,
 +    read_context: Option<Arc<dyn DeltaReadContext>>,
  ) -> Result<Vec<DeletionVectorSelection>> {
++    let original_execution = read_context.as_ref().is_some_and(|context| {
++        context.deletion_vector_read_mode()
++            == crate::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
++    });
      let mut stream = ScanFileStream::new(
          engine,
          &scan_plan.scan,
@@ -3529,7 +5183,17 @@
          stream,
      );
      while stream.try_next().await?.is_some() {}
-@@ -265,9 +290,15 @@
+@@ -242,6 +273,9 @@
+                     .and_then(|()| normalize_dv_keep_mask_for_api(keep_mask, num_records, &url))
+                     .map(|mask| (url.to_string(), mask))
+                     .map_err(DeltaTableError::from),
++                None if original_execution => Err(DeltaTableError::generic(
++                    "DV mask API requires the original checked execution",
++                )),
+                 None => Err(DeltaTableError::generic(
+                     "Invariant violation: DV task spawned for file without deletion vector",
+                 )),
+@@ -265,9 +299,15 @@
      selection: &FileSelection,
      scan_plan: &KernelScanPlan,
      stream: ScanMetadataStream,
@@ -3547,7 +5211,7 @@
      if requested_file_ids.is_empty() {
          return Ok(ResolvedFileSelection::new(
              HashSet::new(),
-@@ -281,6 +312,7 @@
+@@ -281,6 +321,7 @@
          scan_plan.scan.table_root(),
          stream,
          &mut missing_file_ids,
@@ -3555,7 +5219,7 @@
      )
      .await?;
      let mut missing_file_ids: Vec<_> = missing_file_ids.into_iter().collect();
-@@ -298,22 +330,37 @@
+@@ -298,22 +339,37 @@
  async fn resolve_input_file_ids_on_blocking_pool(
      selection: &FileSelection,
      table_root: &Url,
@@ -3598,7 +5262,7 @@
          let file_id = file_url.to_string();
          if missing_file_ids.remove(&file_id) {
              selected_active_file_ids.insert(file_id);
-@@ -328,9 +375,12 @@
+@@ -328,9 +384,12 @@
  async fn for_each_selected_file(
      table_root: &Url,
      mut stream: ScanMetadataStream,
@@ -3611,7 +5275,7 @@
          let (data, mut selection_vector) = scan_data.scan_files.into_parts();
          let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)
              .map_err(DeltaTableError::from)?
-@@ -340,10 +390,9 @@
+@@ -340,10 +399,9 @@
  
          for (idx, selected) in selection_vector.into_iter().enumerate() {
              if selected {
@@ -3625,12 +5289,21 @@
                  if !f(file_url) {
                      return Ok(());
                  }
-@@ -359,12 +408,14 @@
+@@ -359,12 +417,23 @@
      scan_config: DeltaScanConfig,
      stream: ScanMetadataStream,
      file_selection: Option<&ResolvedFileSelection>,
 +    read_context: Option<Arc<dyn DeltaReadContext>>,
  ) -> Result<ReplayedScanFiles> {
++    let error_context = read_context.clone();
++    let deferred_error = |reason: &'static str| match &error_context {
++        Some(context) => context.original_execution_dv_error(reason),
++        None => DataFusionError::Execution(reason.to_owned()),
++    };
++    let execution_dvs = read_context.as_ref().is_some_and(|context| {
++        context.deletion_vector_read_mode()
++            == crate::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
++    });
      let mut stream = ScanFileStream::new(
          engine,
          &scan_plan.scan,
@@ -3640,7 +5313,77 @@
          stream,
      );
      let mut files = Vec::new();
-@@ -545,7 +596,9 @@
+@@ -392,21 +461,48 @@
+         })
+         .collect();
+ 
+-    let dv_stream = stream.dv_stream.build();
+-    let dvs_by_url: HashMap<_, _> = dv_stream
+-        .try_filter_map(|(url, dv, num_records, cardinality)| {
+-            ready(match dv {
+-                Some(mask) => validate_dv_mask(&mask, num_records, cardinality, &url)
+-                    .map(|()| Some((url.to_string(), mask)))
+-                    .map_err(DeltaTableError::from),
+-                None => Err(DeltaTableError::generic(
+-                    "Invariant violation: DV task returned no selection vector",
+-                )),
++    let mut dv_stream = stream.dv_stream.build();
++    let (dvs_by_url, mut deferred_by_url) = if execution_dvs {
++        let mut deferred = HashSet::new();
++        while let Some((url, mask, _, _)) = dv_stream.try_next().await? {
++            if mask.is_some() {
++                return Err(deferred_error(
++                    "original execution DV unexpectedly materialized during planning",
++                ));
++            }
++            if !deferred.insert(url.to_string()) {
++                return Err(deferred_error("original execution DV repeats a file"));
++            }
++        }
++        (HashMap::new(), deferred)
++    } else {
++        let dvs_by_url: HashMap<_, _> = dv_stream
++            .try_filter_map(|(url, dv, num_records, cardinality)| {
++                ready(match dv {
++                    Some(mask) => validate_dv_mask(&mask, num_records, cardinality, &url)
++                        .map(|()| Some((url.to_string(), mask)))
++                        .map_err(DeltaTableError::from),
++                    None => Err(DeltaTableError::generic(
++                        "Invariant violation: DV task returned no selection vector",
++                    )),
++                })
+             })
+-        })
+-        .try_collect()
+-        .await?;
++            .try_collect()
++            .await?;
++        (dvs_by_url, HashSet::new())
++    };
+     let dvs = remap_deletion_vectors_to_internal_file_ids(&files, dvs_by_url)?;
++    let mut execution_dvs = HashSet::new();
++    for (index, file) in files.iter().enumerate() {
++        if deferred_by_url.remove(file.file_url.as_str()) {
++            execution_dvs.insert(compact_internal_file_id(index));
++        }
++    }
++    if !deferred_by_url.is_empty() {
++        return Err(deferred_error(
++            "original execution DV has no selected file binding",
++        ));
++    }
+ 
+     let metrics = ExecutionPlanMetricsSet::new();
+     // A gauge, because a runtime filter can skip planned files.
+@@ -414,6 +510,7 @@
+     files_scanned.add(stream.metrics.num_scanned);
+ 
+     Ok(ReplayedScanFiles {
++        execution_dvs,
+         files,
+         transforms,
+         dvs,
+@@ -545,8 +642,11 @@
      replayed: ReplayedScanFiles,
      limit: Option<usize>,
      file_pruner: Option<Arc<RuntimeScanFilePruner>>,
@@ -3648,9 +5391,20 @@
  ) -> Result<Arc<dyn ExecutionPlan>> {
 +    checkpoint(read_context.as_ref())?;
      let ReplayedScanFiles {
++        execution_dvs,
          files,
          transforms,
-@@ -563,6 +616,7 @@
+         dvs,
+@@ -554,7 +654,7 @@
+         metrics,
+         ..
+     } = replayed;
+-    let has_deletion_vectors = !dvs.is_empty();
++    let has_deletion_vectors = !dvs.is_empty() || !execution_dvs.is_empty();
+     let mut partition_stats = HashMap::new();
+     let log_counts: Vec<_> = files.iter().map(|file| file.num_records).collect();
+ 
+@@ -563,6 +663,7 @@
      // Add a compact scan file id as a partition value for file correlation.
      // The exec maps that id back to the public file path only when the file column is projected.
      let to_partitioned_file = |(file_index, f): (usize, ScanFileContext)| {
@@ -3658,7 +5412,7 @@
          if let Some(part_stata) = &f.partitions {
              update_partition_stats(part_stata, &f.stats, &mut partition_stats)?;
          }
-@@ -585,9 +639,18 @@
+@@ -585,9 +686,18 @@
              // No predicate to prune on (#4522): keep only num_rows/total_byte_size, no
              // per-file column vector. Assign directly so `with_statistics` doesn't add a
              // partition-column entry; table-level column stats are rebuilt below.
@@ -3679,7 +5433,7 @@
          }
          Ok::<_, DataFusionError>((f.file_url.as_object_store_url(), partitioned_file))
      };
-@@ -620,9 +683,11 @@
+@@ -620,9 +730,11 @@
              let mask = masks.remove(&id);
              if let Some(mask) = mask {
                  uses_dv_cache[index] = true;
@@ -3694,7 +5448,7 @@
                  footer_tasks.push((
                      id.clone(),
                      store_url.clone(),
-@@ -652,18 +717,24 @@
+@@ -652,18 +764,24 @@
          }
          let loaded = futures::stream::iter(footer_tasks)
              .map(|(id, store_url, object_meta, log_count, mask)| {
@@ -3730,7 +5484,38 @@
                      let count = validate_dv_parquet_metadata(
                          &metadata,
                          log_count,
-@@ -699,12 +770,11 @@
+@@ -684,9 +802,27 @@
+             .try_collect::<Vec<_>>()
+             .await?;
+         entries.extend(loaded);
+-        DvExecutionState::Physical {
+-            entries: Arc::new(entries),
+-            physical_file_identities: Arc::new(identities),
++        if execution_dvs.is_empty() {
++            DvExecutionState::Physical {
++                entries: Arc::new(entries),
++                physical_file_identities: Arc::new(identities),
++            }
++        } else {
++            if entries.keys().any(|id| !identities.contains_key(id)) {
++                return Err(match &read_context {
++                    Some(context) => context.original_execution_dv_error(
++                        "original execution DV changed physical identity",
++                    ),
++                    None => DataFusionError::Execution(
++                        "original execution DV changed physical identity".to_owned(),
++                    ),
++                });
++            }
++            DvExecutionState::OriginalExecution {
++                entries: Arc::new(entries),
++                physical_file_identities: Arc::new(identities),
++                files: Arc::new(execution_dvs),
++            }
+         }
+     } else {
+         DvExecutionState::NotPresent
+@@ -699,12 +835,11 @@
          .into_group_map()
          .into_iter()
          .map(|((store, uses_dv_cache), files)| {
@@ -3748,7 +5533,7 @@
              (store, files, has_deletion_vectors, cache)
          });
  
-@@ -726,6 +796,7 @@
+@@ -726,6 +861,7 @@
          &file_id_field,
          predicate,
          file_pruner.as_ref().map(|pruner| pruner.predicate()),
@@ -3756,7 +5541,7 @@
      )
      .await?;
      let pq_plan = if has_deletion_vectors && pq_plan.properties().partitioning.partition_count() > 1
-@@ -746,7 +817,8 @@
+@@ -746,7 +882,8 @@
          partition_stats,
          metrics,
      )
@@ -3766,7 +5551,7 @@
  
      Ok(Arc::new(exec))
  }
-@@ -914,6 +986,26 @@
+@@ -914,6 +1051,26 @@
      file_groups
  }
  
@@ -3793,7 +5578,7 @@
  #[allow(clippy::too_many_arguments)]
  async fn get_read_plan(
      state: &dyn Session,
-@@ -934,7 +1026,9 @@
+@@ -934,7 +1091,9 @@
      // rows, and the deletion vector of a file must see all rows of that file. This predicate is
      // always set, because it keeps or removes a file with all its rows.
      file_predicate: Option<Arc<dyn PhysicalExpr>>,
@@ -3803,7 +5588,7 @@
      let mut plans = Vec::new();
  
      // Relax nested-field nullability on the schema handed to the parquet source:
-@@ -953,11 +1047,6 @@
+@@ -953,11 +1112,6 @@
      let adapter_factory = Arc::new(DeltaPhysicalExprAdapterFactory);
  
      for (store_url, files, has_deletion_vectors, scan_cache) in files_by_store.into_iter() {
@@ -3815,7 +5600,7 @@
          // NOTE: In the "next" provider, DataFusion's Parquet scan partition fields are file-id
          // only. Delta partition columns/values are injected via kernel transforms and handled
          // above Parquet, so they are not part of the Parquet partition schema here.
-@@ -974,60 +1063,103 @@
+@@ -974,60 +1128,104 @@
              builder.build()
          };
          let full_table_schema = table_schema.table_schema().clone();
@@ -3843,6 +5628,7 @@
 +                state,
 +                DeltaFileSourceRequest {
 +                    store_url: &store_url,
++                    files: &files,
 +                    table_schema: &table_schema,
 +                    parquet_options: &pq_options,
 +                },
@@ -3963,7 +5749,7 @@
  
          let file_groups = partitioned_files_to_file_groups(files);
          let full_table_width = full_table_schema.fields().len();
-@@ -1042,10 +1174,15 @@
+@@ -1042,10 +1240,15 @@
          }
  
          let file_group_count = file_groups.len();
@@ -3981,7 +5767,7 @@
              .with_expr_adapter(Some(adapter_factory.clone() as _));
          let builder = if has_deletion_vectors {
              builder
-@@ -1055,7 +1192,22 @@
+@@ -1055,7 +1258,22 @@
          };
          let config = builder.build();
  
@@ -4005,7 +5791,7 @@
      }
  
      Ok(match plans.len() {
-@@ -1165,6 +1317,18 @@
+@@ -1165,6 +1383,18 @@
      }
  }
  
@@ -4024,7 +5810,7 @@
  #[cfg(test)]
  mod tests {
      use arrow::array::AsArray;
-@@ -1248,6 +1412,7 @@
+@@ -1248,6 +1478,7 @@
              &FileSelection::from_file_paths(Vec::<String>::new()),
              &scan_plan,
              stream,
@@ -4032,7 +5818,7 @@
          )
          .await?;
  
-@@ -1283,6 +1448,7 @@
+@@ -1283,6 +1514,7 @@
              engine,
              None,
              Some(&selection),
@@ -4040,7 +5826,7 @@
              None,
          )
          .await?;
-@@ -1717,6 +1883,7 @@
+@@ -1717,6 +1949,7 @@
              &file_id_field,
              None,
              None,
@@ -4048,7 +5834,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -1739,6 +1906,7 @@
+@@ -1739,6 +1972,7 @@
              &parquet_predicate_schema,
              Some(1),
              &file_id_field,
@@ -4056,7 +5842,7 @@
              None,
              None,
          )
-@@ -1768,6 +1936,7 @@
+@@ -1768,6 +2002,7 @@
              &parquet_predicate_schema_extended,
              Some(1),
              &file_id_field,
@@ -4064,7 +5850,7 @@
              None,
              None,
          )
-@@ -1845,6 +2014,7 @@
+@@ -1845,6 +2080,7 @@
              &file_id_field,
              None,
              None,
@@ -4072,7 +5858,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -1884,6 +2054,7 @@
+@@ -1884,6 +2120,7 @@
              &file_id_field,
              None,
              None,
@@ -4080,7 +5866,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2072,6 +2243,7 @@
+@@ -2072,6 +2309,7 @@
              &file_id_field,
              None,
              None,
@@ -4088,7 +5874,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2137,6 +2309,7 @@
+@@ -2137,6 +2375,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4096,7 +5882,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2200,6 +2373,7 @@
+@@ -2200,6 +2439,7 @@
              None,
              &file_id_field,
              Some(&predicate),
@@ -4104,15 +5890,7 @@
              None,
          )
          .await?;
-@@ -2278,6 +2452,7 @@
-             &file_id_field,
-             Some(&predicate),
-             None,
-+            None,
-         )
-         .await?;
-         let batches = collect(plan, session.task_ctx()).await?;
-@@ -2352,6 +2527,7 @@
+@@ -2278,6 +2518,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4120,7 +5898,7 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2427,6 +2603,7 @@
+@@ -2352,6 +2593,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4128,7 +5906,15 @@
          )
          .await?;
          let batches = collect(plan, session.task_ctx()).await?;
-@@ -2514,6 +2691,7 @@
+@@ -2427,6 +2669,7 @@
+             &file_id_field,
+             Some(&predicate),
+             None,
++            None,
+         )
+         .await?;
+         let batches = collect(plan, session.task_ctx()).await?;
+@@ -2514,6 +2757,7 @@
              &file_id_field,
              Some(&predicate),
              None,
@@ -4190,15 +5976,18 @@
      },
  };
  
-@@ -75,6 +79,7 @@
+@@ -75,6 +79,10 @@
          kernel_scan: Arc<KernelScan>,
  
          scan_config: DeltaScanConfig,
 +        skip_stats: bool,
++        // Immutable per-stream metadata. Pending/EOF polls must not rebuild
++        // physical Arrow metadata and its owned CM values repeatedly.
++        physical_arrow: Option<arrow::datatypes::Schema>,
  
          file_selection: Option<&'a HashSet<String>>,
  
-@@ -82,6 +87,9 @@
+@@ -82,6 +90,9 @@
  
          #[pin]
          stream: S,
@@ -4208,7 +5997,7 @@
      }
  }
  
-@@ -91,16 +99,19 @@
+@@ -91,16 +102,20 @@
          scan: &Arc<Scan>,
          scan_config: DeltaScanConfig,
          file_selection: Option<&'a HashSet<String>>,
@@ -4225,10 +6014,11 @@
              stream,
              scan_config,
 +            skip_stats: scan.skips_stats(),
++            physical_arrow: None,
              file_selection,
          }
      }
-@@ -114,6 +125,13 @@
+@@ -114,20 +129,39 @@
  
      fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
          let this = self.project();
@@ -4239,10 +6029,31 @@
 +                "scan-files-checkpoint",
 +            ))));
 +        }
++        if this.physical_arrow.is_none() {
++            let schema = match this
++                .kernel_scan
++                .physical_schema()
++                .as_ref()
++                .try_into_arrow()
++                .map_err(DeltaTableError::from)
++            {
++                Ok(schema) => schema,
++                Err(cause) => return Poll::Ready(Some(Err(cause))),
++            };
++            *this.physical_arrow = Some(schema);
++        }
          let physical_arrow = this
-             .kernel_scan
-             .physical_schema()
-@@ -127,7 +145,12 @@
+-            .kernel_scan
+-            .physical_schema()
++            .physical_arrow
+             .as_ref()
+-            .try_into_arrow()
+-            .map_err(DeltaTableError::from);
+-        let physical_arrow = match physical_arrow {
+-            Ok(schema) => schema,
+-            Err(err) => return Poll::Ready(Some(Err(err))),
+-        };
++            .expect("original immutable stream metadata initialized");
          match this.stream.poll_next(cx) {
              Poll::Ready(Some(Ok(scan_data))) => {
                  let scan_data = if let Some(selection) = this.file_selection {
@@ -4256,7 +6067,7 @@
                          Ok(scan_data) => scan_data,
                          Err(err) => return Poll::Ready(Some(Err(err))),
                      }
-@@ -136,12 +159,21 @@
+@@ -136,12 +170,21 @@
                  };
  
                  let ctx = match scan_data
@@ -4280,7 +6091,37 @@
                  };
  
                  let (data, selection_vector) = scan_data.scan_files.into_parts();
-@@ -161,20 +193,27 @@
+@@ -152,6 +195,29 @@
+                 // Spawn tasks to read the deletion vectors from disk.
+                 for (index, file) in ctx.files.iter().enumerate() {
+                     if file.dv_info.has_vector() {
++                        if let Some(context) = this.read_context.as_ref()
++                            && context.deletion_vector_read_mode() == crate::delta_datafusion::DeltaDeletionVectorReadMode::OriginalExecution
++                        {
++                            let Some(descriptor) = LogicalFileView::new(scan_files.clone(), index).deletion_vector_descriptor() else {
++                                return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(),
++                                    context.original_execution_dv_error("original execution DV descriptor is absent"),
++                                    "deferred-dv-descriptor"))));
++                            };
++                            if let Err(error) = context.admit_deletion_vector(&file.file_url, &descriptor).and_then(|()|context.checkpoint()) {
++                                return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(), error, "deferred-dv-original-descriptor"))));
++                            }
++                            // Same tuple/initial32-slot block; native <=16 emits
++                            // no DV task or mask. No try_send parking is possible.
++                            if this.dv_stream.tx().try_send(Ok((file.file_url.clone(), None, None, descriptor.cardinality))).is_err() {
++                                if let Err(error) = context.checkpoint() {
++                                    return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(), error, "deferred-dv-queue-stop"))));
++                                }
++                                return Poll::Ready(Some(Err(metadata_failure(this.read_context.as_ref(),
++                                    context.original_execution_dv_error("original execution DV queue unavailable"),
++                                    "deferred-dv-queue"))));
++                            }
++                            continue;
++                        }
+                         let engine = this.engine.clone();
+                         let dv_info = file.dv_info.clone();
+                         let file_url = file.file_url.clone();
+@@ -161,20 +227,28 @@
                                  .num_records()
                                  .map(|count| count as u64)
                          });
@@ -4297,6 +6138,7 @@
                              )))));
                          };
 +                        let cardinality = descriptor.cardinality;
++
                          let table_root = this.table_root.clone();
                          let tx = this.dv_stream.tx();
 +                        let read_context = this.read_context.clone();
@@ -4312,7 +6154,7 @@
                              let _ = tx.blocking_send(Ok((file_url, dv, num_records, cardinality)));
                              Ok(())
                          };
-@@ -184,7 +223,11 @@
+@@ -184,7 +258,11 @@
  
                  this.metrics.num_scanned += ctx.count;
  
@@ -4325,7 +6167,7 @@
                      Ok(projection) => projection,
                      Err(err) => return Poll::Ready(Some(Err(err))),
                  };
-@@ -195,8 +238,11 @@
+@@ -195,8 +273,11 @@
                  };
  
                  // Parse statistics (will skip parsing for unreferenced columns)
@@ -4339,7 +6181,16 @@
  
                  let mut file_statistics = extract_file_statistics(
                      this.kernel_scan,
-@@ -449,15 +495,18 @@
+@@ -209,7 +290,7 @@
+                 // `extract_file_statistics`: empty when no column stats are emitted (#4522).
+                 let unknown_stats = || {
+                     if stats_projection.emits_any_column_stats() {
+-                        Statistics::new_unknown(&physical_arrow)
++                        Statistics::new_unknown(physical_arrow)
+                     } else {
+                         Statistics {
+                             num_rows: Precision::Absent,
+@@ -449,15 +530,18 @@
      /// Errors encountered during the scan.
      errs: DataFusionErrorBuilder,
      count: usize,
@@ -4359,7 +6210,7 @@
          }
      }
  
-@@ -471,6 +520,7 @@
+@@ -471,6 +555,7 @@
              files,
              errs,
              count,
@@ -4367,7 +6218,7 @@
          } = self;
          errs.error_or(())?;
          Ok(ScanContext {
-@@ -478,6 +528,7 @@
+@@ -478,6 +563,7 @@
              files,
              errs: DataFusionErrorBuilder::new(),
              count,
@@ -4375,7 +6226,7 @@
          })
      }
  }
-@@ -495,6 +546,7 @@
+@@ -495,6 +581,7 @@
      mut scan_data: ScanMetadata,
      table_root: &Url,
      file_selection: &HashSet<String>,
@@ -4383,7 +6234,7 @@
  ) -> DeltaResult<ScanMetadata> {
      let (data, mut selection_vector) = scan_data.scan_files.into_parts();
      let batch: RecordBatch = ArrowEngineData::try_from_engine_data(data)?.into();
-@@ -504,10 +556,10 @@
+@@ -504,10 +591,10 @@
  
      for (idx, select) in selection_vector.iter_mut().enumerate() {
          if *select {
@@ -4398,7 +6249,7 @@
              *select = file_selection.contains(file_url.as_str());
          }
      }
-@@ -525,6 +577,11 @@
+@@ -525,6 +612,11 @@
              return;
          }
      };
@@ -4410,7 +6261,7 @@
  
      ctx.files.push(ScanFileContextInner {
          dv_info: scan_file.dv_info,
-@@ -534,6 +591,13 @@
+@@ -534,6 +626,13 @@
          num_records: scan_file.stats.map(|stats| stats.num_records),
      });
      ctx.count += 1;
@@ -4424,7 +6275,7 @@
  }
  
  #[cfg(test)]
-@@ -559,14 +623,14 @@
+@@ -559,14 +658,14 @@
  
      #[test]
      fn test_scan_context_error_or_returns_error_for_invalid_path() {
@@ -4750,7 +6601,7 @@
              ))
 --- a/src/kernel/snapshot/reconciled.rs
 +++ b/src/kernel/snapshot/reconciled.rs
-@@ -0,0 +1,521 @@
+@@ -0,0 +1,793 @@
 +//! Process-local import of a complete, already reconciled fixed-Version state.
 +//!
 +//! This is a trusted typed handoff, not log authentication/replay. Callers pay
@@ -4806,6 +6657,12 @@
 +
 +/// One process-local, already funded caller; no executor, store or SDK here.
 +pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
++    /// Authenticate a DV-bearing original Add against the same caller's
++    /// immutable admitted inventory. This confirms metadata identity only;
++    /// external bytes/mask construction remain the actual execution's W.
++    fn admit_original_deletion_vector(&self, _index: usize, _add: &Add) -> DeltaResult<()> {
++        Err(refused("original checked DV descriptor admission required"))
++    }
 +    /// Preserve this caller's original cancellation/deadline/source failure.
 +    fn checkpoint(&self) -> DeltaResult<()>;
 +    /// Optional allocation observation around only the fixed, source-free
@@ -4846,6 +6703,12 @@
 +    Ok(())
 +}
 +
++#[derive(Clone, Copy)]
++enum OriginalProfile {
++    NoDv,
++    ExecutionDv,
++    MappedNoDv,
++}
 +impl Snapshot {
 +    /// Import an already reconciled COMPLETE active inventory at exactly V.
 +    ///
@@ -4869,6 +6732,75 @@
 +        metadata: &Metadata,
 +        active_adds: &[Add],
 +        control: Arc<dyn ReconciledSnapshotControl>,
++    ) -> DeltaResult<Self> {
++        Self::try_from_reconciled_profile(
++            table_root,
++            version,
++            log_segment,
++            protocol,
++            metadata,
++            active_adds,
++            control,
++            OriginalProfile::NoDv,
++        )
++    }
++    /// Import the genuine original DV descriptors without reading or decoding
++    /// their payload. Every descriptor additionally needs the original control's
++    /// admission; physical execution must use the checked original-W context.
++    /// No stats/pruning/default engine/source authority is introduced here.
++    pub fn try_from_reconciled_execution_dv(
++        table_root: &Url,
++        version: Version,
++        log_segment: &LogSegment,
++        protocol: &Protocol,
++        metadata: &Metadata,
++        active_adds: &[Add],
++        control: Arc<dyn ReconciledSnapshotControl>,
++    ) -> DeltaResult<Self> {
++        Self::try_from_reconciled_profile(
++            table_root,
++            version,
++            log_segment,
++            protocol,
++            metadata,
++            active_adds,
++            control,
++            OriginalProfile::ExecutionDv,
++        )
++    }
++    /// Separate original-input flat column-mapped NoDV import. The genuine
++    /// schemaString/configuration are interpreted by original TableConfiguration;
++    /// physical file identity, metadata ownership and execution remain caller
++    /// obligations. No stats, default reader, DV or new source is admitted.
++    pub fn try_from_reconciled_mapped_no_dv(
++        table_root: &Url,
++        version: Version,
++        log_segment: &LogSegment,
++        protocol: &Protocol,
++        metadata: &Metadata,
++        active_adds: &[Add],
++        control: Arc<dyn ReconciledSnapshotControl>,
++    ) -> DeltaResult<Self> {
++        Self::try_from_reconciled_profile(
++            table_root,
++            version,
++            log_segment,
++            protocol,
++            metadata,
++            active_adds,
++            control,
++            OriginalProfile::MappedNoDv,
++        )
++    }
++    fn try_from_reconciled_profile(
++        table_root: &Url,
++        version: Version,
++        log_segment: &LogSegment,
++        protocol: &Protocol,
++        metadata: &Metadata,
++        active_adds: &[Add],
++        control: Arc<dyn ReconciledSnapshotControl>,
++        profile: OriginalProfile,
 +    ) -> DeltaResult<Self> {
 +        control.checkpoint()?;
 +        if table_root.query().is_some()
@@ -4911,8 +6843,64 @@
 +                        )
 +                    })
 +            });
-+        if !legacy && !v2 {
++        let dv = matches!(profile, OriginalProfile::ExecutionDv)
++            && protocol.min_reader_version() == 3
++            && protocol.min_writer_version() == 7
++            && protocol.reader_features().is_some_and(|features| {
++                features.contains(&TableFeature::DeletionVectors)
++                    && features.iter().all(|f| {
++                        matches!(
++                            f,
++                            TableFeature::DeletionVectors | TableFeature::V2Checkpoint
++                        )
++                    })
++            })
++            && protocol.writer_features().is_some_and(|features| {
++                features.contains(&TableFeature::DeletionVectors)
++                    && features.iter().all(|f| {
++                        matches!(
++                            f,
++                            TableFeature::DeletionVectors
++                                | TableFeature::V2Checkpoint
++                                | TableFeature::DomainMetadata
++                        )
++                    })
++            });
++        let mapped = matches!(profile, OriginalProfile::MappedNoDv)
++            && ((protocol.min_reader_version() == 2
++                && protocol.min_writer_version() == 5
++                && protocol.reader_features().is_none()
++                && protocol.writer_features().is_none())
++                || (protocol.min_reader_version() == 3
++                    && protocol.min_writer_version() == 7
++                    && protocol.reader_features().is_some_and(|features| {
++                        features.contains(&TableFeature::ColumnMapping)
++                            && features.iter().all(|f| {
++                                matches!(
++                                    f,
++                                    TableFeature::ColumnMapping | TableFeature::V2Checkpoint
++                                )
++                            })
++                    })
++                    && protocol.writer_features().is_some_and(|features| {
++                        features.contains(&TableFeature::ColumnMapping)
++                            && features.iter().all(|f| {
++                                matches!(
++                                    f,
++                                    TableFeature::ColumnMapping
++                                        | TableFeature::V2Checkpoint
++                                        | TableFeature::DomainMetadata
++                                )
++                            })
++                    })));
++        if matches!(profile, OriginalProfile::MappedNoDv) && !mapped {
++            return Err(refused("mapped NoDV protocol profile"));
++        }
++        if matches!(profile, OriginalProfile::NoDv) && !legacy && !v2 {
 +            return Err(refused("NoDV protocol profile"));
++        }
++        if matches!(profile, OriginalProfile::ExecutionDv) && !dv {
++            return Err(refused("original execution DV protocol profile"));
 +        }
 +        let mut layout = ReconciledSnapshotLayout {
 +            active_adds: active_adds.len(),
@@ -4972,8 +6960,18 @@
 +            plus(&mut layout.declared_string_bytes, value.len())?;
 +            let accepted = match key.as_str() {
 +                "delta.appendOnly" => matches!(value.as_str(), "true" | "false"),
-+                "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == "false",
-+                "delta.columnMapping.mode" => value == "none",
++                "delta.enableChangeDataFeed" => value == "false",
++                "delta.enableDeletionVectors" => value == "false" || dv && value == "true",
++                "delta.columnMapping.mode" => {
++                    if mapped {
++                        matches!(value.as_str(), "name" | "id")
++                    } else {
++                        value == "none"
++                    }
++                }
++                "delta.columnMapping.maxColumnId" if mapped => {
++                    value.parse::<i32>().is_ok_and(|n| n > 0)
++                }
 +                "delta.checkpointPolicy" => matches!(value.as_str(), "classic" | "v2"),
 +                "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
 +                    matches!(value.as_str(), "true" | "false")
@@ -4999,7 +6997,7 @@
 +                || active_adds[..index]
 +                    .iter()
 +                    .any(|previous| previous.path == add.path)
-+                || add.deletion_vector.is_some()
++                || add.deletion_vector.is_some() && !dv
 +                || add.base_row_id.is_some()
 +                || add.default_row_commit_version.is_some()
 +                || add.clustering_provider.is_some()
@@ -5007,12 +7005,42 @@
 +                return Err(refused("active Add identity/NoDV profile"));
 +            }
 +            if add.partition_values.len() != metadata.partition_columns().len()
-+                || add
-+                    .partition_values
-+                    .keys()
-+                    .any(|key| !metadata.partition_columns().contains(key))
++                || !mapped
++                    && add
++                        .partition_values
++                        .keys()
++                        .any(|key| !metadata.partition_columns().contains(key))
 +            {
 +                return Err(refused("complete partition key set"));
++            }
++            if let Some(vector) = &add.deletion_vector {
++                // Original typed fields, never a normalized/deleted descriptor.
++                // Binary framing/cardinality/highest validation precedes the
++                // official decoder later under actual execution W.
++                if vector.size_in_bytes < 12
++                    || vector.cardinality < 0
++                    || vector.offset.is_some_and(|n| n < 1)
++                    || matches!(
++                        vector.storage_type,
++                        crate::kernel::models::actions::StorageType::AbsolutePath
++                    )
++                    || matches!(
++                        vector.storage_type,
++                        crate::kernel::models::actions::StorageType::Inline
++                    ) && vector.offset.is_some()
++                    || matches!(
++                        vector.storage_type,
++                        crate::kernel::models::actions::StorageType::UuidRelativePath
++                    ) && vector.offset.is_none()
++                {
++                    return Err(refused("finite original execution DV descriptor"));
++                }
++                control.admit_original_deletion_vector(index, add)?;
++                plus(
++                    &mut layout.declared_string_bytes,
++                    vector.path_or_inline_dv.len(),
++                )?;
++                plus(&mut layout.declared_string_bytes, 1)?;
 +            }
 +            plus(&mut layout.declared_string_bytes, add.path.len())?;
 +            if let Some(stats) = &add.stats {
@@ -5095,9 +7123,19 @@
 +            || schema.fields().len() > 512
 +            || schema.fields().any(|f| {
 +                !matches!(f.data_type, DataType::Primitive(_))
-+                    || f.metadata
-+                        .keys()
-+                        .any(|key| key.starts_with("delta.columnMapping."))
++                    || if mapped {
++                        f.metadata.len() != 2
++                            || f.metadata.keys().any(|key| {
++                                !matches!(
++                                    key.as_str(),
++                                    "delta.columnMapping.id" | "delta.columnMapping.physicalName"
++                                )
++                            })
++                    } else {
++                        f.metadata
++                            .keys()
++                            .any(|key| key.starts_with("delta.columnMapping."))
++                    }
 +            })
 +        {
 +            return Err(refused("flat primitive metadata profile"));
@@ -5108,6 +7146,21 @@
 +                .is_none_or(|f| f.data_type != DataType::STRING)
 +            {
 +                return Err(refused("string partition profile"));
++            }
++        }
++        if mapped {
++            // Partition map keys are the genuine physical names. Resolve via
++            // original configured schema, never by logical-name substitution.
++            for add in active_adds {
++                if add.partition_values.keys().any(|key| {
++                    !metadata.partition_columns().iter().any(|logical| {
++                        schema.field(logical).is_some_and(|field| {
++                            field.physical_name(configuration.column_mapping_mode()) == key
++                        })
++                    })
++                }) {
++                    return Err(refused("complete physical partition key set"));
++                }
 +            }
 +        }
 +        control.checkpoint()?;
@@ -5199,6 +7252,49 @@
 +        (paths.len() == 1).then(|| paths.value(0))
 +    }
 +
++    /// Borrow one original canonical seed path by its row ordinal. This does
++    /// not clone, replay, scan, construct a URL, or grant source authority.
++    /// A caller must independently match its held Add and real scan identity.
++    #[doc(hidden)]
++    pub fn reconciled_seed_path_at(&self, mut index: usize) -> Option<&str> {
++        self.reconciled.as_ref()?;
++        let files = self.materialized_files()?;
++        for batch in files.batches.iter() {
++            let paths = batch
++                .column_by_name("path")?
++                .as_any()
++                .downcast_ref::<arrow_array::StringArray>()?;
++            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
++                return None;
++            }
++            if index < paths.len() {
++                return Some(paths.value(index));
++            }
++            index = index.checked_sub(paths.len())?;
++        }
++        None
++    }
++
++    /// Borrow-only cardinality of the complete process-local reconciled seed.
++    /// Some(0) distinguishes its genuine empty batch list from a missing seed
++    /// or stock Snapshot. No Stats, array/owner clone, scan or source grant is
++    /// used; callers still bind the original admission and fixed source recipe.
++    #[doc(hidden)]
++    pub fn reconciled_seed_file_count(&self) -> Option<usize> {
++        self.reconciled.as_ref()?;
++        let files = self.materialized_files()?;
++        files.batches.iter().try_fold(0usize, |count, batch| {
++            let paths = batch
++                .column_by_name("path")?
++                .as_any()
++                .downcast_ref::<arrow_array::StringArray>()?;
++            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
++                return None;
++            }
++            count.checked_add(paths.len())
++        })
++    }
++
 +    pub(crate) fn reconciled_no_stats(&self) -> bool {
 +        self.reconciled.is_some()
 +    }
@@ -5225,7 +7321,34 @@
 +            .clone()
 +            .map(Scalar::String)
 +            .unwrap_or_else(|| Scalar::Null(field.data_type.clone())),
-+        "deletionVector" => Scalar::Null(field.data_type.clone()),
++        "deletionVector" => match &add.deletion_vector {
++            None => Scalar::Null(field.data_type.clone()),
++            Some(vector) => {
++                let DataType::Struct(fields) = &field.data_type else {
++                    return Err(refused("canonical DV schema changed"));
++                };
++                let values = fields
++                    .fields()
++                    .map(|nested| match nested.name.as_str() {
++                        "storageType" => {
++                            Ok(Scalar::String(vector.storage_type.as_ref().to_owned()))
++                        }
++                        "pathOrInlineDv" => Ok(Scalar::String(vector.path_or_inline_dv.clone())),
++                        "offset" => Ok(vector
++                            .offset
++                            .map(Scalar::Integer)
++                            .unwrap_or_else(|| Scalar::Null(nested.data_type.clone()))),
++                        "sizeInBytes" => Ok(Scalar::Integer(vector.size_in_bytes)),
++                        "cardinality" => Ok(Scalar::Long(vector.cardinality)),
++                        _ => Err(refused("canonical DV field changed")),
++                    })
++                    .collect::<DeltaResult<Vec<_>>>()?;
++                Scalar::Struct(StructData::try_new(
++                    fields.fields().cloned().collect(),
++                    values,
++                )?)
++            }
++        },
 +        "fileConstantValues" => {
 +            let DataType::Struct(fields) = &field.data_type else {
 +                return Err(refused("canonical constants schema changed"));

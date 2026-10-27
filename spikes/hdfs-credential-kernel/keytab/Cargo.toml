@@ -1,0 +1,14 @@
+[package]
+name = "prisena-hdfs-keytab-kernel"
+version = "0.0.0"
+edition = "2024"
+publish = false
+rust-version = "1.98"
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

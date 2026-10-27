@@ -168,7 +168,7 @@ impl<C: Control> CaptureAdmission for Current<'_, C> {
         if file_size > self.max_source_bytes as u64 {
             return self.refuse(Cause::Unsupported("complete-capture exact body limit"));
         }
-        let costs = match super::capture_costs::header(budget) {
+        let costs = match super::capture_costs::header(budget, file_size) {
             Ok(costs) => costs,
             Err(_) => return self.refuse(Cause::Unsupported("capture header layout overflow")),
         };

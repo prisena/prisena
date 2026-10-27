@@ -311,3 +311,16 @@ MOR has an explicit unavailable COW-catalog scope. The conservative combined
 COW catalog/schema shape is at most 243 pages; actual complete output can still
 refuse the 2 MiB result bound. All 33 new presentation/encoding tests and real
 Worker/native presentation gates remain uncompiled/unrun.
+
+
+H5c private source candidate adds two16-row generic catalogs from the existing
+MOR candidate: complete observed member inventory and Required-held base/log
+associations. Parent/filename/native-kind/native-witness-byte observations are
+separate from the associated BASE write declaration link. That link uses only
+the original captured metadata member/stat span and existing raw pages; it is
+never a log-write origin or a log-block/content fact. No new read/parser, P/W,
+Rows/Some authority or Session field is introduced. This independent original-C
+model quote lives through the existing shared whole-document encoder. The
+branch maximum is max(COW243,MOR216), still256pages/1024outline/2MiB; page-axis
+bounds do not promise all maximum text products fit. All H5c Rust/tests remain
+UNCOMPILED/UNRUN pending a separately bound combined-source qualification.

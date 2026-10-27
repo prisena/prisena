@@ -47,6 +47,7 @@ pub trait DeleteFileLoader {
 pub(crate) struct BasicDeleteFileLoader {
     file_io: FileIO,
     scan_metrics: ScanMetrics,
+    checked_reader: Option<Arc<dyn crate::arrow::CheckedParquetReader>>,
 }
 
 #[allow(unused_variables)]
@@ -55,7 +56,102 @@ impl BasicDeleteFileLoader {
         BasicDeleteFileLoader {
             file_io,
             scan_metrics,
+            checked_reader: None,
         }
+    }
+
+    pub(crate) fn with_checked_reader(
+        mut self,
+        reader: Option<Arc<dyn crate::arrow::CheckedParquetReader>>,
+    ) -> Self {
+        self.checked_reader = reader;
+        self
+    }
+    pub(crate) fn checked_reader(&self) -> Option<Arc<dyn crate::arrow::CheckedParquetReader>> {
+        self.checked_reader.clone()
+    }
+    pub(crate) async fn read_task(
+        &self,
+        task: &FileScanTaskDeleteFile,
+    ) -> Result<ArrowRecordBatchStream> {
+        self.read_task_with_schema(task)
+            .await
+            .map(|(stream, _)| stream)
+    }
+
+    /// Keep the actual checked file-schema owner available to a positional
+    /// parser's owning error. The stock route and ordinary read_task retain
+    /// their original behavior; no source or account is synthesized here.
+    pub(crate) async fn read_task_with_schema(
+        &self,
+        task: &FileScanTaskDeleteFile,
+    ) -> Result<(
+        ArrowRecordBatchStream,
+        Option<crate::arrow::CheckedWorkOwner>,
+    )> {
+        if let Some(file) = self.open_checked_task(task)? {
+            let reader = self
+                .checked_reader
+                .as_ref()
+                .expect("checked file came from this reader");
+            let mapped = file.batches.map_ok(|physical| physical.batch);
+            // The actual combinator is stack-only so its concrete Layout is
+            // available BEFORE the Box. Native P also covers its typed owner.
+            let owner = reader
+                .before_delete_stream(std::alloc::Layout::for_value(&mapped), file.schema_owner)?;
+            return Ok((
+                super::reader::retain_schema(Box::pin(mapped), owner.clone()),
+                Some(owner),
+            ));
+        }
+        self.parquet_to_batch_stream(
+            task.file_path(),
+            task.file_size_in_bytes(),
+            task.key_metadata(),
+        )
+        .await
+        .map(|stream| (stream, None))
+    }
+
+    /// Same actual held checked opening; no second materializer or source grant.
+    pub(crate) fn open_checked_task(
+        &self,
+        task: &FileScanTaskDeleteFile,
+    ) -> Result<Option<crate::arrow::CheckedParquetFile>> {
+        let Some(reader) = &self.checked_reader else {
+            return Ok(None);
+        };
+        if task.file_format() != crate::spec::DataFileFormat::Parquet
+            || task.key_metadata().is_some()
+        {
+            return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
+        }
+        reader
+            .open(
+                task.file_path(),
+                task.file_size_in_bytes(),
+                task.file_type(),
+                task.key_metadata(),
+                &self.scan_metrics,
+            )
+            .map(Some)
+    }
+    /// Actual evolution constructor is already paid by the original equality
+    /// parse receipt. Its real map Box and raw schema owner use the existing
+    /// before_delete_stream P seam; values never escape as unowned schemas.
+    pub(crate) fn evolve_schema_paid(
+        record_batch_stream: ArrowRecordBatchStream,
+        target_schema: Arc<Schema>,
+        equality_ids: &[i32],
+        reader: &dyn crate::arrow::CheckedParquetReader,
+        schema_owner: crate::arrow::CheckedWorkOwner,
+    ) -> Result<ArrowRecordBatchStream> {
+        let mut transform = RecordBatchTransformerBuilder::new(target_schema, equality_ids).build();
+        let stream = record_batch_stream
+            .map(move |batch| batch.and_then(|batch| transform.process_record_batch(batch)));
+        let owner =
+            reader.before_delete_stream(std::alloc::Layout::for_value(&stream), schema_owner)?;
+        Ok(crate::arrow::reader::retain_schema(Box::pin(stream), owner))
     }
 
     pub(crate) fn file_io(&self) -> &FileIO {
@@ -122,13 +218,7 @@ impl DeleteFileLoader for BasicDeleteFileLoader {
         task: &FileScanTaskDeleteFile,
         schema: SchemaRef,
     ) -> Result<ArrowRecordBatchStream> {
-        let raw_batch_stream = self
-            .parquet_to_batch_stream(
-                task.file_path(),
-                task.file_size_in_bytes(),
-                task.key_metadata(),
-            )
-            .await?;
+        let raw_batch_stream = self.read_task(task).await?;
 
         // For equality deletes, only evolve the equality_ids columns.
         // For positional deletes (equality_ids is None), use all field IDs.
@@ -194,10 +284,10 @@ mod tests {
         let positional_delete_schema = create_pos_del_schema();
         let file_path_col = Arc::new(StringArray::from_iter_values(vec!["data.parquet"; 4]));
         let pos_col = Arc::new(Int64Array::from(vec![0i64, 1, 5, 10]));
-        let batch = RecordBatch::try_new(positional_delete_schema.clone(), vec![
-            file_path_col,
-            pos_col,
-        ])
+        let batch = RecordBatch::try_new(
+            positional_delete_schema.clone(),
+            vec![file_path_col, pos_col],
+        )
         .unwrap();
 
         let del_path = format!("{table_location}/encrypted-pos-del.parquet");

@@ -687,3 +687,17 @@ mod tests {
         );
     }
 }
+
+// Layout-only reflection for the exact compiled source cohort. No objects are
+// constructed and no input or source authority is admitted here.
+pub(super) fn requested_constructor_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 5] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<ManifestEntryV1>("ManifestEntryV1"),
+        N::of::<ManifestEntryV2>("ManifestEntryV2"),
+        N::of::<DataFileSerde>("DataFileSerde"),
+        N::of::<I64Entry>("I64Entry"),
+        N::of::<BytesEntry>("BytesEntry"),
+    ]
+}

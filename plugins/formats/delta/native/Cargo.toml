@@ -9,23 +9,28 @@ publish = false
 
 [features]
 # Explicit real-Job source-closure probes; never selected by the product build.
-test-support = ["dep:delta_kernel", "prisena-plugin-sdk/test-support"]
+test-support = ["prisena-plugin-sdk/test-support"]
 
 [dependencies]
-# Test-only typed recipe construction uses the already selected core kernel.
-delta_kernel = { package = "buoyant_kernel", version = "=0.28.1", default-features = false, features = ["arrow-59", "internal-api"], optional = true }
+# Direct held-input construction uses the already selected core kernel.
+delta_kernel = { package = "buoyant_kernel", version = "=0.28.1", default-features = false, features = ["arrow-59", "internal-api"] }
 deltalake-core.workspace = true
+bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-delta = { path = "../../../../crates/prisena-delta", features = ["checkpoints"] }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }
 prisena-model = { path = "../../../../crates/prisena-model", features = ["arrow"] }
-prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission" }
+prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission", features = ["physical"] }
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
+# Existing selected identity; get_current fails closed on reentrant/TLS refusal.
+tracing-core = { version = "=0.1.36", default-features = false, features = ["std"] }
+# Existing resolved identity; the checked native ReadContext names Url.
+url = { version = "=2.5.8", default-features = false }
 
 [dev-dependencies]
 prisena-plugin-sdk = { path = "../../../../crates/prisena-plugin-sdk", features = ["test-support"] }

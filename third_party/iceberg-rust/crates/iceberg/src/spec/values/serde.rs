@@ -37,6 +37,19 @@ pub(crate) mod _serde {
     pub struct RawLiteral(RawLiteralEnum);
 
     impl RawLiteral {
+        pub(crate) fn requested_constructor_layouts()
+        -> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
+            use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+            [
+                N::of::<RawLiteralEnum>("RawLiteralEnum"),
+                N::of::<(String, RawLiteralEnum)>("RawRequiredEntry"),
+                N::of::<(String, Option<RawLiteralEnum>)>("RawOptionalEntry"),
+                N::of::<Option<RawLiteralEnum>>("RawListEntry"),
+                N::of::<Record>("RawRecord"),
+                N::of::<StringMap>("RawStringMap"),
+            ]
+        }
+
         /// Covert literal to raw literal.
         pub fn try_from(literal: Literal, ty: &Type) -> Result<Self, Error> {
             Ok(Self(RawLiteralEnum::try_from(literal, ty)?))

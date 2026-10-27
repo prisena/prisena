@@ -14,7 +14,7 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
 use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile,
+    DefaultFormatAdapter, LocalLiveReadContext, LocalLiveReadProfile, QueryTable, QueryTableRequest,
 };
 use prisena_plugin_sdk::catalog::AdapterContribution;
 use prisena_plugin_sdk::plugin::{
@@ -80,6 +80,16 @@ pub(crate) trait PaimonFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
+    /// Optional Session table hook; no Query Function/capability is declared here.
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        let _ = (session_id, request);
+        Err(AdapterFailure::new("unsupported", "query"))
+    }
+
     /// `paimon.open`: capture the source and publish one Session.
     fn open(
         &self,
@@ -126,6 +136,14 @@ impl<T: PaimonFunctions> DefaultFormatAdapter for PaimonPlugin<T> {
             "paimon.open.v1" => self.0.open(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.0.table_provider(session_id, request)
     }
 
     fn project_retained(

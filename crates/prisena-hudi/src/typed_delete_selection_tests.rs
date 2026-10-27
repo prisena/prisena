@@ -463,12 +463,14 @@ enum Event {
     Check,
     Visit(bool, usize),
 }
+type Trace = (Result<(usize, usize, usize, usize), String>, Vec<Event>);
+
 fn old_trace(
     base: &[RowIdentity<'_>],
     logs: &[RowIdentity<'_>],
     limits: Limits,
     stop: Option<usize>,
-) -> (Result<(usize, usize, usize, usize), String>, Vec<Event>) {
+) -> Trace {
     let b = base
         .iter()
         .map(|r| old::RowIdentity {
@@ -529,7 +531,7 @@ fn new_trace(
     logs: &[RowIdentity<'_>],
     limits: Limits,
     stop: Option<usize>,
-) -> (Result<(usize, usize, usize, usize), String>, Vec<Event>) {
+) -> Trace {
     let trace = std::cell::RefCell::new(Vec::new());
     let count = Cell::new(0usize);
     let result = visit(

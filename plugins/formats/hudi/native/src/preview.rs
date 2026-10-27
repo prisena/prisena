@@ -192,6 +192,7 @@ pub(super) fn execute(
             source: job.source.take(),
             credential: job.credential.take(),
             context: context.clone(),
+            query_job: None,
             task_context: actual.task_context,
             query_runtime: actual.runtime,
         },
@@ -289,7 +290,7 @@ pub(super) fn execute(
             final_result?;
             context.check_cancelled()?;
             Ok(AdapterResult {
-                private_result: bytes,
+                private_result: bytes.into(),
                 published_session_id: None,
                 query_run: None,
                 generation_result: None,

@@ -34,6 +34,8 @@ cluster-administration or data-file mutation role.
 | [Define HDFS source authority, revision checks and bounded reads](https://github.com/prisena/prisena/issues/758) | ADR-0226 and the HDFS source guide select ordinary closed-file observed witnesses, path/endpoint authority, finite bounds and range/final publication fences. Source qualification remains required; no atomic/lease/all-intermediate-change claim. |
 | [Define HDFS Connections, mounted paths and Parquet recognition](https://github.com/prisena/prisena/issues/759) | ADR-0227 and HDFS Connections select protocol-qualified settings/native keytab/checks, bounded discovery, generic explicit Open As and fresh witness before reuse. Actual implementation/native configuration/UI gates remain open. |
 | [Choose credential confinement for HDFS reading Jobs](https://github.com/prisena/prisena/issues/812) | ADR-0228 and HDFS Reader select one Host-supervised Reader per reading Job in the same binary, private post-confinement supply, shared aggregate funding and actual exit/reap receipt. Role and Host acquisition implementation/native qualification remain open. |
+| [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) | ADR-0230 records the owner-approved independent stock/GSS listeners and ordinary-only server legacy permission; derivative implementation/positive coexistence remain open. |
+| [Choose a runtime boundary for strict DataNode GSS metadata](https://github.com/prisena/prisena/issues/830) | New source findings require a separate choice before a controlled JDK/provider seam or server MIT/JNI credential boundary is prototyped. No route, runtime adoption or relaxation is selected. |
 | [Choose the HDFS integration gates and implementation handoff](https://github.com/prisena/prisena/issues/760) | Frozen coherent source/artifact/server/native matrix and explicit dependency, implementation, application and distribution gates |
 
 [Research bounded HDFS block-vector readers and current source integration](https://github.com/prisena/prisena/issues/787) supplies the current code/client facts for the source decision. The earlier [token-only confined Worker task](https://github.com/prisena/prisena/issues/769) is outside the selected route under ADR-0224; its map disposition is not a passed proof. Accepted ADR bodies remain verbatim behind later status prefacing.
@@ -43,6 +45,34 @@ cluster-administration or data-file mutation role.
 [HDFS remote reading](HDFS_REMOTE_READING.md) owns ADR-0226's selected source contract and numerical ceilings. [The ordinary-file analysis](research/hdfs-ordinary-file-validation-20261027.md) explains the observable guarantee, symlink behavior and DataNode stream/GS limits. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) now select the same-binary per-Job Reader boundary, post-confinement secret delivery and Host-correlated exit/reap completion. The ordinary remote Format Worker remains broader and receives no HDFS credentials. Actual Reader no-KDC/default-file/DNS denial, shared cross-role funding and native loading remain unimplemented gates. No additional server data-plane protocol or Host payload broker is selected.
 
 The controlled DN receive path is currently GSS-only, without per-connection DIGEST/GSS negotiation. The stock control ran Rust-client-to-stock-DN, not ordinary-client-to-patched-DN. Shared-client, upgrade, rollback and rolling-change tests are unrun. Freeze an operator-installed inventoried Hadoop 3.5.0 server/client/MIT cohort and exercise the actual DN topology before any compatibility claim; one-DN evidence cannot certify multiple DNs or replicas. GSS authenticates service identity, not the remote binary.
+
+## Accepted separate-listener server boundary
+
+The owner directly answered “允许独立双端口，旧算法仅限普通客户端（推荐）” on2026-10-27. [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) select independent stock and GSS native transfer listeners on the same DataNode/storage. Ordinary Hadoop legacy permission is confined to the stock route; Prisena remains20-only dual auth-conf with no fallback. Existing explicit endpoint mapping targets the GSS port without changing NameNode advertisement. Fixed listener roles, READ_BLOCK-only GSS dispatch, one combined admission/throttler/peer owner and transactional both-listener startup/drain precede a new inventoried implementation.
+
+The [coexistence analysis](research/hdfs-datanode-coexistence-analysis-20261027.md) preserves the pre-choice source findings verbatim behind its acceptance preface. The historical replacement-class GSS-only proof is unchanged and does not qualify the selected dual listener. The policy itself supplied no implementation or runtime evidence. The separately inventoried framing prerequisite below now supplies pure component code/checks; actual dual-listener/receiver wiring, lifecycle/throttlers, identity/protection and genuine positive ordinary/Prisena coexistence remain future work. No native app support follows from these components. The interrupted abnormal SASL validation stays stopped and independently unqualified.
+
+[Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) owns the exact derivative/configuration/limit freeze and finite implementation/positive evidence. It remains distinct from the blocked scoped GSS and application qualification gates.
+
+## Open server runtime metadata boundary
+
+The [exact JDK source audit](research/hdfs-jdk-gss-metadata-20261027.md)
+finds that the stock SaslServer interface cannot expose all actual identities,
+flags and protection-key type/size/role facts required by the selected policy.
+Existing key inquiries return secret-bearing objects, and a delegation getter
+can acquire extra credentials. A wrapper or configured auth-conf alone does not
+supply the missing non-exporting, non-acquiring observation.
+
+The [runtime options](research/hdfs-gss-provider-options-20261027.md) compare a
+separately named standard participant with a controlled JDK/provider metadata
+seam against a new server MIT acceptor bridge. The former changes the runtime
+artifact/update cohort; the latter adds JNI/native lifetime/loading and an
+unresolved captured-service-key handoff. Both extend the existing DataNode-only
+patch scope. [The runtime boundary choice](https://github.com/prisena/prisena/issues/830)
+is open and blocks actual GSS integration in the coexistence task. Neither route,
+prototype execution nor a policy relaxation is adopted by these source reports.
+The pure framing/local-thread prerequisites remain valid independently; no new
+positive prototype can replace or retry the interrupted validation.
 
 ## Staged implementation
 
@@ -129,6 +159,59 @@ Reader/Host/source/application qualification remain open. This removes one
 observed dependency in an isolated component, not Stage B/C completion or a
 retry of the interrupted validation.
 
+The [borrowed keytab v2 kernel](../spikes/hdfs-credential-kernel/keytab/README.md)
+now validates a complete bounded byte inventory with private borrowed principal/
+key views and strict version/record/field/kvno/padding rules.18 public unit tests,
+5 compile-fail contracts, format/Clippy and10 allowlisted fictional zero-key
+fixtures through the pinned public MIT FILE reader pass, including parent
+replay with47 installed headers,5 libraries and12 symbol origins. Current test
+copies are removed after actual helper reap;20 earlier retained public copies
+were cleaned later, without claiming timely historical cleanup. This is format
+agreement only: the parser may retain unused other-enctype metadata but selects
+no identity or used key. Complete64KiB vault-envelope admission, native sheet/
+OCC and principal/key-role confirmation, actual MEMORY/TGT/AS/TGS ownership,
+funding/transport/drain and Reader/application gates remain unimplemented.
+The selected raw45KiB cap is not an encoded-envelope capacity proof.
+
+The [atomic empty MEMORY factory](../spikes/hdfs-credential-kernel/memory-factory/README.md)
+now adds fresh-only same-lock native creation with fixed32-byte IDs, bounded
+internal names, observed-collision EEXIST/null and64-node inspection/admission
+E2BIG/null. Eight public consumers pass in normal and full-library ASan/UBSan
+cohorts, including true native aliases/last close and two real threads; parent
+replay checks the complete4870-entry source/mode trees, exact three-file
+incremental patch and both installed/runtime artifact sets. Generic named
+resolve/dup/backend allocation is not bounded or confined by this factory.
+Only public fictional MEMORY keytab data is used; no real credentials, AS/TGS,
+GSS/SASL, services or network operations run. Full opaque Host owner/principal/
+key-version policy, real acquisition/funding/error-cleanup/closure, Reader and
+application qualification remain open. No earlier functional result transfers
+to these new artifacts. The interrupted validation stays stopped.
+
+The [non-acquiring native keytab owner](../spikes/hdfs-credential-kernel/keytab-owner/README.md)
+adds an opaque create/retire interface over trusted bounded parser descriptors.
+For this excluded constructor, the primary agent selected ordinary client type1,
+exact realm/component identity and exactly one matching20/32-byte/nonzero-kvno
+entry under the owner's standing configuration delegation. Eligible duplicates
+and malformed used-role keys are refused; unused other entries are not imported.
+These are component restrictions, not separate literal human answers or an
+application credential flow. Safe confirmation comes from the actual official
+MEMORY cursor; no key, native handle or locator is exposed. The owner retains
+its actual table/context/principal until retirement and preserves a terminal
+caller cleanup obligation on uncertain native cleanup. The strict-parser native
+adapter, vault/native-sheet/OCC/Binding, real AS/TGS acquisition, complete native
+allocation payment/fault cleanup/erasure, Reader and application qualification
+remain unimplemented or unqualified. This finite owner does not complete Host
+acquisition or transfer any older authentication result.
+
+Nine public owner-consumer groups pass in normal and full-library ASan/UBSan
+cohorts, including independent parent replay. Private compiled snapshots and
+before/after identities stay stable; actual runtime observations bind five MIT
+libraries and21 symbols with47 installed headers and the190-entry package.
+Real factory capacity composition observes the private table's lifetime and
+ordinary refusal unwind. No real credential, authentication, service or network
+operation runs. Allocation/release faults, timeout cleanup, cryptographic key
+usability and complete account-zero remain unqualified.
+
 The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
 allocation-free borrowed framing/schema/count checks before any downstream
 materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
@@ -149,8 +232,61 @@ acceptance is implemented by this parser. The source qualification task stays
 open. Its verification record retains the historical wire-only evidence and
 binds the current semantic inputs/artifacts separately.
 
+The same kernel now copies complete non-secret content into exclusive caller
+byte and typed-slot storage. A consumed immutable copy plan quotes exact used
+extents plus the actual wrapper, enforcing a16MiB component bound before any
+write. The detached view borrows only destination storage, so token-bearing RPC
+bytes and shape scratch can be released while the original content survives.
+Fresh access metadata does not change content equality, and comparison never
+replaces the retained baseline. Caller allocation payment, joint decoded limits,
+Connection/path/Binding authority, transport, revision fences and actual drain
+remain separate unimplemented gates; no source-controller or application
+capability follows from this finite copy interface.
+
+The [controlled-DN framing prerequisite](../spikes/hdfs-dn-coexistence/framing/README.md)
+now adds separately named control/protected-record and logical READ_BLOCK/ACK
+readers over exact Hadoop 3.5 generated protobuf classes. A schema-aware scan
+precedes materialization and counts cumulative tags, nested known messages and
+matched unknown groups. Only READ_BLOCK is admitted on every request header;
+clean EOF is allowed before its first version byte, while partial/error reads
+make the reader terminal. Control input/output share one finite body allowance.
+Selected maxima are 64 KiB per control/logical body and separately per encoded/
+decoded record, 256 KiB aggregate control bodies, 4,096 tags, root-inclusive depth 16
+and 8 future provider-evaluation admissions. The 10 s deadline is metadata only;
+provider interruption, actual allocation funding and whole logical buffer
+composition remain unqualified. Lower immutable caps may refuse earlier.
+
+This excluded pure byte/protobuf component neither wraps/unwraps nor establishes
+GSS/SASL, authenticates, starts services or performs an HDFS exchange. Its pinned
+network-none compiler/tests preserve stock SASL class origins and exclude the
+historical replacement JAR. Actual worker/listener/lifecycle integration, both
+privacy legs, ordinary-client coexistence and all Host/Reader/source/native
+application gates remain pending. Its verification record binds only its own
+frozen component sources, artifacts and finite observations.
+
+The [shared transfer lifecycle prerequisite](../spikes/hdfs-dn-coexistence/lifecycle/README.md)
+now implements actual local admission and real-worker ownership beneath opaque
+stock/GSS/domain listener handles. Its selected constructor ceilings are 16
+combined and 8 GSS, with no waiting admission queue. Peer close, interrupt and
+worker finally cannot refund a live worker; an exclusively owned never-started
+worker must be abandoned, or an actually started worker joined, before retirement.
+A bounded caller-driven reaper retains uncertain obligations and performs no
+automatic close/start retry. Real Pipe/Thread consumers cover ordinary close,
+start-close races, shared/subset pressure, interrupted wait and scoped stop.
+
+This is an excluded standard-library controller with fixed-image pure checks,
+not actual DataNode listener/Peer/receiver integration, shared throttlers,
+domain-watcher ownership, whole-server stop/join, JVM/native byte payment or
+fault/hard-death qualification. Constructor/thread-name/wait limits are component
+restrictions selected under standing delegation, not literal human numeric
+answers or installed operator defaults. Its precise source/artifact/cohort record
+and remaining limits stay in the leaf guide. All actual server, credential,
+source, Host/Reader and native application gates remain open.
+
 The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 
 ## Current completion status
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
+
+The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has excluded pure framing and local thread-lifecycle prerequisites; actual dual-listener/receiver code, ordinary-client coexistence, shared-resource lifecycle and rollout remain unimplemented/unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.

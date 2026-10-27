@@ -14,6 +14,35 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Delta/Iceberg ordinary local read-only verification — f985
+
+The [scoped native record](research/delta-iceberg-local-read-only-native-verification-20261027.md) completes the finite ordinary
+local workflow on the Saved f985 App/Worker pair. Delta COUNT/SUM(id) is
+601/180300; Iceberg COUNT/SUM(id)/COUNT(region) is 514/65792/384. Preview paging,
+actual Plan/Profile, read-only refusal/recovery, controlled hold cancellation,
+source mutation/refusal/restored new Open, and held data-role footer
+inspection are observed. Retained Runs survive File close; all Runs close to
+source FD 0, the same Workers support fresh Open, and normal Quit is followed
+by the Host/five Workers disappearing. System/light/dark and the measured
+400×270 main window are verified with existing scroll/dock controls.
+
+The two actual closed Rows tests separately exercise the new Saved f985
+Worker using an explicitly source-equivalent cc4 harness. Delete-role footer,
+active decoder cancellation and numeric account/last-alias evidence remain
+separate semantic/confined tests; GUI claims no fabricated cross-process
+account counters or child exit-code 0. This run's selected-JSON Raw evidence
+is UTF-8, not hex. Unsupported CDF/member detail/wide families retain their
+explicit boundaries. Original inputs and final bundle bytes/modes are verified.
+
+The full 122-command feature matrix passes by explicit source composition:
+commands0–59 actually pass at 4d6; commands60–121 actually pass at 0bf72c90
+after the test-only Delta/no-query repair. The remaining62 exit0 in1136.133s
+and all four guards pass; original whole-false/guard-stop records are retained.
+The [table plan](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+binds the actual result and source bridge; App/native source stays f985. Final
+documentation, independent PR review and publication remain open. Earlier dependency/metadata
+native records retain their original source and scope.
+
 **Selected HDFS Reader gate — unimplemented and unverified.**
 [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and
 [HDFS Reader](HDFS_READER.md#qualification-and-activation-gates) require the

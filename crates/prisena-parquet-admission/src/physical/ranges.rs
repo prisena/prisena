@@ -267,6 +267,33 @@ where
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
         let scan = ColumnScan::new_with_options(chunk, limits, self.options, control)?;
+        self.load_checked(source, chunk, text, limits, control, scan)
+    }
+    fn load_flat_owned(
+        &mut self,
+        source: &RangeData<S>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C::Error> {
+        let scan = ColumnScan::new_flat_owned_with_options(chunk, limits, self.options, control)?;
+        self.load_checked(source, chunk, text, limits, control, scan)
+    }
+}
+impl RangeLoader {
+    fn load_checked<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>>(
+        &self,
+        source: &RangeData<S>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+        scan: ColumnScan,
+    ) -> Result<CheckedColumn, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
         if scan.start < 4 || scan.end > source.footer_start || scan.end > source.length {
             return Err(PhysicalError::Invalid("range column extent"));
         }
@@ -438,6 +465,18 @@ where
     Ok(RangePreparedParquet { inner, limits })
 }
 impl<S, P, O> RangePreparedParquet<S, P, O> {
+    /// Borrow footer/schema declarations from this same checked preparation.
+    /// No allocation, source read, checkpoint, reservation or owner clone is
+    /// performed. Views and all borrowed strings/annotations remain tied to
+    /// this borrow; copying them requires the caller's separate prior payment.
+    /// Statistics/Page indexes and decoded/table-logical rows are not captured.
+    pub fn footer_evidence(&self) -> super::FooterEvidence<'_> {
+        super::FooterEvidence::new(
+            &self.inner.metadata,
+            self.inner.source.length,
+            self.inner.source.footer_start,
+        )
+    }
     pub fn schema(&self) -> &SchemaDescriptor {
         self.inner.metadata.file_metadata().schema_descr()
     }
@@ -452,8 +491,109 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.source.stats()
     }
+    /// Borrow a finite allocation ceiling from the already checked footer.
+    /// This is not decoded-row evidence or permission to allocate/read rows.
+    /// Actual complete traversal must still reconcile its emitted rows at EOF.
+    pub fn physical_row_allocation_bound(&self) -> Option<u64> {
+        let metadata = &self.inner.metadata;
+        let declared = u64::try_from(metadata.file_metadata().num_rows()).ok()?;
+        let mut total = 0u64;
+        for (index, group) in metadata.row_groups().iter().enumerate() {
+            // Missing optional ordinals do not define physical positions; the
+            // checked reader's actual group/row counters do. A contradictory
+            // explicit ordinal, however, cannot strengthen this bound.
+            if group
+                .ordinal()
+                .is_some_and(|ordinal| usize::try_from(ordinal).ok() != Some(index))
+            {
+                return None;
+            }
+            total = total.checked_add(u64::try_from(group.num_rows()).ok()?)?;
+        }
+        (total == declared).then_some(total)
+    }
+    /// Quote the metadata-only ArrowReaderMetadata constructor from this SAME
+    /// checked footer. Original preparation remains independently paid/owned.
+    pub fn read_metadata_flat_owned_bytes<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<u64, C::Error> {
+        super::read_metadata::quote::<C::Permit, Self, C>(&self.inner.view(), control)
+    }
+    /// Build no reader and perform no source/data read or second footer parse.
+    /// A closed consumer must retain the view through all raw metadata/schema/
+    /// Field aliases, not only until the producer's stop/join boundary.
+    pub fn read_metadata_flat_owned<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<super::PhysicalReadMetadata<C::Permit, Self>, C::Error> {
+        super::read_metadata::prepare(
+            self.inner.view(),
+            self.inner.metadata.clone(),
+            self.clone(),
+            control,
+        )
+    }
+    /// Quote only the admitted schema-only constructor and its owner storage.
+    /// It adds no data/decoder/source authority or allowance on clone.
+    pub fn schema_only_bytes<C: PhysicalControl>(&self, control: &mut C) -> Result<u64, C::Error> {
+        super::schema_only::quote::<C::Permit, Self, C>(&self.inner.view(), control)
+    }
+    /// Quote the explicit flat-owned schema profile, including plain DOUBLE.
+    /// Existing schema_only_bytes keeps its previous scalar admission.
+    pub fn schema_only_flat_owned_bytes<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<u64, C::Error> {
+        super::schema_only::quote_flat_owned::<C::Permit, Self, C>(&self.inner.view(), control)
+    }
+    /// Explicit flat-owned schema construction under the original reservation.
+    /// Its lease has the same mandatory schema-alias lifetime as schema_only.
+    pub fn schema_only_flat_owned<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<super::PhysicalSchema<C::Permit, Self>, C::Error> {
+        super::schema_only::prepare_flat_owned(self.inner.view(), self.clone(), control)
+    }
+    /// Construct a flat scalar schema under the supplied original control before
+    /// any Arrow/schema clone allocation, including a zero-Row-Group file.
+    /// Only the source-audited closed consumer may split out its explicit lease.
+    pub fn schema_only<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<super::PhysicalSchema<C::Permit, Self>, C::Error> {
+        super::schema_only::prepare(self.inner.view(), self.clone(), control)
+    }
 }
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    /// Explicit flat copied-output mode. It keeps unchanged checked decoding
+    /// and joint ceilings, then prepays one aggregate output envelope per real
+    /// Row Group. Each emitted lease shares that original debit through all
+    /// retained batches/aliases. Only root Boolean/Int32/Int64/Float64/Utf8/Binary fields
+    /// are admitted; no nested or virtual/empty projection is synthesized.
+    pub fn reader_flat_owned<C: PhysicalControl<Error = S::Error>>(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<RangeBatches<S, C, P, O>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        Ok(RangeBatches {
+            inner: Cursor::new_flat_owned(
+                Arc::clone(&self.inner),
+                selected,
+                batch_rows,
+                control,
+                RangeLoader {
+                    limits: self.limits,
+                    options: self.inner.options,
+                },
+            )?,
+        })
+    }
+
     pub fn reader<C: PhysicalControl<Error = S::Error>>(
         &self,
         selected: &[usize],
@@ -477,7 +617,151 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
         })
     }
 }
-/// Explicit lease for all returned arrays/buffer aliases, including after EOF
+/// Schema-aware reader of the same checked columns. It retains the original
+/// schema product and counts its full prior reservation in every joint helper
+/// fence, without changing the ordinary range/captured reader profile.
+type SchemaCursor<S, C, P, O, SP> = Cursor<RangeData<S>, C, P, O, SchemaLoader<S, P, O, SP>>;
+
+pub struct SchemaRangeBatches<S, C: PhysicalControl, P, O, SP> {
+    inner: SchemaCursor<S, C, P, O, SP>,
+}
+struct SchemaLoader<S, P, O, SP> {
+    base: RangeLoader,
+    schema: super::PhysicalSchema<SP, RangePreparedParquet<S, P, O>>,
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O, SP>
+    ColumnLoader<RangeData<S>, C> for SchemaLoader<S, P, O, SP>
+where
+    C::Permit: Send + 'static,
+{
+    fn metadata_allowance(&self) -> u64 {
+        self.schema.bytes()
+    }
+    fn transient_allowance(&self) -> u64 {
+        self.base.limits.transient_allowance()
+    }
+    fn load(
+        &mut self,
+        source: &RangeData<S>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C::Error> {
+        self.base.load(source, chunk, text, limits, control)
+    }
+    fn load_flat_owned(
+        &mut self,
+        source: &RangeData<S>,
+        chunk: &ColumnChunkMetaData,
+        text: bool,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<CheckedColumn, C::Error> {
+        self.base
+            .load_flat_owned(source, chunk, text, limits, control)
+    }
+}
+impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    /// Explicit flat copied-output reader using the matching original schema
+    /// lease; DOUBLE is admitted only by this named profile. All generic
+    /// reader_with_schema calls retain their previous type admission.
+    pub fn reader_with_schema_flat_owned<C: PhysicalControl<Error = S::Error>, SP>(
+        &self,
+        schema: super::PhysicalSchema<SP, Self>,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<SchemaRangeBatches<S, C, P, O, SP>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        if !schema.is_flat_owned() {
+            return Err(PhysicalError::Invalid("schema-only scalar profile"));
+        }
+        if !Arc::ptr_eq(&self.inner, &schema.source().inner) {
+            return Err(PhysicalError::Invalid("schema-only prepared identity"));
+        }
+        Ok(SchemaRangeBatches {
+            inner: Cursor::new_flat_owned(
+                self.inner.clone(),
+                selected,
+                batch_rows,
+                control,
+                SchemaLoader {
+                    base: RangeLoader {
+                        limits: self.limits,
+                        options: self.inner.options,
+                    },
+                    schema,
+                },
+            )?,
+        })
+    }
+    /// Consume the matching original schema owner, accounting its overlap with
+    /// Page/decoder state. Another prepared member cannot supply the schema.
+    pub fn reader_with_schema<C: PhysicalControl<Error = S::Error>, SP>(
+        &self,
+        schema: super::PhysicalSchema<SP, Self>,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<SchemaRangeBatches<S, C, P, O, SP>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        if schema.is_flat_owned() {
+            return Err(PhysicalError::Invalid("schema-only scalar profile"));
+        }
+        if !Arc::ptr_eq(&self.inner, &schema.source().inner) {
+            return Err(PhysicalError::Invalid("schema-only prepared identity"));
+        }
+        Ok(SchemaRangeBatches {
+            inner: Cursor::new(
+                self.inner.clone(),
+                selected,
+                batch_rows,
+                control,
+                SchemaLoader {
+                    base: RangeLoader {
+                        limits: self.limits,
+                        options: self.inner.options,
+                    },
+                    schema,
+                },
+            )?,
+        })
+    }
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O, SP>
+    SchemaRangeBatches<S, C, P, O, SP>
+where
+    C::Permit: Send + 'static,
+{
+    pub fn stats(&self) -> PhysicalReadStats {
+        self.inner.stats()
+    }
+    pub fn io_stats(&self) -> RangeIoStats {
+        self.inner.source().stats()
+    }
+    pub fn is_complete(&self) -> bool {
+        self.inner.is_complete()
+    }
+}
+impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, P, O, SP> Iterator
+    for SchemaRangeBatches<S, C, P, O, SP>
+where
+    C::Permit: Send + 'static,
+{
+    type Item = Result<RangePhysicalBatch<S, C::Permit, P, O>, C::Error>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner
+            .next()
+            .map(|result| result.map(|inner| RangePhysicalBatch { inner }))
+    }
+}
+
+/// Explicit lease for all returned schema/array/buffer aliases, including after EOF
 /// and producer drain. It retains the same prepared source and original grants.
 pub struct RangeBatchLease<S, P, M, O> {
     _inner: BatchLease<RangeData<S>, P, M, O>,

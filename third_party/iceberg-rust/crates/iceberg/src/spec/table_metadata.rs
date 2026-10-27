@@ -4549,3 +4549,18 @@ mod tests {
         assert_eq!(names, vec!["y", "z"]);
     }
 }
+
+pub(crate) fn requested_constructor_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 8] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<TableMetadataEnum>("TableMetadataEnum"),
+        N::of::<_serde::TableMetadataV1>("TableMetadataV1"),
+        N::of::<_serde::TableMetadataV2>("TableMetadataV2"),
+        N::of::<_serde::TableMetadataV3>("TableMetadataV3"),
+        N::of::<_serde::TableMetadataV2V3Shared>("TableMetadataV2V3Shared"),
+        N::of::<crate::spec::snapshot::_serde::SnapshotV2>("SnapshotV2"),
+        N::of::<crate::spec::snapshot::_serde::SnapshotV1>("SnapshotV1"),
+        N::of::<crate::spec::snapshot::_serde::SnapshotV3>("SnapshotV3"),
+    ]
+}

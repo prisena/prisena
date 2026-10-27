@@ -27,6 +27,7 @@ pub mod adapter;
 pub mod blocking_source;
 pub mod catalog;
 pub mod document_support;
+pub mod encoding_scope;
 #[cfg(test)]
 mod funding_test_alloc;
 pub mod local_context;
@@ -38,6 +39,7 @@ pub mod query_funding;
 mod query_funding_driver;
 #[cfg(feature = "remote")]
 pub mod remote_store;
+pub mod rows_frame_funding;
 pub mod session_admission;
 pub mod session_store;
 pub mod tabular_frame;
@@ -46,7 +48,9 @@ pub mod tabular_frame;
 /// authority constructor or default application surface is added.
 #[cfg(feature = "test-support")]
 pub mod table_source_test_support {
-    pub use crate::local_table::capture_with_native_listing_observer;
+    pub use crate::local_table::{
+        capture_with_native_access_observer, capture_with_native_listing_observer,
+    };
     pub use bytes::Bytes;
     pub use prisena_capture::{CaptureLimits, CaptureRuntime, ResourceDelta};
 }

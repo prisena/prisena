@@ -458,7 +458,7 @@ impl DefaultFormatAdapter for Probe {
         context.admit_read_completion()?;
         self.sessions.publish_covered(publication)?;
         Ok(AdapterResult {
-            private_result: b"{}".to_vec(),
+            private_result: b"{}".to_vec().into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,
@@ -1013,4 +1013,4 @@ fn actual_table_root_release_keeps_original_credit_through_running_and_queued_cl
 }
 
 #[path = "local_live_read_context_tests.rs"]
-mod local_live_read_context;
+pub(in crate::host_query_tests) mod local_live_read_context;

@@ -316,14 +316,18 @@ fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
 }
 fn declared_values(
     partitions: &std::collections::BTreeMap<String, Option<String>>,
-    tags: &std::collections::BTreeMap<String, Option<String>>,
+    tags: Option<&std::collections::BTreeMap<String, Option<String>>>,
     offset: usize,
     mut request: impl FnMut(bool, u32) -> value::ValueRequest,
 ) -> Vec<Vec<Value>> {
     partitions
         .iter()
         .map(|(n, v)| ("Partition", n, v))
-        .chain(tags.iter().map(|(n, v)| ("Tag", n, v)))
+        .chain(
+            tags.into_iter()
+                .flat_map(|tags| tags.iter())
+                .map(|(n, v)| ("Tag", n, v)),
+        )
         .enumerate()
         .skip(offset)
         .take(WINDOW)
@@ -354,9 +358,10 @@ fn file_fields(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Ada
         .active_files
         .get(entry as usize)
         .ok_or_else(|| failure("delta-file-values"))?;
-    let total = f.partition_values.len() + f.tags.len();
+    let total =
+        f.partition_values.len() + f.tags.as_ref().map_or(0, std::collections::BTreeMap::len);
     let offset = start(offset, total, "delta-file-values")?;
-    let rows = declared_values(&f.partition_values, &f.tags, offset, |tag, item| {
+    let rows = declared_values(&f.partition_values, f.tags.as_ref(), offset, |tag, item| {
         if tag {
             value::ValueRequest::FileTag {
                 file: entry,
@@ -399,7 +404,7 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
         .ok_or_else(|| failure("delta-tombstone"))?;
     let total = t.partition_values.len() + t.tags.len();
     let offset = start(offset, total, "delta-tombstone-values")?;
-    let rows = declared_values(&t.partition_values, &t.tags, offset, |tag, item| {
+    let rows = declared_values(&t.partition_values, Some(&t.tags), offset, |tag, item| {
         if tag {
             value::ValueRequest::TombstoneTag {
                 entry,

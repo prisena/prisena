@@ -53,6 +53,9 @@ mod query_preparation_tests;
 mod operation_conformance;
 mod spawned_worker;
 
+#[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
+mod fixture_export;
+
 #[cfg(feature = "plugin-csv")]
 #[path = "host_query_tests/generated_local_callback_tests.rs"]
 mod generated_local_callback_tests;
@@ -66,6 +69,9 @@ mod avro_documents;
 #[cfg(feature = "plugin-delta")]
 #[path = "host_query_tests/delta_host_tests.rs"]
 mod delta_documents;
+#[cfg(all(feature = "plugin-delta", feature = "query"))]
+#[path = "host_query_tests/delta_dv_fixtures.rs"]
+mod delta_dv_fixtures;
 
 #[cfg(feature = "plugin-hudi")]
 #[path = "host_query_tests/hudi_host_tests.rs"]
@@ -218,7 +224,13 @@ impl HostedPlugin {
         )
         .unwrap()
         .with_descriptor_lane(worker_descriptors);
-        let runtime = std::thread::spawn(move || runtime.run());
+        let runtime = std::thread::spawn(move || {
+            let result = runtime.run();
+            if let Err(error) = &result {
+                eprintln!("actual test Worker runtime failed: {error:?}");
+            }
+            result
+        });
         let catalog = host_catalog.unwrap_or(catalog);
         let connection = Arc::new(
             WorkerConnection::connect(
@@ -3187,4 +3199,42 @@ fn projection_domain_failure_survives_the_real_host_protocol() {
     // A domain refusal does not fence the Session's Worker.
     let page = hosted.project("parquet.schema.v1", &session, b"{}");
     assert_eq!(page["schemaVersion"], "prisena-document-page-v1");
+}
+
+/// Test-only known fixture reply. Pays the exact current receiver's final
+/// storage before copying and minting; never normalizes production returns,
+/// grants source/Task/P/W or qualifies a native encoder's scratch invoice.
+fn mint_test_local_reply(
+    context: &prisena_format_worker_runtime::JobExecutionContext,
+    bytes: &[u8],
+) -> Result<
+    prisena_format_worker_runtime::AdapterPayload,
+    prisena_format_worker_runtime::AdapterFailure,
+> {
+    use prisena_format_worker_runtime::{AdapterFailure, PayloadMemoryError};
+    use std::io::Write;
+    let failure = |error| {
+        let code = match error {
+            PayloadMemoryError::Capacity => "resultMemoryCapacity",
+            PayloadMemoryError::Canceled => "canceled",
+            PayloadMemoryError::Shutdown => "workerShuttingDown",
+            PayloadMemoryError::Closed | PayloadMemoryError::Foreign => "resultMemoryInvalid",
+            PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
+        };
+        AdapterFailure::new(code, "result")
+    };
+    let receiver = context
+        .live_read_result_receiver()
+        .expect("actual compiled-local fixture receiver");
+    let quote = receiver.encoded_bytes_quote(bytes.len()).map_err(failure)?;
+    let permit = receiver.reserve(quote).map_err(failure)?;
+    let mut writer = receiver
+        .writer(context, permit, bytes.len())
+        .map_err(|e| failure(e.error()))?;
+    writer.write_all(bytes).map_err(|_| {
+        writer
+            .failure()
+            .map_or_else(|| AdapterFailure::new("fixtureWrite", "result"), failure)
+    })?;
+    writer.mint(context).map_err(|e| failure(e.error()))
 }

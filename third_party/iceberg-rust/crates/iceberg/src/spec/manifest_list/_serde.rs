@@ -635,3 +635,14 @@ mod test {
         assert_eq!(v2_manifest.key_metadata, None);
     }
 }
+
+pub(crate) fn requested_constructor_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 4] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<ManifestFileV1>("ManifestFileV1"),
+        N::of::<ManifestFileV2>("ManifestFileV2"),
+        N::of::<ManifestListV1>("ManifestListV1"),
+        N::of::<ManifestListV2>("ManifestListV2"),
+    ]
+}

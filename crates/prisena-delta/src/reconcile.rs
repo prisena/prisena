@@ -32,6 +32,7 @@ pub(crate) struct Reducer {
     base_finished: bool,
     has_dv: bool,
     has_cdf: bool,
+    cdf_state: DeltaCdfEnablement,
     failed: bool,
 }
 fn node<K, V>() -> u64 {
@@ -45,6 +46,9 @@ fn identity_allowance(id: &DeltaFileIdentity) -> u64 {
         + 128) as u64
 }
 impl Reducer {
+    pub(crate) fn cdf_enabled(&self) -> DeltaCdfEnablement {
+        self.cdf_state
+    }
     pub(crate) fn new() -> Self {
         Self {
             active: BTreeMap::new(),
@@ -60,6 +64,7 @@ impl Reducer {
             base_finished: false,
             has_dv: false,
             has_cdf: false,
+            cdf_state: DeltaCdfEnablement::Unknown,
             failed: false,
         }
     }
@@ -101,13 +106,37 @@ impl Reducer {
         meter.references = count;
         Ok(())
     }
-    fn metadata<E>(&mut self, next: DeltaMetadata) -> Result<(), DeltaError<E>> {
+    fn metadata<E>(
+        &mut self,
+        next: DeltaMetadata,
+        meter: &mut Meter<'_>,
+    ) -> Result<(), DeltaError<E>> {
         if self.metadata.as_ref().is_some_and(|m| m.id != next.id) {
             return Err(invalid(
                 "metadata",
                 "table ID changed within the selected history",
             ));
         }
+        // Prepay the new inspection-only configuration lookup/comparisons.
+        // Summing lengths reads no string bodies and bounds every visited key
+        // and either Boolean comparison before the actual lookup. Cache the
+        // result so commits without Metadata add no repeated string walk.
+        let cdf_work = next
+            .configuration
+            .iter()
+            .try_fold(32usize, |work, (key, value)| {
+                work.checked_add(key.len())
+                    .and_then(|n| n.checked_add(value.as_ref().map_or(0, String::len)))
+                    .and_then(|n| n.checked_add(1))
+                    .ok_or(DeltaError::Allocation)
+            })?;
+        let work = meter
+            .work
+            .checked_add(cdf_work)
+            .ok_or(DeltaError::Allocation)?;
+        limit(DeltaLimit::JsonWork, work, meter.budget.max_json_work)?;
+        meter.work = work;
+        self.cdf_state = DeltaCdfEnablement::from_configuration(&next.configuration);
         self.metadata = Some(next);
         Ok(())
     }
@@ -251,7 +280,7 @@ impl Reducer {
                 if self.metadata.is_some() {
                     return Err(invalid("checkpoint", "multiple metadata actions"));
                 }
-                self.metadata(next)?;
+                self.metadata(next, meter)?;
             }
             DeltaAction::Protocol(next) => {
                 if self.protocol.is_some() {
@@ -320,6 +349,41 @@ impl Reducer {
         result?;
         self.base_finished = true;
         Ok(())
+    }
+    /// Preserve the actual completed base before tail actions can replace it.
+    /// The original meter prepays every clone String/Vec request first.
+    #[cfg(any(feature = "checkpoints", test))]
+    pub(crate) fn checkpoint_state<I: DeltaInput>(
+        &self,
+        input: &mut I,
+        meter: &mut Meter<'_>,
+    ) -> Result<DeltaCheckpointState, DeltaError<I::Error>> {
+        input.checkpoint().map_err(DeltaError::Input)?;
+        if self.failed || !self.base_finished {
+            return Err(invalid("checkpoint", "base state is not complete"));
+        }
+        let protocol = self
+            .protocol
+            .as_ref()
+            .ok_or_else(|| invalid("checkpoint", "base protocol missing"))?;
+        let metadata = self
+            .metadata
+            .as_ref()
+            .ok_or_else(|| invalid("checkpoint", "base metadata missing"))?;
+        let bytes = crate::allowance::checkpoint_state_copy_allowance(protocol, metadata)
+            .map_err(|_| DeltaError::Allocation)?;
+        meter.retain(bytes)?;
+        Ok(DeltaCheckpointState {
+            protocol: protocol.clone(),
+            metadata: DeltaMetadataChange {
+                id: metadata.id.clone(),
+                schema_string: metadata.schema.raw.clone(),
+                partition_columns: metadata.partition_columns.clone(),
+            },
+            format_provider: metadata.format_provider.clone(),
+            format_options: metadata.format_options.clone(),
+            configuration: metadata.configuration.clone(),
+        })
     }
     pub(crate) fn finish_json_commit<I: DeltaInput>(
         &mut self,
@@ -445,7 +509,8 @@ impl Reducer {
                     schema_string: next.schema.raw.clone(),
                     partition_columns: next.partition_columns.clone(),
                 });
-                self.metadata(next)?;
+                self.metadata(next, meter)?;
+                commit.cdf_configuration_change = Some(self.cdf_state);
                 commit.counts.metadata = 1;
             }
             DeltaAction::Protocol(next) => {
@@ -492,6 +557,8 @@ impl Reducer {
                     DeltaReferenceKind::ChangeData,
                     meter,
                 )?;
+                crate::action_history::reserve_next(&mut commit.change_data, meter)?;
+                commit.change_data.push(value);
                 self.has_cdf = true;
                 commit.counts.cdc += 1;
             }

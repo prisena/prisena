@@ -6,6 +6,8 @@ use crate::{
     timeline::{self, TimelineLimits, TimelineNameDeclaration},
 };
 use std::cell::Cell;
+// Exercise the same conformance suite against the separate frozen oracle.
+#[allow(clippy::duplicate_mod)]
 #[path = "mor_metadata_whole_oracle.rs"]
 mod old;
 const SCHEMA: &[u8] = br#"{"type":"record","name":"r","fields":[]}"#;

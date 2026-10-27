@@ -120,7 +120,6 @@ enum Stop<E> {
     Checkpoint(E),
     Source(E),
     Limit(Axis),
-    Allocation,
 }
 fn finish<E>(error: super::Error<Stop<E>>) -> Error<E> {
     use super::Error as F;
@@ -128,10 +127,8 @@ fn finish<E>(error: super::Error<Stop<E>>) -> Error<E> {
         F::Interrupted(Stop::Checkpoint(e)) => Error::Interrupted(e),
         F::Interrupted(Stop::Source(e)) => Error::Source(e),
         F::Interrupted(Stop::Limit(a)) | F::Visitor(Stop::Limit(a)) => Error::Limit(a),
-        F::Interrupted(Stop::Allocation) => Error::Allocation,
         F::Visitor(Stop::Checkpoint(e)) => Error::Interrupted(e),
         F::Visitor(Stop::Source(e)) => Error::Source(e),
-        F::Visitor(Stop::Allocation) => Error::Allocation,
         F::Quote(q) => Error::Framing(F::Quote(q)),
         F::Limit { axis, offset } => Error::Framing(F::Limit { axis, offset }),
         F::Invalid { failure, offset } => Error::Framing(F::Invalid { failure, offset }),

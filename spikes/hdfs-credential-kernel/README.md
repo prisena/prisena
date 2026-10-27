@@ -35,7 +35,8 @@ four-lane Worker/native workflow require their separate qualification.
 The [implementation plan](../../docs/HDFS_IMPLEMENTATION_PLAN.md) owns the
 remaining stages. Keep the historical service-ticket proof and its immutable
 source/artifact evidence separate from new qualified code. All test output is
-private temporary build output; no credentials or services are used here.
+private temporary build output; no real user credentials or services are used
+by these component checks.
 
 ## Offline owned GSS first step
 
@@ -69,3 +70,63 @@ transfer to these new artifacts. KCM/Mach, other caches, exports, plugins,
 network/default paths, allocator/drain, relocatable signed packaging and actual
 Reader/Host/application qualification remain open. The interrupted SASL
 validation stays stopped and is not substituted by this loading work.
+
+## Borrowed keytab v2 format
+
+[The keytab kernel](keytab/README.md) validates a bounded complete v2 byte
+inventory and exposes private borrowed structured principal/key views, with no
+implicit identity or algorithm selection. Its selected strict45KiB/256-header/
+64-live-entry format contract is narrower than the general MIT FILE reader.
+It preserves kvno32 override, record boundaries and zero-filled holes/padding,
+and accepts unused other-enctype entries without granting their use. Raw45KiB
+is not proof that a complete vault envelope fits64KiB.
+
+Eighteen public unit tests and five compile-fail contracts, format and strict
+Clippy pass. Ten allowlisted fictional zero-key fixtures agree with the pinned
+MIT FILE reader through public native APIs; they are not authentication or a
+production FILE-keytab source. Actual helper exit/reap precedes exact current
+fixture-copy cleanup. Earlier20 retained public copies were cleaned later and
+are recorded as late cleanup, without a timely historical claim. Native sheet/
+vault/principal/key-role confirmation, MEMORY/TGT/acquisition, all allocation/
+copy/drain owners and Reader/application qualification remain unimplemented.
+
+## Atomic empty MEMORY factory
+
+[The native factory](memory-factory/README.md) adds one controlled fresh-only
+constructor to the exact MIT source. It derives a bounded private name from a
+fixed32-byte native ID and checks/allocates/publishes under the existing global
+MEMORY lock. Observed collisions return EEXIST/null; its64-node inspection and
+admission ceiling returns E2BIG/null before allocation under capacity/foreign
+pressure. Generic resolve/dup/backend behavior remains unchanged and unbounded
+by this primitive; the constructor is not an authorization boundary against
+hostile native code. A future trusted Host owner must keep its names/handles
+private and provide real lifetime/funding controls.
+
+Eight public consumer groups pass in normal and full-library ASan/UBSan cohorts,
+including official public copy/cursor/dup consumers, true last-alias retirement
+and two real threads. Parent replay independently checks both4870-entry source/
+mode trees, exact three-file patches,190-entry packages and actual library/
+symbol images. These are synthetic MEMORY operations with public dummy keys,
+not authentication or new AS/TGS/GSS/SASL functional qualification. Full Host
+principal/key selection and ownership, allocator/release-failure/erasure, actual
+funding/drain, runtime closure and Reader/application gates remain open.
+
+
+## Non-acquiring keytab owner
+
+[The native owner](keytab-owner/README.md) privately holds one explicit principal,
+one immutable-profile context and one freshly created MEMORY keytab reference.
+Its create/retire seam imports only one admitted ordinary client type1 and one
+exact matching20/32-byte/nonzero-kvno key, refusing eligible duplicates or wrong
+used-role lengths. These conservative constructor rules were selected under
+standing owner configuration delegation; raw keytab name-type hints grant no
+host/enterprise identity. The native cursor supplies bounded safe confirmation,
+without a key getter, locator or raw native-handle escape. Constructor descriptors
+still require the future strict-parser adapter's provenance and stable storage.
+
+This finite component leaves native-sheet/vault/OCC, real operation reservation,
+all attributable native backing/copies/failure paths and actual AS/TGS acquisition
+unqualified. Ordinary retirement and source review cannot prove key usability,
+erasure or complete account-zero. No authentication, private Reader delivery,
+confinement or application source capability follows from this owner alone.
+The interrupted separate SASL validation remains stopped.

@@ -169,10 +169,15 @@ fn captured_witness_is_input_bound_and_zero_io_even_after_source_change_or_relea
         "unknownTableMember"
     );
     let frozen = input.finish(&mut || Ok(())).unwrap();
+    assert!(
+        frozen.native_table_root_label().is_none(),
+        "a synthetic path is no native grant label"
+    );
     let opens = fixture.opens.load(Ordering::Relaxed);
     let lists = fixture.lists.load(Ordering::Relaxed);
     fixture.write("log/a", b"changed length");
     fixture.live.store(false, Ordering::Release);
+    assert!(frozen.native_table_root_label().is_none());
     assert_eq!(frozen.member_witness(id).unwrap(), original);
     assert_eq!(
         frozen.member_witness(other_id).unwrap_err().code,

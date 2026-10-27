@@ -345,6 +345,7 @@ pub(super) struct GroupState<P> {
     rows: usize,
     done: bool,
     arrow_allowance: u64,
+    expanded_binary: u64,
     _arrow_permit: P,
 }
 
@@ -369,12 +370,34 @@ impl<P> ReadState<P> {
         batch_rows: usize,
         control: &mut C,
     ) -> Result<Self, C> {
+        Self::new_profile(prepared, selected_leaves, batch_rows, control, false)
+    }
+    pub(super) fn new_flat_owned<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_profile(prepared, selected_leaves, batch_rows, control, true)
+    }
+    fn new_profile<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        control: &mut C,
+        flat_owned: bool,
+    ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         if batch_rows == 0 || batch_rows > prepared.limits.max_batch_rows {
             return Err(PhysicalError::Limit("batch-rows"));
         }
         let mut work = Work::new(prepared.limits.max_work_steps);
-        let shape = levels::estimate_with_options(
+        let estimate = if flat_owned {
+            levels::estimate_flat_owned_with_options
+        } else {
+            levels::estimate_with_options
+        };
+        let shape = estimate(
             prepared.schema(),
             selected_leaves,
             &prepared.limits,
@@ -392,7 +415,12 @@ impl<P> ReadState<P> {
         let scan_permit = control
             .reserve(scan.allowance)
             .map_err(PhysicalError::Interrupted)?;
-        let projection = levels::build_with_options(
+        let build = if flat_owned {
+            levels::build_flat_owned_with_options
+        } else {
+            levels::build_with_options
+        };
+        let projection = build(
             prepared.schema(),
             selected_leaves,
             shape,
@@ -413,6 +441,51 @@ impl<P> ReadState<P> {
             batch_rows,
             _scan_permit: scan_permit,
         })
+    }
+
+    pub(super) fn require_flat<C: PhysicalControl<Permit = P>>(
+        &mut self,
+        prepared: &PreparedView<'_>,
+        control: &mut C,
+    ) -> Result<(), C> {
+        self.work.step(self.projection.leaves.len(), control)?;
+        super::flat_owned::require_flat(prepared.schema(), &self.projection.leaves)
+    }
+
+    pub(super) fn flat_output_bytes<C: PhysicalControl>(
+        &self,
+        prepared: &PreparedView<'_>,
+        group: &GroupState<P>,
+    ) -> Result<u64, C> {
+        super::flat_owned::group_copy_bytes(
+            prepared.schema(),
+            &self.projection.leaves,
+            group.expected_rows,
+            self.batch_rows,
+            group.expanded_binary,
+        )
+    }
+
+    pub(super) fn copy_flat_batch<C: PhysicalControl<Permit = P>>(
+        &mut self,
+        batch: &RecordBatch,
+        remaining: usize,
+        control: &mut C,
+    ) -> Result<RecordBatch, C> {
+        if batch.num_rows() != remaining.min(self.batch_rows) || batch.num_rows() == 0 {
+            return Err(PhysicalError::Invalid("flat-owned-batch-rows"));
+        }
+        self.work.step(
+            batch
+                .num_rows()
+                .checked_mul(batch.num_columns())
+                .and_then(|n| n.checked_mul(2))
+                .ok_or(PhysicalError::Limit("flat-output-work"))?,
+            control,
+        )?;
+        self.work
+            .step(super::flat_owned::copy_work(batch)?, control)?;
+        super::flat_owned::copy_batch(batch, control)
     }
 
     pub(super) fn scan_allowance(&self) -> u64 {
@@ -611,6 +684,7 @@ impl<P> ReadState<P> {
             rows: 0,
             done: false,
             arrow_allowance,
+            expanded_binary: group_expanded,
             _arrow_permit: arrow_permit,
         })
     }

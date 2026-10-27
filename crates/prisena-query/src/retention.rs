@@ -140,7 +140,7 @@ impl RetainedRows {
     /// Encode into a caller-owned sink while retaining the original value hold
     /// through writer completion or failure. Returns the completed sink.
     pub fn encode_to<W: Write>(&self, sink: W) -> Result<W, String> {
-        write_ipc_stream(sink, &self.schema, &self.batches)
+        write_owned_ipc_stream(sink, &self.schema, &self.batches)
     }
 }
 
@@ -259,10 +259,21 @@ impl RowRetainer {
 
 /// Encode `batches` as one Arrow IPC stream with default write options.
 pub fn encode_ipc_stream(schema: &SchemaRef, batches: &[RecordBatch]) -> Result<Vec<u8>, String> {
-    write_ipc_stream(Vec::new(), schema, batches)
+    write_owned_ipc_stream(Vec::new(), schema, batches)
 }
 
-fn write_ipc_stream<W: Write>(
+/// Encode once into the caller's existing funded sink using the canonical
+/// encoder. This compatibility entry grants no source or scratch credit.
+/// Retained Arrow/value owners must remain live independently through the call.
+pub fn write_ipc_stream(
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+    sink: &mut impl Write,
+) -> Result<(), String> {
+    write_owned_ipc_stream(&mut *sink, schema, batches).map(|_| ())
+}
+
+fn write_owned_ipc_stream<W: Write>(
     sink: W,
     schema: &SchemaRef,
     batches: &[RecordBatch],
@@ -431,6 +442,30 @@ mod tests {
     use datafusion::arrow::ipc::reader::StreamReader;
 
     use super::*;
+
+    #[test]
+    fn direct_ipc_sink_matches_vec_bytes_and_reports_writer_refusal() {
+        let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, false)]));
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![Arc::new(Int64Array::from(vec![1, 2, 3]))],
+        )
+        .unwrap();
+        let expected = encode_ipc_stream(&schema, std::slice::from_ref(&batch)).unwrap();
+        let mut actual = Vec::new();
+        write_ipc_stream(&schema, &[batch], &mut actual).unwrap();
+        assert_eq!(actual, expected);
+        struct Refuse;
+        impl Write for Refuse {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::WriteZero))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(write_ipc_stream(&schema, &[], &mut Refuse).is_err());
+    }
 
     fn batch(rows: std::ops::Range<i64>, text: impl Fn(i64) -> String) -> RecordBatch {
         let schema = Arc::new(Schema::new(vec![

@@ -157,6 +157,11 @@ where
         Ok(f) => f,
         Err(e) => return Err(capture.fail(e)),
     };
+    // Capture scratch also paid validate's sequential second Value tree.
+    // On success both parses, name maps, sets and traversal scratch have dropped;
+    // the returned inspection graph has its separate resident payment. Retire
+    // only this original temporary permit before caller/reader constructors.
+    drop(capture.guards.schema_temporary.take());
     if let Err(e) = header(capture.inspection(), control) {
         return Err(capture.fail(e));
     }

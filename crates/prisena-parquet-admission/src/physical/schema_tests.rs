@@ -306,7 +306,7 @@ fn source_derived_quote_covers_actual_constructor_layouts_and_overlap() {
         nested.push('}');
     }
     definitions.push(nested);
-    definitions.push("message source { OPTIONAL GROUP names (LIST) { REPEATED GROUP list { OPTIONAL BINARY element (UTF8); } } OPTIONAL GROUP pairs (MAP) { REPEATED GROUP key_value { REQUIRED BINARY key (UTF8); OPTIONAL INT64 value; } } }".to_owned());
+    definitions.push("message source { OPTIONAL GROUP names (LIST) { REPEATED GROUP list { OPTIONAL BINARY element (UTF8); } } OPTIONAL GROUP pairs (MAP) { REPEATED GROUP key_value { REQUIRED BINARY key (UTF8); OPTIONAL BINARY value (UTF8); } } }".to_owned());
     for definition in definitions {
         let mut control = Control::new();
         let prepared = prepare_owned(

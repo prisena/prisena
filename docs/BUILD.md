@@ -28,6 +28,8 @@ The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md)
 
 The [publication ledger](research/hdfs-foundation-publication-20261026.md) retains historical negative token-route evidence. The token-only task #769 is outside the selected route, not passed. [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256/256-bit block-token keys. A new coherent 20-only matrix, exact actual key-role checks and scoped GSS ownership remain required; the earlier proof permitted 20 and 19. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select the ordinary closed-file observed-witness/finite-source contract; actual checked source/mutation/drain and confinement qualification remain mandatory. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select non-secret configuration, native keytab/scoped checks and explicit activation; implementation/native validation and handoff [#760](https://github.com/prisena/prisena/issues/760) remain open in the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md). The selected algorithm policy adds no application capability or root dependency pin.
 
+[ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) selects an owner-approved dual-listener server derivative: retain stock SASL classes and ordinary legacy behavior on the stock endpoint; add distinct GSS-only READ_BLOCK classes/listener for Prisena. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) requires a new complete source/mode/license/patch and actual class/JAR/config cohort, shared resources and all-listener startup/drain. The older replacement-class proof does not qualify this derivative. No new build command, root dependency, package or working HDFS path is introduced.
+
 ### Delta dependency/SDK selection — scoped verification recorded
 
 The native Delta manifest selects workspace `deltalake-core =1.1.2`, defaults
@@ -89,7 +91,7 @@ strict/selection and source-bound Complete/backend artifact gates, plus fresh
 scoped compatibility on the qualified Host `27877ff8…` / Worker `d59e25dd…`
 pair. The selection record owns exact commands, hashes, original stopped
 attempts and native limits. Format constructor/source/P-C/W, complete capture
-and row admission remain separate. The adapter still reads selected JSON only;
+and row admission remain separate. At those qualified dependency sources the adapter still read selected JSON only;
 no manifest/data/delete, Preview/SQL, remote or default-product authority is
 granted by dependency qualification.
 
@@ -120,6 +122,39 @@ development selection after dependency/source probes and adoption. There is
 no DuckDB build configuration or application dependency yet. Its reader must
 preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
 dependency policy; the plan does not authorize an engine upgrade.
+
+#### Current table source — scoped f985 native verification and passing matrix composition
+
+Dependency#731 is merged asf81011db. Its exact23d9 compiler/release73/Saved-pair/
+confined/native compatibility is recorded in the [dependency verification](research/iceberg-application-dependency-selection-20261025.md#mainca-synchronization-verification--2026-10-27).
+These dependency results do not qualify ordinary Rows.
+
+The661 table integration retains lock6153/815packages/774external/3320edges,
+Rust1.95 minimum/tested1.98.1 and the existing engine pins. Its recorded Rust
+component composition, source-static7/wire2/Host1, current frontend build,
+2419 Bun tests and18 frontend selections are complete. The four byte-identical
+marks mtime rewrites retain raw stat-false plus an independent content projection;
+the actual post-Bun fullstat snapshot binds the next App build.
+
+The original 661 Complete/backend/73-artifact proof is explicitly reused after
+68 source hashes and the artifacts/fingerprints/markers match. Its fresh:false
+remains an original compilation fact. The new f985 ordinary release-bin/App
+chain compiles native Iceberg and binds the Saved Worker to that closure.
+Affected native159/exact Host1, two actual confined tests and the
+[finite native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md) pass with their actual sources.
+The full 122-command matrix passes by explicit composition: commands0–59
+actually passed at 4d6, then commands60–121 actually passed at 0bf72c90 after
+the test-only Delta/no-query repair. The new62 calls exit0 in1136.133s; all
+four guards pass. This is not a fresh whole-script execution, and earlier
+failed/guard-stopped records remain unchanged. The final result SHA256 is
+`1cdcf4e8b668aaf9bafcd7132de446438ee233c0e43e5c54450f48d881c6b571`.
+App/native source remains f985; final PR review/publication is pending in the
+[table plan](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Worker tests may unify more codec features than the ordinary Iceberg-only
+binary. Actual features/artifacts, not feature names or old dependency app
+bytes, establish that cohort. Null/raw-Deflate is the finite admitted policy;
+other compiled codecs gain no admission. No dependency/feature upgrade or new
+remote/default-product authority is introduced by this status update.
 
 ## Commands
 
@@ -434,9 +469,9 @@ read; the script also accepts `--config`. Both parse it with the one
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
-| `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
+| `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `hudi-development.json` | `parquet` and Hudi Open with candidate Data Preview/read-only Query for the narrow v6 COW profile; new Rust/provider/Some/native gates unrun. `4fc02769` [qualification](research/hudi-active-metadata-native-verification-20261027.md) remains metadata-only; `c64fb874` remains properties-only. Generate is Parquet-only; development `testControls` remain selected |
-| `iceberg-development.json` | `parquet` and the selected-JSON-only local `iceberg` table plugin; Query, Generate and `testControls` remain available for Parquet; automated984db983 and confined/functional native305cd0f5 checks pass; native Iceberg400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass |
+| `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
 

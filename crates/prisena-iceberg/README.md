@@ -5,11 +5,37 @@ filesystem, storage URL, catalog, OCF, manifest, data or delete reader. The nati
 development adapter binds the exact user-selected regular JSON member below the
 Host-delivered table root. It never discovers a latest metadata file.
 
+The normal native factory source now consumes that same once-captured JSON
+and inspection in a finite Complete metadata path for the supported V1/V2
+source-quote profiles. It follows only current-Snapshot local list/manifests with
+explicit Null/raw-Deflate Complete admission; compiled codec features do not
+qualify that policy or admit other codecs. The existing original-control
+prepass/checked-reader bounds remain unchanged. Complete selection additionally
+requires the current manifest-list reference to match the selected local root's
+bounded lexical profile, before referenced I/O. Remote and outside-root references
+remain display-only JSON declarations. This decision borrows the admitted tree
+and performs no path allocation or filesystem access; a contained local reference
+does not need to exist to select Complete. Unqualified V1/V2 retain labelled JSON
+compatibility. Any later Complete source/codec/constructor/publication failure,
+including a missing local manifest, refuses without fallback. This
+changes ordinary Open behavior in source, but remains uncompiled/unverified:
+full C/bootstrap/ABI/closed-Worker and native gates precede adoption. Existing
+native acceptance below still covers selected JSON only. This leaf itself
+continues to grant no OCF/source/provider authority; the
+[table plan](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md) owns native scope/gates.
+
 The intermediate profile accepts format-version 1 and 2, retaining one private,
 immutable `serde_json::Value` tree. It checks schema/field identity, declared
 current schema and snapshot references, snapshot schema references, duplicate
 snapshot/schema/spec/order IDs, main-branch coherence, default spec/order IDs,
-ordered logs and the supported nested type shapes. An expired snapshot parent
+ordered logs and the supported nested type shapes. As in the official core,
+order0 absent from its declared array is an implicit unsorted default in
+V1/V2; spec0 absent from its declared array can be an implicit unpartitioned
+default in V2. Required V2 arrays are not synthesized; V1's optional sort array
+may be absent. The leaf preserves the exact declared arrays and counts,
+inserting neither item into its immutable JSON evidence.
+Absent nonzero defaults still refuse; V1's explicit empty partition-specs
+vector does not gain V2's fallback. An expired snapshot parent
 or snapshot-log target need not remain in `snapshots`. Missing v1 schema IDs
 remain unknown. An absent current snapshot is unknown; explicit `null` and `-1`
 declare no current snapshot and retain their distinct source representations.
@@ -17,7 +43,10 @@ None of these establishes an empty table or a row count. Exact i64 IDs remain i6
 until presentation converts them to decimal text.
 
 Every location, manifest-list/manifests reference, snapshot summary and
-metadata-log reference remains declared evidence. Nothing follows them. Unknown
+metadata-log reference remains declared evidence. Nothing follows them in this
+leaf. Its `snapshot_recipe` API borrows the exact current or explicit historical
+reference, retaining absent/null/-1 current declarations and legacy v1 manifests
+arrays distinctly; it performs no source read or official normalization. Unknown
 metadata fields remain in the tree and original captured bytes. V3 and unknown
 structured type shapes are refused with a reason. No Preview, Query, Generate,
 active-file count, delete count or complete Snapshot interpretation is admitted.
@@ -52,7 +81,15 @@ immutable JSON map policy nodes. Raw bytes and their Arc control block belong
 to the original SDK input audit, never a second copy in this leaf. The native
 Session uses original covered admission through metadata/descriptor cleanup,
 with an independent final source fence and audit before sealing/publication.
-Retained pages perform no source I/O. Generic Document tables page 32 records;
+Retained pages perform no source I/O. Complete-Session source projections use
+the actual current source-free memory context through encoded/result/framing
+last Drop; they never reuse the sealed Open control. Their normal inventory is
+130 metadata members/133 descriptors and8MiB aggregate metadata, keeping the
+64KiB selected JSON,1MiB referenced OCF and16/32MiB retained/working caps. JSON
+Sessions carry the additional inventory bookkeeping too. Complete evidence
+windows page eight records/512-byte cells. Generic legacy JSON tables retain
+32 records with a borrowed source quote covering skipped-key clones, full
+serialization before truncation, model/validation and encoding;
 oversized cells point to the retained captured JSON, paged in 8 KiB UTF-8
 windows, preserving every byte without a rendered partial value. A window with
 DEL or C1 control characters uses explicitly labelled continuous hexadecimal

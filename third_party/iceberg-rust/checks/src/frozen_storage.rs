@@ -24,6 +24,8 @@ struct State {
     reads: AtomicU64,
     denied_reads: AtomicU64,
     denied_mutations: AtomicU64,
+    #[cfg(test)]
+    classified_reads: std::sync::Mutex<Vec<(iceberg::io::ReadPurpose, Range<u64>)>>,
 }
 
 /// Explicit caller-owned bytes; no source path is ever opened by this module.
@@ -64,6 +66,11 @@ impl FrozenInventory {
 
     pub fn file_io(&self) -> FileIO {
         FileIOBuilder::new(Arc::new(self.clone())).build()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_classified_reads(&self) -> Vec<(iceberg::io::ReadPurpose, Range<u64>)> {
+        self.state.classified_reads.lock().unwrap().clone()
     }
 
     pub fn reads(&self) -> u64 {
@@ -162,6 +169,22 @@ struct FrozenReader {
 
 #[async_trait]
 impl FileRead for FrozenReader {
+    async fn read_classified(
+        &self,
+        range: Range<u64>,
+        purpose: iceberg::io::ReadPurpose,
+    ) -> iceberg::Result<Bytes> {
+        #[cfg(test)]
+        self.state
+            .classified_reads
+            .lock()
+            .unwrap()
+            .push((purpose, range.clone()));
+        #[cfg(not(test))]
+        let _ = purpose;
+        self.read(range).await
+    }
+
     async fn read(&self, range: Range<u64>) -> iceberg::Result<Bytes> {
         let start = usize::try_from(range.start).map_err(|_| error("range start overflow"))?;
         let end = usize::try_from(range.end).map_err(|_| error("range end overflow"))?;
