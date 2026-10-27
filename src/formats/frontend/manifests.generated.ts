@@ -28,6 +28,11 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
     "parquet.row-groups",
     "parquet.schema"
   ],
+  "sources": [
+    "localFile",
+    "localDirectory",
+    "remote"
+  ],
   "open": {
     "label": "app.parquetFile",
     "hint": "app.parquetExtensions",
@@ -116,6 +121,9 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
     "csv.recognize",
     "csv.schema"
   ],
+  "sources": [
+    "localFile"
+  ],
   "open": {
     "label": "app.csvFile",
     "hint": "app.csvExtensions",
@@ -154,6 +162,9 @@ export const PLUGIN_MANIFEST_ORC = Object.freeze({
     "orc.stream-detail",
     "orc.streams",
     "orc.stripes"
+  ],
+  "sources": [
+    "localFile"
   ],
   "open": {
     "label": "app.orcFile",
@@ -210,6 +221,9 @@ export const PLUGIN_MANIFEST_AVRO = Object.freeze({
     "avro.recognize",
     "avro.schema"
   ],
+  "sources": [
+    "localFile"
+  ],
   "open": {
     "label": "app.avroFile",
     "hint": "app.avroExtensions",
@@ -262,6 +276,9 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
     "delta.state",
     "delta.value"
   ],
+  "sources": [
+    "localDirectory"
+  ],
   "open": {
     "label": "app.deltaTable",
     "hint": "app.deltaLocalHint",
@@ -301,6 +318,9 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
     "iceberg.schema",
     "iceberg.snapshots"
   ],
+  "sources": [
+    "localDirectory"
+  ],
   "open": {
     "label": "app.icebergTable",
     "hint": "app.icebergLocalHint",
@@ -328,6 +348,9 @@ export const PLUGIN_MANIFEST_HUDI = Object.freeze({
   "functions": [
     "hudi.open",
     "hudi.recognize"
+  ],
+  "sources": [
+    "localDirectory"
   ],
   "open": {
     "label": "app.hudiTable",
@@ -359,6 +382,9 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
     "paimon.page",
     "paimon.recognize"
   ],
+  "sources": [
+    "localDirectory"
+  ],
   "open": {
     "label": "app.paimonTable",
     "hint": "app.paimonLocalHint",
@@ -382,12 +408,19 @@ export const PLUGIN_MANIFEST_DUCKDB = Object.freeze({
   "targetShape": "file",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": [
     "duckdb.catalog",
     "duckdb.open",
+    "duckdb.preview",
+    "duckdb.query",
     "duckdb.recognize"
+  ],
+  "sources": [
+    "localFile"
   ],
   "open": {
     "label": "app.duckdbFile",

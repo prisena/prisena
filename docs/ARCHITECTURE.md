@@ -721,8 +721,27 @@ The [DuckDB P5 candidate](research/duckdb-row-source-candidate-20261027.md) comp
 that hold with value-only strong retirement anchors and original P/W ownership.
 An invariant refusal retains all original value/payment state, so the real
 Query account cannot report zero or reuse that credit. It does not retain a
-source to extend value life. Its adapter paths are test-only; metadata checks
-are not native row, allocation-completeness or application acceptance.
+source to extend value life. Its adapter and generated declaration now wire
+Preview/Query and complete eligible-table hints as source candidates. The
+303/four-ignored component run and frontend build at `005e7bb8` cover the earlier
+test-only phase; new Open/Some-hint/row Jobs, actual Hosted entrypoints and native
+application rows remain unrun. Declaration is not allocation-completeness or
+native acceptance.
+
+The decoder's actual closed primitive mapping includes Null, Boolean, signed
+and unsigned 8/16/32/64-bit integers, Float32/64, Utf8, Binary, Date32 and
+second/millisecond/microsecond/nanosecond timestamps; timezone-aware timestamps
+use microseconds/UTC. Date/timestamp infinities refuse. Every column of a stored
+base table must be supported and none generated, including for projections.
+Per scan, 16 MiB covers cumulative managed values/aliases, with 8,192 rows,
+1 MiB copied buffers per batch and 4 KiB variable cells. Four database owners
+per process and eight scan connections per database are distinct caps.
+Ordinary database/connection calls serialize under each database's mutex;
+independent fetched-chunk copying, returned batches and consumer waits do not
+hold it. Interrupt uses its generation-checked connection slot gate. Open's
+10-second, Preview/scan's 30-second and final source witness's 10-second controls
+are cooperative; native lock waits/calls may exceed them. Native C++ heap/RSS
+and physical-read volume remain outside these managed quotes.
 
 The neutral SDK Query binding has two closed layouts. Existing adapters retain
 `QueryTable` through the default `query_binding` hook; database adapters return

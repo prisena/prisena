@@ -2,9 +2,11 @@
 
 This is an **unaccepted implementation candidate** for proposed
 [ADR-0218](../../docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md).
-The development Open/MetadataPreview plugin is source-wired. A projected
-streaming reader/provider is an implementation candidate; its new managed
-allocation, execution and paired native application gates remain required.
+The development plugin now source-wires selected-table Preview and
+schema-qualified shared-DataFusion Query beside Open/MetadataPreview. Its new
+Open/hint/row Job entrypoints, managed-allocation, execution and matching native
+application gates remain unverified. The earlier `b99d1001` application result
+qualifies the older metadata-only phase.
 No row acceptance or product promotion follows from earlier catalog evidence.
 User SQL remains owned by the shared DataFusion executor.
 
@@ -96,8 +98,17 @@ Whole-table eligibility requires an actual base table, no generated column,
 and supported types for every column. Eligible tables expose their full native-
 ordinal Arrow schema; unsupported tables and views remain explicit metadata.
 `RowAvailability::Available` describes this candidate reader's closed policy,
-not completed native acceptance or automatic SDK Query publication. Macros
-are never invoked or treated as base-table providers.
+not completed native acceptance. The candidate adapter publishes bounded
+eligible-relation hints and providers only after its own complete preflight;
+that new callable path has not run. Macros are never invoked or treated as
+base-table providers.
+
+The actual conversion maps Null, Boolean, signed and unsigned 8/16/32/64-bit
+integers, Float32/64, Utf8, Binary and Date32 to their Arrow 59.3 equivalents.
+Native timestamps map to second/millisecond/microsecond/nanosecond units;
+timezone-aware timestamps map to microseconds with `UTC`. Date/timestamp
+infinities refuse; floating-point NaN, infinities and negative zero retain their
+bits. Whole-table eligibility applies before projection, including COUNT.
 
 `Database::scan` accepts only a live opaque `TableId` and admitted original
 column ordinals. Its quoted fixed base-column SQL accepts no native filter,
@@ -112,9 +123,11 @@ Each cursor owns a fresh connection, with at most eight active cursors per
 database. Excess admission refuses instead of waiting for a slot. Construction
 submits a streaming pending result without executing tasks/fetching; the caller
 can register the weak stop handle before the first `next_batch`. Individual
-native calls hold a short gate released before a returned batch or bounded
-channel wait. Stop upgrades the complete owner and synchronizes its exact
-connection generation with interrupt/disconnect. Chunk/result/pending/prepared/
+ordinary database/connection calls serialize under the per-database native
+mutex. Copying an exclusively held fetched chunk, returned batches and bounded
+consumer waits do not hold it. Stop upgrades the complete owner and uses the
+connection slot's generation gate; its interrupt can run without the database
+mutex to stop a busy call. Chunk/result/pending/prepared/
 connection teardown precedes original database/FD release, including failures.
 EOF, explicit close and Drop are idempotent.
 
@@ -151,11 +164,13 @@ Mutex storage also retire before releasing the original external payment.
 
 `ScanValueRetirement` contains only values/account state, never source,
 Database, Job or runtime. Source quiescence does not establish value retirement.
-Caller integration must retain this state through actual consumer destruction
-and poison the original account before abandoning a failed retirement. The
-canonical retainer-owned handoff is ADR-0222; its integration with the candidate
-anchor registry remains pending. Earlier draft callback work is not asserted
-as the accepted public contract.
+The candidate adapter retains this state through actual consumer destruction
+using the single canonical `RetainedValueOwner` handoff in
+[ADR-0222](../../docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md).
+Retirement refusal conservatively retains the entire original value/payment
+state; the existing Job account-zero fence must then fault rather than reuse
+that payment. This adds no public poison API, second callback or extra credit.
+The new actual native Job path and its failure/alias gates remain unrun.
 
 All opaque Schema/Fields/RecordBatch container storage remains an explicit
 bounded framework boundary. Constructor/overlap footprint is withheld before
@@ -182,9 +197,16 @@ same original working payment, not an additional allowance.
 C++ catalog/expression/storage allocations, decompression, native error
 construction, allocator overhead, total RSS and actual physical reads remain
 unqualified. Native OOM/crash/resource pressure remain development risks.
-Open checks the stricter caller deadline and a ten-second cooperative cap;
-native calls may overrun checkpoints. No hard native Open/syscall timeout or
-full native allocator bound is claimed.
+Open checks the stricter caller deadline and a ten-second cooperative cap.
+The adapter's Preview and each Query scan use thirty-second controls, and the
+final native source witness uses ten seconds, subject to stricter actual Job
+checks. Native calls and blocking mutex waits may overrun these checkpoints.
+The locked five-second native statement setting is also cooperative; it is no
+hard Open/syscall timeout or full native allocator bound. Four native database
+owners per process and eight scan connections per database are distinct caps.
+The adapter narrows managed Open/catalog capacity to at most 32 MiB and current
+Session headroom; separate caller/Document/hint construction quotes are not a
+claim that all Open or process allocation fits one leaf ceiling.
 
 ## Verification commands and pending gates
 
@@ -251,3 +273,15 @@ from the older component archive and any architecture-only compile checks.
 It introduces no new leaf unit/strict result or Intel/native-26 GUI execution.
 ADR-0218 stays Proposed; row scans, complete native resource accounting and
 release adoption remain separate gates.
+
+
+### P5 pre-activation component checkpoint
+
+Clean `005e7bb8` passed 57 leaf tests/one ignored, 32 plugin tests/one ignored,
+139 SDK tests and 75 Query tests/two ignored: 303 passed/four ignored in its
+natural unified test cohort. All five package test executables linked, but the
+selected Worker executable was not run. Its frontend build also passed before
+activation. The [source record](../../docs/research/duckdb-row-source-candidate-20261027.md)
+preserves the earlier nonpasses and precise artifact scope. These results do
+not qualify the newly declared Open/hints/Preview/Query or real Hosted Jobs,
+strict/full-selection gates, matching confined application rows or release.

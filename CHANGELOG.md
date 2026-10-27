@@ -12,6 +12,10 @@ interfaces are still experimental.
   dual privacy, explicit mapped endpoints and no fallback. The new GSS listener,
   shared server resources, coexistence and native application remain unimplemented.
 
+- Preserve established Workbench evidence tones when a plugin reuses a shared
+  Open icon. Target-file inference now fills only an unassigned icon role;
+  explicit declared structural levels keep their palette-slot precedence.
+
 - Preserve negative zero in Arrow cell text and keep 64-bit integer window
   sorting exact beyond JavaScript's safe-integer range. Data remains in typed
   Arrow IPC throughout Preview and Query.
@@ -21,9 +25,13 @@ interfaces are still experimental.
   providers. Adopt the accepted Query `RetainedValueOwner` interface and retain
   that same owner through the complete bound Job, including early failures.
   Original buffer, Array, timezone and weak-control payments remain separate.
-  The adapter paths are test-only; Preview/Query are not declared. Metadata
-  compilation and source review pass. Source-bound component checkpoints and
-  remaining application gates are recorded in the
+  Preview/Query and schema-qualified bindings are now declared and wired as
+  source candidates; Open publishes the complete eligible relation hints.
+  The older test-only stage passed 303 component tests/four ignored and its
+  frontend build. The recorded pre-rebase activation cohort passed 2,433
+  frontend tests and the DuckDB-development build; new callable
+  Open/Some-hint/row/Hosted and native application paths remain unrun in the
+  current rebased composition. Exact cohorts and remaining gates are recorded in the
   [P5 source record](docs/research/duckdb-row-source-candidate-20261027.md).
 
 - Revalidate Iceberg dependency compatibility at exact main2e source7c with new
@@ -61,8 +69,8 @@ interfaces are still experimental.
   view columns and row counts stay uncollected. Scoped ARM native metadata,
   refusal/Open Latest, last-owner, loss/Retry and normal-Quit checks pass at
   `b99d1001` ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
-  Automated cohorts remain separately recorded; Preview/Query are undeclared
-  and ADR-0218's native resource boundary remains Proposed.
+  This records the older metadata-only declaration; current P5 row candidates
+  and automated cohorts remain separate. ADR-0218 stays Proposed.
 
 - Add neutral, bounded schema-qualified Query bindings beside the existing
   `data`/metadata layout. Database catalogs retain exact identifier components,

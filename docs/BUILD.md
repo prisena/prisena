@@ -115,19 +115,29 @@ passes; minimum-window Raw scrolling remains excluded. [The current-source recor
 keeps exact commands, hashes and earlier partial results separate; this remains
 dependency compatibility, with production table rows None.
 
-### DuckDB metadata development selection
+### DuckDB read-only development candidate
 
 [The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) has an explicit selection at
 `build-configs/duckdb-development.json`: Parquet plus DuckDB Open/Metadata
-Preview, with Query and Generate available for Parquet only. Its exact bundled
-leaf remains under proposed ADR-0218. A source-bound signed ARM pair passes the
+Preview and the current selected-table Preview/schema-qualified Query source
+candidate. The configuration already selects `query: true`; selected builds
+without Query filter its Query operation. Generate remains Parquet-only. Its
+exact bundled leaf remains under proposed ADR-0218. A source-bound signed ARM
+pair passes the
 [scoped native metadata workflow](research/duckdb-metadata-native-verification-20261027.md)
 at `b99d1001`; its Mach-O/archive minimum is macOS 26.0 and actual GUI execution
 is on 27.0.1 ARM. Automated cohorts, Intel/native-26 execution and resource
-adoption retain their separate scope. DuckDB Preview/Query are undeclared;
-DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged. This historical
-`b99d1001` cohort does not qualify the current rebased application composition.
-Application/native verification of the rebased composition remains pending.
+adoption retain their separate scope. The 303/four-ignored component run and
+frontend build at `005e7bb8` qualified the older test-only phase. The recorded
+pre-rebase activation postimages passed the full default-environment Bun suite
+(2,433 tests), DuckDB-development frontend build and all 15 generated plugin outputs.
+New Open/Some-hints, Preview/Query/Hosted entrypoints and native rows still
+require fresh Rust/native checks ([record](research/duckdb-row-source-candidate-20261027.md));
+source wiring and frontend consistency do not qualify their execution.
+DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged.
+The historical `b99d1001` metadata cohort and activation checks do not qualify
+the current rebased application composition; its application/native verification
+remains pending.
 The bundled native build must retain Tauri’s deployment target. For standalone
 macOS 26 qualification, explicitly set `MACOSX_DEPLOYMENT_TARGET=26.0`; an unset
 value can select the host SDK’s newer default and does not establish that floor.
@@ -476,7 +486,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
-| `duckdb-development.json` | `parquet` and Host-leased DuckDB Open/Metadata Preview; historical scoped ARM native workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)). Current rebased composition is unqualified. Query and Generate remain Parquet-only; DuckDB P5/resource gates remain separate |
+| `duckdb-development.json` | `parquet` and Host-leased DuckDB, now declaring selected-table Preview and schema-qualified Query as unrun source candidates. Generate stays Parquet-only. Older metadata ARM native qualification binds `b99d1001`; the current rebased composition and P5 entrypoint/native/resource gates remain unqualified ([record](research/duckdb-row-source-candidate-20261027.md)) |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |

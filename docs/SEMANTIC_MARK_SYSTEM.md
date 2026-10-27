@@ -523,7 +523,13 @@ registry.
   drawn slot in `documentIcons.ts` — a Workbench icon name this build binds,
   or a mark the catalog holds; anything else falls back to the kind's default
   and never throws — and lends a card, metric tile, crumb or Outline row the
-  tone of the level its icon names. `documentMarks.tsx` draws a marked value:
+  tone of the level its icon names. Target-icon inference supplies the file
+  role only when that icon has no established Workbench or declared-level role:
+  reusing `dataFile` as a plugin's Open icon must not recolor unrelated data-file
+  evidence as a selected-file target. Explicit plugin `levels` retain their
+  declared palette-slot precedence (including Parquet's Page use of `page`);
+  this inference rule changes no mark identity, drawing or Color Owner.
+  `documentMarks.tsx` draws a marked value:
   a Storage mark's words as a tag in its colour group's compiled token, keyed
   by the mark's `colorOwner` (`data-color-owner` in `document.css`), a Page
   kind in the Page level's tone as the Page-kind badge drew it, a cardinality

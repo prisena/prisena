@@ -1,9 +1,10 @@
 # ADR-0218: Select bundled DuckDB with an explicit native resource boundary
 
 - **Status:** Proposed on 2026-10-26. Dependency and resource-risk review is
-  pending. A metadata-only implementation candidate now adds the optional
-  bundled dependency and development selection; this proposal does not accept
-  its application/native or release gates and supersedes no accepted body.
+  pending. The optional bundled dependency and development selection have a
+  scoped metadata-native record at `b99d1001`; the current declared Preview/Query
+  source candidate remains unverified. This proposal does not accept the full
+  resource, row-native or release gates and supersedes no accepted body.
 - **Related:** [DuckDB scope](0210-add-local-readonly-duckdb-plugin.md),
   [descriptor authority](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
   [Worker confinement](0167-confine-each-worker-process-with-a-seatbelt-profile.md),
@@ -68,7 +69,7 @@ reviewed dependency decision and repeated artifact gates.
 ### Private descriptor locator and targeted column metadata
 
 The candidate adds a private C++ descriptor locator and metadata bridge
-alongside the unmodified bundled core. Open, configuration and future scans
+alongside the unmodified bundled core. Open, configuration and candidate scans
 retain public C API v1; before Open the exact opaque v1 config is borrowed as
 the pinned `DBConfig` to install the locator. These are additional reviewed C++
 ABI boundaries, not an adoption of C API v2 or a patch/fork of the engine.
@@ -103,8 +104,8 @@ device/inode/size at binding and device/inode on each main open. The opened
 database's reported path is independently checked before catalog publication;
 that final check supplements the closed locator rather than replacing it.
 An ordinary `Arc<File>` does not prove the Host's OFD/negative-sibling admission.
-The eventual adapter must bind the trusted declared admission before calling
-the leaf; no marker may be manufactured merely from a raw file.
+The adapter must bind the trusted declared admission before calling the leaf;
+no marker may be manufactured merely from a raw file.
 
 The public v1 table-description API performs a targeted base-table lookup and
 provides count/name/type, but has no authoritative generated-column flag.
@@ -143,8 +144,10 @@ passes with caller-managed POD/text buffers, 64 raw native constraints per table
 (before derived-backreference filtering), 4,096 retained declarations overall,
 4 KiB fields and the existing 8 MiB aggregate copied-metadata ceiling. CHECK
 column dependencies remain uncollected. Scoped native leaf and in-process
-Host/Worker metadata tests now pass; they do not replace the pending paired
-artifact/application workflow or accept this proposal.
+Host/Worker metadata tests pass separately. The later scoped paired
+[metadata application workflow](../research/duckdb-metadata-native-verification-20261027.md)
+is complete at `b99d1001`; neither record accepts this resource proposal or
+qualifies the new Preview/Query path.
 
 ### Source and native ownership
 
@@ -207,9 +210,11 @@ account-zero. A source-size witness is not a bytes-read counter. This is a
 proposed risk boundary requiring review, not a claim of a fully bounded native
 reader or an exception silently granted by the earlier plan.
 
-The proposed initial hard ceilings below are represented in the isolated leaf
-candidate; application selection, scan execution and native acceptance remain
-unimplemented or unverified as stated in the leaf guide.
+The current source represents the ceilings and closed mapping below. The
+older test-only phase at `005e7bb8` passed 303 component tests/four ignored and a
+frontend build; newly declared Open/hints/Preview/Query/Hosted entrypoints and
+matched application rows remain unrun, as separated in the
+[source record](../research/duckdb-row-source-candidate-20261027.md).
 Freeze them with each operation, apply any stricter existing Job policy and
 refuse before exceeding managed bounds; never publish a truncated callable
 catalog as complete.
@@ -217,18 +222,21 @@ catalog as complete.
 | Dimension | Proposed development ceiling |
 | --- | --- |
 | Original source size | 16 GiB; size is admission evidence, not a read-volume budget |
-| Catalog | 64 user schemas, 256 persisted base tables, 4,096 total columns, 64 columns per table |
+| Catalog | 64 user schemas; 256 persisted base tables/views combined; 4,096 base columns total, 64 per base table; 4,096 retained constraints, at most 64 native parsed constraints per base table before derived-backreference filtering |
 | Copied metadata | 8 MiB aggregate; 1,024 UTF-8 bytes per identifier component; 4,096 bytes per other retained catalog field |
-| Managed live storage | 64 MiB per Open/retained catalog; 16 MiB per scan for actual managed decoder, batch, error and control storage |
+| Managed live storage | Leaf Open/catalog ceiling 64 MiB; adapter narrows it to at most 32 MiB and current Session headroom, with separately admitted caller/Document/hint construction; 16 MiB cumulative managed scan state/aliases, 4,096 Buffer and 4,096 Array slots per scan |
 | Copied scan output | At most 8,192 rows and 1 MiB of actual admitted Arrow buffers per batch; at most 4,096 bytes per variable cell |
-| Initial row conversion | BOOLEAN, BIGINT, DOUBLE, VARCHAR, BLOB and NULL only; other types remain declared metadata with explicit row unavailability |
-| Concurrency | Four native database owners per Worker; one active ordinary native call per database; independent connection/cursor per scan; one native engine thread per owner |
+| Current row conversion | Null, Boolean, signed/unsigned 8/16/32/64-bit integers, Float32/64, Utf8, Binary, Date32, timestamps in seconds/milliseconds/microseconds/nanoseconds and timezone-aware microseconds/UTC. Date/timestamp infinities refuse. All columns of a stored base table must be supported and none generated, even before projection; other tables/views remain metadata |
+| Concurrency | Four native database owners per process; at most eight scan connections per database, with refusal when full; independent connection/cursor per scan; 128 plan and 128 execution slots per Query; one native engine thread per owner |
 | Native configuration | 64 MiB buffer-manager allowance per database; no temporary spill; required security settings verified and configuration locked |
-| Time | 10-second cooperative Open/catalog deadline, 5-second native statement setting, and the stricter current Job/Query deadline; actual stop/interrupt/drain before capacity return |
+| Time | Cooperative Open/catalog 10 seconds, Preview/each scan 30 seconds and final native source witness 10 seconds; locked native statement setting 5 seconds and stricter actual Job/Query checks; actual stop/interrupt/drain before capacity return |
 
-These values do not bound native catalog/decompression allocations, total
-Worker memory or hard wall-clock syscall latency. Native Open can precede an
-interruptible connection; no hard Open deadline is inferred from the statement
+Ordinary database/connection calls serialize under a per-database mutex.
+Exclusive fetched-chunk copying, returned batches and consumer waits do not hold
+it; interrupt uses its generation-checked connection slot gate without waiting
+for the database mutex. These values do not bound native catalog/decompression
+allocations, total Worker memory or hard wall-clock syscall/lock-wait latency.
+Native Open can precede an interruptible connection; no hard Open deadline is inferred from the statement
 setting. A failed or canceled operation must drain, or reach the existing
 Worker fencing/reap outcome, before its capacity is reusable. Native OOM,
 crash, excess heap and OS resource pressure remain development risks.

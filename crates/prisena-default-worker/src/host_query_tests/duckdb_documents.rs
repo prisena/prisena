@@ -1,8 +1,8 @@
 //! Real generated Some-policy Open through core -> Host -> SCM_RIGHTS -> Worker.
 //! Only process spawning/Seatbelt are omitted by HostedPlugin. No test bypasses
 //! the production typed lease route or constructs a JobExecutionContext.
-//! The issued-source alias below is not a fabricated DuckDB Query Run; P4 has
-//! no Preview/Query capability and actual retained Runs remain a P5 gate.
+//! These original metadata/lease regressions remain alongside the separately
+//! scoped P5 row tests; Hosted execution still omits spawning and Seatbelt.
 use super::*;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -265,6 +265,13 @@ impl DefaultFormatAdapter for ObservedAdapter {
         }
         self.native.execute(job, context)
     }
+    fn query_binding(
+        &self,
+        session_id: &str,
+        request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryBinding, AdapterFailure> {
+        self.native.query_binding(session_id, request)
+    }
     fn project_retained(
         &self,
         request: RetainedProjectionRequest,
@@ -338,11 +345,13 @@ fn declared_some_open_rejects_a_plain_fd_then_real_workbench_lease_publishes_ori
         Some(open.overview.source_revision.as_str()),
         probe.original_revision.lock().unwrap().as_deref()
     );
-    assert!(open.overview.query_catalog.is_none());
+    assert!(open.overview.query_catalog.is_some());
     assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
     assert!(hosted.describes_function("duckdb.catalog"));
-    assert!(
-        !hosted.describes_function("duckdb.query") && !hosted.describes_function("duckdb.preview")
+    assert!(hosted.describes_function("duckdb.preview"));
+    assert_eq!(
+        hosted.describes_function("duckdb.query"),
+        cfg!(feature = "query")
     );
     let tables = project(&hosted, &session, serde_json::json!({"section":"tables"}));
     assert_eq!(rows(&tables).len(), 4);
@@ -511,3 +520,8 @@ fn canceled_real_job_reaches_the_actual_open_source_fence_and_publishes_no_sessi
     writer_available(&source.writer());
     // This is pre-native source-fence cancellation, not an interrupt during a C++ call.
 }
+
+// Real adapter row Jobs are compiled only after the P5 activation patch.
+#[cfg(feature = "query")]
+#[path = "duckdb_rows_tests.rs"]
+mod row_jobs;

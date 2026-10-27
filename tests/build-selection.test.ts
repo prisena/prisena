@@ -10,17 +10,25 @@ function config(name: string): Record<string, unknown> {
 }
 
 describe("build selection and the Query test controls", () => {
-  test("DuckDB metadata requires an explicit development selection and grants no row or writer capability", () => {
+  test("DuckDB Preview and Query require an explicit development selection without a DuckDB writer", () => {
     const selection = parseBuildSelection(config("duckdb-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "duckdb"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-duckdb", "plugin-parquet", "query", "query-test-controls"]);
     const duckdb = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "duckdb");
-    expect(duckdb?.capabilities).toEqual(["open", "metadataPreview"]);
-    expect(duckdb?.functions).toEqual(["duckdb.catalog", "duckdb.open", "duckdb.recognize"]);
+    expect(duckdb?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
+    expect(duckdb?.functions).toEqual(["duckdb.catalog", "duckdb.open", "duckdb.preview", "duckdb.query", "duckdb.recognize"]);
+    expect(duckdb?.sources).toEqual(["localFile"]);
+    expect(duckdb?.generator).toBeNull();
     const onlyDuckdb = parseBuildSelection({ ...config("duckdb-development.json"), plugins: ["duckdb"], generate: [] }, PLUGIN_MANIFESTS);
-    expect(workerFeatures(onlyDuckdb, PLUGIN_MANIFESTS)).toEqual(["plugin-duckdb"]);
-    expect(frontendDefines(onlyDuckdb, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
+    expect(workerFeatures(onlyDuckdb, PLUGIN_MANIFESTS)).toEqual(["plugin-duckdb", "query", "query-test-controls"]);
+    expect(frontendDefines(onlyDuckdb, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("true");
+    expect(frontendDefines(onlyDuckdb, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
+    const noQuery = { ...onlyDuckdb, query: false };
+    expect(workerFeatures(noQuery, PLUGIN_MANIFESTS)).toEqual(["plugin-duckdb"]);
+    expect(frontendDefines(noQuery, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
+    expect(() => parseBuildSelection({ ...config("duckdb-development.json"), generate: ["duckdb"] }, PLUGIN_MANIFESTS))
+      .toThrow("plugin duckdb declares no generate capability");
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
   test("the default build never compiles the hold/fail controls", () => {
