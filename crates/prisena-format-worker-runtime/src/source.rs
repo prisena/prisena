@@ -1795,9 +1795,40 @@ mod tests {
         std::fs::read_dir("/dev/fd")
             .unwrap()
             .filter_map(Result::ok)
-            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
-            .filter(|m| (m.dev(), m.ino()) == id)
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<libc::c_int>().ok())
+            .filter_map(|fd| {
+                let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+                // SAFETY: fstat borrows the enumerated descriptor and writes stat on success.
+                // A descriptor closed during enumeration is skipped; none is owned or closed.
+                if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0 {
+                    // SAFETY: successful fstat initialized the complete stat value.
+                    Some(unsafe { stat.assume_init() })
+                } else {
+                    None
+                }
+            })
+            .filter(|stat| stat.st_dev == id.0 as _ && stat.st_ino == id.1 as _)
             .count()
+    }
+    #[test]
+    fn held_inode_count_tracks_real_directory_fds_and_ignores_another_inode() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let metadata = std::fs::metadata(root.path()).unwrap();
+        let other_metadata = std::fs::metadata(other.path()).unwrap();
+        let unrelated = File::open(other.path()).unwrap();
+        assert_eq!(held_inode_count(&metadata), 0);
+        let original = File::open(root.path()).unwrap();
+        assert_eq!(held_inode_count(&metadata), 1);
+        let duplicate = original.try_clone().unwrap();
+        assert_eq!(held_inode_count(&metadata), 2);
+        drop(original);
+        assert_eq!(held_inode_count(&metadata), 1);
+        drop(duplicate);
+        assert_eq!(held_inode_count(&metadata), 0);
+        assert_eq!(held_inode_count(&other_metadata), 1);
+        drop(unrelated);
+        assert_eq!(held_inode_count(&other_metadata), 0);
     }
     #[test]
     fn current_table_binding_accepts_same_and_duplicated_held_directory_without_member_opens() {
