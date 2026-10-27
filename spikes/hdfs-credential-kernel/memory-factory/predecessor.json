@@ -1,0 +1,17 @@
+{
+  "schema": "prisena-memory-factory-predecessor-v1",
+  "loadingCommit": "19c5c9cc09a8233c3dafe3e7205a3e9bb14d5c85",
+  "sha256": {
+    "README.md": "600de90e89ff0d2bf9f9a2edf2586ffa5406aa48ba19c221192c37fbc95e8b30",
+    "TESTING.md": "9117db696e0bab723ff1019e6b06262f3dd355ee5b9bc3fb4109872bdbc31d94",
+    "build_and_check.py": "249b34b57663fb1cba3234ac542193f54efea5dfde98cae27e78a09c7e004820",
+    "check_loading.py": "0eb58a2fb87794e562e5d5cf0b1d92a6f95990cf41c5e693931b37cfe50b1a55",
+    "loading-source.patch": "e01d4145e8ba3ca8e7bd60dea26771c07a43c25ac8ba1769e0101b23d7b4f02f",
+    "predecessor.json": "d284adb1fe7cd812fc5133356ce8d49464cc2124eda8d36f50b12f833cc722bc",
+    "prepare_source.py": "29c84551e1ff49f7310d0f5fae3a15bf2b1f4049277b39900bf5f8704e25cf77",
+    "smoke_profile_context.c": "608891ef7b7b3bc39f4426565f55443a5094e6cacd484cd3ad9e4b6750c001e1",
+    "source-changes.json": "0bf882e3f35dc2b212b4201fad023d216bf0733dd47cef453ab2fa48cff48672",
+    "verification.json": "4463359e596e504efc606c5aec2ab1ffc60c887a369aeb58438be89d77a859ba",
+    "verify_source.py": "ba857039b05815b43141edb5a82659010f4632df11d575dbffb0d6f56dd69cf4"
+  }
+}

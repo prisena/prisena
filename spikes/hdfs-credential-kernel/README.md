@@ -89,3 +89,24 @@ fixture-copy cleanup. Earlier20 retained public copies were cleaned later and
 are recorded as late cleanup, without a timely historical claim. Native sheet/
 vault/principal/key-role confirmation, MEMORY/TGT/acquisition, all allocation/
 copy/drain owners and Reader/application qualification remain unimplemented.
+
+## Atomic empty MEMORY factory
+
+[The native factory](memory-factory/README.md) adds one controlled fresh-only
+constructor to the exact MIT source. It derives a bounded private name from a
+fixed32-byte native ID and checks/allocates/publishes under the existing global
+MEMORY lock. Observed collisions return EEXIST/null; its64-node inspection and
+admission ceiling returns E2BIG/null before allocation under capacity/foreign
+pressure. Generic resolve/dup/backend behavior remains unchanged and unbounded
+by this primitive; the constructor is not an authorization boundary against
+hostile native code. A future trusted Host owner must keep its names/handles
+private and provide real lifetime/funding controls.
+
+Eight public consumer groups pass in normal and full-library ASan/UBSan cohorts,
+including official public copy/cursor/dup consumers, true last-alias retirement
+and two real threads. Parent replay independently checks both4870-entry source/
+mode trees, exact three-file patches,190-entry packages and actual library/
+symbol images. These are synthetic MEMORY operations with public dummy keys,
+not authentication or new AS/TGS/GSS/SASL functional qualification. Full Host
+principal/key selection and ownership, allocator/release-failure/erasure, actual
+funding/drain, runtime closure and Reader/application gates remain open.

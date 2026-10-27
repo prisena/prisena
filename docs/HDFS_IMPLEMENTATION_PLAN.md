@@ -143,6 +143,20 @@ OCC and principal/key-role confirmation, actual MEMORY/TGT/AS/TGS ownership,
 funding/transport/drain and Reader/application gates remain unimplemented.
 The selected raw45KiB cap is not an encoded-envelope capacity proof.
 
+The [atomic empty MEMORY factory](../spikes/hdfs-credential-kernel/memory-factory/README.md)
+now adds fresh-only same-lock native creation with fixed32-byte IDs, bounded
+internal names, observed-collision EEXIST/null and64-node inspection/admission
+E2BIG/null. Eight public consumers pass in normal and full-library ASan/UBSan
+cohorts, including true native aliases/last close and two real threads; parent
+replay checks the complete4870-entry source/mode trees, exact three-file
+incremental patch and both installed/runtime artifact sets. Generic named
+resolve/dup/backend allocation is not bounded or confined by this factory.
+Only public fictional MEMORY keytab data is used; no real credentials, AS/TGS,
+GSS/SASL, services or network operations run. Full opaque Host owner/principal/
+key-version policy, real acquisition/funding/error-cleanup/closure, Reader and
+application qualification remain open. No earlier functional result transfers
+to these new artifacts. The interrupted validation stays stopped.
+
 The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
 allocation-free borrowed framing/schema/count checks before any downstream
 materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
