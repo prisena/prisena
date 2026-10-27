@@ -3395,9 +3395,12 @@ scope.
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 owns the runtime-minted account and terminal retirement.
 [Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
-adds the optional actual local engine context/callback mechanism. Every current
-production adapter remains None; no existing Preview receives a new profile or
-row authority from this mechanism.
+adds the optional actual local engine context/callback mechanism. Delta and
+Iceberg production adapters remain None. The ordinary Paimon Preview candidate
+is source-wired to a compiled Some profile (512 MiB/K1, thread1/partition1/batch256).
+Its actual Layout, allocator/backend, ordinary Worker, closed-Worker and native
+gates remain unqualified. This candidate wiring is not adoption of ADR-0206 or
+accepted row authority; ADR-0206 remains Proposed.
 
 The generated Functions hook `local_live_read_profile(&self, operation_key)`
 returns `Option<LocalLiveReadProfile>`. The SDK profile combines

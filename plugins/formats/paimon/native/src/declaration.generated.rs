@@ -41,6 +41,10 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::RetainedProjection,
         },
         DeclaredFunction {
+            id: "paimon.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
             id: "paimon.query",
             class: OperationClassV1::EngineExecution,
         },
@@ -94,6 +98,13 @@ pub(crate) trait PaimonFunctions: PluginSessions {
     /// `paimon.page`: a projection of one retained Session; no source read.
     fn page(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `paimon.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
     /// `paimon.query`: bind one owned Session's declared Query layout;
     /// the runtime's Query service runs the SQL.
     fn query(
@@ -136,6 +147,7 @@ impl<T: PaimonFunctions> DefaultFormatAdapter for PaimonPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "paimon.open.v1" => self.0.open(job, context),
+            "paimon.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
     }

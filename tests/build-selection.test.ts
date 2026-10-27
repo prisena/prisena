@@ -103,15 +103,17 @@ describe("build selection and the Query test controls", () => {
     expect(selection.generate).toEqual(["parquet"]);
   });
 
-  test("Paimon declares its finite Query with a directory picker and no Preview or Generate", () => {
+  test("Paimon declares finite Preview and Query with a directory picker and no Generate", () => {
     const selection = parseBuildSelection(config("paimon-development.json"), PLUGIN_MANIFESTS);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-paimon", "plugin-parquet", "query", "query-test-controls"]);
     const paimon = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "paimon");
-    expect(paimon?.capabilities).toEqual(["open", "metadataPreview", "query"]);
+    expect(paimon?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
     expect(paimon?.open.picker).toBe("directory");
-    expect(paimon?.functions).toContain("paimon.query");
-    expect(paimon?.functions.some((id) => /\.(preview|generate)$/.test(id))).toBe(false);
+    expect(paimon?.functions).toEqual([
+      "paimon.open", "paimon.page", "paimon.preview", "paimon.query", "paimon.recognize",
+    ]);
+    expect(paimon?.functions.some((id) => /\.generate$/.test(id))).toBe(false);
     const alone = parseBuildSelection({ ...config("paimon-development.json"), plugins: ["paimon"], generate: [] }, PLUGIN_MANIFESTS);
     expect(workerFeatures(alone, PLUGIN_MANIFESTS)).toEqual(["plugin-paimon", "query", "query-test-controls"]);
     expect(frontendDefines(alone, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("true");

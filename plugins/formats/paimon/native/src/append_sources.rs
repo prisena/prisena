@@ -101,6 +101,17 @@ impl Domain {
         }
     }
 }
+fn revision_output_bytes(domain: Domain) -> usize {
+    domain.prefix().len() + 64
+}
+
+/// Same fixed output geometry used by the real held-revision constructor.
+/// No metadata/member witness or source authority is created by this quote.
+#[cfg(test)]
+pub(super) fn maximum_row_revision_output_bytes() -> usize {
+    revision_output_bytes(Domain::Append).max(revision_output_bytes(Domain::PrimaryKey))
+}
+
 /// Source-only shape shared by the two separately admitted pure recipes.
 /// It is not an append/PK semantic admission token or a source factory.
 pub(super) struct HeldRecipe<'a> {
@@ -550,9 +561,9 @@ impl Revision {
         // Reserve the complete fixed output BEFORE observing the first member.
         let mut output = String::new();
         output
-            .try_reserve_exact(domain.prefix().len() + 64)
+            .try_reserve_exact(revision_output_bytes(domain))
             .map_err(|_| allocation())?;
-        if output.capacity() != domain.prefix().len() + 64 {
+        if output.capacity() != revision_output_bytes(domain) {
             return Err(allocation());
         }
         Ok(Self {

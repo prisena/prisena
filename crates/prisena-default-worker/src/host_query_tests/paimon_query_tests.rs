@@ -647,16 +647,67 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
     let children = super::super::spawned_worker::worker_children(&binary);
     assert_eq!(children.len(), 1);
     let child = children[0];
-    assert!(hosted.describes_function("paimon.query"));
-    assert!(!hosted.describes_function("paimon.preview"));
-    assert!(hosted.live_reads.is_empty());
+    assert_paimon_preview_functions(&hosted);
     for profile in ["empty", "empty_commit_attempt", "append", "partitioned"] {
         let source = Source::from_corpus("paimon-append-read-v1", profile);
         if profile == "partitioned" {
             poison_stored_partition(&source);
         }
-        let (session, _) = open(&hosted, &source, profile).unwrap();
+        let (session, opened) = open(&hosted, &source, profile).unwrap();
         let expected = oracle(profile);
+        let (header, schema, batches) = claimed_child_preview_window(&hosted, &session, 0, 100);
+        assert_eq!(header.total, Some(expected.len() as u64));
+        assert_eq!(header.retained_rows, expected.len() as u64);
+        assert_eq!(canonical(rows(&batches)), canonical(expected.clone()));
+        assert_eq!(
+            schema
+                .fields()
+                .iter()
+                .map(|field| field.name().as_str())
+                .collect::<Vec<_>>(),
+            opened
+                .overview
+                .query_columns
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        );
+        let expected_types = if profile == "partitioned" {
+            vec![
+                DataType::Int32,
+                DataType::Utf8,
+                DataType::Boolean,
+                DataType::Int64,
+                DataType::Utf8,
+            ]
+        } else {
+            vec![
+                DataType::Int32,
+                DataType::Boolean,
+                DataType::Int64,
+                DataType::Utf8,
+            ]
+        };
+        assert_eq!(
+            schema
+                .fields()
+                .iter()
+                .map(|field| field.data_type().clone())
+                .collect::<Vec<_>>(),
+            expected_types
+        );
+        // Both official empty variants have no Snapshot; Preview still carries
+        // their actual four-column nullable schema and measured total zero.
+        if expected.is_empty() {
+            assert!(schema.fields().iter().all(|field| field.is_nullable()));
+            assert!(matches!(
+                value(
+                    &projected(&hosted, &session, json!({})),
+                    "Selected Snapshot"
+                ),
+                Value::Absent { .. }
+            ));
+        }
         for metrics in ["collect", "off"] {
             let all = hosted.claim_function_query_with(
                 "paimon.query",
@@ -700,6 +751,12 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
         let source = Source::new(profile);
         let (session, opened) = open(&hosted, &source, profile).unwrap();
         assert_eq!(opened.overview.query_columns, ["id", "value"]);
+        let (header, _, batches) = claimed_child_preview_window(&hosted, &session, 0, 100);
+        assert_eq!(header.total, Some(4));
+        assert_eq!(
+            canonical(rows(&batches)),
+            canonical(pk_reference_rows(profile))
+        );
         let before = projected(&hosted, &session, json!({"section":"files"}));
         // The real child owns its Task/account. Use its terminal/result
         // path, as above, rather than an in-process ledger observer.
@@ -806,6 +863,6 @@ fn paimon_actual_owned_physical_error_retires_original_values_schema_and_account
 #[path = "paimon_pk_query_tests.rs"]
 mod pk_query_tests;
 
-// Private actual-Job Preview cohort; ordinary registration remains unchanged.
+// Actual-Job Preview observations use the ordinary generated factory/profile.
 #[path = "paimon_preview_tests.rs"]
 mod preview_tests;

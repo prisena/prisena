@@ -1,35 +1,35 @@
-//! UNCOMPILED/UNRUN private Preview cohort. Same native Paimon Open/classifier/
+//! UNCOMPILED/UNRUN ordinary Preview candidate cohort. Same native Paimon Open/classifier/
 //! Fn4/read fences and actual Host Jobs; no fabricated issuer/Task/member IDs.
-//! Test-only1GiB/active1 is not the production M/K or an allocator qualification.
+//! Compiled policy is tested as source configuration, not allocator qualification.
 use super::*;
 use prisena_format_worker_runtime::LocalExecutionResourceProfile;
 use prisena_plugin_paimon::{PrivatePkTestEvent, PrivatePreviewObservation};
-use prisena_plugin_sdk::adapter::{LocalExecutionOptions, LocalLiveReadProfile};
+use prisena_plugin_sdk::adapter::LocalLiveReadProfile;
 use prisena_plugin_sdk::session_admission::SessionAdmission;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::{Condvar, Mutex};
 
 type FileObserver = Arc<dyn Fn(PrivatePkTestEvent) + Send + Sync>;
-fn test_profile() -> LocalLiveReadProfile {
-    LocalLiveReadProfile {
-        resources: LocalExecutionResourceProfile::new(1024 * 1024 * 1024, 1).unwrap(),
-        execution: LocalExecutionOptions {
-            executor_threads: 1,
-            target_partitions: 1,
-            batch_size: 256,
-            enforce_batch_size_in_joins: false,
-        },
-    }
+fn ordinary_profile() -> LocalLiveReadProfile {
+    prisena_plugin_paimon::create(Arc::new(SessionAdmission::default()))
+        .local_live_read_profile("paimon.preview.v1")
+        .unwrap()
 }
-struct Entered(Mutex<Vec<PrivatePreviewObservation>>);
+struct Entered(
+    Mutex<Vec<PrivatePreviewObservation>>,
+    LocalExecutionResourceProfile,
+);
 impl Entered {
     fn new() -> Arc<Self> {
-        Arc::new(Self(Mutex::new(Vec::with_capacity(16))))
+        Arc::new(Self(
+            Mutex::new(Vec::with_capacity(16)),
+            ordinary_profile().resources,
+        ))
     }
     fn observer(self: &Arc<Self>) -> Arc<dyn Fn(PrivatePreviewObservation) + Send + Sync> {
         let target = self.clone();
         Arc::new(move |entry| {
-            assert_eq!(entry.account.profile(), test_profile().resources);
+            assert_eq!(entry.account.profile(), target.1);
             let mut entries = target.0.lock().unwrap();
             assert!(entries.len() < 16, "caller-paid fixed observation capacity");
             entries.push(entry);
@@ -61,21 +61,23 @@ fn hosted_preview(
     eofs: Option<FileObserver>,
 ) -> (HostedPlugin, Arc<QueryMemoryLedger>) {
     let ordinary = prisena_plugin_paimon::create(Arc::new(SessionAdmission::default()));
-    assert_eq!(ordinary.local_live_read_profile("paimon.preview.v1"), None);
+    assert_eq!(
+        ordinary.local_live_read_profile("paimon.preview.v1"),
+        Some(ordinary_profile())
+    );
     assert!(
-        !prisena_plugin_paimon::MANIFEST
+        prisena_plugin_paimon::MANIFEST
             .functions
             .iter()
             .any(|f| f.id == "paimon.preview")
     );
-    let native = prisena_plugin_paimon::create_private_preview_for_tests(
+    let native = prisena_plugin_paimon::create_with_preview_observer_for_tests(
         Arc::new(SessionAdmission::default()),
-        test_profile(),
         Some(entered.observer()),
         eofs,
     );
     assert_eq!(native.local_live_read_profile("paimon.query.v1"), None);
-    let manifest = &prisena_plugin_paimon::PRIVATE_PREVIEW_MANIFEST;
+    let manifest = &prisena_plugin_paimon::MANIFEST;
     let assembly =
         crate::adapter::assemble_worker(&native_platform(), native, Some(manifest)).unwrap();
     let ledger = assembly.runtime_adapter().query_memory_ledger().unwrap();
@@ -347,6 +349,54 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
         assert!(actual.is_empty());
         release(&hosted, &source, &session);
     }
+    // Derived schema-only None, not a new official Java observation. The
+    // original typed schema/field IDs stay intact; both logical fields become
+    // partition fields. Metadata admission must not imply physical projection.
+    let source = no_snapshot("append");
+    let path = source.0.join("schema/schema-0");
+    let mut schema: JsonValue = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    schema["partitionKeys"] = json!(["id", "value"]);
+    std::fs::write(path, serde_json::to_vec(&schema).unwrap()).unwrap();
+    let entered = Entered::new();
+    let eofs = Arc::new(Eofs::default());
+    let (hosted, ledger) = hosted_preview(&entered, Some(eofs.observer()));
+    let (session, _) = open(&hosted, &source, "preview-all-partition-none").unwrap();
+    let page = projected(&hosted, &session, json!({}));
+    assert!(matches!(
+        value(&page, "Selected Snapshot"),
+        Value::Absent { .. }
+    ));
+    assert!(matches!(value(&page, "Preview"), Value::Absent { .. }));
+    assert!(
+        !page
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Rows { .. }))
+    );
+    let job = submit(&hosted, &session, 0, 100);
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Failed, "{terminal:?}");
+    assert_eq!(failure_code(&terminal).as_deref(), Some("unsupported"));
+    assert!(terminal.result.is_none());
+    entered.retired();
+    assert_eq!(
+        entered
+            .0
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .account
+            .usage()
+            .peak,
+        0,
+        "profile refusal must precede original P/W and source producer construction"
+    );
+    assert_eq!(eofs.files.load(Ordering::SeqCst), 0);
+    assert_eq!(eofs.rows.load(Ordering::SeqCst), 0);
+    zero(&ledger);
+    wait_payload_zero(&hosted);
+    release(&hosted, &source, &session);
 }
 #[derive(Default)]
 struct Eofs {

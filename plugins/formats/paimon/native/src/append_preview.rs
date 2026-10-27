@@ -1,6 +1,5 @@
-//! Private, UNCOMPILED P4 Preview source candidate for shared b824.
-//! No production Some/declaration is selected. Append and ordinary PK reuse
-//! the current Query declaration/worker; full consumer qualification is pending.
+//! Ordinary Preview wiring CANDIDATE, UNCOMPILED/UNRUN. Append and ordinary PK
+//! reuse the one Query source/worker; full consumer qualification is pending.
 //! FULL source EOF precedes encoding of only the collected window. Final bytes
 //! use the actual receiver ledger, never source P/W or a returned naked Vec.
 
@@ -22,6 +21,7 @@ use prisena_format_worker_runtime::{
     LiveReadResultWriter, LocalExecutionResourceProfile, PayloadMemoryError,
 };
 use prisena_model::document::MAX_ROWS_WINDOW;
+use prisena_plugin_paimon_wire::PaimonPreviewRequest;
 use prisena_plugin_sdk::adapter::{
     LocalLiveReadContext, QueryTableGuard, QueryTableRequest, RetainedValueOwner,
 };
@@ -35,7 +35,6 @@ use prisena_plugin_sdk::rows_frame_funding::{
     FlatRowsFrameQuote, MAX_FLAT_ROWS, MAX_FLAT_ROWS_COLUMNS,
     encode_rows_frame_with_source_funding, flat_rows_frame_quote,
 };
-use serde::Deserialize;
 
 use super::{PaimonAdapter, append_read};
 
@@ -220,14 +219,56 @@ pub(super) struct Completed {
     window: Window,
     payment: Arc<Payment>,
 }
+/// Source-free projection of genuine retained row admission. Query hints are
+/// presentation only and cannot authorize a Rows action. Native Arrow schema
+/// is checked again after the funded bind, before the collector allocates.
+pub(super) fn availability(
+    rows: &super::append_sources::RowAdmission,
+    inspection: &super::input::Inspection,
+) -> Result<(), &'static str> {
+    let bindings = rows
+        .bindings()
+        .ok_or("This table profile has no admitted row source.")?;
+    // Match the existing physical-helper bind refusal even for genuine
+    // schema-only None: a row recipe alone does not admit an empty physical
+    // projection. Keep metadata available without advertising an unusable action.
+    if inspection.schema().partition_keys.len() == bindings.columns.len() {
+        return Err("Preview requires at least one non-partition physical column.");
+    }
+    if bindings.columns.is_empty() || bindings.columns.len() > COLUMNS {
+        return Err("Preview supports 1 to 16 columns; the complete schema is not truncated.");
+    }
+    for column in &bindings.columns {
+        let field = inspection
+            .schema()
+            .fields
+            .get(column.field_index)
+            .ok_or("The admitted column binding does not match the selected schema.")?;
+        if !admitted_name(&field.name) {
+            return Err(
+                "Preview requires nonempty column names of at most 255 bytes without control characters.",
+            );
+        }
+        // ScalarKind is closed to Boolean/Int/BigInt/String. The independently
+        // audited RowAdmission binds those exact kinds to the selected Schema.
+        match column.kind {
+            prisena_paimon::append::ScalarKind::Boolean
+            | prisena_paimon::append::ScalarKind::Int
+            | prisena_paimon::append::ScalarKind::BigInt
+            | prisena_paimon::append::ScalarKind::String => {}
+        }
+    }
+    Ok(())
+}
+fn admitted_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= NAME_BYTES && !name.chars().any(char::is_control)
+}
 fn validate_schema(schema: &SchemaRef) -> Result<(), Error> {
     if schema.fields().is_empty()
         || schema.fields().len() > COLUMNS
         || !schema.metadata().is_empty()
         || schema.fields().iter().any(|field| {
-            field.name().is_empty()
-                || field.name().len() > NAME_BYTES
-                || field.name().chars().any(char::is_control)
+            !admitted_name(field.name())
                 || !field.metadata().is_empty()
                 || !matches!(
                     field.data_type(),
@@ -435,22 +476,9 @@ impl Drop for Stop {
         self.0.table.guard.request_stop();
     }
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PreviewRequest {}
-
-/// Private compiled-local consumer, reached only by the test-support wrapper.
-/// The ordinary plugin still declares no Preview/profile. Context/receiver and
-/// account are supplied by the actual SDK/Worker callback, never this module.
-/// `expected_resources` is the same frozen resource core returned by that
-/// compiled hook, never a request/observed-usage-derived M/K value.
-#[cfg_attr(
-    not(feature = "test-support"),
-    expect(
-        dead_code,
-        reason = "Production Preview declaration/profile remain unselected"
-    )
-)]
+/// Same compiled-local consumer for ordinary and Rust-observed adapters.
+/// Context/receiver/account come only from the actual SDK/Worker callback.
+/// `expected_resources` is the matching compiled profile, never a wire value.
 pub(super) fn execute_private(
     adapter: &PaimonAdapter,
     mut job: AdapterJob,
@@ -462,7 +490,7 @@ pub(super) fn execute_private(
         return Err(AdapterFailure::new("unsupported", "paimon-preview"));
     }
     let (_, request) =
-        decode_rows_request::<PreviewRequest>(&job.private_request, "paimon-preview")?;
+        decode_rows_request::<PaimonPreviewRequest>(&job.private_request, "paimon-preview")?;
     let window = Window::new(request.offset, request.limit, job.result_policy.rows)
         .map_err(Error::adapter)?;
     actual
@@ -509,13 +537,7 @@ pub(super) fn execute_private(
         ));
     }
     session.source.bind_current_source(authority)?;
-    if !session
-        .rows
-        .bindings()
-        .is_some_and(|rows| !rows.columns.is_empty() && rows.columns.len() <= COLUMNS)
-    {
-        return Err(Error::Schema.adapter());
-    }
+    availability(&session.rows, &session.inspection).map_err(|_| Error::Schema.adapter())?;
     let handle = job
         .local_execution
         .as_ref()

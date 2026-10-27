@@ -335,7 +335,7 @@ fn ordinary_positive(case: Case) {
     let (hosted, ledger) = probe::hosted(&observed);
     let (session, opened) = open(&hosted, &source, "logical-boundary-production-positive").unwrap();
     assert_eq!(opened.overview.query_columns, ["id", "value"]);
-    assert!(!hosted.describes_function("paimon.preview"));
+    assert_paimon_preview_functions(&hosted);
     let before = projected(&hosted, &session, json!({"section":"files"}));
     let metadata = projected(&hosted, &session, json!({}));
     assert!(matches!(

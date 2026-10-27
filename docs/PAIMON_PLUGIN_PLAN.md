@@ -469,5 +469,9 @@ confined-child and native Query acceptance remain pending. Private predecessor
 Native89/Worker24 and earlier append acceptance do not cover this changed route.
 The predecessor frozen PK leaf checks pass in both unit and strict modes;
 they remain component evidence, not this changed normal-entry qualification.
-Preview still has no declaration and stays None. P0–P6 remain the owning plan;
-this implementation is not completion of P5/P6 or default-product promotion.
+The ordinary Preview candidate now declares `paimon.preview` and wires a
+compiled Some policy of512 MiB/K1/thread1/partition1/batch256. Actual numeric
+Layout, allocator/backend, ordinary Worker, closed-Worker and native gates remain
+unqualified; ADR-0206 remains Proposed and P4 Preview remains incomplete.
+P0–P6 remain the owning plan; this implementation is not completion of P5/P6 or
+default-product promotion.

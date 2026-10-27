@@ -15,8 +15,11 @@ updates, with frontend checks passing at that checkpoint. Tested source `171b9da
 passes native unit/strict in both modes and the full in-process Paimon Worker
 namespace; fresh ordinary Worker, confined-child and paired native gates remain
 pending. The earlier append record
-remains bound to `ed2a1203`, not this changed ordinary route. Preview still has
-no declaration, every local LiveRead profile remains None, and P5/P6 are open.
+remains bound to `ed2a1203`, not this changed ordinary route. At the tested
+`171b9dab` checkpoint, Preview had no declaration and every local LiveRead profile
+was None. The ordinary Preview candidate below adds a fifth Function and a
+512 MiB local profile; its wire, Rust, confined-Worker and paired native
+qualification remain pending. P5/P6 remain open.
 
 ## Source and Session
 
@@ -339,7 +342,10 @@ separate or unfinished gates. Historical metadata acceptance is not row
 acceptance. No browser mock is used to claim native integration.
 
 
-## Private Preview actual-Job source checkpoint
+## Historical private Preview actual-Job source checkpoint
+
+The following paragraphs describe the fixed `851fa46b` predecessor, not the
+ordinary wiring candidate below. Its results do not transfer to changed sources.
 
 A `test-support`-only Rust factory/manifest adds one Preview LiveRead to the
 same generated Paimon wrapper, ordinary Open/classifier and funded Query source.
@@ -363,3 +369,29 @@ shipping declaration and does not qualify ordinary Preview, Rows, Native/App,
 M/K, requested Layout or the selected backend. Current-source unit/strict,
 actual-Job success/failure/cancel/ownership, closed Worker and native Preview
 acceptance plus a reviewed production profile/declaration remain required.
+The later private `e27d15cc` actual results and the narrow `8ca9ccc` test repair
+are recorded separately in the [production verification record](../../../../docs/research/paimon-production-pk-query-verification-20261027.md#private-preview-current-job-checkpoint--2026-10-27);
+its private policy does not qualify the ordinary candidate.
+
+
+## Ordinary Preview wiring candidate (UNCOMPILED/UNRUN)
+
+The proposed ordinary declaration selects `paimon.preview` as LiveRead and the
+same compiled callback/source as Query. Rust-only test observations use the
+ordinary generated manifest/factory; no alternate profile, source or issuer is
+selected. The proposed finite resource ceiling is 512 MiB with one active local
+Preview, one executor thread/partition and batch256, without spill. This is an
+operational admission policy, not measured usage or a requested-Layout proof.
+It must remain unadopted until source-derived overlapping P/W/collector/encoding
+requests, selected allocator/backend and actual ordinary Worker/native gates close.
+
+Only genuine retained row admission with 1–16 Boolean/INT/BIGINT/STRING columns
+and nonempty names ≤255 UTF-8 bytes without control characters offers a standard
+Rows action. Query's 32-column profile grants no Preview widening; unsupported
+schemas remain inspectable metadata and retain their separate Query admission.
+Open still reports logical row count as unmeasured. Preview reads complete source
+EOF and all PK merge/DV semantics before window encoding, preserves original
+P/W through last raw aliases, verifies Required/quiescence and returns only the
+nominal encoded owner. Runtime join/account-zero and durable payload claim/ack
+remain independent actual-Job gates. No current test/native qualification is
+claimed by this source patch.

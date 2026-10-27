@@ -626,3 +626,110 @@ fn encoding_scope_is_frozen_before_source_without_measuring_allocations_or_rows(
     drop(pending);
     assert_eq!(fixture.retire().reserved(), 0);
 }
+
+/// Compiled ABI/price condition only. Fixture geometry is caller-owned, with
+/// no Task/context/Session/member IDs or source authority. This does not qualify
+/// backend allocation, standard-file execution or the ordinary native artifact.
+#[cfg(all(target_os = "macos", target_pointer_width = "64"))]
+#[test]
+fn compiled_worst_preview_geometry_requested_layout_fits_the_ordinary_policy() {
+    use super::super::append_sources::ColumnBinding;
+    use prisena_paimon::append::ScalarKind;
+    use std::convert::Infallible;
+
+    // The complete selected schema, never a truncated32-column Query schema.
+    // Every name is exactly255 UTF8 bytes and has no controls; all setup and
+    // owned schema allocations happen before measuring the borrowed quote.
+    let names: Vec<_> = (0..COLUMNS)
+        .map(|index| format!("{index:02}_{}", "x".repeat(NAME_BYTES - 3)))
+        .collect();
+    assert!(names.iter().all(|name| name.len() == NAME_BYTES));
+    let fields: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| serde_json::json!({"id":index,"name":name,"type":"STRING"}))
+        .collect();
+    let schema_bytes = serde_json::to_vec(&serde_json::json!({
+        "version":3,"id":0,"highestFieldId":COLUMNS - 1,"fields":fields,
+        "partitionKeys":[],"primaryKeys":[],"options":{
+            "file.format":"parquet","file.compression":"uncompressed","write-only":"true"
+        },"timeMillis":0
+    }))
+    .unwrap();
+    let selected =
+        prisena_paimon::json::parse_schema(&schema_bytes, 0, || Ok::<_, Infallible>(())).unwrap();
+    let columns: Vec<_> = (0..COLUMNS)
+        .map(|field_index| ColumnBinding {
+            field_index,
+            kind: ScalarKind::String,
+            nullable: true,
+        })
+        .collect();
+    let schemas: [SchemaRef; 4] = [
+        DataType::Boolean,
+        DataType::Int32,
+        DataType::Int64,
+        DataType::Utf8,
+    ]
+    .map(|kind| {
+        Arc::new(Schema::new(
+            names
+                .iter()
+                .map(|name| Field::new(name, kind.clone(), true))
+                .collect::<Vec<_>>(),
+        ))
+    });
+    let warnings = [JOB_ROW_WARNING.to_owned()];
+    let window = RowsWindow {
+        offset: u64::MAX - ROWS as u64,
+        limit: ROWS as u64,
+        total: None,
+        scope: &[],
+        unavailable: None,
+        total_columns: COLUMNS as u64,
+        annotations: &[],
+        notes: &[],
+        warnings: &warnings,
+    };
+
+    let ((planning, collector, source, encoding, revision_bytes), calls) =
+        super::super::append_test_alloc::measured(|| {
+            let revision = super::super::append_sources::maximum_row_revision_output_bytes();
+            (
+                super::super::append_read::planning_bytes_for_shape(&selected, &columns, revision)
+                    .unwrap(),
+                CollectorQuote::maximum().unwrap().total().unwrap(),
+                super::super::append_read::preview_source_working_upper_bytes().unwrap(),
+                schemas.each_ref().map(|schema| {
+                    flat_rows_frame_quote(schema, &window)
+                        .unwrap()
+                        .working_bytes()
+                }),
+                revision,
+            )
+        });
+    assert_eq!(
+        calls, 0,
+        "the policy witness must only quote borrowed geometry"
+    );
+    // At fixed metadata-free16-column/name255/window100 geometry, the shared
+    // quote is a common base plus a per-column sum. A mixed admitted schema is
+    // therefore bounded by the maximum of these four homogeneous source quotes.
+    // This evaluates actual compiled Layouts, with no copied invoice arithmetic
+    // and no assumed StringArray/RecordBatch/control sizes or guessed H amount.
+    let encoding_max = encoding.into_iter().max().unwrap();
+    let original_p = planning.checked_add(collector).unwrap();
+    let total = original_p
+        .checked_add(source)
+        .and_then(|v| v.checked_add(encoding_max))
+        .unwrap();
+    let profile = super::super::preview_profile().unwrap();
+    let memory = usize::try_from(profile.resources.memory_bytes()).unwrap();
+    eprintln!(
+        "paimon_preview_requested_layout p0={planning} collector={collector} source_upper={source} encoding={encoding:?} revision_bytes={revision_bytes} total={total} policy={memory}"
+    );
+    assert!(
+        total <= memory,
+        "original P (including collector) + full source W + full encoding W exceeds the compiled policy: {total} > {memory}"
+    );
+}

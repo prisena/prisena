@@ -341,11 +341,13 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "capabilities": [
     "open",
     "metadataPreview",
+    "dataPreview",
     "query"
   ],
   "functions": [
     "paimon.open",
     "paimon.page",
+    "paimon.preview",
     "paimon.query",
     "paimon.recognize"
   ],

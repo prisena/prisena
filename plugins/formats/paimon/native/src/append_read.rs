@@ -66,6 +66,8 @@ use super::append_sources::{ColumnBinding, DataBinding, RowAdmission, RowBinding
 const MAX_COLUMNS: usize = 32;
 const MAX_FILES: usize = 16;
 const MAX_BATCH_ROWS: usize = 256;
+// Existing accepted-PK source W ceiling, named without changing its value.
+const PK_SOURCE_WORKING_CEILING_BYTES: usize = 192 * 1024 * 1024;
 const MAX_FILE_EXTENT: u64 = 64 * 1024 * 1024 * 1024;
 const READ_QUANTUM: usize = 64 * 1024;
 const CALLBACK_BYTES: usize = READ_QUANTUM + 4096;
@@ -426,9 +428,24 @@ fn planning_bytes(
     session: &PaimonSession,
     bindings: &RowBindings,
 ) -> Result<usize, AdapterFailure> {
+    planning_bytes_for_shape(
+        session.inspection.schema(),
+        &bindings.columns,
+        session.overview.source_revision.len(),
+    )
+}
+
+/// Pure source requested-Layout quote. Borrowed geometry only: no Session,
+/// member/source identity, Task, reservation or row-admission authority.
+/// The production binder and the compiled policy witness use this SAME sum.
+pub(super) fn planning_bytes_for_shape(
+    schema: &json::Schema,
+    columns: &[ColumnBinding],
+    source_revision_bytes: usize,
+) -> Result<usize, AdapterFailure> {
     let mut bytes = QueryPlanningOwner::control_bytes().map_err(funding)?;
     for term in [
-        schema_bytes(session.inspection.schema(), &bindings.columns)?,
+        schema_bytes(schema, columns)?,
         fallback_bytes()?,
         QueryTableReads::control_bytes().map_err(|error| read_failure(&error))?,
         QueryTableReads::verification_error_bytes().map_err(|error| read_failure(&error))?,
@@ -442,7 +459,7 @@ fn planning_bytes(
         arc_bytes::<Provider>()?,
         size_of::<Arc<dyn PartitionStream>>(),
         declaration_bytes(make_factory)?,
-        add(session.overview.source_revision.len(), REVISION_ID_BYTES)?,
+        add(source_revision_bytes, REVISION_ID_BYTES)?,
     ] {
         bytes = add(bytes, term)?;
     }
@@ -892,6 +909,14 @@ fn working_bytes() -> Result<usize, AdapterFailure> {
     }
     Ok(bytes)
 }
+/// Quote-only test witness over the actual append formula and the EXISTING
+/// accepted-PK ceiling. It neither admits that credit nor constructs fake PK
+/// bindings/member IDs. Individual source subleases can still honestly refuse.
+#[cfg(test)]
+pub(super) fn preview_source_working_upper_bytes() -> Result<usize, AdapterFailure> {
+    Ok(working_bytes()?.max(PK_SOURCE_WORKING_CEILING_BYTES))
+}
+
 fn audit_bindings(session: &PaimonSession, bindings: &RowBindings) -> Result<(), AdapterFailure> {
     if let RowAdmission::PrimaryKey(pk) = &session.rows {
         return super::pk_binding_audit::validate(pk, &session.source, &session.inspection);
@@ -980,7 +1005,7 @@ fn pk_working_bytes(pk: &super::pk_sources::Bindings) -> Result<usize, AdapterFa
     ] {
         bytes = add(bytes, term)?;
     }
-    if bytes > 192 * 1024 * 1024 {
+    if bytes > PK_SOURCE_WORKING_CEILING_BYTES {
         return Err(framework("paimonQueryBudget"));
     }
     Ok(bytes)

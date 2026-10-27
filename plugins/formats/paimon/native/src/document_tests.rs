@@ -185,7 +185,13 @@ fn overview_value() -> DocumentOverviewV1 {
     }
 }
 fn checked(i: &Inspection, request: PageRequest) -> Page {
-    let result = project(i, &overview_value(), &request).unwrap();
+    let result = project(
+        i,
+        &overview_value(),
+        &request,
+        Err("No admitted source in this pure metadata fixture."),
+    )
+    .unwrap();
     result.validate().unwrap();
     let envelope = DocumentPageResultV1::new(result.clone());
     envelope.validate().unwrap();
@@ -231,7 +237,12 @@ fn assert_safe_numbers(value: &serde_json::Value) {
 fn open_and_all_retained_sections_validate_without_query_or_invented_table_facts() {
     let i = inspection();
     let overview = overview_value();
-    let document = open(&i, &overview).unwrap();
+    let document = open(
+        &i,
+        &overview,
+        Err("No admitted source in this pure metadata fixture."),
+    )
+    .unwrap();
     document.validate().unwrap();
     assert_eq!(document.pages[0].id, "overview");
     assert!(
@@ -551,7 +562,15 @@ fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
             ..Default::default()
         },
     ] {
-        assert!(project(&i, &overview_value(), &r).is_err());
+        assert!(
+            project(
+                &i,
+                &overview_value(),
+                &r,
+                Err("No admitted source in this pure metadata fixture.")
+            )
+            .is_err()
+        );
     }
     i.snapshot = None;
     i.snapshot_member = None;
@@ -804,4 +823,28 @@ fn decoded_binary_and_text_windows_are_native_without_changing_value_or_route() 
             ..
         }
     )));
+}
+
+#[test]
+fn rows_action_follows_explicit_admission_projection_and_preserves_unmeasured_open() {
+    let i = inspection();
+    let overview = overview_value();
+    let available = super::overview(&i, &overview, Ok(()));
+    assert!(available.blocks.iter().any(|block| matches!(block,
+        Block::Rows { operation, .. } if operation.function_id == "paimon.preview")));
+    let unavailable = super::overview(&i, &overview, Err("Unsupported row profile."));
+    assert!(
+        !unavailable
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Rows { .. }))
+    );
+    assert!(
+        serde_json::to_string(&available)
+            .unwrap()
+            .contains("Not measured")
+    );
+    assert!(!LIMITATION.contains("Query are not admitted"));
+    available.validate().unwrap();
+    unavailable.validate().unwrap();
 }

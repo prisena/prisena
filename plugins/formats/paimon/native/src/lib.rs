@@ -12,11 +12,14 @@ use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
-    RetainedProjectionRequest, WorkerTimingStage,
+    LocalExecutionResourceProfile, RetainedProjectionRequest, WorkerTimingStage,
 };
 use prisena_model::document::DocumentOverviewV1;
 use prisena_plugin_paimon_wire::{PaimonOpenRequest, PaimonPageRequest};
-use prisena_plugin_sdk::adapter::{QueryTable, QueryTableRequest};
+use prisena_plugin_sdk::adapter::{
+    LocalExecutionOptions, LocalLiveReadContext, LocalLiveReadProfile, QueryTable,
+    QueryTableRequest,
+};
 use prisena_plugin_sdk::document_support::{
     encode_document_page, encode_open_document, encode_outline_children,
 };
@@ -30,11 +33,8 @@ use serde::Deserialize;
 use declaration::PaimonFunctions;
 mod append_arrays;
 mod append_binding_audit;
-mod append_read;
-// Private test cohort only; absent from the ordinary execution graph.
-// No declared Preview or production Some profile.
-#[cfg(any(test, feature = "test-support"))]
 mod append_preview;
+mod append_read;
 mod append_sources;
 #[cfg(test)]
 mod append_test_alloc;
@@ -52,15 +52,13 @@ mod pk_sources;
 mod private_preview;
 pub use declaration::{MANIFEST, create};
 #[cfg(feature = "test-support")]
-pub use private_preview::{
-    PRIVATE_PREVIEW_MANIFEST, PrivatePreviewObservation, create_private_preview_for_tests,
-};
+pub use private_preview::{PrivatePreviewObservation, create_with_preview_observer_for_tests};
 
 const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-pub(crate) const WARNING: &str = "Open captures metadata for a fixed Snapshot or schema-only state without reading data or deletion-vector payloads. Read-only SQL supports finite append/primary-key profiles; unsupported profiles remain metadata-only. Preview remains unadmitted.";
+pub(crate) const WARNING: &str = "Open captures fixed-Snapshot/schema-only metadata without data/DV reads. SQL supports finite append/PK profiles; others remain metadata-only. Preview admits 1–16 named Boolean/INT/BIGINT/STRING columns; totals require full EOF.";
 
 /// Caller-paid Rust-only observations from the existing private PK test slot.
 /// Fixed scalars carry no Task, source, owner, permission or additional credit.
@@ -86,6 +84,8 @@ pub(crate) struct PaimonAdapter {
     native_access_observer: Option<Arc<dyn Fn() + Send + Sync>>,
     #[cfg(feature = "test-support")]
     private_pk_after_file_eof: Option<Arc<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
+    #[cfg(feature = "test-support")]
+    private_preview_entered: Option<Arc<dyn Fn(PrivatePreviewObservation) + Send + Sync>>,
 }
 struct PaimonSession {
     source_reference: String,
@@ -290,6 +290,8 @@ impl PaimonAdapter {
             native_access_observer: None,
             #[cfg(feature = "test-support")]
             private_pk_after_file_eof: None,
+            #[cfg(feature = "test-support")]
+            private_preview_entered: None,
         }
     }
 }
@@ -383,7 +385,69 @@ fn publication_failure(error: CoveredSessionError) -> AdapterFailure {
     }
 }
 
+// Proposed compiled admission policy. This is a finite operational ceiling,
+// not measured usage or requested-Layout qualification. Adoption requires the
+// source/backend/allocator and current ordinary-Worker gates in the handoff.
+const PREVIEW_MEMORY_BYTES: u64 = 512 * MIB;
+const PREVIEW_ACTIVE: u32 = 1;
+fn preview_profile() -> Option<LocalLiveReadProfile> {
+    Some(LocalLiveReadProfile {
+        resources: LocalExecutionResourceProfile::new(PREVIEW_MEMORY_BYTES, PREVIEW_ACTIVE).ok()?,
+        execution: LocalExecutionOptions {
+            executor_threads: 1,
+            target_partitions: 1,
+            batch_size: 256,
+            enforce_batch_size_in_joins: false,
+        },
+    })
+}
+
 impl PaimonFunctions for PaimonAdapter {
+    fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {
+        (operation_key == "paimon.preview.v1")
+            .then(preview_profile)
+            .flatten()
+    }
+
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let profile = self
+            .local_live_read_profile(&job.operation_key)
+            .ok_or_else(|| AdapterFailure::new("unsupported", "paimon-preview"))?;
+        #[cfg(feature = "test-support")]
+        if let Some(observe) = &self.private_preview_entered {
+            let account = job
+                .local_execution
+                .as_ref()
+                .filter(|handle| {
+                    handle.belongs_to(&job.job_id, &job.worker_group_id, &job.process_epoch)
+                        && handle.profile() == profile.resources
+                })
+                .ok_or_else(|| AdapterFailure::new("localExecutionInvalid", "paimon-preview"))?;
+            observe(PrivatePreviewObservation {
+                account: account.clone(),
+                task: Arc::downgrade(actual.task_context),
+                pool: Arc::downgrade(actual.task_context.memory_pool()),
+            });
+        }
+        append_preview::execute_private(self, job, context, actual, profile.resources)
+    }
+
+    // Generated ordinary dispatch must never bypass the actual Local callback.
+    fn preview(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "paimon-preview",
+        ))
+    }
     fn open(
         &self,
         job: AdapterJob,
@@ -508,7 +572,11 @@ impl PaimonFunctions for PaimonAdapter {
             query_tables: Vec::new(),
             query_catalog: None,
         };
-        let document = document::open(&inspection, &overview)?;
+        let document = document::open(
+            &inspection,
+            &overview,
+            append_preview::availability(&rows, &inspection),
+        )?;
         let private_result = encode_open_document(overview.clone(), document)?;
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "paimon-document"));
@@ -605,6 +673,7 @@ impl PaimonFunctions for PaimonAdapter {
                 &session.inspection,
                 &session.overview,
                 &own,
+                append_preview::availability(&session.rows, &session.inspection),
             )?)?
         };
         Ok(result(bytes))

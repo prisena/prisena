@@ -245,3 +245,152 @@ the checkpoint's inventory and its original verification limits remain unchanged
 The current merge uses the shared SDK implementation and source fence, without
 a parallel Paimon matcher. Nothing in this record enables Preview or closes
 remaining P5/P6/release scope.
+
+
+## Private Preview current-Job checkpoint — 2026-10-27
+
+Epoch10 tested `e27d15cc1e1e515267918c4a626b8dd99efd5948`, tree
+`9a2c538087eb005388359405c085599cf3dff555`. This is the private Rust
+`test-support` Preview cohort, using the same Paimon Open/classifier,
+funded source and actual Host Jobs. At this tested source, the ordinary manifest
+still has four Functions and the ordinary Preview local profile remains None.
+The private manifest/profile is not a shipping declaration or ordinary adoption.
+
+| Epoch10 stage | Actual result at e27d | Post-check |
+| --- | --- | --- |
+| Native default library units (`04`) | 102 passed,0 failed,0 ignored,0 filtered | PASS |
+| Native default all-target Clippy (`05`) | Cargo0 with `-D warnings` | PASS |
+| Native test-support library units (`06`) | 103 passed,0 failed,0 ignored,0 filtered | PASS |
+| Native test-support all-target Clippy (`07`) | Cargo0 with `-D warnings` | PASS |
+| Complete in-process Worker Paimon namespace (`02b`) | 46 passed,0 failed,2 ignored,138 outside-namespace filtered | PASS |
+| Runtime/SDK/Query/Worker all-target Clippy (`03`) | Cargo101: sole Worker-test `clippy::collapsible_if` | PASS |
+
+The run therefore remains **FIRST-FAILURE-STOPPED**, not an all-six PASS. The
+102/103 feature suites overlap and are not205 unique tests. Four private Preview
+current-Job groups are included in the46 passing namespace cases; the two ignored
+confined-Worker cases remain unexecuted. Unit/test-support compilation is not a
+fresh ordinary Worker binary or a paired App/native Preview result.
+
+The four private groups exercise literal standard append/MOR/DV logical results,
+measured empty and genuine absent-Snapshot cases, offset/limit/beyond-EOF,
+cancellation/recovery and late Required-source change. They also check the
+actual Local account/Task/pool retirement, nominal RowsFrame decoding and
+claim/ack release, and held-source descriptor retirement. Their finite1GiB/K1,
+thread1/partition1/batch256 test policy does not select or qualify a production
+M/K. Native constructor/encoding unit witnesses retain their own scoped meaning;
+these results do not establish a whole allocator/RSS or backend bound.
+
+The immutable raw receipts and selected artifact/source bindings remain under
+`/private/tmp/prisena-paimon-production-rust7-pxzzujwg/epoch10/`. Its
+`result.json` SHA-256 is
+`543aa7db66cc3405c06bc5e843c62c03e9906922a6a2a6513c39ddda9a7cf4b9`.
+The namespace raw result is
+`00f124ddff398e1f2a3e6b2bc5ca82200f9020be3c69974c743feb9f25b9b5f9`;
+the original strict-failure raw result is
+`839bab4439453f74db177607ea0ee44dd83943162b9cacf889aa7b130a6a2c23`.
+The frozen protected-input inventory has1595 records and718 external lock
+records; it is not a claim that every protected file was compiled by each stage.
+No old receipt, terminal STOP or earlier Source1/Rows evidence is rewritten or
+relabelled by this checkpoint.
+
+`8ca9ccce05d4d568f8030a9f38552d1a3bad19df` changes only that Worker test's
+nested `if` to a condition chain. It preserves FileEof matching,
+`fetch_add()==3`, `flag.swap` ordering and the one fourth-EOF read/xor/write;
+production source, budgets and assertions are unchanged. At this recorded
+checkpoint, epoch11 is prepared for only the same four-package strict command
+and remains **pending**. The five e27d results are not rebound to8ca and the raw
+e27d strict failure is not changed into a pass.
+
+The separate ordinary Preview v5 candidate is a changed source: generated
+registration/wire, its512MiB/K1/thread1/partition1/batch256 policy, compiled
+worst-geometry price test and ordinary actual-Job/closed-Worker/native gates
+require their own evidence. Private1GiB execution cannot qualify512MiB, the new
+ordinary declaration/Some, all-partition refusal increment or original-P/W
+maximum. Framework bootstrap/allocator/backend payment, actual numeric Layout
+and paired native Preview acceptance remain pending. This checkpoint completes
+neither ordinary P4 Preview nor P5/P6 and grants no default-product promotion.
+
+
+## Private strict-tail follow-up at8ca — 2026-10-27
+
+The one remaining Runtime/SDK/Query/Worker all-target Clippy command now passes
+with warnings denied at `8ca9ccce05d4d568f8030a9f38552d1a3bad19df`, tree
+`ff8110ab55b0054946af5f481e5c6a96838dcadf`. Epoch11 runs only that original
+command; it does not repeat or relabel the first five e27d gates. The sole source
+change is the already-reviewed Worker-test condition-chain repair above.
+
+Cargo exits0 and its created process group7495 is empty afterward. The actual
+selected source/artifact projection matches36 local units and107 local edges;
+source1595/external718 and the original native-cache, App, archive and proof
+post-checks all pass. The original target baseline stays13,563,387,904 bytes;
+final growth is253,693,952 bytes. No ordinary Some, wire generation, child,
+App or other stage is run under this strict-only grant.
+
+Under `/private/tmp/prisena-paimon-production-rust7-pxzzujwg/epoch11/`, the
+strict raw result SHA-256 is
+`dd58e88d456e9779d224646857528edfa7d9b546ef22f93f8329b12682d289fe`,
+selected binding is
+`2344eb477e9a337d823d5435f97e27587dcf3a0a8189dcd0f9a64fdccacd8e52`,
+and final result is
+`e4061699ababb3fd92c5b63676b62cbd19837a3765295ba0bda149f96ba8cc71`.
+The original e27d first-failure record remains unchanged. These source-labelled
+component results close the private six-gate sequence only; the changed ordinary
+512 MiB candidate and P4/P5/P6 native completion remain unqualified.
+
+
+## Ordinary Preview generated-contract checkpoint — 2026-10-27
+
+The ordinary candidate adds the generated fifth Function, standard Rows action,
+closed empty `PaimonPreviewRequest` and compiled512 MiB/K1/thread1/partition1/
+batch256 proposal. Before committing the Rust type together with its outputs,
+the official `bun run wire:write` ran on explicitly frozen **DIRTY_CODEGEN_INPUT**:
+parent8ca/treeff811 plus the23-file patch
+`f0b9ddcc887f80b56dc07f9ef232d007da0129f1ce210d5afea7e8f48353cd86`.
+This intermediate input is not an accepted native source or a clean-commit claim.
+
+The official script exits0 in61.188 seconds and exports101 schemas. Actual byte
+changes are only the new `schemas/paimon-preview-request.schema.json` (358 bytes,
+SHA-256`9f916918bae39540615cdaad5bdbe1c86128de1c3681cb1fa3a7c723c356f2a7`)
+and generated `src/generated/wire/types.ts` (206090 bytes,
+`c083b2dfbbbe057a1de5ba080778c0a813b049e06406ad26d0c18c56840cc54f`).
+`validators.ts` remains byte/stat identical; an input-only root adds no output
+validator. No generated schema or TypeScript mirror was written by hand.
+The actual Bun/Cargo group35233 terminates naturally with two empty censuses,
+reaping and no signal or census error. The32 recorded handwritten/tool inputs,
+non-wire patch and all718 lock records remain unchanged during generation.
+
+The execution wrapper nevertheless remains **FIRST-FAILURE-STOPPED**: its strict
+AUX native-cache post-check detects45 changed records, including24 C objects and
+two archives. This is not merely a fingerprint mtime event. Independent byte
+comparison finds that every changed object differs only in its Mach-O minimum
+system version,26 to27; protected PRIMARY ring output/run fingerprints record
+`MACOSX_DEPLOYMENT_TARGET=26.0`, while this schema-only invocation leaves it unset.
+The canonical binding's null environment record belongs to the Zstandard archive
+and cannot replace the ring unit's actual historical environment. These artifact
+differences are retained, not normalized away. No old timestamp is restored, no
+new alias exception is activated and the original STOP is not rewritten as PASS.
+The PRIMARY/App3517 records,1514 explicit proof records and1929 historical archive
+records retain their exact bytes/stat and original member scope.
+
+Raw generation and the original STOP remain in
+`/private/tmp/prisena-paimon-dirty-wire-write-bundle-v2/`; its result SHA-256 is
+`42aef7548adf8db9e5f222c09ce225f412b209861b0c3d215ecb3bdf50004f45`.
+The independent AUX comparison is
+`/private/tmp/prisena-paimon-wire-v2-aux3501-audit-_33emtg7/summary-final.json`,
+SHA-256`e59f24c1481f60681704266775537c197ee9b98d7cb87aa2c8d978a8c83be6e1`;
+the non-AUX/input/output audit is
+`/private/tmp/prisena-paimon-wire-v2-nonaux-audit-0xehn2j8/report.json`,
+SHA-256`3e4be24c6fe884adea9ec48ae106a65ffb2bd4e0c230ac752b77d9715df2e00f`.
+The original v1 preparation and withdrawn authorization remain unexecuted.
+
+After these actual generated outputs, the frontend build passes (9 dist files,
+no Browser Mock recording) and the complete Bun suite passes2418 tests/37734
+expectations with0 failures. The source-labelled frontend result is retained at
+`/private/tmp/prisena-paimon-post-wire-frontend-ux0dl2zx/result.json`. These checks
+do not close the separate AUX cache failure or any native gate.
+
+These results establish actual generated output only. A new explicit per-unit
+26.0 compiler/artifact/cache qualification, `wire:check`, changed native units
+and strict checks, numeric/source/backend/allocator gates, ordinary closed Worker
+and paired native App remain pending. They grant no ordinary512 policy, Rows or
+P4/P5/P6 acceptance and do not promote Paimon to the default product.
