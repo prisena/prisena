@@ -55,14 +55,19 @@ fn driver(plugin: &str) -> Driver {
         #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
         "duckdb" => Driver {
             source: "duckdb-metadata-small.duckdb",
-            rows: 0, // Unused: this metadata-only declaration admits no rows.
+            rows: 3, // Known fixture rows; Open still publishes no whole-table row count.
             open: "duckdb.open.v1",
             query_tables: &[],
-            cases: vec![case(
-                "duckdb.catalog.v1",
-                RetainedProjection,
-                duckdb_catalog,
-            )],
+            cases: vec![
+                case("duckdb.catalog.v1", RetainedProjection, duckdb_catalog),
+                case("duckdb.preview.v1", LiveRead, duckdb_rows),
+                #[cfg(feature = "query")]
+                case(
+                    "duckdb.query.v1",
+                    OperationClassV1::EngineExecution,
+                    duckdb_query,
+                ),
+            ],
         },
         #[cfg(feature = "plugin-paimon")]
         "paimon" => Driver {
@@ -658,6 +663,109 @@ fn duckdb_catalog(
     assert!(
         rows.iter()
             .all(|row| matches!(row[5], Value::Absent { .. }))
+    );
+}
+
+#[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
+fn duckdb_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    // Use the ordinal actually captured in this Session, not a filename or
+    // guessed ordinal that could accidentally exercise a different table.
+    let catalog: DocumentPageResultV1 = serde_json::from_value(hosted.project(
+        "duckdb.catalog.v1",
+        session,
+        br#"{"section":"tables"}"#,
+    ))
+    .unwrap();
+    catalog.validate().unwrap();
+    let Block::Table {
+        rows: relations, ..
+    } = &catalog.page.blocks[0]
+    else {
+        panic!("the actual catalog must expose admitted relations");
+    };
+    let parent = relations
+        .iter()
+        .find(|row| {
+            matches!(&row[1], Value::Code { value, .. } if value == "main")
+                && matches!(&row[2], Value::Code { value, .. } if value == "parent")
+        })
+        .unwrap();
+    let Value::Link {
+        target: prisena_model::document::LinkTarget::DeferredPage { page },
+        ..
+    } = &parent[0]
+    else {
+        panic!("the retained relation must carry its real deferred-page request");
+    };
+    let table = page.load.request["table"].as_u64().unwrap();
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{"table":table},"offset":1,"limit":2}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (1, 2, None, 2)
+            );
+            assert_eq!(rows(&batches), 2);
+            assert_eq!(schema.field(0).name(), "a");
+            let values = batches
+                .iter()
+                .flat_map(|batch| {
+                    batch
+                        .column(0)
+                        .as_any()
+                        .downcast_ref::<Int64Array>()
+                        .unwrap()
+                        .values()
+                        .iter()
+                        .copied()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(values, [2, 3]);
+        },
+    );
+}
+
+#[cfg(all(feature = "plugin-duckdb", feature = "query", target_os = "macos"))]
+fn duckdb_query(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    driver: &Driver,
+) {
+    // All three independently registered native tables take part in the
+    // shared DataFusion execution, including quoted Unicode identifiers.
+    let sql = r#"SELECT COUNT(*) AS n FROM "main"."parent" AS p
+JOIN "main"."子""δ" AS c ON p."a"=c."a" AND p."b"=c."b"
+JOIN "模式""catalog"."data" AS d ON c."id"=d."id""#;
+    assert_eq!(
+        query_value(
+            hosted,
+            session,
+            operation,
+            sql,
+            &[
+                r#""main"."parent""#,
+                r#""main"."子""δ""#,
+                r#""模式""catalog"."data""#
+            ]
+        ),
+        driver.rows
     );
 }
 
