@@ -150,15 +150,15 @@ impl Eofs16 {
         let after = self.read();
         let mut measured = [0; FILES];
         let mut expected = [0; FILES];
-        for file in 0..FILES {
+        for (file, measured_rows) in measured.iter_mut().enumerate() {
             assert_eq!(
                 after.files[file] - before.files[file],
                 usize::from(file < literal.len()),
                 "actual original file ID {file} must reach EOF once in this one-source SQL"
             );
-            measured[file] = after.rows[file] - before.rows[file];
+            *measured_rows = after.rows[file] - before.rows[file];
             if file >= literal.len() {
-                assert_eq!(measured[file], 0);
+                assert_eq!(*measured_rows, 0);
             }
         }
         expected[..literal.len()].copy_from_slice(literal);
@@ -241,7 +241,7 @@ impl Opened {
         self.statements += 1;
         let before = self.telemetry.read();
         let executions = self.observed.executions.load(Ordering::SeqCst);
-        let metrics = if self.statements % 2 == 0 {
+        let metrics = if self.statements.is_multiple_of(2) {
             "collect"
         } else {
             "off"

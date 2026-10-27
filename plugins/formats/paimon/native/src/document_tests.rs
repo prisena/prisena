@@ -566,7 +566,7 @@ fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
     assert!(
         serde_json::to_string(&page)
             .unwrap()
-            .contains("Preview and Query are not admitted")
+            .contains("Row availability is reported separately.")
     );
 }
 
