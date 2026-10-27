@@ -385,3 +385,55 @@ This prerequisite does not change the checked INT8 helper, dependencies, SDK,
 native plugin, Query capabilities, fixture bytes or source authority. P5 native
 MOR/sequence/delete, required DV application, admitted schema evolution, original
 P/W and closed-Worker/native gates, plus P4/P6 acceptance, remain incomplete.
+
+
+## P5 Bitmap32 prefix prerequisite — 2026-10-27
+
+A separate pure-leaf follow-up adds `inspect_bitmap32_prefix` for the caller-held
+eight-byte length/magic prefix. It confirms Bitmap32 before deriving length+8;
+full `admit` shares that geometry and remains the sole checked-view constructor.
+The scalar result grants no CRC, physical-row, source or native authority.
+No-default 127/metadata-zstd 145 units and both strict modes pass; actual
+source/artifact bindings and unchanged original inputs are recorded in the
+[prefix verification record](research/paimon-bitmap32-prefix-geometry-20261027.md).
+Open DV association, actual EOF masking, original Query funding and native
+acceptance remain separate P5 work. This prerequisite activates no rows.
+
+
+## P5 selected-DV association prerequisite — 2026-10-27
+
+A pure borrowed association now distinguishes complete/absent/uncaptured roles,
+checks the finite seven-option profile and ADD-only lifecycle identities, binds
+unique ranges to original active entries, and checks conditional Bitmap32
+coverage. Active DV Level 0 refuses according to the verified default batch
+visibility rule; no implicit merge-on-read is enabled. It owns no source or
+second PK recipe. Both pure feature suites 143/162 and both strict modes pass;
+the [verification record](research/paimon-dv-association-verification-20261027.md)
+keeps actual bindings, the first strict failure/static quote repair and fixed
+source identities separate. Native source/DV masking, actual EOF and original
+funding/aliases remain incomplete. This prerequisite activates no rows.
+
+
+## P5 pure conditional PK recipe prerequisite — 2026-10-27
+
+The pure `pk::plan_primary_key` recipe composes complete base+delta
+reconciliation, the selected field/key profile, bounded partition paths and
+conditional DV association. It retains one recipe with bounded owned containers
+and borrowed original declarations. The five-option MOR base and exact
+seven-option DV branch remain distinct; original-file field-ID compatibility,
+physical validation, partition merge groups and user-sequence values belong to
+later reader integration. The [leaf guide](../crates/prisena-paimon/README.md#pure-conditional-pk-recipe-prerequisite)
+owns the exact API, limits, error and original-payment obligations.
+
+A genuinely absent Snapshot has explicit `snapshot_id=None`, the real Schema
+and zero files only after complete absent-role checks. A captured empty Snapshot,
+net-zero active manifests, complete empty index manifests and empty DV payloads
+retain their separate meanings. Conditional DV geometry supplies no body, source
+or measured-row admission. The current source passes 163 no-default and 183 `metadata-zstd` units and both
+all-target strict modes; the [verification record](research/paimon-pk-recipe-verification-20261027.md)
+binds the actual source/artifacts and retained post-audit. Predecessor results
+are not rebound.
+
+This component changes no native routing or PK capability. Source/FD ownership,
+actual DV masking and EOF, original P/W/aliases, closed Worker/native Query and
+P5/P6 acceptance remain separate required work.

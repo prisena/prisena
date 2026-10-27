@@ -12,6 +12,10 @@ interfaces are still experimental.
   matching spawned/native Query remains gated. Preview and PK/delete/DV/evolution are unfinished;
   see `plugins/formats/paimon/native/README.md` and `docs/PAIMON_PLUGIN_PLAN.md`.
 
+- Add a pure conditional Paimon PK metadata recipe, composing bounded file paths
+  and DV association with an explicit schema-only `None` Snapshot case. Original
+  source/payment duties and native PK Rows/Query acceptance remain separate.
+
 - Add the explicit checked `reader_with_flat_signed_int8` Parquet range method.
   Signed INT32-backed INT8 values and all dictionary entries are checked before
   Arrow narrowing. Existing reader policies and limits stay unchanged; this

@@ -365,6 +365,15 @@ CRC32 IEEE are excluded. Stored bytes must equal that length+8 exactly. The CRC
 covers magic and every portable byte before any view is returned. Bitmap64 and
 other magics refuse; their span conventions are not inferred from Bitmap32.
 
+`inspect_bitmap32_prefix(&[u8;8], declared_body_bytes)` performs only the fixed
+length/magic check and returns the checked complete Bitmap32 frame size. It
+confirms the Bitmap32 magic before applying length+8; other encodings refuse
+without assigning them Bitmap32 geometry. Full admission shares that check.
+The caller must pay this scalar work and apply its own range/storage limits
+before I/O. Prefix success proves no index version, CRC, portable structure,
+cardinality or physical-row bound and returns no admission view. This interface
+performs no source I/O and changes no source or native authority.
+
 Portable arrays (through4096 entries), bitsets (8192 bytes with checked population)
 and runs are supported, with both specified offset layouts. Keys and array values
 are strictly ordered, offsets name exact contiguous payload starts, and runs are
@@ -540,3 +549,291 @@ replacement, post-merge filtering, exact/one-less limits and typed cancellation
 supplement those oracles. A thread-local System-allocator witness checks zero
 requests inside success, late refusal and every observed cancellation point;
 fixture/input/buffer/error construction happens outside that measured region.
+
+## Borrowed per-file field-ID mapping
+
+`field_mapping::plan_file_fields(selected, original, limits, checkpoint)` returns
+an allocation-free `FileFields` plan borrowing both caller-paid `json::Schema`
+records. `original` must be the exact captured Schema named by the data file's
+Schema ID; `selected` must be the selected Snapshot's Schema. This pure helper
+neither proves those source associations nor reads or rewrites a file. It does
+not inspect physical Parquet/Arrow descriptors, apply values/casts, execute a
+merge, activate PK rows or supply original P/W/native authority.
+
+The plan exposes target-order `reads()` and `merge::Column` slices, original and
+selected trimmed-key indices, both borrowed Schemas, an optional target user
+sequence index/direction, and successful `charged_work_steps()`. Each original
+logical index must later be translated by the native physical checker; it is
+not an Arrow ordinal or a target position.
+
+| `FieldRead` | Finite interpretation |
+| --- | --- |
+| `Identity { file_field }` | Same field ID and scalar type in the original Schema; value rename/reorder is allowed |
+| `IntToBigInt { file_field }` | Same ID, original INT to selected BIGINT with unchanged logical nullability |
+| `MissingNull` | ID absent from original Schema, selected field nullable, and ID strictly above original `highest_field_id` |
+| `Partition { partition_field }` | Position in the stable declared partition tuple; native callers still admit/decode its original BinaryRow |
+
+A selected field absent from the original declaration but at or below its
+highest ID refuses; this is a finite sufficient rule, not a general lineage
+proof. An original-declared field missing from a physical file **never** becomes
+`MissingNull`: physical ID/name/type validation remains the caller's duty.
+Same-name re-addition uses the new ID, so old `retired` ID 4 cannot supply new
+ID 7. Historical fields dropped from the selected Schema need no target slot.
+The later physical checker must validate against original names/types before
+mapping into selected order; the helper does not rename original evidence.
+
+Both Schemas require v3, bounded unique ordinary field IDs/names and the four
+scalar kinds BOOLEAN/INT/BIGINT/STRING. Original Schema ID and highest-field ID
+cannot exceed selected values. An equal Schema ID cannot change the admitted
+field layout. Primary/partition identities, names, order, types and nullability
+stay stable, with exactly one non-null INT trimmed primary key. All source and
+target option keys/values must be equal; this stability check does not admit
+unknown native options. Other casts and nullability changes refuse.
+
+Configured sequence requires exactly one existing BIGINT value field and an
+explicit `ascending` or `descending`; original/target configuration and field
+identity must agree. No sequence configuration returns `None` for Internal.
+Empty/multiple/missing/wrong-type fields, missing/unknown directions and partial
+configuration refuse. Nullable BIGINT **declarations** can be planned; actual
+NULL sequence values, even retracts, remain the native/merge caller's refusal.
+No default direction, NULL ordering or internal-sequence replacement is inferred.
+The helper supplies no comparator; existing merge semantics retain signed
+internal fallback after the user field. Native callers must also keep partition
+merge groups separate: bare INT32 keys from partitions A and B are not one key.
+
+| Mapping axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Original / selected value fields, primary keys, partition keys | 32 each |
+| Field/key/option-key name | 255 B |
+| Scalar type text | 1 KiB |
+| Options / one option value | 256 / 8 KiB |
+| Charged work | 16 Mi steps |
+
+IDs remain sparse identities; no array is allocated by the largest ID. Fixed
+inline arrays hold the plan/workspace, and `working_storage_bytes()` quotes the
+complete selected `FixedStorage` data Layout (workspace, result and non-capture
+budget). Its <=4 KiB test is a source-level fixed-data check, not a machine-stack,
+allocator/ABI/RSS or native P/W measurement. Inputs, callback/error captures and
+native wrappers remain caller-paid. String comparisons/loops are precharged,
+checkpoints preserve the original typed interruption, and no partial plan is
+returned. A caller composing files must pass/debit its one remaining cumulative
+work allowance rather than reset these limits per file.
+
+The 13 new tests use all four committed reference tables, 13 selected Snapshots
+and 35 active-file Schema pairs; they also cover ID 4→7, sparse IDs, unsupported
+changes, exact/one-less limits, typed checkpoint interruption and a thread-local
+System-allocator zero-request witness. They exercise logical mapping, not Java
+replay, physical reader binding, row normalization or native PK/evolution support.
+Both leaf `--lib` test modes pass, 125/143 tests including these 13, with no failures
+or ignores; both all-target warnings-denied checks pass. Exact source/artifact
+scope is in the [verification record](../../docs/research/paimon-field-mapping-pure-verification-20261027.md).
+
+```sh
+cargo test -p prisena-paimon --lib --no-default-features --locked --offline --jobs=1 -- --test-threads=1
+cargo clippy -p prisena-paimon --all-targets --no-default-features --locked --offline --jobs=1 -- -D warnings
+cargo test -p prisena-paimon --lib --no-default-features --features metadata-zstd --locked --offline --jobs=1 -- --test-threads=1
+cargo clippy -p prisena-paimon --all-targets --no-default-features --features metadata-zstd --locked --offline --jobs=1 -- -D warnings
+```
+
+
+## Pure conditional PK recipe prerequisite
+
+`pk::plan_primary_key(Input, Limits, checkpoint)` receives the exact selected
+Schema, an optional captured Snapshot, **all** selected base+delta records and
+separate optional index/changelog roles. It runs `manifest::reconcile` once over
+that complete record slice. The caller still proves complete source selection
+and pays for all inputs and overlapping construction before entry. The result is
+`Admission::Unsupported(Refusal)` or `Admission::PrimaryKey(Recipe)`, not rows.
+The Recipe owns bounded column/file vectors and relative data-path Strings;
+column fields and DV payload metadata borrow the original caller-owned inputs.
+
+Both profiles require exactly `bucket=1`, `file.format=parquet`,
+`file.compression=uncompressed` and `merge-engine=deduplicate`. MOR adds
+`write-only=true` for its five-option base profile. Its only optional additions
+are the pair `sequence.field=<one BIGINT field>` and
+`sequence.field.sort-order=ascending|descending`; no direction is inferred.
+DV instead adds `deletion-vectors.enabled=true`, `lookup-compact=radical` and
+`lookup-wait=true` for the exact seven-option profile. That branch remains
+unpartitioned, internal-sequence and same-original-Schema only. Unknown options,
+other engines/codecs and unadmitted selected metadata roles refuse.
+
+The selected logical subset is BOOLEAN/INT/BIGINT/STRING, including NOT NULL,
+with one non-null INT trimmed key after partition fields are excluded from the
+PK. The existing `field_mapping` helper validates that selected declaration.
+MOR may reference earlier nonnegative Schema IDs, but the Recipe does not admit
+their compatibility: the caller must capture each exact original Schema and use
+the field-ID helper, then validate the actual physical fields against that
+original Schema. Rename/reorder/drop, permitted missing-ID NULL and INT-to-BIGINT
+mapping are helper decisions, not a name fallback in this recipe. Typed partition
+values, separate merge groups, user-sequence values and actual row normalization
+remain later reader duties. Paths use the existing bounded partition renderer,
+then literal `bucket-0/` plus the ordinary Parquet basename; duplicate rendered
+paths refuse. This creates no descriptor or containment proof.
+
+`Input.snapshot=None` requires caller-proven Snapshot absence, no base+delta
+records, and genuinely absent index/changelog roles. Even `Some([])` is a
+supplied role; ADD/DELETE records that net to zero active files are not absence.
+The result keeps the real Schema, `snapshot_id=None` and zero files. A captured
+empty Snapshot instead retains `Some(actual_id)`. Neither shape invents Snapshot0,
+measures zero physical/logical rows or bypasses later current-Job source fences.
+
+The DV branch delegates to `deletion_association::associate` using that same
+reconciliation result. It copies fixed scalar ranges and reborrows payloads from
+the original index records, retaining no reference to local reconciliation state.
+`KnownAbsent`, complete empty manifests and complete empty payloads stay distinct.
+Ranges describe conditional Bitmap32 geometry, not confirmed stored spans or
+validated bodies. Native readers still owe held payload members, actual version
+and prefix reads, complete CRC/bitmap/cardinality admission and measured file EOF.
+
+| PK recipe axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Active data files / selected logical columns | 16 / 32 |
+| Data basename / complete relative data path | 255 B / 4 KiB |
+| Partition fields through the delegated path policy | 30 |
+| Requested recipe result, vector and path capacity | 256 KiB |
+| Cumulative recipe work | 128 Mi steps |
+
+The delegated manifest/field/partition/association hard axes still apply.
+The one recipe budget covers reconciliation, field planning, DV association,
+partition measurement/rendering and output. Delegated calls use its remaining
+allowance; DV association's local cap is at most64 Mi steps and directly debits
+this same budget. `charged_work_steps` is deterministic policy, not CPU time or
+native funding. Composing callers must preserve their original cumulative work
+rather than refill it for each file or charge association work twice.
+
+Prepay `working_storage_bytes()` and the bounded requested result before
+constructors. The working quote is **1 MiB reconciliation + 4 KiB composition**,
+plus the selected `field_mapping` and `deletion_association` working quotes and
+the concrete DV scalar/fixed-array tuple Layout. The4KiB term gates the fixed
+PK plan plus partition workspace; it is not the whole working request. Result
+accounting includes the inline Recipe, exact Vec capacities and every path
+String capacity. Geometry/work/output quotes precede those constructors; a later
+path-alias refusal or interruption publishes no partial recipe. `Error<E>` keeps
+the original owning interruption, including nested manifest/partition failures.
+Inputs, callback/error captures, allocator controls and native overlap need their
+own original payment; no native cache row/byte/work ceiling is inferred here.
+
+Verification for this source: **163 no-default and 183 `metadata-zstd` unit
+tests pass, with zero failures or ignored cases; both all-target Clippy modes
+pass with warnings denied.** The [verification record](../../docs/research/paimon-pk-recipe-verification-20261027.md)
+binds the actual source/artifacts and retained post-audit evidence. Use the
+existing no-default and `metadata-zstd` commands under [Verification commands](#verification-commands).
+Earlier component or native results do not verify these new source bytes. This
+pure recipe changes no source, FD, issuer, runtime, ledger or plugin routing;
+it does not switch the ordinary append path to PK. Native Rows/Preview/Query,
+original P/W and the remaining [Paimon stages](../../docs/PAIMON_PLUGIN_PLAN.md)
+still require their own integration and acceptance.
+
+## Pure selected-DV association prerequisite
+
+`deletion_association::associate(Input, Limits, charge)` relates complete typed
+selected-index evidence to the **original matching** `manifest::SnapshotFiles`
+result. The caller must first capture every selected base+delta record, run the
+existing reconciliation once over that complete slice, and supply its unchanged
+result and complete selected-index role. This module does not reconcile again.
+Public `SnapshotFiles` can be handmade; defensive bounds, ADD-kind and duplicate
+checks cannot prove capture completeness or source authority. The pure
+`pk::plan_primary_key` DV branch delegates here and retains one PK recipe; this
+association creates no second recipe, owned path, SDK source/token, namespace
+or ledger.
+
+The finite profile requires the seven exact standard-DV options listed in the
+[source inventory](../../docs/research/paimon-dv-association-source-identities-20261027.json).
+All net-active Level-0 files refuse, whether referenced by an index or not:
+ordinary upstream DV batch scans hide them unless separately configured for
+merge-on-read. The existing Snapshots2/4/6/8 contain only active levels5/4/3;
+their successful association would not qualify Level-0 visibility. Other option
+values, unknown controls and index types, DELETE index entries, external/global
+metadata and alternate index paths refuse. The wider P5/read-only scope remains
+pending; this prerequisite does not silently enable those profiles.
+
+The selected index manifest is already the finalized ADD set under the fixed
+upstream writer/reader path. Prior-Snapshot index DELETE replay is unnecessary
+for this profile; complete data-manifest reconciliation remains required.
+Bucketed index lifecycle keys are raw partition bytes + bucket + index type.
+Duplicate lifecycle keys/payload names/range targets refuse even if identical;
+Java map replacement order is not imported as authority. Each range must name
+exactly one active file in the same raw partition/bucket, preserving its full
+original entry index. Same-name level aliases refuse.
+
+A Snapshot with no index reference plus no supplied role is `KnownAbsent`
+(including the real seven-option Snapshot2). `Input.snapshot=None` additionally
+requires the complete empty reconciliation, zero observed ADD/DELETE counts,
+zero `input_storage_bytes`/`work_steps`, absent index and caller-proven absent
+changelog. Zero active files after netting alone is insufficient. A referenced
+but uncaptured role
+refuses. A completely decoded empty manifest is `Complete` with zero payloads.
+A payload with `dvRanges=Some([])` instead remains a payload: declared
+`rowCount=0`, `fileSize=1`, and Query still owes its actual version byte1.
+Null ranges/items/cardinality never become an empty mask. Within the active
+ordinal domain, a missing range is known-unmapped; an out-of-domain lookup is a
+separate `OutOfRange` error.
+
+Results contain only fixed arrays of at most16 borrowed payload declarations and
+16 per-file scalar ranges. Names are normal `index-` basenames and expose only
+the requested `index/` + basename byte count. No path is allocated or resolved.
+The independent caller still admits Schema/PK/partition/evolution semantics,
+physical files, local containment/inode aliases and the original source members.
+
+Metadata geometry is explicitly **conditional Bitmap32**: declarations must be
+non-overlapping and tightly cover `[1,declaredFileSize)` if each body uses the
+Bitmap32 convention. No confirmed stored span is exposed. Query must actually
+read every payload's version byte, read each eight-byte prefix through the same
+funded source, call `deletion_vector::inspect_bitmap32_prefix`, and only then use
+its returned span for the full frame. CRC, portable bitmap/cardinality and
+ordinal bounds still require complete `admit` with actual measured per-file EOF.
+Metadata `row_count`, the16384 raw-row ceiling and prefix success are not EOF
+measurements. Bitmap64/unknown encoding must refuse at the actual prefix.
+
+| Association axis | Hard ceiling; limits may only narrow |
+| --- | --- |
+| Active files / selected payloads / total ranges | 16 each |
+| Name / raw partition identity | 255 B / 64 KiB |
+| Conditional Bitmap32 stored frame / declared cardinality | 65559 B / 16384 |
+| Requested fixed result+scalar workspace Layout | 4 KiB; `working_storage_bytes()` gives the selected quote |
+| Local deterministic work cap | 64 Mi steps |
+
+The local checked counter is a finite algorithm policy and audit, never funding.
+Before each bounded comparison, scalar loop or fixed copy, it first checks that
+cap, then calls `charge(steps)`, then performs the work. The callback must debit
+and checkpoint the **same original cumulative Work**; no per-file reset or
+refill. `charged_work_steps` reports steps already debited, so callers must not
+charge them a second time. Original callback causes survive as `Interrupted(E)`.
+The original W quote must cover the concrete callback/error/return overlap,
+retained metadata, funded frame, mask and native wrappers before constructors;
+the inline Layout quote is not native stack, allocator/RSS or full P/W proof.
+
+`working_storage_bytes()` now uses a private concrete `FixedStorage` inventory:
+result, Input/Limits/Budget control, actual iterator types (including the owned
+seven-option pair array), named scalar/reference/helper values, and one
+Range/Payload constructor overlap. It sums mutually exclusive phases without
+assuming compiler slot reuse. The4096 value is only the unchanged policy ceiling;
+an excessive actual selected Layout refuses. No arbitrary byte allowance remains.
+Callback capture/generic error/caller return overlap, hidden compiler/ABI
+transients, machine frames/spills and std/intrinsic frames still need the original
+caller's separate quote/qualification; these types cannot price them.
+
+This source candidate adds malformed/role/identity/conditional-coverage,
+exact/one-less limits, same-account, every-callback and zero-allocation tests.
+The metadata-Zstd test decodes all selected actual base+delta/index manifests for
+Snapshots2/4/6/8 and compares the independent Java metadata oracle; actual prefix
+bytes remain separate from conditional metadata.
+
+The verification history below belongs to the preceding selected-Snapshot
+association source. It does not verify this optional-Snapshot follow-up; its
+current four-command results are recorded in the [PK recipe section](#pure-conditional-pk-recipe-prerequisite).
+
+The first source freeze (`282e0a39...`) passed the engine-free tree and
+143 no-default unit tests with zero failures/ignores, bound to its actual
+executable/dep-info/fingerprint. Its no-default strict check then exited101 on
+`clippy::collapsible_if`; both metadata-Zstd stages were unrun. A separate source
+review found that the original `+256` quote lacked a typed composition. That was
+a static finding, not a runtime test failure. The current follow-up replaces the
+quote with the concrete inventory and applies the equivalent conditional fold;
+its own actual checks now pass:143 no-default and162 metadata-Zstd units, with
+zero failures/ignores/filtered, plus warnings-denied all-target Clippy in both
+modes. Actual executable/depfile/fingerprint bindings, unchanged original inputs
+and the source-bound history are in the
+[verification record](../../docs/research/paimon-dv-association-verification-20261027.md).
+No native activation or row acceptance is claimed. Original-Open/current-Job DV
+source/masking/EOF/account-zero and native qualification remain separate work.
