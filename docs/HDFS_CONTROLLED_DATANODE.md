@@ -1,0 +1,235 @@
+# Controlled HDFS DataNode coexistence
+
+**Selected server contract; implementation and genuine coexistence/native
+qualification remain pending.** The owner explicitly allowed independent
+ordinary/GSS ports with legacy algorithms restricted to ordinary clients in
+[the recorded answer](https://github.com/prisena/prisena/issues/824#issuecomment-6435824727).
+[ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)
+records that security boundary. Internal READ_BLOCK-only dispatch, immutable
+receiver and combined-resource choices are selected under standing implementation
+delegation, not separate literal human answers. This guide owns their server
+contract. [The implementation plan](HDFS_IMPLEMENTATION_PLAN.md) owns progress;
+[HDFS Connections](HDFS_CONNECTIONS.md), [Reader](HDFS_READER.md) and
+[remote reading](HDFS_REMOTE_READING.md) retain their client authority/lifecycle
+contracts. Current application remote access remains S3.
+
+## Roles, advertisement and exact client mapping
+
+One controlled DataNode retains its storage/block identity and existing stock
+TCP transfer endpoint. A separately bound native TCP endpoint accepts Prisena
+GSS connections. The NameNode continues advertising the stock transfer endpoint;
+no second DataNode registration, advertisement rewrite, discovery extension or
+capability assertion is introduced. Existing domain/local traffic and ordinary
+DN-to-DN participants keep their stock path, subject to separate cohort evidence.
+
+| Role | Accepted path and authority |
+| --- | --- |
+| Ordinary stock listener | Preserve the qualified upstream byte protocol, SASL configuration and supported operations. Legacy algorithms are permitted only here for ordinary Hadoop participants. Actual provider/mechanism/security settings are pinned and tested; this is not approval of every upstream/custom configuration. |
+| Prisena GSS-only listener | Immutable explicit GSS receiver, standard GSSAPI/enctype20/actual auth-conf, fixed complete SPN and READ_BLOCK only. Preserve original block-token verification. No ordinary mechanism, lower protection or alternate-path fallback. |
+
+Listener roles do not attest client software. The server cannot identify a
+Prisena binary merely from a connection to the stock endpoint; Prisena's strict
+client policy and qualified Reader port authority enforce its prohibition.
+
+A Connection explicitly maps each exact NN-advertised stock endpoint to its
+permitted GSS connect endpoint and complete service principal. Host-only bounded
+resolution freezes canonical numeric addresses/services for that Generation;
+the Reader neither discovers nor resolves another endpoint. Duplicate/conflicting
+mappings and ambiguous role/endpoint configurations are refused under the
+Connection contract. A successful NN observation is not GSS-port readiness or
+server-binary evidence. Wrong, stale or stock mappings fail without port probing,
+port arithmetic, peer hints, first-frame inference, trial authentication or
+fallback. Configuration edits preserve the existing Connection Revision,
+original Binding, fixed Generation and retained-Session rules.
+
+When enabled, the new bind endpoint must be explicit, distinct from the stock
+listener and compatible with the platform's actual IPv4/IPv6/wildcard binding
+semantics. Do not reuse the stock privileged `secureResources` socket. Feature-
+disabled mode binds no new port and constructs no controlled receiver. Exact
+operator setting names, port values, default/enable behavior and bounded numeric
+resource values must be frozen in the reviewed implementation/cohort; this
+policy creates no deployed configuration keys or fixture-derived defaults.
+
+## Immutable listener dispatch and service identity
+
+Accepted connections inherit one final listener role, actual bound endpoint and
+receiver policy from their accepting server. Role never depends on the peer's
+IP/principal, first payload, token/service hint, requested QOP, mechanism factory,
+exception or retry. The receiver uses its own accepted listener's actual port
+where port-dependent behavior is needed, never the global stock advertised port
+as a substitute for the GSS endpoint. Do not change NameNode metadata to make a
+single process-wide receiver appear listener-aware.
+
+Keep original ordinary `SaslDataTransferServer`, `SaslParticipant`, client and
+global mechanism/provider behavior intact for the ordinary route. Introduce
+separately named controlled GSS receiver/participant classes with a complete new
+source/runtime-class inventory. The historical proof's replacement of those
+stock classes is not the coexistence implementation. No process-global mechanism
+switch, cached-provider change or JAAS/security-property rewrite activates GSS.
+Common admission/lifecycle plumbing intentionally changes and needs ordinary-load
+compatibility evidence even when the ordinary wire bytes remain unchanged.
+
+Capture the existing explicit DataNode login UGI once when initializing the GSS
+listener. Require its actual complete principal to equal the configured SPN,
+retain that captured UGI and run each handshake under its captured subject with
+identity rechecked. No second login, per-peer lookup of a potentially replaced
+global login user, `setLoginUser`, ambient keytab/cache, implicit `_HOST`, global
+Subject rewrite or new renewal worker is selected. Keep ordinary outgoing and
+stock login behavior intact. The exact lifetime/cleanup and source API use of
+that capture must be qualified against the frozen JDK/Hadoop cohort.
+
+The two roles may use the same DataNode service key. Listener separation does
+not cryptographically bind a Kerberos ticket to a TCP port and does not attest
+the patched binary. A principal receives no portable legacy exception: connecting
+to the GSS listener always invokes its strict policy, regardless of which other
+endpoint that principal uses. A distinct SPN/Subject/key lifecycle is outside
+this first contract and would need another reviewed boundary.
+
+## GSS protection, framing and operation gate
+
+Preserve [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
+on both Prisena links: only standard Kerberos GSSAPI/enctype20, exact admitted
+identities, actual required flags/QOP, phase-specific integrity-protected SASL
+layer selection and confidential/integrity-protected application records.
+TOKEN/DIGEST-MD5, SIMPLE, alternate mechanisms, raw cipher/CipherOption,
+trusted/privileged/local/handshake-secret bypass and proxy/gateway substitution
+remain forbidden on this role. The server closes its failed connection; Prisena
+retires its owning channel/Generation under the existing client lifecycle.
+Ordinary compatibility cannot change that route or restore success. NN policy
+is unchanged by a DataNode listener choice.
+
+Control and protected-record framing must check finite lengths before allocation
+or collection, with bounded handshake rounds, aggregate bytes, elapsed deadline,
+simultaneous sessions and simultaneous raw/decoded/GSS buffers. A protected-
+record cap alone cannot bound a logical READ_BLOCK protobuf request spanning
+records: separately validate its complete logical length and field/count/work
+before any GSS-role message materializer, `processOp` or handler allocation.
+Preserve ordinary upstream dispatch/stream semantics; do not apply a new GSS
+parser to stock traffic. Exact finite limits, actual provider record compatibility
+and all partial/error output ownership must be frozen before implementation/
+adoption; old proof limits are historical evidence, not production allowances. JDK/GSS hidden native allocation and failure cleanup remain explicit
+qualification gates, never inferred from the number of accepted peers.
+
+After each operation header is decoded and before operation timing/metrics,
+`processOp` or any body handler, the GSS role permits only READ_BLOCK. Apply this
+to every operation on a reused connection. Non-read operations never reach their
+body handlers; no successful read can enable a later write, replication, checksum
+or short-circuit operation. The stock role keeps its original supported operation
+set. Freeze the exact inherited `Receiver.readOp/processOp` and `Op` sources
+before changing this handoff; the preceding cached audit did not inventory them.
+
+The ordinary READ access-token check, storage/BlockSender/checksum path and
+selected HmacSHA256/256-bit-key/full32-byte-password block-token policy survive.
+A GSS peer does not replace the bearer block-token check or cryptographically
+bind that token to the peer, local Job or pathname. Client source/Job binding,
+content observation, range quarantine and final NN fences remain independent.
+
+## One combined resource and peer-lifetime owner
+
+Use one DataNode-owned admission/resource owner across stock TCP, GSS TCP and
+existing domain traffic. Do not instantiate a second independent allowance set.
+
+- Atomically reserve combined receiver capacity before worker/native-handshake
+  construction/start, with a separately bounded GSS subset. Admission failure
+  closes the accepted peer; no unbounded worker or waiting queue is introduced.
+  Account accepted-but-unadmitted sockets, kernel backlogs/socket buffers and
+  partial/error buffers separately under explicit finite cohort bounds.
+- Share transfer/read/write/balance throttlers, reconfiguration and existing
+  outgoing-transfer references. Opening another listener does not multiply
+  concurrency/bandwidth. Topology/role/SPN is immutable until restart. Lowering
+  a resource cap cannot erase already-live obligations.
+- Each tracked peer lease covers construction and thread-start failure,
+  handshake, repeated operations and actual worker finally/exit. Release exactly
+  once at actual retirement; listener map removal, close intent or interrupt
+  never releases a still-live worker's ownership.
+- Listener-local cleanup must never reset DataNode-global active/read/write
+  counters. A closed listener, empty map or zero metric does not prove other
+  listeners or workers have drained. Release and global observation must remain
+  correct when either listener stops while the other still has active peers.
+
+Counts/throttlers are not whole-JVM/native-memory accounting. A bounded byte pool,
+fixture JVM limit or observed RSS alone supplies neither covering native payment
+nor successful account-zero. The actual allocation graph, JDK/GSS state, all
+aliases and all-outcome cleanup remain separate source/resource gates. Prisena's
+Host/Reader/Format Worker aggregate and per-Job accounts remain unchanged and
+cannot be replaced by these server controls.
+
+## Startup, shutdown and partial failure
+
+Validate enabled policy before accepting traffic. Bind/initialize the stock and
+GSS endpoints under one transactional owner before starting their acceptors;
+both are ready or enabled startup fails. If the second bind, captured identity,
+receiver initialization or acceptor start fails, stop any started work, close
+all owned partial resources in reverse order and report uncertain cleanup. No
+silent stock-only downgrade or leaked second listener is acceptable. Integrate
+actual readiness with DataNode initialization/registration ordering without
+claiming that NameNode advertisement proves the GSS listener is ready.
+
+Shutdown stops acceptance on all roles, closes/wakes owned peers, stops and
+retires actual handshakes/transfers, then joins both acceptors and every tracked
+worker before reporting clean completion. Cover restart/OOB, writer eviction,
+failed initialization, reconfiguration and feature-enabled/disabled transitions.
+An enabled listener's fatal invariant failure stops/drains the group; no new
+listener/role replaces live old sessions. A shutdown deadline produces a failed
+or indeterminate cleanup observation, never a fabricated counter zero. Surface
+and qualify real close outcomes where upstream helpers currently suppress them.
+No production deployment/rollback is executed by selecting this contract.
+
+## Exact source and artifact freeze
+
+The cached source analysis binds Hadoop3.5.0 commit
+`dbcc7cd797100e6b32cd84f85b53a5193a5f9af0` and retains the old controlled proof's
+patch hash `ff02e74dd95a3a3b532d28e2210c4ab7a2b9a7a56245b997f9a7e67c05f7e61e`.
+[The preceding analysis](research/hdfs-datanode-coexistence-analysis-20261027.md)
+retains its exact original note/source hashes and clearly distinguishes source
+findings from execution. It does not inventory a new dual-listener derivative.
+
+Current cached source has one global `datanode.saslServer`/advertised-port handoff.
+Each DataXceiverServer creates per-instance throttlers, reads admission counters
+before child increments, and has cleanup that resets DataNode-global counters.
+Adding another instance unchanged would duplicate resources and corrupt shared
+observations. Existing start/join/reconfiguration/outgoing references also target
+the stock owner. These are source findings, not executed two-listener failures.
+The [pinned dispatch](https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java#L227),
+[resource owner](https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiverServer.java#L184)
+and [startup/shutdown owner](https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataNode.java#L1661)
+supply the source basis; [global login mutation](https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/UserGroupInformation.java#L1130)
+explains why the GSS role captures its explicit identity. Additional cached
+inputs for the listener/resource/UGI findings are frozen below; this documentation
+change performs no fresh source download or runtime validation.
+
+| Cached Hadoop3.5.0 input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| DataXceiverServer.java |17671|`0d89b8bfd6ec9f34834e6ab76e8167cd4424c0d3e6eba2938faf952fd8168c4d`|
+| TcpPeerServer.java |3460|`e7ef810b7d00a927724bbcdd981befc0a30f31dc957ce2d3892bf131cf619cb6`|
+| UserGroupInformation.java |80541|`57cff8cfc031a745276d3f78066614b44e99911e68ab0690c6a16f8c9d87024b`|
+
+The implementation task must freeze the complete original/changed/new source
+and mode/license inventory, exact derivative patch, actual classes/JARs and loaded
+origins, Hadoop/JDK/provider/ordinary-client/Rust/MIT/config versions, operator
+settings and coherent finite limits. Preserve upstream notices/manifests/licenses
+and the historical proof inventory without relabelling or overwrite. A test JAR,
+source resemblance, client build identity or successful GSS authentication does
+not attest that the deployed endpoint runs the qualified patched cohort.
+
+## Required evidence; none supplied by this policy
+
+| Gate | Genuine observation required |
+| --- | --- |
+| Ordinary positive coexistence | Unmodified ordinary Java client against the dual-listener server's stock endpoint: independent-oracle multi-block sequential/positioned/reused reads; ordinary write/close/readback only in an explicitly owned disposable fixture. Reverse-direction stock control does not substitute. |
+| Prisena positive coexistence | Actual exact20-only NN and mapped GSS-port auth-conf/identity with unchanged valid READ-token check, oracle-equal bounded/random ranges, and a closed file produced by the ordinary client. Existing historical20/19 proof is not relabelled20-only. |
+| Role/operation isolation | Wrong/stock endpoint fails without fallback; every GSS reused operation is READ_BLOCK or refused before metrics/body dispatch; ordinary stock operations/token semantics remain supported. These endpoint/operation checks do not authorize retrying stopped malformed/replay/sequence validation. |
+| Combined resources | Simultaneous ordinary/Prisena readers, exact/+1 combined and GSS-subset pressure, shared throttler/reconfiguration behavior, no doubled allowances and exactly-once retirement across construction/start/handshake/transfer paths. |
+| Lifecycle | Busy second bind, bad captured SPN, initialization/start failure, active and idle stop, both-listener/worker join, enabled/disabled restart and actual cleanup with no global-counter reset/double release. Close intent, metrics and timeout are not stop proof. |
+| Rollout scope | Owned fixture restart/upgrade/rollback with ordinary read/write/readback and fail-closed stale Prisena mapping. Multi-DN pipelines, replication/reconstruction and mixed server states need separate actual positive cohorts before any shared multi-DN claim. |
+| Coherent adoption | Exact full source/artifact/license/loading/algorithm/native allocation and cleanup cohort, client source/Host/Reader/funding/final-receipt gates, real native Parquet/Preview/SQL and packaging/distribution evidence. A compatibility policy alone completes none. |
+
+Ordinary fixture writes are testing authority over owned disposable data; Prisena
+stays read-only and gains no production data-write, automatic installation or
+cluster-administration grant. Shared deployment/rolling-change compatibility is
+unqualified until the applicable actual cohorts pass. The platform-stopped
+abnormal SASL validation remains stopped and unqualified; no new role positive
+substitutes for that gate. All full modern/native/source/funding/rollout and
+application acceptance obligations remain pending in their owning tasks.
+
+[Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) owns the derivative source/configuration freeze, implementation and finite positive verification. [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) owns the human policy resolution; neither closes application or full credential/source qualification.

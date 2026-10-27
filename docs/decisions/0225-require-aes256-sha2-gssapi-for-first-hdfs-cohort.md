@@ -1,3 +1,5 @@
+> **Later server-only coexistence boundary, 2026-10-27:** [ADR-0230](0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) records the owner's explicit permission for a separate Prisena GSS-only READ_BLOCK listener beside the ordinary Hadoop legacy endpoint. Prisena's20-only dual-privacy, exact endpoint/service and fatal/no-fallback rules survive. The historical GSS-only proof does not qualify the new listeners; their implementation/native gates remain open. The complete earlier file below is preserved verbatim.
+
 # ADR-0225: Require AES256-SHA2 GSSAPI for the first HDFS cohort
 
 - **Date:** 2026-10-27

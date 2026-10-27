@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the owner-approved separate ordinary/GSS DataNode listener boundary
+  in [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md). Ordinary
+  Hadoop legacy compatibility stays on its stock endpoint; Prisena keeps20-only
+  dual privacy, explicit mapped endpoints and no fallback. The new GSS listener,
+  shared server resources, coexistence and native application remain unimplemented.
+
 - Revalidate Iceberg dependency compatibility at exact main2e source7c with new
   application, four independent-mode and artifact gates,11 compatibility tests
   and fresh scoped native checks on the newly bound Saved app. Preserve earlier
