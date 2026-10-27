@@ -123,6 +123,18 @@ This creates no owning observation, source authority, allocation payment,
 network read, revision/drain or native application acceptance; task788 stays
 open. The complete source kernel and stages A–I remain unfinished.
 
+The same excluded kernel now adds a borrowed exact-cohort closed-file shape
+over caller-provided scratch: strict raw presence/flags, complete ordered block
+coverage and tail consistency, private access views and non-secret content-only
+comparison.32 combined public tests and4 compile-fail contracts, format/strict
+Clippy and pinned official-protobuf checks of four synthetic fixtures pass.
+The unchanged4096 wire-block cap includes the separate tail (at most4095 main
+blocks). No owning decoded allocation, prepaid source/account controller, exact
+Connection/path/Job authority, real NN/DN exchange, mutation/drain or application
+acceptance is implemented by this parser. The source qualification task stays
+open. Its verification record retains the historical wire-only evidence and
+binds the current semantic inputs/artifacts separately.
+
 The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 
 ## Current completion status
