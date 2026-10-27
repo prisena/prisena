@@ -586,6 +586,7 @@ fn actual_funded_fn4_reader_and_registered_count_decode_held_physical_rows_and_f
         );
     }
 }
+#[cfg(feature = "query")]
 #[test]
 fn ordinary_query_real_job_witness_binds_current_file_session_and_rejects_missing_foreign_task_window_and_source()
  {
@@ -1181,6 +1182,7 @@ fn closed_member_source_probe(invalidate_first_read: bool) {
     );
 }
 
+#[cfg(feature = "query")]
 #[test]
 fn ordinary_sql_uses_original_datasource_fn4_count_and_result_schema_owner_through_framing() {
     use prisena_plugin_iceberg::row_runtime::query_execution::CheckedQuery;
@@ -1517,6 +1519,7 @@ fn explicit_none_canonical_empty_plan_emits_no_synthetic_rows_and_undeclared_nev
     }
 }
 
+#[cfg(feature = "query")]
 #[test]
 fn ordinary_projected_null_empty_values_and_raw_alias_survive_final_source_fence_then_release_inside_original_job()
  {
@@ -2158,12 +2161,15 @@ mod native_position_errors;
 #[path = "iceberg_equality_read_tests.rs"]
 mod equality_read_tests;
 
+#[cfg(feature = "query")]
 #[path = "iceberg_evolution_read_tests.rs"]
 mod flat_evolution_read_tests;
 
+#[cfg(feature = "query")]
 #[path = "iceberg_identity_partition_tests.rs"]
 mod identity_partition_read_tests;
 
+#[cfg(feature = "query")]
 #[path = "iceberg_combination_read_tests.rs"]
 mod evolution_delete_combination_tests;
 

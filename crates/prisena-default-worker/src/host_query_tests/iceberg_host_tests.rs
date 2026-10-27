@@ -341,6 +341,11 @@ fn last_actual_covered_lease_keeps_metadata_descriptor_and_original_admission_af
 fn exact_explicit_selected_bytes_survive_source_mutation_and_lookup_release() {
     let source = Source::new();
     let hosted = HostedPlugin::start("iceberg");
+    assert_eq!(
+        hosted.describes_function("iceberg.query"),
+        cfg!(feature = "query")
+    );
+    assert!(hosted.describes_function("iceberg.preview"));
     let (session, document) =
         open(&hosted, &source.root, Some(&source.selected()), "selected").unwrap();
     assert!(document.overview.file_size.is_none());

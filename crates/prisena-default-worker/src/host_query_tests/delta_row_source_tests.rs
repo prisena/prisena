@@ -1,5 +1,6 @@
 //! Real submitted TableRoot Jobs through the one native Open body. The strict
-//! factory is explicit test machinery; normal Delta stays metadata-only.
+//! factory is explicit test machinery; this unadmitted metadata fixture keeps
+//! its normal-factory metadata-only compatibility path.
 use super::*;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_delta::RowSourceProbeObserver;
@@ -19,7 +20,10 @@ fn open(hosted: &HostedPlugin, source: &Source, id: &str) -> (String, OpenDocume
     let document: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     document.validate().unwrap();
     assert!(document.overview.query_tables.is_empty());
-    assert!(hosted.describes_function("delta.query"));
+    assert_eq!(
+        hosted.describes_function("delta.query"),
+        cfg!(feature = "query")
+    );
     assert!(hosted.describes_function("delta.preview"));
     (session, document)
 }

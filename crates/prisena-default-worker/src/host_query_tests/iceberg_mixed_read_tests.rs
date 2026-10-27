@@ -2,6 +2,7 @@
 //! parent-only; ordinary submitted Jobs reuse the original planner/parsers and
 //! independently paid per-Task/per-batch owners. No production Rows is enabled.
 use super::*;
+#[cfg(feature = "query")]
 const MIXED_CHILD: &str = "PRISENA_ACTUAL_MIXED_NATIVE_CHILD";
 #[derive(Clone, Copy)]
 struct Case {
@@ -182,6 +183,7 @@ fn mixed_source(root: PathBuf) -> CompleteSource {
     );
     source
 }
+#[cfg(feature = "query")]
 #[test]
 fn actual_mixed_native_manifest_orders_sequence_rules_null_duplicates_empty_count_and_last_alias() {
     let roots = if let Some(value) = std::env::var_os(MIXED_CHILD) {

@@ -2,12 +2,17 @@
 //! parser/binder/Arrow filter, through submitted ordinary Jobs. Explicit finite
 //! fixture subdivisions do not activate Rows or qualify all P6 families.
 use super::*;
-use datafusion::arrow::array::{Array, ArrayRef, BooleanArray, Float64Array, Int32Array};
+#[cfg(feature = "query")]
+use datafusion::arrow::array::Array;
+use datafusion::arrow::array::{ArrayRef, BooleanArray, Float64Array, Int32Array};
 use datafusion::arrow::buffer::Buffer;
 use datafusion::parquet::file::reader::{FileReader, SerializedFileReader};
 use prisena_plugin_iceberg::row_runtime::inline_read::ProjectedBatchProbe;
+#[cfg(feature = "query")]
 use prisena_plugin_iceberg::row_runtime::query_execution::{CheckedQuery, prepay_probe_guard};
-use prisena_plugin_sdk::adapter::{GuardFuture, QueryTable, QueryTableGuard, RetainedValueOwner};
+#[cfg(feature = "query")]
+use prisena_plugin_sdk::adapter::QueryTable;
+use prisena_plugin_sdk::adapter::{GuardFuture, QueryTableGuard, RetainedValueOwner};
 use prisena_plugin_sdk::query_funding::PlanningLease;
 use std::collections::HashSet;
 
@@ -327,6 +332,7 @@ fn release(hosted: &HostedPlugin, capture: &CaptureProbe, fixture: &CompleteSour
         "Host remains alive after actual source drain/release"
     );
 }
+#[cfg(feature = "query")]
 #[test]
 fn actual_equality_native_field_ids_sequences_null_duplicates_projection_count_and_last_alias() {
     let roots = if let Some(value) = std::env::var_os(CHILD) {
