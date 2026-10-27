@@ -1,5 +1,9 @@
 # Explicit metadata source-build mode
 
+The separate [healthy GREEN fixture](green/README.md) now records actual metadata
+availability/freshness and one same-context confidential public message. The
+source/compiler mode below retains its narrower scope and unchanged inputs.
+
 After root reviews and freezes the exact current inputs, the separate source/
 compiler mode is:
 
