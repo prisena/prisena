@@ -396,7 +396,7 @@ impl DuckdbFunctions for DuckDbAdapter {
             &|| context.admit_read_completion(),
         )?;
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,
@@ -409,6 +409,16 @@ impl DuckdbFunctions for DuckDbAdapter {
         request: QueryTableRequest<'_>,
     ) -> Result<QueryBinding, AdapterFailure> {
         request.context.authorize_read_attempt()?;
+        // Borrow the original Worker's Job identity only for admission. The
+        // Session, providers and value-only hold never retain this witness.
+        let witness = request
+            .query_job
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "binding"))?;
+        witness.validate(request.task_context, &request.context)?;
+        if witness.session_id() != session_id || witness.window_id() != request.window_id.as_str() {
+            return Err(AdapterFailure::new("sessionOwnerMismatch", "duckdb-query"));
+        }
         let session = self.session_for_read(
             session_id,
             Some(&request.window_id),
