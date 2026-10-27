@@ -10,6 +10,10 @@ A signed ARM pair at `b99d1001` passes the
 [scoped native metadata workflow](../../../../docs/research/duckdb-metadata-native-verification-20261027.md).
 That source-bound result does not accept P5 rows or the proposed complete
 native resource boundary; automated cohorts remain separately recorded.
+The later integration of merged main `af712b46` changes the shared Query
+request and encoded-result contracts. Its composed application source still
+requires fresh automated and native verification; the earlier source-bound
+results remain historical.
 
 The current picker recognizes `.duckdb` and `.ddb`; the native reader validates
 the actual file. The declaration supplies no extensionless magic rule. The FD
@@ -59,6 +63,13 @@ clamps to that observed count. Its 16 MiB cumulative leaf allowance and separate
 32 MiB frame/header construction quote precede allocations. Query uses actual
 shared TaskContext, planning/working ownership, native projection, source drain
 and final Job/source fences. User SQL is executed only by DataFusion.
+
+Before borrowing its Session or constructing providers, Query requires the
+original Worker's `OrdinaryQueryJob` witness and validates its actual Task Arc,
+execution context, Session and Window. Missing or foreign identity is refused before planning
+funds or providers are constructed. Existing standalone-source and Session
+authority checks remain independent. The borrowed witness never enters the
+Session, provider or value-only owner.
 
 Canonical `RetainedValueOwner` keeps original value/payment state through
 consumer and encoder destruction, separately from source quiescence. A refused
