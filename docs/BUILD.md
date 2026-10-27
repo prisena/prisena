@@ -18,26 +18,13 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 ### HDFS client route — policy only
 
-[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
-records the owner-selected checked Rust client route using published
-`hdfs-native` 0.14.6 as the source baseline, with an application-delivered MIT
-Kerberos cohort. Root manifests, lockfile, build selections and native-library
-packaging have not adopted either dependency. The exact patched artifact,
-MIT source/build identity and application graph remain separate adoption gates.
-[ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) chooses
-Host-only Kerberos acquisition and token-only Worker delivery as policy, with
-an additional isolated proof required. The
-[HDFS decision map](https://github.com/prisena/prisena/issues/752) retains
-cipher, source, credential-integration/proof and acceptance gates. Current build
-prerequisites and the empty-environment/confined Worker contract remain unchanged.
+[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md) records the checked Rust client route, published `hdfs-native` 0.14.6 source baseline and application-delivered MIT Kerberos direction. [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), accepted through the owner's direct reply on 2026-10-27, selects Host-acquired exact service credentials and an operator-installed, inventoried controlled Hadoop 3.5.0 DataNode cohort. It replaces ADR-0221's TOKEN-only delivery/cleanup route while retaining its keytab/vault and fixed-Generation constraints. Initial macOS Apple Silicon/one-NameNode/ordinary replicated single-Parquet scope and actual dual privacy remain.
 
-The [HDFS publication ledger](research/hdfs-foundation-publication-20261026.md)
-links the accepted records, historical research and completed negative-protection
-evidence. No modern token-only native path is qualified by those experiments.
-The standalone [service-ticket GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md)
-subsequently exercised a controlled client/MIT/DataNode cohort outside the
-workspace. Its source replay and historical native evidence have separate
-identities; neither changes application prerequisites or library packaging.
+Root manifests, lockfile, build selections and native-library packaging have adopted no HDFS dependency. The exact client/MIT/server archives, full source/mode/license inventories, patches, locked checks, library closure/loading, immutable per-owner configuration and coherent native artifacts remain adoption gates. Preserve the empty Worker environment and confinement; Workers receive no keytab/TGT/KDC/default identity resolver. Current prerequisites and existing dependency pins are unchanged.
+
+The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
+
+The [publication ledger](research/hdfs-foundation-publication-20261026.md) retains historical negative token-route evidence. The token-only task #769 is outside the selected route, not passed. Exact cipher [#763](https://github.com/prisena/prisena/issues/763), source [#758](https://github.com/prisena/prisena/issues/758), Connection [#759](https://github.com/prisena/prisena/issues/759) and native handoff [#760](https://github.com/prisena/prisena/issues/760) remain open in the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md). Policy acceptance selects no production algorithm whitelist, application capability or dependency pin.
 
 ### Delta dependency/SDK selection — scoped verification recorded
 

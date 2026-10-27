@@ -357,28 +357,13 @@ editing a Connection does not silently retarget existing work. Remote body reads
 remain contained Worker operations. See [S3 remote reading](S3_REMOTE_READING.md)
 for the implemented slice and its separate release gates.
 
-The owner selected a checked Rust native HDFS route with application-delivered
-MIT Kerberos on 2026-10-26
-([ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)).
-Its first acceptance cohort is macOS Apple Silicon, Hadoop 3.5.0, one NameNode
-and ordinary replicated single Parquet files, requiring privacy on both RPC and
-data transfer. This is approved planning scope: HDFS is not implemented or
-adopted by the application. The accepted
-[credential policy](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
-selects a vault-owned native keytab import, Host acquisition and token-only
-Worker delivery; it is not implemented. Exact checked dependencies, algorithm
-admission, source contracts, credential integration/proof and native
-Open/Preview/SQL acceptance remain gated in the
-[HDFS decision map](https://github.com/prisena/prisena/issues/752).
+The owner selected a checked Rust native HDFS route with application-delivered MIT Kerberos on 2026-10-26 ([ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)). Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. HDFS is approved planning scope and is not implemented or adopted by the application.
 
-A separately authorized [service-ticket GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
-proved finite protected native range reads with a controlled DataNode patch.
-It explores a replacement for token-only Worker delivery. Stock-server
-compatibility, immutable per-Job configuration, source authority, budgets/drain
-and application adoption remain unresolved; the prototype adds no product capability.
-The [HDFS implementation plan](HDFS_IMPLEMENTATION_PLAN.md) tracks the remaining
-named decisions, staged changes and source/native acceptance gates. It records
-future work and adds no implemented capability.
+Through a direct reply on 2026-10-27, the owner accepted [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)'s service-only GSSAPI route and required operator-installed, inventoried controlled DataNode cohort. It preserves native vault-owned keytab input and explicit principal under [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md), with Host-owned KDC/keytab/TGT acquisition and a finite exact NN/DN service-credential set for the Worker. Original Binding, fixed validity, non-refreshing Generations, lock/revocation and retained-evidence rules survive. The Worker gets no keytab/TGT/KDC/default identity grant; no silent refresh/fallback or per-ticket server-cancellation promise is adopted.
+
+The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) proved protected range reads on one DN. Its patched receive path is GSS-only, ordinary-client coexistence and upgrade/rollback matrices are unrun, and its Rust-to-stock-DN control does not prove ordinary-client-to-patched-DN compatibility. One-DN evidence certifies no wider topology. This choice authorizes no production deployment, cluster administration or data mutation.
+
+Exact dependencies, immutable per-owner configuration, all GSS paths, source authority/budgets/drain, algorithm admission #763, source #758, Connection #759 and native handoff #760 remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). The older token-only task #769 is off the selected route, not passed. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) distinguishes policy, component proof and real native Open/live-read/SQL acceptance; no current HDFS product capability follows.
 
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;

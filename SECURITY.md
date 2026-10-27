@@ -94,28 +94,15 @@ already-compromised native process. See [current behavior and validation](docs/C
 and [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md).
 Application distribution and signed-artifact acceptance remain separate.
 
-### Planned HDFS keytab and token boundary
+### Planned HDFS keytab and service-credential boundary
 
-The accepted [HDFS credential policy](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
-keeps the vault-owned keytab, TGT and KDC acquisition in the Host; the intended
-Worker gets only a per-operation HDFS token and source authority. This is not
-implemented or accepted application access. Tokens retain server-controlled
-identity/service permissions and validity, not cryptographic Job/path scope.
-Mint/renew/cancel change NameNode authentication state, and bounded cleanup is
-best effort: Host loss or an unknown orphan can leave server-valid material
-until expiry. No runtime-token persistence, TGT forwarding, default resolver or
-new Worker authentication grant is approved for application adoption. The exact
-token-only, dual-privacy,
-cipher, cancellation/drain and native cohort remain adoption gates.
+The owner accepted the [service-only GSSAPI/controlled-DataNode policy](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) through a direct reply on 2026-10-27. It preserves [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)'s bounded native keytab/vault input and explicit principal, original Binding, non-refreshing Generations, lock/revocation and retained-evidence rules. Host-owned explicit KDC/MEMORY-keytab/TGT acquisition supplies a finite exact NN/DN service-credential set, including secret session keys, through private native IPC. Correlation includes source, Job, Worker epoch, readiness nonce, Generation, client/service and actual validity. Workers receive no keytab/TGT/KDC grant or default/ambient identity acquisition, and perform no silent refresh or fallback.
 
-A separately authorized [finite service-ticket/GSSAPI experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md)
-observed modern encrypted and authenticated native reads with a controlled
-DataNode patch and no Worker TGT/keytab/KDC grant. Its service credentials,
-modified sandbox and server patch are proposed boundary changes, not application
-policy. File-backed profile reload, multi-Job isolation, full source/allocation
-funding and cancellation/drain remain unqualified. Generated experiment
-credentials and owned services were removed; the sanitized receipt records
-cleanup after the finite service lease expired.
+Issuer-controlled ticket validity is not a cryptographic Job/path limit. Local retirement/expiry makes no per-ticket server-cancellation, byte-erasure or remote-retraction promise. Original block tokens remain separately checked bearer authorization, not automatically bound to the GSS peer. GSS authenticates service identity and actual protection, not the server binary. Preserve immutable per-owner configuration, the empty Worker environment and confinement; qualify every GSS acquire/name/use/display/release path, concurrent identities, actual stop/join, source quiescence and Job account-zero before activation.
+
+The first cohort requires an operator-installed and inventoried controlled Hadoop 3.5.0 DataNode build. The [finite experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md) used a GSS-only DN receive path; no DIGEST/GSS mixed-client support or ordinary-client-to-patched-DN execution was proved. Its stock control was Rust-client-to-stock-DN. The shared-client/upgrade/rollback matrix is unrun, and one-DN evidence does not certify multiple DNs. This policy authorizes no real-production deployment, cluster administration or data mutation.
+
+This is policy only. Current resolvers and private material remain AWS static/anonymous for S3; no HDFS application path or root dependency is adopted. Exact algorithm admission [#763](https://github.com/prisena/prisena/issues/763), source [#758](https://github.com/prisena/prisena/issues/758), Connection [#759](https://github.com/prisena/prisena/issues/759), native/handoff [#760](https://github.com/prisena/prisena/issues/760), immutable configuration and complete native acceptance remain gates. Prior legacy-algorithm refusals survive; the prototype does not select a production whitelist. The earlier token-only proof #769 is off the selected route, not passed.
 
 ## Worker delegation and plugin boundaries
 
