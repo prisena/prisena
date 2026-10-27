@@ -212,6 +212,23 @@ and the historical proof inventory without relabelling or overwrite. A test JAR,
 source resemblance, client build identity or successful GSS authentication does
 not attest that the deployed endpoint runs the qualified patched cohort.
 
+## Unresolved runtime metadata interface
+
+[The exact OpenJDK source audit](research/hdfs-jdk-gss-metadata-20261027.md)
+identifies supported-interface gaps behind stock SaslServer: complete actual
+GSS flags/names and non-exporting protection-key type/size/role observation are
+unavailable as one adequate metadata path. Some public getters/inquiries can
+acquire extra credentials or return secret-bearing key objects. Neither is an
+approved metadata-only workaround.
+
+[The source-only option comparison](research/hdfs-gss-provider-options-20261027.md)
+describes a controlled JDK/provider seam or a new scoped server MIT acceptor
+bridge. These add runtime/artifact or native credential-lifetime boundaries
+beyond a DataNode-only Java patch. [The owner choice](https://github.com/prisena/prisena/issues/830)
+remains open before such a prototype; no new runtime, JNI key handoff, provider
+change or policy relaxation is selected here. Existing strict policy and all
+actual context/record/source/native qualification gates remain unchanged.
+
 ## Excluded component prerequisites
 
 The [component source tree](../spikes/hdfs-dn-coexistence/README.md) now contains
