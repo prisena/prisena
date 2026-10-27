@@ -7,12 +7,12 @@ Preview remains undeclared/None; only Parquet is selected by the default product
 
 ## Current shared-source integration — 2026-10-27
 
-The current working tree merges shared parent
+Natural merge `a57516547470953072b6997016814f9fbc9eede0` integrates shared parent
 `b824a437a2148798b5f7ccd44a20816d8ed66efc` into documentation/source head
 `7597b4169a9658f115f2a2f3b45d61a7635ff4ab` (#815). It includes #798
 (`6b4ca5c39733fdaf5743eaed7f5c7afc507a979e`) and #802
-(`b824a437a2148798b5f7ccd44a20816d8ed66efc`) through that parent. The merge is
-not yet committed; its final commit identity must be recorded after completion.
+(`b824a437a2148798b5f7ccd44a20816d8ed66efc`) through that parent. This is a source-integration checkpoint; it is not a
+qualified ordinary Rust or native artifact.
 The historical `f3260699` inventory below is not the current merged-source hash.
 
 Paimon's caller updates are present in this working source: existing result
