@@ -517,6 +517,7 @@ fn run_probe(
         warnings: vec![],
         query_columns: vec![],
         query_tables: vec![],
+        query_catalog: None,
     };
     let mut session = PaimonSession {
         source_reference: "fixture-source".into(),
