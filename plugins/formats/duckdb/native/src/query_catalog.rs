@@ -168,37 +168,56 @@ pub(super) fn validate_catalog(database: &Database) -> Result<(), AdapterFailure
     preflight(database).map(|_| ())
 }
 
-/// Pure conservative caller construction/validation quote, separate from the
-/// raw/encoded wire limits. Caller prepays it before `query_catalog_hints`.
-pub(super) fn query_catalog_hint_bytes(database: &Database) -> Result<usize, AdapterFailure> {
-    let p = preflight(database)?;
+/// One quote law for the current complete catalog and its frozen ceiling.
+fn hint_construction_bytes(
+    tables: usize,
+    columns: usize,
+    raw_bytes: usize,
+) -> Result<usize, AdapterFailure> {
     let mut bytes = size_of::<DocumentQueryCatalogV1>();
     add(
         &mut bytes,
-        p.tables
+        tables
             .checked_mul(size_of::<DocumentQueryCatalogTableV1>())
             .ok_or_else(refused)?,
     )?;
     add(
         &mut bytes,
-        p.columns
+        columns
             .checked_mul(size_of::<QueryColumnPathV1>() + size_of::<String>())
             .ok_or_else(refused)?,
     )?;
-    add(&mut bytes, p.raw_bytes)?;
+    add(&mut bytes, raw_bytes)?;
     // Generic model validation temporarily builds borrowed BTreeSets. For the
     // pinned Rust1.98 macOS64 layout, 1KiB per entry plus one split/root envelope
     // conservatively covers its key nodes/split overlap. No hint dataset is
     // truncated and no encoded length is mislabeled as a heap measurement.
     add(
         &mut bytes,
-        p.tables
-            .checked_add(p.columns)
+        tables
+            .checked_add(columns)
             .and_then(|n| n.checked_add(1))
             .and_then(|n| n.checked_mul(1024))
             .ok_or_else(refused)?,
     )?;
     Ok(bytes)
+}
+
+/// Closed prior maximum, used before Open capture state is constructed.
+pub(super) fn maximum_query_catalog_hint_bytes() -> Result<usize, AdapterFailure> {
+    hint_construction_bytes(
+        MAX_QUERY_CATALOG_TABLES,
+        MAX_QUERY_CATALOG_COLUMNS,
+        MAX_QUERY_CATALOG_HINT_BYTES,
+    )
+}
+
+/// Pure conservative caller construction/validation quote, separate from the
+/// raw/encoded wire limits. Caller prepays it before `query_catalog_hints` and
+/// retains the original reservation through complete Open encoding/validation.
+pub(super) fn query_catalog_hint_bytes(database: &Database) -> Result<usize, AdapterFailure> {
+    let p = preflight(database)?;
+    hint_construction_bytes(p.tables, p.columns, p.raw_bytes)
 }
 
 pub(super) fn query_catalog_hints(

@@ -2,6 +2,7 @@ import type { LocalPickKind } from "../generated/wire/types";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
 import { formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
+import { openableFormatManifests, opensLocalFile } from "../formats/frontend/targetPresentation";
 /**
  * The command surface the frontend calls, and the module every consumer
  * imports as `api`.
@@ -751,6 +752,22 @@ export const inspectorApi = {
       return mockDelay(removed, 80);
     }
     return native.removeWorkspaceRoot(rootId);
+  },
+
+  /** Generic local-file intent; native recognition chooses among requestable format Opens. */
+  async pickLocalFileOpenSource(
+    openRequestId: string,
+    presentingWindow?: string,
+  ): Promise<PickResult> {
+    const manifests = openableFormatManifests().filter((manifest) => manifest.open.picker === "file");
+    if (isTauri()) return native.pickFileSource(openRequestId, manifests.map((manifest) => manifest.formatId), presentingWindow);
+    // Browser presentation has no native picker; retain one recorded local-file replay.
+    const manifest = manifests.find(opensLocalFile);
+    if (!manifest) throw new Error("No selected plugin opens a local file in this application build");
+    return mockPick(openRequestId, async (): Promise<PickResult> => ({
+      canceled: false,
+      file: freshMockOverview(await browserMockDocumentOverview(manifest.targetKind), null),
+    }), 340);
   },
 
   /**

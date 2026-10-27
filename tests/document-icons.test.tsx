@@ -15,7 +15,7 @@ import {
 } from "../src/components/document/documentIcons";
 import { documentColumnTone } from "../src/components/document/documentColumns";
 import { LEVEL_SLOTS } from "../src/components/primitives/levelTone";
-import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
+import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 import { LEVEL_SLOTS as GENERATOR_LEVEL_SLOTS } from "../scripts/format-plugins";
 import { stylesheet } from "./stylesheet";
 import { documentDetailDrawing } from "../src/components/document/documentValues";
@@ -273,6 +273,22 @@ describe("resolving a drawn slot", () => {
     expect(metricVisual("dataFile", { icon: "parquet", tone: "file" })).toEqual({ icon: "dataFile", tone: "data-file" });
     expect(crumbVisual("columnChunk")).toEqual({ icon: "columnChunk", tone: "level-2" });
     expect(crumbVisual(undefined)).toEqual({ icon: "page", tone: "page" });
+  });
+
+  test("root icon inference preserves an existing Workbench role in either declaration order", () => {
+    // This real declaration reuses a Workbench icon instead of introducing a
+    // new mark. Its target placement must not reclassify that icon globally.
+    expect(PLUGIN_MANIFEST_DUCKDB.open.icon).toBe("dataFile");
+    for (const manifests of [
+      [PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET],
+      [PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_DUCKDB],
+    ]) {
+      const levels = declaredIconLevels(manifests);
+      expect(levels.get("dataFile")).toBe("dataFile");
+      expect(levels.get("parquet")).toBe("file");
+      // Explicit structural level declarations retain their existing policy.
+      expect(levels.get("page")).toBe("level-3");
+    }
   });
 
   test("a plugin's declared levels take the palette slots in order, and nothing else names one", () => {

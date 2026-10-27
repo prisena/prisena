@@ -15,8 +15,10 @@ import type {
   InspectionRoute,
   OpeningTarget,
   SourceOpenPresentation,
+  TargetKind,
   WorkspaceEntryActivationOptions,
 } from "../types";
+import type { PickResult } from "../api/types";
 import { targetKindOfFormat, type FormatId } from "../formats/frontend/catalog";
 import { openableFormatManifests } from "../formats/frontend/targetPresentation";
 import { overviewFileRoute, routeForLatestRevision } from "./inspectionRoute";
@@ -561,34 +563,28 @@ export function useWorkspaceSources({
     t,
   ]);
 
-  /** One native-picker Open of a format a selected plugin presents. */
-  const openFormat = useCallback(async (
-    formatId: FormatId,
-    options?: SourceOpenPresentation,
+  /** The same tracked picker/publication lifetime, with an optional explicit format target. */
+  const openPickedSource = useCallback(async (
+    targetKind: TargetKind | null,
+    pick: (openRequestId: string) => Promise<PickResult>,
   ) => {
-    const manifest = openableFormatManifests().find((candidate) => candidate.formatId === formatId);
-    if (!manifest) {
-      throw new Error(`${formatId} is not in this application build`);
-    }
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
     const openRequestId = startTrackedOpen(
-      { ...EMPTY_OPENING_TARGET, targetKind: manifest.targetKind },
+      { ...EMPTY_OPENING_TARGET, targetKind },
       { kind: "pane", paneId: targetPaneId },
     );
     if (!openRequestId) return;
     try {
-      const picked = await inspectorApi.pickLocalOpenSource(
-        openRequestId, manifest.targetKind, manifest.open.picker, options?.presentingWindow,
-      );
+      const picked = await pick(openRequestId);
       if (picked.canceled || !picked.file) {
         dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
-      if (picked.file.targetKind !== manifest.targetKind) {
-        throw new Error(`${formatId} picker returned another target kind`);
+      if (targetKind !== null && picked.file.targetKind !== targetKind) {
+        throw new Error("The explicit format picker returned another target kind");
       }
       const route = overviewRoute(picked.file);
       if (!await publishOpened({
@@ -614,12 +610,21 @@ export function useWorkspaceSources({
     workspaceRef,
   ]);
 
-  /** The file picker Open: the first presented format whose plugin picks a file. */
+  /** Explicit Start/format commands remain restricted to one format. */
+  const openFormat = useCallback(async (formatId: FormatId, options?: SourceOpenPresentation) => {
+    const manifest = openableFormatManifests().find((candidate) => candidate.formatId === formatId);
+    if (!manifest) throw new Error(`${formatId} is not in this application build`);
+    await openPickedSource(manifest.targetKind, (openRequestId) => inspectorApi.pickLocalOpenSource(
+      openRequestId, manifest.targetKind, manifest.open.picker, options?.presentingWindow,
+    ));
+  }, [openPickedSource]);
+
+  /** Generic File-menu/Workspace intent publishes the native recognizer's actual target. */
   const openFile = useCallback(async (options?: SourceOpenPresentation) => {
-    const manifest = openableFormatManifests().find((candidate) => candidate.open.picker === "file");
-    if (!manifest) throw new Error("No selected plugin opens a file in this application build");
-    await openFormat(manifest.formatId, options);
-  }, [openFormat]);
+    await openPickedSource(null, (openRequestId) => inspectorApi.pickLocalFileOpenSource(
+      openRequestId, options?.presentingWindow,
+    ));
+  }, [openPickedSource]);
 
   /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
   const openGeneratedTarget = useCallback(async (jobId: string, outputId: string) => {

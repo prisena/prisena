@@ -79,8 +79,8 @@ const WORKBENCH_LEVEL_BY_ICON: Partial<Readonly<Record<WorkbenchIconName, Workbe
 type LevelManifest = Pick<(typeof SELECTED_PLUGIN_MANIFESTS)[number], "open" | "levels">;
 
 /**
- * The levels the selected plugins' declarations name: each one's target icon
- * is the file, and each icon of a declared level takes that level's slot,
+ * Target icons supply the file role only when they name no existing role.
+ * Each icon of an explicit declared level takes that level's slot,
  * over the Workbench's own reading of it (Parquet's Page level claims `page`).
  * The generator holds an icon to one slot across plugins.
  */
@@ -89,7 +89,7 @@ export function declaredIconLevels(
 ): ReadonlyMap<string, DocumentLevel> {
   const levels = new Map<string, DocumentLevel>(Object.entries(WORKBENCH_LEVEL_BY_ICON));
   for (const manifest of manifests) {
-    levels.set(manifest.open.icon, "file");
+    if (!levels.has(manifest.open.icon)) levels.set(manifest.open.icon, "file");
     manifest.levels.forEach((level, position) => {
       const tone = levelTone(position);
       if (tone !== null) for (const icon of level.icons) levels.set(icon, tone);

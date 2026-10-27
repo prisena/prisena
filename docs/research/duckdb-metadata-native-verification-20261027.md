@@ -118,7 +118,11 @@ loss/retry and `native-normal-quit.json`. The `cua/` directory retains 127 files
 Only `system-min-accepted`, `light-min-accepted` and `dark-min-accepted` qualify
 the minimum-window captures. Older resize/provisional captures stay historical.
 `generic-menu-parquet-route-excluded.ax.txt` and `wal-refused.*` show an earlier
-incorrect Parquet route and are excluded from DuckDB refusal evidence. The
+Parquet-only picker request from the generic menu. The Host recognized DuckDB,
+but the request lacked a qualified DuckDB Open operation and was refused before
+source admission or Worker dispatch (`formatPluginOperationUnavailable`). No
+Parquet reader parsed that database. These attempts are excluded from DuckDB
+source/WAL-refusal evidence. The
 accepted refusal captures are the explicit `*-declared-refusal*` cases.
 
 The historical 31/1 leaf, 8/1 plugin and five in-process Hosted tests retain

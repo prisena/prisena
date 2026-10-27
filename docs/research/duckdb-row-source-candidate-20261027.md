@@ -1,12 +1,14 @@
 # DuckDB P5 source candidate, 2026-10-27
 
-This is a source checkpoint on the P4 metadata candidate, not row acceptance.
-The plugin declaration remains Open + Metadata Preview. Preview, catalog hints
-and Query provider modules are compiled only by tests; no production adapter
-entry offers them yet. Default Parquet, the engine pins, source lease, native
-dependency, confinement and wire shapes are unchanged.
+This is a declared source candidate on the P4 metadata implementation, not row
+acceptance. The current declaration and adapter wire selected-table Preview,
+schema-qualified Query and complete eligible-table hints beside Open/Metadata
+Preview. New callable Open/hint/row Jobs, actual Hosted rows and the matched
+native application workflow remain unrun. The older test-only component run
+and frontend build below do not qualify activation. Default Parquet, the engine
+pins, source lease, native dependency, confinement and wire shapes are unchanged.
 
-## Source cohorts and stack integration
+## Historical source cohorts and stack integration
 
 Historical source/metadata compilation and review below bind the final old
 source checkpoint `03c94ec06647be6582de312b07328ca32651b4be`. The current stack
@@ -113,7 +115,7 @@ is superseded as a source design. Its proposed ADR-0220 and callback verificatio
 document are removed from this candidate. Their original branch/commit remains
 recoverable; no accepted main decision body or number is changed.
 
-## Verification completed and pending
+## Historical source-only verification
 
 Completed **without Cargo, C++ compilation, linking or test execution**:
 
@@ -143,11 +145,11 @@ new real execution-error/Hosted encoder-entry/native33-column regressions pass
 metadata compilation only. They do not establish an executed red/green test or
 reproduce a native C++ hang.
 
-Required next: resolve/review Cargo.lock against the manifests, run actual locked
-leaf/plugin/Worker tests and strict checks in the natural artifact cohort,
-activate and generate complete adapter/declaration wiring, then perform shared
-selection/workspace/Host/wire/frontend gates and a fresh confined matching
-app/Worker Preview/Query/cancel/retained-Run/source-change/recovery/Quit workflow.
+At that source-only checkpoint, required next steps were lock review, actual
+component/Worker tests and strict checks, activation/generation, shared automated
+gates and a fresh matching confined Preview/Query application workflow. The
+later executed and declared checkpoints below supersede only their stated
+parts; strict/full-selection/actual Hosted and application rows remain pending.
 Native minimum-window and all appearances, FD/lock/scratch retirement, and final
 independent review remain required. Historical P4 components and P3 native
 Parquet results do not qualify this DuckDB row source.
@@ -173,7 +175,8 @@ Its first failure was a test expecting `unsupportedRows` where the leaf's public
 mapping correctly returned `duckdbRowsUnavailable`; the remaining eleven failed
 to acquire the poisoned fixture lock. The batch stopped before SDK/Query
 execution. The expectation is corrected without changing production semantics,
-the fixture mutex or the no-read sentinel; a fresh complete run remains required.
+the fixture mutex or the no-read sentinel. The later successful component run
+below supersedes this failed attempt only for its exact executed scope.
 Local evidence is `.scratch/p5-component-verification-0077af66/`.
 
 The first build attempt had stopped safely on a resource-monitor assertion,
@@ -184,11 +187,106 @@ numeric estimate and all disk/memory thresholds. Its original helper, failed
 attempt and corrected parser verification are retained separately; no historic
 result is rewritten.
 
-Later source adds explicit persisted C API float-bit comparison, typed Preview
+Later source added explicit persisted C API float-bit comparison, typed Preview
 integer/empty/NULL checks and provider/DataFusion-to-shared-IPC scalar checks.
-Those new Rust tests have not executed at this checkpoint. The local IPC test
+Those new Rust tests were still unexecuted at the preceding checkpoint; they
+are included in the later `005e7bb8` component run. The local IPC test
 is not a Worker Query header or Submitted Job proof. The corresponding frontend
 fix preserves `-0` text and original BigInt sort keys; three focused Bun suites
 pass 28 tests and 168 assertions after their failing counterexamples were
-observed. Full frontend checks, the new Rust cases, activation, actual Hosted
-rows and the matched application workflow remain separate gates.
+observed. Full frontend checks, activation, actual Hosted rows and the matched
+application workflow remained separate gates at that point.
+
+
+## Successful pre-activation component checkpoint
+
+Clean `005e7bb81719c5dbf753452fea9fcecb54ad7424`, with the same lock hash above,
+passed the actual leaf 57/one ignored, plugin 32/one ignored, SDK 139 and Query
+75/two ignored: **303 passed, zero failed, four ignored**. Its natural unified
+test build linked all five package executables, including the selected
+Parquet/DuckDB Worker, but the Worker executable was not run. The new scalar
+cases were included. Rust 1.98.1, ARM, minimum macOS 26.0, debug-info zero,
+incremental zero, offline and one Cargo job remain source-bound. No new bundled
+core C++ compilation occurred. Core, autoregistration and owned bridge archives
+rehashed to the recorded P4 artifacts; no fingerprint or artifact substitution
+was used. The exact feature union, archive/test hashes, logs and retained
+nonpasses are local under `.scratch/p5-component-verification-005e7bb8/`.
+
+At that same clean test-only source, `bun run build` with the DuckDB development
+selection passed in 18.429 seconds. This is frontend build evidence, not a
+submitted DuckDB row Job or native application workflow. Neither run qualifies
+strict checks, neutral/Hosted Worker execution, the full feature matrix,
+current Intel/release/native GUI or full native C++ heap/RSS/read-volume bounds.
+
+## Declared source activation and remaining gates
+
+The later working candidate enables `dataPreview` and `query`, selects
+`schemaQualified`, exposes real adapter entrypoints and publishes `Some` catalog
+hints, including an explicitly empty eligible catalog. It uses the existing
+Query feature selection, same typed Host lease and shared Query runtime; it
+adds no DuckDB SQL, write operation, wire mirror or source-parent authority.
+Complete whole-base-table preflight precedes hint ownership and provider
+construction. The whole table must have supported columns and no generated
+column, even when a Query projects fewer columns. Unsupported relations and
+views remain metadata without false callable hints.
+
+These newly callable Open/hints/Preview/Query and real Hosted row tests have
+not executed. The first activated frontend run reported 2,427 passed/five
+failed. A default-environment diagnostic of three suites then reported
+100 passed/two failed: Vite's default-selection check recovered, but two real
+`dataFile` semantic-role collisions remained. They were retained as real
+failures rather than classified as environment-only. Two other declaration assertions
+still described the old metadata-only stage. Synchronizing only those two test
+files then passed 13 tests/88 assertions, preserving the lease, no-writer,
+Query feature and default-Parquet constraints. That result does not fix or
+qualify the separate semantic-role failures. The icon-role correction then
+reproduced both an original failing metric case and a new two-manifest order
+regression before changing production behavior. After the fix, the same three
+default-environment suites passed 103 tests/4,364 assertions. Target-file
+inference now fills an unassigned role; explicit structural levels preserve
+their existing palette precedence. No mark drawing or Color Owner changed.
+Evidence is local under `.scratch/p5-document-icon-fix/` and the separate
+`.scratch/p5-frontend-declaration-sync-005/`. These nonpasses and scoped fixes
+remain preserved. The later complete frontend checkpoint below supersedes
+these frontend nonpasses for its exact source postimages; neither the older
+`005e7bb8` build nor the diagnostic passes qualify actual native row Jobs.
+
+### Activated frontend postimage checkpoint
+
+On the working activation/generic-Open/icon-role source postimages based on
+`005e7bb8`, the default environment (`PRISENA_BUILD_CONFIG` unset) passes the
+complete Bun suite: **2,433 passed, zero failed, 37,822 assertions across 212
+files**, in 45.57 seconds. `bun run build` with
+`build-configs/duckdb-development.json` passes in 17.62 seconds, including
+TypeScript, plugin-import boundaries, Vite and the no-recordings check (nine
+dist files; the existing large-chunk advisory remains). Default-environment
+`format-plugins:check` also passes all 15 generated outputs. No source changed
+between the completed fixes and this checkpoint. This is current frontend and
+generated-declaration consistency evidence, not Rust Job or native execution.
+
+The local evidence directory is
+`.scratch/p5-activated-frontend-precommit-005-v2/`; its `status.json` SHA-256 is
+`a22d3a3222c088e69b2382df3acb2413fb5123ff6bcc7ecd3a2006f70b5e8b09`.
+The logs bind the exact successful commands:
+
+| Local log | Gate | SHA-256 |
+| --- | --- | --- |
+| `0.log` | Full default-environment Bun suite | `59eedc7a29e4e02c091f07cb307f91e546e281bbf5c0468604fe899655944480` |
+| `1.log` | DuckDB-development frontend build | `bc8048439d6d735fa3a480bcc00392c59c66e5a7474915f17484d3ff89a8bd9d` |
+| `2.log` | Generated plugin consistency | `3c52fec0f6def8e244056aa04835f306234c98caed3e4dddf4e0dfc4c4b4e35e` |
+
+The documentation audit at `.scratch/p5-declared-docs/source-identity.json`
+preserves all 7,458 non-Markdown source postimages except the four explicitly
+attributed icon/declaration-test changes, whose final hashes are separately
+recorded. No further non-Markdown source change accompanies this documentation
+checkpoint.
+
+Remaining gates include locked actual entrypoint/Hosted tests with original
+TaskContext/funding and source/value cleanup, strict checks, remaining shared
+selection/workspace/Host/wire checks, and a fresh confined matching app/Worker
+Preview/multi-table Query/cancel/retained-Run/source-change/recovery/Quit workflow.
+Minimum-window/all appearances, FD/OFD/scratch retirement and independent final
+review remain required. Native C++ heap/RSS, decompression and physical read
+volume stay explicitly outside managed Rust/Arrow quotes. ADR-0218 remains
+Proposed; P4's scoped `b99d1001` metadata acceptance remains historical evidence,
+not P5 row or complete resource acceptance.

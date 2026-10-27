@@ -843,6 +843,7 @@ function renderManifests(manifests: readonly PluginManifest[]): string {
       targetShape: manifest.targetShape,
       capabilities: manifest.capabilities,
       functions: manifest.functions,
+      sources: manifest.sources,
       open: manifest.open,
       frontend: manifest.frontend,
       generator: manifest.generator,

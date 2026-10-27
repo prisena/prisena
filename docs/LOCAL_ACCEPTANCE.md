@@ -1826,6 +1826,10 @@ its new Some bindings or Hudi physical W/COW/MOR rows.
 
 ## DuckDB metadata native workflow (2026-10-27)
 
+This is the historical P4 workflow and result at `b99d1001`. The later declared
+P5 Preview/Query candidate has separate unrun gates in the
+[source record](research/duckdb-row-source-candidate-20261027.md).
+
 Use the explicit DuckDB Start action with a disposable closed fixture and the
 `duckdb-development.json` selection. Check schemas, tables/view, complete quoted
 names, columns and grouped constraints through the generic Document; rows,

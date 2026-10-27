@@ -86,7 +86,10 @@ build contracts; consult the ledger when reviewing that migration.
   `duckdb` is the local metadata development plugin
   (`build-configs/duckdb-development.json`), with scoped ARM native metadata
   acceptance at `b99d1001` in `docs/research/duckdb-metadata-native-verification-20261027.md`.
-  Preview/Query and native resource adoption remain separate gates.
+  Its P5 declaration now wires selected-table Preview and schema-qualified
+  Query as unverified source candidates. New Open/Some-hint/row Jobs, actual
+  Hosted entrypoints and native row acceptance remain unrun; consult
+  `docs/research/duckdb-row-source-candidate-20261027.md`.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -97,8 +100,8 @@ build contracts; consult the ledger when reviewing that migration.
   `docs/DUCKDB_PLUGIN_PLAN.md` and `crates/prisena-duckdb/README.md`.
   Proposed ADR-0218 owns the exact bundled/private-C++ candidate and explicit
   unqualified native heap/read boundary. Consult the source-bound native
-  metadata record for completed application checks; Preview/Query and full
-  resource acceptance remain separate.
+  metadata record for completed application checks; current declared rows and
+  full resource acceptance retain separate runtime/native gates.
 - **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
   Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
   Git branch `archive/v1-formats-20260926` with their adoption decisions
