@@ -190,7 +190,7 @@ fn views_generated_columns_and_unsupported_whole_tables_are_never_executed() {
             &|| Ok(()),
         )
         .unwrap_err();
-        assert_eq!(failure.code, "unsupportedRows");
+        assert_eq!(failure.code, "duckdbRowsUnavailable");
     }
 }
 
