@@ -1,13 +1,51 @@
 # Paimon normal-entry PK Query: source-bound verification status — 2026-10-27
 
-**Status: implemented source; current production cohort UNCOMPILED/UNRUN and
-not natively accepted.** This is not a successful build, execution or P5/P6
-completion record. Preview remains undeclared/None; only Parquet is selected by
-the default product.
+**Status: shared-source integration with frontend checks PASS; ordinary
+production Rust remains UNCOMPILED/UNRUN and not natively accepted.** This is not
+a successful ordinary Rust build, Query execution or P5/P6 completion record.
+Preview remains undeclared/None; only Parquet is selected by the default product.
 
-## Bound source and integration
+## Current shared-source integration — 2026-10-27
 
-The source baseline is `f326069999d1acde0b7529589ab99640ea52011f` on
+The current working tree merges shared parent
+`b824a437a2148798b5f7ccd44a20816d8ed66efc` into documentation/source head
+`7597b4169a9658f115f2a2f3b45d61a7635ff4ab` (#815). It includes #798
+(`6b4ca5c39733fdaf5743eaed7f5c7afc507a979e`) and #802
+(`b824a437a2148798b5f7ccd44a20816d8ed66efc`) through that parent. The merge is
+not yet committed; its final commit identity must be recorded after completion.
+The historical `f3260699` inventory below is not the current merged-source hash.
+
+Paimon's caller updates are present in this working source: existing result
+bytes convert to the shared payload carrier; the new optional QueryCatalog field
+remains None and its retained audit refuses an unaudited populated catalog; Query
+calls the shared `FrozenTableInput::bind_current_source` before reader binding.
+This is compatibility with the shared catalog contract, not a Paimon catalog
+capability. The source matcher checks both grants' liveness, exact source
+reference/form/selected metadata and the already-held root-FD device/inode. It
+opens no member and grants no new Task, FD, runtime or credit. Original current
+Job/Task/account, source drain and Required final-fence duties remain separate.
+The listing-only and #775 access observers both forward this same matcher.
+
+Actual checks on this local source integration, reported by the merge owner:
+
+| Command | Actual result |
+| --- | --- |
+| `bun run build` | PASS: frontend type-check/bundle and distribution asset check |
+| `bun test tests` | PASS: 2,418 passed, 0 failed, 37,734 expect() calls |
+| `bun run format-plugins:check` | PASS |
+| `bun run plugin-imports:check` | PASS |
+| `bun run frontend-selection:check` | PASS: selected inclusion/exclusion and no-recordings checks |
+| `cargo fmt --all -- --check` | PASS |
+
+These frontend and generated/import checks do not compile or execute the ordinary
+production Rust cohort. Ordinary Rust build/unit/strict, closed Worker, source/
+artifact/feature/backend binding and paired native checks remain UNRUN. Preview
+and all Paimon local LiveRead profiles remain None. Earlier component and append
+results retain their own sources and are not relabelled for this merge.
+
+## Historical source checkpoint and inventory
+
+The pre-shared-integration source baseline is `f326069999d1acde0b7529589ab99640ea52011f` on
 `codex/paimon-p5-production-query`. Owned checkpoint
 `014329691166cf6e2431aaec43c46d33398b52a5` was followed by natural #775
 `785fb91ffdcbbfb1656acbaeb75a7c82cab00b6f` integration (`39d988ad97f62e1763f31332afbf5146d5339d89`), then #806
@@ -108,6 +146,7 @@ instead of returning a prefix. Their implementation is not execution proof.
 
 | Slice | Current status |
 | --- | --- |
+| Current shared-source integration frontend build/tests and plugin checks | PASS as recorded above; no Rust/native qualification |
 | Current normal native/ordinary Worker build | UNCOMPILED/UNRUN |
 | Current normal native unit/strict, both feature modes | UNRUN |
 | Predecessor frozen PK validation tree: four leaf unit/strict checks | PASS: 163 no-default and 183 metadata-zstd units; both all-target Clippy modes with warnings denied. Leaf component only; does not qualify the changed normal entry |
@@ -137,10 +176,10 @@ payment retirement. A `private_pk_` filter alone misses the ordinary-route tests
 The generated declaration, closed Worker and affected native workflow require
 source/artifact/feature/backend binding before any acceptance is added.
 
-#798 (`9a5128e0daf9196be9e268fb60d3c8dfcd7fd980`) and #802
-(`ba537f732e85c0e7fe0b9bafefdf86021583b5da`) are not yet qualified or naturally
-merged here. The `ddfe2d02…` own-caller carrier/QueryCatalog/current-source patch
-is unapplied. Do not copy a parallel SDK implementation or remove its eventual
-source fence to bypass that dependency. The current source uses its existing
-shared contract; the stronger migration is an explicit follow-up. Nothing in
-this record enables Preview or closes remaining P5/P6/release scope.
+At the historical `f3260699` checkpoint, #798/#802 and the `ddfe2d02…`
+own-caller carrier/QueryCatalog/current-source patch were not applied. That
+dependency state is superseded by the current local source integration above;
+the checkpoint's inventory and its original verification limits remain unchanged.
+The current merge uses the shared SDK implementation and source fence, without
+a parallel Paimon matcher. Nothing in this record enables Preview or closes
+remaining P5/P6/release scope.

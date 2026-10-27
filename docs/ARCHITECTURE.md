@@ -43,12 +43,14 @@ versions and required DV frames, then seals merge output before SQL filtering,
 projection or LIMIT. It uses the same actual Task and original P/W. Values,
 null/offset/slice aliases and schema/error owners keep their original payment;
 source stop/drain, final Required validation and account-zero remain separate.
-The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md)
-marks this changed ordinary cohort UNCOMPILED/UNRUN and not natively accepted;
-old private component and append acceptance evidence is not transferred.
-Preview remains None. The unqualified, unmerged #798/#802 carrier/QueryCatalog/
-current-source migration is a separate follow-up; its own-caller patch has not
-been applied here. P5/P6 remain open in [the plan](PAIMON_PLUGIN_PLAN.md).
+The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
+records the local #798/#802 shared-source integration and Paimon caller updates:
+shared payload carriers, compatibility with the QueryCatalog field while refusing
+an unaudited catalog, and current delegation binding to the original held source.
+Frontend build/tests and plugin checks pass. The changed ordinary Rust cohort is
+UNCOMPILED/UNRUN and not natively accepted; old private component and append
+acceptance evidence is not transferred. Preview remains None. P5/P6 remain open
+in [the plan](PAIMON_PLUGIN_PLAN.md).
 The engine-free wire crate owns the unchanged plugin request types.
 
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
@@ -186,7 +188,8 @@ capture and CSV reading for the development `csv` plugin), `prisena-orc`
 `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
 `prisena-avro` (Avro compatibility and fixture generation), `prisena-delta`
 (bounded JSON replay and optional checkpoint state reconstruction),
-`prisena-hudi` (bounded Java-properties evidence; no snapshot or row authority),
+`prisena-hudi` (bounded Java-properties, timeline names and borrowed v6 commit
+JSON declarations; no snapshot or row authority),
 `prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
 contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), `prisena-plugin-sdk` (what a
@@ -691,20 +694,42 @@ or provider-row admission. ADR-0206 remains Proposed. The
 
 ## Query
 
-Query executes as a Worker Job: read-only DataFusion SQL against the fixed
-table `data`, bound to the Session's exact source revision, with bounded
+The neutral SDK Query binding has two closed layouts. Existing adapters retain
+`QueryTable` through the default `query_binding` hook; database adapters return
+`QueryBinding::Schemas(QueryCatalog)` with bounded owned schema/table components.
+The operation declaration chooses the layout before the actual Query
+TaskContext exists. Schema-qualified mode disables DataFusion's virtual
+`information_schema` so source relations can use that schema without being
+intercepted. The private Worker `query_registration` module owns admission,
+programmatic registration, the one aggregate stop/final-source guard and full
+resolved registration keys. It never sends user SQL to an adapter or creates
+another executor, runtime, memory account or source scope.
+
+At most 256 relations have 1–1,024 UTF-8 byte components; duplicates and partial
+or unrepresentable catalogs fail as a whole, and empty catalogs remain empty.
+Run Table Bindings come from actual logical TableScans including subqueries,
+intersected with catalog/schema/table keys and ordered by registration. Catalog
+wire labels quote each component independently and remain opaque to the UI.
+An optional Rust-owned overview `queryCatalog` supplies the same callable set,
+raw bounded column-path hints and an optional explicit default. Catalog mode
+has no fabricated `data` table or inferred unqualified default; absent defaults
+start `SELECT 1`. The plugin guide owns exact hint/result bounds. This neutral
+implementation grants no native database reader, allocation or row authority.
+
+Query executes as a Worker Job: read-only DataFusion SQL against the Session's
+declared relation layout and exact source revision, with bounded
 results and one producer-owned Run Tab per accepted Run (ADR-0180). The
 request is the Run Input: the SQL and its Capture Profile
 (`captureProfile.runtimeMetrics`, `collect` or `off`); with `off` the executor
 draws the Executed phase without runtime metrics and reads none.
-Beside `data` a plugin may register metadata tables its Session retained,
+In the legacy layout, beside `data` a plugin may register metadata tables its Session retained,
 built only when a plan scans them, in the columns it projects, and read with
 no source I/O (Parquet's `row_groups`, `column_chunks` and `pages`); the Open
 names them with their
 columns for completion, and the Run header names the tables a statement read.
 Since phase P4 of `docs/SIMPLIFICATION_PLAN.md` (2026-09-27) Query is a runtime
-service: a plugin supplies a DataFusion `TableProvider` for its Session
-(`table_provider` on the adapter trait) and the Worker's shared executor owns
+service: a plugin supplies its Session's `QueryBinding`
+(the default hook preserves `table_provider`) and the Worker's shared executor owns
 the `SessionContext`, the read-only guard (one statement, no DDL/DML), the
 frozen settings, row and byte bounds, cancellation and result encoding. The
 result is one framed payload, a JSON header followed by an Arrow IPC stream,
@@ -785,6 +810,18 @@ Safe aliases retain original payment after source quiescence. Covering native
 Session retention is supplied by the optional ADR-0203 publication below;
 Preview policy and table-provider/row adoption remain required. Mechanism tests
 grant none of that row authority.
+
+The frozen native table input can check a fresh delegation through the same
+runtime authority matcher: both live grants, exact Source Reference/form and
+selected metadata, and actual held-directory device/inode. The matcher borrows
+resource-owned descriptor Arcs only for metadata checks and retains none after
+return; source release still retires grant resources while stale authority
+clones exist. Display labels cannot substitute for this identity, and no path,
+member, grant, account or descriptor is acquired by matching. Both native test
+observers forward it, preserving the #775 access observer alongside listing-only
+behavior. Actual Job/Task, Session ownership, source drain and final Required
+fences remain independent. New source/tests are UNCOMPILED_UNRUN; no format
+capability is activated.
 
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
@@ -2098,3 +2135,28 @@ message; the failed capture acquires no Schema payment. Consumer tests and
 requested-Layout checks, full standard/Worker checks and fresh affected native
 regression pass at their recorded sources. The [verification record](research/value-key-guards-verification-20261024.md)
 binds these stages; historical acceptance retains its original source identities.
+
+
+## Shared result-ownership source candidate
+
+ADR-0222's single RetainedValueOwner is acquired from the admitted common Query
+binding before registration/SQL planning and follows schema/Arrow aliases through
+retention and IPC. Binding provider/schema fields precede the guard in Drop order.
+Main's Session Query catalog/layout/registration remains the authority boundary.
+ADR-0224's separate nominal LiveRead fixed writer transfers only encoded bytes and
+its original pure-result permit through AdapterPayload/Runtime/gRPC last alias;
+it retains no Task, source, Scope, issuer or original P/W. One Worker payload
+ledger has64MiB/64-operation Rust operational ceilings, not a source invoice.
+Actual source stop/drain/final Required and local/Query account-zero remain before
+terminal publication. No production format opt-in, dependency, wire DTO, source
+permission or new executor is introduced. This parent slice is source-only and
+its new Rust tests are UNCOMPILED_UNRUN; current automated/native gates must bind
+the final combined source before acceptance.
+
+
+The separate source-only encoding companion uses original P and exact TaskWeak
+through a one-use QueryEncodingScope and existing W admission. Its source-derived
+flat Rows invoice is paid before asking the bounded iterator; input buffers keep
+their original ownership and the final fixed sink keeps a distinct pure-result
+permit. This CPU path mints no source/Job/account authority or production profile.
+New companion Rust tests remain UNCOMPILED_UNRUN on the shared718 graph.

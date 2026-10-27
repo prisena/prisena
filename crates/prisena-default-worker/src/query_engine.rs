@@ -2,30 +2,32 @@
 //!
 //! Every `EngineExecution` operation of every plugin runs here: decode the
 //! `{sql}` request, validate the Job's frozen DataFusion settings against the
-//! operation's Query declaration, register the plugin's Session table as
-//! `data` in a fresh `SessionContext`, and its metadata tables beside it,
+//! operation's Query declaration, register the plugin's admitted Session
+//! binding in its declared layout in a fresh `SessionContext`,
 //! admit only read-only single statements, execute under the Job's
 //! row/batch/cell/payload bounds with cooperative cancellation, let the
 //! plugin validate its source Revision after the plan drained, and encode one
 //! tabular frame of the Results, one Run Evidence segment of the plan phases
 //! and metrics, and the common Run envelope. A plugin supplies only
-//! [`DefaultFormatAdapter::table_provider`]; it never sees SQL. The Host sees
+//! [`DefaultFormatAdapter::query_binding`]; it never sees SQL. The Host sees
 //! only the engine-neutral catalog and Run envelope.
 
-use std::collections::BTreeSet;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::query_registration::{BoundQueryBinding, RegisteredTables};
+#[cfg(test)]
+use crate::query_registration::{check_metadata_tables, register_legacy};
+#[cfg(test)]
 use datafusion::catalog::TableProvider;
-use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::execution::TaskContext;
 use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::{SQLOptions, SessionConfig};
 use futures_util::FutureExt;
+use prisena_format_plugin_contract::QueryTableLayoutV1;
 use prisena_format_plugin_contract::{
     MAX_QUERY_EVIDENCE_PLAN_SECTION_BYTES, MAX_QUERY_EVIDENCE_PLAN_SECTION_MIB,
     OperationDeclarationV1, QUERY_EVIDENCE_CHUNK_BYTES, QUERY_RUN_ENVELOPE_SCHEMA_V1,
@@ -41,7 +43,6 @@ use prisena_format_worker_runtime::{
     EvidenceWriteError, JobExecutionContext, QueryMemoryAccount, QueryRunEvidence,
     SealedEvidenceSegment,
 };
-use prisena_model::document::{MAX_QUERY_TABLES, valid_query_table_name};
 use prisena_model::query_result::{
     ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V3, QueryCaptureProfileV1, QueryRequestV1,
     QueryRunCoverage, QueryRunResultHeaderV3, RuntimeMetricsCapture,
@@ -50,9 +51,9 @@ use prisena_model::run_evidence::{
     PlanEvidenceHeadV1, RUN_EVIDENCE_SCHEMA_V1, RUN_PLAN_PHASE_COUNT_V1, RunEvidenceRecordV1,
     RunPlanArtifactV1,
 };
-use prisena_plugin_sdk::adapter::{
-    DefaultFormatAdapter, MetadataTable, QueryTable, QueryTableRequest, WorkerTimingStage,
-};
+use prisena_plugin_sdk::adapter::{DefaultFormatAdapter, QueryTableRequest, WorkerTimingStage};
+#[cfg(test)]
+use prisena_plugin_sdk::adapter::{MetadataTable, QueryBinding, QueryTable};
 use prisena_plugin_sdk::plugin::DeclaredQuerySetting;
 #[cfg(test)]
 use prisena_plugin_sdk::plugin_support::current_thread_runtime;
@@ -69,6 +70,10 @@ use prisena_query::{
     ExecutionRetentionLimits, ExecutionRunOutput, ExecutionTimingObserver, ExecutionTimingStage,
     PlannedRun, RunOutput,
 };
+
+#[cfg(test)]
+#[path = "query_catalog_tests.rs"]
+mod catalog_tests;
 
 #[cfg(all(test, feature = "plugin-parquet", feature = "query"))]
 #[path = "query_runtime_probes.rs"]
@@ -109,6 +114,12 @@ impl DataFusionSettings {
         snapshot: &QuerySettingsSnapshotV1,
         declared: &[DeclaredQuerySetting],
     ) -> Result<Self, &'static str> {
+        if declared
+            .iter()
+            .any(DeclaredQuerySetting::assigns_table_layout_policy)
+        {
+            return Err("reserved-layout-setting");
+        }
         let mut memory_limit_mib = None;
         let mut disk_spill = None;
         let mut target_partitions = None;
@@ -233,21 +244,29 @@ pub(crate) fn execute_query_job(
     // Worker's blocking adapter thread, outside Runtime::block_on.
     let runtime = query_runtime(settings.executor_threads)?;
     let prepared = runtime
-        .block_on(async { prepare_query_context(&settings, job.query_memory.clone()) })
+        .block_on(async {
+            prepare_query_context_for_layout(
+                &settings,
+                job.query_memory.clone(),
+                query.table_layout,
+            )
+        })
         .map_err(|_| AdapterFailure::new("queryExecutionFailed", "datafusion"))?;
     context.check_cancelled()?;
-    let table = BoundQueryTable(adapter.table_provider(
-        &session_id,
-        QueryTableRequest {
-            window_id,
-            source: job.source.clone(),
-            credential: job.credential.take(),
-            context: context.clone(),
-            task_context: &prepared.task_context,
-            query_runtime: &runtime,
-        },
-    )?);
-    check_metadata_tables(&table.metadata)?;
+    let table = BoundQueryBinding::admit(
+        adapter.query_binding(
+            &session_id,
+            QueryTableRequest {
+                window_id,
+                source: job.source.clone(),
+                credential: job.credential.take(),
+                context: context.clone(),
+                task_context: &prepared.task_context,
+                query_runtime: &runtime,
+            },
+        )?,
+        query.table_layout,
+    )?;
     #[cfg(feature = "query-test-controls")]
     if let Some(control) = test_controls::TestControl::of(&request.sql) {
         table.guard.request_stop();
@@ -429,7 +448,7 @@ pub(crate) fn execute_query_job(
     }
     context.report_progress("complete", 2, Some(2));
     Ok(AdapterResult {
-        private_result: frame.bytes,
+        private_result: frame.bytes.into(),
         published_session_id: None,
         query_run: Some(query_run),
         generation_result: None,
@@ -822,50 +841,26 @@ fn query_capture_outcome(outcome: CaptureOutcome, run_metrics_mib: u64) -> Query
     }
 }
 
-/// The tables a plugin registers beside `data` have lowercase SQL names of
-/// their own, each named once.
-fn check_metadata_tables(tables: &[MetadataTable]) -> Result<(), AdapterFailure> {
-    let mut names = BTreeSet::new();
-    if tables.len() <= MAX_QUERY_TABLES
-        && tables
-            .iter()
-            .all(|table| valid_query_table_name(table.name) && names.insert(table.name))
-    {
-        Ok(())
-    } else {
-        Err(AdapterFailure::new("queryTableInvalid", "query"))
-    }
-}
-
-/// Requests stop before providers/guards are dropped on every early exit.
-/// The runtime still owns and joins actual queued/running work independently.
-struct BoundQueryTable(QueryTable);
-
-impl std::ops::Deref for BoundQueryTable {
-    type Target = QueryTable;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for BoundQueryTable {
-    fn drop(&mut self) {
-        self.0.guard.request_stop();
-    }
-}
-
 /// Created once, before native binding; both planning and execution use it.
 struct PreparedQueryContext {
     context: SessionContext,
     task_context: Arc<TaskContext>,
 }
 
+#[cfg(test)]
 fn prepare_query_context(
     settings: &DataFusionSettings,
     memory: Option<QueryMemoryAccount>,
 ) -> Result<PreparedQueryContext, QueryFailure> {
-    let context = build_context_with_resources(settings, memory).map_err(|error| {
+    prepare_query_context_for_layout(settings, memory, QueryTableLayoutV1::DataWithMetadata)
+}
+
+fn prepare_query_context_for_layout(
+    settings: &DataFusionSettings,
+    memory: Option<QueryMemoryAccount>,
+    layout: QueryTableLayoutV1,
+) -> Result<PreparedQueryContext, QueryFailure> {
+    let context = build_context_with_resources(settings, memory, layout).map_err(|error| {
         QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
     })?;
     let task_context = context.task_ctx();
@@ -906,7 +901,7 @@ impl DrainVerdict {
 #[allow(clippy::too_many_arguments)]
 async fn execute_table_query_with_lifecycle<'a>(
     prepared: PreparedQueryContext,
-    table: &QueryTable,
+    table: &BoundQueryBinding,
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
@@ -920,8 +915,7 @@ async fn execute_table_query_with_lifecycle<'a>(
     let prepare = AssertUnwindSafe(prepare_query_with_resources_async(
         value_owner.clone(),
         prepared,
-        Arc::clone(&table.provider),
-        &table.metadata,
+        |context| table.register(context),
         sql,
         run_id,
         settings,
@@ -990,7 +984,7 @@ struct CaptureSettings<'a> {
 fn settle_query_attempt(
     planned: PlannedTableQuery<'_>,
     verdict: DrainVerdict,
-    table: BoundQueryTable,
+    table: BoundQueryBinding,
     runtime: tokio::runtime::Runtime,
     settings: &CaptureSettings<'_>,
 ) -> Result<SettledQuery, AdapterFailure> {
@@ -1206,7 +1200,7 @@ async fn query_cancelled(context: Option<&JobExecutionContext>) {
     }
 }
 
-fn table_query_failure(table: &QueryTable, error: QueryFailure) -> AdapterFailure {
+fn table_query_failure(table: &BoundQueryBinding, error: QueryFailure) -> AdapterFailure {
     match error {
         QueryFailure::Planning(diagnostic) => {
             AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic)
@@ -1226,7 +1220,7 @@ fn table_query_failure(table: &QueryTable, error: QueryFailure) -> AdapterFailur
 #[allow(clippy::too_many_arguments)]
 async fn execute_table_query(
     prepared: PreparedQueryContext,
-    table: &QueryTable,
+    table: &BoundQueryBinding,
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
@@ -1253,8 +1247,7 @@ pub(crate) async fn execute_query_async(
     let mut planned = prepare_query_with_resources_async(
         None,
         prepared,
-        provider,
-        metadata,
+        |context| register_legacy(context, provider, metadata),
         sql,
         run_id,
         settings,
@@ -1392,8 +1385,7 @@ impl QueryExecutionDiagnostics<'_> {
 async fn prepare_query_with_resources_async<'a>(
     value_owner: Option<prisena_query::RetainedValueOwner>,
     prepared: PreparedQueryContext,
-    provider: Arc<dyn TableProvider>,
-    metadata: &[MetadataTable],
+    register: impl FnOnce(&SessionContext) -> Result<RegisteredTables, QueryFailure>,
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
@@ -1405,19 +1397,7 @@ async fn prepare_query_with_resources_async<'a>(
         runtime_metrics,
     } = resources;
     let context = &prepared.context;
-    let registered = std::iter::once(("data", provider))
-        .chain(
-            metadata
-                .iter()
-                .map(|table| (table.name, Arc::clone(&table.provider))),
-        )
-        .map(|(name, provider)| {
-            context.register_table(name, provider).map_err(|error| {
-                QueryFailure::Execution(format!("Could not register the table {name}: {error}"))
-            })?;
-            Ok(name)
-        })
-        .collect::<Result<Vec<_>, QueryFailure>>()?;
+    let registered = register(context)?;
     // DDL, DML and statements (SET, transactions) are refused before
     // planning completes; DataFusion also accepts only one statement.
     let options = SQLOptions::new()
@@ -1439,7 +1419,7 @@ async fn prepare_query_with_resources_async<'a>(
     if let Some(scope) = sql_scope {
         scope.finish(false);
     }
-    let tables = tables_read(context, dataframe.logical_plan(), &registered);
+    let tables = registered.tables_read(context, dataframe.logical_plan());
     let observed_engine_options = observe_engine_options(context);
     let cooperation = if settings.enforce_batch_size_in_joins {
         ExecutionCooperation::CrossJoins
@@ -1477,34 +1457,6 @@ async fn prepare_query_with_resources_async<'a>(
         tables,
         runtime_metrics,
     })
-}
-
-/// The `registered` Session tables `plan` scans, subqueries included, in
-/// registration order. A scan of another catalog's or schema's table, such
-/// as `information_schema.tables`, is not one of them.
-fn tables_read(context: &SessionContext, plan: &LogicalPlan, registered: &[&str]) -> Vec<String> {
-    let state = context.state();
-    let catalog = &state.config_options().catalog;
-    let mut read = BTreeSet::new();
-    let _ = plan.apply_with_subqueries(|node| {
-        if let LogicalPlan::TableScan(scan) = node {
-            let table = scan
-                .table_name
-                .clone()
-                .resolve(&catalog.default_catalog, &catalog.default_schema);
-            if *table.catalog == *catalog.default_catalog
-                && *table.schema == *catalog.default_schema
-            {
-                read.insert(table.table.to_string());
-            }
-        }
-        Ok(TreeNodeRecursion::Continue)
-    });
-    registered
-        .iter()
-        .filter(|name| read.contains(**name))
-        .map(|name| (*name).to_owned())
-        .collect()
 }
 
 /// Only parser/schema leaves describe SQL and schema already visible to the
@@ -1719,17 +1671,17 @@ fn run_envelope(
 
 #[cfg(test)]
 fn build_context(settings: &DataFusionSettings) -> datafusion::error::Result<SessionContext> {
-    build_context_with_resources(settings, None)
+    build_context_with_resources(settings, None, QueryTableLayoutV1::DataWithMetadata)
 }
 
 fn build_context_with_resources(
     settings: &DataFusionSettings,
     memory: Option<QueryMemoryAccount>,
+    layout: QueryTableLayoutV1,
 ) -> datafusion::error::Result<SessionContext> {
     let mut config = SessionConfig::new()
         .with_batch_size(settings.batch_size as usize)
-        .with_enforce_batch_size_in_joins(settings.enforce_batch_size_in_joins)
-        .with_information_schema(true);
+        .with_enforce_batch_size_in_joins(settings.enforce_batch_size_in_joins);
     if settings.target_partitions > 0 {
         config = config.with_target_partitions(settings.target_partitions as usize);
     }
@@ -1737,6 +1689,9 @@ fn build_context_with_resources(
     for (key, value) in &settings.engine_options {
         options.set(key, if *value { "true" } else { "false" })?;
     }
+    // Apply the closed native layout after every plugin assignment, before
+    // creating the SessionContext and its one actual retained TaskContext.
+    options.catalog.information_schema = layout == QueryTableLayoutV1::DataWithMetadata;
     options.execution.enable_recursive_ctes = false;
 
     let mut runtime = RuntimeEnvBuilder::new();
@@ -1855,6 +1810,44 @@ mod test_controls {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn declared_options_cannot_override_the_layout_of_the_actual_task_context() {
+        for layout in [
+            QueryTableLayoutV1::DataWithMetadata,
+            QueryTableLayoutV1::SchemaQualified,
+        ] {
+            let expected = layout == QueryTableLayoutV1::DataWithMetadata;
+            let mut options = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
+            options.engine_options = vec![("datafusion.catalog.information_schema", !expected)];
+            let actual = prepare_query_context_for_layout(&options, None, layout).unwrap();
+            assert_eq!(
+                actual
+                    .task_context
+                    .session_config()
+                    .options()
+                    .catalog
+                    .information_schema,
+                expected
+            );
+            assert_eq!(
+                actual
+                    .context
+                    .state()
+                    .config_options()
+                    .catalog
+                    .information_schema,
+                expected
+            );
+        }
+        let bypass = DeclaredQuerySetting {
+            engine_keys: &["datafusion.catalog.information_schema"],
+            ..PUSHDOWN
+        };
+        assert_eq!(
+            DataFusionSettings::decode(&settings(), &[bypass]),
+            Err("reserved-layout-setting")
+        );
+    }
     use super::*;
     use datafusion::arrow::array::{StringArray, UInt64Array};
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
@@ -2073,6 +2066,11 @@ mod tests {
                 binding_profile_id: "target.test.v1",
                 guard: Arc::new(Guard(source_changed)),
             };
+            let table = BoundQueryBinding::admit(
+                QueryBinding::Data(table),
+                QueryTableLayoutV1::DataWithMetadata,
+            )
+            .unwrap();
             let mut engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
             engine.disk_spill = false;
             let outcome = current_thread_runtime("test")
@@ -2179,18 +2177,22 @@ mod tests {
                 _lease: lease,
             });
             let weak_values = Arc::downgrade(&values);
-            let table = BoundQueryTable(QueryTable {
-                provider: numbers(8),
-                metadata: vec![],
-                source_revision: "revision-1".into(),
-                revision_id: "revision-1".into(),
-                binding_profile_id: "target.test.v1",
-                guard: Arc::new(Guard {
-                    values: RetainedValueOwner::from_arc(values),
-                    events: Arc::clone(&events),
-                    fail_final,
+            let table = BoundQueryBinding::admit(
+                QueryBinding::Data(QueryTable {
+                    provider: numbers(8),
+                    metadata: vec![],
+                    source_revision: "revision-1".into(),
+                    revision_id: "revision-1".into(),
+                    binding_profile_id: "target.test.v1",
+                    guard: Arc::new(Guard {
+                        values: RetainedValueOwner::from_arc(values),
+                        events: Arc::clone(&events),
+                        fail_final,
+                    }),
                 }),
-            });
+                QueryTableLayoutV1::DataWithMetadata,
+            )
+            .unwrap();
             drop(planning);
             let attempt = runtime.block_on(execute_table_query_with_lifecycle(
                 prepared,
@@ -2289,6 +2291,11 @@ mod tests {
                 binding_profile_id: "target.test.v1",
                 guard: Arc::new(prisena_plugin_sdk::adapter::UnguardedTable),
             };
+            let table = BoundQueryBinding::admit(
+                QueryBinding::Data(table),
+                QueryTableLayoutV1::DataWithMetadata,
+            )
+            .unwrap();
             let mut engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
             engine.disk_spill = false;
             let runtime = query_runtime(engine.executor_threads).unwrap();
@@ -2338,7 +2345,7 @@ mod tests {
             let settled = settle_query_attempt(
                 owner,
                 verdict,
-                BoundQueryTable(table),
+                table,
                 runtime,
                 &CaptureSettings {
                     budget_bytes: DEFAULT_RUN_METRICS_BYTES,
@@ -2385,6 +2392,11 @@ mod tests {
             binding_profile_id: "target.test.v1",
             guard: Arc::new(prisena_plugin_sdk::adapter::UnguardedTable),
         };
+        let table = BoundQueryBinding::admit(
+            QueryBinding::Data(table),
+            QueryTableLayoutV1::DataWithMetadata,
+        )
+        .unwrap();
         let engine = DataFusionSettings::decode(&settings(), &[PUSHDOWN]).unwrap();
         let runtime = query_runtime(engine.executor_threads).unwrap();
         let (owner, verdict) = runtime
@@ -2405,7 +2417,7 @@ mod tests {
         settle_query_attempt(
             owner,
             verdict,
-            BoundQueryTable(table),
+            table,
             runtime,
             &CaptureSettings {
                 budget_bytes: DEFAULT_RUN_METRICS_BYTES,
@@ -2821,6 +2833,11 @@ mod tests {
             binding_profile_id: "target.test.v1",
             guard: Arc::new(prisena_plugin_sdk::adapter::UnguardedTable),
         };
+        let table = BoundQueryBinding::admit(
+            QueryBinding::Data(table),
+            QueryTableLayoutV1::DataWithMetadata,
+        )
+        .unwrap();
         let failure = current_thread_runtime("test")
             .unwrap()
             .block_on(execute_table_query(
@@ -3376,14 +3393,18 @@ mod tests {
                 dropped: active_dropped.clone(),
                 drain: None,
             });
-            let table = QueryTable {
-                provider,
-                metadata: Vec::new(),
-                source_revision: "revision-1".into(),
-                revision_id: "revision-1".into(),
-                binding_profile_id: "target.test.v1",
-                guard,
-            };
+            let table = BoundQueryBinding::admit(
+                QueryBinding::Data(QueryTable {
+                    provider,
+                    metadata: Vec::new(),
+                    source_revision: "revision-1".into(),
+                    revision_id: "revision-1".into(),
+                    binding_profile_id: "target.test.v1",
+                    guard,
+                }),
+                QueryTableLayoutV1::DataWithMetadata,
+            )
+            .unwrap();
             let sql = match case {
                 "empty" => "select id from data where false",
                 "count-zero-columns" => "select count(*) as n from data",
@@ -3409,7 +3430,7 @@ mod tests {
             let settled = settle_query_attempt(
                 planned,
                 verdict,
-                BoundQueryTable(table),
+                table,
                 runtime,
                 &CaptureSettings {
                     budget_bytes: DEFAULT_RUN_METRICS_BYTES,
@@ -3519,27 +3540,31 @@ mod tests {
         let active_dropped = Arc::new(AtomicBool::new(false));
         let calls = Arc::new(AtomicUsize::new(0));
         let armed = Arc::new(AtomicBool::new(false));
-        let table = QueryTable {
-            guard: Arc::new(SettlementStopFault {
-                armed: armed.clone(),
-                inner: EncodingProbeGuard {
-                    owner: Arc::new(EncodingOwner {
-                        schema: provider.schema(),
-                        dropped: consumed.clone(),
-                        working: std::sync::OnceLock::new(),
-                        _payment: planning.reserve(fee).unwrap(),
-                    }),
-                    calls: calls.clone(),
-                    dropped: active_dropped.clone(),
-                    drain: None,
-                },
+        let table = BoundQueryBinding::admit(
+            QueryBinding::Data(QueryTable {
+                guard: Arc::new(SettlementStopFault {
+                    armed: armed.clone(),
+                    inner: EncodingProbeGuard {
+                        owner: Arc::new(EncodingOwner {
+                            schema: provider.schema(),
+                            dropped: consumed.clone(),
+                            working: std::sync::OnceLock::new(),
+                            _payment: planning.reserve(fee).unwrap(),
+                        }),
+                        calls: calls.clone(),
+                        dropped: active_dropped.clone(),
+                        drain: None,
+                    },
+                }),
+                provider,
+                metadata: Vec::new(),
+                source_revision: "revision-1".into(),
+                revision_id: "revision-1".into(),
+                binding_profile_id: "target.test.v1",
             }),
-            provider,
-            metadata: Vec::new(),
-            source_revision: "revision-1".into(),
-            revision_id: "revision-1".into(),
-            binding_profile_id: "target.test.v1",
-        };
+            QueryTableLayoutV1::DataWithMetadata,
+        )
+        .unwrap();
         let (planned, verdict) = runtime
             .block_on(execute_table_query_with_lifecycle(
                 prepared,
@@ -3561,7 +3586,7 @@ mod tests {
             settle_query_attempt(
                 planned,
                 verdict,
-                BoundQueryTable(table),
+                table,
                 runtime,
                 &CaptureSettings {
                     budget_bytes: DEFAULT_RUN_METRICS_BYTES,
@@ -3759,19 +3784,23 @@ mod tests {
             );
             let active_dropped = Arc::new(AtomicBool::new(false));
             let calls = Arc::new(AtomicUsize::new(0));
-            let table = QueryTable {
-                provider,
-                metadata: Vec::new(),
-                source_revision: "funded-revision".into(),
-                revision_id: "funded-revision".into(),
-                binding_profile_id: "target.test.funded.v1",
-                guard: Arc::new(EncodingProbeGuard {
-                    owner,
-                    calls: calls.clone(),
-                    dropped: active_dropped.clone(),
-                    drain: Some(drain),
+            let table = BoundQueryBinding::admit(
+                QueryBinding::Data(QueryTable {
+                    provider,
+                    metadata: Vec::new(),
+                    source_revision: "funded-revision".into(),
+                    revision_id: "funded-revision".into(),
+                    binding_profile_id: "target.test.funded.v1",
+                    guard: Arc::new(EncodingProbeGuard {
+                        owner,
+                        calls: calls.clone(),
+                        dropped: active_dropped.clone(),
+                        drain: Some(drain),
+                    }),
                 }),
-            };
+                QueryTableLayoutV1::DataWithMetadata,
+            )
+            .unwrap();
             let (planned, verdict) = runtime
                 .block_on(execute_table_query_with_lifecycle(
                     prepared,
@@ -3791,7 +3820,7 @@ mod tests {
             let settled = settle_query_attempt(
                 planned,
                 verdict,
-                BoundQueryTable(table),
+                table,
                 runtime,
                 &CaptureSettings {
                     budget_bytes: DEFAULT_RUN_METRICS_BYTES,

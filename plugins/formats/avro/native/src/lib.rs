@@ -89,7 +89,7 @@ struct BlocksRequest {
 
 fn result(private_result: Vec<u8>) -> AdapterResult {
     AdapterResult {
-        private_result,
+        private_result: private_result.into(),
         published_session_id: None,
         query_run: None,
         generation_result: None,
@@ -286,6 +286,7 @@ impl AvroFunctions for AvroAdapter {
                 .as_ref()
                 .map_or_else(|_| Vec::new(), |schema| query_columns(schema)),
             query_tables: Vec::new(),
+            query_catalog: None,
             warnings,
         };
         let session = AvroSession {
@@ -310,7 +311,7 @@ impl AvroFunctions for AvroAdapter {
             .publish(&id, owner, retained, job.read_policy, session)?;
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

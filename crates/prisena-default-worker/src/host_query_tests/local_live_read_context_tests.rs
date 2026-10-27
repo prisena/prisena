@@ -648,7 +648,7 @@ impl DefaultFormatAdapter for LocalAdapter {
         drop(planning);
         drop(session);
         Ok(AdapterResult {
-            private_result: frame,
+            private_result: crate::host_query_tests::mint_test_local_reply(&context, &frame)?,
             published_session_id: None,
             query_run: None,
             generation_result: None,

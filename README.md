@@ -22,16 +22,20 @@ at `2af3261e`. Finite ordinary-append SQL has scoped component, confined Worker
 and [paired native Query acceptance](docs/research/paimon-append-query-native-acceptance-20261027.md)
 at `ed2a1203`; that acceptance remains bound to its append source/artifacts.
 The normal entry point now implements finite primary-key MOR and the narrower
-DV profile, but the [current production cohort](docs/research/paimon-production-pk-query-verification-20261027.md)
-is **UNCOMPILED/UNRUN and not natively accepted**. Preview and the remaining
-P5/P6 scope stay incomplete. The [adapter guide](plugins/formats/paimon/native/README.md)
+DV profile. The [current shared-source integration](docs/research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
+includes #798/#802 and the Paimon caller updates; frontend build/tests and plugin
+checks pass. Its ordinary production Rust cohort remains **UNCOMPILED/UNRUN
+and not natively accepted**. Preview and the remaining P5/P6 scope stay
+incomplete. The [adapter guide](plugins/formats/paimon/native/README.md)
 states the exact supported profiles, refusals and pending gates.
 
 Local read-only Hudi is now planned through that same plugin path
-([execution plan](docs/HUDI_PLUGIN_PLAN.md)). A properties-only Open source
-slice in `hudi-development.json` has scoped local native qualification at
-`c64fb874` ([native record](docs/research/hudi-properties-native-verification-20261026.md)). Timeline/snapshot inspection and COW/MOR Preview/SQL remain
-unfinished. No Hudi write or Generate capability is planned.
+([execution plan](docs/HUDI_PLUGIN_PLAN.md)). The `hudi-development.json` source
+adds bounded active filename/raw metadata inspection, with scoped local native
+qualification at `4fc02769` ([record](docs/research/hudi-active-metadata-native-verification-20261027.md)).
+The earlier properties-only acceptance at `c64fb874` remains separate. Snapshot
+inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate
+capability is planned.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
@@ -131,10 +135,11 @@ capabilities from native acceptance. The default product remains Parquet.
 | Delta Lake (local table directory) | `delta-development.json`: bounded JSON or complete checked checkpoint/base-plus-tail replay; Overview, Schema, History, Files, Metadata, checkpoint members/Bytes and retained state; metadata only. Preview and SQL remain migration stages |
 | Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
 
-Paimon (`paimon-development.json`) adds bounded metadata inspection and an
+Paimon (`paimon-development.json`) adds bounded metadata inspection and a
 finite append Query profile with scoped `ed2a1203` native acceptance and a
-finite normal-entry PK Query implementation whose current cohort is uncompiled,
-unrun and not natively accepted. Preview and final combined stages are tracked in the
+finite normal-entry PK Query implementation. The current shared-source integration
+passes frontend checks; ordinary production Rust and native gates remain unrun.
+Preview and final combined stages are tracked in the
 [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md). Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.

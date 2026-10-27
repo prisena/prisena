@@ -3188,3 +3188,41 @@ fn projection_domain_failure_survives_the_real_host_protocol() {
     let page = hosted.project("parquet.schema.v1", &session, b"{}");
     assert_eq!(page["schemaVersion"], "prisena-document-page-v1");
 }
+
+/// Test-only known fixture reply. Pays the exact current receiver's final
+/// storage before copying and minting; never normalizes production returns,
+/// grants source/Task/P/W or qualifies a native encoder's scratch invoice.
+fn mint_test_local_reply(
+    context: &prisena_format_worker_runtime::JobExecutionContext,
+    bytes: &[u8],
+) -> Result<
+    prisena_format_worker_runtime::AdapterPayload,
+    prisena_format_worker_runtime::AdapterFailure,
+> {
+    use prisena_format_worker_runtime::{AdapterFailure, PayloadMemoryError};
+    use std::io::Write;
+    let failure = |error| {
+        let code = match error {
+            PayloadMemoryError::Capacity => "resultMemoryCapacity",
+            PayloadMemoryError::Canceled => "canceled",
+            PayloadMemoryError::Shutdown => "workerShuttingDown",
+            PayloadMemoryError::Closed | PayloadMemoryError::Foreign => "resultMemoryInvalid",
+            PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
+        };
+        AdapterFailure::new(code, "result")
+    };
+    let receiver = context
+        .live_read_result_receiver()
+        .expect("actual compiled-local fixture receiver");
+    let quote = receiver.encoded_bytes_quote(bytes.len()).map_err(failure)?;
+    let permit = receiver.reserve(quote).map_err(failure)?;
+    let mut writer = receiver
+        .writer(context, permit, bytes.len())
+        .map_err(|e| failure(e.error()))?;
+    writer.write_all(bytes).map_err(|_| {
+        writer
+            .failure()
+            .map_or_else(|| AdapterFailure::new("fixtureWrite", "result"), failure)
+    })?;
+    writer.mint(context).map_err(|e| failure(e.error()))
+}

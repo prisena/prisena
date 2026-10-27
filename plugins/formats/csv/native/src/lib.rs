@@ -764,6 +764,7 @@ impl CsvFunctions for CsvAdapter {
             warnings: warnings.clone(),
             query_columns: query_columns(&schema),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let session = CsvSession {
             source_reference: source.source_reference().to_owned(),
@@ -799,7 +800,7 @@ impl CsvFunctions for CsvAdapter {
         )?;
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(session_id),
             query_run: None,
             generation_result: None,
@@ -890,7 +891,7 @@ impl CsvFunctions for CsvAdapter {
             job.result_policy.payload_bytes,
         )?;
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,
@@ -928,7 +929,7 @@ impl CsvFunctions for CsvAdapter {
         decode::<EmptyRequest>(&request.private_request, "csv-schema")?;
         let session = self.sessions.get(&request.session_id, "csv-schema")?;
         Ok(AdapterResult {
-            private_result: encode_document_page(schema_page(&session))?,
+            private_result: encode_document_page(schema_page(&session))?.into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,
@@ -1189,6 +1190,7 @@ mod tests {
             warnings: Vec::new(),
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         }
     }
 

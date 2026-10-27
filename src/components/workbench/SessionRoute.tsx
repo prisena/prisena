@@ -400,6 +400,8 @@ function FormatFunctionUnavailable({
  * defaults, and the tables its Open stated beside `data`.
  */
 function queryCompletion(session: InspectionSessionBinding, capabilities: FormatCapabilities): SqlCompletionSchema {
+  const catalog = session.document.overview.queryCatalog;
+  if (catalog) return { fields: [], tables: [], catalog };
   const query = capabilities.frontendModule(session.tab.targetKind).query;
   return {
     fields: query ? [...query.queryCompletionFields(session.document)] : [],

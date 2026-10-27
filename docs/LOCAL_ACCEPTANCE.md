@@ -118,7 +118,51 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
-## Hudi properties-only native workflow
+## Hudi active-metadata native workflow
+
+Use `build-configs/hudi-development.json` with a fresh matched app/Worker pair.
+The source adds bounded active metadata to the earlier properties-only Open;
+the record at `c64fb874` below qualifies only that older source. Copy exact H1
+v6/v8/v9 fixtures into disposable directories and retain their source/archive
+bindings. For 6/1 the fixed namespace is `.hoodie`; for 8/2 and 9/2 it is
+`.hoodie/timeline` with absent/default `hoodie.timeline.path`. Unsupported
+profile/path declarations must remain labelled properties-only, never direct I/O.
+
+Overview must say **Active metadata only**, and Snapshot, logical row counts,
+Preview, Query and Generate must remain absent for Hudi. Browse every 16-entry
+active catalog window. Compare native listing order, exact names/UTF-8 hex,
+kind/observed length, requested/completion/action/state filename declarations and
+canonical payload links with captured source. Legacy completion interpretation
+stays absent. A requested marker beside a completed filename remains a separate
+declaration, without implying an unresolved or admitted snapshot.
+
+Browse raw instant windows (at most 8 KiB each), including zero-byte members
+and a member spanning windows, and compare exact original hex/Bytes offsets.
+Pending/completed payload semantics are not interpreted. Unknown noncanonical
+payloads must remain unread; archived history and data files are outside this
+source's capture. Check an absent layout-2 namespace and distinguish wrong-kind,
+symlink/special member, malformed name, per-file/aggregate and entry-limit
+refusals. Failed or canceled Opens publish no Session, and the same Worker must
+recover after source restoration. Old inline evidence stays unchanged after
+source mutation/removal; Open Latest captures fresh evidence and Revision.
+
+Perform actual post-confinement process tests, then paired macOS picker cancel,
+Open/browse/Bytes, error/recovery and source-change checks. Repeat system/light/
+dark and the 400×270 minimum window with keyboard access. Close every File/Run,
+prove source FDs retire on the same live Workers, then normal Quit. Recheck
+Parquet Preview/COUNT/Plan/Profile/Generate in the same selection. Record exact
+commit, artifact/build identities and observations in a new source-bound record;
+this workflow itself is not acceptance and does not complete H2–H6.
+
+The [2026-10-27 active-metadata record](research/hudi-active-metadata-native-verification-20261027.md)
+binds completed scoped qualification to clean source `4fc02769` and its matched
+debug App/Worker: full automated/34-selection checks, actual confined gate,
+v6/v8/v9/raw/Bytes, native themes/minimum window, source-change/refusal/recovery,
+Parquet regression, same-live-process source-FD retirement and normal Quit/reap
+with scratch removal. The later documentation-only merge preserves every
+compiled input. No frozen COW recipe, Hudi Preview/SQL or MOR acceptance follows.
+
+## Historical Hudi properties-only native workflow
 
 The intermediate selection is `build-configs/hudi-development.json`. Run the
 paired native app with `PRISENA_BUILD_CONFIG=build-configs/hudi-development.json
@@ -237,11 +281,14 @@ qualify release distribution or unlisted row profiles.
 
 ### Finite PK Query acceptance pending
 
-The normal finite PK source at `f3260699` is implemented but UNCOMPILED/UNRUN
-and not natively accepted. The [current record](research/paimon-production-pk-query-verification-20261027.md)
-tracks the normal build/Worker/native gates separately from private predecessor
-components and the accepted `ed2a1203` append cohort. Preview remains None;
-this pending section does not record a completed PK workflow.
+The normal finite PK source retains `f3260699` as a historical checkpoint. The
+[current record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
+now records local shared #798/#802 source integration and Paimon caller updates,
+with frontend build/tests and plugin checks passing. The changed ordinary
+production Rust cohort remains UNCOMPILED/UNRUN and not natively accepted.
+Normal build/Worker/native gates stay separate from private predecessor components
+and the accepted `ed2a1203` append cohort. Preview remains None; this pending
+section does not record a completed PK workflow.
 
 ## Opaque-token path encoding regression (2026-10-25)
 
@@ -1636,3 +1683,57 @@ and repaired Host library. All seven
 production lease policies remain None. This verifies the generic mechanism and
 existing caller regression, without DuckDB rows, native resource-profile/C++
 adoption or a new appearance/cancel/Generate/loss/Retry matrix.
+
+
+## Neutral Session Query catalogs: current native caller (2026-10-27)
+
+[The scoped verification record](research/session-query-catalog-verification-20261026.md)
+binds clean `08fc484f` to the fresh signed macOS 27 ARM debug-Host/release-Worker
+pair. Host SHA-256 is
+`d1dc676b6690d36ebb3723ab9ee9b6f69d41b584dddd70e794085b6a011296a5`;
+Worker SHA-256 is
+`aff38624496fbcf57270bfcac6e26a9c9f6ee50875fabcfbae7c209f6483e18b`.
+The selected Worker is bit-identical to its older build; new native observations
+still qualify this integrated source separately.
+
+Actual Open/Preview shows 6,000 rows/12 Row Groups and 0–49. Native SQL observes
+data COUNT 6,000 (26 ms, four phases/255 metric observations), row_groups COUNT
+12 (17 ms/seven observations), four public information-schema bindings
+(9 ms/297 observations) and CROSS JOIN COUNT 72,000 (21 ms/270 observations)
+with exact tablesRead `data,row_groups`. Run 1 remains readable after File
+closure; all four Runs closing releases the same live Host/Worker's source
+FDs from one to zero. Native Cmd+Q leaves Host 51486 and Worker 59219 absent and
+removes the exact scratch (dev 16777232, ino 538189474), with no terminal kill.
+The earlier stale accessibility-helper failure occurred before SQL dispatch
+and is excluded from SQL evidence.
+
+At clean `08fc484f`, workspace 1,861/28 ignored, strict checks, the full
+34-selection Worker matrix (2,303/319 ignored), frontend 2,417/37,709 assertions,
+18 selections and generated/graph checks pass. The unchanged presentation has
+a separate actual 400×270/1280×720 System/Light/Dark 12-case browser record. ADR-0219 accepts only
+the neutral component. This run adds no native SchemaQualified DuckDB reader,
+source/allocation profile or DuckDB rows. Cancel/loss/Retry coverage remains
+separate; later DuckDB stages remain required.
+
+The same `08fc484f` pair also passes a real 400×270-point native window run
+(800×540 pixels at 2×): System/Light/Dark Parquet binding help stays bounded,
+keyboard focus is visible and Escape returns to the button. Native minimum-size
+CROSS JOIN COUNT is 72,000 with four phases/270 observations. File closure
+retains the result and source FD 1; final Run closure leaves the same live Host
+23767/Worker 25337 at FD 0. Native Cmd+Q removes both and the exact scratch
+(dev 16777232, ino 538281283), observed through its actual Host directory FD.
+The 28-file evidence manifest is
+`.scratch/p3-native-20261026/current08fc/native-min/files.json`. This qualifies
+legacy Parquet presentation only, not a dynamic native DuckDB catalog.
+
+Later integration of fixed main `4ba666f0` preserves HDFS documentation/excluded
+proofs and Hudi active metadata. The recorded audit finds 5,454 shared
+shipping/build/wire/dependency entries unchanged from `08fc484f`; their full
+suite and native evidence remain bound to that source. The new Hudi test
+Overview needs only `query_catalog: None`. At clean `2cd76563`, affected Hudi
+unit tests pass 25, selected Worker Hudi tests pass 11 with one explicitly
+ignored spawned-Worker gate, and both all-target strict checks pass. Affected
+frontend/build/generated checks pass separately. The
+[verification record](research/session-query-catalog-verification-20261026.md#later-main-coexistence-and-affected-hudi-checks)
+preserves the initial compile nonpass, exact commands and audit scopes; this
+integration is not labelled as a new full matrix or paired native run.

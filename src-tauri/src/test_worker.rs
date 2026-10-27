@@ -81,7 +81,7 @@ fn query_with_evidence(
         interrupted_run: None,
     })?;
     Ok(AdapterResult {
-        private_result: QUERY_RESULTS.to_vec(),
+        private_result: QUERY_RESULTS.to_vec().into(),
         published_session_id: None,
         query_run: Some(run),
         generation_result: None,
@@ -228,7 +228,7 @@ impl FormatWorkerAdapter for LifecycleTestAdapter {
             .map_err(|_| AdapterFailure::new("adapterState", "session"))?
             .insert(session_id.clone());
         Ok(AdapterResult {
-            private_result: br#"{"overview":"complete"}"#.to_vec(),
+            private_result: br#"{"overview":"complete"}"#.to_vec().into(),
             published_session_id: Some(session_id),
             query_run: None,
             generation_result: None,
@@ -248,7 +248,7 @@ impl FormatWorkerAdapter for LifecycleTestAdapter {
             return Err(AdapterFailure::new("unknownSession", "session"));
         }
         Ok(AdapterResult {
-            private_result: br#"{"kind":"structure","items":["retained"]}"#.to_vec(),
+            private_result: br#"{"kind":"structure","items":["retained"]}"#.to_vec().into(),
             published_session_id: None,
             query_run: None,
             generation_result: None,

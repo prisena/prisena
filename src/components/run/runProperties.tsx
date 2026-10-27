@@ -167,7 +167,7 @@ function boundsGroup(run: QueryRun, t: Translate, formats: Formats): PropertiesG
   };
 }
 
-/** The Session tables the statement read: the file's rows (`data`) or the metadata beside them. */
+/** Opaque labels of the registered source relations the actual plan read. */
 function tablesGroup(run: QueryRun, t: Translate): PropertiesGroup {
   return {
     key: "run/tables",

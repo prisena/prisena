@@ -458,7 +458,7 @@ impl DefaultFormatAdapter for Probe {
         context.admit_read_completion()?;
         self.sessions.publish_covered(publication)?;
         Ok(AdapterResult {
-            private_result: b"{}".to_vec(),
+            private_result: b"{}".to_vec().into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

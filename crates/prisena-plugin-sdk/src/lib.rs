@@ -27,6 +27,7 @@ pub mod adapter;
 pub mod blocking_source;
 pub mod catalog;
 pub mod document_support;
+pub mod encoding_scope;
 #[cfg(test)]
 mod funding_test_alloc;
 pub mod local_context;
@@ -38,6 +39,7 @@ pub mod query_funding;
 mod query_funding_driver;
 #[cfg(feature = "remote")]
 pub mod remote_store;
+pub mod rows_frame_funding;
 pub mod session_admission;
 pub mod session_store;
 pub mod tabular_frame;

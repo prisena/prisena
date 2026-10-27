@@ -31,12 +31,15 @@ through the current generic path
 ([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
 The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
 COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
-An intermediate Open-only source captures and presents the literal local
-`hoodie.properties` as bounded inline properties/original-byte pages. This
-source has scoped properties-only native qualification at `c64fb874`
-([native record](research/hudi-properties-native-verification-20261026.md)) and proves no table validity,
-timeline, snapshot, active-file inventory, Preview or Query. Writes, Generate,
-remote stores, catalogs and default inclusion are deferred.
+The intermediate Open-only source presents literal local `hoodie.properties`,
+bounded active filename declarations and original-byte pages. The new fixed
+active namespace/raw capture has scoped native qualification at `4fc02769`
+([record](research/hudi-active-metadata-native-verification-20261027.md));
+it performs no transition or payload-semantic reduction. The older properties-only
+native qualification at `c64fb874` remains separately scoped
+([native record](research/hudi-properties-native-verification-20261026.md)).
+Neither establishes table validity, a snapshot, active-file inventory, Preview
+or Query. Writes, Generate, remote stores, catalogs and default inclusion are deferred.
 
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
@@ -86,11 +89,12 @@ profile and explicit row refusals. Normal `create()` now selects finite append
 or PK admission from the captured Schema. The finite MOR profile includes typed
 partition groups, one BIGINT user sequence and admitted field-ID mappings; DV is
 restricted to unpartitioned/internal-sequence/same-Schema files with no active L0.
-This [production source cohort](research/paimon-production-pk-query-verification-20261027.md)
-is implemented but UNCOMPILED/UNRUN and not natively accepted. Private predecessor
-components and the `ed2a1203` append record do not qualify the changed ordinary
-route. Preview, broader P5/P6 profiles and final read-only acceptance remain
-incomplete. Parquet remains the only default product, and no official Paimon
+This [production source integration](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
+now includes shared #798/#802 and Paimon caller updates. Frontend build/tests and
+plugin checks pass; the ordinary Rust cohort remains UNCOMPILED/UNRUN and not
+natively accepted. Private predecessor components and the `ed2a1203` append record
+do not qualify the changed ordinary route. Preview, broader P5/P6 profiles and
+final read-only acceptance remain incomplete. Parquet remains the only default product, and no official Paimon
 core/provider is selected as an application dependency.
 
 Help a technically experienced data engineer answer three questions without
@@ -329,7 +333,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline properties and captured raw/Bytes windows | Properties-only development source (`hudi-development.json`); application/native qualification pending, no table validity, timeline, snapshot, Preview, Query or Generate |
+| `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); scoped local native qualification at `4fc02769`, no table validity, snapshot, Preview, Query or Generate |
 | `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 | `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
 
@@ -379,6 +383,15 @@ Worker delivery; it is not implemented. Exact checked dependencies, algorithm
 admission, source contracts, credential integration/proof and native
 Open/Preview/SQL acceptance remain gated in the
 [HDFS decision map](https://github.com/prisena/prisena/issues/752).
+
+A separately authorized [service-ticket GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
+proved finite protected native range reads with a controlled DataNode patch.
+It explores a replacement for token-only Worker delivery. Stock-server
+compatibility, immutable per-Job configuration, source authority, budgets/drain
+and application adoption remain unresolved; the prototype adds no product capability.
+The [HDFS implementation plan](HDFS_IMPLEMENTATION_PLAN.md) tracks the remaining
+named decisions, staged changes and source/native acceptance gates. It records
+future work and adds no implemented capability.
 
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;

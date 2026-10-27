@@ -272,6 +272,16 @@ fn validate_manifest_agreement(
         ));
     }
     let engine_settings = prisena_plugin_sdk::plugin_support::datafusion_setting_descriptors();
+    if manifest
+        .query_settings
+        .iter()
+        .any(prisena_plugin_sdk::plugin::DeclaredQuerySetting::assigns_table_layout_policy)
+    {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "query-layout-setting",
+        ));
+    }
     if manifest.query_settings.iter().any(|setting| {
         engine_settings
             .iter()
@@ -292,6 +302,17 @@ fn validate_manifest_agreement(
             }
         }))
         .collect::<Vec<_>>();
+    if contribution
+        .operations
+        .iter()
+        .filter_map(|operation| operation.operation.query.as_ref())
+        .any(|query| query.table_layout != manifest.query_table_layout)
+    {
+        return Err(CatalogError::new(
+            CatalogErrorCode::ManifestMismatch,
+            "query-table-layout",
+        ));
+    }
     if contribution
         .operations
         .iter()
@@ -576,6 +597,7 @@ mod tests {
     const RECOGNIZE: DeclaredFunction = declared("parquet.recognize", OperationClassV1::Control);
 
     const MANIFEST: PluginManifest = PluginManifest {
+        query_table_layout: prisena_format_plugin_contract::QueryTableLayoutV1::DataWithMetadata,
         id: "lifecycle",
         format_id: "parquet",
         target_kind: "parquetFile",
@@ -597,6 +619,24 @@ mod tests {
 
     #[test]
     fn manifests_cannot_shadow_executor_threads_or_change_engine_bounds() {
+        let mismatched_layout = PluginManifest {
+            query_table_layout: prisena_format_plugin_contract::QueryTableLayoutV1::SchemaQualified,
+            ..MANIFEST
+        };
+        let layout_contribution = contribution();
+        let layout_functions = layout_contribution
+            .functions
+            .iter()
+            .map(|function| (function.function_id.as_str(), function))
+            .collect();
+        let failure = validate_manifest_agreement(
+            &layout_contribution,
+            &layout_functions,
+            &mismatched_layout,
+        )
+        .unwrap_err();
+        assert_eq!(failure.code, CatalogErrorCode::ManifestMismatch);
+        assert_eq!(failure.subject, "query-table-layout");
         let reserved = PluginManifest {
             query_settings: &[prisena_plugin_sdk::plugin::DeclaredQuerySetting {
                 key: "executorThreads",

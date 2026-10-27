@@ -1,0 +1,30 @@
+{
+  "scope": "fixed-message-template metadata only; all original token identifier/password/remote-address fields discarded",
+  "case": "invalid-block-token",
+  "caseWindowUnix": [
+    1793028912.591359,
+    1793028912.6717792
+  ],
+  "matchingServerEvents": [
+    {
+      "timestampUtc": "2026-10-26T15:35:12.658000+00:00",
+      "timestampUnix": 1793028912.658,
+      "operation": "READ_BLOCK",
+      "fixedLogPrefix": "Block token verification failed",
+      "incorrectTokenPasswordTemplate": true
+    }
+  ],
+  "sourceBoundInterpretation": "The exact unmodified DataXceiver.checkAccess logs this fixed prefix only in its catch(InvalidToken) branch, after blockPoolTokenSecretManager.checkAccess. The incorrect-password suffix maps to BlockTokenSecretManager token-password comparison; no literal exception-class logging is claimed.",
+  "sourceCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java#L1451",
+  "inspectedSourceSha256": "f3a782585c96578906f26a1d8264a2d135c9ce4fdf9d15e4da6e33b4bc7da796",
+  "unmodifiedClassWitness": {
+    "classResource": "org/apache/hadoop/hdfs/server/datanode/DataXceiver.class",
+    "classSha256": "55c4f9418cdb4fafece5a606a1b2a1f824daa6df4376a26273d8f8a920fe14d2",
+    "jarPath": "/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+    "jarSha256": "d4521ec634ad4dec8cb6d9a0f187763854191eccb6763eccc642df90e9940982",
+    "jarSha256Source": "prior exact-image provider-artifact-sha256 record; no class hash is labelled as a JAR hash"
+  },
+  "correctedEarlierSearchLimit": "earlier class-name-only scan missed this WARN message because it omits the exception class; retained earlier records remain literal observations",
+  "authenticatedBlockOpResponseStatusObserved": false
+}

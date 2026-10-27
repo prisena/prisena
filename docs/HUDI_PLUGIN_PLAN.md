@@ -38,7 +38,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | --- | --- | --- | --- |
 | H0 | Scope ADR, this plan, current-document routing, persistent goal | Facts, relative links, unchanged historical ADR bodies, diff check and independent review | Merged [#741](https://github.com/prisena/prisena/pull/741), reviewed |
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
-| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). Actual native closed COW recipe and row stages remain unfinished |
+| H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2e active namespace/raw capture has scoped exact-source full automated/confined/native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)); H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). Actual native closed COW recipe and row stages remain unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
 | H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Planned |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
@@ -245,6 +245,32 @@ probe or old acceptance is relabelled as new native evidence.
   binds source/logs and the [leaf guide](../crates/prisena-hudi/TIMELINE.md)
   owns the profile. No native directory capture, payload, snapshot selection or
   row authority is added; H2's semantic/capture work remains incomplete.
+
+- H2d adds pure bounded v6 commit/replacecommit JSON declarations in
+  [#762](https://github.com/prisena/prisena/pull/762), source `47281367`,
+  squash merge `384af331` with an identical qualified tree.
+  The fixed staged decoder and neutral shared JSON extensions preserve baseline
+  APIs and tests; Hudi 56, JSON 21 and unchanged Paimon 51 units, strict focused
+  checks, source/fixture bindings and independent review pass. Full locked workspace checks pass: 1,715 tests (including one doc test),
+  zero failures and 24 ignored, strict workspace/all-targets Clippy and format.
+  No source, snapshot or row authority is granted.
+- The next active-metadata source uses only literal `.hoodie` / `.hoodie/timeline`
+  with fixed declared profiles. It retains complete bounded namespace evidence
+  and selected raw payloads, without payload interpretation or state reduction.
+  Initial focused native 25 units pass, including Document shape/window/hex
+  evidence and requested-Layout/cancellation prefixes. Actual factory Host
+  checks cover nonempty v6/v8/v9 sources and unsafe/limit/recovery cases.
+  Clean source `4fc02769` passes full workspace 1,862/0 (28 ignored), strict
+  workspace/all-targets, Bun 2,406/0, frontend/generated/wire/Host gates and all
+  34 Worker selection tests/strict checks. An actual confined matched Worker
+  passes 1/0. The packaged native pair passes v6/v8/v9/raw/Bytes, empty and
+  8,193-byte windows, System/Light/Dark at native 400×270, source-change
+  refusals and same-Worker recovery/release, Parquet Preview/COUNT/Plan/Profile/
+  read-only/cancel/recovery/Generate regression and normal Quit/reap with scratch
+  cleanup. The [new record](research/hudi-active-metadata-native-verification-20261027.md)
+  binds source/artifacts and all scope limits; older properties-only evidence and
+  unqualified shared-target attempts are not reused. Later docs-only changes
+  preserve every compiled input. This completes only H2e, not H2/H3–H6.
 
 - H2f adds the source-neutral `cow_selection` module: completed state grouping,
   narrow v6 COW UPSERT/overwrite reduction and immutable owned source locators.

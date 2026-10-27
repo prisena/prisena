@@ -10,7 +10,9 @@ The later [exact-source native record](../../../../docs/research/paimon-append-q
 passes spawned confinement and paired native Query at `ed2a1203`.
 Normal `create()` now implements the finite PK Query route described below.
 Its [current production cohort](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
-is **UNCOMPILED/UNRUN and not natively accepted**. The earlier append record
+now includes the local shared #798/#802 source integration and Paimon caller
+updates, with frontend build/tests and plugin checks passing. Its ordinary Rust
+cohort is **UNCOMPILED/UNRUN and not natively accepted**. The earlier append record
 remains bound to `ed2a1203`, not this changed ordinary route. Preview still has
 no declaration, every local LiveRead profile remains None, and P5/P6 are open.
 
@@ -274,16 +276,23 @@ runtime enters durable values. Stop/drain/table activity, original Required
 final verification, completion and actual account-zero remain separate gates.
 Source-derived quotes and source code are not allocator/backend/native proof.
 
-Normal builds and tests for this changed cohort have not run. Native89 and
-Worker24 are predecessor private-frozen component results. The predecessor's frozen PK validation tree passed 163 no-default and 183
+Frontend build/tests and plugin checks pass on the current shared-source
+integration. Ordinary Rust builds and tests for this changed cohort have not run.
+Native89 and Worker24 are predecessor private-frozen component results. The predecessor's frozen PK validation tree passed 163 no-default and 183
 metadata-zstd leaf units plus both all-target Clippy modes with warnings denied.
 Those current leaf-source results qualify its leaf component, not this changed
 normal entry; the pure #806 cohort keeps its independent binding.
 Normal unit/strict/Worker, actual confined Worker and paired App Query/FD/cancel/
 recovery/Quit plus append/Parquet regressions remain required. The
 [source-bound record](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
-keeps those statuses separate. #798/#802 remain unqualified/unmerged; their
-carrier/QueryCatalog/current-source own-caller patch is not applied here.
+keeps those statuses separate. The current local merge integrates shared
+#798/#802 and the Paimon caller updates: shared payload conversion, absent or
+explicitly refused unaudited QueryCatalog, and `bind_current_source` before
+Query binding. The matcher compares the fresh grant with the original reference,
+form, selected metadata and held root-FD device/inode; it creates no FD or credit.
+Current Job/Task/account and final Required fences remain independent duties.
+This source integration grants no Paimon catalog, Preview or local LiveRead
+capability and is not Rust/native qualification.
 
 ## Verification and remaining gates
 

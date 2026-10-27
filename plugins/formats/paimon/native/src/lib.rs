@@ -207,8 +207,8 @@ fn row_refusal_subject(reason: append_sources::RowRefusal) -> &'static str {
 
 fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
     // Only data is registered. Column hints own exact name copies, audited
-    // below; a future metadata table needs its own storage/coherence audit.
-    if !overview.query_tables.is_empty() {
+    // below; metadata tables/catalogs need their own storage/coherence audit.
+    if !overview.query_tables.is_empty() || overview.query_catalog.is_some() {
         return None;
     }
     let mut bytes = size_of::<DocumentOverviewV1>()
@@ -339,7 +339,7 @@ fn request<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<
 }
 fn result(private_result: Vec<u8>) -> AdapterResult {
     AdapterResult {
-        private_result,
+        private_result: private_result.into(),
         published_session_id: None,
         query_run: None,
         generation_result: None,
@@ -496,6 +496,7 @@ impl PaimonFunctions for PaimonAdapter {
             warnings,
             query_columns: query_column_hints(&rows, &inspection)?,
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let document = document::open(&inspection, &overview)?;
         let private_result = encode_open_document(overview.clone(), document)?;
@@ -549,7 +550,7 @@ impl PaimonFunctions for PaimonAdapter {
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,
@@ -574,6 +575,7 @@ impl PaimonFunctions for PaimonAdapter {
         {
             return Err(AdapterFailure::new("sessionSourceMismatch", "paimon-query"));
         }
+        session.source.bind_current_source(authority)?;
         // bind admits P from the runtime's exact Task, audits the held recipe,
         // and verifies Required members before any physical range read.
         append_read::bind(session, request)
@@ -642,6 +644,7 @@ mod tests {
             warnings: vec![WARNING.into()],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let before = overview_retained_bytes(&overview).unwrap();
         overview.source_path.reserve(1024);
@@ -663,6 +666,20 @@ mod tests {
                 name: "unaudited".into(),
                 columns: vec![],
             });
+        assert!(overview_retained_bytes(&overview).is_none());
+        overview.query_tables = Vec::new();
+        overview.query_columns.clear();
+        assert!(overview_retained_bytes(&overview).is_some());
+        overview.query_catalog = Some(prisena_model::document::DocumentQueryCatalogV1 {
+            tables: vec![prisena_model::document::DocumentQueryCatalogTableV1 {
+                relation: prisena_model::document::QueryRelationV1 {
+                    schema: "public".into(),
+                    table: "unadmitted".into(),
+                },
+                columns: Vec::new(),
+            }],
+            default_table: None,
+        });
         assert!(overview_retained_bytes(&overview).is_none());
     }
 }
