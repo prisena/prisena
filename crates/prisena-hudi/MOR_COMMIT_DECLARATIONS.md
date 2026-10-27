@@ -85,14 +85,30 @@ Missing/null/empty baseFile remains a log-only declaration, requiring later Rows
 refusal or independent qualification. Base paths continue through the old COW
 stat validator and refuse non-null MOR members/numerics in this initial profile.
 
-Unknown root/stat fields and extraMetadata other than schema are retained as
-explicit `UnadmittedField` spans. Non-null CDC/temp/previous-base controls,
-nonzero or nonnumeric delete/error/compaction-related counters, unknown/missing
-operations, and true/missing/null compacted declarations are likewise unadmitted.
-Known numeric/time/runtime metrics otherwise remain opaque original Index
-fields, never statistics or row counts. The four inventoried operation spellings
-are preserved declarations, not permission to apply their row/delete semantics.
-No consumer may bypass future semantic admission using an empty unadmitted list.
+Unknown root/stat fields and extraMetadata other than schema remain explicit
+`UnadmittedField` spans, with one operation-scoped declaration exception: the
+optional `_hoodie.spark.sql.writes.prepped` marker must be the decoded JSON string
+`"true"` under the already supported `UPSERT_PREPPED` or `DELETE_PREPPED` operation.
+Other types/values or operations remain unadmitted. This is the original Spark
+writer's prepped-input provenance, not record-location, row or deletion authority
+([pinned DataSourceOptions.scala, lines322–325](https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-spark-datasource/hudi-spark-common/src/main/scala/org/apache/hudi/DataSourceOptions.scala#L322-L325)).
+Only a Log stat under `DELETE_PREPPED` may declare a nonzero `numDeletes`, using the
+same strict unsigned `u64` number-token grammar as other projected unsigned
+values. Its exact token stays solely in the original Index; it does not assert
+an observed row/delete count or replace actual W Delete-block/body validation.
+The original writer independently performs deletes after reading the prepped flag
+([pinned HoodieSparkSqlWriter.scala, lines362–398](https://github.com/apache/hudi/blob/5b0d67bc79852b16eb8de12e74c8087abba13bb3/hudi-spark-datasource/hudi-spark-common/src/main/scala/org/apache/hudi/HoodieSparkSqlWriter.scala#L362-L398)).
+Both exceptions use the same metered projection passes and prior full replay
+payment; duplicate decoded fields still fail in the original JSON grammar.
+Non-null CDC/temp/previous-base controls, nonzero or nonnumeric other
+error/compaction-related counters, nonzero delete counts for any other operation
+or Base stat, unknown/missing operations, and true/missing/null compacted
+values remain unadmitted. Known numeric/time/runtime metrics otherwise remain
+opaque original Index fields, never statistics or row counts. The four operation
+spellings remain declarations, not permission to apply their row/delete semantics.
+The original native snapshot oracles remain UPSERT updates and DELETE_PREPPED
+deletes; this marker rule adds no native UPSERT_PREPPED acceptance claim.
+No consumer may bypass semantic/body admission using an empty unadmitted list.
 
 ## Fixed limits and constructor ownership
 

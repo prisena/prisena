@@ -220,6 +220,14 @@ fn unsigned<E, F: FnMut() -> Result<(), E>>(
     let Some(id) = super::field(i, parent, name, m)? else {
         return Ok(Declaration::Absent);
     };
+    unsigned_value(i, id, name, m)
+}
+fn unsigned_value<E, F: FnMut() -> Result<(), E>>(
+    i: &Index<'_>,
+    id: usize,
+    name: &'static str,
+    m: &mut Meter<F>,
+) -> Result<Declaration<u64>, Error<E>> {
     let source = span(i, id);
     if source.kind == Kind::Null {
         return Ok(Declaration::Null { source });
@@ -301,9 +309,18 @@ struct Counts {
     logs: usize,
     unadmitted: usize,
 }
+// Stack-only classification of the already decoded original operation. It is
+// not retained, a row operation token, or a second operation-field lookup.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ProjectionOperation {
+    Other,
+    UpsertPrepped,
+    DeletePrepped,
+}
 struct Projection<'i, 'a, 'm, 'o, F> {
     i: &'i Index<'a>,
     instant: &'i str,
+    operation: ProjectionOperation,
     l: &'i Limits,
     m: &'m mut Meter<F>,
     out: Option<&'o mut Output<'a>>,
@@ -366,9 +383,24 @@ impl<'a, E, F: FnMut() -> Result<(), E>> Projection<'_, 'a, '_, '_, F> {
             super::object(i, id, "extraMetadata")?;
             for (key, value) in super::members(i, id) {
                 self.m.charge(1, i.node(key).start)?;
-                if !super::key_is(i, key, "schema", self.m)? {
-                    self.unadmitted(UnadmittedReason::ExtraMetadata, Some(key), value)?;
+                if super::key_is(i, key, "schema", self.m)? {
+                    continue;
                 }
+                // The original writer's prepped-input marker is an optional
+                // string declaration for these two already admitted operations.
+                // It does not establish record locations or delete-body validity.
+                if matches!(
+                    self.operation,
+                    ProjectionOperation::UpsertPrepped | ProjectionOperation::DeletePrepped
+                ) && super::key_is(i, key, "_hoodie.spark.sql.writes.prepped", self.m)?
+                    && i.node(value).kind == Kind::String
+                    // The shared accessor compares decoded JSON text. The kind
+                    // guard above preserves its Text invariant for this value.
+                    && super::key_is(i, value, "true", self.m)?
+                {
+                    continue;
+                }
+                self.unadmitted(UnadmittedReason::ExtraMetadata, Some(key), value)?;
             }
         }
         Ok(())
@@ -663,9 +695,28 @@ impl<'a, E, F: FnMut() -> Result<(), E>> Projection<'_, 'a, '_, '_, F> {
                     "totalRollbackBlocks",
                 ],
             )? {
-                let n = i.node(value);
-                self.m.charge(n.end - n.start + 1, n.start)?;
-                if n.kind != Kind::Number || &i.bytes()[n.start..n.end] != b"0" {
+                let admitted = if self.operation == ProjectionOperation::DeletePrepped
+                    && kind == WrittenMemberKind::Log
+                    && super::key_is(i, key, "numDeletes", self.m)?
+                {
+                    // Reuse the same strict unsigned value grammar, original
+                    // span and Meter. This count is not retained as a row count
+                    // and never replaces W's actual Delete-block validation.
+                    match unsigned_value(i, value, "numDeletes", self.m) {
+                        Ok(Declaration::Value { .. }) => true,
+                        Ok(Declaration::Absent | Declaration::Null { .. })
+                        | Err(Error::Shape {
+                            field: "numDeletes",
+                            ..
+                        }) => false,
+                        Err(error) => return Err(error),
+                    }
+                } else {
+                    let n = i.node(value);
+                    self.m.charge(n.end - n.start + 1, n.start)?;
+                    n.kind == Kind::Number && &i.bytes()[n.start..n.end] == b"0"
+                };
+                if !admitted {
                     self.unadmitted(UnadmittedReason::ControlField, Some(key), value)?;
                 }
                 continue;
@@ -748,6 +799,7 @@ impl<'a, E, F: FnMut() -> Result<(), E>> Projection<'_, 'a, '_, '_, F> {
 fn project<'a, E, F: FnMut() -> Result<(), E>>(
     i: &Index<'a>,
     instant: &str,
+    operation: ProjectionOperation,
     l: &Limits,
     m: &mut Meter<F>,
     out: Option<&mut Output<'a>>,
@@ -755,6 +807,7 @@ fn project<'a, E, F: FnMut() -> Result<(), E>>(
     Projection {
         i,
         instant,
+        operation,
         l,
         m,
         out,
@@ -818,15 +871,21 @@ pub fn decode<'a, E>(
     // Metadata profile classifications are ordinary declarations too. Do not
     // silently treat absent/null/unknown operation or compacted metadata as UPSERT.
     let mut metadata_unadmitted = [None, None];
+    let mut projection_operation = ProjectionOperation::Other;
     if let Some(op) = operation.value() {
         let mut raw = [0; 128];
         let op_raw = super::decoded(*op, &mut raw, &mut m)?;
         m.charge(op_raw.len() * 4 + 1, op.range().start)?;
-        if !["UPSERT", "INSERT", "UPSERT_PREPPED", "DELETE_PREPPED"].contains(&op_raw) {
-            metadata_unadmitted[0] = Some((
-                UnadmittedReason::UnknownOperation,
-                operation.source().unwrap().clone(),
-            ));
+        match op_raw {
+            "UPSERT" | "INSERT" => {}
+            "UPSERT_PREPPED" => projection_operation = ProjectionOperation::UpsertPrepped,
+            "DELETE_PREPPED" => projection_operation = ProjectionOperation::DeletePrepped,
+            _ => {
+                metadata_unadmitted[0] = Some((
+                    UnadmittedReason::UnknownOperation,
+                    operation.source().unwrap().clone(),
+                ));
+            }
         }
     } else {
         metadata_unadmitted[0] = Some((
@@ -856,7 +915,7 @@ pub fn decode<'a, E>(
         }
     }
     let before_projection = m.used;
-    let counts = project(&original, instant, &l, &mut m, None)?;
+    let counts = project(&original, instant, projection_operation, &l, &mut m, None)?;
     let replay_work = m.used - before_projection;
     let extra_count = metadata_unadmitted.iter().flatten().count();
     let unadmitted_count = counts
@@ -892,7 +951,14 @@ pub fn decode<'a, E>(
         logs,
         unadmitted,
     };
-    project(&original, instant, &l, &mut m, Some(&mut output))?;
+    project(
+        &original,
+        instant,
+        projection_operation,
+        &l,
+        &mut m,
+        Some(&mut output),
+    )?;
     for (reason, source) in metadata_unadmitted.into_iter().flatten() {
         m.charge(1, source.range.start)?;
         push(

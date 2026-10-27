@@ -237,6 +237,21 @@ fn query(hosted: &HostedPlugin, session: &str, sql: &str, retained_rows: u64) ->
         ),
         (0, 0, 0)
     );
+    if let Some(recording) = GateRecording::begin("query") {
+        recording.write("query-run.bin", &result.frame);
+        recording.write("query-evidence.bin", &result.segment);
+        // The Host envelope is a typed decoded projection, explicitly labelled;
+        // Results and Run Evidence remain the exact already-claimed bytes.
+        let envelope =
+            query_result_envelope(&result.worker_job_id, result.frame.len(), &result.envelope);
+        recording.write(
+            "query-envelope.decoded.json",
+            &serde_json::to_vec_pretty(&envelope).unwrap(),
+        );
+        recording.write("query.sql", sql.as_bytes());
+        recording.write("host-job.txt", job.as_bytes());
+        recording.write("host-session.txt", session.as_bytes());
+    }
     result
 }
 fn failed_snapshot(hosted: &HostedPlugin, job: &str, expected: &str) -> JobSnapshot {
@@ -417,6 +432,11 @@ fn preview(hosted: &HostedPlugin, session: &str, offset: u64, limit: u64) -> Vec
         ),
         (0, 0, 0)
     );
+    if let Some(recording) = GateRecording::begin("preview") {
+        recording.write("rows.bin", &result.private_result);
+        recording.write("host-job.txt", job.as_bytes());
+        recording.write("host-session.txt", session.as_bytes());
+    }
     result.private_result
 }
 fn preview_window(oracle: &Oracle, frame: &[u8], offset: usize, limit: usize) {

@@ -614,3 +614,361 @@ fn new_log_only_group_and_delete_controls_remain_declarations_not_base_or_row_fa
     );
     assert_eq!(out.log_files.len(), 1);
 }
+
+#[test]
+fn original_trips_delete_prepped_metadata_has_no_unadmitted_semantics() {
+    const ORIGINAL: &[u8] = include_bytes!("../../checks/mor_commit/testdata/05.deltacommit");
+    let limits = Limits::default();
+    let quote = storage_quote::<()>(ORIGINAL.len(), &limits).unwrap();
+    let (result, layout) =
+        allocations(|| decode(ORIGINAL, "20250618054714114", limits, || Ok::<_, ()>(())));
+    let out = result.unwrap();
+    assert_eq!(string(*out.operation.value().unwrap()), "DELETE_PREPPED");
+    assert_eq!(
+        (
+            out.stats.base_writes,
+            out.stats.log_writes,
+            out.stats.log_references
+        ),
+        (0, 1, 1)
+    );
+    assert_eq!(out.writes[0].kind, WrittenMemberKind::Log);
+    assert_eq!(out.writes[0].file_size_in_bytes.value(), Some(&1098));
+    let count = indexed_field_value(&out.original, "numDeletes").unwrap();
+    let marker = indexed_field_value(&out.original, "_hoodie.spark.sql.writes.prepped").unwrap();
+    assert_eq!(count.start..count.end, 342..343);
+    assert_eq!(marker.start..marker.end, 1910..1916);
+    assert_eq!(&ORIGINAL[count.start..count.end], b"3");
+    assert_eq!(&ORIGINAL[marker.start..marker.end], br#""true""#);
+    assert_eq!(layout.reallocations, 0);
+    assert_eq!(layout.requested, out.stats.requested_bytes);
+    assert_eq!(layout.live, retained(&out));
+    assert!(layout.peak <= quote.peak_requested_bytes);
+    let unadmitted = out
+        .unadmitted_fields
+        .iter()
+        .map(|field| {
+            (
+                field.reason,
+                field.key.map(string),
+                field.source.range.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        unadmitted.is_empty(),
+        "original Delete3 metadata must admit without erasing original evidence: {unadmitted:?}"
+    );
+}
+
+// Mutations below are negative/boundary inputs, not additional upstream oracles.
+fn mutated_trips_delete(from: &str, to: &str) -> Vec<u8> {
+    let original = std::str::from_utf8(include_bytes!(
+        "../../checks/mor_commit/testdata/05.deltacommit"
+    ))
+    .unwrap();
+    assert_eq!(original.matches(from).count(), 1);
+    original.replacen(from, to, 1).into_bytes()
+}
+fn run_trips_delete(bytes: &[u8], limits: Limits) -> Result<MorCommitDeclarations<'_>, Error<()>> {
+    decode(bytes, "20250618054714114", limits, || Ok(()))
+}
+fn has_unadmitted(out: &MorCommitDeclarations<'_>, reason: UnadmittedReason, key: &str) -> bool {
+    out.unadmitted_fields
+        .iter()
+        .any(|field| field.reason == reason && field.key.is_some_and(|text| string(text) == key))
+}
+
+#[test]
+fn prepped_marker_requires_exact_true_string_and_an_already_supported_prepped_operation() {
+    const MARKER: &str = "_hoodie.spark.sql.writes.prepped";
+    for (operation, admitted) in [
+        ("UPSERT_PREPPED", true),
+        ("DELETE_PREPPED", true),
+        ("UPSERT", false),
+        ("INSERT", false),
+        ("DELETE", false),
+        ("FUTURE_PREPPED", false),
+    ] {
+        let bytes = mutated_trips_delete("DELETE_PREPPED", operation);
+        // Zero is unchanged for non-DELETE operations; isolate marker admission.
+        let bytes = String::from_utf8(bytes)
+            .unwrap()
+            .replace("\"numDeletes\" : 3", "\"numDeletes\" : 0")
+            .into_bytes();
+        let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+        assert_eq!(
+            !has_unadmitted(&out, UnadmittedReason::ExtraMetadata, MARKER),
+            admitted,
+            "{operation}"
+        );
+        if admitted {
+            assert!(out.unadmitted_fields.is_empty());
+        }
+    }
+    for value in [
+        "false",
+        "true",
+        "null",
+        "0",
+        "\"false\"",
+        "\"True\"",
+        "\"true \"",
+        "{}",
+    ] {
+        let bytes = mutated_trips_delete(
+            "\"_hoodie.spark.sql.writes.prepped\" : \"true\"",
+            &format!("\"{MARKER}\" : {value}"),
+        );
+        let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+        assert!(
+            has_unadmitted(&out, UnadmittedReason::ExtraMetadata, MARKER),
+            "{value}"
+        );
+    }
+    let bytes = mutated_trips_delete(
+        "\"_hoodie.spark.sql.writes.prepped\" : \"true\"",
+        r#""_hoodie.spark.sql.writes.\u0070repped" : "\u0074rue""#,
+    );
+    let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+    assert!(out.unadmitted_fields.is_empty());
+    let value = indexed_field_value(&out.original, MARKER).unwrap();
+    assert_eq!(&bytes[value.start..value.end], br#""\u0074rue""#);
+    // The marker is optional evidence, not a new operation/default constructor.
+    let bytes = mutated_trips_delete(",\n    \"_hoodie.spark.sql.writes.prepped\" : \"true\"", "");
+    assert!(
+        run_trips_delete(&bytes, Limits::default())
+            .unwrap()
+            .unadmitted_fields
+            .is_empty()
+    );
+    let bytes = mutated_trips_delete(
+        "\"_hoodie.spark.sql.writes.prepped\" : \"true\"",
+        "\"unknownExtra\" : \"true\"",
+    );
+    let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+    assert!(has_unadmitted(
+        &out,
+        UnadmittedReason::ExtraMetadata,
+        "unknownExtra"
+    ));
+}
+
+#[test]
+fn delete_prepped_log_count_uses_strict_unsigned_original_token_without_row_authority() {
+    for value in ["0", "3", "18446744073709551615"] {
+        let bytes =
+            mutated_trips_delete("\"numDeletes\" : 3", &format!("\"numDeletes\" : {value}"));
+        let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+        assert!(out.unadmitted_fields.is_empty(), "{value}");
+        let token = indexed_field_value(&out.original, "numDeletes").unwrap();
+        assert_eq!(token.kind, Kind::Number);
+        assert_eq!(&bytes[token.start..token.end], value.as_bytes());
+        // It remains in original JSON only; the declared log's 1098-byte write
+        // extent is independent, and actual Delete body/count is still W work.
+        assert_eq!(out.writes[0].file_size_in_bytes.value(), Some(&1098));
+    }
+    for value in [
+        "null",
+        "true",
+        "\"3\"",
+        "-1",
+        "-0",
+        "3.0",
+        "3e0",
+        "18446744073709551616",
+        "[]",
+    ] {
+        let bytes =
+            mutated_trips_delete("\"numDeletes\" : 3", &format!("\"numDeletes\" : {value}"));
+        let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+        assert!(
+            has_unadmitted(&out, UnadmittedReason::ControlField, "numDeletes"),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn nonzero_delete_count_stays_unadmitted_for_other_operations_base_stats_and_other_controls() {
+    for operation in [
+        "UPSERT",
+        "INSERT",
+        "UPSERT_PREPPED",
+        "DELETE",
+        "FUTURE_PREPPED",
+    ] {
+        let bytes = mutated_trips_delete("DELETE_PREPPED", operation);
+        let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+        assert!(
+            has_unadmitted(&out, UnadmittedReason::ControlField, "numDeletes"),
+            "{operation}"
+        );
+    }
+    let source = std::str::from_utf8(include_bytes!(
+        "../../checks/mor_commit/testdata/04.deltacommit"
+    ))
+    .unwrap()
+    .replace(
+        "\"operationType\" : \"UPSERT\"",
+        "\"operationType\" : \"DELETE_PREPPED\"",
+    )
+    .replacen("\"numDeletes\" : 0", "\"numDeletes\" : 3", 1);
+    let out = decode(
+        source.as_bytes(),
+        "20250618054711154",
+        Limits::default(),
+        || Ok::<_, ()>(()),
+    )
+    .unwrap();
+    assert_eq!(out.stats.base_writes, 3);
+    assert!(has_unadmitted(
+        &out,
+        UnadmittedReason::ControlField,
+        "numDeletes"
+    ));
+    for control in [
+        "totalWriteErrors",
+        "totalLogRecords",
+        "totalLogBlocks",
+        "totalRollbackBlocks",
+    ] {
+        let bytes =
+            mutated_trips_delete(&format!("\"{control}\" : 0"), &format!("\"{control}\" : 1"));
+        let out = run_trips_delete(&bytes, Limits::default()).unwrap();
+        assert!(
+            has_unadmitted(&out, UnadmittedReason::ControlField, control),
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn duplicate_prepped_marker_or_delete_count_still_refuses_before_any_heap_request() {
+    for (from, to) in [
+        (
+            "\"numDeletes\" : 3",
+            "\"numDeletes\" : 3, \"numDeletes\" : 3",
+        ),
+        (
+            "\"numDeletes\" : 3",
+            r#""numDeletes" : 3, "num\u0044eletes" : 3"#,
+        ),
+        (
+            "\"_hoodie.spark.sql.writes.prepped\" : \"true\"",
+            "\"_hoodie.spark.sql.writes.prepped\" : \"true\", \"_hoodie.spark.sql.writes.prepped\" : \"true\"",
+        ),
+        (
+            "\"_hoodie.spark.sql.writes.prepped\" : \"true\"",
+            r#""_hoodie.spark.sql.writes.prepped" : "true", "_hoodie.spark.sql.writes.\u0070repped" : "true""#,
+        ),
+    ] {
+        let bytes = mutated_trips_delete(from, to);
+        let (result, layout) = allocations(|| run_trips_delete(&bytes, Limits::default()));
+        assert!(matches!(
+            result,
+            Err(Error::Json(JsonError::Syntax {
+                kind: JsonSyntax::DuplicateKey,
+                ..
+            }))
+        ));
+        assert_eq!(layout.requests, 0);
+        assert_eq!(layout.reallocations, 0);
+        assert_eq!(layout.live, 0);
+    }
+}
+
+#[test]
+fn original_delete_prepped_exact_work_layout_and_each_reservation_remain_prior_bounded() {
+    let bytes = include_bytes!("../../checks/mor_commit/testdata/05.deltacommit");
+    let full = run_trips_delete(bytes, Limits::default()).unwrap();
+    let mut exact = Limits::default();
+    exact.commit.work_steps = full.stats.work_steps;
+    exact.commit.requested_bytes = full.stats.requested_bytes;
+    let (result, layout) = allocations(|| run_trips_delete(bytes, exact));
+    let out = result.unwrap();
+    assert!(out.unadmitted_fields.is_empty());
+    assert_eq!(layout.requests, 3); // Index + write arena + log arena; no unknowns.
+    assert_eq!(layout.reallocations, 0);
+    assert_eq!(layout.requested, full.stats.requested_bytes);
+    assert_eq!(layout.live, retained(&out));
+    for limits in [
+        {
+            let mut l = exact;
+            l.commit.work_steps -= 1;
+            l
+        },
+        {
+            let mut l = exact;
+            l.commit.requested_bytes -= 1;
+            l
+        },
+    ] {
+        let (result, layout) = allocations(|| run_trips_delete(bytes, limits));
+        assert!(matches!(result, Err(Error::Limit { .. })));
+        assert!(
+            layout.requests <= 1,
+            "full replay and typed storage prepaid before constructors"
+        );
+        assert_eq!(layout.reallocations, 0);
+        assert_eq!(layout.live, 0);
+    }
+    let quote = storage_quote::<()>(bytes.len(), &Limits::default()).unwrap();
+    for prefix in 1..=layout.requests {
+        let (result, layout) = measure_with_failure(prefix, || run_trips_delete(bytes, exact));
+        assert!(matches!(
+            result,
+            Err(Error::Allocation { .. }) | Err(Error::Json(JsonError::Allocation { .. }))
+        ));
+        assert_eq!(layout.requests, prefix);
+        assert_eq!(layout.live, 0);
+        assert_eq!(layout.reallocations, 0);
+        assert!(layout.requested <= quote.peak_requested_bytes);
+    }
+}
+
+#[test]
+fn prepped_marker_and_delete_count_every_checkpoint_moves_original_error_without_retry() {
+    let bytes = String::from_utf8(root(
+        &raw_delta().replace(r#""logOffset":7"#, r#""logOffset":7,"numDeletes":3"#),
+    ))
+    .unwrap()
+    .replace(
+        "\"operationType\":\"UPSERT\"",
+        "\"operationType\":\"DELETE_PREPPED\"",
+    )
+    .replace(
+        "\"extraMetadata\":{",
+        "\"extraMetadata\":{\"_hoodie.spark.sql.writes.prepped\":\"true\",",
+    )
+    .into_bytes();
+    let calls = Cell::new(0usize);
+    let full = decode(&bytes, "200", Limits::default(), || {
+        calls.set(calls.get() + 1);
+        Ok::<_, Box<usize>>(())
+    })
+    .unwrap();
+    assert!(full.unadmitted_fields.is_empty());
+    for prefix in 1..=calls.get() {
+        let original = Box::new(prefix);
+        let pointer = &*original as *const usize;
+        let mut original = Some(original);
+        let mut reached = 0;
+        let (result, layout) = allocations(|| {
+            decode(&bytes, "200", Limits::default(), || {
+                reached += 1;
+                assert!(reached <= prefix);
+                if reached == prefix {
+                    Err(original.take().unwrap())
+                } else {
+                    Ok(())
+                }
+            })
+        });
+        let returned = interrupted(result.unwrap_err());
+        assert_eq!(&*returned as *const usize, pointer);
+        assert_eq!(reached, prefix);
+        assert_eq!(layout.reallocations, 0);
+        assert_eq!(layout.live, 0);
+    }
+}

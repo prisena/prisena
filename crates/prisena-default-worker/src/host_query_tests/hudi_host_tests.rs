@@ -8,7 +8,7 @@ use prisena_model::document::{
 };
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +16,53 @@ const MEMBER: &str = ".hoodie/hoodie.properties";
 const SOURCE: &[u8] =
     include_bytes!("../../../../test-data/hudi-properties-only/.hoodie/hoodie.properties");
 static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
+static NEXT_GATE_RECORDING: AtomicU64 = AtomicU64::new(1);
+
+/// Optional Host-side test recording of payloads already fetched and settled.
+/// The explicit output directory is separate from every table namespace.
+/// Nothing is written, fetched or reconstructed when the opt-in is absent.
+struct GateRecording(PathBuf);
+impl GateRecording {
+    fn begin(kind: &'static str) -> Option<Self> {
+        let root = PathBuf::from(std::env::var_os("PRISENA_HUDI_GATE_RECORDINGS")?);
+        assert!(matches!(kind, "open" | "preview" | "query"));
+        let metadata = std::fs::symlink_metadata(&root).unwrap();
+        assert!(metadata.is_dir() && !metadata.file_type().is_symlink());
+        let sequence = NEXT_GATE_RECORDING
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
+            .expect("finite gate recording sequence");
+        let directory = root.join(format!("{sequence:04}-{kind}"));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        Some(Self(directory))
+    }
+    fn write(&self, name: &'static str, bytes: &[u8]) {
+        use std::io::Write;
+        assert!(matches!(
+            name,
+            "open.json"
+                | "rows.bin"
+                | "query-run.bin"
+                | "query-envelope.decoded.json"
+                | "query-evidence.bin"
+                | "query.sql"
+                | "host-job.txt"
+                | "host-session.txt"
+        ));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(self.0.join(name))
+            .unwrap();
+        file.write_all(bytes).unwrap();
+        file.sync_all().unwrap();
+    }
+}
 
 struct Source {
     root: PathBuf,
@@ -112,6 +159,11 @@ fn claim(hosted: &HostedPlugin, job: &str) -> (String, Vec<u8>, OpenDocumentResu
         (0, 0)
     );
     assert!(hosted.workbench.job_worker(job).is_none());
+    if let Some(recording) = GateRecording::begin("open") {
+        recording.write("open.json", &result.private_result);
+        recording.write("host-job.txt", job.as_bytes());
+        recording.write("host-session.txt", session.as_bytes());
+    }
     (session, result.private_result, open)
 }
 

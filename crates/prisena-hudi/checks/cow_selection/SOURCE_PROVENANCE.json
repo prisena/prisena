@@ -57,7 +57,7 @@
     },
     {
       "path": "crates/prisena-hudi/MOR_COMMIT_DECLARATIONS.md",
-      "sha256": "57ee9de5f09624d3544a67247214d708cfff5a02cd52c1f2cf1c79e580cb9fff"
+      "sha256": "26121e529f27960746824115f87a1ca0b75602a383c0f77630d57f2f989675e4"
     },
     {
       "path": "crates/prisena-hudi/MOR_KEY_SELECTION.md",
@@ -453,7 +453,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/commit/mor.rs",
-      "sha256": "0c099d810f2d6548fd9b2367d2a7fb8861a0d359ab0a87847fa35e36a1aac45f"
+      "sha256": "2a9cf72bfb384462e9b6e65397c576a096afe2c44e3b07763e4a107affb9d31d"
     },
     {
       "path": "crates/prisena-hudi/src/commit/mor_fixture_sources.rs",
@@ -461,7 +461,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/commit/mor_tests.rs",
-      "sha256": "ce2aff3eb37b28ce9a472630ab0fada40787a41a12ca5b286d83bc36dd27986b"
+      "sha256": "06efa288ecc84bb8de91f1e3a17b39b43198566d742d6f20e5f0f347cacbdcff"
     },
     {
       "path": "crates/prisena-hudi/src/commit_fixture_sources.rs",

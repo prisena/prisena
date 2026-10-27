@@ -516,3 +516,17 @@ This classifies every row of the existing [H1 archived V1 matrix](../spikes/hudi
 | DF54/Arrow58 vendor/source packaging | **Superseded reference.** Current application remains DataFusion55.1/Arrow-Parquet59.3. H1's inventoried official Hudi-Rust compatibility probes are research, not a production provider selection; current Hudi native code uses repository-owned bounded leaf/checked helpers and SDK. No V1 dependency or old native result is restored. | [H1 cohort](../spikes/hudi-readonly-cohort/README.md), application Cargo/lock policy, ADR-0155/0213. |
 
 Historical classification is therefore complete for the current finite implementation: each original feature has a current replacement, a partial boundary, or an explicit deferred/out-of-scope disposition. This does not claim complete Hudi compatibility or restoration of every archived feature. H5 presentation acceptance still requires current real Worker recordings/navigation/Bytes and the H6 confined/paired native appearance/lifecycle gates; source/component results alone do not complete it. The current joint256-page/1024-outline/2MiB Document ceiling is unchanged, with bounded16-row catalogs and captured raw windows; maxima do not promise all maximum text products fit.
+
+### Prepared-delete declaration correction
+
+The original trips DELETE_PREPPED metadata produced a real confined Open
+refusal: the fixed JSON contains the prepped-input string marker and a nonzero
+numDeletes declaration. The exact original-fixture regression first failed
+with both source spans. The correction admits the marker only for already
+supported prepped operations and the unsigned delete count only for a
+DELETE_PREPPED log stat; neither grants row authority or supplies output counts.
+Actual full leaf tests now pass282/0 and JSON21/0, including the original fixture,
+negative controls, requested-Layout/allocation failures and exact cancellation.
+The first281/1 test run retained an unrelated test-fixture instant mismatch;
+only that original base instant was corrected. Updated production Worker,
+confined MOR and matched App/native qualification remain pending.

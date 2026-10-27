@@ -346,3 +346,38 @@ branch maximum is max(COW243,MOR216), still256pages/1024outline/2MiB; page-axis
 bounds do not promise all maximum text products fit. H5c unit cases are included
 in coherent native-plugin211/0 and strict03. Actual Worker recordings and native
 presentation remain pending; those component results do not complete H5.
+
+
+## Real H5 Worker recordings
+
+The existing ignored `host_query_tests::record_browser_mock_payloads` Hudi branch
+still records only the tracked `hudi-properties-only` active-metadata fixture.
+It writes canonical `test-data/mock/documents/hudi/` and passes empty Query SQL;
+with Query selected it is not a COW/MOR recorder and must not be used to qualify
+H5. Its current four-page metadata recording retains its truthful original scope.
+
+The real spawned COW/MOR row gates instead support the explicit test-only
+`PRISENA_HUDI_GATE_RECORDINGS` directory. Create a separate empty directory for
+each invocation. Exclusive numbered event directories contain the already-fetched,
+validated and settled `open.json`, Preview `rows.bin`, or Query `query-run.bin`
+and raw `query-evidence.bin`. `query-envelope.decoded.json` is the existing typed
+Host envelope serialized separately; it is not presented as raw Worker bytes.
+Actual SQL and Host Job/Session labels correlate the captures. No payload is
+rewritten, refetched or normalized. Without this variable the gates perform no
+recording I/O. No canonical mock, frontend schema or production path is changed.
+
+Use the exact existing ignored filters, one at a time, in the fresh source-bound
+Hudi+Parquet Query/test-controls cohort:
+
+- `host_query_tests::hudi_documents::cow_recipe::spawned_cow::rows_gate::hudi_cow_spawned_worker_reads_original_rows_previews_and_recovers`
+- `host_query_tests::hudi_documents::cow_recipe::spawned_cow::rows_gate::mor_rows_gate::hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers`
+
+They also require `PRISENA_SMOKE_WORKER` for the matched selected Worker and
+`PRISENA_HUDI_UPSTREAM_ROOT` for the exact inventoried `cc5365b5` original ZIPs.
+The existing `--ignored --exact --nocapture --test-threads=1` gate retains every
+oracle, source/FD, cancellation, recovery and shutdown assertion. MOR shares
+the COW parent's recording helpers and keeps its original callsites. These
+hooks alone are unexecuted source, not a recording or acceptance. Seal actual
+payloads/inputs/binaries and the gate outcome after a real run. Browser replay
+proves presentation only; H5/H6 native appearance/lifecycle still requires the
+matched App's actual workflow.
