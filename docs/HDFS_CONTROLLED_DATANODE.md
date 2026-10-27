@@ -1,7 +1,7 @@
 # Controlled HDFS DataNode coexistence
 
-**Selected server contract; implementation and genuine coexistence/native
-qualification remain pending.** The owner explicitly allowed independent
+**Selected server contract; excluded development sources compile, while genuine
+coexistence/native qualification remains pending.** The owner explicitly allowed independent
 ordinary/GSS ports with legacy algorithms restricted to ordinary clients in
 [the recorded answer](https://github.com/prisena/prisena/issues/824#issuecomment-6435824727).
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)
@@ -329,3 +329,20 @@ substitutes for that gate. All full modern/native/source/funding/rollout and
 application acceptance obligations remain pending in their owning tasks.
 
 [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) owns the derivative source/configuration freeze, implementation and finite positive verification. [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) owns the human policy resolution; neither closes application or full credential/source qualification.
+
+## Current excluded development source
+
+[The actual two-TCP derivative](../spikes/hdfs-dn-coexistence/integration/dual-listener/VERIFICATION.md)
+now passes paired original/joint/lifecycle/strict-owned compiler controls with
+source-bound exact diagnostics and two disjoint production JARs. It implements
+ordinary/GSS accepting roles in one actual DataNode and canonical server, captured
+UGI workers, combined admission, actual peer/worker ownership and transactional
+startup/stop source. The finite first source requires IPv4/unprivileged ports,
+disabled domain/short-circuit traffic and fixed timeout/admission bounds. These
+are development-source restrictions, not installed operator defaults or domain,
+subclass, MiniDFSCluster, restart, OOB or full process-producer acceptance.
+
+Compilation executes none of those services. Real NN/DN/shared storage/ordinary
+coexistence, source/native/credential/allocation closure and application gates
+remain open. Original context sources, exact patch and the actual compiler record
+are linked from that leaf; the first normal server fixture is a separate cohort.

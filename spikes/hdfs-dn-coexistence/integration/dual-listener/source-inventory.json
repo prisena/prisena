@@ -1,0 +1,254 @@
+{
+  "schema": "prisena-hdfs-two-tcp-development-source-inventory-v1",
+  "scope": "Finite actual-source/audit input index only, not full runtime/provider/native/build/license closure",
+  "baseHadoopInventory": {
+    "repositoryPath": "spikes/hdfs-dn-coexistence/integration/source-inventory.json",
+    "sha256": "a9bf9c7a9c2ceb0ce7975da4c3289ca43b406649e2facc76dbae7f0474a7ff83",
+    "bytes": 30325,
+    "mode": "0o644"
+  },
+  "baseJdkInventory": {
+    "repositoryPath": "spikes/hdfs-jdk-metadata/positive/source-inventory.json",
+    "sha256": "b6fc652a9aafb01ac9aa419c7e997bec6d60e38929261a8b06eb27f97afdca9f",
+    "bytes": 52359,
+    "mode": "0o644"
+  },
+  "additionalOriginals": [
+    {
+      "path": "upstream/SecurityUtil.java",
+      "sha256": "8281733588d2e39de8ce444527fcaafc9493324d43c3da80fc1e6c995796f0c8",
+      "bytes": 35280,
+      "mode": "0o644",
+      "upstreamRepository": "apache/hadoop",
+      "upstreamCommit": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+      "upstreamPath": "hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/SecurityUtil.java",
+      "gitBlobSha1": "1b6db31e7eb1d2a7c8ef5c1b1b2a2462405b15b3",
+      "upstreamGitMode": "100644",
+      "modeEvidenceTree": "edad30616987b907c350a59d830636c2eb21558f",
+      "modeEvidenceParent": "known parent directory from inventoried UserGroupInformation mode evidence; nonrecursive tree response matched size/blob/mode",
+      "sourceUrl": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/SecurityUtil.java"
+    },
+    {
+      "path": "upstream/SunProvider.java",
+      "sha256": "6f4633090cbe65c94253ac38ab29b017643abed930a4608e61becdb29de0714f",
+      "bytes": 4462,
+      "mode": "0o644",
+      "upstreamRepository": "openjdk/jdk17u",
+      "upstreamCommit": "20a272cada273ceeec432dc027ddb62a93304143",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/SunProvider.java",
+      "gitBlobSha1": "43962852e3b4465bf49eaa88580fbb39abe5ab8e",
+      "upstreamGitMode": "100644",
+      "modeEvidence": "upstream/SunProvider-mode-trace.json",
+      "modeEvidenceSha256": "a251fee49732bf1e0899c3491a5f69cb4c3a98038d96b0acb31b6e29f1c66f00",
+      "sourceUrl": "https://github.com/openjdk/jdk17u/blob/20a272cada273ceeec432dc027ddb62a93304143/src/java.security.jgss/share/classes/sun/security/jgss/SunProvider.java"
+    }
+  ],
+  "borrowedAuditSources": [
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/GSSManagerImpl.java",
+      "sha256": "3ec0d8be209ea5475a48289dc999549cc794a1f50423fb985a5cc789ff77e555",
+      "bytes": 9261,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/GSSManagerImpl.java",
+      "gitBlobSha1": "e804a831e5a578645c9ce4cc95294e98e04c7a67"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/GSSCredentialImpl.java",
+      "sha256": "0154496485b67027074674e844b3f78ec36afdc89d9c15c11338905df52b7757",
+      "bytes": 24498,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/GSSCredentialImpl.java",
+      "gitBlobSha1": "6d0d711325ea173cd1350a8d0c6603f22eff2a49"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/GSSContextImpl.java",
+      "sha256": "dfb9d74b653856563633cfbdeb64f5deec7866f7feb70db4222da1fd2b57e1a0",
+      "bytes": 25314,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/GSSContextImpl.java",
+      "gitBlobSha1": "e262b545b2090f5e145ed1ebd135254701764ce9"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/GSSUtil.java",
+      "sha256": "57c33cc2b457839e5804d731b2e7535338b77ef691d8a3b0375a17fdabe82add",
+      "bytes": 14889,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/GSSUtil.java",
+      "gitBlobSha1": "9f21ac5e84d31b750dc455e166d89d43ff9e5c21"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/ProviderList.java",
+      "sha256": "0c1baddfdd36df77014208c7a7af4dc68ca3c2bcddd241dd7357d56262e04bae",
+      "bytes": 21092,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/ProviderList.java",
+      "gitBlobSha1": "d26451c419a4ebac9b423002945e3a2f2ed562c4"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5MechFactory.java",
+      "sha256": "1c3a6fbc06edcd3a8f093c346e00cad8b14a019de7b44e4bb1be039df7301245",
+      "bytes": 9050,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5MechFactory.java",
+      "gitBlobSha1": "f698d3b0e27da43eab550bbf638efb33e4b022fd"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5AcceptCredential.java",
+      "sha256": "efd1faa6ec38f7ce36872dec0578697d27ed23413e3207616f455a5224d55f33",
+      "bytes": 6628,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5AcceptCredential.java",
+      "gitBlobSha1": "10bb08c37adeb0d3c4aeb8aa513bf18ec3cdee66"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5Util.java",
+      "sha256": "eeb2f5b824bc6fb132773b96a8f082b5faf562104529416523a89defb18d3397",
+      "bytes": 8719,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5Util.java",
+      "gitBlobSha1": "5410220502687ec0aea497fac439ffd428c6172a"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/krb5/ServiceCreds.java",
+      "sha256": "c26a7125dde50c68fea19ce8e87d508f95feaa5fc7c18098746ef7eb3a01b516",
+      "bytes": 9674,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/ServiceCreds.java",
+      "gitBlobSha1": "5fa0c3f36461dec9a85a1a31fee950645d989f09"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/krb5/SubjectComber.java",
+      "sha256": "2bd38b9294d70acb3d419b7b32f96b43130b8832c42d7d7ff593f03835677618",
+      "bytes": 11116,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/SubjectComber.java",
+      "gitBlobSha1": "c2ab28b1495e0817d8e2a10477f929840415ae62"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5NameElement.java",
+      "sha256": "017346deff516d5637b6a8833838e9ce788256c7ebe761b424712f4f789c2f86",
+      "bytes": 12055,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5NameElement.java",
+      "gitBlobSha1": "d31f72ce0decea43a9494dc725bb953d421e4fe3"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/krb5/PrincipalName.java",
+      "sha256": "38c1f147a24d914fb9bc6b0953a1ce2639d3abf20352564352e96d25bec10d59",
+      "bytes": 25260,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/krb5/PrincipalName.java",
+      "gitBlobSha1": "41d27b0557089c287a42a0a13dbcb904cb43264c"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-jdk-metadata/positive/upstream/src/java.security.jgss/share/classes/sun/security/krb5/KrbApReq.java",
+      "sha256": "68192cfc0d674d27d893c61dbdde56fd3b43c008c279799ed88b784c5280f7b2",
+      "bytes": 18553,
+      "mode": "0o644",
+      "originKey": "openjdk17u",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/krb5/KrbApReq.java",
+      "gitBlobSha1": "e3a29f446a3f258870ac6271409e29b0811064d7"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/security/UserGroupInformation.java",
+      "sha256": "57cff8cfc031a745276d3f78066614b44e99911e68ab0690c6a16f8c9d87024b",
+      "bytes": 80541,
+      "mode": "0o644",
+      "referenceInventory": "spikes/hdfs-dn-coexistence/integration/source-inventory.json"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/hadoop-common-project/hadoop-auth/src/main/java/org/apache/hadoop/security/authentication/util/SubjectUtil.java",
+      "sha256": "59d95091648780cdc11c8d47bfef83d05037262d858d4fb34490e9a5f3c4c1ca",
+      "bytes": 14920,
+      "mode": "0o644",
+      "referenceInventory": "spikes/hdfs-dn-coexistence/integration/source-inventory.json"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSUtilClient.java",
+      "sha256": "c46cf6bdc62e83056c030967ec7d7f465a84241e8c29bbdd196547c87a7029ee",
+      "bytes": 46927,
+      "mode": "0o644",
+      "referenceInventory": "spikes/hdfs-dn-coexistence/integration/source-inventory.json"
+    },
+    {
+      "repositoryPath": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/net/Peer.java",
+      "sha256": "71a17007c3a388f5ee1d95aebe5c6ed635e0166137b4aa6a893f378c6b8a9160",
+      "bytes": 3750,
+      "mode": "0o644",
+      "referenceInventory": "spikes/hdfs-dn-coexistence/integration/source-inventory.json"
+    }
+  ],
+  "unchangedControlledDispatch": {
+    "DataXceiver.java": {
+      "sha256": "0b2d88b0b2ce053f586ef4a92affcec8b67b82553808ab3047218001e8411a95",
+      "bytes": 62083,
+      "mode": "0o644"
+    },
+    "Receiver.java": {
+      "sha256": "68dc9cdaeb66ec995e324c52dde11bef91eb1225ae1bc12e60a1931f03204c08",
+      "bytes": 14235,
+      "mode": "0o644"
+    }
+  },
+  "unchangedLifecycleSource": {
+    "repositoryPath": "spikes/hdfs-dn-coexistence/lifecycle/src/org/apache/hadoop/hdfs/server/datanode/prisena/PrisenaTransferService.java",
+    "sha256": "b2993ecd406125101145a987a36831066158b526a2a81f52504f3eac403b1ef8",
+    "bytes": 16747,
+    "mode": "0o644"
+  },
+  "preservedLegalCopies": {
+    "upstream/hadoop/LICENSE.txt": {
+      "sha256": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "bytes": 15886,
+      "mode": "0o644"
+    },
+    "upstream/hadoop/NOTICE.txt": {
+      "sha256": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "bytes": 1541,
+      "mode": "0o644"
+    },
+    "upstream/openjdk17u/ADDITIONAL_LICENSE_INFO": {
+      "sha256": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+      "bytes": 2114,
+      "mode": "0o644"
+    },
+    "upstream/openjdk17u/ASSEMBLY_EXCEPTION": {
+      "sha256": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+      "bytes": 1522,
+      "mode": "0o644"
+    },
+    "upstream/openjdk17u/LICENSE": {
+      "sha256": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+      "bytes": 19274,
+      "mode": "0o644"
+    }
+  },
+  "completeSourceTreeDownloaded": false,
+  "compilerExecuted": false,
+  "authenticationExecuted": false,
+  "ownedSources": {
+    "src/org/apache/hadoop/hdfs/server/datanode/PrisenaDualTransferServer.java": {
+      "sha256": "4f8013a5feb878d2f9e4d4a4dfc287f6c85e02a0d20534ba8e1be0bf4db5e012",
+      "bytes": 26324,
+      "mode": "0o644"
+    },
+    "src/org/apache/hadoop/hdfs/server/datanode/PrisenaLeasedPeer.java": {
+      "sha256": "8c1b65a64528dd6e209d30a9c03d5a22104eccce4d0aa3a80e417de952407ebc",
+      "bytes": 3573,
+      "mode": "0o644"
+    }
+  },
+  "nonrecursiveAdditionalModeResponses": 9
+}
