@@ -288,6 +288,28 @@ pub(crate) fn json_heap_allowance(stats: &prisena_json::JsonStats) -> Option<u64
         .checked_add((stats.string_source_bytes as u64).checked_mul(4)?)
 }
 
+/// Original capture's copy invoice for the exact retained base metadata subset.
+/// Stack visitor only; no clone/collection/allocation precedes the reservation.
+#[cfg(any(feature = "checkpoints", test))]
+pub(crate) fn checkpoint_state_copy_allowance(
+    protocol: &DeltaProtocol,
+    metadata: &DeltaMetadata,
+) -> Result<u64, DeltaAllowanceOverflow> {
+    let mut a = Account::default();
+    a.protocol(protocol)?;
+    a.string(&metadata.id)?;
+    a.string(&metadata.schema.raw)?;
+    a.strings(&metadata.partition_columns)?;
+    a.string(&metadata.format_provider)?;
+    a.map(&metadata.format_options)?;
+    for (key, value) in &metadata.format_options {
+        a.string(key)?;
+        a.value(value)?;
+    }
+    a.string_map(&metadata.configuration)?;
+    Ok(a.0)
+}
+
 #[cfg(test)]
 pub(crate) mod allocation_tests {
     use super::*;
@@ -510,26 +532,4 @@ pub(crate) mod allocation_tests {
         assert!(peak as u64 <= json_heap_allowance(&stats).unwrap());
         assert!(retained as u64 <= semantic);
     }
-}
-
-/// Original capture's copy invoice for the exact retained base metadata subset.
-/// Stack visitor only; no clone/collection/allocation precedes the reservation.
-#[cfg(any(feature = "checkpoints", test))]
-pub(crate) fn checkpoint_state_copy_allowance(
-    protocol: &DeltaProtocol,
-    metadata: &DeltaMetadata,
-) -> Result<u64, DeltaAllowanceOverflow> {
-    let mut a = Account::default();
-    a.protocol(protocol)?;
-    a.string(&metadata.id)?;
-    a.string(&metadata.schema.raw)?;
-    a.strings(&metadata.partition_columns)?;
-    a.string(&metadata.format_provider)?;
-    a.map(&metadata.format_options)?;
-    for (key, value) in &metadata.format_options {
-        a.string(key)?;
-        a.value(value)?;
-    }
-    a.string_map(&metadata.configuration)?;
-    Ok(a.0)
 }
