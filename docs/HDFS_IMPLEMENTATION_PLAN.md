@@ -49,7 +49,7 @@ The controlled DN receive path is currently GSS-only, without per-connection DIG
 
 The owner directly answered “允许独立双端口，旧算法仅限普通客户端（推荐）” on2026-10-27. [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) select independent stock and GSS native transfer listeners on the same DataNode/storage. Ordinary Hadoop legacy permission is confined to the stock route; Prisena remains20-only dual auth-conf with no fallback. Existing explicit endpoint mapping targets the GSS port without changing NameNode advertisement. Fixed listener roles, READ_BLOCK-only GSS dispatch, one combined admission/throttler/peer owner and transactional both-listener startup/drain precede a new inventoried implementation.
 
-The [coexistence analysis](research/hdfs-datanode-coexistence-analysis-20261027.md) preserves the pre-choice source findings verbatim behind its acceptance preface. The historical replacement-class GSS-only proof is unchanged and does not qualify the selected dual listener. Exact configuration/limit/source/artifact freeze, pure framing/lifecycle checks and genuine positive ordinary/Prisena coexistence are future work; no code, runtime compatibility or native app support is claimed by this policy. The interrupted abnormal SASL validation stays stopped and independently unqualified.
+The [coexistence analysis](research/hdfs-datanode-coexistence-analysis-20261027.md) preserves the pre-choice source findings verbatim behind its acceptance preface. The historical replacement-class GSS-only proof is unchanged and does not qualify the selected dual listener. The policy itself supplied no implementation or runtime evidence. The separately inventoried framing prerequisite below now supplies pure component code/checks; actual dual-listener/receiver wiring, lifecycle/throttlers, identity/protection and genuine positive ordinary/Prisena coexistence remain future work. No native app support follows from these components. The interrupted abnormal SASL validation stays stopped and independently unqualified.
 
 [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) owns the exact derivative/configuration/limit freeze and finite implementation/positive evidence. It remains distinct from the blocked scoped GSS and application qualification gates.
 
@@ -222,10 +222,31 @@ Connection/path/Binding authority, transport, revision fences and actual drain
 remain separate unimplemented gates; no source-controller or application
 capability follows from this finite copy interface.
 
+The [controlled-DN framing prerequisite](../spikes/hdfs-dn-coexistence/framing/README.md)
+now adds separately named control/protected-record and logical READ_BLOCK/ACK
+readers over exact Hadoop 3.5 generated protobuf classes. A schema-aware scan
+precedes materialization and counts cumulative tags, nested known messages and
+matched unknown groups. Only READ_BLOCK is admitted on every request header;
+clean EOF is allowed before its first version byte, while partial/error reads
+make the reader terminal. Control input/output share one finite body allowance.
+Selected maxima are 64 KiB per control/logical body and separately per encoded/
+decoded record, 256 KiB aggregate control bodies, 4,096 tags, root-inclusive depth 16
+and 8 future provider-evaluation admissions. The 10 s deadline is metadata only;
+provider interruption, actual allocation funding and whole logical buffer
+composition remain unqualified. Lower immutable caps may refuse earlier.
+
+This excluded pure byte/protobuf component neither wraps/unwraps nor establishes
+GSS/SASL, authenticates, starts services or performs an HDFS exchange. Its pinned
+network-none compiler/tests preserve stock SASL class origins and exclude the
+historical replacement JAR. Actual worker/listener/lifecycle integration, both
+privacy legs, ordinary-client coexistence and all Host/Reader/source/native
+application gates remain pending. Its verification record binds only its own
+frozen component sources, artifacts and finite observations.
+
 The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 
 ## Current completion status
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
 
-The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary remains policy only: dual-listener code, ordinary-client coexistence, shared-resource lifecycle and rollout are unimplemented/unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
+The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has a pure excluded framing prerequisite; actual dual-listener/receiver code, ordinary-client coexistence, shared-resource lifecycle and rollout remain unimplemented/unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
