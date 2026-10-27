@@ -15,7 +15,7 @@ import {
 } from "../src/components/document/documentIcons";
 import { documentColumnTone } from "../src/components/document/documentColumns";
 import { LEVEL_SLOTS } from "../src/components/primitives/levelTone";
-import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
+import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 import { LEVEL_SLOTS as GENERATOR_LEVEL_SLOTS } from "../scripts/format-plugins";
 import { stylesheet } from "./stylesheet";
 import { documentDetailDrawing } from "../src/components/document/documentValues";
@@ -273,6 +273,23 @@ describe("resolving a drawn slot", () => {
     expect(metricVisual("dataFile", { icon: "parquet", tone: "file" })).toEqual({ icon: "dataFile", tone: "data-file" });
     expect(crumbVisual("columnChunk")).toEqual({ icon: "columnChunk", tone: "level-2" });
     expect(crumbVisual(undefined)).toEqual({ icon: "page", tone: "page" });
+  });
+
+  test("reusing a Workbench icon as a target preserves its level across plugin selections", () => {
+    // DuckDB's file target borrows the shared data-file mark. Selecting it
+    // must not recolour Parquet's Source facts or data-file metrics.
+    for (const selected of [
+      [],
+      [PLUGIN_MANIFEST_DUCKDB],
+      [PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_DUCKDB],
+      [PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET],
+    ]) {
+      expect(declaredIconLevels(selected).get("dataFile")).toBe("dataFile");
+    }
+    const both = declaredIconLevels([PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_DUCKDB]);
+    expect(both.get("parquet")).toBe("file");
+    // Explicit structural declarations still own their palette slots.
+    expect(both.get("page")).toBe("level-3");
   });
 
   test("a plugin's declared levels take the palette slots in order, and nothing else names one", () => {
