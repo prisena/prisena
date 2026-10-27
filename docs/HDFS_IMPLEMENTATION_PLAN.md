@@ -129,6 +129,59 @@ Reader/Host/source/application qualification remain open. This removes one
 observed dependency in an isolated component, not Stage B/C completion or a
 retry of the interrupted validation.
 
+The [borrowed keytab v2 kernel](../spikes/hdfs-credential-kernel/keytab/README.md)
+now validates a complete bounded byte inventory with private borrowed principal/
+key views and strict version/record/field/kvno/padding rules.18 public unit tests,
+5 compile-fail contracts, format/Clippy and10 allowlisted fictional zero-key
+fixtures through the pinned public MIT FILE reader pass, including parent
+replay with47 installed headers,5 libraries and12 symbol origins. Current test
+copies are removed after actual helper reap;20 earlier retained public copies
+were cleaned later, without claiming timely historical cleanup. This is format
+agreement only: the parser may retain unused other-enctype metadata but selects
+no identity or used key. Complete64KiB vault-envelope admission, native sheet/
+OCC and principal/key-role confirmation, actual MEMORY/TGT/AS/TGS ownership,
+funding/transport/drain and Reader/application gates remain unimplemented.
+The selected raw45KiB cap is not an encoded-envelope capacity proof.
+
+The [atomic empty MEMORY factory](../spikes/hdfs-credential-kernel/memory-factory/README.md)
+now adds fresh-only same-lock native creation with fixed32-byte IDs, bounded
+internal names, observed-collision EEXIST/null and64-node inspection/admission
+E2BIG/null. Eight public consumers pass in normal and full-library ASan/UBSan
+cohorts, including true native aliases/last close and two real threads; parent
+replay checks the complete4870-entry source/mode trees, exact three-file
+incremental patch and both installed/runtime artifact sets. Generic named
+resolve/dup/backend allocation is not bounded or confined by this factory.
+Only public fictional MEMORY keytab data is used; no real credentials, AS/TGS,
+GSS/SASL, services or network operations run. Full opaque Host owner/principal/
+key-version policy, real acquisition/funding/error-cleanup/closure, Reader and
+application qualification remain open. No earlier functional result transfers
+to these new artifacts. The interrupted validation stays stopped.
+
+The [non-acquiring native keytab owner](../spikes/hdfs-credential-kernel/keytab-owner/README.md)
+adds an opaque create/retire interface over trusted bounded parser descriptors.
+For this excluded constructor, the primary agent selected ordinary client type1,
+exact realm/component identity and exactly one matching20/32-byte/nonzero-kvno
+entry under the owner's standing configuration delegation. Eligible duplicates
+and malformed used-role keys are refused; unused other entries are not imported.
+These are component restrictions, not separate literal human answers or an
+application credential flow. Safe confirmation comes from the actual official
+MEMORY cursor; no key, native handle or locator is exposed. The owner retains
+its actual table/context/principal until retirement and preserves a terminal
+caller cleanup obligation on uncertain native cleanup. The strict-parser native
+adapter, vault/native-sheet/OCC/Binding, real AS/TGS acquisition, complete native
+allocation payment/fault cleanup/erasure, Reader and application qualification
+remain unimplemented or unqualified. This finite owner does not complete Host
+acquisition or transfer any older authentication result.
+
+Nine public owner-consumer groups pass in normal and full-library ASan/UBSan
+cohorts, including independent parent replay. Private compiled snapshots and
+before/after identities stay stable; actual runtime observations bind five MIT
+libraries and21 symbols with47 installed headers and the190-entry package.
+Real factory capacity composition observes the private table's lifetime and
+ordinary refusal unwind. No real credential, authentication, service or network
+operation runs. Allocation/release faults, timeout cleanup, cryptographic key
+usability and complete account-zero remain unqualified.
+
 The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
 allocation-free borrowed framing/schema/count checks before any downstream
 materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
@@ -148,6 +201,17 @@ Connection/path/Job authority, real NN/DN exchange, mutation/drain or applicatio
 acceptance is implemented by this parser. The source qualification task stays
 open. Its verification record retains the historical wire-only evidence and
 binds the current semantic inputs/artifacts separately.
+
+The same kernel now copies complete non-secret content into exclusive caller
+byte and typed-slot storage. A consumed immutable copy plan quotes exact used
+extents plus the actual wrapper, enforcing a16MiB component bound before any
+write. The detached view borrows only destination storage, so token-bearing RPC
+bytes and shape scratch can be released while the original content survives.
+Fresh access metadata does not change content equality, and comparison never
+replaces the retained baseline. Caller allocation payment, joint decoded limits,
+Connection/path/Binding authority, transport, revision fences and actual drain
+remain separate unimplemented gates; no source-controller or application
+capability follows from this finite copy interface.
 
 The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 

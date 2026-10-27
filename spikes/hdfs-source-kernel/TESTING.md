@@ -137,3 +137,90 @@ remain the caller's unimplemented source-controller obligation.
 No source/budget/native/drain/mutation/application qualification is gained.
 Task788 stays open. The distinct interrupted SASL validation remains stopped
 and unqualified; parser tests do not resume or substitute for it.
+
+## Detached content-copy slice, 2026-10-27
+
+The primary agent selected the exact public ContentCopyPlan/requirements/
+copy_into and destination-only DetachedFileWitness seam under the owner's
+standing implementation/configuration delegation, after the read-only design.
+This is not a literal human choice of Rust names. The component remains excluded,
+no_std, dependency-free and allocation-/unsafe-/I/O-free. All tests call public
+kernel interfaces; shared test helpers only construct independent protobuf input.
+
+Three actual vertical public red/green cycles were recorded in
+`/private/tmp/prisena-hdfs-detached-{red,green}-{1,2,3}-20261027.txt`:
+
+1. The accepted semantic-empty fixture failed at `content copy not implemented`.
+   Empty planning/copying then preserved literal FileID42/length0/mtime1 with
+   no destination elements and made that same test pass.
+2. The independently worked/protoc-checked two-block fixture failed at
+   `nonempty content copy not implemented`. Exact pool/slot/wrapper measurement
+   and detached ordered copying made its literal two-tuple test pass. The
+   separate tail never became a third block.
+3. Comparing a retained copy against new valid private token/replica metadata
+   failed at the not-implemented equality result. Comparing all selected content
+   values, independently of addresses and access metadata, made that test pass.
+
+The remaining boundaries qualified already implemented behavior; their first
+run passed and is not reported as extra red cycles. No expectation correction,
+compilation/harness mistake or implementation defect occurred in these three
+cycles. No private callback mock, fake Job controller or test-only secret getter
+was introduced. A parent replay overlapped the final max-vector shortage test
+and source-comment formatting edits: its42+12 checks passed but its pre/post source-hash mismatch correctly
+refused a frozen-source receipt. That is an orchestration race, not a test red;
+the parent retains it and reruns only against subsequently frozen source.
+
+Completed current local check:42 units (32 previous +10 copy),12 compile-fail
+contracts (4 previous +8 copy), rustfmt and strict all-target Clippy all pass
+with the exact locked offline Rust1.98.1 graph and dedicated disposable target
+`/private/tmp/prisena-hdfs-detached-target-20261027`. Final combined check output:
+`/private/tmp/prisena-hdfs-detached-check-20261027.txt`. No original fixtures,
+manifests, locks, source pins or earlier verification sections were replaced.
+
+New positive/refusal coverage includes:
+
+- Literal empty/two-block identity and exact counted pool bytes; no tail append.
+- Actual overwrite and free of the original wire Vec, semantic slot Vec and order
+  Vec before first reading retained copied content; the return type carries only
+  the caller destination lifetime.
+- One-short slots, one-short byte arena, both empty and maximum-vector one-short
+  slot refusal, with whole initialized destinations unchanged. Strict subsets of
+  larger destinations and extra unused suffixes remain unchanged; destination
+  reuse after the witness's last use succeeds.
+- Independent stored copies compare by values, new valid token/owner/atime/
+  replication/replica/storage/cache data stays outside identity. Nine admitted
+  content variants cover FileID, mtime, visible length, pool, ID, GS, segmentation/
+  offset/length, ordered identities and vector count. Every mismatch is followed
+  by equality to the same retained original baseline; no comparison rebaselines.
+- Exact UTF-8 pool bytes and high-bit opaque ID/GS.4095 main blocks plus tail copy
+  successfully with the tail excluded;4096+tail still fails the unchanged wire
+  occurrence cap before an admitted shape exists.
+- Current actual slot40/alignment8 and inline wrapper56/alignment8, two-block
+  element84/component140 bytes and max4095 fixed two-byte-pool component172046.
+  These measurements include typed slot padding, not backing allocator metadata
+  or caller excess capacity. Full observation/Job/app funding is external.
+
+Independent direct rustc replay of the eight exact new doctest snippets records
+intended failure codes in
+`/private/tmp/prisena-hdfs-detached-compilefail-20261027/receipt.json`:
+plan Debug E0277; destination slots escape E0515; arena escape E0515; pool and slot
+mutation while later used E0503/E0506; block-view escape E0515; absent token/access
+API E0599; witness Debug E0277. Thus missing imports or unrelated syntax errors
+were not silently counted as ownership-contract verification.
+
+The internal static `expect` is reachable only through a private plan over a
+privately constructed immutable admitted shape: its exact main-vector count
+selects initialized slots, valid in-status pool spans and preflight-checked UTF-8.
+It is not used to handle malformed input. The quote and complete destination
+capacity check finish all fallible work before copying; no partially admitted
+witness escapes. Arithmetic/16 MiB guards are not forced beyond their bounds by
+this narrower preflight-limited input domain; that guard coverage is unclaimed.
+
+The unchanged four public synthetic fixtures retain their earlier independent
+protoc/source oracle. The parent additionally reran all four at the same pinned
+protoc/five-schema/six-Java identities; its receipt and any fresh parent cargo
+replay are recorded separately in verification.json. No authentic NN response,
+network, credentials/native authentication, source authority/payment/closed
+controller, range fence, Reader lifecycle, native/app integration or account-zero
+was tested. Complete owning access observation and source qualification stay open.
+The interrupted separate SASL validation stays stopped and unqualified.

@@ -1,6 +1,6 @@
 # HDFS source wire and semantic kernels
 
-**Implemented isolated wire preflight and borrowed closed-file shape; no application or checked-client adoption.**
+**Implemented isolated wire preflight, borrowed closed-file shape and detached non-secret content; no application or checked-client adoption.**
 This dependency-free, excluded Rust crate is the first finite implementation
 slice for [source qualification](https://github.com/prisena/prisena/issues/788),
 under the selected [HDFS source contract](../../docs/HDFS_REMOTE_READING.md)
@@ -238,3 +238,71 @@ are not budget owners. A semantic shape is not a bound witness, atomic snapshot,
 content digest or assurance that intermediate mutation was detected. Source
 qualification remains open; this parser work supplies no indirect evidence
 for the interrupted separate SASL validation.
+
+## Detached non-secret content in caller storage
+
+`plan_content_copy(&shape)` creates a private single-use `ContentCopyPlan` over
+one already admitted immutable `ClosedFileShape`. `requirements()` quotes the
+main-vector block-slot count, exact summed UTF-8 pool bytes (copied once per
+main block without interning), used element bytes, actual typed-slot alignment,
+and compiled inline witness-wrapper bytes/alignment. `component_bytes` is the
+checked sum of used elements plus the wrapper; a quote over16 MiB is refused.
+The wrapper is inline layout, not a claim that a heap wrapper was allocated.
+The existing8 MiB raw/aggregate-leaf limit and4096 block-occurrence limit remain.
+The redundant separate tail is never copied as a content-vector element.
+
+`plan.copy_into(block_slots, pool_bytes)` consumes the plan and exclusive mutable
+caller slices. Both complete required capacities are checked before any write;
+refusal leaves both destinations and the original shape unchanged. Oversized
+and strict-subset destinations are supported; only exact used prefixes change.
+Success returns `DetachedFileWitness` with immutable used destination prefixes.
+Its lifetime depends only on those destinations: the original token-bearing
+wire, semantic scratch and ordering scratch may then be overwritten and freed.
+There are no mutable/raw accessors, source-storage aliases, Debug/serde, token
+access or replica access. Opaque `ContentBlockSlot::EMPTY` provides initialized
+caller storage; Copy/Clone and equality permit storage handling, never creation
+of an admitted witness. Each getter's block view borrows its witness.
+
+The copy contains the non-secret FileID, visible length, mtime and every ordered
+main-vector tuple `(pool, block ID, GS, offset, length)`. The two comparison
+methods compare exactly those values, including complete vector length and order,
+against a fresh admitted shape or another detached witness. Owner/atime,
+permissions/ACL/replication/blocksize, tokens and all replica/storage/cache data
+are excluded. A comparison never updates the original witness or chooses a new
+baseline. Full opaque high-bit block/GS values and exact UTF-8 pool bytes survive.
+
+This is a detached content component, **not a bound original source witness**.
+It allocates nothing, invokes no prost decoder and accepts no fabricated funding
+or Job grant. The caller must pay all actual backing allocation capacities,
+unused typed/byte storage, controls, padding and allocator overhead before
+allocation, retaining original payment through last aliases. All simultaneous
+raw/original/fresh/scratch/copy ownership still needs the actual controller's
+complete observation16 MiB decoded ceiling, Job128 MiB and aggregate256 MiB
+checks. The component quote alone enforces none of those joint accounts.
+The measured macOS arm64/Rust1.98.1 content slot is40 bytes/alignment8; inline
+wrapper56/alignment8. The worked two-block fixture requires4 pool bytes,
+84 used element bytes and140 component bytes. The4095-block fixture with2-byte
+pools requires172046 component bytes. These are finite compiled measurements,
+not a wire ABI, allocator charge, native allocation or process/RSS bound.
+
+The plan is private and borrows an immutable privately constructed shape.
+Its exact initialized vector count, in-status pool spans and previously checked
+UTF-8 make its internal `expect` an invariant assertion, not an error path for
+malformed user input. Summed capacities and all fallible arithmetic/limit checks
+precede destination mutation. No partially copied witness escapes. Work is
+O(blocks + copied pool bytes), bounded by the existing shape/preflight limits.
+The16 MiB/overflow refusal branches are present but are not independently forced
+past their bounds through this narrower admitted cohort; no bound was relaxed
+to manufacture such a test.
+
+Ten new public unit tests and eight additional compile-fail contracts qualify
+only this copy component. Source overwrite/free, shortage without mutation,
+strict-subset/suffix preservation, complete comparisons, independent original
+baseline, UTF-8/high bits and4095+tail are covered. Independent rustc replays
+also confirm the eight new snippets fail for their intended ownership,
+missing-access or Debug causes. No credentials, native library, authentication,
+network, range/NN fence, source binding, Reader/Host role or application behavior
+was exercised. [The source task](https://github.com/prisena/prisena/issues/788)
+remains open; full token-bearing owning observation, actual funding, private
+transport, mutation/drain/account-zero and native Parquet/Preview/SQL remain
+unqualified. The interrupted separate SASL validation remains stopped.
