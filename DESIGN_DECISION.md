@@ -16,6 +16,7 @@ Numbered navigation notices are not decision bodies.
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
 | HDFS keytab ownership and exact service credentials (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#planned-hdfs-keytab-and-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) partially supersedes [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); keytab/vault, original Binding, fixed Generation and lock constraints survive; implementation and native acceptance remain gated |
+| HDFS Reader and private completion (selected; implementation pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md); same-binary single-Job credential role, post-confinement supply, shared funding and actual exit/reap receipt; ordinary Format Worker contracts survive |
 | HDFS Connection, mount and activation (selected; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
 | HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
 | HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#planned-hdfs-keytab-and-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
@@ -177,6 +178,12 @@ claim that every historical clause remains implemented or in force. Read the
 successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
+
+- [ADR-0228: Isolate HDFS credentials in a Job Reader role](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md)
+  — selected recommendation under standing delegation: a Host-supervised role
+  of the same binary for one reading Job, endpoint confinement before private
+  supply, one shared aggregate and actual exit/reap receipt before publication.
+  Partially refines ADR-0155/0167/0224/0226; implementation/native gates remain.
 
 - [ADR-0227: Configure explicit HDFS Connections and file activation](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
   — selected recommendation under standing delegation: distinct configuration
@@ -456,7 +463,8 @@ ADR-0224 is allocated to the accepted HDFS service-credential/controlled-DN poli
 ADR-0225 selects the first HDFS algorithm policy under standing owner delegation.
 ADR-0226 selects the first closed-file HDFS source/validation/budget contract.
 ADR-0227 selects explicit HDFS Connection/mount/check/activation configuration.
-The next provisional unreserved record is **ADR-0228**; coordinate against current
+ADR-0228 selects the same-binary per-Job HDFS Reader and final-receipt boundary.
+The next provisional unreserved record is **ADR-0229**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
 ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
 DuckDB dependency boundary, and ADR-0219 is reserved for neutral database Query bindings.

@@ -1,3 +1,5 @@
+> **Partial reading-role refinement, 2026-10-27:** [ADR-0228](0228-isolate-hdfs-credentials-in-a-job-reader-role.md) assigns reading-Job NN observations, payload/native ownership and final fences to a per-Job Reader role, with a bounded neutral channel and Host-correlated actual exit/reap receipt before Format Worker publication. It replaces the earlier no-helper-selection statement and strengthens the aggregate HDFS ceiling across roles; the observed-witness guarantee is unchanged. Implementation/native qualification remains pending. The complete earlier file below is preserved verbatim.
+
 # ADR-0226: Validate closed HDFS file witnesses before publication
 
 - **Date:** 2026-10-27
