@@ -13,14 +13,22 @@ their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV, 
 through the generic Inspection Document path, with no frontend modules of
 their own. They are not part of the default product.
 
-A new local read-only Paimon plugin is [in development](docs/PAIMON_PLUGIN_PLAN.md)
+The local read-only Paimon development plugin follows [its execution plan](docs/PAIMON_PLUGIN_PLAN.md)
 under [ADR-0214](docs/decisions/0214-reintroduce-local-read-only-paimon-plugin.md).
-`paimon-development.json` adds its intermediate metadata-only Open and retained
-Inspection Document: selected Snapshot, exact schemas, manifest metadata,
-active-file identities, index declarations and original captured bytes.
-Its [scoped local metadata acceptance](docs/research/paimon-metadata-native-acceptance-20261026.md)
-is complete at `aa5f78ce`. Preview and logical-table SQL, including primary-key
-merge/delete semantics, remain required implementation stages.
+`paimon-development.json` adds retained inspection of the selected Snapshot,
+exact schemas, manifest metadata, active-file identities, index declarations and
+captured bytes. Metadata has [fresh scoped native acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
+at `2af3261e`. Finite ordinary-append SQL has scoped component, confined Worker
+and [paired native Query acceptance](docs/research/paimon-append-query-native-acceptance-20261027.md)
+at `ed2a1203`; that acceptance remains bound to its append source/artifacts.
+The normal entry point now implements finite primary-key MOR and the narrower
+DV profile. The ordinary declaration now includes logical Preview beside metadata inspection
+and read-only Query. Its [finite local native acceptance](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+at `4719ae70` closes the listed append/PK/DV, Preview/Query and lifecycle scope,
+including the512 MiB/K1 operational profile. Source-labelled Rust, wire, confined
+and paired App evidence remain separate. Unlisted profiles and release
+distribution are not qualified; Parquet remains the default product. The [adapter guide](plugins/formats/paimon/native/README.md)
+states the exact supported profiles, refusals and qualification limits.
 
 Local read-only Hudi is now planned through that same plugin path
 ([execution plan](docs/HUDI_PLUGIN_PLAN.md)). The `hudi-development.json` source
@@ -128,9 +136,13 @@ capabilities from native acceptance. The default product remains Parquet.
 | Delta Lake (local table directory) | `delta-development.json`: earlier metadata has scoped native acceptance; finite ordinary Document Rows, Preview/SQL and held Parquet footer workflows have scoped native verification at f985; action/CDF declarations retain their separate coverage and limits. The full feature matrix passes by explicit source composition; final PR review/publication remains pending; [current status and limits](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 | Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: finite current-Snapshot Complete Null/raw-Deflate metadata, logical Preview/SQL and held Parquet footer workflows have scoped native verification at f985. Delete/evolution semantics retain their separate test coverage and limits. Labelled JSON compatibility remains; the full feature matrix passes by explicit source composition; final PR review/publication remains pending. [Current status and limits](docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 
-Paimon (`paimon-development.json`) currently adds bounded metadata inspection
-only; native acceptance and logical-row stages are tracked in the
-[Paimon plan](docs/PAIMON_PLUGIN_PLAN.md). Start its development selection with
+Paimon (`paimon-development.json`) offers Open, Metadata Preview, finite logical
+Data Preview and read-only Query through five declared Functions. Append/PK/DV
+profiles and explicit refusals are owned by the [adapter guide](plugins/formats/paimon/native/README.md).
+Its [current Rust and ordinary-child results](docs/research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+are paired with [finite native acceptance](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+of the512 MiB local development profile at `4719ae70`. Parquet remains the only default product.
+Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.
 

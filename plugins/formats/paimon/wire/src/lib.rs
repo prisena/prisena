@@ -40,6 +40,12 @@ pub struct PaimonPageRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PaimonOpenRequest {}
 
+/// Complete logical table Preview; window fields belong to DocumentRowsRequestV1.
+/// No source path, Snapshot, schema projection or execution policy crosses here.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PaimonPreviewRequest {}
+
 pub type PageRequest = PaimonPageRequest;
 pub type Section = PaimonPageSection;
 
@@ -58,5 +64,9 @@ mod tests {
         assert!(serde_json::from_str::<PageRequest>(r#"{"member":-1}"#).is_err());
         assert!(serde_json::from_str::<PageRequest>(r#"{"unknown":1}"#).is_err());
         assert!(serde_json::from_str::<PaimonOpenRequest>(r#"{"snapshot":1}"#).is_err());
+        assert!(serde_json::from_str::<PaimonPreviewRequest>("{}").is_ok());
+        for request in [r#"{"scope":{}}"#, r#"{"snapshot":1}"#, r#"{"columns":[0]}"#] {
+            assert!(serde_json::from_str::<PaimonPreviewRequest>(request).is_err());
+        }
     }
 }

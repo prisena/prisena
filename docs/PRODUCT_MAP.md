@@ -110,10 +110,26 @@ Metadata-only and append-only stages are intermediate. Writing, remote access,
 catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
 official-writer fixture/identity comparisons are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
-`paimon-development.json` now selects the intermediate metadata-only declaration
-and retained Document. [Scoped local metadata acceptance](research/paimon-metadata-native-acceptance-20261026.md)
-is complete at `aa5f78ce`; no official core/provider or logical-row reader is
-adopted. Preview/Query and final read-only acceptance remain incomplete.
+`paimon-development.json` selects Open, Metadata Preview, finite logical Data
+Preview and Query through five Functions. Metadata has [fresh scoped native acceptance](research/paimon-metadata-main-integration-acceptance-20261026.md)
+at `2af3261e`. The finite append reader has component/source-constructor, actual
+confined Worker and [paired native Query acceptance](research/paimon-append-query-native-acceptance-20261027.md)
+at `ed2a1203`, including source refusal, cancellation/recovery and resource
+retirement. Its [guide](../plugins/formats/paimon/native/README.md) owns the finite
+profile and explicit row refusals. Normal `create()` now selects finite append
+or PK admission from the captured Schema. The finite MOR profile includes typed
+partition groups, one BIGINT user sequence and admitted field-ID mappings; DV is
+restricted to unpartitioned/internal-sequence/same-Schema files with no active L0.
+The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+separates the14-gate `78af00ae`/`ade0edb7` Rust composition, wire checks and
+ordinary confined results from [paired native acceptance](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+at `4719ae70`. The listed finite P4/P5/P6 local development scope is complete,
+including the512 MiB/K1 Preview operational profile, one thread/partition and
+batch256, source refusal/recovery and Session/Run/FD/Quit lifecycle. Unsupported
+profiles remain explicit metadata-only shortfalls. This does not extend to
+remote stores, writes, catalogs, RSS guarantees or release distribution.
+Parquet remains the only default product, and no official Paimon
+core/provider is selected as an application dependency.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:

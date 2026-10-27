@@ -1,0 +1,1805 @@
+{
+  "schemaVersion" : "prisena-paimon-append-read-oracle-v1",
+  "scope" : "Independent official Java append writer/batch reader and shaded Parquet footer evidence only; no Rust/native/rows/PW authority",
+  "status" : "passed-official-append-observations",
+  "officialRelease" : {
+    "coordinate" : "org.apache.paimon:paimon-bundle:2.1.0",
+    "referenceSourceCommit" : "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+    "sourceToJarRebuildClaim" : false
+  },
+  "helperSourceSha256" : "af81d9da1201a36f62c5a04ba834b9d4cad1016cf5a9c5516687c7f41f0a6c35",
+  "loadedHelperClassSha256" : "fea9f2f2a3058b85b3b7117a4404ca8f33b6cab6693085a01b1723a620f5359d",
+  "apiClassSha256" : {
+    "org.apache.paimon.catalog.CatalogFactory" : "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+    "org.apache.paimon.schema.Schema" : "c22025aede3aa8d616f2cf50a6937d88745ac4d17e7f19939ad4b9dc1e37dbf7",
+    "org.apache.paimon.table.sink.BatchWriteBuilder" : "9f76ac0eb8786be55fa141b97f72af1b23a9909b64d5459736bf76e49b60e50e",
+    "org.apache.paimon.manifest.FileEntry" : "2f5b3310fa32748217c6792871499d762cac572d8b45830701a38ab059f4865e",
+    "org.apache.paimon.table.source.DataSplit" : "9a7d640f59db5094191ae26e2434fd5066419577b75c00eebbdc6ba1a9c624fb",
+    "org.apache.paimon.utils.SerializationUtils" : "23b81a0f76b7e37a1dd9f96cf704939414298e9a2cf0e4028b40fba1e352fabd",
+    "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader" : "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+    "org.apache.paimon.format.parquet.ParquetInputFile" : "2d634213fe8f98f4731515d3539d024f86653ff1b264fea3c80d3f922fa500ac"
+  },
+  "runtimeProvenanceSha256" : "8612b72a722574bf53d925e2e041efc375eb06df883b928c0ff5d151268f2cd8",
+  "runtimeJars" : [ {
+    "file" : "paimon-bundle-2.1.0.jar",
+    "bytes" : 51065260,
+    "sha256" : "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+  }, {
+    "file" : "snappy-java-1.1.10.8.jar",
+    "bytes" : 2445419,
+    "sha256" : "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+  }, {
+    "file" : "lz4-java-1.10.4.jar",
+    "bytes" : 792420,
+    "sha256" : "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+  }, {
+    "file" : "jsr305-1.3.9.jar",
+    "bytes" : 33015,
+    "sha256" : "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+  }, {
+    "file" : "hadoop-client-api-3.3.4.jar",
+    "bytes" : 19458635,
+    "sha256" : "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+  }, {
+    "file" : "hadoop-client-runtime-3.3.4.jar",
+    "bytes" : 30085504,
+    "sha256" : "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+  }, {
+    "file" : "commons-logging-1.1.3.jar",
+    "bytes" : 62050,
+    "sha256" : "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+  }, {
+    "file" : "slf4j-api-1.7.36.jar",
+    "bytes" : 41125,
+    "sha256" : "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+  }, {
+    "file" : "slf4j-simple-1.7.36.jar",
+    "bytes" : 15333,
+    "sha256" : "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+  } ],
+  "javaRuntime" : {
+    "version" : "17.0.12+8-LTS-286",
+    "vendor" : "Oracle Corporation"
+  },
+  "partitionDefaults" : {
+    "defaultName" : "__DEFAULT_PARTITION__",
+    "legacyName" : true,
+    "onlyValueInPath" : false
+  },
+  "binaryRowRepresentation" : "partitionHex is official SerializationUtils.serializeBinaryRow including BE arity; partitionMemoryHex is BinaryRow.toBytes",
+  "metadataActiveDefinition" : "Official FileEntry.mergeEntries over every selected base and delta manifest occurrence",
+  "planDefinition" : "Official batch DataSplit selection; equality with metadata active is asserted for these finite fixtures only",
+  "literalOrder" : "Full logical field order; each cumulative multiset sorted by canonical Java JSON solely for comparison, duplicates retained",
+  "emptyCommitAttempt" : {
+    "beforeSnapshotId" : null,
+    "prepareCommitMessageCount" : 0,
+    "afterSnapshotId" : null,
+    "createdCommittedEmptySnapshot" : false,
+    "operation" : "BatchTableWrite with zero write calls; commit(prepareCommit())"
+  },
+  "schemas" : [ {
+    "table" : "empty",
+    "requestedFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "officialFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "committedSchemaRelativePath" : "schema/schema-0",
+    "committedSchemaSha256" : "4060c5255764213454a518a231895fee79a146c5405cd40171b309432c5db789",
+    "schema" : {
+      "version" : 3,
+      "id" : 0,
+      "fields" : [ {
+        "id" : 7,
+        "name" : "id",
+        "type" : "INT"
+      }, {
+        "id" : 5,
+        "name" : "flag",
+        "type" : "BOOLEAN"
+      }, {
+        "id" : 31,
+        "name" : "big",
+        "type" : "BIGINT"
+      }, {
+        "id" : 2,
+        "name" : "text",
+        "type" : "STRING"
+      } ],
+      "highestFieldId" : 31,
+      "partitionKeys" : [ ],
+      "primaryKeys" : [ ],
+      "options" : {
+        "write-only" : "true",
+        "file.compression" : "uncompressed",
+        "file.format" : "parquet"
+      },
+      "timeMillis" : 1793010499624
+    }
+  }, {
+    "table" : "empty_commit_attempt",
+    "requestedFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "officialFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "committedSchemaRelativePath" : "schema/schema-0",
+    "committedSchemaSha256" : "b1b3fc586f66756fcde88813ab3ec2ebf36909f41a259ab4ff7edc70f37e31a5",
+    "schema" : {
+      "version" : 3,
+      "id" : 0,
+      "fields" : [ {
+        "id" : 7,
+        "name" : "id",
+        "type" : "INT"
+      }, {
+        "id" : 5,
+        "name" : "flag",
+        "type" : "BOOLEAN"
+      }, {
+        "id" : 31,
+        "name" : "big",
+        "type" : "BIGINT"
+      }, {
+        "id" : 2,
+        "name" : "text",
+        "type" : "STRING"
+      } ],
+      "highestFieldId" : 31,
+      "partitionKeys" : [ ],
+      "primaryKeys" : [ ],
+      "options" : {
+        "write-only" : "true",
+        "file.compression" : "uncompressed",
+        "file.format" : "parquet"
+      },
+      "timeMillis" : 1793010499695
+    }
+  }, {
+    "table" : "append",
+    "requestedFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "officialFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "committedSchemaRelativePath" : "schema/schema-0",
+    "committedSchemaSha256" : "32ec9085d51f15137c0369a6ab6203e2592ecad43bdecb23d8a1301679addff8",
+    "schema" : {
+      "version" : 3,
+      "id" : 0,
+      "fields" : [ {
+        "id" : 7,
+        "name" : "id",
+        "type" : "INT"
+      }, {
+        "id" : 5,
+        "name" : "flag",
+        "type" : "BOOLEAN"
+      }, {
+        "id" : 31,
+        "name" : "big",
+        "type" : "BIGINT"
+      }, {
+        "id" : 2,
+        "name" : "text",
+        "type" : "STRING"
+      } ],
+      "highestFieldId" : 31,
+      "partitionKeys" : [ ],
+      "primaryKeys" : [ ],
+      "options" : {
+        "write-only" : "true",
+        "file.compression" : "uncompressed",
+        "file.format" : "parquet"
+      },
+      "timeMillis" : 1793010499733
+    }
+  }, {
+    "table" : "partitioned",
+    "requestedFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 40,
+      "name" : "p/name",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "officialFields" : [ {
+      "id" : 7,
+      "name" : "id",
+      "type" : "INT",
+      "kind" : "INTEGER",
+      "nullable" : true
+    }, {
+      "id" : 40,
+      "name" : "p/name",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    }, {
+      "id" : 5,
+      "name" : "flag",
+      "type" : "BOOLEAN",
+      "kind" : "BOOLEAN",
+      "nullable" : true
+    }, {
+      "id" : 31,
+      "name" : "big",
+      "type" : "BIGINT",
+      "kind" : "BIGINT",
+      "nullable" : true
+    }, {
+      "id" : 2,
+      "name" : "text",
+      "type" : "STRING",
+      "kind" : "VARCHAR",
+      "nullable" : true
+    } ],
+    "committedSchemaRelativePath" : "schema/schema-0",
+    "committedSchemaSha256" : "9d5c4bc52fc87fdac67244ab237e0b05fdc7074f04d7cb1e2ad7ee4343f52819",
+    "schema" : {
+      "version" : 3,
+      "id" : 0,
+      "fields" : [ {
+        "id" : 7,
+        "name" : "id",
+        "type" : "INT"
+      }, {
+        "id" : 40,
+        "name" : "p/name",
+        "type" : "STRING"
+      }, {
+        "id" : 5,
+        "name" : "flag",
+        "type" : "BOOLEAN"
+      }, {
+        "id" : 31,
+        "name" : "big",
+        "type" : "BIGINT"
+      }, {
+        "id" : 2,
+        "name" : "text",
+        "type" : "STRING"
+      } ],
+      "highestFieldId" : 40,
+      "partitionKeys" : [ "p/name" ],
+      "primaryKeys" : [ ],
+      "options" : {
+        "write-only" : "true",
+        "file.compression" : "uncompressed",
+        "file.format" : "parquet"
+      },
+      "timeMillis" : 1793010500513
+    }
+  } ],
+  "cases" : [ {
+    "table" : "empty",
+    "snapshotId" : null,
+    "schemaId" : 0,
+    "logicalFieldOrder" : [ "id", "flag", "big", "text" ],
+    "expectedRows" : [ ],
+    "officialBatchRows" : [ ],
+    "literalRowsPassed" : true,
+    "rowCount" : 0,
+    "manifestOccurrences" : [ ],
+    "officialMetadataActiveFiles" : [ ],
+    "officialBatchDataSplits" : [ ],
+    "finiteMetadataAndBatchIdentitySetsEqual" : true
+  }, {
+    "table" : "empty_commit_attempt",
+    "snapshotId" : null,
+    "schemaId" : 0,
+    "logicalFieldOrder" : [ "id", "flag", "big", "text" ],
+    "expectedRows" : [ ],
+    "officialBatchRows" : [ ],
+    "literalRowsPassed" : true,
+    "rowCount" : 0,
+    "manifestOccurrences" : [ ],
+    "officialMetadataActiveFiles" : [ ],
+    "officialBatchDataSplits" : [ ],
+    "finiteMetadataAndBatchIdentitySetsEqual" : true
+  }, {
+    "table" : "append",
+    "snapshotId" : 1,
+    "schemaId" : 0,
+    "logicalFieldOrder" : [ "id", "flag", "big", "text" ],
+    "expectedRows" : [ [ -2147483648, true, -9223372036854775808, "" ], [ 0, false, 0, "a" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 8, false, 9223372036854775807, "abcdefgh" ], [ null, null, null, null ] ],
+    "officialBatchRows" : [ [ -2147483648, true, -9223372036854775808, "" ], [ 0, false, 0, "a" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 8, false, 9223372036854775807, "abcdefgh" ], [ null, null, null, null ] ],
+    "literalRowsPassed" : true,
+    "rowCount" : 6,
+    "manifestOccurrences" : [ {
+      "role" : "delta",
+      "manifestList" : "manifest-list-329f0a65-0279-4a4b-820b-795880daf36f-1",
+      "fileName" : "manifest-ca3812b1-843d-44b8-9ee9-12d1412bd18e-0",
+      "fileSize" : 2219,
+      "declaredAdds" : 1,
+      "declaredDeletes" : 0,
+      "recordCount" : 1
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "identity" : {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "0000000000000000",
+      "fileSize" : 913,
+      "physicalRowCount" : 6,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    } ],
+    "officialBatchDataSplits" : [ {
+      "snapshotId" : 1,
+      "partitionHex" : "000000000000000000000000",
+      "partitionMemoryHex" : "0000000000000000",
+      "bucket" : 0,
+      "relativeBucketPath" : "bucket-0",
+      "totalBuckets" : -1,
+      "physicalRowCount" : 6,
+      "dataFiles" : [ {
+        "identity" : {
+          "partitionHex" : "000000000000000000000000",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "0000000000000000",
+        "fileSize" : 913,
+        "physicalRowCount" : 6,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "bucket-0/data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+        "sha256" : "20627845bd761a7df8e9a5f81fab675f9e0e8b7eae58a3c1647fcb7abb254232",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 6,
+          "rowGroups" : [ {
+            "rowCount" : 6,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 6,
+              "compressedBytes" : 49,
+              "uncompressedBytes" : 49
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 6,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 6,
+              "compressedBytes" : 83,
+              "uncompressedBytes" : 83
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 6,
+              "compressedBytes" : 84,
+              "uncompressedBytes" : 84
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      } ]
+    } ],
+    "finiteMetadataAndBatchIdentitySetsEqual" : true,
+    "commitOrdinal" : 1,
+    "literalCommitRows" : [ [ -2147483648, true, -9223372036854775808, "" ], [ 0, false, 0, "a" ], [ null, null, null, null ], [ 7, true, 9007199254740993, "abcdefg" ], [ 8, false, 9223372036854775807, "abcdefgh" ], [ 7, true, 9007199254740993, "abcdefg" ] ]
+  }, {
+    "table" : "append",
+    "snapshotId" : 2,
+    "schemaId" : 0,
+    "logicalFieldOrder" : [ "id", "flag", "big", "text" ],
+    "expectedRows" : [ [ -2147483648, true, -9223372036854775808, "" ], [ 0, false, 0, "a" ], [ 0, false, 0, "a" ], [ 2147483647, false, 9223372036854775807, "中🚀" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 8, false, 9223372036854775807, "abcdefgh" ], [ 9, null, null, " " ], [ null, null, null, null ], [ null, true, -9223372036854775808, " \t" ] ],
+    "officialBatchRows" : [ [ -2147483648, true, -9223372036854775808, "" ], [ 0, false, 0, "a" ], [ 0, false, 0, "a" ], [ 2147483647, false, 9223372036854775807, "中🚀" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 7, true, 9007199254740993, "abcdefg" ], [ 8, false, 9223372036854775807, "abcdefgh" ], [ 9, null, null, " " ], [ null, null, null, null ], [ null, true, -9223372036854775808, " \t" ] ],
+    "literalRowsPassed" : true,
+    "rowCount" : 11,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "manifestList" : "manifest-list-83ae854c-abeb-4f05-8f4f-93e9a2810416-0",
+      "fileName" : "manifest-ca3812b1-843d-44b8-9ee9-12d1412bd18e-0",
+      "fileSize" : 2219,
+      "declaredAdds" : 1,
+      "declaredDeletes" : 0,
+      "recordCount" : 1
+    }, {
+      "role" : "delta",
+      "manifestList" : "manifest-list-83ae854c-abeb-4f05-8f4f-93e9a2810416-1",
+      "fileName" : "manifest-c9339c71-4333-4dca-a4b0-3c1e183fd72c-0",
+      "fileSize" : 2220,
+      "declaredAdds" : 1,
+      "declaredDeletes" : 0,
+      "recordCount" : 1
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "identity" : {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-51ffe912-eec6-4888-881d-8e07ac321c1c-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "0000000000000000",
+      "fileSize" : 852,
+      "physicalRowCount" : 5,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    }, {
+      "identity" : {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "0000000000000000",
+      "fileSize" : 913,
+      "physicalRowCount" : 6,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    } ],
+    "officialBatchDataSplits" : [ {
+      "snapshotId" : 2,
+      "partitionHex" : "000000000000000000000000",
+      "partitionMemoryHex" : "0000000000000000",
+      "bucket" : 0,
+      "relativeBucketPath" : "bucket-0",
+      "totalBuckets" : -1,
+      "physicalRowCount" : 11,
+      "dataFiles" : [ {
+        "identity" : {
+          "partitionHex" : "000000000000000000000000",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "0000000000000000",
+        "fileSize" : 913,
+        "physicalRowCount" : 6,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "bucket-0/data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+        "sha256" : "20627845bd761a7df8e9a5f81fab675f9e0e8b7eae58a3c1647fcb7abb254232",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 6,
+          "rowGroups" : [ {
+            "rowCount" : 6,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 6,
+              "compressedBytes" : 49,
+              "uncompressedBytes" : 49
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 6,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 6,
+              "compressedBytes" : 83,
+              "uncompressedBytes" : 83
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 6,
+              "compressedBytes" : 84,
+              "uncompressedBytes" : 84
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      }, {
+        "identity" : {
+          "partitionHex" : "000000000000000000000000",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-51ffe912-eec6-4888-881d-8e07ac321c1c-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "0000000000000000",
+        "fileSize" : 852,
+        "physicalRowCount" : 5,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "bucket-0/data-51ffe912-eec6-4888-881d-8e07ac321c1c-0.parquet",
+        "sha256" : "ef60aea1ee118c44a124d0064a1a2535b10bab5063c142879a14bc3e08282ad4",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 5,
+          "rowGroups" : [ {
+            "rowCount" : 5,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 5,
+              "compressedBytes" : 45,
+              "uncompressedBytes" : 45
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 5,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 5,
+              "compressedBytes" : 61,
+              "uncompressedBytes" : 61
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 5,
+              "compressedBytes" : 68,
+              "uncompressedBytes" : 68
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      } ]
+    } ],
+    "finiteMetadataAndBatchIdentitySetsEqual" : true,
+    "commitOrdinal" : 2,
+    "literalCommitRows" : [ [ 7, true, 9007199254740993, "abcdefg" ], [ 2147483647, false, 9223372036854775807, "中🚀" ], [ null, true, -9223372036854775808, " \t" ], [ 9, null, null, " " ], [ 0, false, 0, "a" ] ]
+  }, {
+    "table" : "partitioned",
+    "snapshotId" : 1,
+    "schemaId" : 0,
+    "logicalFieldOrder" : [ "id", "p/name", "flag", "big", "text" ],
+    "expectedRows" : [ [ 1, null, true, -9223372036854775808, "default-null" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ] ],
+    "officialBatchRows" : [ [ 1, null, true, -9223372036854775808, "default-null" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ] ],
+    "literalRowsPassed" : true,
+    "rowCount" : 3,
+    "manifestOccurrences" : [ {
+      "role" : "delta",
+      "manifestList" : "manifest-list-fbccfca4-0184-43ee-9b79-ce3149b2ecd7-1",
+      "fileName" : "manifest-bba396f7-97ba-481a-b8e3-f2e08d68a315-0",
+      "fileSize" : 2308,
+      "declaredAdds" : 2,
+      "declaredDeletes" : 0,
+      "recordCount" : 2
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "identity" : {
+        "partitionHex" : "000000010000000000000000782f79253a000085",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "0000000000000000782f79253a000085",
+      "fileSize" : 1125,
+      "physicalRowCount" : 2,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    }, {
+      "identity" : {
+        "partitionHex" : "0000000100010000000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "00010000000000000000000000000000",
+      "fileSize" : 989,
+      "physicalRowCount" : 1,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    } ],
+    "officialBatchDataSplits" : [ {
+      "snapshotId" : 1,
+      "partitionHex" : "000000010000000000000000782f79253a000085",
+      "partitionMemoryHex" : "0000000000000000782f79253a000085",
+      "bucket" : 0,
+      "relativeBucketPath" : "p%2Fname=x%2Fy%25%3A/bucket-0",
+      "totalBuckets" : -1,
+      "physicalRowCount" : 2,
+      "dataFiles" : [ {
+        "identity" : {
+          "partitionHex" : "000000010000000000000000782f79253a000085",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "0000000000000000782f79253a000085",
+        "fileSize" : 1125,
+        "physicalRowCount" : 2,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "p%2Fname=x%2Fy%25%3A/bucket-0/data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+        "sha256" : "4cdb765dd6c999c99d9f1023f6fa936765d595c8f66db15e7f37140987266294",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional binary p/name (STRING) = 40;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "p/name",
+            "fieldId" : 40,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 2,
+          "rowGroups" : [ {
+            "rowCount" : 2,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 2,
+              "compressedBytes" : 54,
+              "uncompressedBytes" : 54
+            }, {
+              "path" : "p/name",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 2,
+              "compressedBytes" : 59,
+              "uncompressedBytes" : 59
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 2,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 2,
+              "compressedBytes" : 58,
+              "uncompressedBytes" : 58
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 2,
+              "compressedBytes" : 61,
+              "uncompressedBytes" : 61
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      } ]
+    }, {
+      "snapshotId" : 1,
+      "partitionHex" : "0000000100010000000000000000000000000000",
+      "partitionMemoryHex" : "00010000000000000000000000000000",
+      "bucket" : 0,
+      "relativeBucketPath" : "p%2Fname=__DEFAULT_PARTITION__/bucket-0",
+      "totalBuckets" : -1,
+      "physicalRowCount" : 1,
+      "dataFiles" : [ {
+        "identity" : {
+          "partitionHex" : "0000000100010000000000000000000000000000",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "00010000000000000000000000000000",
+        "fileSize" : 989,
+        "physicalRowCount" : 1,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "p%2Fname=__DEFAULT_PARTITION__/bucket-0/data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+        "sha256" : "3ec70dc6cfba88602eaf8c52198272b7126b7a19af488c6e8f189e337dc5f99d",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional binary p/name (STRING) = 40;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "p/name",
+            "fieldId" : 40,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 1,
+          "rowGroups" : [ {
+            "rowCount" : 1,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 1,
+              "compressedBytes" : 33,
+              "uncompressedBytes" : 33
+            }, {
+              "path" : "p/name",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 1,
+              "compressedBytes" : 29,
+              "uncompressedBytes" : 29
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 1,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 1,
+              "compressedBytes" : 37,
+              "uncompressedBytes" : 37
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 1,
+              "compressedBytes" : 45,
+              "uncompressedBytes" : 45
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      } ]
+    } ],
+    "finiteMetadataAndBatchIdentitySetsEqual" : true,
+    "commitOrdinal" : 1,
+    "literalCommitRows" : [ [ 1, null, true, -9223372036854775808, "default-null" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ] ]
+  }, {
+    "table" : "partitioned",
+    "snapshotId" : 2,
+    "schemaId" : 0,
+    "logicalFieldOrder" : [ "id", "p/name", "flag", "big", "text" ],
+    "expectedRows" : [ [ 1, null, true, -9223372036854775808, "default-null" ], [ 1, null, true, -9223372036854775808, "default-null" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2147483647, "x/y%:", true, 9007199254740993, " 中🚀" ], [ 3, null, null, null, " \t" ] ],
+    "officialBatchRows" : [ [ 1, null, true, -9223372036854775808, "default-null" ], [ 1, null, true, -9223372036854775808, "default-null" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2, "x/y%:", false, 9223372036854775807, "escaped" ], [ 2147483647, "x/y%:", true, 9007199254740993, " 中🚀" ], [ 3, null, null, null, " \t" ] ],
+    "literalRowsPassed" : true,
+    "rowCount" : 6,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "manifestList" : "manifest-list-6e649c61-541f-4825-96a9-06027a9d6e92-0",
+      "fileName" : "manifest-bba396f7-97ba-481a-b8e3-f2e08d68a315-0",
+      "fileSize" : 2308,
+      "declaredAdds" : 2,
+      "declaredDeletes" : 0,
+      "recordCount" : 2
+    }, {
+      "role" : "delta",
+      "manifestList" : "manifest-list-6e649c61-541f-4825-96a9-06027a9d6e92-1",
+      "fileName" : "manifest-63deacb5-0f82-44a9-a9e6-10539d61121a-0",
+      "fileSize" : 2326,
+      "declaredAdds" : 2,
+      "declaredDeletes" : 0,
+      "recordCount" : 2
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "identity" : {
+        "partitionHex" : "000000010000000000000000782f79253a000085",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-c6b1da75-33de-4e62-b1d9-6b2ccf209ba3-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "0000000000000000782f79253a000085",
+      "fileSize" : 1013,
+      "physicalRowCount" : 1,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    }, {
+      "identity" : {
+        "partitionHex" : "000000010000000000000000782f79253a000085",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "0000000000000000782f79253a000085",
+      "fileSize" : 1125,
+      "physicalRowCount" : 2,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    }, {
+      "identity" : {
+        "partitionHex" : "0000000100010000000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-3e35b44a-51a4-42c2-a92b-dce610ad2440-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "00010000000000000000000000000000",
+      "fileSize" : 951,
+      "physicalRowCount" : 2,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    }, {
+      "identity" : {
+        "partitionHex" : "0000000100010000000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+        "extraFiles" : [ ],
+        "embeddedIndexHex" : null,
+        "externalPath" : null
+      },
+      "schemaId" : 0,
+      "partitionMemoryHex" : "00010000000000000000000000000000",
+      "fileSize" : 989,
+      "physicalRowCount" : 1,
+      "fileFormat" : "parquet",
+      "deleteRowCount" : 0,
+      "firstRowId" : null,
+      "writeCols" : null,
+      "writeColsSequences" : null
+    } ],
+    "officialBatchDataSplits" : [ {
+      "snapshotId" : 2,
+      "partitionHex" : "000000010000000000000000782f79253a000085",
+      "partitionMemoryHex" : "0000000000000000782f79253a000085",
+      "bucket" : 0,
+      "relativeBucketPath" : "p%2Fname=x%2Fy%25%3A/bucket-0",
+      "totalBuckets" : -1,
+      "physicalRowCount" : 3,
+      "dataFiles" : [ {
+        "identity" : {
+          "partitionHex" : "000000010000000000000000782f79253a000085",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "0000000000000000782f79253a000085",
+        "fileSize" : 1125,
+        "physicalRowCount" : 2,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "p%2Fname=x%2Fy%25%3A/bucket-0/data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+        "sha256" : "4cdb765dd6c999c99d9f1023f6fa936765d595c8f66db15e7f37140987266294",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional binary p/name (STRING) = 40;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "p/name",
+            "fieldId" : 40,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 2,
+          "rowGroups" : [ {
+            "rowCount" : 2,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 2,
+              "compressedBytes" : 54,
+              "uncompressedBytes" : 54
+            }, {
+              "path" : "p/name",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 2,
+              "compressedBytes" : 59,
+              "uncompressedBytes" : 59
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 2,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 2,
+              "compressedBytes" : 58,
+              "uncompressedBytes" : 58
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 2,
+              "compressedBytes" : 61,
+              "uncompressedBytes" : 61
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      }, {
+        "identity" : {
+          "partitionHex" : "000000010000000000000000782f79253a000085",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-c6b1da75-33de-4e62-b1d9-6b2ccf209ba3-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "0000000000000000782f79253a000085",
+        "fileSize" : 1013,
+        "physicalRowCount" : 1,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "p%2Fname=x%2Fy%25%3A/bucket-0/data-c6b1da75-33de-4e62-b1d9-6b2ccf209ba3-0.parquet",
+        "sha256" : "2976ce64922f3d260931e0e29791ed4b38ca11adb69b66840d27a8baa0505663",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional binary p/name (STRING) = 40;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "p/name",
+            "fieldId" : 40,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 1,
+          "rowGroups" : [ {
+            "rowCount" : 1,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 1,
+              "compressedBytes" : 33,
+              "uncompressedBytes" : 33
+            }, {
+              "path" : "p/name",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 1,
+              "compressedBytes" : 37,
+              "uncompressedBytes" : 37
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 1,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 1,
+              "compressedBytes" : 37,
+              "uncompressedBytes" : 37
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 1,
+              "compressedBytes" : 41,
+              "uncompressedBytes" : 41
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      } ]
+    }, {
+      "snapshotId" : 2,
+      "partitionHex" : "0000000100010000000000000000000000000000",
+      "partitionMemoryHex" : "00010000000000000000000000000000",
+      "bucket" : 0,
+      "relativeBucketPath" : "p%2Fname=__DEFAULT_PARTITION__/bucket-0",
+      "totalBuckets" : -1,
+      "physicalRowCount" : 3,
+      "dataFiles" : [ {
+        "identity" : {
+          "partitionHex" : "0000000100010000000000000000000000000000",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "00010000000000000000000000000000",
+        "fileSize" : 989,
+        "physicalRowCount" : 1,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "p%2Fname=__DEFAULT_PARTITION__/bucket-0/data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+        "sha256" : "3ec70dc6cfba88602eaf8c52198272b7126b7a19af488c6e8f189e337dc5f99d",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional binary p/name (STRING) = 40;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "p/name",
+            "fieldId" : 40,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 1,
+          "rowGroups" : [ {
+            "rowCount" : 1,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 1,
+              "compressedBytes" : 33,
+              "uncompressedBytes" : 33
+            }, {
+              "path" : "p/name",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 1,
+              "compressedBytes" : 29,
+              "uncompressedBytes" : 29
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 1,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 1,
+              "compressedBytes" : 37,
+              "uncompressedBytes" : 37
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 1,
+              "compressedBytes" : 45,
+              "uncompressedBytes" : 45
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      }, {
+        "identity" : {
+          "partitionHex" : "0000000100010000000000000000000000000000",
+          "bucket" : 0,
+          "level" : 0,
+          "fileName" : "data-3e35b44a-51a4-42c2-a92b-dce610ad2440-0.parquet",
+          "extraFiles" : [ ],
+          "embeddedIndexHex" : null,
+          "externalPath" : null
+        },
+        "schemaId" : 0,
+        "partitionMemoryHex" : "00010000000000000000000000000000",
+        "fileSize" : 951,
+        "physicalRowCount" : 2,
+        "fileFormat" : "parquet",
+        "deleteRowCount" : 0,
+        "firstRowId" : null,
+        "writeCols" : null,
+        "writeColsSequences" : null,
+        "relativePath" : "p%2Fname=__DEFAULT_PARTITION__/bucket-0/data-3e35b44a-51a4-42c2-a92b-dce610ad2440-0.parquet",
+        "sha256" : "4c9523aa5765d65a4be4a555cef4a83dbef797eebfd5ad8b9ec81737366d2529",
+        "parquet" : {
+          "schemaText" : "message paimon_schema {\n  optional int32 id = 7;\n  optional binary p/name (STRING) = 40;\n  optional boolean flag = 5;\n  optional int64 big = 31;\n  optional binary text (STRING) = 2;\n}\n",
+          "fields" : [ {
+            "name" : "id",
+            "fieldId" : 7,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT32",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "p/name",
+            "fieldId" : 40,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          }, {
+            "name" : "flag",
+            "fieldId" : 5,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BOOLEAN",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "big",
+            "fieldId" : 31,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "INT64",
+            "logicalType" : null,
+            "originalType" : null
+          }, {
+            "name" : "text",
+            "fieldId" : 2,
+            "repetition" : "OPTIONAL",
+            "physicalType" : "BINARY",
+            "logicalType" : "STRING",
+            "originalType" : "UTF8"
+          } ],
+          "rowCount" : 2,
+          "rowGroups" : [ {
+            "rowCount" : 2,
+            "columns" : [ {
+              "path" : "id",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT32",
+              "valueCount" : 2,
+              "compressedBytes" : 37,
+              "uncompressedBytes" : 37
+            }, {
+              "path" : "p/name",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 2,
+              "compressedBytes" : 29,
+              "uncompressedBytes" : 29
+            }, {
+              "path" : "flag",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BOOLEAN",
+              "valueCount" : 2,
+              "compressedBytes" : 30,
+              "uncompressedBytes" : 30
+            }, {
+              "path" : "big",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "INT64",
+              "valueCount" : 2,
+              "compressedBytes" : 37,
+              "uncompressedBytes" : 37
+            }, {
+              "path" : "text",
+              "codec" : "UNCOMPRESSED",
+              "physicalType" : "BINARY",
+              "valueCount" : 2,
+              "compressedBytes" : 51,
+              "uncompressedBytes" : 51
+            } ]
+          } ],
+          "createdBy" : "parquet-mr version 1.16.0 (build 402c3810c372d29603e181771acebfecc71bef61)"
+        }
+      } ]
+    } ],
+    "finiteMetadataAndBatchIdentitySetsEqual" : true,
+    "commitOrdinal" : 2,
+    "literalCommitRows" : [ [ 1, null, true, -9223372036854775808, "default-null" ], [ 3, null, null, null, " \t" ], [ 2147483647, "x/y%:", true, 9007199254740993, " 中🚀" ] ]
+  } ],
+  "tableInventory" : {
+    "fileCount" : 28,
+    "bytes" : 29545,
+    "files" : [ {
+      "path" : "empty/schema/schema-0",
+      "bytes" : 524,
+      "sha256" : "4060c5255764213454a518a231895fee79a146c5405cd40171b309432c5db789",
+      "gitBlobSha1" : "cd00b983fbfcf8c5e5d7a2a775c29b2542c1ccb1"
+    }, {
+      "path" : "empty_commit_attempt/schema/schema-0",
+      "bytes" : 524,
+      "sha256" : "b1b3fc586f66756fcde88813ab3ec2ebf36909f41a259ab4ff7edc70f37e31a5",
+      "gitBlobSha1" : "497c1cad6f9ae4b717a7071018f2e8003119daf8"
+    }, {
+      "path" : "append/bucket-0/data-51ffe912-eec6-4888-881d-8e07ac321c1c-0.parquet",
+      "bytes" : 852,
+      "sha256" : "ef60aea1ee118c44a124d0064a1a2535b10bab5063c142879a14bc3e08282ad4",
+      "gitBlobSha1" : "83cab63125593838cd23711d53ea7fc2408c05fa"
+    }, {
+      "path" : "append/bucket-0/data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
+      "bytes" : 913,
+      "sha256" : "20627845bd761a7df8e9a5f81fab675f9e0e8b7eae58a3c1647fcb7abb254232",
+      "gitBlobSha1" : "f48a6a3b00306c363cf3d2658e73b44d3aa5fb31"
+    }, {
+      "path" : "append/manifest/manifest-c9339c71-4333-4dca-a4b0-3c1e183fd72c-0",
+      "bytes" : 2220,
+      "sha256" : "2390ab884e1b59981447415b61b5749d774669f8d536e3b8453d8748d369e463",
+      "gitBlobSha1" : "bea2919317fc04810fcc15a2ce820b92a8f3f4b6"
+    }, {
+      "path" : "append/manifest/manifest-ca3812b1-843d-44b8-9ee9-12d1412bd18e-0",
+      "bytes" : 2219,
+      "sha256" : "6172d3d33c0029d82974fdb7b73b8c76431352c145f715f926ded6925f0bba03",
+      "gitBlobSha1" : "46fb55d78ee4b01c44f51341514bb88b039dda38"
+    }, {
+      "path" : "append/manifest/manifest-list-329f0a65-0279-4a4b-820b-795880daf36f-0",
+      "bytes" : 1158,
+      "sha256" : "8d05558f20113fceac60fe9a3613ab3fc13fa8238eaee816ba138aa964d89ed0",
+      "gitBlobSha1" : "b3ca57be7ef77939a2233d8ffbe789a6af39647d"
+    }, {
+      "path" : "append/manifest/manifest-list-329f0a65-0279-4a4b-820b-795880daf36f-1",
+      "bytes" : 1263,
+      "sha256" : "d2c0a2e7c1f0fed1b38c78cffa7a28066da63c63819f2f9d11a610061adc6eda",
+      "gitBlobSha1" : "d09cdf4396877ebaf4454913cb040d5436a27e62"
+    }, {
+      "path" : "append/manifest/manifest-list-83ae854c-abeb-4f05-8f4f-93e9a2810416-0",
+      "bytes" : 1263,
+      "sha256" : "988c9ce512763720942e737652ce4594b05bad665d793a2047a833b981eaa98c",
+      "gitBlobSha1" : "1e8297901ae5fd81bff064674d278ac9dc364066"
+    }, {
+      "path" : "append/manifest/manifest-list-83ae854c-abeb-4f05-8f4f-93e9a2810416-1",
+      "bytes" : 1262,
+      "sha256" : "e910f07f0d3aa790acc35bbbe9a1a893886806359ee1833a27dcf8ddeef84004",
+      "gitBlobSha1" : "80c545292e476eb28e5dc18c373529fa50efadab"
+    }, {
+      "path" : "append/schema/schema-0",
+      "bytes" : 524,
+      "sha256" : "32ec9085d51f15137c0369a6ab6203e2592ecad43bdecb23d8a1301679addff8",
+      "gitBlobSha1" : "07affdf54017112b693c7e33fbf24a8c2dbbfbde"
+    }, {
+      "path" : "append/snapshot/LATEST",
+      "bytes" : 1,
+      "sha256" : "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+      "gitBlobSha1" : "d8263ee9860594d2806b0dfd1bfd17528b0ba2a4"
+    }, {
+      "path" : "append/snapshot/snapshot-1",
+      "bytes" : 632,
+      "sha256" : "917ed9381f102dd87b21cf8b23a773f8b490f5f88f28af90f806b023c9d81948",
+      "gitBlobSha1" : "125af4ec7937059f3d0ceed4534fadab2863b162"
+    }, {
+      "path" : "append/snapshot/snapshot-2",
+      "bytes" : 633,
+      "sha256" : "d31d21de01a2ab16dab93a685e5470c72c48e9bfd6414aec325c2fd4b5d43b47",
+      "gitBlobSha1" : "a2b73aba953fc0f9fe395a0255eeb29dfddcc959"
+    }, {
+      "path" : "partitioned/manifest/manifest-63deacb5-0f82-44a9-a9e6-10539d61121a-0",
+      "bytes" : 2326,
+      "sha256" : "a0f207f385fbc604ace7f99267782702f1ab499976147765702fb5172a65e0cd",
+      "gitBlobSha1" : "bf01ea4ef927b6928becfe264638725af6c43b7a"
+    }, {
+      "path" : "partitioned/manifest/manifest-bba396f7-97ba-481a-b8e3-f2e08d68a315-0",
+      "bytes" : 2308,
+      "sha256" : "f876a982a2f7280b43e91d6f158384f5a4639a19e04a54e967bdbcbb8953674d",
+      "gitBlobSha1" : "65123f84d9050282afc101208fcc3ab924b22a2e"
+    }, {
+      "path" : "partitioned/manifest/manifest-list-6e649c61-541f-4825-96a9-06027a9d6e92-0",
+      "bytes" : 1273,
+      "sha256" : "771780c881561387627694fc8746c17e43b82aa8a14916bb1282e21716caaa05",
+      "gitBlobSha1" : "5902d0634f034b7023f6f873e3edbdb34622b849"
+    }, {
+      "path" : "partitioned/manifest/manifest-list-6e649c61-541f-4825-96a9-06027a9d6e92-1",
+      "bytes" : 1276,
+      "sha256" : "c9f43665e57b4391410ba67c39e1f857224b28e61ad3be6a93e7ae207039a6fb",
+      "gitBlobSha1" : "3a329c13d4b577224fc8c6df9edb80f128bdfeab"
+    }, {
+      "path" : "partitioned/manifest/manifest-list-fbccfca4-0184-43ee-9b79-ce3149b2ecd7-0",
+      "bytes" : 1158,
+      "sha256" : "469b9d2b220167c214dbe46a4034e996cb863a6233f5fc22d9ef6aaf16798159",
+      "gitBlobSha1" : "bd8ab5c37cfeb506fc974cc933930626c6afce6f"
+    }, {
+      "path" : "partitioned/manifest/manifest-list-fbccfca4-0184-43ee-9b79-ce3149b2ecd7-1",
+      "bytes" : 1273,
+      "sha256" : "fbde33cb4d57bee471d9f20b3d8d4560735e78fe1c1bf173d818b1d63eb7b353",
+      "gitBlobSha1" : "c802dc0729db225d27a59ddf7095158390d837e3"
+    }, {
+      "path" : "partitioned/p%2Fname=__DEFAULT_PARTITION__/bucket-0/data-3e35b44a-51a4-42c2-a92b-dce610ad2440-0.parquet",
+      "bytes" : 951,
+      "sha256" : "4c9523aa5765d65a4be4a555cef4a83dbef797eebfd5ad8b9ec81737366d2529",
+      "gitBlobSha1" : "58dffd76bc15fc72e8bf868f9b588b547f6e5e88"
+    }, {
+      "path" : "partitioned/p%2Fname=__DEFAULT_PARTITION__/bucket-0/data-bd38d517-7ec3-424b-8b11-b89686559d6a-0.parquet",
+      "bytes" : 989,
+      "sha256" : "3ec70dc6cfba88602eaf8c52198272b7126b7a19af488c6e8f189e337dc5f99d",
+      "gitBlobSha1" : "ee8a5f37939f2ae68f2d60a98f22b6b2b7ee13d5"
+    }, {
+      "path" : "partitioned/p%2Fname=x%2Fy%25%3A/bucket-0/data-c6b1da75-33de-4e62-b1d9-6b2ccf209ba3-0.parquet",
+      "bytes" : 1013,
+      "sha256" : "2976ce64922f3d260931e0e29791ed4b38ca11adb69b66840d27a8baa0505663",
+      "gitBlobSha1" : "ef27a7de2daba01e9cc609478ea8cbaab7aa9df0"
+    }, {
+      "path" : "partitioned/p%2Fname=x%2Fy%25%3A/bucket-0/data-e9930b6b-135e-439a-91ca-cb168e734b82-0.parquet",
+      "bytes" : 1125,
+      "sha256" : "4cdb765dd6c999c99d9f1023f6fa936765d595c8f66db15e7f37140987266294",
+      "gitBlobSha1" : "b1d0f7e493cc51c20fa2a721d12f4ce3bbf3ae4b"
+    }, {
+      "path" : "partitioned/schema/schema-0",
+      "bytes" : 600,
+      "sha256" : "9d5c4bc52fc87fdac67244ab237e0b05fdc7074f04d7cb1e2ad7ee4343f52819",
+      "gitBlobSha1" : "9840de6f4f5202257c001b8920a9987399c273ce"
+    }, {
+      "path" : "partitioned/snapshot/LATEST",
+      "bytes" : 1,
+      "sha256" : "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+      "gitBlobSha1" : "d8263ee9860594d2806b0dfd1bfd17528b0ba2a4"
+    }, {
+      "path" : "partitioned/snapshot/snapshot-1",
+      "bytes" : 632,
+      "sha256" : "1574c9953e851b16fc1efdcbb485ae8ba7ed338832177d0d5d777e6e0610f7e5",
+      "gitBlobSha1" : "00aa1cac9fb27e574484449e71f608397a97e1d1"
+    }, {
+      "path" : "partitioned/snapshot/snapshot-2",
+      "bytes" : 632,
+      "sha256" : "a0b2818ff380ba96f4620ff183ced4addae07410237168d2ef61cb0c0f4f3a3a",
+      "gitBlobSha1" : "cf906b58486bac19f8639e30abf7497af47ff14a"
+    } ]
+  }
+}

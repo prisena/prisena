@@ -5330,6 +5330,7 @@ dependencies = [
  "prisena-format-worker-runtime",
  "prisena-generator",
  "prisena-model",
+ "prisena-paimon",
  "prisena-plugin-avro",
  "prisena-plugin-csv",
  "prisena-plugin-delta",
@@ -5653,12 +5654,18 @@ dependencies = [
 name = "prisena-plugin-paimon"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "datafusion",
+ "parquet",
  "prisena-capture",
  "prisena-format-plugin-contract",
+ "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
  "prisena-json",
  "prisena-model",
  "prisena-paimon",
+ "prisena-parquet-admission",
  "prisena-plugin-paimon-wire",
  "prisena-plugin-sdk",
  "serde",

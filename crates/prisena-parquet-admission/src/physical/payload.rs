@@ -2,6 +2,7 @@
 use parquet::basic::Type;
 
 use super::pages::Level;
+use super::scalar::ScalarLayout;
 use super::{PhysicalControl, PhysicalError, PhysicalLimits};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
@@ -195,7 +196,7 @@ pub(super) fn levels<C: PhysicalControl>(
 pub(super) struct Scalar {
     pub count: usize,
     pub kind: Type,
-    pub text: bool,
+    pub layout: ScalarLayout,
 }
 
 pub(super) fn plain<C: PhysicalControl>(
@@ -206,7 +207,14 @@ pub(super) fn plain<C: PhysicalControl>(
     control: &mut C,
     mut lengths: Option<&mut Vec<usize>>,
 ) -> Result<usize, C> {
-    let Scalar { count, kind, text } = scalar;
+    let Scalar {
+        count,
+        kind,
+        layout,
+    } = scalar;
+    if layout == ScalarLayout::SignedInt8 && kind != Type::INT32 {
+        return Err(invalid("signed-int8-physical-type"));
+    }
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let width = match kind {
         Type::BOOLEAN => Some(0),
@@ -225,6 +233,19 @@ pub(super) fn plain<C: PhysicalControl>(
             return Err(invalid("plain-value-extent"));
         }
         work.bytes(bytes, control)?;
+        if layout == ScalarLayout::SignedInt8 {
+            // Wire values and dictionary entries remain four-byte signed INT32.
+            // Upstream Arrow uses an unchecked `as i8`; admit every value first,
+            // including dictionary entries never referenced by a Data Page.
+            for value in bytes.as_chunks::<4>().0 {
+                work.step(1, control)?;
+                let value = i32::from_le_bytes(*value);
+                if i8::try_from(value).is_err() {
+                    return Err(invalid("signed-int8-range"));
+                }
+            }
+            control.checkpoint().map_err(PhysicalError::Interrupted)?;
+        }
         return Ok(0);
     }
     let mut at = 0usize;
@@ -251,7 +272,7 @@ pub(super) fn plain<C: PhysicalControl>(
         let end = at.checked_add(n).ok_or(invalid("plain-value-extent"))?;
         let value = bytes.get(at..end).ok_or(invalid("plain-value-extent"))?;
         work.bytes(value, control)?;
-        if text && std::str::from_utf8(value).is_err() {
+        if layout == ScalarLayout::Utf8 && std::str::from_utf8(value).is_err() {
             return Err(invalid("plain-utf8"));
         }
         control.checkpoint().map_err(PhysicalError::Interrupted)?;

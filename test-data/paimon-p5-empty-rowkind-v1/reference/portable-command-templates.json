@@ -1,0 +1,158 @@
+[
+  {
+    "driver": "reference-tools/PaimonEmptyDeleteReference.java",
+    "sourceCapsule": "first",
+    "sourceCopyRequired": "Copy exact source into new exclusive /tmp run/source before compile; no source edit or tracked output",
+    "javacArgv": [
+      "{jdk}/bin/javac",
+      "-J-Xmx64m",
+      "-J-XX:+UseSerialGC",
+      "-J-XX:ActiveProcessorCount=1",
+      "-J-Djava.io.tmpdir={newRun}/tmp",
+      "-J-Duser.home={newRun}/home",
+      "-g:none",
+      "--release",
+      "17",
+      "-encoding",
+      "UTF-8",
+      "-cp",
+      "{exactNineJarClasspath}",
+      "-d",
+      "{newRun}/classes",
+      "{newRun}/source/PaimonEmptyDeleteReference.java"
+    ],
+    "javaArgv": [
+      "{jdk}/bin/java",
+      "-Xmx256m",
+      "-XX:+UseSerialGC",
+      "-XX:ActiveProcessorCount=1",
+      "-Djava.util.concurrent.ForkJoinPool.common.parallelism=1",
+      "-Djava.io.tmpdir={newRun}/tmp",
+      "-Duser.home={newRun}/home",
+      "-Dfile.encoding=UTF-8",
+      "-cp",
+      "{newRun}/classes:{exactNineJarClasspath}",
+      "PaimonEmptyDeleteReference",
+      "{newRun}/generated",
+      "{newRun}/source/PaimonEmptyDeleteReference.java"
+    ],
+    "environment": {
+      "PATH": "/usr/bin:/bin",
+      "HOME": "{newRun}/home",
+      "TMPDIR": "{newRun}/tmp",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8",
+      "TZ": "UTC"
+    },
+    "executedTemplate": false,
+    "originalExecutedCommandRecords": [
+      "reference/commands/first-05-compile-v2.json",
+      "reference/commands/first-06-official-run-v2.json"
+    ],
+    "scope": "Exact effective original flags with explicit portable source/output/classpath placeholders; fresh UUID/time/file hashes differ, never overwrite frozen fixtures"
+  },
+  {
+    "driver": "reference-tools/PaimonRowKindsReference.java",
+    "sourceCapsule": "rowkinds",
+    "sourceCopyRequired": "Copy exact source into new exclusive /tmp run/source before compile; no source edit or tracked output",
+    "javacArgv": [
+      "{jdk}/bin/javac",
+      "-J-Xmx64m",
+      "-J-XX:+UseSerialGC",
+      "-J-XX:ActiveProcessorCount=1",
+      "-J-Djava.io.tmpdir={newRun}/tmp",
+      "-J-Duser.home={newRun}/home",
+      "-g:none",
+      "--release",
+      "17",
+      "-encoding",
+      "UTF-8",
+      "-cp",
+      "{exactNineJarClasspath}",
+      "-d",
+      "{newRun}/classes",
+      "{newRun}/source/PaimonRowKindsReference.java"
+    ],
+    "javaArgv": [
+      "{jdk}/bin/java",
+      "-Xmx256m",
+      "-XX:+UseSerialGC",
+      "-XX:ActiveProcessorCount=1",
+      "-Djava.util.concurrent.ForkJoinPool.common.parallelism=1",
+      "-Djava.io.tmpdir={newRun}/tmp",
+      "-Duser.home={newRun}/home",
+      "-Dfile.encoding=UTF-8",
+      "-cp",
+      "{newRun}/classes:{exactNineJarClasspath}",
+      "PaimonRowKindsReference",
+      "{newRun}/generated",
+      "{newRun}/source/PaimonRowKindsReference.java"
+    ],
+    "environment": {
+      "PATH": "/usr/bin:/bin",
+      "HOME": "{newRun}/home",
+      "TMPDIR": "{newRun}/tmp",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8",
+      "TZ": "UTC"
+    },
+    "executedTemplate": false,
+    "originalExecutedCommandRecords": [
+      "reference/commands/rowkinds-01-compile.json",
+      "reference/commands/rowkinds-02-official-run.json"
+    ],
+    "scope": "Exact effective original flags with explicit portable source/output/classpath placeholders; fresh UUID/time/file hashes differ, never overwrite frozen fixtures"
+  },
+  {
+    "driver": "reference-tools/PaimonCompactFullMaskReference.java",
+    "sourceCapsule": "compact",
+    "sourceCopyRequired": "Copy exact source into new exclusive /tmp run/source before compile; no source edit or tracked output",
+    "javacArgv": [
+      "{jdk}/bin/javac",
+      "-J-Xmx64m",
+      "-J-XX:+UseSerialGC",
+      "-J-XX:ActiveProcessorCount=1",
+      "-J-Djava.io.tmpdir={newRun}/tmp",
+      "-J-Duser.home={newRun}/home",
+      "-g:none",
+      "--release",
+      "17",
+      "-encoding",
+      "UTF-8",
+      "-cp",
+      "{exactNineJarClasspath}",
+      "-d",
+      "{newRun}/classes",
+      "{newRun}/source/PaimonCompactFullMaskReference.java"
+    ],
+    "javaArgv": [
+      "{jdk}/bin/java",
+      "-Xmx256m",
+      "-XX:+UseSerialGC",
+      "-XX:ActiveProcessorCount=1",
+      "-Djava.util.concurrent.ForkJoinPool.common.parallelism=1",
+      "-Djava.io.tmpdir={newRun}/tmp",
+      "-Duser.home={newRun}/home",
+      "-Dfile.encoding=UTF-8",
+      "-cp",
+      "{newRun}/classes:{exactNineJarClasspath}",
+      "PaimonCompactFullMaskReference",
+      "{newRun}/generated",
+      "{newRun}/source/PaimonCompactFullMaskReference.java"
+    ],
+    "environment": {
+      "PATH": "/usr/bin:/bin",
+      "HOME": "{newRun}/home",
+      "TMPDIR": "{newRun}/tmp",
+      "LANG": "en_US.UTF-8",
+      "LC_ALL": "en_US.UTF-8",
+      "TZ": "UTC"
+    },
+    "executedTemplate": false,
+    "originalExecutedCommandRecords": [
+      "reference/commands/compact-02-compile.json",
+      "reference/commands/compact-03-official-run.json"
+    ],
+    "scope": "Exact effective original flags with explicit portable source/output/classpath placeholders; fresh UUID/time/file hashes differ, never overwrite frozen fixtures"
+  }
+]

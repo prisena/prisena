@@ -24,11 +24,20 @@ fn projection(schema: &str, leaves: &[usize]) -> Projection {
         &schema,
         leaves,
         &PhysicalLimits::default(),
+        ScalarPolicy::Original,
         &mut work,
         &mut Control,
     )
     .unwrap();
-    build(&schema, leaves, size, &mut work, &mut Control).unwrap()
+    build(
+        &schema,
+        leaves,
+        size,
+        ScalarPolicy::Original,
+        &mut work,
+        &mut Control,
+    )
+    .unwrap()
 }
 fn column(pairs: &[(i16, i16)]) -> CheckedColumn {
     let rows = pairs.iter().filter(|v| v.0 == 0).count() as u64;
@@ -177,6 +186,7 @@ fn incomplete_map_and_unproved_nested_collection_shapes_are_refused_before_plan_
             &schema,
             &selected,
             &PhysicalLimits::default(),
+            ScalarPolicy::Original,
             &mut Work::new(1_000_000),
             &mut Control,
         );

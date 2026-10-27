@@ -1804,6 +1804,7 @@ export interface WireRoots {
     readonly OpenRootDisposition: OpenRootDisposition;
     readonly PaimonOpenRequest: PaimonOpenRequest;
     readonly PaimonPageRequest: PaimonPageRequest;
+    readonly PaimonPreviewRequest: PaimonPreviewRequest;
     readonly PerformanceBaselineFileV1: PerformanceBaselineFileV1;
     readonly PerformanceBuildProofV1: PerformanceBuildProofV1;
     readonly PerformanceCaptureControlRequestV1: PerformanceCaptureControlRequestV1;
@@ -3410,6 +3411,14 @@ export interface PaimonPageRequest {
     readonly outline: boolean;
     readonly rawOffset: number;
     readonly section: PaimonPageSection;
+}
+/**
+ * Complete logical table Preview; window fields belong to DocumentRowsRequestV1. No source path, Snapshot, schema projection or execution policy crosses here.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PaimonPreviewRequest".
+ */
+export interface PaimonPreviewRequest {
 }
 export interface PerformanceAppVersionV1 {
     readonly buildMetadata: boolean;

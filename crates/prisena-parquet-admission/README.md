@@ -439,6 +439,48 @@ PhysicalReadStats gives observed rows/batches/Page/level/byte counts. Reads are
 of captured memory, not new filesystem delivery. Charged work means policy
 units, not measured CPU instructions; reservation bounds do not mean RSS.
 
+### Explicit flat signed-INT8 range reader
+
+[ADR-0223](../../docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
+selects the source-neutral named range method
+`reader_with_flat_signed_int8(selected, batch_rows, control)`. It uses the same
+arguments, current control and return/lease types as `reader`, adding no public
+policy enum or Boolean. `prepare_ranges`, ordinary `reader`, borrowed visits and
+captured-owned readers keep their original scalar policy. The named method is a
+checked helper choice, not Paimon PK or native row adoption.
+
+The named method adds only a flat selected INT32 leaf with logical
+`INTEGER(8,true)`, yielding Arrow Int8. A leaf path must have one component;
+nested INT8, unsigned8, signed16 and legacy-only `INT_8` remain refused before
+column delivery/Arrow. Existing nested shapes for the original scalar types
+are unchanged. Tests inspect actual logical-only, matching dual and legacy-only
+footer bytes: pinned Parquet 59.3 preserves a legacy-only logical absence,
+while a logical annotation can populate its matching converted annotation.
+Conflicting annotations and a wrong physical type still fail footer preflight.
+
+Wire values and dictionary entries remain **four-byte signed INT32**. Before
+Arrow construction, the original checked PLAIN walker validates every value
+in `[-128,127]`, including dictionary entries that no Data Page references.
+This walk allocates no value storage, charges one additional work step per
+validated value and preserves typed cancellation. Arrow's pinned unchecked
+Int32-to-Int8 narrowing cannot substitute for this prior check. Its Int32 input
+and Int8 output can overlap; the existing conservative scan/Arrow/output-lease
+quotes and every numerical ceiling remain unchanged. Projection storage uses
+its actual `ScalarLayout`/leaf size. Last buffer aliases still require their
+separate original range lease after producer drop.
+
+Public-method tests include all eight unchanged official PK Parquets and14 physical
+rows from the independent Java oracle, literal scalar extrema, raw hostile
+PLAIN and unused dictionary values, actual wire annotation controls,
+original-reader refusals, every observed cancellation checkpoint, exact and
+one-less retained-output admission, last ScalarBuffer alias and an independent
+requested-Layout peak with retained cross-Row-Group outputs. The earlier private prototype record
+(`/tmp/prisena-paimon-p5-int8-validation-20261026/summary.json`, SHA-256
+`065bff5d68d48accbc1eca99b0312d23cd1976eb4a51029c8be987808955d74f`)
+is predecessor evidence; public method verification is separately source-bound.
+These are helper source-unit proofs; they grant no native source authority, SDK P/W total,
+66-column PK mapping, merge/DV/evolution semantics or application acceptance.
+
 ### Closed-consumer schema-only preparation (unqualified implementation)
 
 `RangePreparedParquet::schema_only` reserves the original supplied control

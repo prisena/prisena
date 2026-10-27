@@ -3,6 +3,7 @@
 use super::cursor::{self, BatchLease, ColumnLoader, Cursor, CursorBatch, PreparedOwner};
 use super::pages::{self, CheckedColumn, ColumnScan};
 use super::prepared::{FooterLocation, PreparationWork, prepare_metadata};
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
 use bytes::Bytes;
@@ -261,23 +262,23 @@ where
         &mut self,
         source: &RangeData<S>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
         let scan = ColumnScan::new(chunk, limits, control)?;
-        self.load_checked(source, chunk, text, limits, control, scan)
+        self.load_checked(source, chunk, layout, limits, control, scan)
     }
     fn load_flat_owned(
         &mut self,
         source: &RangeData<S>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
         let scan = ColumnScan::new_flat_owned(chunk, limits, control)?;
-        self.load_checked(source, chunk, text, limits, control, scan)
+        self.load_checked(source, chunk, layout, limits, control, scan)
     }
 }
 impl RangeLoader {
@@ -285,7 +286,7 @@ impl RangeLoader {
         &self,
         source: &RangeData<S>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
         scan: ColumnScan,
@@ -309,12 +310,30 @@ impl RangeLoader {
             )?;
         // The raw copy and callback scratch have covering current-control
         // permits; the same checked scanner owns every decoded/CRC/level step.
-        pages::scan_column_buffer(&raw.bytes, scan.start, scan, chunk, text, limits, control)
+        pages::scan_column_buffer(&raw.bytes, scan.start, scan, chunk, layout, limits, control)
     }
 }
 
 /// Opaque admitted metadata/source owner. Clones share all grants and the same
 /// cumulative source-request ledger; they do not duplicate its capacity.
+///
+/// A caller may explicitly select checked flat signed INT8 with the same
+/// projection, batch and current-control arguments as the ordinary reader:
+///
+/// ```no_run
+/// use prisena_parquet_admission::physical::{
+///     ExactRangeSource, PhysicalControl, RangePreparedParquet,
+/// };
+///
+/// fn read_signed_int8<S, C, P, O>(prepared: &RangePreparedParquet<S, P, O>, control: C)
+/// where
+///     S: ExactRangeSource,
+///     C: PhysicalControl<Error = S::Error>,
+///     C::Permit: Send + 'static,
+/// {
+///     let _ = prepared.reader_with_flat_signed_int8(&[0], 256, control);
+/// }
+/// ```
 pub struct RangePreparedParquet<S, P, O> {
     inner: Arc<PreparedOwner<RangeData<S>, P, O>>,
     limits: RangeLimits,
@@ -532,6 +551,33 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
     }
 }
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
+    /// Read the original scalar subset plus checked flat signed INT8 leaves.
+    /// Only physical INT32 with explicit logical INTEGER(8,true) is added.
+    /// All PLAIN values and dictionary entries must fit i8 before Arrow; nested
+    /// INT8 and legacy-only INT_8 remain unsupported. Limits and lease duties
+    /// are identical to `reader`; this grants no source or table-row authority.
+    pub fn reader_with_flat_signed_int8<C: PhysicalControl<Error = S::Error>>(
+        &self,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+    ) -> Result<RangeBatches<S, C, P, O>, C::Error>
+    where
+        C::Permit: Send + 'static,
+    {
+        Ok(RangeBatches {
+            inner: Cursor::new_with_scalar_policy(
+                Arc::clone(&self.inner),
+                selected,
+                batch_rows,
+                control,
+                RangeLoader {
+                    limits: self.limits,
+                },
+                ScalarPolicy::CheckedFlatSignedInt8,
+            )?,
+        })
+    }
     /// Explicit flat copied-output mode. It keeps unchanged checked decoding
     /// and joint ceilings, then prepays one aggregate output envelope per real
     /// Row Group. Each emitted lease shares that original debit through all
@@ -608,22 +654,22 @@ where
         &mut self,
         source: &RangeData<S>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
-        self.base.load(source, chunk, text, limits, control)
+        self.base.load(source, chunk, layout, limits, control)
     }
     fn load_flat_owned(
         &mut self,
         source: &RangeData<S>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
         self.base
-            .load_flat_owned(source, chunk, text, limits, control)
+            .load_flat_owned(source, chunk, layout, limits, control)
     }
 }
 impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {

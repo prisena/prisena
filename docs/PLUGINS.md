@@ -53,12 +53,12 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); scoped metadata native acceptance is recorded in [the Paimon plan](PAIMON_PLUGIN_PLAN.md); row stages remain required |
+| `paimon` | Open, Metadata Preview, finite logical Data Preview/Query; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps four Functions including Preview; unlisted profiles retain explicit shortfalls. |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
 
-Current normal factories opt Preview and physical callbacks into Some local
+Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
 profiles; ordinary SQL uses the common current-Task/source-funded binding.
 The [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md) binds the finite supported flows to the
 Saved f985 pair. The feature matrix passes by explicit source composition;
@@ -76,12 +76,38 @@ Logical table Preview/read-only SQL and independent standalone plugins retain
 their separate contracts. These limits require catalog/refusal/recovery and
 native qualification; no new acceptance is implied by the source change.
 
-The `paimon-development.json` configuration selects the intermediate metadata
-`paimon` declaration. It uses one retained `paimon.page`
-Function for section/member/field windows; its requests are generated from the
-engine-free `prisena-plugin-paimon-wire` crate. No frontend module, Preview or
-Query is declared. The [Paimon plan](PAIMON_PLUGIN_PLAN.md) separates its scoped metadata acceptance from required logical-row stages
-and the current combined-source gates.
+The `paimon-development.json` configuration selects the intermediate `paimon`
+declaration. Its retained `paimon.page` Function serves section/member/field
+windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
+Finite append and the implemented normal-entry PK classifier use the existing
+`paimon.query` EngineExecution declaration and held-member source path. The
+ordinary Preview declaration exposes `paimon.preview` as the fifth Function
+and selects only `paimon.preview.v1` with512 MiB/K1, thread1, partition1 and
+batch256. No frontend module is introduced. Unsupported row profiles retain
+inspectable metadata and refuse row execution. The [adapter guide](../plugins/formats/paimon/native/README.md)
+states limits and component/actual Host evidence. The
+[exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
+passes confined Worker and paired native Query for this finite profile, including
+source refusal, cancellation/recovery and FD/shutdown cleanup. The normal PK
+route has a [current shared-source integration record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27):
+the latest [verification](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+composes14 Rust gates at `78af00ae`/`ade0edb7`, current wire checks and a fresh
+ordinary Worker with2 Paimon/7 shared confined checks. The later
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes the listed Preview/Query/profile and lifecycle scope. The changed route is not covered by
+the append acceptance or by private Native89/Worker24 components. Its
+MOR partition/user-sequence/field-ID subset and narrower unpartitioned,
+internal-sequence, same-Schema DV subset are owned by the adapter guide.
+Shared #798/#802 sources and the Paimon caller updates are integrated in the
+current main integration. Paimon converts its existing payloads to the shared carrier,
+keeps the optional QueryCatalog absent and rejects unaudited populated catalogs,
+and calls `bind_current_source` before Query binding. The ordinary Query caller checks its borrowed actual Job witness before
+Session/source binding, while Local Preview explicitly supplies no Query
+witness to the shared funded binder. This source integration adds no Paimon
+catalog. Its Rust/ordinary-child and finite paired-native results are recorded
+separately, without inferring process/RSS or other-profile qualification.
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks admitted profiles, source-bound
+acceptance and remaining limits.
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
@@ -618,7 +644,7 @@ The generator emits `DeclaredFileReadLease` into the native manifest; the SDK
 puts its typed policy only on Open's `OperationDeclarationV1`. Native catalog
 validation additionally caps source bytes at `i64::MAX`. The policy is retained
 by validated operation selection and deferred Opening routes. It introduces no
-WebView request flag and no source path or FD number. All seven current repository
+WebView request flag and no source path or FD number. All eight current repository
 plugins omit it; synthetic declarations test its mechanism only.
 [ADR-0217](decisions/0217-admit-declared-standalone-file-read-leases.md) and the
 [DuckDB plan](DUCKDB_PLUGIN_PLAN.md) separate implementation from native adoption.
@@ -1030,8 +1056,9 @@ forward this same matcher. The listing-only helper keeps its original meaning;
 observations from #775. Neither stores a new Query/read owner or grants source
 rights. Original Job/account/task and Session/window ownership, source drain
 and final Required namespace/member revision fences remain separate duties.
-This shared mechanism and its new tests are source-only/UNCOMPILED_UNRUN and
-activate no adapter, Some profile, Rows or factory.
+The selected Paimon cohort has [source-bound shared component results](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures)
+at `30bb6e41` / `46c138f4`. These do not activate an adapter, Some profile, Rows or factory or
+qualify native adoption.
 
 ### Covered Session publication
 
@@ -1086,7 +1113,10 @@ terminal account fences.
 prepares the one actual Query runtime, SessionContext and retained TaskContext
 before synchronous provider binding, from frozen settings and the actual Job
 account. `QueryTableRequest<'_>` lends `task_context` and `query_runtime` on the
-existing blocking adapter caller, outside a running Query async future. Native
+existing blocking adapter caller, outside a running Query async future. The
+`task_context` field borrows the actual retained `Arc<TaskContext>`, allowing a
+Weak allocation identity without constructing a replacement Task or retaining a
+strong Task/runtime back-reference. Native
 preparation uses these resources; the same Session registers tables/plans SQL
 and the exact retained TaskContext Arc drains the plan. Providers retain only
 admitted values/Weak identity, not strong context/runtime back-references.
@@ -1139,7 +1169,10 @@ does not qualify the new Delta/Iceberg Some bindings, sink additions or Hudi row
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.
 Wrappers forward it. Returned tables have a stop-on-Drop owner, with explicit
-stop before error/cancel/panic runtime shutdown and settlement. Pre-return
+stop before error/cancel/panic runtime shutdown and settlement. Settlement first
+moves the source table into a local hold, then the planned attempt; on unwind,
+the attempt's values/context drop before the source hold's original payment,
+including a panic in the first stop request. Pre-return
 binding owns its admitted stop-on-Drop attempt and transfers it only on success.
 Stop neither joins queued/running work nor consumes successful final verification;
 the actual runtime still joins. ORC/Avro forward to SourceDrain, whose awaited
@@ -1148,6 +1181,28 @@ paid value/error aliases before original account-zero/terminal publication.
 Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
+
+[ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+adds an opt-in value-only handoff: `QueryTableGuard::retained_value_owner` returns
+an already-admitted `RetainedValueOwner`, erased from the original Arc without a
+new allocation or allowance. Native guards can import that same type through
+`prisena_plugin_sdk::adapter::RetainedValueOwner`; this is a re-export, not a
+second owner or hook. Wrappers forward it. The Worker acquires it before
+SQL/planning; Query preparation retains it through errors and transfers a clone
+into the row retainer before schema measurement. `RetainedRows` keeps it through
+batch clone/slice, trim-to-empty, typed empty schema and final IPC encoding or
+encoding failure; schema/batches drop before that payment. Public bare
+schema/batch extraction does not transfer this hold. Actual source stop/drain,
+Required final verification and original account-zero/terminal order are unchanged.
+The hold contains only independently admitted payment/schema/value state, never a
+source, guard, Session, TaskContext, old Job/Open runtime or read-capable store.
+It does not attach original W to arbitrary escaped bare Arrow/SchemaRef aliases;
+future readers still need that separate last-buffer-alias bridge, complete
+allocation/control/error admission and actual closed-source qualification. This
+shared prerequisite grants no application table-provider, Preview or row authority.
+Its [component verification record](research/query-retained-value-ownership-verification-20261026.md)
+keeps actual focused gates separate from pending fresh native Query and full
+application qualification.
 
 A plugin that declares Query writes no Query handler. Its legacy `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
@@ -3664,9 +3719,16 @@ scope.
 [ADR-0204](decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 owns the runtime-minted account and terminal retirement.
 [Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
-adds the optional actual local engine context/callback mechanism. Every current
-production adapter remains None; no existing Preview receives a new profile or
-row authority from this mechanism.
+adds the optional actual local engine context/callback mechanism. The finite
+Delta/Iceberg normal factories now select Some profiles as recorded above.
+The finite Paimon Preview profile is Some (512 MiB/K1,
+thread1/partition1/batch256) and has [source/artifact-bound local development
+acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md).
+Its named requested-Layout, payment families and actual backend identities are
+qualified for that finite plugin scope, not allocator internals or RSS. This
+per-plugin operational adoption is owned by ADR-0214 and the plan under the
+accepted ADR-0204 capacity mechanism. ADR-0206's historical Proposed status/body
+remain unchanged; that earlier None checkpoint is not the current Paimon status.
 
 The generated Functions hook `local_live_read_profile(&self, operation_key)`
 returns `Option<LocalLiveReadProfile>`. The SDK profile combines
@@ -4107,8 +4169,9 @@ existing behavior through Vec.into. Close/cancel/shutdown refuse growth while
 original encoded aliases retain payment until last Drop. The private test-only
 fixture mint does not normalize production returns or qualify source scratch.
 
-The new Runtime and canonical lifecycle sources/tests are UNCOMPILED_UNRUN in
-this parent candidate. Current graph/artifact/Layout, strict, closed Worker and
+The selected Paimon cohort records source-bound Runtime/canonical lifecycle
+unit results at `30bb6e41` and separate shared strict/projection results at `46c138f4` in its
+[verification record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures). Current graph/artifact/Layout, strict, closed Worker and
 native existing-caller checks remain required; old component/native results are
 not relabelled. The separately layered source-funded encoder companion described below does not
 retroactively qualify this S0/S1 slice or a production caller.
@@ -4133,7 +4196,8 @@ retainer/trimming and canonical RetainedRows.encode_to write directly; old Vec
 APIs remain. General allocating writers/compression/dictionaries are not a
 qualified profile. See the [source invoice](research/live-read-rows-encoding-source-invoice.md).
 
-This companion's code/tests are UNCOMPILED_UNRUN in the shared-parent candidate.
+This companion has selected-cohort SDK unit results at `30bb6e41` and shared
+strict/projection results at `46c138f4` in the [Paimon record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures).
 Current718-graph source/artifact/feature/Layout, actual allocator/error/lifetime,
 closed Worker/strict and affected native checks remain required. No production
 format Some profile, Rows capability, source authority or new dependency is

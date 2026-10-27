@@ -9,6 +9,7 @@ use parquet::file::metadata::ColumnChunkMetaData;
 use polars_parquet_format::{PageHeader, PageType};
 
 use super::payload::{self, Scalar, Work};
+use super::scalar::ScalarLayout;
 use super::{PhysicalControl, PhysicalError, PhysicalLimits};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
@@ -157,7 +158,7 @@ fn absolute_offset<E>(
 pub(super) fn scan_column<C: PhysicalControl>(
     source: &[u8],
     chunk: &ColumnChunkMetaData,
-    text: bool,
+    layout: impl Into<ScalarLayout>,
     limits: &PhysicalLimits,
     control: &mut C,
 ) -> Result<CheckedColumn, C> {
@@ -165,7 +166,7 @@ pub(super) fn scan_column<C: PhysicalControl>(
     let start = usize::try_from(scan.start).map_err(|_| invalid("column-extent"))?;
     let end = usize::try_from(scan.end).map_err(|_| invalid("column-extent"))?;
     let bytes = source.get(start..end).ok_or(invalid("column-extent"))?;
-    scan_column_buffer(bytes, scan.start, scan, chunk, text, limits, control)
+    scan_column_buffer(bytes, scan.start, scan, chunk, layout, limits, control)
 }
 
 /// Consume the complete compact column buffer at its real file position. This
@@ -176,10 +177,11 @@ pub(super) fn scan_column_buffer<C: PhysicalControl>(
     absolute_start: u64,
     scan: ColumnScan,
     chunk: &ColumnChunkMetaData,
-    text: bool,
+    layout: impl Into<ScalarLayout>,
     limits: &PhysicalLimits,
     control: &mut C,
 ) -> Result<CheckedColumn, C> {
+    let layout = layout.into();
     if absolute_start != scan.start || bytes.len() != scan.stored_size {
         return Err(invalid("column-extent"));
     }
@@ -317,7 +319,7 @@ pub(super) fn scan_column_buffer<C: PhysicalControl>(
                 Scalar {
                     count,
                     kind: physical,
-                    text,
+                    layout,
                 },
                 limits,
                 &mut work,
@@ -454,7 +456,7 @@ pub(super) fn scan_column_buffer<C: PhysicalControl>(
                     Scalar {
                         count: non_null,
                         kind: physical,
-                        text,
+                        layout,
                     },
                     limits,
                     &mut work,

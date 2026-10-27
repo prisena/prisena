@@ -55,10 +55,19 @@ fn driver(plugin: &str) -> Driver {
         #[cfg(feature = "plugin-paimon")]
         "paimon" => Driver {
             source: "paimon-standard-v1/append",
-            rows: 0,
+            rows: 4,
             open: "paimon.open.v1",
             query_tables: &[],
-            cases: vec![case("paimon.page.v1", RetainedProjection, paimon_page)],
+            cases: vec![
+                case("paimon.page.v1", RetainedProjection, paimon_page),
+                case("paimon.preview.v1", LiveRead, paimon_rows),
+                #[cfg(feature = "query")]
+                case(
+                    "paimon.query.v1",
+                    OperationClassV1::EngineExecution,
+                    query_count,
+                ),
+            ],
         },
         #[cfg(feature = "plugin-hudi")]
         "hudi" => Driver {
@@ -592,6 +601,64 @@ fn iceberg_projection(
         );
         assert!(metadata.blocks.iter().any(|block| matches!(block, Block::Table { rows, .. } if rows.iter().any(|row| row.iter().any(|cell| match cell { Value::Text { value, .. } => serde_json::from_str::<serde_json::Value>(value).ok().is_some_and(|value| value["metadata-file"] == "file:///unopened/old.metadata.json"), _ => false })))));
     }
+}
+
+#[cfg(feature = "plugin-paimon")]
+fn paimon_rows(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{},"offset":0,"limit":100}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (0, 100, Some(4), 4)
+            );
+            assert_eq!(schema.fields().len(), 2);
+            let mut actual: Vec<_> = batches
+                .iter()
+                .flat_map(|batch| {
+                    let ids = batch
+                        .column(0)
+                        .as_any()
+                        .downcast_ref::<Int32Array>()
+                        .unwrap();
+                    let values = batch
+                        .column(1)
+                        .as_any()
+                        .downcast_ref::<StringArray>()
+                        .unwrap();
+                    (0..batch.num_rows())
+                        .map(|n| (ids.value(n), values.value(n).to_owned()))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            actual.sort();
+            assert_eq!(
+                actual,
+                vec![
+                    (1, "a".into()),
+                    (2, "b".into()),
+                    (2, "b".into()),
+                    (3, "c".into())
+                ]
+            );
+        },
+    );
 }
 
 #[cfg(feature = "plugin-paimon")]

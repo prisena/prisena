@@ -1,0 +1,30 @@
+{
+  "authorization": "Root explicit resource clarification via parent before any writer execution",
+  "tables": [
+    "seq_asc",
+    "seq_desc",
+    "pk_evolution"
+  ],
+  "combinedWarehouseLimits": {
+    "dataFiles": 64,
+    "otherOrdinaryFiles": 128,
+    "allFiles": 192,
+    "physicalRows": 64,
+    "oneFileBytes": 1048576,
+    "totalBytes": 16777216,
+    "jsonReportBytes": 524288
+  },
+  "separateSupportLimits": {
+    "sourceBytes": 1048576,
+    "combinedLogsBytes": 1048576,
+    "classesBytes": 8388608
+  },
+  "runtime": {
+    "heap": "512MiB",
+    "perTableTimeoutSeconds": 120,
+    "compilerHeap": "64MiB",
+    "javaIoTmpdir": "inside exclusive attempt root",
+    "userHome": "inside exclusive attempt root"
+  },
+  "scope": "No Cargo/Maven/downloads/dependencies/repository edits. Failed outputs preserved; no overwrite retry. No external profile/AWS/Keychain files."
+}

@@ -1,0 +1,30 @@
+{
+  "version" : 3,
+  "id" : 0,
+  "fields" : [ {
+    "id" : 0,
+    "name" : "id",
+    "type" : "INT NOT NULL"
+  }, {
+    "id" : 1,
+    "name" : "payload",
+    "type" : "STRING"
+  }, {
+    "id" : 2,
+    "name" : "version",
+    "type" : "BIGINT NOT NULL"
+  } ],
+  "highestFieldId" : 2,
+  "partitionKeys" : [ ],
+  "primaryKeys" : [ "id" ],
+  "options" : {
+    "bucket" : "1",
+    "file.compression" : "uncompressed",
+    "merge-engine" : "deduplicate",
+    "sequence.field" : "version",
+    "write-only" : "true",
+    "file.format" : "parquet",
+    "sequence.field.sort-order" : "descending"
+  },
+  "timeMillis" : 1793035454538
+}

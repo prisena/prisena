@@ -7,7 +7,15 @@ P0 was planning only. P2 implements bounded metadata protocols and fixtures;
 P3 completes the metadata-only declaration, source capture, Document and scoped
 local native acceptance at `aa5f78ce`, refreshed at `2af3261e` after main's
 Host ownership changes ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)).
-Preview/Query and the final read-only milestone remain incomplete.
+Finite append Query has scoped acceptance at `ed2a1203`. Normal finite PK Query and ordinary Preview are implemented. The
+[current record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+composes14 Rust gates at `78af00ae`/`ade0edb7`, wire checks and a fresh ordinary
+Worker with2 Paimon/7 shared confined checks. The
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+completes the listed local development P4/P5/P6 scope, including the512 MiB/K1
+Preview operational profile and source/Run/FD/Quit lifecycle. Unsupported
+profiles keep explicit shortfalls; writing, remote/catalog/default-product and
+release distribution remain outside this acceptance.
 
 ## Outcome and scope
 
@@ -32,7 +40,9 @@ Each row is a reviewable slice; split further when a source change, dependency
 policy or native gate warrants it. Open dependent PRs against their predecessor
 when it is unmerged; record that dependency in the PR. The owner's subsequent
 instruction authorizes commits, pushes and PR creation, and permits completed,
-verified PRs to be squash-merged in dependency order, including future stages.
+verified PRs to be merged in dependency order, including future stages.
+The repository permits squash merges only; the final integration retains
+reviewed source commits and stage links in its PR history and this ledger.
 This changes publication procedure only; independent review and every stage's
 applicable automated and native completion gates still apply. The earlier
 no-automatic-merge statement in ADR-0214 remains its original historical body.
@@ -40,15 +50,15 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
-| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; the finite checked row cohort is qualified by P4–P6 below |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([historical record](research/paimon-metadata-native-acceptance-20261026.md)) and fresh main-integration verification at `2af3261e` ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
-| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Planned; intermediate row profile |
-| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Planned; required for final milestone |
-| P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Complete for the listed finite local append Preview/Query profile: actual Rust/ordinary/confined and paired native source4719 results, including the512 MiB operational profile. Earlier ed2a append evidence retains its source ([record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)). |
+| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Complete for the admitted finite MOR/DV/sequence/row-kind/partition/evolution profiles listed in the native guide and source4719 record. Unadmitted combinations retain explicit metadata-only refusals; this is not all Paimon feature support ([record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)). |
+| P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Complete for the listed local development scope at4719: actual Preview paging/Query/source recovery, retained Run/FD/Quit lifecycle, Parquet regression and System/Light/Dark400×270. RuntimeOS27.0.1/deploy26; no OS26 runtime or release-distribution claim ([record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)). |
 
-P1 must settle the dependency route from measured evidence. Official
-`paimon-rust` v0.4.0 is a candidate, not an adopted application dependency;
+P1 selected the bounded metadata and checked physical-reader route from measured
+evidence. Official `paimon-rust` v0.4.0 remains an unadopted alternative;
 the [research record](research/paimon-read-only-plugin-research-20261026.md)
 tracks its immutable source, engine mismatch and semantic risks. A dependency
 pin, source patch or new shared authority contract needs its own decision and
@@ -231,3 +241,238 @@ and Parquet regression. Visual changes cover system/light/dark and minimum
   P4/P5/P6, Paimon Rows, whole Query P/W and release acceptance remain incomplete.
   No P4 branch tests are counted here. #749 was Draft at record preparation;
   GitHub records subsequent review and publication actions.
+
+## P4 prerequisite follow-up — 2026-10-26
+
+- [#766](https://github.com/prisena/prisena/pull/766) implements the separately
+  prepaid Query result owner, exact Task Arc borrow and settlement unwind order.
+  Its 72 focused lifecycle/funding/source tests and affected strict checks pass;
+  the integration retains the same four Rust files. Broader current-base and
+  native Query qualification remain required before publication is complete.
+- [#767](https://github.com/prisena/prisena/pull/767) implements the finite
+  partition BinaryRow/path protocol with 108 real Java observations (104 inside
+  its finite profile and four deliberately refused DATE cases), plus two actual
+  Java path refusals. Its original isolated 67/84 leaf suites pass; the later
+  append composition below has its own expanded tests and source evidence.
+- The new shell-free `append::plan_append` consumes the exact selected Schema
+  and every selected base+delta entry, then reconciles internally. It produces
+  a finite relative-member recipe or an explicit metadata-only row refusal.
+  Partition measurement/rendering shares the original parser and sizes all
+  recipe vectors/paths and cumulative work before their constructors. It
+  neither opens sources nor adopts a native provider or production P/W policy.
+- New [official Java append reference fixtures](../test-data/paimon-append-read-v1/README.md)
+  contain 28 whole table files and six real official batch-reader observations:
+  two schema-only empty cases, unpartitioned Snapshot1/2 with 6/11 rows and
+  partitioned Snapshot1/2 with 3/6 rows. Actual non-contiguous field IDs/order,
+  escaped paths, duplicate/null values, signed extrema, complete active file
+  identities and physical Parquet footer evidence are preserved. An empty
+  official commit created no Snapshot; no committed-empty fixture is invented.
+- This composition passes 78 no-default and 96 metadata-Zstd leaf tests,
+  both strict all-target Clippy modes and formatting, with no ignored tests.
+  The exact six-source and five-log hash record is
+  `/private/tmp/prisena-paimon-append-leaf.BlW7sa/final-b4ubb9_6/final-verification.json`
+  (`e0495ab5de560430871185cde3875c9571eb0a1fd5e0b55afd146975fe727d22`).
+  The small leaf build and independent Java checks grant no C/ABI, native
+  source, whole Query P/W or row qualification. The separate native Arrow
+  forwarding and held-source modules are still work in progress, outside this
+  component's source/test claims.
+
+The refreshed P3/main integration at `2af3261e` contains the new Host descriptor
+and scratch ownership. Its separate verification is in progress; the earlier
+`aa5f78ce` native record is not relabelled as verification of that integration.
+P4 actual append Preview/Query, P5 primary-key merge/sequence/delete/DV/evolution
+and P6 combined/final acceptance remain required.
+
+### P4 finite append Query implementation checkpoint
+
+The native append reader and Query wiring are implemented in a separate P4
+slice, with original-Open held members, exact Task/pool P/W, field-ID mapping,
+manifest partition constants, real scans and Required final fences. Its
+[component guide](../plugins/formats/paimon/native/README.md) states finite
+ceilings, ownership, completed component/actual Host tests and remaining gates.
+The expanded [component verification](research/paimon-append-query-component-verification-20261026.md)
+passes 56/57 native tests, 51 selected Worker tests (8 explicit ignores), scoped
+source-constructor requested-Layout and actual FD/failure/retirement checks.
+The 9 semantic Query cases remain included. That component checkpoint alone
+does not qualify a spawned Worker or native GUI. The later exact `ed2a1203`
+[append Query native record](research/paimon-append-query-native-acceptance-20261027.md)
+passes ten actual spawned checks and paired native Open/Query, source refusal,
+cancellation/recovery, FD retirement and Quit during execution. Its source/C/ABI/
+Host/Worker binding is explicit; release distribution remains unverified. These
+scoped measurements are not whole-process/RSS or universal fixture-peak claims.
+Preview and all P5 PK/sequence/delete/DV/evolution work remain required.
+
+## P5 oracle prerequisite — 2026-10-26
+
+The new [official Java PK reference oracle](../test-data/paimon-pk-oracle-v1/README.md)
+and its [record](research/paimon-pk-reference-oracle-20261026.md) are prepared as
+an isolated source slice above the append prerequisite #768. They record actual
+official2.1 reads of eight existing PK Parquets/14 physical rows, two original
+Bitmap32 DV frames and32 sort/merge cases with literal inputs, engine/options
+and actual outputs. All77 original table files remain byte-identical.
+
+The current nonblocking-input runner has fresh source-fenced canonical and
+five-variable poison replays matching the frozen JSON byte-for-byte; all nine
+JARs,14 loaded API resources and48 exact source blobs are checked. Fifteen
+refusals preserve inputs/sentinels and existing output. FIFO preflight now
+refuses immediately without child/FD leaks. Earlier observer/compiler-env
+replays and independent RED findings remain historical evidence, distinct from
+the current source. Source facts, actual JAR
+observations, derived retract projections and the proposed finite-profile
+`UnsupportedAmbiguousEqualSequence` annotation remain explicitly distinct.
+DV associations are read from official Snapshot/index-manifest APIs, not copied
+from the previous metadata-oracle summary. Current Bitmap32's true stored span
+includes its4-byte prefix and4-byte CRC beyond the declared length.
+
+This source slice changes no checked INT8 reader, lock/dependency, ABI, native
+implementation, Query capability or original P/W policy. It runs no Cargo or
+native acceptance. The oracle is a prerequisite, not P5 application behavior;
+bounded MOR, required DV application, admitted schema evolution, all original
+source/payment/fence gates and P6 combined acceptance remain incomplete.
+
+## P5 checked INT8 helper prerequisite — 2026-10-26
+
+[ADR-0223](decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
+selects the source-neutral named
+`RangePreparedParquet::reader_with_flat_signed_int8` method. It adds only flat
+physical INT32 with explicit signed `INTEGER(8,true)` and validates every PLAIN
+value and dictionary entry before Arrow Int8 narrowing, including unused
+entries. Legacy-only, nested INT8, unsigned8 and signed16 remain refused.
+Ordinary range, captured-owned and borrowed readers keep their original types;
+all numeric/source/working limits and the dependency graph remain unchanged.
+
+The 16 behavior tests call the public method, including all eight original
+Java-observed PK files/14 physical rows and fresh scans of all five columns.
+An external-crate doctest checks availability from the ordinary non-test
+library. Public-source verification is recorded separately in
+`/tmp/prisena-paimon-p5-int8-public-validation-20261026/summary.json`.
+The earlier private prototype at `42e2d8f0` and its summary SHA-256
+`065bff5d68d48accbc1eca99b0312d23cd1976eb4a51029c8be987808955d74f`
+remain predecessor evidence, not public-method or native qualification.
+
+This component supplies no native 66-column PK mapping, merge/sequence/row-kind
+semantics, delete/DV application, admitted evolution, original native P/W total
+or closed-Worker/native acceptance. P4/P5/P6 remain required.
+
+## P5 pure deduplicate protocol prerequisite — 2026-10-27
+
+The shell-free `merge` component selects logical winner indices from complete,
+caller-admitted borrowed versions with one non-null signed INT32 key and bounded
+BOOLEAN/INT/BIGINT/STRING values. It preserves signed internal sequence and all
+four hidden RowKinds; an optional single non-null BIGINT user sequence precedes
+internal sequence, with direction applying only to the user field. Default
+deduplicate and explicit ignore-delete are admitted. Maximum-rank unequal add
+ties refuse, matching the official observer's order/engine-dependent physical
+winners; equivalent adds have no unique physical representative. Snapshot
+ordering, compound/other keys, unsupported user sequences, partial update,
+aggregate and first-row remain unsupported.
+
+A pure requested-storage quote precedes caller allocation of three index
+buffers. The core uses no heap and a fallible bounded sort; every STRING
+comparison is charged before equality. Independent limits narrow rows, columns,
+logical bytes, requested Layout and cumulative work. Failure/interruption leaves
+output unchanged, and the final bounded copy follows the last checkpoint.
+Input construction and native original P/W remain caller-owned obligations.
+The [leaf guide](../crates/prisena-paimon/README.md#pure-pk-deduplicate-prerequisite)
+owns the exact API/profile and its exclusions.
+
+All 32 literal official sort observations and eight actual PK reader cases are
+used as protocol oracles. DV cases project input with the independently observed
+mask; a separate negative case exposes the row resurrected without that mask.
+This is not a DV parser, native reader or source-completeness qualification.
+Filtering and LIMIT must occur after complete global merge. Supplied-row counts
+remain distinct from Snapshot declarations and measured logical populations.
+
+The 21 new merge tests pass in full leaf suites of 99 without default features
+and 117 with `metadata-zstd`, with no ignored tests. Both warnings-denied
+all-target Clippy modes and formatting pass. Source-fenced logs and the initial
+behavioral RED are retained under
+`/tmp/prisena-paimon-p5-merge-validation-20261026/`; they bind only the pure leaf
+units. The 152 protected helper/decision/fixture/manifest/lock files and all 718
+external lock records remain unchanged.
+
+This prerequisite does not change the checked INT8 helper, dependencies, SDK,
+native plugin, Query capabilities, fixture bytes or source authority. P5 native
+MOR/sequence/delete, required DV application, admitted schema evolution, original
+P/W and closed-Worker/native gates, plus P4/P6 acceptance, remain incomplete.
+
+
+## P5 Bitmap32 prefix prerequisite — 2026-10-27
+
+A separate pure-leaf follow-up adds `inspect_bitmap32_prefix` for the caller-held
+eight-byte length/magic prefix. It confirms Bitmap32 before deriving length+8;
+full `admit` shares that geometry and remains the sole checked-view constructor.
+The scalar result grants no CRC, physical-row, source or native authority.
+No-default 127/metadata-zstd 145 units and both strict modes pass; actual
+source/artifact bindings and unchanged original inputs are recorded in the
+[prefix verification record](research/paimon-bitmap32-prefix-geometry-20261027.md).
+Open DV association, actual EOF masking, original Query funding and native
+acceptance remain separate P5 work. This prerequisite activates no rows.
+
+
+## P5 selected-DV association prerequisite — 2026-10-27
+
+A pure borrowed association now distinguishes complete/absent/uncaptured roles,
+checks the finite seven-option profile and ADD-only lifecycle identities, binds
+unique ranges to original active entries, and checks conditional Bitmap32
+coverage. Active DV Level 0 refuses according to the verified default batch
+visibility rule; no implicit merge-on-read is enabled. It owns no source or
+second PK recipe. Both pure feature suites 143/162 and both strict modes pass;
+the [verification record](research/paimon-dv-association-verification-20261027.md)
+keeps actual bindings, the first strict failure/static quote repair and fixed
+source identities separate. Native source/DV masking, actual EOF and original
+funding/aliases remain incomplete. This prerequisite activates no rows.
+
+
+## P5 pure conditional PK recipe prerequisite — 2026-10-27
+
+The pure `pk::plan_primary_key` recipe composes complete base+delta
+reconciliation, the selected field/key profile, bounded partition paths and
+conditional DV association. It retains one recipe with bounded owned containers
+and borrowed original declarations. The five-option MOR base and exact
+seven-option DV branch remain distinct; original-file field-ID compatibility,
+physical validation, partition merge groups and user-sequence values belong to
+later reader integration. The [leaf guide](../crates/prisena-paimon/README.md#pure-conditional-pk-recipe-prerequisite)
+owns the exact API, limits, error and original-payment obligations.
+
+A genuinely absent Snapshot has explicit `snapshot_id=None`, the real Schema
+and zero files only after complete absent-role checks. A captured empty Snapshot,
+net-zero active manifests, complete empty index manifests and empty DV payloads
+retain their separate meanings. Conditional DV geometry supplies no body, source
+or measured-row admission. The independent pure #806 cohort passed 163 no-default and 183 `metadata-zstd`
+units and both all-target strict modes; its
+[verification record](research/paimon-pk-recipe-verification-20261027.md) binds
+that source/artifact cohort and retained post-audit. The predecessor frozen PK
+validation tree separately passed 163 no-default and 183 metadata-zstd leaf
+units plus both all-target Clippy modes. Those leaf component results and the
+private Native89/Worker24 results do not qualify this changed normal-entry cohort.
+
+This component changes no native routing or PK capability. Source/FD ownership,
+actual DV masking and EOF, original P/W/aliases, closed Worker/native Query and
+P5/P6 acceptance remain separate required work.
+
+## P5 normal-entry finite PK Query source — 2026-10-27
+
+Normal `create()` now chooses append or PK from the captured selected Schema.
+There is no test selector in that route and a rejected PK profile never falls
+back to append. Finite MOR includes typed partition groups, one BIGINT user
+sequence and the admitted field-ID mappings. Standard DV remains narrower:
+unpartitioned, internal-sequence, same-original-Schema and no active L0.
+The [native guide](../plugins/formats/paimon/native/README.md#finite-primary-key-query-source)
+owns exact limits, original P/W and source/alias/final-fence obligations.
+
+The [production record](research/paimon-production-pk-query-verification-20261027.md)
+retains the `f3260699` source inventory as a historical checkpoint and adds the
+[current shared-source integration](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27).
+The current main integration preserves those shared interfaces and checks the
+ordinary Query Job witness before native binding; Local Preview explicitly
+uses None with its actual local context. The [latest layered results](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+compose14 Rust gates, current wire checks and ordinary2 Paimon/7 shared confined
+checks without relabelling earlier `171b9dab`, private or append results.
+The five-Function ordinary declaration selects `paimon.preview.v1` with the
+finite512 MiB/K1/thread1/partition1/batch256 operational profile. The
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes its named payment/backend, paired App/native and lifecycle gates for the
+listed local P4/P5/P6 scope. ADR-0206 remains Proposed as a historical mechanism
+record; its status/body are unchanged. This finite completion does not promote
+Paimon to the default product or qualify unlisted profiles/release distribution.

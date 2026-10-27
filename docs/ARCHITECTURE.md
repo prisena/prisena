@@ -66,13 +66,45 @@ Plugin, second sidecar package, root dependency or current capability follows.
 
 ## Composition and ownership
 
-The intermediate Paimon development plugin uses its own bounded metadata leaf,
-the SDK's descriptor-relative `TableInputCapture` and covered Session publication.
-Open fixes a Snapshot and exact referenced schemas; retained Document projections
-read no source and retain no Open Job context or deadline. The engine-free wire
-crate owns its request types. Data/deletion-vector payloads, Preview and Query
-are not admitted; [the plan](PAIMON_PLUGIN_PLAN.md) tracks native acceptance and
-the remaining logical-table implementation.
+The intermediate Paimon development plugin uses its bounded leaf, the SDK's
+descriptor-relative `TableInputCapture` and covered Session publication. Open
+fixes a Snapshot or explicit schema-only state and exact schemas. Retained
+Document projections read no source and retain no Open Job context or deadline.
+Normal admission selects the finite append or PK classifier from that captured
+Schema, without retrying a refused PK profile through append. Each admitted
+route holds every selected data/DV member in the original capture; Open reads
+metadata, not those payload bodies.
+The native Query provider maps exact field IDs and manifest partition constants;
+it borrows the actual Task Arc and prepays source/schema/Arrow ownership from
+original P/W. Every scan uses held members and the shared final Required fence.
+The [adapter guide](../plugins/formats/paimon/native/README.md) owns limits,
+refusals and qualification status. Component/source-constructor and actual Host
+tests pass. The [exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
+adds bound Host/Worker/C artifacts, confined Query, native cancellation/recovery,
+source refusal and FD/shutdown cleanup for this finite append profile. These
+scoped checks are not universal allocator/RSS or release qualification.
+The normal PK route now has a bounded version cache, typed partition grouping,
+single-BIGINT user sequence, original-to-selected field-ID mapping and the
+narrower standard-DV path. A fresh scan fully reads/validates selected physical
+versions and required DV frames, then seals merge output before SQL filtering,
+projection or LIMIT. It uses the same actual Task and original P/W. Values,
+null/offset/slice aliases and schema/error owners keep their original payment;
+source stop/drain, final Required validation and account-zero remain separate.
+The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+records main integration,14 Rust gates by explicit `78af00ae`/`ade0edb7` source
+composition, current wire checks and a fresh ordinary Worker with2 Paimon/7
+shared confined checks. Ordinary Query validates the borrowed actual Job
+witness before Session/source binding; Local Preview supplies None to the same
+funded binder and uses its actual local context. QueryCatalog remains absent.
+The five-Function ordinary declaration selects `paimon.preview.v1` with the
+finite512 MiB/K1 operational profile, thread1/partition1/batch256. Its named
+requested-Layout payment families and actual System/std-lock/C26 cohort are
+bound in the [finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md).
+Original Open/Session, central framework setup, source P/W and durable result
+payments remain separate; the profile is not a whole-process/RSS bound.
+Paired Preview/Query and lifecycle acceptance at `4719ae70` closes the listed
+finite P4/P5/P6 scope. The engine-free wire crate owns Open, retained projection
+and the closed empty Preview request; window fields remain shared.
 
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
@@ -644,6 +676,20 @@ and result claims continue. Pure terminal results do not block activation.
 After finalization and zero-account cleanup, the scheduler atomically activates
 the latest target. Withdrawal to effective values cancels the barrier.
 
+Query retained values have a separate opt-in original hold
+([ADR-0222](decisions/0222-retain-original-query-value-owners-through-result-encoding.md)).
+The SDK guard lends an already-admitted value-only Arc before SQL/planning;
+Query retention moves its hold into the result, including an empty typed schema,
+and keeps it through final bounded IPC encoding or errors. Source stop/drain and
+final verification still precede publication; schemas/batches release before
+payment, and all value/error aliases precede original account-zero. This hold
+contains no source/guard/Task/runtime and grants neither new credit nor source
+or row authority. Binding borrows the one actual Task Arc and records only
+Weak identity. At settlement, the source hold is established before the planned
+attempt so a first-stop unwind drops plan/context values before the source's
+original payment. Public bare Arrow/schema extraction needs independent covering
+owners; retainer lifetime is not a buffer-attached W proof.
+
 Weighted Query heads retain Window FIFO. The first head unable to fit receives
 fixed max(P−1,0) successful-start bypass credits for the then-pending P Windows.
 Later arrivals do not renew them. When credits run out, starts wait for that
@@ -856,8 +902,9 @@ is rejected even when labels agree. No path,
 member, grant, account or descriptor is acquired by matching. Both native test
 observers forward it, preserving the #775 access observer alongside listing-only
 behavior. Actual Job/Task, Session ownership, source drain and final Required
-fences remain independent. New source/tests are UNCOMPILED_UNRUN; no format
-capability is activated.
+fences remain independent. The selected Paimon cohort has [source-bound shared
+component results](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures)
+at `30bb6e41` / `46c138f4`; these activate no format capability or native adoption.
 
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
@@ -2346,8 +2393,9 @@ ledger has64MiB/64-operation Rust operational ceilings, not a source invoice.
 Actual source stop/drain/final Required and local/Query account-zero remain before
 terminal publication. No production format opt-in, dependency, wire DTO, source
 permission or new executor is introduced. This parent slice is source-only and
-its new Rust tests are UNCOMPILED_UNRUN; current automated/native gates must bind
-the final combined source before acceptance.
+selected-cohort Rust unit results remain bound to `30bb6e41` and shared
+strict/projection to `46c138f4` in the [Paimon record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures).
+Current combined/native gates must still bind their actual source before acceptance.
 
 
 The separate source-only encoding companion uses original P and exact TaskWeak
@@ -2355,7 +2403,9 @@ through a one-use QueryEncodingScope and existing W admission. Its source-derive
 flat Rows invoice is paid before asking the bounded iterator; input buffers keep
 their original ownership and the final fixed sink keeps a distinct pure-result
 permit. This CPU path mints no source/Job/account authority or production profile.
-New companion Rust tests remain UNCOMPILED_UNRUN on the shared718 graph.
+Selected-cohort companion SDK unit results remain bound to `30bb6e41` and shared
+strict/projection to `46c138f4` in the [Paimon record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures);
+they do not qualify the final combined/native cohort.
 
 
 ### Delta source-free owning error controls (2026-10-27 source change)

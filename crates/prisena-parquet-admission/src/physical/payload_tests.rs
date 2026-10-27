@@ -115,7 +115,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
             Scalar {
                 count: 1,
                 kind: Type::BYTE_ARRAY,
-                text: true
+                layout: ScalarLayout::Utf8
             },
             &limits,
             &mut Work::new(100),
@@ -141,7 +141,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
                 Scalar {
                     count: 1,
                     kind: Type::BYTE_ARRAY,
-                    text: true
+                    layout: ScalarLayout::Utf8
                 },
                 &limit,
                 &mut Work::new(100),
@@ -162,7 +162,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
                 Scalar {
                     count: 1,
                     kind: Type::BYTE_ARRAY,
-                    text: true
+                    layout: ScalarLayout::Utf8
                 },
                 &limits,
                 &mut Work::new(100),
@@ -178,7 +178,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
             Scalar {
                 count: 2,
                 kind: Type::INT32,
-                text: false
+                layout: ScalarLayout::Native
             },
             &limits,
             &mut Work::new(100),
@@ -193,7 +193,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
             Scalar {
                 count: 2,
                 kind: Type::INT32,
-                text: false
+                layout: ScalarLayout::Native
             },
             &limits,
             &mut Work::new(100),
@@ -208,7 +208,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
             Scalar {
                 count: 9,
                 kind: Type::BOOLEAN,
-                text: false
+                layout: ScalarLayout::Native
             },
             &limits,
             &mut Work::new(100),
@@ -223,7 +223,7 @@ fn plain_scalars_have_exact_extent_utf8_and_exact_byte_limits() {
             Scalar {
                 count: 9,
                 kind: Type::BOOLEAN,
-                text: false
+                layout: ScalarLayout::Native
             },
             &limits,
             &mut Work::new(100),
@@ -366,7 +366,7 @@ fn dictionary_storage_does_not_count_as_referenced_output() {
         Scalar {
             count: 1,
             kind: Type::BYTE_ARRAY,
-            text: true,
+            layout: ScalarLayout::Utf8,
         },
         &limits,
         &mut Work::new(100),

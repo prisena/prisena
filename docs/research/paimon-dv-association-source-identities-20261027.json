@@ -1,0 +1,324 @@
+{
+  "schemaVersion": "prisena-paimon-dv-association-source-reference-v1",
+  "scope": "Full fixed official Java source references only. No runtime dependency, source adoption, source-to-JAR equivalence, Java rerun, native/PW or row qualification. Original sources were not edited.",
+  "repository": "https://github.com/apache/paimon",
+  "commit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+  "commitTree": "a3254415823cbb953bd4b8215985a8f76b110322",
+  "acquisition": "Official complete nontruncated 9866-entry GitHub recursive tree plus Git blob APIs. Every decoded full blob verified by size, Git blob SHA1 and SHA256; raw transport failures retained in local research evidence.",
+  "files": [
+    {
+      "path": "paimon-api/src/main/java/org/apache/paimon/CoreOptions.java",
+      "bytes": 281448,
+      "gitBlobSha1": "98f0dfe048e6ceaefa12c526a0f4dc5be35bc604",
+      "sha256": "1d759d2ecae54780705314c6d46e601df56c11f655849dd330b3cee73be59a33",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-api/src/main/java/org/apache/paimon/CoreOptions.java"
+    },
+    {
+      "path": "paimon-api/src/main/java/org/apache/paimon/lookup/LookupStrategy.java",
+      "bytes": 1746,
+      "gitBlobSha1": "f01c7c967b382c2e45c407be2381a486f922f98b",
+      "sha256": "f02ea0be5af1b290cedf12a078845c50cc594c5bdfb087a32b1eaf6cf1a4c78e",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-api/src/main/java/org/apache/paimon/lookup/LookupStrategy.java"
+    },
+    {
+      "path": "paimon-common/src/main/java/org/apache/paimon/data/BinaryRow.java",
+      "bytes": 16551,
+      "gitBlobSha1": "521fe50ed8e1717b26a463b5e45c388956a966fa",
+      "sha256": "6abddf1a0e042b3e8a4dd2322b6125b8e9e4c81a1ca8fba1d324d798ace16009",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-common/src/main/java/org/apache/paimon/data/BinaryRow.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/AbstractFileStore.java",
+      "bytes": 23994,
+      "gitBlobSha1": "c8719aae32deca468d0b1bf6e7eab6d8499eaf3c",
+      "sha256": "db266d4416659f9e32a9dea10f6a7e2eff6fd81c742ddabcc60b36ae8e4a72cb",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/AbstractFileStore.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/KeyValueFileStore.java",
+      "bytes": 9968,
+      "gitBlobSha1": "8f84f5e504e51a1eb7d281351209d45e12ce91c4",
+      "sha256": "9cc492c463ec65c6a6cc08705c8e265ce10d96309f2999487658af7a0afcb566",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/KeyValueFileStore.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/format/FileFormatDiscover.java",
+      "bytes": 1662,
+      "gitBlobSha1": "a692e3a5eed9cc43832fb5c424532ee354616625",
+      "sha256": "e3f8a5bb5fa105c8640bf088e48ef9438b79e4827464890961c0772d2863701f",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/format/FileFormatDiscover.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/DeletionVectorMeta.java",
+      "bytes": 3142,
+      "gitBlobSha1": "175a263b0ab45ebcf6321c4b543316e8c3cc9835",
+      "sha256": "139e4f0e9815dccf72160828d6d8979ea222de6f2e54722290faa1bcd10b4d71",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/DeletionVectorMeta.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/IndexFileHandler.java",
+      "bytes": 13276,
+      "gitBlobSha1": "6621cb56cd4d8347c80010e22975c0d0b6e4e5c8",
+      "sha256": "ecba4911b7f03d9a891cac517bed35d8710f01f6796bdea08fd39f7b64f55366",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/IndexFileHandler.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/IndexFileMeta.java",
+      "bytes": 5954,
+      "gitBlobSha1": "cc77e30438f364b8103ba1a2f9ba8a1fa3802de4",
+      "sha256": "cf424eddbee86feb726296d45887474cde29f5a5913140b55a43b8d9af0dbbcc",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/IndexFileMeta.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/IndexFileMetaSerializer.java",
+      "bytes": 5631,
+      "gitBlobSha1": "6e71c5f74a5b5e6f649706277dd199fe711822b2",
+      "sha256": "aa2d4d5383c1ca51b8a017775de338e31df110fffd5d6bdff43b87f0dd814fca",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/IndexFileMetaSerializer.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/IndexInDataFileDirPathFactory.java",
+      "bytes": 2275,
+      "gitBlobSha1": "840d218c644a9f9caf694005ddfd615522cb10f9",
+      "sha256": "91d2960dfb9d8f12f30157c02702b18e80c349ee5f33daecc2547b042b2496f8",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/IndexInDataFileDirPathFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/IndexPathFactory.java",
+      "bytes": 1139,
+      "gitBlobSha1": "c1ffc75733d63c06624672ab033c87efae350c7e",
+      "sha256": "ad5179ec03e358d576736b8465e85c6428eebb4dccfefc84b0d039d07f1164b6",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/IndexPathFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/io/DataFilePathFactory.java",
+      "bytes": 8434,
+      "gitBlobSha1": "7c53ebf6b8a90c1e4eff106c784fad1435648c1a",
+      "sha256": "892f4ced4d4e2064caa40795ffde5acacf234d68c70402565faabe54f994f0c9",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/io/DataFilePathFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/io/KeyValueFileReaderFactory.java",
+      "bytes": 15727,
+      "gitBlobSha1": "24a28cb5b2d1c2ef84a8a4752cef7d26664929dc",
+      "sha256": "8925953713129fb04aa8f81b13a79dd3c388abbb11823bc2d296a5c4ac1741bb",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/io/KeyValueFileReaderFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntry.java",
+      "bytes": 5241,
+      "gitBlobSha1": "f69716d455e6adb0b074e5d9d2429a89b5fc16f6",
+      "sha256": "4312ca61e8a3ad10186c098a77c4d6f219bf8d70c89f4584553424389b291cc0",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntry.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntrySerializer.java",
+      "bytes": 6013,
+      "gitBlobSha1": "c37bb77a0022878c3aa1ce08536606b352364852",
+      "sha256": "805aa6a52e7745eb78c5143a71bc50bf0d087c048f45b8fc04afaaec92476487",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntrySerializer.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFile.java",
+      "bytes": 6647,
+      "gitBlobSha1": "8a312f59cf6116c2cf148e9a7a8f3c822d4cffbe",
+      "sha256": "a09c9adbae0d6378bf0bf1b1b295964a59ccc9f232ecce7989905e7b044b7485",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFile.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFileHandler.java",
+      "bytes": 14725,
+      "gitBlobSha1": "c313a8ebcb6e0d2df1192201773b4708c38441e4",
+      "sha256": "860955fca7aa39557330199f8331f478ba8cc1811bf339141c34842cdd972d77",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFileHandler.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/compact/MergeFunctionFactory.java",
+      "bytes": 1397,
+      "gitBlobSha1": "d05b5f73ea415e465309c13a70bdca779ec57f9f",
+      "sha256": "280ac21dcaeda966120614d96a174a3324dee6c2485a1327116d040729ffb1e0",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/MergeFunctionFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/compact/MergeTreeCompactManagerFactory.java",
+      "bytes": 20522,
+      "gitBlobSha1": "87ed4868accb2c947205113207f5e5a7c71a18d0",
+      "sha256": "f132fce003141ef825a1f37c8af2a299a2eb2ea080915051b37b4168d93e7c2a",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/MergeTreeCompactManagerFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/operation/AbstractFileStoreWrite.java",
+      "bytes": 37082,
+      "gitBlobSha1": "0c0738c6173e3e74d8457d5d86de19ff146d4d23",
+      "sha256": "074264a07fa119877018e68e66e376afd079653755081c5ddf225c871b3474b1",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/operation/AbstractFileStoreWrite.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/operation/KeyValueFileStoreScan.java",
+      "bytes": 14534,
+      "gitBlobSha1": "a3623c1b903d79622814588c7c3125e2c499edde",
+      "sha256": "ee3950c10a659aa963ba862f6a5c67157aa3fe39466069eea0682a85aa6068f5",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/operation/KeyValueFileStoreScan.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/operation/KeyValueFileStoreWrite.java",
+      "bytes": 10770,
+      "gitBlobSha1": "b685a152c7c118ed2f1fa81e9278c1e81d27450e",
+      "sha256": "70db7d10cd9fa124de5b78f57cc587744ea6ff2cecdb764e18d9fe73d9bf1c44",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/operation/KeyValueFileStoreWrite.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/operation/MergeFileSplitRead.java",
+      "bytes": 23544,
+      "gitBlobSha1": "9e66aad52fca6753b22cd9767dcb793cffb03765",
+      "sha256": "99d97f5eebda23f044a9fb64cd8063480c80b8a02d0a72c462a60675eedfa31f",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/operation/MergeFileSplitRead.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/operation/RawFileSplitRead.java",
+      "bytes": 16222,
+      "gitBlobSha1": "84b32eaa1d976c6806c7e7ac2ae2939cc903d19b",
+      "sha256": "a0fb2cebea7251cac260bd02370deb72bed104b3f7fd2010a7e9c0938125c7ef",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/operation/RawFileSplitRead.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyFileStoreTable.java",
+      "bytes": 10477,
+      "gitBlobSha1": "97c541175bd346b2f1da617083304e3dcaad1081",
+      "sha256": "9f54dec1bef52cf8405602013f81ddc0e4f052c26039a81b433a8cae368fbf88",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyFileStoreTable.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/AbstractBatchTableScan.java",
+      "bytes": 10965,
+      "gitBlobSha1": "0a19f5326ce9747ad8ad0efeffc60f6ac0828704",
+      "sha256": "dfdcc715f3d66493bc89b1253be968fb770cac2a7c70988d27cc5bd2a9a5e322",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/AbstractBatchTableScan.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/KeyValueTableRead.java",
+      "bytes": 10272,
+      "gitBlobSha1": "687304ba8cab17e3fb56e6db57e930aa36b56120",
+      "sha256": "58de9f48eef45c5c3a3f89a7e134f3d2e5bb9959f4d9a29b79db47b6a6c9bfb1",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/KeyValueTableRead.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/snapshot/SnapshotReaderImpl.java",
+      "bytes": 30070,
+      "gitBlobSha1": "29f1ef029756721282afe7aa06eb3954c0458bd5",
+      "sha256": "f35f055e1c142d7646837c7767ad64371f9a8f79f1b6d48a2f70c483e4d4984b",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/snapshot/SnapshotReaderImpl.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/splitread/MergeFileSplitReadProvider.java",
+      "bytes": 2509,
+      "gitBlobSha1": "2e6c127c7fccbf70162484b2bfd7baf00d85cf6a",
+      "sha256": "36af39ca6415f3290103e4a7dff7fca5bff41624d63ba72c64d208461b172348",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/splitread/MergeFileSplitReadProvider.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/splitread/PrimaryKeyTableRawFileSplitReadProvider.java",
+      "bytes": 2353,
+      "gitBlobSha1": "713977dc590d28f27c92f268476de1d0b5ec264c",
+      "sha256": "22ac46590545770d781309dc5d4a684c96b62c882dee8497f036edd330e54436",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/splitread/PrimaryKeyTableRawFileSplitReadProvider.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/utils/FileStorePathFactory.java",
+      "bytes": 13988,
+      "gitBlobSha1": "e2c99b52c5d70641af7f0ff9fd0d6660364eb2eb",
+      "sha256": "0f2c4eadcecb3a8d95d706eab5d916987fc7648683105887331704fb21cdeb15",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/utils/FileStorePathFactory.java"
+    },
+    {
+      "path": "paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetFileFormat.java",
+      "bytes": 6192,
+      "gitBlobSha1": "d78441a840f6f01efe1f8aa8080e830663a57975",
+      "sha256": "d2d9ae4dd9b2bebf51135f475955c5d42f420adf3e038c17c868f86b85bce769",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetFileFormat.java"
+    },
+    {
+      "path": "paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetFileFormatFactory.java",
+      "bytes": 1303,
+      "gitBlobSha1": "0cecccc0d5b3d9d43febaac248f448ac4f784e58",
+      "sha256": "9c604f782ff8c997cc9aba9c83239b9e99fc4912d9864408b44153e072c0cfd4",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetFileFormatFactory.java"
+    },
+    {
+      "path": "paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetReaderFactory.java",
+      "bytes": 27961,
+      "gitBlobSha1": "5fcee88b503a6eaf206306c467d1cf48b98d87b7",
+      "sha256": "baf0e606462c346e40f8533952c7238c111245b892e25c3a4c1b9367ad960f12",
+      "treeMode": "100644",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-format/src/main/java/org/apache/paimon/format/parquet/ParquetReaderFactory.java"
+    }
+  ],
+  "count": 35,
+  "bytes": 663734,
+  "old48Identity": "test-data/paimon-pk-oracle-v1/source-identity.json",
+  "old48IdentitySha256": "24e9fcc917a5df182b30d55c5e1a54c4af309c4ef69ccd85e70579e187d72765",
+  "old48RecheckedUnchanged": true,
+  "unionUniquePaths": 75,
+  "sourceFacts": {
+    "batchVisibility": "CoreOptions.batchScanSkipLevel0 and AbstractBatchTableScan filter ordinary DV batch level>0 by default; seven-option fixtures omit merge-on-read.",
+    "indexLifecycle": "Selected indexManifest is finalized retained ADD set, directly read; no prior-Snapshot index-delete replay for this profile. Data manifests still require full reconciliation.",
+    "bucketedLifecycleKey": "Raw BinaryRow partition + bucket + indexType, not full metadata or fileName; duplicate raw keys and range targets are conservatively refused.",
+    "payloadPath": "Default full-meta read uses externalPath if supplied, otherwise table/index/fileName. Initial association refuses external/global/alternate layouts.",
+    "options": "bucket=1, file.compression=uncompressed, file.format=parquet, merge-engine=deduplicate, lookup-compact=radical, deletion-vectors.enabled=true, lookup-wait=true; write-only belongs to separate MOR fixture."
+  },
+  "observedDvActiveLevels": {
+    "2": [
+      5
+    ],
+    "4": [
+      4,
+      5
+    ],
+    "6": [
+      4,
+      5
+    ],
+    "8": [
+      3,
+      4,
+      5
+    ]
+  },
+  "observationScope": "Existing independent Java metadata/physical records reused without new JVM execution; no active L0 observation.",
+  "localSourceResearchNoteSha256": "4f1fcecf8023211afbc130221cfb2e9023cbbd82620299d0b19dfbdc137ee089",
+  "localSourceVerificationSha256": "2537ea058bd8ce4c8add61a86091d6369bc065ba10335b0e16b6ec61b1b23ca1"
+}

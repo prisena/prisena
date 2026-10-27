@@ -213,6 +213,7 @@ fn quote_construction_profile<C: PhysicalControl>(
         schema,
         &selected[..fields.len()],
         &view.limits,
+        super::scalar::ScalarPolicy::Original,
         &mut work,
         control,
     )?;

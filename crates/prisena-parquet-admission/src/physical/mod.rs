@@ -15,6 +15,7 @@ mod prepared;
 mod ranges;
 mod read_metadata;
 mod reader;
+mod scalar;
 mod schema_only;
 
 pub use footer_evidence::{

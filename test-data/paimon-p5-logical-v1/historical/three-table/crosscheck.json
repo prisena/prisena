@@ -1,0 +1,1400 @@
+{
+  "scope": "Read-only post-run crosscheck of one successful official Java reference attempt, no new writer/JVM/Cargo/Maven or native acceptance",
+  "status": "passed",
+  "inputRows": 41,
+  "physicalRows": 41,
+  "combinedReportBytes": 124967,
+  "uniqueLoadedClasses": 9,
+  "loadedClassChecks": [
+    {
+      "class": "PaimonP5WriterReference",
+      "sha256": "2f6b616d762148563eaa60a25cc881e5ebed0181c156ce578042300218f67b1f",
+      "matches": "compiled helper class"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CatalogFactory",
+      "sha256": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CatalogContext",
+      "sha256": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.fs.local.LocalFileIO",
+      "sha256": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.schema.SchemaChange",
+      "sha256": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.schema.TableSchema",
+      "sha256": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader",
+      "sha256": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.table.FileStoreTable",
+      "sha256": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CachingCatalog",
+      "sha256": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "PaimonP5WriterReference",
+      "sha256": "2f6b616d762148563eaa60a25cc881e5ebed0181c156ce578042300218f67b1f",
+      "matches": "compiled helper class"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CatalogFactory",
+      "sha256": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CatalogContext",
+      "sha256": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.fs.local.LocalFileIO",
+      "sha256": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.schema.SchemaChange",
+      "sha256": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.schema.TableSchema",
+      "sha256": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader",
+      "sha256": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.table.FileStoreTable",
+      "sha256": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CachingCatalog",
+      "sha256": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "PaimonP5WriterReference",
+      "sha256": "2f6b616d762148563eaa60a25cc881e5ebed0181c156ce578042300218f67b1f",
+      "matches": "compiled helper class"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CatalogFactory",
+      "sha256": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CatalogContext",
+      "sha256": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.fs.local.LocalFileIO",
+      "sha256": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.schema.SchemaChange",
+      "sha256": "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.schema.TableSchema",
+      "sha256": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader",
+      "sha256": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.table.FileStoreTable",
+      "sha256": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+      "matches": "exact2.1 bundle ZIP entry"
+    },
+    {
+      "class": "org.apache.paimon.catalog.CachingCatalog",
+      "sha256": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a",
+      "matches": "exact2.1 bundle ZIP entry"
+    }
+  ],
+  "canonicalInputsUnchanged": true,
+  "frozen48Unchanged": true,
+  "promotions": "No promotion was attempted or admitted",
+  "tables": [
+    {
+      "table": "seq_asc",
+      "reportSha256": "055ec3b26ea7f245623b01607d334a27d4f1a8ccc4e3f7ebaf41cff8e644750c",
+      "reportBytes": 29660,
+      "inputRows": 17,
+      "physicalRows": 17,
+      "physicalFiles": 3,
+      "snapshots": [
+        {
+          "stage": "B1",
+          "snapshotId": 1,
+          "schemaId": 0,
+          "logicalRows": 8,
+          "activeDataSchemaIds": [
+            0
+          ]
+        },
+        {
+          "stage": "B2",
+          "snapshotId": 2,
+          "schemaId": 0,
+          "logicalRows": 7,
+          "activeDataSchemaIds": [
+            0
+          ]
+        },
+        {
+          "stage": "B3",
+          "snapshotId": 3,
+          "schemaId": 0,
+          "logicalRows": 8,
+          "activeDataSchemaIds": [
+            0
+          ]
+        }
+      ],
+      "schemaHistory": [
+        {
+          "stage": "S0",
+          "schemaId": 0,
+          "version": 3,
+          "highestFieldId": 2,
+          "fields": [
+            {
+              "id": 0,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "payload",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 2,
+              "name": "version",
+              "type": "BIGINT NOT NULL",
+              "nullable": false
+            }
+          ],
+          "primaryKeys": [
+            "id"
+          ],
+          "partitionKeys": [],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/seq_asc/warehouse/fixture.db/seq_asc",
+            "merge-engine": "deduplicate",
+            "sequence.field": "version",
+            "write-only": "true",
+            "file.format": "parquet",
+            "sequence.field.sort-order": "ascending"
+          }
+        }
+      ],
+      "hiddenRows": [
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 0,
+          "kind": 0,
+          "values": {
+            "id": 1,
+            "payload": "high10",
+            "version": 10
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 1,
+          "key": 2,
+          "sequence": 1,
+          "kind": 0,
+          "values": {
+            "id": 2,
+            "payload": "same7-first",
+            "version": 7
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 2,
+          "key": 3,
+          "sequence": 2,
+          "kind": 0,
+          "values": {
+            "id": 3,
+            "payload": "base10",
+            "version": 10
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 3,
+          "key": 4,
+          "sequence": 3,
+          "kind": 0,
+          "values": {
+            "id": 4,
+            "payload": "negative",
+            "version": -1
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 4,
+          "key": 5,
+          "sequence": 4,
+          "kind": 0,
+          "values": {
+            "id": 5,
+            "payload": "min",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 5,
+          "key": 6,
+          "sequence": 5,
+          "kind": 0,
+          "values": {
+            "id": 6,
+            "payload": "max",
+            "version": 9223372036854775807
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 6,
+          "key": 7,
+          "sequence": 6,
+          "kind": 0,
+          "values": {
+            "id": 7,
+            "payload": "same-min-first",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-20aab28a-a7f1-49a6-85e0-73ae227a601c-0.parquet",
+          "ordinal": 7,
+          "key": 8,
+          "sequence": 7,
+          "kind": 0,
+          "values": {
+            "id": 8,
+            "payload": "base10",
+            "version": 10
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 8,
+          "kind": 0,
+          "values": {
+            "id": 1,
+            "payload": "late9",
+            "version": 9
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 1,
+          "key": 2,
+          "sequence": 9,
+          "kind": 2,
+          "values": {
+            "id": 2,
+            "payload": "same7-last",
+            "version": 7
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 2,
+          "key": 3,
+          "sequence": 10,
+          "kind": 3,
+          "values": {
+            "id": 3,
+            "payload": null,
+            "version": 11
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 3,
+          "key": 4,
+          "sequence": 11,
+          "kind": 0,
+          "values": {
+            "id": 4,
+            "payload": "zero",
+            "version": 0
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 4,
+          "key": 5,
+          "sequence": 12,
+          "kind": 0,
+          "values": {
+            "id": 5,
+            "payload": "zero",
+            "version": 0
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 5,
+          "key": 6,
+          "sequence": 13,
+          "kind": 0,
+          "values": {
+            "id": 6,
+            "payload": "low-min",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 6,
+          "key": 7,
+          "sequence": 14,
+          "kind": 0,
+          "values": {
+            "id": 7,
+            "payload": "same-min-last",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-d123515d-0ec2-435c-83b7-49380aa49b40-0.parquet",
+          "ordinal": 7,
+          "key": 8,
+          "sequence": 15,
+          "kind": 1,
+          "values": {
+            "id": 8,
+            "payload": null,
+            "version": 9
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_asc/bucket-0/data-bde1f4da-6f28-482e-861f-77779c9fb260-0.parquet",
+          "ordinal": 0,
+          "key": 3,
+          "sequence": 16,
+          "kind": 0,
+          "values": {
+            "id": 3,
+            "payload": "reinsert12",
+            "version": 12
+          }
+        }
+      ],
+      "finalLogicalRows": [
+        {
+          "id": 1,
+          "payload": "high10",
+          "version": 10
+        },
+        {
+          "id": 2,
+          "payload": "same7-last",
+          "version": 7
+        },
+        {
+          "id": 3,
+          "payload": "reinsert12",
+          "version": 12
+        },
+        {
+          "id": 4,
+          "payload": "zero",
+          "version": 0
+        },
+        {
+          "id": 5,
+          "payload": "zero",
+          "version": 0
+        },
+        {
+          "id": 6,
+          "payload": "max",
+          "version": 9223372036854775807
+        },
+        {
+          "id": 7,
+          "payload": "same-min-last",
+          "version": -9223372036854775808
+        },
+        {
+          "id": 8,
+          "payload": "base10",
+          "version": 10
+        }
+      ],
+      "physicalMetadataSizeAndRowsMatches": 6
+    },
+    {
+      "table": "seq_desc",
+      "reportSha256": "cee30f2b9d9879bc220ff675fa915a9190bda2eb8e29cad2146595debb4ec270",
+      "reportBytes": 29636,
+      "inputRows": 17,
+      "physicalRows": 17,
+      "physicalFiles": 3,
+      "snapshots": [
+        {
+          "stage": "B1",
+          "snapshotId": 1,
+          "schemaId": 0,
+          "logicalRows": 8,
+          "activeDataSchemaIds": [
+            0
+          ]
+        },
+        {
+          "stage": "B2",
+          "snapshotId": 2,
+          "schemaId": 0,
+          "logicalRows": 7,
+          "activeDataSchemaIds": [
+            0
+          ]
+        },
+        {
+          "stage": "B3",
+          "snapshotId": 3,
+          "schemaId": 0,
+          "logicalRows": 7,
+          "activeDataSchemaIds": [
+            0
+          ]
+        }
+      ],
+      "schemaHistory": [
+        {
+          "stage": "S0",
+          "schemaId": 0,
+          "version": 3,
+          "highestFieldId": 2,
+          "fields": [
+            {
+              "id": 0,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "payload",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 2,
+              "name": "version",
+              "type": "BIGINT NOT NULL",
+              "nullable": false
+            }
+          ],
+          "primaryKeys": [
+            "id"
+          ],
+          "partitionKeys": [],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/seq_desc/warehouse/fixture.db/seq_desc",
+            "merge-engine": "deduplicate",
+            "sequence.field": "version",
+            "write-only": "true",
+            "file.format": "parquet",
+            "sequence.field.sort-order": "descending"
+          }
+        }
+      ],
+      "hiddenRows": [
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 0,
+          "kind": 0,
+          "values": {
+            "id": 1,
+            "payload": "high10",
+            "version": 10
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 1,
+          "key": 2,
+          "sequence": 1,
+          "kind": 0,
+          "values": {
+            "id": 2,
+            "payload": "same7-first",
+            "version": 7
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 2,
+          "key": 3,
+          "sequence": 2,
+          "kind": 0,
+          "values": {
+            "id": 3,
+            "payload": "base10",
+            "version": 10
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 3,
+          "key": 4,
+          "sequence": 3,
+          "kind": 0,
+          "values": {
+            "id": 4,
+            "payload": "negative",
+            "version": -1
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 4,
+          "key": 5,
+          "sequence": 4,
+          "kind": 0,
+          "values": {
+            "id": 5,
+            "payload": "min",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 5,
+          "key": 6,
+          "sequence": 5,
+          "kind": 0,
+          "values": {
+            "id": 6,
+            "payload": "max",
+            "version": 9223372036854775807
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 6,
+          "key": 7,
+          "sequence": 6,
+          "kind": 0,
+          "values": {
+            "id": 7,
+            "payload": "same-min-first",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-b14f014a-0872-494b-9c4f-01278b14c6f4-0.parquet",
+          "ordinal": 7,
+          "key": 8,
+          "sequence": 7,
+          "kind": 0,
+          "values": {
+            "id": 8,
+            "payload": "base10",
+            "version": 10
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 8,
+          "kind": 0,
+          "values": {
+            "id": 1,
+            "payload": "late9",
+            "version": 9
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 1,
+          "key": 2,
+          "sequence": 9,
+          "kind": 2,
+          "values": {
+            "id": 2,
+            "payload": "same7-last",
+            "version": 7
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 2,
+          "key": 3,
+          "sequence": 10,
+          "kind": 3,
+          "values": {
+            "id": 3,
+            "payload": null,
+            "version": 11
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 3,
+          "key": 4,
+          "sequence": 11,
+          "kind": 0,
+          "values": {
+            "id": 4,
+            "payload": "zero",
+            "version": 0
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 4,
+          "key": 5,
+          "sequence": 12,
+          "kind": 0,
+          "values": {
+            "id": 5,
+            "payload": "zero",
+            "version": 0
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 5,
+          "key": 6,
+          "sequence": 13,
+          "kind": 0,
+          "values": {
+            "id": 6,
+            "payload": "low-min",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 6,
+          "key": 7,
+          "sequence": 14,
+          "kind": 0,
+          "values": {
+            "id": 7,
+            "payload": "same-min-last",
+            "version": -9223372036854775808
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-05b57956-fcb4-4924-a239-e8848f21d691-0.parquet",
+          "ordinal": 7,
+          "key": 8,
+          "sequence": 15,
+          "kind": 1,
+          "values": {
+            "id": 8,
+            "payload": null,
+            "version": 9
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/seq_desc/bucket-0/data-cebad117-32ca-4134-8199-29cd2e574cba-0.parquet",
+          "ordinal": 0,
+          "key": 3,
+          "sequence": 16,
+          "kind": 0,
+          "values": {
+            "id": 3,
+            "payload": "reinsert12",
+            "version": 12
+          }
+        }
+      ],
+      "finalLogicalRows": [
+        {
+          "id": 1,
+          "payload": "late9",
+          "version": 9
+        },
+        {
+          "id": 2,
+          "payload": "same7-last",
+          "version": 7
+        },
+        {
+          "id": 3,
+          "payload": "base10",
+          "version": 10
+        },
+        {
+          "id": 4,
+          "payload": "negative",
+          "version": -1
+        },
+        {
+          "id": 5,
+          "payload": "min",
+          "version": -9223372036854775808
+        },
+        {
+          "id": 6,
+          "payload": "low-min",
+          "version": -9223372036854775808
+        },
+        {
+          "id": 7,
+          "payload": "same-min-last",
+          "version": -9223372036854775808
+        }
+      ],
+      "physicalMetadataSizeAndRowsMatches": 6
+    },
+    {
+      "table": "pk_evolution",
+      "reportSha256": "170b70666455c0887a6b2e1f6552df0c72719cb0d03c72c8d1620526071de6a6",
+      "reportBytes": 65671,
+      "inputRows": 7,
+      "physicalRows": 7,
+      "physicalFiles": 6,
+      "snapshots": [
+        {
+          "stage": "E0",
+          "snapshotId": 1,
+          "schemaId": 0,
+          "logicalRows": 2,
+          "activeDataSchemaIds": [
+            0
+          ]
+        },
+        {
+          "stage": "E1",
+          "snapshotId": 2,
+          "schemaId": 1,
+          "logicalRows": 3,
+          "activeDataSchemaIds": [
+            0,
+            1
+          ]
+        },
+        {
+          "stage": "E2",
+          "snapshotId": 3,
+          "schemaId": 2,
+          "logicalRows": 4,
+          "activeDataSchemaIds": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "stage": "E3",
+          "snapshotId": 4,
+          "schemaId": 3,
+          "logicalRows": 5,
+          "activeDataSchemaIds": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "stage": "E4",
+          "snapshotId": 5,
+          "schemaId": 4,
+          "logicalRows": 6,
+          "activeDataSchemaIds": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      ],
+      "schemaHistory": [
+        {
+          "stage": "E0",
+          "schemaId": 0,
+          "version": 3,
+          "highestFieldId": 5,
+          "fields": [
+            {
+              "id": 0,
+              "name": "p",
+              "type": "STRING NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 2,
+              "name": "label",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 3,
+              "name": "quantity",
+              "type": "INT",
+              "nullable": true
+            },
+            {
+              "id": 4,
+              "name": "retired",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 5,
+              "name": "enabled",
+              "type": "BOOLEAN",
+              "nullable": true
+            }
+          ],
+          "primaryKeys": [
+            "p",
+            "id"
+          ],
+          "partitionKeys": [
+            "p"
+          ],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/pk_evolution/warehouse/fixture.db/pk_evolution",
+            "merge-engine": "deduplicate",
+            "write-only": "true",
+            "file.format": "parquet"
+          }
+        },
+        {
+          "stage": "E1",
+          "schemaId": 1,
+          "version": 3,
+          "highestFieldId": 6,
+          "fields": [
+            {
+              "id": 0,
+              "name": "p",
+              "type": "STRING NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 2,
+              "name": "label",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 3,
+              "name": "quantity",
+              "type": "INT",
+              "nullable": true
+            },
+            {
+              "id": 4,
+              "name": "retired",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 5,
+              "name": "enabled",
+              "type": "BOOLEAN",
+              "nullable": true
+            },
+            {
+              "id": 6,
+              "name": "note",
+              "type": "STRING",
+              "nullable": true
+            }
+          ],
+          "primaryKeys": [
+            "p",
+            "id"
+          ],
+          "partitionKeys": [
+            "p"
+          ],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/pk_evolution/warehouse/fixture.db/pk_evolution",
+            "merge-engine": "deduplicate",
+            "write-only": "true",
+            "file.format": "parquet"
+          }
+        },
+        {
+          "stage": "E2",
+          "schemaId": 2,
+          "version": 3,
+          "highestFieldId": 6,
+          "fields": [
+            {
+              "id": 0,
+              "name": "p",
+              "type": "STRING NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 5,
+              "name": "enabled",
+              "type": "BOOLEAN",
+              "nullable": true
+            },
+            {
+              "id": 2,
+              "name": "display",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 3,
+              "name": "quantity",
+              "type": "INT",
+              "nullable": true
+            },
+            {
+              "id": 4,
+              "name": "retired",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 6,
+              "name": "note",
+              "type": "STRING",
+              "nullable": true
+            }
+          ],
+          "primaryKeys": [
+            "p",
+            "id"
+          ],
+          "partitionKeys": [
+            "p"
+          ],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/pk_evolution/warehouse/fixture.db/pk_evolution",
+            "merge-engine": "deduplicate",
+            "write-only": "true",
+            "file.format": "parquet"
+          }
+        },
+        {
+          "stage": "E3",
+          "schemaId": 3,
+          "version": 3,
+          "highestFieldId": 6,
+          "fields": [
+            {
+              "id": 0,
+              "name": "p",
+              "type": "STRING NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 5,
+              "name": "enabled",
+              "type": "BOOLEAN",
+              "nullable": true
+            },
+            {
+              "id": 2,
+              "name": "display",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 3,
+              "name": "quantity",
+              "type": "INT",
+              "nullable": true
+            },
+            {
+              "id": 6,
+              "name": "note",
+              "type": "STRING",
+              "nullable": true
+            }
+          ],
+          "primaryKeys": [
+            "p",
+            "id"
+          ],
+          "partitionKeys": [
+            "p"
+          ],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/pk_evolution/warehouse/fixture.db/pk_evolution",
+            "merge-engine": "deduplicate",
+            "write-only": "true",
+            "file.format": "parquet"
+          }
+        },
+        {
+          "stage": "E4",
+          "schemaId": 4,
+          "version": 3,
+          "highestFieldId": 7,
+          "fields": [
+            {
+              "id": 0,
+              "name": "p",
+              "type": "STRING NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 1,
+              "name": "id",
+              "type": "INT NOT NULL",
+              "nullable": false
+            },
+            {
+              "id": 5,
+              "name": "enabled",
+              "type": "BOOLEAN",
+              "nullable": true
+            },
+            {
+              "id": 2,
+              "name": "display",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 3,
+              "name": "quantity",
+              "type": "INT",
+              "nullable": true
+            },
+            {
+              "id": 6,
+              "name": "note",
+              "type": "STRING",
+              "nullable": true
+            },
+            {
+              "id": 7,
+              "name": "retired",
+              "type": "STRING",
+              "nullable": true
+            }
+          ],
+          "primaryKeys": [
+            "p",
+            "id"
+          ],
+          "partitionKeys": [
+            "p"
+          ],
+          "trimmedPrimaryKeys": [
+            "id"
+          ],
+          "bucketKeys": [
+            "id"
+          ],
+          "numBuckets": 1,
+          "options": {
+            "bucket": "1",
+            "file.compression": "uncompressed",
+            "path": "file:/private/tmp/prisena-paimon-p5-writer-reference-5g7fkwzy/pk_evolution/warehouse/fixture.db/pk_evolution",
+            "merge-engine": "deduplicate",
+            "write-only": "true",
+            "file.format": "parquet"
+          }
+        }
+      ],
+      "hiddenRows": [
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=B/bucket-0/data-12b1cc2b-fd0a-4851-a5d3-d70dbf07d055-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 0,
+          "kind": 0,
+          "values": {
+            "p": "B",
+            "id": 1,
+            "label": "beta",
+            "quantity": 2147483647,
+            "retired": "old-B",
+            "enabled": true
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=A/bucket-0/data-f02f1410-c44c-4218-8245-31ddffd48488-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 0,
+          "kind": 0,
+          "values": {
+            "p": "A",
+            "id": 1,
+            "label": "alpha",
+            "quantity": -2147483648,
+            "retired": "old-A",
+            "enabled": false
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=A/bucket-0/data-87d3fcd0-abce-49c2-ab7a-ba4681127dcf-0.parquet",
+          "ordinal": 0,
+          "key": 2,
+          "sequence": 1,
+          "kind": 0,
+          "values": {
+            "p": "A",
+            "id": 2,
+            "label": "gamma",
+            "quantity": 7,
+            "retired": "old-2",
+            "enabled": true,
+            "note": "N1"
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=A/bucket-0/data-7c05d5b5-89f7-498b-aae0-edcbd5b708a3-0.parquet",
+          "ordinal": 0,
+          "key": 3,
+          "sequence": 2,
+          "kind": 0,
+          "values": {
+            "p": "A",
+            "id": 3,
+            "enabled": false,
+            "display": "delta",
+            "quantity": 8,
+            "retired": "old-3",
+            "note": "N2"
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=A/bucket-0/data-05ca43a7-04ff-4bbe-bace-44f7e2267b9e-0.parquet",
+          "ordinal": 0,
+          "key": 4,
+          "sequence": 3,
+          "kind": 0,
+          "values": {
+            "p": "A",
+            "id": 4,
+            "enabled": true,
+            "display": "epsilon",
+            "quantity": 9,
+            "note": "N3"
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=A/bucket-0/data-4012aa1b-0c83-4ab0-9960-d6fb2246f277-0.parquet",
+          "ordinal": 0,
+          "key": 1,
+          "sequence": 5,
+          "kind": 2,
+          "values": {
+            "p": "A",
+            "id": 1,
+            "enabled": false,
+            "display": "new-alpha",
+            "quantity": 100,
+            "note": null,
+            "retired": "new-A"
+          }
+        },
+        {
+          "path": "warehouse/fixture.db/pk_evolution/p=A/bucket-0/data-4012aa1b-0c83-4ab0-9960-d6fb2246f277-0.parquet",
+          "ordinal": 1,
+          "key": 5,
+          "sequence": 4,
+          "kind": 0,
+          "values": {
+            "p": "A",
+            "id": 5,
+            "enabled": true,
+            "display": "zeta",
+            "quantity": 10,
+            "note": "N4",
+            "retired": "new-5"
+          }
+        }
+      ],
+      "finalLogicalRows": [
+        {
+          "p": "A",
+          "id": 1,
+          "enabled": false,
+          "display": "new-alpha",
+          "quantity": 100,
+          "note": null,
+          "retired": "new-A"
+        },
+        {
+          "p": "A",
+          "id": 2,
+          "enabled": true,
+          "display": "gamma",
+          "quantity": 7,
+          "note": "N1",
+          "retired": null
+        },
+        {
+          "p": "A",
+          "id": 3,
+          "enabled": false,
+          "display": "delta",
+          "quantity": 8,
+          "note": "N2",
+          "retired": null
+        },
+        {
+          "p": "A",
+          "id": 4,
+          "enabled": true,
+          "display": "epsilon",
+          "quantity": 9,
+          "note": "N3",
+          "retired": null
+        },
+        {
+          "p": "A",
+          "id": 5,
+          "enabled": true,
+          "display": "zeta",
+          "quantity": 10,
+          "note": "N4",
+          "retired": "new-5"
+        },
+        {
+          "p": "B",
+          "id": 1,
+          "enabled": true,
+          "display": "beta",
+          "quantity": 2147483647,
+          "note": null,
+          "retired": null
+        }
+      ],
+      "physicalMetadataSizeAndRowsMatches": 20
+    }
+  ],
+  "supportSourceBytes": 37532,
+  "compiledClassBytes": 41856
+}

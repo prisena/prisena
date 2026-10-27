@@ -34,6 +34,64 @@ interfaces are still experimental.
   explicit original-source equivalence. This does not enable table rows;
   [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
 
+- Complete the listed finite local Paimon inspection/Preview/Query slice through
+  the fifth Function and512 MiB/K1 operational profile. The [4719 native record](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+  binds append/PK/DV/sequence/evolution, paging, source recovery, Run/FD/Quit and
+  minimum-window appearance checks to real App/Worker artifacts. Rust/confined
+  source composition and explicit profile/runtime limits remain separate.
+
+- Implement the finite normal-entry Paimon PK Query route: typed-partition MOR,
+  one BIGINT user sequence and admitted field-ID mappings, plus the narrower
+  unpartitioned/internal-sequence/same-Schema standard-DV subset. The current
+  source now integrates shared #798/#802 and its Paimon caller updates. Frontend
+  checks pass at that checkpoint. Source `171b9dab` passes native unit/strict in both
+  modes and the full in-process Paimon Worker namespace; fresh ordinary Worker,
+  confined-child and paired native checks remain pending. Private predecessor Native89/Worker24
+  results are not transferred. The ordinary Preview source candidate now
+  declares one512 MiB/K1 local profile; its combined-source Worker/native gates
+  remain pending. Parquet remains the only default product. See the
+  [source-bound status](docs/research/paimon-production-pk-query-verification-20261027.md).
+
+- Paimon P4 intermediate: implement finite fixed-Snapshot append Query with
+  original held-member source authority and Task/pool P/W, field-ID mapping,
+  manifest partition constants and final source fences. Component and real
+  in-process Host and scoped source-constructor/FD qualification pass;
+  the separate `ed2a1203` record passes scoped spawned/native append Query.
+  That historical acceptance does not qualify the changed normal PK route.
+  Preview and the remaining P5/P6 work are unfinished; see `plugins/formats/paimon/native/README.md` and `docs/PAIMON_PLUGIN_PLAN.md`.
+
+- Add a pure conditional Paimon PK metadata recipe, composing bounded file paths
+  and DV association with an explicit schema-only `None` Snapshot case. Original
+  source/payment duties and native PK Rows/Query acceptance remain separate.
+
+- Add the explicit checked `reader_with_flat_signed_int8` Parquet range method.
+  Signed INT32-backed INT8 values and all dictionary entries are checked before
+  Arrow narrowing. Existing reader policies and limits stay unchanged; this
+  helper prerequisite grants no native Paimon PK rows.
+
+- Add a replayable official Java Paimon PK reference oracle with32 literal
+  sort/merge cases, eight physical Parquet readings and two real DV spans/CRCs.
+  Ambiguous unequal-add sequence ties explicitly refuse the proposed finite
+  profile. This oracle prerequisite changes no INT8 reader, application
+  dependency, native/Query capability or P/W admission; P5/P6 remain incomplete.
+
+- Add a bounded Paimon append-recipe prerequisite and independent official Java
+  append fixtures. This pure protocol slice does not enable Preview or Query.
+
+- Record the historical Paimon Query lifetime prerequisite's component and
+  native Parquet/metadata regression, including a retained filtered-join
+  cancellation failure reproduced in the earlier accepted P3 cohort. The
+  [record](docs/research/paimon-query-lifetime-native-regression-20261026.md)
+  does not qualify the later unified owner or Paimon Rows.
+
+- Retain an original admitted Query value hold through cloned/sliced results,
+  empty schemas and final IPC encoding, while preserving source shutdown and
+  final verification order. The optional shared SDK handoff and focused component
+  checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
+  fresh native Query and full application acceptance remain pending. Shared
+  binding now borrows the exact Task Arc for Weak identity; settlement preserves
+  payload-before-payment cleanup even if its first source stop unwinds.
+
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
   Inspection Document. Snapshot/schema and complete bounded manifest metadata

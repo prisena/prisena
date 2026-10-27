@@ -128,9 +128,9 @@ owns the accepted shared Query value-lifetime contract, preserving its originall
 accepted provisional body. Implementation remains in
 [draft #772](https://github.com/prisena/prisena/pull/772); production Some-profile,
 combined application and native adoption remain pending.
-ADR-0223 is reserved for the Paimon signed INT8 helper in
-[PR #780](https://github.com/prisena/prisena/pull/780).
-Coordinate new numbers against current main and active work before allocation.
+[ADR-0223](../decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
+canonically identifies the checked signed INT8 helper in [PR #780](https://github.com/prisena/prisena/pull/780),
+without native PK adoption.
 ADR-0224 is allocated to the accepted HDFS service-credential/controlled-DN policy.
 ADR-0225 selects the first HDFS 20-only GSSAPI algorithm policy.
 ADR-0226 selects the first ordinary closed-file HDFS observed-witness contract.

@@ -1,0 +1,207 @@
+{
+  "mor_all_delete": {
+    "actualTableName": "mor_all_delete",
+    "sourceCapsule": "first",
+    "sourceTablePath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/generated-v2/warehouse/fixture.db/mor_all_delete",
+    "fixtureTableRoot": "tables/mor_all_delete",
+    "memberCount": 17,
+    "memberBytes": 19559,
+    "schemaId": 0,
+    "schemaVersion": 3,
+    "originalFields": [
+      {
+        "id": 0,
+        "name": "id",
+        "type": "INT NOT NULL"
+      },
+      {
+        "id": 1,
+        "name": "value",
+        "type": "STRING"
+      }
+    ],
+    "storedOptions": {
+      "bucket": "1",
+      "write-only": "true",
+      "file.compression": "uncompressed",
+      "file.format": "parquet",
+      "merge-engine": "deduplicate"
+    },
+    "allOriginalSnapshotIds": [
+      1,
+      2,
+      3
+    ],
+    "positiveSnapshotIds": [
+      1,
+      2,
+      3
+    ],
+    "allMembersByteIdentical": true,
+    "latestBytesPreserved": {
+      "snapshot/LATEST": {
+        "bytes": 1,
+        "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+      }
+    }
+  },
+  "dv_all_delete": {
+    "actualTableName": "dv_all_delete",
+    "sourceCapsule": "first",
+    "sourceTablePath": "/private/tmp/prisena-paimon-empty-delete-oracle-867pcrnt/generated-v2/warehouse/fixture.db/dv_all_delete",
+    "fixtureTableRoot": "tables/dv_all_delete",
+    "memberCount": 30,
+    "memberBytes": 35900,
+    "schemaId": 0,
+    "schemaVersion": 3,
+    "originalFields": [
+      {
+        "id": 0,
+        "name": "id",
+        "type": "INT NOT NULL"
+      },
+      {
+        "id": 1,
+        "name": "value",
+        "type": "STRING"
+      }
+    ],
+    "storedOptions": {
+      "bucket": "1",
+      "file.compression": "uncompressed",
+      "merge-engine": "deduplicate",
+      "file.format": "parquet",
+      "lookup-compact": "radical",
+      "deletion-vectors.enabled": "true",
+      "lookup-wait": "true"
+    },
+    "allOriginalSnapshotIds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "positiveSnapshotIds": [
+      2,
+      4,
+      6
+    ],
+    "allMembersByteIdentical": true,
+    "latestBytesPreserved": {
+      "snapshot/EARLIEST": {
+        "bytes": 1,
+        "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      },
+      "snapshot/LATEST": {
+        "bytes": 1,
+        "sha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+      }
+    }
+  },
+  "mor_rowkinds4": {
+    "actualTableName": "mor_rowkinds4",
+    "sourceCapsule": "rowkinds",
+    "sourceTablePath": "/private/tmp/prisena-paimon-rowkinds4-oracle-wb9rwqv9/generated-v1/warehouse/fixture.db/mor_rowkinds4",
+    "fixtureTableRoot": "tables/mor_rowkinds4",
+    "memberCount": 27,
+    "memberBytes": 32515,
+    "schemaId": 0,
+    "schemaVersion": 3,
+    "originalFields": [
+      {
+        "id": 0,
+        "name": "id",
+        "type": "INT NOT NULL"
+      },
+      {
+        "id": 1,
+        "name": "value",
+        "type": "STRING"
+      }
+    ],
+    "storedOptions": {
+      "bucket": "1",
+      "write-only": "true",
+      "file.compression": "uncompressed",
+      "file.format": "parquet",
+      "merge-engine": "deduplicate"
+    },
+    "allOriginalSnapshotIds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "positiveSnapshotIds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "allMembersByteIdentical": true,
+    "latestBytesPreserved": {
+      "snapshot/LATEST": {
+        "bytes": 1,
+        "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+      }
+    }
+  },
+  "dv_api_compact_fullmask": {
+    "actualTableName": "dv_api_compact_fullmask",
+    "sourceCapsule": "compact",
+    "sourceTablePath": "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+    "fixtureTableRoot": "tables/dv_api_compact_fullmask",
+    "memberCount": 29,
+    "memberBytes": 31243,
+    "schemaId": 0,
+    "schemaVersion": 3,
+    "originalFields": [
+      {
+        "id": 0,
+        "name": "id",
+        "type": "INT NOT NULL"
+      },
+      {
+        "id": 1,
+        "name": "value",
+        "type": "STRING"
+      }
+    ],
+    "storedOptions": {
+      "bucket": "1",
+      "file.compression": "uncompressed",
+      "merge-engine": "deduplicate",
+      "file.format": "parquet",
+      "lookup-compact": "radical",
+      "deletion-vectors.enabled": "true",
+      "lookup-wait": "true"
+    },
+    "allOriginalSnapshotIds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "positiveSnapshotIds": [
+      2,
+      3,
+      5
+    ],
+    "allMembersByteIdentical": true,
+    "latestBytesPreserved": {
+      "snapshot/EARLIEST": {
+        "bytes": 1,
+        "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      },
+      "snapshot/LATEST": {
+        "bytes": 1,
+        "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+      }
+    }
+  }
+}

@@ -6,13 +6,14 @@ use parquet::schema::types::{SchemaDescriptor, Type};
 
 use super::pages::{CheckedColumn, Level};
 use super::payload::Work;
+use super::scalar::{ScalarLayout, ScalarPolicy, scalar};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Leaf {
     pub column: usize,
-    pub text: bool,
+    pub layout: ScalarLayout,
     max_def: i16,
     max_rep: i16,
     entry_def: Option<i16>,
@@ -75,37 +76,20 @@ fn definition<E>(parent: i16, optional: bool) -> std::result::Result<i16, Physic
         .checked_add(i16::from(optional))
         .ok_or(PhysicalError::Invalid("definition-depth"))
 }
-fn scalar<E>(node: &Type, flat_owned: bool) -> std::result::Result<bool, PhysicalError<E>> {
+fn scalar_profile<E>(
+    node: &Type,
+    scalar_policy: ScalarPolicy,
+    flat_owned: bool,
+) -> std::result::Result<ScalarLayout, PhysicalError<E>> {
     let info = node.get_basic_info();
-    let converted = info.converted_type();
-    let logical = info.logical_type_ref();
-    let plain = logical.is_none() && converted == ConvertedType::NONE;
-    match node.get_physical_type() {
-        PhysicalType::BOOLEAN if plain => Ok(false),
-        PhysicalType::DOUBLE if flat_owned && plain => Ok(false),
-        PhysicalType::INT32
-            if plain
-                || (logical.is_none() && converted == ConvertedType::INT_32)
-                || matches!(logical, Some(LogicalType::Integer(v)) if v.bit_width == 32 && v.is_signed) =>
-        {
-            Ok(false)
-        }
-        PhysicalType::INT64
-            if plain
-                || (logical.is_none() && converted == ConvertedType::INT_64)
-                || matches!(logical, Some(LogicalType::Integer(v)) if v.bit_width == 64 && v.is_signed) =>
-        {
-            Ok(false)
-        }
-        PhysicalType::BYTE_ARRAY if plain => Ok(false),
-        PhysicalType::BYTE_ARRAY
-            if matches!(logical, Some(LogicalType::String))
-                || (logical.is_none() && converted == ConvertedType::UTF8) =>
-        {
-            Ok(true)
-        }
-        _ => Err(PhysicalError::Unsupported("selected-scalar-type")),
+    if flat_owned
+        && node.get_physical_type() == PhysicalType::DOUBLE
+        && info.logical_type_ref().is_none()
+        && info.converted_type() == ConvertedType::NONE
+    {
+        return Ok(ScalarLayout::Native);
     }
+    scalar(node, scalar_policy)
 }
 fn count_leaves<C: PhysicalControl>(
     node: &Type,
@@ -128,6 +112,7 @@ struct Walk<'a, 'b, C: PhysicalControl> {
     schema: &'a SchemaDescriptor,
     flat_owned: bool,
     selected: &'a [usize],
+    scalar_policy: ScalarPolicy,
     plan: Option<&'b mut Projection>,
     size: ShapeSize,
     column: usize,
@@ -160,19 +145,22 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
             return Err(PhysicalError::Unsupported("repeated-scalar"));
         }
         let def = definition(parent_def, repeat == Repetition::OPTIONAL)?;
-        let text = scalar(node, self.flat_owned)?;
+        let layout = scalar_profile(node, self.scalar_policy, self.flat_owned)?;
         let descriptor = self
             .schema
             .columns()
             .get(self.column)
             .ok_or(PhysicalError::Invalid("selected-column"))?;
+        if layout == ScalarLayout::SignedInt8 && descriptor.path().parts().len() != 1 {
+            return Err(PhysicalError::Unsupported("signed-int8-flat-only"));
+        }
         let rep = i16::from(entry.is_some());
         if descriptor.max_def_level() != def || descriptor.max_rep_level() != rep {
             return Err(PhysicalError::Invalid("selected-level-maximum"));
         }
         let leaf = Leaf {
             column: self.column,
-            text,
+            layout,
             max_def: def,
             max_rep: rep,
             entry_def: entry,
@@ -235,8 +223,10 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                     || items[0].name() != "key"
                     || items[1].name() != "value"
                     || repetition(&items[0])? != Repetition::REQUIRED
-                    || !scalar(&items[0], self.flat_owned)?
-                    || !scalar(&items[1], self.flat_owned)?
+                    || scalar_profile(&items[0], self.scalar_policy, self.flat_owned)?
+                        != ScalarLayout::Utf8
+                    || scalar_profile(&items[1], self.scalar_policy, self.flat_owned)?
+                        != ScalarLayout::Utf8
                 {
                     return Err(PhysicalError::Unsupported("canonical-string-map"));
                 }
@@ -293,25 +283,36 @@ pub(super) fn estimate<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
-    estimate_profile(schema, selected, limits, work, control, false)
+    estimate_profile(
+        schema,
+        selected,
+        limits,
+        scalar_policy,
+        work,
+        control,
+        false,
+    )
 }
 pub(super) fn estimate_flat_owned<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
     // The explicit caller additionally admits only direct flat root fields.
-    estimate_profile(schema, selected, limits, work, control, true)
+    estimate_profile(schema, selected, limits, scalar_policy, work, control, true)
 }
 fn estimate_profile<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
     flat_owned: bool,
@@ -330,6 +331,7 @@ fn estimate_profile<C: PhysicalControl>(
         schema,
         flat_owned,
         selected,
+        scalar_policy,
         plan: None,
         size: ShapeSize::default(),
         column: 0,
@@ -344,25 +346,28 @@ pub(super) fn build<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     size: ShapeSize,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<Projection, C> {
-    build_profile(schema, selected, size, work, control, false)
+    build_profile(schema, selected, size, scalar_policy, work, control, false)
 }
 pub(super) fn build_flat_owned<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     size: ShapeSize,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<Projection, C> {
     // The explicit caller additionally admits only direct flat root fields.
-    build_profile(schema, selected, size, work, control, true)
+    build_profile(schema, selected, size, scalar_policy, work, control, true)
 }
 fn build_profile<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     size: ShapeSize,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
     flat_owned: bool,
@@ -385,6 +390,7 @@ fn build_profile<C: PhysicalControl>(
         schema,
         flat_owned,
         selected,
+        scalar_policy,
         plan: Some(&mut plan),
         size: ShapeSize::default(),
         column: 0,

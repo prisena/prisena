@@ -1,0 +1,13 @@
+{
+  "status": "reference-only incomplete fragment; NOT a delivered table/root or positive native case",
+  "actualTable": "dv_api_fullmask",
+  "snapshotId": 3,
+  "commitKind": "OVERWRITE",
+  "sourceSnapshot": {
+    "bytes": 712,
+    "sha256": "c7fe8eec0c52cd8a53f1a385c5c10b13e5e8609ab43ec646001582a8ca7d5bcb"
+  },
+  "sourceCapsuleSeal": "d4ea22ace7ee6cba10b6a0949b1d59d3c052ce7e2333931d2b7e6abecb8ba9aa",
+  "fullTableCopied": false,
+  "reason": "The finite production profile remains APPEND/COMPACT only; full mask positive uses the independent public CompactIncrement COMPACT case instead."
+}

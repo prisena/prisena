@@ -1,0 +1,40 @@
+{
+  "version" : 3,
+  "id" : 0,
+  "fields" : [ {
+    "id" : 0,
+    "name" : "p",
+    "type" : "STRING NOT NULL"
+  }, {
+    "id" : 1,
+    "name" : "id",
+    "type" : "INT NOT NULL"
+  }, {
+    "id" : 2,
+    "name" : "label",
+    "type" : "STRING"
+  }, {
+    "id" : 3,
+    "name" : "quantity",
+    "type" : "INT"
+  }, {
+    "id" : 4,
+    "name" : "retired",
+    "type" : "STRING"
+  }, {
+    "id" : 5,
+    "name" : "enabled",
+    "type" : "BOOLEAN"
+  } ],
+  "highestFieldId" : 5,
+  "partitionKeys" : [ "p" ],
+  "primaryKeys" : [ "p", "id" ],
+  "options" : {
+    "bucket" : "1",
+    "write-only" : "true",
+    "file.compression" : "uncompressed",
+    "file.format" : "parquet",
+    "merge-engine" : "deduplicate"
+  },
+  "timeMillis" : 1793035455782
+}

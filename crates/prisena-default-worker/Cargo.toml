@@ -64,6 +64,7 @@ sha2 = "0.10.9"
 tokio.workspace = true
 
 [dev-dependencies]
+prisena-paimon = { path = "../prisena-paimon" }
 prisena-plugin-paimon = { path = "../../plugins/formats/paimon/native", features = ["test-support"] }
 prisena-plugin-delta = { path = "../../plugins/formats/delta/native", features = ["test-support"] }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", features = ["test-support"] }

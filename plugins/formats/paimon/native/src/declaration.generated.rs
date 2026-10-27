@@ -41,6 +41,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::RetainedProjection,
         },
         DeclaredFunction {
+            id: "paimon.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "paimon.query",
+            class: OperationClassV1::EngineExecution,
+        },
+        DeclaredFunction {
             id: "paimon.recognize",
             class: OperationClassV1::Control,
         },
@@ -80,16 +88,6 @@ pub(crate) trait PaimonFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
-    /// Optional Session table hook; no Query Function/capability is declared here.
-    fn table_provider(
-        &self,
-        session_id: &str,
-        request: QueryTableRequest<'_>,
-    ) -> Result<QueryTable, AdapterFailure> {
-        let _ = (session_id, request);
-        Err(AdapterFailure::new("unsupported", "query"))
-    }
-
     /// `paimon.open`: capture the source and publish one Session.
     fn open(
         &self,
@@ -99,6 +97,21 @@ pub(crate) trait PaimonFunctions: PluginSessions {
 
     /// `paimon.page`: a projection of one retained Session; no source read.
     fn page(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `paimon.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `paimon.query`: bind one owned Session's declared Query layout;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 }
 
 /// Serves a [`PaimonFunctions`] implementation as the declared operations.
@@ -134,6 +147,7 @@ impl<T: PaimonFunctions> DefaultFormatAdapter for PaimonPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "paimon.open.v1" => self.0.open(job, context),
+            "paimon.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
     }
@@ -143,7 +157,7 @@ impl<T: PaimonFunctions> DefaultFormatAdapter for PaimonPlugin<T> {
         session_id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        self.0.table_provider(session_id, request)
+        self.0.query(session_id, request)
     }
 
     fn project_retained(

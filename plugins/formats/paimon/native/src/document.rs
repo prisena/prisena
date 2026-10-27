@@ -19,7 +19,7 @@ pub(super) const WINDOW: usize = 100;
 const CELL_BYTES: usize = 256;
 const RAW_BYTES: usize = 8 * 1024;
 const _: () = assert!(RAW_BYTES * 2 <= MAX_CODE_BYTES);
-pub(super) const LIMITATION: &str = "Metadata inspection only. Data files and deletion-vector bodies were not read. Declared physical record counts are not logical table rows. Preview and Query are not admitted.";
+pub(super) const LIMITATION: &str = "Open captures metadata without reading data or deletion-vector payloads. Declared physical counts are not logical row totals. Row availability is reported separately.";
 const FOLDER: &str = "folder";
 const FILE: &str = "dataFile";
 const SCHEMA: &str = "schema";
@@ -413,14 +413,18 @@ fn code_window(
     Ok(page(request, blocks))
 }
 
-pub(super) fn overview(i: &Inspection, overview: &DocumentOverviewV1) -> Page {
+pub(super) fn overview(
+    i: &Inspection,
+    overview: &DocumentOverviewV1,
+    preview: Result<(), &'static str>,
+) -> Page {
     let r = request(Section::Overview);
     let metadata_bytes = i
         .members
         .iter()
         .map(|member| member.bytes.len() as u64)
         .sum();
-    page(
+    let mut result = page(
         &r,
         vec![
             facts(
@@ -478,14 +482,33 @@ pub(super) fn overview(i: &Inspection, overview: &DocumentOverviewV1) -> Page {
             ),
             warning(LIMITATION),
         ],
-    )
+    );
+    match preview {
+        Ok(()) => result.blocks.push(Block::Rows {
+            title: Some("Logical table rows".into()),
+            operation: OperationRef::with_request("paimon.preview", json!({})),
+            columns_hint: None,
+            tool: None,
+            icon: Some("preview".into()),
+            tone: None,
+            provenance: None,
+        }),
+        Err(reason) => result.blocks.push(facts(
+            "Rows availability",
+            vec![key("Preview", Value::absent(reason))],
+            false,
+            BlockProvenance::DecoderNative,
+        )),
+    }
+    result
 }
 
 pub(super) fn open(
     i: &Inspection,
     overview: &DocumentOverviewV1,
+    preview: Result<(), &'static str>,
 ) -> Result<InspectionDocumentV1, AdapterFailure> {
-    let mut pages = vec![self::overview(i, overview)];
+    let mut pages = vec![self::overview(i, overview, preview)];
     let mut nodes = vec![OutlineNode {
         id: "paimon-overview-node".into(),
         label: "Overview".into(),
@@ -602,6 +625,7 @@ pub(super) fn project(
     i: &Inspection,
     overview: &DocumentOverviewV1,
     request: &PageRequest,
+    preview: Result<(), &'static str>,
 ) -> Result<Page, AdapterFailure> {
     if request.outline {
         return Err(failure("paimon-page-request"));
@@ -616,7 +640,7 @@ pub(super) fn project(
             {
                 return Err(failure("paimon-overview-request"));
             }
-            Ok(self::overview(i, overview))
+            Ok(self::overview(i, overview, preview))
         }
         Section::Schema => schema_page(i, request),
         Section::Snapshot => snapshot_page(i, request),

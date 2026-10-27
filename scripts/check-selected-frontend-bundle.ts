@@ -226,7 +226,17 @@ async function main(): Promise<void> {
     await writeFile(hudiOnlyConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["hudi"], formats: [], query: false, generate: [],
     }));
+    const paimonOnlyQueryConfig = join(outputRoot, "paimon-only-query.json");
+    await writeFile(paimonOnlyQueryConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["paimon"], formats: [], query: true, generate: [],
+    }));
+    const paimonOnlyNoQueryConfig = join(outputRoot, "paimon-only-no-query.json");
+    await writeFile(paimonOnlyNoQueryConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["paimon"], formats: [], query: false, generate: [],
+    }));
     const profiles: Profile[] = [
+      { name: "paimon-only-query", configPath: paimonOnlyQueryConfig, plugins: ["paimon"], query: true, generate: false },
+      { name: "paimon-only-no-query", configPath: paimonOnlyNoQueryConfig, plugins: ["paimon"], query: false, generate: false },
       { name: "paimon-development", configPath: join(repositoryRoot, "build-configs/paimon-development.json"), plugins: ["parquet", "paimon"], query: true, generate: true },
       { name: "hudi-only", configPath: hudiOnlyConfig, plugins: ["hudi"], query: false, generate: false },
       { name: "hudi-development", configPath: join(repositoryRoot, "build-configs/hudi-development.json"), plugins: ["parquet", "hudi"], query: true, generate: true },
