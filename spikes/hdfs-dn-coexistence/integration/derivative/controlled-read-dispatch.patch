@@ -1,0 +1,147 @@
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/datanode/DataXceiver.java
+@@ -49,6 +49,8 @@
+ import org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos.ShortCircuitShmResponseProto;
+ import org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos.Status;
+ import org.apache.hadoop.hdfs.protocolPB.PBHelperClient;
++import org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssDataTransferReceiver;
++import org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos.OpReadBlockProto;
+ import org.apache.hadoop.hdfs.security.token.block.BlockKey;
+ import org.apache.hadoop.hdfs.security.token.block.BlockTokenIdentifier;
+ import org.apache.hadoop.hdfs.server.datanode.BlockChecksumHelper.BlockChecksumComputer;
+@@ -114,6 +116,9 @@
+   private final DataNode datanode;
+   private final DNConf dnConf;
+   private final DataXceiverServer dataXceiverServer;
++  // Immutable trusted-worker injection, never selected from peer or wire hints.
++  private final PrisenaGssDataTransferReceiver prisenaGssReceiver;
++
+   private final boolean connectToDnViaHostname;
+   private long opStartTime; //the start time of receiving an Op
+   private final InputStream socketIn;
+@@ -131,12 +136,27 @@
+   
+   public static DataXceiver create(Peer peer, DataNode dn,
+       DataXceiverServer dataXceiverServer) throws IOException {
+-    return new DataXceiver(peer, dn, dataXceiverServer);
++    return new DataXceiver(peer, dn, dataXceiverServer, null);
++  }
++
++  /**
++   * Called only inside the admitted GSS worker after its explicit context and
++   * receiver are constructed there. The bootstrap retains receiver ownership
++   * and must close it in its own finally, observing every close failure.
++   * This method does not create a context, acquire credentials or select roles.
++   */
++  static DataXceiver createGss(Peer peer, DataNode dn,
++      DataXceiverServer dataXceiverServer,
++      PrisenaGssDataTransferReceiver receiver) throws IOException {
++    if (receiver == null) throw new IOException("Missing GSS receiver");
++    return new DataXceiver(peer, dn, dataXceiverServer, receiver);
+   }
+   
+   private DataXceiver(Peer peer, DataNode datanode,
+-      DataXceiverServer dataXceiverServer) throws IOException {
++      DataXceiverServer dataXceiverServer,
++      PrisenaGssDataTransferReceiver receiver) throws IOException {
+     super(FsTracer.get(null));
++    this.prisenaGssReceiver = receiver;
+     this.peer = peer;
+     this.dnConf = datanode.getDnConf();
+     this.socketIn = peer.getInputStream();
+@@ -233,12 +253,22 @@
+       peer.setWriteTimeout(datanode.getDnConf().socketWriteTimeout);
+       InputStream input = socketIn;
+       try {
+-        IOStreamPair saslStreams = datanode.saslServer.receive(peer, socketOut,
+-          socketIn, datanode.getXferAddress().getPort(),
+-          datanode.getDatanodeId());
+-        input = new BufferedInputStream(saslStreams.in,
+-            smallBufferSize);
+-        socketOut = saslStreams.out;
++        if (prisenaGssReceiver == null) {
++          IOStreamPair saslStreams = datanode.saslServer.receive(peer, socketOut,
++            socketIn, datanode.getXferAddress().getPort(),
++            datanode.getDatanodeId());
++          input = new BufferedInputStream(saslStreams.in,
++              smallBufferSize);
++          socketOut = saslStreams.out;
++        } else {
++          prisenaGssReceiver.negotiate();
++          IOStreamPair gssStreams = prisenaGssReceiver.streams();
++          // Keep the exact protected stream as BlockSender's baseStream. A raw
++          // SocketOutputStream would permit its transferTo fast path to bypass GSS.
++          input = gssStreams.in;
++          socketOut = gssStreams.out;
++
++        }
+       } catch (InvalidMagicNumberException imne) {
+         if (imne.isHandshake4Encryption()) {
+           LOG.info("Failed to read expected encryption handshake from client " +
+@@ -263,6 +293,7 @@
+       do {
+         updateCurrentThreadName("Waiting for operation #" + (opsProcessed + 1));
+ 
++        OpReadBlockProto prisenaRead = null;
+         try {
+           if (opsProcessed != 0) {
+             assert dnConf.socketKeepaliveTimeout > 0;
+@@ -270,7 +301,16 @@
+           } else {
+             peer.setReadTimeout(dnConf.socketTimeout);
+           }
+-          op = readOp();
++          if (prisenaGssReceiver == null) {
++            op = readOp();
++          } else {
++            // Version/op and complete logical protobuf bounds are admitted
++            // before metrics, processOp or any body handler on every reuse.
++            java.util.Optional<OpReadBlockProto> next = prisenaGssReceiver.readReadBlock();
++            if (next.isEmpty()) break;
++            prisenaRead = next.get();
++            op = Op.READ_BLOCK;
++          }
+         } catch (InterruptedIOException ignored) {
+           // Time out while we wait for client rpc
+           break;
+@@ -296,7 +336,13 @@
+           firstOp = op;
+           incrReadWriteOpMetrics(op);
+         }
+-        processOp(op);
++        if (prisenaRead == null) {
++          processOp(op);
++        } else {
++          // Reuse Receiver's original trace/conversion/readBlock handoff.
++          // Existing read-token, storage, checksum and throttler code survives.
++          processReadBlock(prisenaRead);
++        }
+         ++opsProcessed;
+       } while ((peer != null) &&
+           (!peer.isClosed() && dnConf.socketKeepaliveTimeout > 0));
+@@ -624,8 +670,9 @@
+         // If we sent the entire range, then we should expect the client
+         // to respond with a Status enum.
+         try {
+-          ClientReadStatusProto stat = ClientReadStatusProto.parseFrom(
+-              PBHelperClient.vintPrefixed(in));
++          ClientReadStatusProto stat = prisenaGssReceiver == null
++              ? ClientReadStatusProto.parseFrom(PBHelperClient.vintPrefixed(in))
++              : prisenaGssReceiver.readClientReadStatus();
+           if (!stat.hasStatus()) {
+             LOG.warn("Client {} did not send a valid status code " +
+                 "after reading. Will close connection.",
+--- a/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocol/datatransfer/Receiver.java
++++ b/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocol/datatransfer/Receiver.java
+@@ -149,6 +149,11 @@
+   /** Receive OP_READ_BLOCK */
+   private void opReadBlock() throws IOException {
+     OpReadBlockProto proto = OpReadBlockProto.parseFrom(vintPrefixed(in));
++    processReadBlock(proto);
++  }
++
++  /** Trusted decoded READ_BLOCK handoff; callers own any prior wire admission. */
++  protected final void processReadBlock(OpReadBlockProto proto) throws IOException {
+     TraceScope traceScope = continueTraceSpan(proto.getHeader(),
+         proto.getClass().getSimpleName());
+     try {
