@@ -636,6 +636,94 @@ cargo clippy -p prisena-paimon --all-targets --no-default-features --features me
 ```
 
 
+## Pure conditional PK recipe prerequisite
+
+`pk::plan_primary_key(Input, Limits, checkpoint)` receives the exact selected
+Schema, an optional captured Snapshot, **all** selected base+delta records and
+separate optional index/changelog roles. It runs `manifest::reconcile` once over
+that complete record slice. The caller still proves complete source selection
+and pays for all inputs and overlapping construction before entry. The result is
+`Admission::Unsupported(Refusal)` or `Admission::PrimaryKey(Recipe)`, not rows.
+The Recipe owns bounded column/file vectors and relative data-path Strings;
+column fields and DV payload metadata borrow the original caller-owned inputs.
+
+Both profiles require exactly `bucket=1`, `file.format=parquet`,
+`file.compression=uncompressed` and `merge-engine=deduplicate`. MOR adds
+`write-only=true` for its five-option base profile. Its only optional additions
+are the pair `sequence.field=<one BIGINT field>` and
+`sequence.field.sort-order=ascending|descending`; no direction is inferred.
+DV instead adds `deletion-vectors.enabled=true`, `lookup-compact=radical` and
+`lookup-wait=true` for the exact seven-option profile. That branch remains
+unpartitioned, internal-sequence and same-original-Schema only. Unknown options,
+other engines/codecs and unadmitted selected metadata roles refuse.
+
+The selected logical subset is BOOLEAN/INT/BIGINT/STRING, including NOT NULL,
+with one non-null INT trimmed key after partition fields are excluded from the
+PK. The existing `field_mapping` helper validates that selected declaration.
+MOR may reference earlier nonnegative Schema IDs, but the Recipe does not admit
+their compatibility: the caller must capture each exact original Schema and use
+the field-ID helper, then validate the actual physical fields against that
+original Schema. Rename/reorder/drop, permitted missing-ID NULL and INT-to-BIGINT
+mapping are helper decisions, not a name fallback in this recipe. Typed partition
+values, separate merge groups, user-sequence values and actual row normalization
+remain later reader duties. Paths use the existing bounded partition renderer,
+then literal `bucket-0/` plus the ordinary Parquet basename; duplicate rendered
+paths refuse. This creates no descriptor or containment proof.
+
+`Input.snapshot=None` requires caller-proven Snapshot absence, no base+delta
+records, and genuinely absent index/changelog roles. Even `Some([])` is a
+supplied role; ADD/DELETE records that net to zero active files are not absence.
+The result keeps the real Schema, `snapshot_id=None` and zero files. A captured
+empty Snapshot instead retains `Some(actual_id)`. Neither shape invents Snapshot0,
+measures zero physical/logical rows or bypasses later current-Job source fences.
+
+The DV branch delegates to `deletion_association::associate` using that same
+reconciliation result. It copies fixed scalar ranges and reborrows payloads from
+the original index records, retaining no reference to local reconciliation state.
+`KnownAbsent`, complete empty manifests and complete empty payloads stay distinct.
+Ranges describe conditional Bitmap32 geometry, not confirmed stored spans or
+validated bodies. Native readers still owe held payload members, actual version
+and prefix reads, complete CRC/bitmap/cardinality admission and measured file EOF.
+
+| PK recipe axis | Hard ceiling; callers may narrow |
+| --- | --- |
+| Active data files / selected logical columns | 16 / 32 |
+| Data basename / complete relative data path | 255 B / 4 KiB |
+| Partition fields through the delegated path policy | 30 |
+| Requested recipe result, vector and path capacity | 256 KiB |
+| Cumulative recipe work | 128 Mi steps |
+
+The delegated manifest/field/partition/association hard axes still apply.
+The one recipe budget covers reconciliation, field planning, DV association,
+partition measurement/rendering and output. Delegated calls use its remaining
+allowance; DV association's local cap is at most64 Mi steps and directly debits
+this same budget. `charged_work_steps` is deterministic policy, not CPU time or
+native funding. Composing callers must preserve their original cumulative work
+rather than refill it for each file or charge association work twice.
+
+Prepay `working_storage_bytes()` and the bounded requested result before
+constructors. The working quote is **1 MiB reconciliation + 4 KiB composition**,
+plus the selected `field_mapping` and `deletion_association` working quotes and
+the concrete DV scalar/fixed-array tuple Layout. The4KiB term gates the fixed
+PK plan plus partition workspace; it is not the whole working request. Result
+accounting includes the inline Recipe, exact Vec capacities and every path
+String capacity. Geometry/work/output quotes precede those constructors; a later
+path-alias refusal or interruption publishes no partial recipe. `Error<E>` keeps
+the original owning interruption, including nested manifest/partition failures.
+Inputs, callback/error captures, allocator controls and native overlap need their
+own original payment; no native cache row/byte/work ceiling is inferred here.
+
+Verification for this source: **163 no-default and 183 `metadata-zstd` unit
+tests pass, with zero failures or ignored cases; both all-target Clippy modes
+pass with warnings denied.** The [verification record](../../docs/research/paimon-pk-recipe-verification-20261027.md)
+binds the actual source/artifacts and retained post-audit evidence. Use the
+existing no-default and `metadata-zstd` commands under [Verification commands](#verification-commands).
+Earlier component or native results do not verify these new source bytes. This
+pure recipe changes no source, FD, issuer, runtime, ledger or plugin routing;
+it does not switch the ordinary append path to PK. Native Rows/Preview/Query,
+original P/W and the remaining [Paimon stages](../../docs/PAIMON_PLUGIN_PLAN.md)
+still require their own integration and acceptance.
+
 ## Pure selected-DV association prerequisite
 
 `deletion_association::associate(Input, Limits, charge)` relates complete typed
@@ -644,9 +732,10 @@ result. The caller must first capture every selected base+delta record, run the
 existing reconciliation once over that complete slice, and supply its unchanged
 result and complete selected-index role. This module does not reconcile again.
 Public `SnapshotFiles` can be handmade; defensive bounds, ADD-kind and duplicate
-checks cannot prove capture completeness or source authority. Future
-`pk::plan_primary_key` may delegate its DV branch here and keep one PK recipe;
-there is no second recipe, owned path, SDK source/token, namespace or ledger.
+checks cannot prove capture completeness or source authority. The pure
+`pk::plan_primary_key` DV branch delegates here and retains one PK recipe; this
+association creates no second recipe, owned path, SDK source/token, namespace
+or ledger.
 
 The finite profile requires the seven exact standard-DV options listed in the
 [source inventory](../../docs/research/paimon-dv-association-source-identities-20261027.json).
@@ -668,7 +757,11 @@ exactly one active file in the same raw partition/bucket, preserving its full
 original entry index. Same-name level aliases refuse.
 
 A Snapshot with no index reference plus no supplied role is `KnownAbsent`
-(including the real seven-option Snapshot2). A referenced but uncaptured role
+(including the real seven-option Snapshot2). `Input.snapshot=None` additionally
+requires the complete empty reconciliation, zero observed ADD/DELETE counts,
+zero `input_storage_bytes`/`work_steps`, absent index and caller-proven absent
+changelog. Zero active files after netting alone is insufficient. A referenced
+but uncaptured role
 refuses. A completely decoded empty manifest is `Complete` with zero payloads.
 A payload with `dvRanges=Some([])` instead remains a payload: declared
 `rowCount=0`, `fileSize=1`, and Query still owes its actual version byte1.
@@ -725,6 +818,10 @@ exact/one-less limits, same-account, every-callback and zero-allocation tests.
 The metadata-Zstd test decodes all selected actual base+delta/index manifests for
 Snapshots2/4/6/8 and compares the independent Java metadata oracle; actual prefix
 bytes remain separate from conditional metadata.
+
+The verification history below belongs to the preceding selected-Snapshot
+association source. It does not verify this optional-Snapshot follow-up; its
+current four-command results are recorded in the [PK recipe section](#pure-conditional-pk-recipe-prerequisite).
 
 The first source freeze (`282e0a39...`) passed the engine-free tree and
 143 no-default unit tests with zero failures/ignores, bound to its actual

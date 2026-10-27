@@ -25,7 +25,9 @@ const INDEX_TYPE: &str = "DELETION_VECTORS";
 
 pub struct Input<'a> {
     pub schema: &'a Schema,
-    pub snapshot: &'a Snapshot,
+    /// None is the caller's complete captured no-Snapshot role, not a guess
+    /// inferred from empty entries. The caller also proves no changelog role.
+    pub snapshot: Option<&'a Snapshot>,
     pub entries: &'a [ManifestEntry],
     /// Original matching complete reconciliation result, never a selected subset.
     pub reconciled: &'a SnapshotFiles,
@@ -157,6 +159,10 @@ struct ScalarValues<'a> {
     _active: &'a Vec<usize>,
     _role: IndexRole,
     _indexes: &'a [IndexManifestEntry],
+    // Explicit Option views introduced by no-Snapshot support; the current
+    // Input and these temporaries are re-quoted by size_of at the unchanged cap.
+    _selected_snapshot: Option<&'a Snapshot>,
+    _declared_index: Option<&'a String>,
     // active validation bindings.
     _ordinal: usize,
     _index: usize,
@@ -318,6 +324,12 @@ fn conditional<E>(offset: i32, length: i32, size: u64) -> Result<(u64, u64), Err
 /// No callback runs after a local-cap refusal; no operation follows a failed
 /// callback. Inputs and complete result/workspace must be paid before entry.
 ///
+/// None still validates the exact seven-option profile and requires the
+/// complete empty reconciliation (including zero observed ADD/DELETE counts),
+/// absent selected index and caller-proven absent changelog. It returns the SAME
+/// KnownAbsent association with zero payloads; no physical-read bypass is minted.
+/// Existing Some Snapshot validation and its charge order are unchanged.
+///
 /// Success confirms neither encoding nor actual bytes. Query must read every
 /// payload's actual version byte (including empty payloads), inspect each actual
 /// eight-byte prefix with `deletion_vector::inspect_bitmap32_prefix`, then read
@@ -346,10 +358,13 @@ pub fn associate<'a, E>(
     };
     b.take(1)?;
     profile(input.schema, &mut b)?;
-    if input.schema.version != 3 || input.snapshot.version != 3 {
+    if input.schema.version != 3 || input.snapshot.is_some_and(|snapshot| snapshot.version != 3) {
         return Err(Error::Unsupported("version"));
     }
-    if input.snapshot.id <= 0 || input.schema.id < 0 || input.snapshot.schema_id != input.schema.id
+    if input.schema.id < 0
+        || input
+            .snapshot
+            .is_some_and(|snapshot| snapshot.id <= 0 || snapshot.schema_id != input.schema.id)
     {
         return Err(Error::Invalid("selected Snapshot/Schema"));
     }
@@ -359,6 +374,19 @@ pub fn associate<'a, E>(
     }
     if !input.reconciled.row_limitations.is_empty() {
         return Err(Error::Unsupported("active file features"));
+    }
+    if input.snapshot.is_none() {
+        b.take(7)?;
+        if !input.entries.is_empty()
+            || !active.is_empty()
+            || input.reconciled.observed_adds != 0
+            || input.reconciled.observed_deletes != 0
+            || input.reconciled.input_storage_bytes != 0
+            || input.reconciled.work_steps != 0
+            || input.indexes.is_some()
+        {
+            return Err(Error::Invalid("no Snapshot metadata roles"));
+        }
     }
     for (ordinal, &index) in active.iter().enumerate() {
         b.take(1)?;
@@ -409,7 +437,12 @@ pub fn associate<'a, E>(
             }
         }
     }
-    let (role, indexes) = match (&input.snapshot.index_manifest, input.indexes) {
+    let (role, indexes) = match (
+        input
+            .snapshot
+            .and_then(|snapshot| snapshot.index_manifest.as_ref()),
+        input.indexes,
+    ) {
         (None, None) => (IndexRole::KnownAbsent, &[][..]),
         (Some(_), Some(entries)) => (IndexRole::Complete, entries),
         (Some(_), None) => return Err(Error::Unsupported("uncaptured index role")),

@@ -15,6 +15,7 @@ pub mod merge;
 pub mod normalize;
 pub mod ocf;
 pub mod partition;
+pub mod pk;
 #[cfg(feature = "metadata-zstd")]
 pub mod zstd;
 

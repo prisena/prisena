@@ -80,7 +80,7 @@ impl Fixture {
     fn input<'a>(&'a self, reconciled: &'a SnapshotFiles) -> Input<'a> {
         Input {
             schema: &self.schema,
-            snapshot: &self.snapshot,
+            snapshot: Some(&self.snapshot),
             entries: &self.entries,
             reconciled,
             indexes: self.captured.then_some(self.indexes.as_slice()),
@@ -656,7 +656,7 @@ fn all_four_actual_dv_snapshots_associate_complete_manifests_against_independent
             associate(
                 Input {
                     schema: &schema,
-                    snapshot: &s,
+                    snapshot: Some(&s),
                     entries: &all,
                     reconciled: &active,
                     indexes: ix.as_deref(),
@@ -784,4 +784,165 @@ fn conditional_frame_capacity_is_derived_from_the_finite_row_ceiling_not_measure
         .unwrap()
         .length += 1;
     assert_eq!(refused(&f), Error::Limit("conditional frame bytes"));
+}
+
+#[test]
+fn no_snapshot_is_exact_profile_known_absent_with_complete_zero_reconciliation() {
+    let f = fixture();
+    let empty = manifest::reconcile(&[], manifest::ManifestLimits::default(), live).unwrap();
+    let input = Input {
+        schema: &f.schema,
+        snapshot: None,
+        entries: &[],
+        reconciled: &empty,
+        indexes: None,
+    };
+    let (result, allocations) =
+        measured(|| associate(input, Limits::default(), |_| Ok::<_, Infallible>(())));
+    assert_eq!(allocations, 0);
+    let association = result.unwrap();
+    assert_eq!(association.role(), IndexRole::KnownAbsent);
+    assert_eq!(association.active_count(), 0);
+    assert_eq!(association.payload_count(), 0);
+    assert_eq!(association.range_count(), 0);
+    assert_eq!(association.range_for_file(0), Err(LookupError::OutOfRange));
+    assert!(association.payload(0).is_none());
+    assert!(working_storage_bytes() <= Limits::default().max_storage_bytes);
+    let exact = association.charged_work_steps();
+    let input = || Input {
+        schema: &f.schema,
+        snapshot: None,
+        entries: &[],
+        reconciled: &empty,
+        indexes: None,
+    };
+    assert_eq!(
+        associate(
+            input(),
+            Limits {
+                max_work_steps: exact - 1,
+                ..Limits::default()
+            },
+            |_| Ok::<_, Infallible>(())
+        )
+        .unwrap_err(),
+        Error::Limit("work")
+    );
+    assert_eq!(
+        associate(
+            input(),
+            Limits {
+                max_work_steps: exact,
+                ..Limits::default()
+            },
+            |_| Ok::<_, Infallible>(())
+        )
+        .unwrap()
+        .charged_work_steps(),
+        exact
+    );
+}
+
+#[test]
+fn no_snapshot_refuses_residue_and_does_not_turn_uncaptured_into_known_absent() {
+    let f = fixture();
+    let empty = SnapshotFiles::default();
+    for active in [
+        SnapshotFiles {
+            observed_adds: 1,
+            ..Default::default()
+        },
+        SnapshotFiles {
+            observed_deletes: 1,
+            ..Default::default()
+        },
+        SnapshotFiles {
+            input_storage_bytes: 1,
+            ..Default::default()
+        },
+        SnapshotFiles {
+            work_steps: 1,
+            ..Default::default()
+        },
+        SnapshotFiles {
+            active_indices: vec![0],
+            ..Default::default()
+        },
+    ] {
+        let input = Input {
+            schema: &f.schema,
+            snapshot: None,
+            entries: &[],
+            reconciled: &active,
+            indexes: None,
+        };
+        let (result, allocations) =
+            measured(|| associate(input, Limits::default(), |_| Ok::<_, Infallible>(())));
+        assert_eq!(
+            result.unwrap_err(),
+            Error::Invalid("no Snapshot metadata roles")
+        );
+        assert_eq!(allocations, 0);
+    }
+    for (entries, indexes) in [(&f.entries[..], None), (&[][..], Some(&[][..]))] {
+        let input = Input {
+            schema: &f.schema,
+            snapshot: None,
+            entries,
+            reconciled: &empty,
+            indexes,
+        };
+        assert_eq!(
+            associate(input, Limits::default(), |_| Ok::<_, Infallible>(())).unwrap_err(),
+            Error::Invalid("no Snapshot metadata roles")
+        );
+    }
+    let mut changed = f.schema;
+    changed.options.insert("lookup-wait".into(), "false".into());
+    assert_eq!(
+        associate(
+            Input {
+                schema: &changed,
+                snapshot: None,
+                entries: &[],
+                reconciled: &empty,
+                indexes: None
+            },
+            Limits::default(),
+            |_| Ok::<_, Infallible>(())
+        )
+        .unwrap_err(),
+        Error::Unsupported("options")
+    );
+}
+
+#[test]
+fn no_snapshot_association_preserves_original_typed_stop_and_storage_cap() {
+    let f = fixture();
+    let empty = SnapshotFiles::default();
+    let input = || Input {
+        schema: &f.schema,
+        snapshot: None,
+        entries: &[],
+        reconciled: &empty,
+        indexes: None,
+    };
+    #[derive(Debug, PartialEq)]
+    struct Stop(u8);
+    assert_eq!(
+        associate(input(), Limits::default(), |_| Err(Stop(4))).unwrap_err(),
+        Error::Interrupted(Stop(4))
+    );
+    let (result, allocations) = measured(|| {
+        associate(
+            input(),
+            Limits {
+                max_storage_bytes: working_storage_bytes() - 1,
+                ..Limits::default()
+            },
+            |_| Ok::<_, Infallible>(()),
+        )
+    });
+    assert_eq!(result.unwrap_err(), Error::Limit("storage"));
+    assert_eq!(allocations, 0);
 }
