@@ -212,6 +212,19 @@ and the historical proof inventory without relabelling or overwrite. A test JAR,
 source resemblance, client build identity or successful GSS authentication does
 not attest that the deployed endpoint runs the qualified patched cohort.
 
+## Excluded framing prerequisite
+
+The [component source tree](../spikes/hdfs-dn-coexistence/README.md) now contains
+separately named GSS wire readers with real generated Hadoop protobuf parsing
+after finite schema-aware preflight. Its [framing guide](../spikes/hdfs-dn-coexistence/framing/README.md)
+owns the exact component maxima, command, source/JAR/class/license identities and
+finite pure-test record. This is reusable component code awaiting actual receiver
+wiring; no DataNode listener, authentication, provider wrap/unwrap, shared
+throttler, socket/worker drain or ordinary-client coexistence is qualified.
+The declared deadline is not interruption proof, and encoded/decoded limits do
+not fund or bound the provider's internal allocation. The complete selected
+server contract above and evidence gates below remain open.
+
 ## Required evidence; none supplied by this policy
 
 | Gate | Genuine observation required |
