@@ -141,6 +141,12 @@ pub(super) struct Mapping {
     pub selected_count: usize,
 }
 
+/// Location of one leased batch in its already selected physical file.
+struct BatchPosition {
+    first: u64,
+    file: usize,
+}
+
 pub(super) struct Cache {
     columns: [merge::Column; COLUMNS],
     column_count: usize,
@@ -389,12 +395,14 @@ impl Cache {
         self.collecting()?;
         let result = self.ingest_inner(
             input.batch_ref(),
-            input
-                .first_physical_row()
-                .ok_or(Error::Invalid("physical ordinal required"))?,
+            BatchPosition {
+                first: input
+                    .first_physical_row()
+                    .ok_or(Error::Invalid("physical ordinal required"))?,
+                file,
+            },
             mapping,
             partition,
-            file,
             work,
             checkpoint,
         );
@@ -408,13 +416,13 @@ impl Cache {
     fn ingest_inner<E, F: FnMut() -> Result<(), E>>(
         &mut self,
         batch: &RecordBatch,
-        first: u64,
+        position: BatchPosition,
         mapping: &Mapping,
         partition: &[partition::Value<'_>],
-        file: usize,
         work: &mut Work,
         checkpoint: &mut F,
     ) -> Result<(), Error<E>> {
+        let BatchPosition { first, file } = position;
         work.charge(1, checkpoint)?;
         if file >= self.file_count
             || self.complete[file]

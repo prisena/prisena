@@ -52,11 +52,18 @@ pub(super) enum RowRefusal {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Original Open prepayment covers inline storage; retained_audit charges the full enum for every variant without another heap allocation"
+)]
 pub(super) enum RowAdmission {
     MetadataOnly(RowRefusal),
     Append(RowBindings),
     PrimaryKey(super::pk_sources::Bindings),
 }
+// A finite inline-layout fence, not memory credit or a replacement for the
+// original Open payment and the independent retained audit.
+const _: () = assert!(size_of::<RowAdmission>() <= 4096);
 impl RowAdmission {
     pub(super) fn bindings(&self) -> Option<&RowBindings> {
         match self {
