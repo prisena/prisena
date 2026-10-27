@@ -518,7 +518,15 @@ fn scoped_observer_does_not_intercept_another_actual_job_and_clears_before_pure_
     // Runtime's Results/transfer aliases are acknowledged above. This single
     // slot holds a clone of the real callback's direct nominal carrier.
     let alias = seen.footer_payload.lock().unwrap().take().unwrap();
-    assert_eq!(alias.job, job);
+    assert_eq!(
+        Some(alias.job.as_str()),
+        result
+            .reference
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.as_deref()),
+        "the native carrier retains this Host-verified Worker's Job identity"
+    );
     assert_eq!(alias.payload.as_ref().as_ptr() as usize, alias.original_ptr);
     assert_eq!(alias.payload.as_ref(), result.private_result.as_slice());
     assert_eq!(payload_usage(&hosted), [alias.paid, 1]);
