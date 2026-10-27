@@ -21,6 +21,8 @@ The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
 adoption and generic database bindings before an application declaration or
 support claim. The implemented plugin contracts below remain unchanged.
 
+**Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
+
 ## What a plugin is
 
 A plugin is repository-owned and statically compiled. Its own sources are:
@@ -2696,6 +2698,15 @@ and the admitted plugins, or the remedy. It describes only once: restart the
 application after rebuilding the Worker.
 
 ### Start, Hello and epochs
+
+The following is the implemented Format Worker startup. The selected,
+unimplemented [HDFS Reader role](HDFS_READER.md#bootstrap-confinement-and-loading)
+instead parses a bounded non-secret endpoint bootstrap, confines to numeric
+NN/DN TCP tuples, then proves its own role/build/nonce/epoch/bootstrap-digest
+Hello before private secret delivery. Its Host-supervised lifecycle grants no
+KDC/DNS/auth-file/scratch authority and does not change this Format Worker
+startup or S3 profile. Historical helper runs qualify neither the role nor
+its actual native library closure.
 
 The first authorized action for an entry, or an explicit Retry, spawns
 `prisena-default-worker --plugin <id> --startup-fd 198 --operation-control-fd

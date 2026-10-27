@@ -1,24 +1,27 @@
 # Iceberg application dependency selection — 2026-10-25
 
-Current integration note: this merge combines ordinary-enabled but UNCOMPILED_UNRUN
-Delta/Iceberg sources from ae0facec with dependency/main source7c. The format
-C/bootstrap/P-C/W/ABI/closed-Worker/ordinary/native gates remain separate and
-pending. All completed e44/8d evidence below retains its original code/app pair;
-it is not rewritten as7c or current-merge acceptance.
+Current fixed-main compatibility is verified at code
+`23d9eb6ceceae38e66c8d6f047940fd18044dad4` after merging mainca2114.
+[The current verification](#mainca-synchronization-verification--2026-10-27)
+binds all14 compiler obligations, release73-artifact/backend, saved pair,
+11 confined cases and scoped native regression. The historical sections below
+retain their own source identities. Complete/table row authority remains separate.
 
-
-The subsequent synchronization with main `2e3697e8`, code source `ce45a741`,
-is being validated. It adds main's already selected Paimon plugin/wire local
-packages, yielding815 records with exact identity and resolved dependency-edge
-unions of both parents and no new external identity. Cargo references are
-resolved in each parent's graph before comparing edges; optional version
-qualification in dependency strings is not a distinct edge. New main includes
-shared descriptor/scratch/file-lease code. The completed8d gates below retain
-their original source and do not qualify that new combined code; its affected
-checks are pending.
+The subsequent synchronization with main `2e3697e8`, initially `ce45a741`,
+now passes its own dependency compatibility gates at code source
+`7c7d7f029ca9dd0dc3f2f49dac597c8d6c8691a1`, lock
+`5d9093f80c7ff4a1d16cd29d69ec41b6cfbe7c952a1d566ce91bddbb30fc55db`.
+It retains the exact identity/edge union of both parents:815 records including
+main's already selected Paimon plugin/wire local packages, with no new external
+identity. Cargo references are resolved within each parent's graph before
+comparing edges; optional version qualification is not a distinct edge. The
+[new7c section](#main2e-synchronization-verification--2026-10-27) records fresh
+compiler, artifact, confined and scoped native evidence for the combined
+shared descriptor/scratch/file-lease source. Earlier e44/8d evidence retains
+its original source and is not relabelled.
 
 Owner-accepted policy: [ADR-0212](../decisions/0212-adopt-inventoried-iceberg-core-and-provider.md).
-Final dependency compatibility now passes at code source `8d80a574773c062762c29448baac525a2a3a424a`
+Earlier post-synchronization dependency compatibility passes at code source `8d80a574773c062762c29448baac525a2a3a424a`
 and lock `37c8d213971c0ba1ec838442b7e6cc7cf744a5336d69e26d7d471d0de2dbc5ba`.
 The [post-synchronization section](#post-synchronization-verification--2026-10-26)
 records its new automated/artifact/confined/native evidence. The frozen e44
@@ -286,3 +289,207 @@ Complete source reads, Delta/Iceberg production rows, new source C/P/W, remote,
 Generate or default-product promotion. Later row integration in#738 has separate
 source, compilation, closed-Worker and native gates. Final publication review
 binds this code source plus the documentation-only verification update.
+
+
+## Main2e synchronization verification — 2026-10-27
+
+All results in this section bind exact code source `7c7d7f029ca9dd0dc3f2f49dac597c8d6c8691a1`
+and lock `5d9093f80c7ff4a1d16cd29d69ec41b6cfbe7c952a1d566ce91bddbb30fc55db`.
+Later main `ca2114f02894a415b78155251204ad6a525d2e94` is not an ancestor
+of this tested7c source and is not qualified by these results. The actual
+compiler-obligation manifest is
+`/tmp/prisena-731-native-7c-preparation-v1/COMPILER-RESULTS.COMPLETE.json`
+(SHA `60f2c3bd731c2fed2bfef50c594a1b711112e80b733bcfdc01e18d2c3762b93e`).
+Its14 obligations link only actual successful commands; original interrupted
+rounds remain incomplete. In particular, Delta checked-data's89-test pass in
+`delta-checked-data-01` and strict/metadata/compiler tail in
+`delta-checked-data-tail-02` form a separately recorded composition; the first
+round's whole result stays false.
+
+| Gate | Exact7c executed evidence |
+| --- | --- |
+| Frontend, registration, imports, marks, source/cohort and Darwin metadata | `/tmp/prisena-731-main2e-7c-light01/RESULTS.json`: all12 checks pass, including frontend build and2405 Bun tests. |
+| Rust workspace and selected five-format Worker | `/tmp/prisena-731-main2e-checks`: the successful workspace command in `rust-01` records1883 unit/doc passes,0 failures,28 ignored. `workspace-strict-05`, `selected-worker-tests-06` (166 passed/22 ignored), `selected-worker-strict-07`, `wire-01` and `light-tail-01` (Host graph and all frontend selections) pass. |
+| Full Worker selection matrix | `matrix-01/RESULTS.json` passes the complete unchanged selection command in4361.713s, without a guard stop. |
+| Four independent source/strict modes | `delta-default-01` passes43 tests and strict/metadata/compiler checks; the checked-data composition passes89 plus its remaining checks. `iceberg-null-01` and `iceberg-native-deflate-01` newly execute40/41 tests, both strict modes and full source/artifact/backend gates over54/60 actual artifacts. These are new7c executions, not reuse of e44 results. |
+
+The new ordinary release-library source stamp/build, metadata/compiler and full
+OCF checker pass in `cohort-01/RESULTS.json`: the206.495s build contains the real
+OCF `fresh:false` event. The73-artifact proof SHA is
+`166ad4c3dc7cea01861b2a91b62859d853a9209d73c545cb3865f8fab9307c05`.
+Its actual feature signature matches8d; the proof still binds the new source,
+compiler and artifact bytes. `app-01/RESULTS.json` (SHA
+`e7a059a09d420f9e68f3c70b66cd97100bbeb224c665acc1ee8e56898a492c3f`)
+passes the ordinary303.269s app build and subsequent cached Worker bin event.
+`app-01/worker-chain.json` (SHA
+`6625da422d120228694e1fb163ad05bac856a70d04b5f9ae4c6ac9b032a636d3`)
+binds the preserved Worker through the actual bin fingerprint to Iceberg,
+qualified OCF, SDK and Tokio; the cached bin event is not relabelled as a new
+OCF rebuild. The complete new bundle is preserved at
+`/private/tmp/prisena-731-native-7c-preparation-v1/app-01/preserved-new7c/Prisena.app`,
+Host SHA `3db6a112406f96bee9593c9ac16984c2b93635b3e2ecdcb138893fda15e2e677`,
+Worker SHA `59f47251c2d79dfbba90027b5abea82f412e4c71ca22e9745c15506cd8df8998`.
+
+`/tmp/prisena-731-confined-new7c-preparation-v1/run-01/RESULTS.json` (SHA
+`47bb18496386aa98c2b443fa6192e8c97ea82fa14174f3aaf306264920c550fb`)
+passes11 tests in34.55s:10 actual confined spawned cases (Parquet7, Delta
+checkpoint1, Iceberg selected-JSON2) plus one in-process semantic-conformance
+companion. All22 exact list/test commands pass against the actual current
+selected-five-format test artifact, SHA `7c38dba58ee803416076cbe9b757141dcc700d8d0b53beb76be7685122528266`.
+The test executable and Saved Worker are independently cloned, with distinct
+inodes and identical bytes, so the concurrently open GUI's Worker path is not
+used. All source,1463 historical protection,28 current binding and five Saved
+bundle-file guards pass before/after; no isolated Worker remains. This check
+runs no Cargo and controls no GUI process.
+
+Fresh native observations on that Saved pair are in
+`/tmp/prisena-731-native-7c-preparation-v1/native-01/ACCEPTANCE-FACTS.json` (SHA
+`7c28ceb25bc9d88af735a04c656babe89582f1cb28fff84c5448f8a3fa890062`):
+
+- ORC inspection shows4 rows/two stripes and SQL count/SUM(id)4/10. Avro
+  Deflate inspection shows three declared records/two blocks, and SQL
+  count/SUM(id)/SUM(nested.n) returns3/6/−6. ORC’s executed Plan and both
+  Profiles were opened. Avro’s Plan control reports four retained phases; its
+  Plan page was not opened. Avro Sample rows were not observed in this initial round; a
+  separate same-bundle supplement is recorded below.
+- Parquet Preview shows0–49 of6000,13/13 columns and first trip ID10000000.
+  SQL returns6000/10000000/10005999, with the executed Plan and257 Profile
+  observations on six operators. `DELETE FROM data` fails read-only planning;
+  a held Query cancels without kept Results and a subsequent count returns6000.
+- DeltaV9/base8 retains two active files, eight checkpoint actions and two
+  checkpoint members. Its real sidecar has two rows/one batch/22 pages; captured
+  Bytes offset20000 is65 hex/101 decimal. Iceberg explicitly selects00003,
+  preserves Snapshot9007199254740993, all72 Properties across three windows,
+  and Raw0–8192 UTF-8/8192–16384 hex/16384–16988 UTF-8.
+- A disposable ORC mutation fails with `sourceChanged (revision)`; after bytes
+  are restored, Open Latest yields a new revision and query4/10. System/light/
+  dark and an exact-title measured400×270 main window are observed, ending in
+  System. The initial66×20 auxiliary-window resize is not counted as the main
+  window check. Minimum-window Raw scrolling was not observed in this round.
+- All seven File Tabs close while retained Run Results/Profile remain readable.
+  Closing all eight Runs releases source FDs across the same Host95794 and five
+  Workers. All six have source-FD zero before normal Quit, then all six original
+  PIDs are absent; no relaunch is used to claim cleanup.
+
+The initial generic ORC Open refusal is preserved; the actual per-format Open
+was used for inspection. That initial round excludes its two unobserved
+supplements above; the later Avro supplement below is independent. Minimum Raw
+scrolling, full native Generate and remote/distribution acceptance remain
+outside this new7c evidence. It verifies
+#731 dependency compatibility only: exact7c remains selected-JSON/production
+None for table rows. Complete format capture, constructor/source C/P/W,
+Delta/Iceberg logical Preview/SQL and later#738 admission retain their separate
+implementation and verification gates. No old failed/partial result is rewritten.
+
+
+### Separate Avro Sample rows supplement
+
+The same Saved7c bundle is subsequently started again for the actual First rows
+Inspection Document table. `native-01/AVRO-SAMPLE-SUPPLEMENT.json` (SHA
+`194ec82e76e75f63dedf8d912bcf62feb2063a8714799c4c065603e9031dbb33`)
+records window0–2 of3,15 columns, IDs1/2/3, Unicode `row-1 · 测试` and choice
+values `choice-1`/20/`choice-3`. This is the Document's sample table; the Preview
+Tool explicitly reports no rows on that page. Hiding that empty Tool through
+its visible control leaves the real sample table observed at400×270. The
+same Host24656/Worker25100 reach source-FD zero after File close, then both
+PIDs disappear after normal Quit. The original7c28 facts and their two pending
+entries remain unchanged; this separate record closes only the Avro Sample
+rows supplement, not the minimum-window Raw-scroll observation.
+
+
+## Mainca synchronization verification — 2026-10-27
+
+These new results bind exact code `23d9eb6ceceae38e66c8d6f047940fd18044dad4`,
+which merges fixed mainca2114 and matches the independently reviewed tree7fe3dcd1.
+Its lock SHA remains `5d9093f80c7ff4a1d16cd29d69ec41b6cfbe7c952a1d566ce91bddbb30fc55db`:
+815 packages,774 external identities and3309 dependency entries. Historical
+7c/8d/e44 results remain bound to their own source and artifacts.
+
+The actual fourteen-obligation composition is
+`/private/tmp/prisena-731-23d9-fourteen-compiler-composition-v1/QUALIFIED-RECORD.json`
+(SHA `1f0847c6648365481fb217bba1d9f2ea6ba39dd9f41dc4bbcd18d029e4a77a5d`).
+It completes frontend build/2418 Bun tests, generation/import/marks/source gates,
+1904 workspace passes/28 ignored,175 selected Worker passes/22 ignored, both
+strict gates, wire/Host/frontend selection and the complete122-command Worker
+matrix (one metadata,25 trees,48 test and48 strict commands). The independent
+locked modes pass Delta default43/checked-data89 and Iceberg Null40/native
+Deflate41, with strict and applicable54/60-artifact source/backend gates.
+The composition preserves the original disk stops and the light wrapper's
+byte-identical generated-file mtime failure. Missing read-only tail commands
+are explicit separate executions; no timestamps or old whole-result flags
+are rewritten. Ending Delta-default and Iceberg-Null archives were separately
+saved and verified before changing same-target feature modes.
+
+The current release73-artifact/backend result is
+`/private/tmp/prisena-731-native-23d9-preparation-v1/cohort-02/RESULTS.json`
+(SHA `34e2ce1d751c6dd95b9fd47b73ecd3a7e34dcfe0759a62aaeaa2e4037937975e`).
+It includes an actual OCF `fresh:false` compiler event and the qualified feature
+signature. The earlier cached-OCF attempt remains a refusal; exact task-owned
+OCF cache reset and a new build supply the new event. The ordinary app result
+`app-01/RESULTS.json` (SHA
+`43816076761314b669268e06db79496bc11f57e018ad8e179862e34e6ad4d950`)
+binds the saved bundled Worker through its actual bin fingerprint to qualified
+Iceberg/OCF/SDK/Tokio, with all73 artifact bytes unchanged afterwards. The cached
+bin event supplies only that byte-bound chain, not a fresh OCF claim. The saved
+pair is `app-01/preserved-new23d9/Prisena.app`; Worker SHA is
+`097d38d80d7318c916bd8a99ff855079334109284bacc5f1744a001b785c1155`.
+
+Fresh confinement passes11 cases through22 actual list/run commands in
+`/tmp/prisena-731-confined-23d9-preparation-v1/run-01/RESULTS.json`
+(SHA `9cbbf998ea973e67b4bb1ba093dcf9953dff36cb7fb3338fc18976a8ed0479c7`).
+Current test executable and Worker copies have independent inodes, source/
+protection guards pass, no Cargo or GUI is controlled, and no confined Worker
+remains afterwards.
+
+The new paired native observations are
+`/tmp/prisena-731-native-23d9-ui-01/FACTS.json`
+(SHA `972c16da9da0f8276b1bbcdd8fcde077efb1a88cf760bcc357e8ee2b7048b106`):
+
+- ORC shows4 rows/two stripes and SQL count/SUM(id)4/10. Avro shows three
+  records/two Deflate blocks, SQL3/6/−6, and the Document Sample rows window0–2
+  of3 with15 columns, Unicode and nested/union/null values. Profiles show
+  ORC214 and Avro223 observations; four plan phases are retained. The Avro
+  Preview Tool has no rows on that page; the Document contains the actual sample.
+- Parquet Preview shows0–49 of6000,13 logical columns and first trip10000000.
+  SQL returns6000/10000000/10005999, four plan phases/six operators/257
+  observations. `DELETE FROM data` fails `queryPlanningFailed (sql)`; its full
+  specific read-only error detail was not observed. A subsequent count returns
+  6000. A metrics-off development hold Run reaches Running, cancels with no
+  Results, and the same Session recovers to count6000.
+- DeltaV9/base8 shows two active files/eight checkpoint actions/two members;
+  its sidecar has two rows/one Row Group/12 chunks/22 pages/24 physical values.
+  Bytes starts50 41 52 31 (PAR1), with selected byte0x50/80/P.
+- Iceberg explicitly selects00002, preserving Snapshot9007199254740993 and
+ 71 Properties in windows0–31/32–63/64–70. Raw windows end8192/16384/16942.
+  Separately selected00003 has windows0–8192 UTF-8/8192–16384 labelled
+  continuous hex/16384–16988 UTF-8, with no Next at the final window.
+- A dedicated disposable Parquet copy is appended by one byte. New data and
+  metadata SQL both refuse `sourceChanged (revision)`; no surviving metadata
+  Query is claimed. Retained File properties remain visible. Exact byte
+  restoration followed by Open Latest changes revisionc6bb56a8438f71ce to
+  d80edc8b24749cbe, and the new Session returns6000 rows. All17 original inputs
+  retain their bytes, modes, inodes and mtimes.
+- Light/dark and System restoration are observed. The exact-title main-window
+  resize measures400×270 points; the initial front-window66×20 result is not
+  counted. The bottom panel can be hidden, the secondary sidebar is temporarily
+  unavailable, and the actual Raw document scrolls at minimum size.
+- Closing every File/Run leaves zero fixture FDs on Host64818 and five Workers
+  66095/68574/75416/89687/96167. Normal Quit ends all six without relaunch.
+
+The generic Open File ORC attempt routes to Parquet and refuses
+`formatPluginOperationUnavailable`; the explicit ORC target succeeds. This
+known observation is preserved and is not a generic-Open pass. These checks
+qualify dependency compatibility only. Iceberg Complete source, Delta/Iceberg
+production rows, constructor/source C/P/W, remote/catalog, Generate and default
+product promotion retain their separate gates in#734/#736/#738. Final review
+must bind this code source and the documentation-only update; no later source
+is qualified by implication.
+
+
+## Historical ordinary-enabled integration note from Rows fd7d3d04
+
+Current integration note: this merge combines ordinary-enabled but UNCOMPILED_UNRUN
+Delta/Iceberg sources from ae0facec with dependency/main source7c. The format
+C/bootstrap/P-C/W/ABI/closed-Worker/ordinary/native gates remain separate and
+pending. All completed e44/8d evidence below retains its original code/app pair;
+it is not rewritten as7c or current-merge acceptance.

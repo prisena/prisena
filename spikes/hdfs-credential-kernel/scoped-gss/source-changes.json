@@ -1,0 +1,90 @@
+{
+  "archiveSha256": "3243ffbc8ea4d4ac22ddc7dd2a1dc54c57874c40648b60ff97009763554eaf13",
+  "patchSha256": "fc21cd599a2fb2de9a1e9881b31fcfe680178e8cb98c40504e29ef019d8b01e1",
+  "changes": [
+    {
+      "path": "src/lib/gssapi/krb5/Makefile.in",
+      "originalSha256": "47360053b60bb9a8f225bddb4fd613ddb6aaa39e2d293b3a92de50768c2110ed",
+      "originalMode": "0o664",
+      "patchedSha256": "425325b2a92b857dabdeda4496e8d4ca08c182459bee8d06a5ea9874e9294cd4",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/acquire_cred.c",
+      "originalSha256": "63b73a1f3361df2f888e403f394e90bbef759b0c60f8e261e642b8c3af24f3fd",
+      "originalMode": "0o664",
+      "patchedSha256": "4444c6f3aa58b189ff6168a6c20c2a37724b1c547fe0a80e54efa2df92e8cbaf",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/disp_status.c",
+      "originalSha256": "d2c145434f3e67752dec68366e641a298035dff8c9700cffd8405bb6c467f5ab",
+      "originalMode": "0o664",
+      "patchedSha256": "dea40b7c18498ffa9b4d670632598183f2d6fb423870cb0c17590f3b80c5a286",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/gssapiP_krb5.h",
+      "originalSha256": "5ac65b9d1518d5bb8e143cbb43a7d62d6dd493d5249e6d9677ed5f6f6bfbb5cc",
+      "originalMode": "0o664",
+      "patchedSha256": "75310509d7acbd39d9b16583f7be92f992cbb38e34ee3790e4571ece7149ce2f",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/immutable_profile.c",
+      "originalSha256": null,
+      "originalMode": null,
+      "patchedSha256": "0058ec998b1122e22ba0203c4a8801069a1d6e6304f9bb4b4ef5eafea1607900",
+      "patchedMode": "0o644"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/immutable_profile.h",
+      "originalSha256": null,
+      "originalMode": null,
+      "patchedSha256": "5345c3bd45945168e388d2516b7919f5043e1bacbb1e66dc084e58ae1de982f9",
+      "patchedMode": "0o644"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/init_sec_context.c",
+      "originalSha256": "7f750bcaf931c318d0cf9fa31e2db5a362fb5679b6dfa41beab701dcc2d50fad",
+      "originalMode": "0o664",
+      "patchedSha256": "19856c56fd38fcdb1de48d72061713da4057073796f72ede570956fbb7346cf4",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/rel_cred.c",
+      "originalSha256": "ec05d0e68700ed145c2eff8d8ea8dfffa5bc5fa45ce44ba90d912f949599c20a",
+      "originalMode": "0o664",
+      "patchedSha256": "a0b571feb121ac3bc81e21342532a8f8282385a024b20bf58a0736f3f7e72a17",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/rel_name.c",
+      "originalSha256": "0a27aa6f1da66a90b9022083c9197bbc8286f68fe5c7bb20826a8248129fb216",
+      "originalMode": "0o664",
+      "patchedSha256": "d8f5a2bdb9db545bac7dfd6630ecb5b71db47bfa8b5df5408d66ec2875d5017d",
+      "patchedMode": "0o664"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/scoped_gss.c",
+      "originalSha256": null,
+      "originalMode": null,
+      "patchedSha256": "4a3d6904904738d1fb3bf766ecd867cd714f67dc5fe4db8bdecd7ff40b957a8d",
+      "patchedMode": "0o644"
+    },
+    {
+      "path": "src/lib/gssapi/krb5/scoped_gss.h",
+      "originalSha256": null,
+      "originalMode": null,
+      "patchedSha256": "791f807b67832986ad0f009fc91dc1ea2acb63d899dbe7dbb00b7a2d5d2c51c6",
+      "patchedMode": "0o644"
+    },
+    {
+      "path": "src/lib/gssapi/libgssapi_krb5.exports",
+      "originalSha256": "398f823aa7f5da5100475983c2d6a546c2207b838cb07dc73970169a1301113b",
+      "originalMode": "0o664",
+      "patchedSha256": "4a2dde9b9bf1f48da0455f303deeef30e2a5b3f6bde0c0481c535cdda2155acc",
+      "patchedMode": "0o664"
+    }
+  ]
+}

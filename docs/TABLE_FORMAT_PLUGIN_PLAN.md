@@ -3575,3 +3575,42 @@ controls. At source preparation these tests are **UNCOMPILED_UNRUN**. Existing
 actual f32 selected Worker/Iceberg successes and its failed strict output remain
 historical; they are not relabelled as qualification of these layouts. Fresh
 compiled tests/strict and applicable source/artifact/native gates remain due.
+
+
+### Iceberg dependency main2e synchronization — verified source7c
+
+Exact `7c7d7f02`, lock5d9093f8, now passes the new combined-source qualification:
+frontend2405/workspace1883, strict/selected Worker166/wire/Host, full Worker
+selection matrix, all frontend selections, four newly executed independent
+Delta43/89 and Iceberg40/41 modes with54/60 artifacts, and a real ordinary
+release73-artifact proof. The new Saved Host `3db6a112…` / Worker `59f47251…`
+is bound through the actual Worker chain. Eleven fresh compatibility tests
+(10 spawned plus one semantic companion) pass with all source/bundle guards.
+Fresh scoped native SQL/Plan/Profile, Parquet Preview, Delta checkpoint Bytes,
+Iceberg wide-ID Properties/Raw, cancel/read-only/revision recovery, three themes,
+400×270, retained Runs, source-FD zero and normal Quit pass. A separate
+same-bundle Avro First rows Document supplement verifies all three rows and15
+columns, Unicode/Union values,400×270 and a second clean Quit. Minimum-window
+Raw scrolling remains unobserved and excluded. [The exact7c record](research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27)
+preserves prior e44/8d and interrupted results; later mainca2114 is outside
+this verified ancestry. This dependency slice adds no
+Complete source/P-C/W or production table-row authority; P4–P8 remain separate.
+
+
+### Iceberg dependency mainca synchronization — verified source23d9
+
+Exact23d9eb6c merges fixed mainca2114, preserving the reviewed dependency
+selection and815/774/3309 graph. New same-source execution completes all14
+compiler obligations, including1904 workspace/175 selected Worker/2418 Bun
+passes, the122-command matrix, four independent locked modes and strict gates.
+Fresh release73-artifact/backend and byte-bound saved App/Worker checks pass;
+11 new confined cases and scoped five-format native compatibility also pass.
+The new native record includes ORC/Avro SQL and sample evidence, Parquet Preview/
+SQL/cancel/recovery/sourceChanged/Open Latest, Delta checkpoint Bytes, Iceberg
+explicit JSON/71 Properties/three Raw windows/hex, themes, measured400×270
+scrolling, all-source FD0 and normal Quit. Generic ORC Open refusal and metadata
+SQL revision refusal remain explicitly recorded. This qualifies dependencies
+only; Complete and production table rows retain their separate gates.
+[The exact23d9 record](research/iceberg-application-dependency-selection-20261025.md#mainca-synchronization-verification--2026-10-27)
+preserves interrupted and historical results. Final independent review remains
+pending for this documentation update.

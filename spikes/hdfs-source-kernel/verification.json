@@ -1,0 +1,509 @@
+{
+  "date_utc": "2026-10-27T02:21:11.309937+00:00",
+  "scope": "Isolated no_std wire/count preflight; no admitted observation/source/decoder/funding claim.",
+  "toolchain": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8",
+  "command": "CARGO_TARGET_DIR=<separate fresh disposable target> spikes/hdfs-source-kernel/check.sh",
+  "check_exit_code": 0,
+  "results": {
+    "rustfmt": "pass",
+    "unit_tests": 15,
+    "unit_test_failures": 0,
+    "compile_fail_doctests": 1,
+    "clippy_all_targets_deny_warnings": "pass",
+    "offline_locked": true
+  },
+  "check_output_sha256": "489409892b36109f01841e478d07b1be45bf3185c63f560fd189b6e3a42906b4",
+  "fixture_oracle": {
+    "protoc_version": "libprotoc 33.4",
+    "protoc_sha256": "8a27f143e26dc16fe2143451b38bf6c220fa058d0043392a0c547e0c56abdc59",
+    "results": [
+      {
+        "fixture": "empty-file",
+        "status_bytes": 37,
+        "logical_bytes": 45,
+        "logical_sha256": "4995d4bc89de4b483b83666d05f6fcf1122e4883623e4820d8a043974b5c6410"
+      },
+      {
+        "fixture": "one-block",
+        "status_bytes": 172,
+        "logical_bytes": 182,
+        "logical_sha256": "a8cae231e8eafa9571cf52ab124a7df0c29802f01c6566391fc3a825c7c3be56"
+      }
+    ]
+  },
+  "input_files": [
+    {
+      "path": "Cargo.lock",
+      "bytes": 170,
+      "mode": "0o644",
+      "sha256": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88"
+    },
+    {
+      "path": "Cargo.toml",
+      "bytes": 198,
+      "mode": "0o644",
+      "sha256": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672"
+    },
+    {
+      "path": "README.md",
+      "bytes": 7345,
+      "mode": "0o644",
+      "sha256": "758de73606272b2f331eecb46bb19aca9aed309278c6dc4f6ad7ff54917f7ed0"
+    },
+    {
+      "path": "TESTING.md",
+      "bytes": 4582,
+      "mode": "0o644",
+      "sha256": "c811018fdb721ae20e10cce60906499e96c74053ba0191b7bf0b6f440ff555d0"
+    },
+    {
+      "path": "check.sh",
+      "bytes": 320,
+      "mode": "0o755",
+      "sha256": "383203aef7acd217925bc23e6ef0653b511017ae3ac799d8fe2e54ab36cff998"
+    },
+    {
+      "path": "fixtures/empty-file.hex",
+      "bytes": 135,
+      "mode": "0o644",
+      "sha256": "db537487360e57e1f1977361ce4dd849f87c33c0de7bcf31a7089190f956853c"
+    },
+    {
+      "path": "fixtures/empty-file.textproto",
+      "bytes": 255,
+      "mode": "0o644",
+      "sha256": "e2b15a3be32ce635074b9b0e3bb8b0f6361fd4d1ef6dd823170853e349884b80"
+    },
+    {
+      "path": "fixtures/one-block.hex",
+      "bytes": 546,
+      "mode": "0o644",
+      "sha256": "401e4bbcc57556a7ff75aaf6b90934689fad76357c2b2d9c17df61bd96a493f8"
+    },
+    {
+      "path": "fixtures/one-block.textproto",
+      "bytes": 869,
+      "mode": "0o644",
+      "sha256": "b51cbf5fdd88efd1afa0ac919b5fdedfbda2cf38f77152b7a47e8fbf6047a6f3"
+    },
+    {
+      "path": "fixtures/rpc-header.textproto",
+      "bytes": 26,
+      "mode": "0o644",
+      "sha256": "ef60f46a89f23424cd2d0622ac61bcdc849b8eaf95be5f038f6520545419f8d7"
+    },
+    {
+      "path": "schema-inventory.json",
+      "bytes": 3015,
+      "mode": "0o644",
+      "sha256": "8ca2de95a0cda45707a6db5fc2a439a2f3558e9742049386fdeecb1837d5f2a4"
+    },
+    {
+      "path": "src/lib.rs",
+      "bytes": 23613,
+      "mode": "0o644",
+      "sha256": "d954ded1621615067ca6e6452704c8d9a437e1fee28f2024dc4b382879098752"
+    },
+    {
+      "path": "src/tests.rs",
+      "bytes": 14083,
+      "mode": "0o644",
+      "sha256": "e9113cd1239fa03fd126be4fbda09949808806876feaa46a4df5503981fc8240"
+    },
+    {
+      "path": "verify_oracle.py",
+      "bytes": 3088,
+      "mode": "0o755",
+      "sha256": "0e93933138ba695292a5a09ea5f24b3a26722431598ee4a4d6bd7526a202bc47"
+    }
+  ],
+  "unrun_or_unimplemented": [
+    "nn_or_dn_service_exchange",
+    "hadoop_java_encoder",
+    "gss_privacy",
+    "prost_or_owned_projection",
+    "decoded_16_mib_bound",
+    "source_authority_or_witness",
+    "revision_or_mutation_fences",
+    "range_or_packet_read",
+    "allocation_funding",
+    "task_socket_or_native_drain",
+    "job_account_zero",
+    "worker_confinement",
+    "application_integration",
+    "native_parquet_preview_sql_acceptance"
+  ],
+  "parent_verification": {
+    "capturedAtUtc": "2026-10-27T02:26:06.167470+00:00",
+    "freshCheckExitCode": 0,
+    "unitTestsPassed": 15,
+    "compileFailDoctestsPassed": 1,
+    "rustfmt": "pass",
+    "clippyAllTargetsDenyWarnings": "pass",
+    "receiptDirectory": "/private/tmp/prisena-hdfs-wire-parent-ip3sn2en",
+    "oracleIndependentlyRerun": true,
+    "oracleLogicalBytes": [
+      45,
+      182
+    ],
+    "compiledInputsUnchanged": true
+  },
+  "record_layout": "Original top-level wire-only results/input hashes are retained historical evidence; semantic_slice binds the current combined isolated parser sources. Neither record is application acceptance.",
+  "semantic_slice": {
+    "captured_at_utc": "2026-10-27T04:22:17.019027+00:00",
+    "scope": "Allocation-free borrowed exact-cohort closed-file shape/content/access; no owning allocation payment, bound source authority, transport or application claim.",
+    "base_commit": "466df2daea5ee5dd742e58c1946a553531e40d9c",
+    "toolchain": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8",
+    "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "check_command": "CARGO_TARGET_DIR=/private/tmp/prisena-hdfs-source-shape-target-20261027 spikes/hdfs-source-kernel/check.sh",
+    "results": {
+      "unit_tests": 32,
+      "wire_unit_tests": 15,
+      "semantic_unit_tests": 17,
+      "unit_failures": 0,
+      "compile_fail_doctests": 4,
+      "rustfmt": "pass",
+      "clippy_all_targets_deny_warnings": "pass",
+      "offline_locked": true
+    },
+    "check_output_sha256": "c482c519959c75c3cf98445e728727be25ff936a5586854bab38c269cd6a3cca",
+    "actual_vertical_red_green_cycles": [
+      {
+        "cycle": 1,
+        "red_output_sha256": "39e024761fd281b2c860b7a5fdd7d89609b542df7211fd220298b6ebb2b3e1b3",
+        "green_output_sha256": "0a071912797a7c04c8ad69bff7b29fa0a2e5aca2107c4ab8b86770d2f722d75b"
+      },
+      {
+        "cycle": 2,
+        "red_output_sha256": "1682a1661dc76a5bd8169d9bc5a3869cc8cc2fcb54e26f1793a927b62c4f0728",
+        "green_output_sha256": "685e7eea4d67c687ab387e4ff5b32cd46420703f7a797393239c178d99a7b175"
+      },
+      {
+        "cycle": 3,
+        "red_output_sha256": "08ef0f5c2ef43df9a543b32104c1999713623a2bd8d7025aaf8132925ffc6389",
+        "green_output_sha256": "ee2a11148298ff6b1b8aa63d01868fcd09e805bf7b1928672f65bca39cbe333e"
+      },
+      {
+        "cycle": 4,
+        "red_output_sha256": "f4fd7ec03d9570dbb8baf15ea38420fd7dab73ac44d91e8fa446ab686c1c1de4",
+        "green_output_sha256": "272f30790ec90dec326c6fd356fd818076dc93c021f0822c5bd12acfdaae993e"
+      },
+      {
+        "cycle": 5,
+        "red_output_sha256": "ea37f9de04d410722614dff18c463f4ded726dde1ae51ed95e572c3223d13523",
+        "green_output_sha256": "63fa4b1cc71d19d52d7fe3b2dd63814056191d598cac613399f35179df41b1f7"
+      },
+      {
+        "cycle": 6,
+        "red_output_sha256": "1ed00d729680a3ebdef66b8e307796e9a9b80c37054d1ede2055cf5a4ebf76bf",
+        "green_output_sha256": "8321d5a5d61590375af624ffe49f559e0aee5634f13c3c28455066fb081c0331"
+      }
+    ],
+    "boundary_suite_harness_corrections": [
+      "Imported std::string::ToString in no_std tests.",
+      "Bound a borrowed access view to a local variable before retaining its replica view."
+    ],
+    "layout_observed": {
+      "target": "aarch64-apple-darwin",
+      "block_slot_bytes": 360,
+      "block_slot_alignment": 8,
+      "order_element_bytes": 2,
+      "order_alignment": 2,
+      "three_occurrence_element_bytes": 1086,
+      "max_4096_occurrence_element_bytes": 1482752,
+      "excluded": "Allocator metadata, padding, extra capacity, raw wire and future decoded/native allocation owners."
+    },
+    "fixture_oracle": {
+      "protoc_version": "libprotoc 33.4",
+      "protoc_sha256": "8a27f143e26dc16fe2143451b38bf6c220fa058d0043392a0c547e0c56abdc59",
+      "semantic_source_inputs_verified": true,
+      "semantic_sources": [
+        {
+          "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSNamesystem.java",
+          "bytes": 350024,
+          "sha256": "5bc1642af6ace1d30c28c7a3acf08faa371fcf71cc012e16d497366a8f5ad9b7"
+        },
+        {
+          "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSDirStatAndListingOp.java",
+          "bytes": 24080,
+          "sha256": "33825a7b9f33958728eade02b3c60309a5a6ce477bd4bebfbaea92d4b12dde6e"
+        },
+        {
+          "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/blockmanagement/BlockManager.java",
+          "bytes": 228488,
+          "sha256": "85493792a73505c532bf4e969b99a656955262e7d1f19e900c330d6ca8442d2d"
+        },
+        {
+          "path": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocolPB/PBHelperClient.java",
+          "bytes": 135180,
+          "sha256": "f60d9f5e29afe94073fd4227b61838e206e01f95416fb51814a95beef1e3facf"
+        },
+        {
+          "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeRpcServer.java",
+          "bytes": 101153,
+          "sha256": "f83e12d20e8f241612a04960c9eb3c4bb79ddd55e3456ab17ba09ddbb58ebd7d"
+        },
+        {
+          "path": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/protocolPB/ClientNamenodeProtocolServerSideTranslatorPB.java",
+          "bytes": 89956,
+          "sha256": "c936e6b568ef19ceaeb94513cb77c8d8915b99df659751198a7b78ee5cfd07e5"
+        }
+      ],
+      "results": [
+        {
+          "fixture": "empty-file",
+          "status_bytes": 37,
+          "logical_bytes": 45,
+          "logical_sha256": "4995d4bc89de4b483b83666d05f6fcf1122e4883623e4820d8a043974b5c6410"
+        },
+        {
+          "fixture": "one-block",
+          "status_bytes": 172,
+          "logical_bytes": 182,
+          "logical_sha256": "a8cae231e8eafa9571cf52ab124a7df0c29802f01c6566391fc3a825c7c3be56"
+        },
+        {
+          "fixture": "semantic-empty",
+          "status_bytes": 40,
+          "logical_bytes": 48,
+          "logical_sha256": "69ca0e0bdbcb59a17bec0e4e0f2182b230df071b79a4adee4bfc0447a5573021"
+        },
+        {
+          "fixture": "semantic-two-block",
+          "status_bytes": 448,
+          "logical_bytes": 458,
+          "logical_sha256": "b13e03baecf11eb5f4e3ee83316e09ec14f442e5eda59e54bd36a822215e9020"
+        }
+      ]
+    },
+    "input_files": [
+      {
+        "path": "Cargo.lock",
+        "bytes": 170,
+        "mode": "0o644",
+        "sha256": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88"
+      },
+      {
+        "path": "Cargo.toml",
+        "bytes": 198,
+        "mode": "0o644",
+        "sha256": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672"
+      },
+      {
+        "path": "README.md",
+        "bytes": 15263,
+        "mode": "0o644",
+        "sha256": "b94275ff84aa6e8e5679fe1f35ddb37d8c71c73b5982b737ba74918f2f312a78"
+      },
+      {
+        "path": "TESTING.md",
+        "bytes": 8873,
+        "mode": "0o644",
+        "sha256": "7d9fae68ec4ec87981a39b257e64d222430f957e97f002de323db3adf4220fc7"
+      },
+      {
+        "path": "check.sh",
+        "bytes": 320,
+        "mode": "0o755",
+        "sha256": "383203aef7acd217925bc23e6ef0653b511017ae3ac799d8fe2e54ab36cff998"
+      },
+      {
+        "path": "fixtures/empty-file.hex",
+        "bytes": 135,
+        "mode": "0o644",
+        "sha256": "db537487360e57e1f1977361ce4dd849f87c33c0de7bcf31a7089190f956853c"
+      },
+      {
+        "path": "fixtures/empty-file.textproto",
+        "bytes": 255,
+        "mode": "0o644",
+        "sha256": "e2b15a3be32ce635074b9b0e3bb8b0f6361fd4d1ef6dd823170853e349884b80"
+      },
+      {
+        "path": "fixtures/one-block.hex",
+        "bytes": 546,
+        "mode": "0o644",
+        "sha256": "401e4bbcc57556a7ff75aaf6b90934689fad76357c2b2d9c17df61bd96a493f8"
+      },
+      {
+        "path": "fixtures/one-block.textproto",
+        "bytes": 869,
+        "mode": "0o644",
+        "sha256": "b51cbf5fdd88efd1afa0ac919b5fdedfbda2cf38f77152b7a47e8fbf6047a6f3"
+      },
+      {
+        "path": "fixtures/rpc-header.textproto",
+        "bytes": 26,
+        "mode": "0o644",
+        "sha256": "ef60f46a89f23424cd2d0622ac61bcdc849b8eaf95be5f038f6520545419f8d7"
+      },
+      {
+        "path": "fixtures/semantic-empty.hex",
+        "bytes": 144,
+        "mode": "0o644",
+        "sha256": "b42d31563267ce280584ad62af4c3390184d7d235be6c5faaa85e69b719de94d"
+      },
+      {
+        "path": "fixtures/semantic-empty.textproto",
+        "bytes": 264,
+        "mode": "0o644",
+        "sha256": "effd11aa00f02bb9e0d5ee14c3be84e00139ab85c2b65a6628ca3a85f1734d54"
+      },
+      {
+        "path": "fixtures/semantic-two-block.hex",
+        "bytes": 1374,
+        "mode": "0o644",
+        "sha256": "9939915fc26f60734ef297a031b20bbab2ac3a1e16293de76d1a5552b91861e3"
+      },
+      {
+        "path": "fixtures/semantic-two-block.textproto",
+        "bytes": 2118,
+        "mode": "0o644",
+        "sha256": "bd59288c6e01d987b79eef3511f8503cd7dbe7109b4337518f0bf14d74df505f"
+      },
+      {
+        "path": "schema-inventory.json",
+        "bytes": 3015,
+        "mode": "0o644",
+        "sha256": "8ca2de95a0cda45707a6db5fc2a439a2f3558e9742049386fdeecb1837d5f2a4"
+      },
+      {
+        "path": "semantic-source-inventory.json",
+        "bytes": 5919,
+        "mode": "0o644",
+        "sha256": "a594e11dfe09d0647af3fb11a3dd2e61f17a94bc9e281163236757d7b7d0ef9d"
+      },
+      {
+        "path": "src/lib.rs",
+        "bytes": 23673,
+        "mode": "0o644",
+        "sha256": "442e1c18de42721c625ea8aeed10f524c7446d9ab8475a964fb3934d74f2eed3"
+      },
+      {
+        "path": "src/shape.rs",
+        "bytes": 26558,
+        "mode": "0o644",
+        "sha256": "621e9a19fc1a709c585a260b82437666aa000c1bb94a427d59e635a414437541"
+      },
+      {
+        "path": "src/shape_tests.rs",
+        "bytes": 23794,
+        "mode": "0o644",
+        "sha256": "55ba7ab0c4d922b74e2980fe73c161e92b238fd03e3d5cbc1702ba9539814166"
+      },
+      {
+        "path": "src/tests.rs",
+        "bytes": 14083,
+        "mode": "0o644",
+        "sha256": "e9113cd1239fa03fd126be4fbda09949808806876feaa46a4df5503981fc8240"
+      },
+      {
+        "path": "verify_oracle.py",
+        "bytes": 5157,
+        "mode": "0o755",
+        "sha256": "ed8ea9fdfc8960adccd91f376033ef54789cbac0bb0eda2e315771a99a00194e"
+      }
+    ],
+    "compiled_artifacts_at_capture": [
+      {
+        "path": "/private/tmp/prisena-hdfs-source-shape-target-20261027/debug/deps/libprisena_hdfs_source_kernel-55f1f635d656420d.rmeta",
+        "bytes": 103985,
+        "mode": "0o644",
+        "sha256": "60ddf852a2b2d8d2b50d3b2bc10a5977ed06c976650b551a778256495844bc07"
+      },
+      {
+        "path": "/private/tmp/prisena-hdfs-source-shape-target-20261027/debug/deps/libprisena_hdfs_source_kernel-a32f27b40492629e.rlib",
+        "bytes": 823120,
+        "mode": "0o644",
+        "sha256": "1c2acdb77c17869908eb458907941944f4240992575496296210000b78ac374c"
+      },
+      {
+        "path": "/private/tmp/prisena-hdfs-source-shape-target-20261027/debug/deps/libprisena_hdfs_source_kernel-a32f27b40492629e.rmeta",
+        "bytes": 125506,
+        "mode": "0o644",
+        "sha256": "3a28a943c89417f970363942dae4fbc652f8ed4696d9dacc1f8e2bb9b17dc25c"
+      },
+      {
+        "path": "/private/tmp/prisena-hdfs-source-shape-target-20261027/debug/deps/libprisena_hdfs_source_kernel-d814ad6ac29a5bba.rmeta",
+        "bytes": 0,
+        "mode": "0o644",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "/private/tmp/prisena-hdfs-source-shape-target-20261027/debug/deps/prisena_hdfs_source_kernel-cd36794fc3d0f4ca",
+        "bytes": 2455992,
+        "mode": "0o755",
+        "sha256": "89b844e477792b70c251994f50922e088ac321b126943f32be496c6ba1f4ee51"
+      }
+    ],
+    "unchanged_from_base": [
+      {
+        "path": "Cargo.toml",
+        "sha256": "a1b93dadb4f73d33b27d5f2ff2a2e6f9526ff9267f50447d5cff5664885ee0eb"
+      },
+      {
+        "path": "Cargo.lock",
+        "sha256": "4c7d44a2c4b3428626e30de387907e8307be2f920800ad6d175c3a879b89d38b"
+      },
+      {
+        "path": "bun.lock",
+        "sha256": "54923be3cb079aec4cd0bd5c547510376ecc83efd0473cbbb9419a06ed600996"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/Cargo.toml",
+        "sha256": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/Cargo.lock",
+        "sha256": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/fixtures/empty-file.hex",
+        "sha256": "db537487360e57e1f1977361ce4dd849f87c33c0de7bcf31a7089190f956853c"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/fixtures/one-block.hex",
+        "sha256": "401e4bbcc57556a7ff75aaf6b90934689fad76357c2b2d9c17df61bd96a493f8"
+      }
+    ],
+    "unqualified": [
+      "actual_job_allocation_controller_and_original_fresh_copy_payment",
+      "owning_decoded_16_mib_projection",
+      "authority_connection_path_nn_namespace_binding_job_generation_epochs_readiness",
+      "rpc_client_id_and_error_source_projection",
+      "authorized_endpoint_service_binding_and_64_unique_dn_limit",
+      "reader_confinement_loading_private_supply_final_receipt",
+      "host_kdc_acquisition",
+      "actual_gss_nn_dn_exchange",
+      "packet_range_quarantine_and_mutation_fences",
+      "actual_task_socket_native_drain_and_account_zero",
+      "authentic_java_namenode_replies",
+      "native_parquet_preview_sql_application_acceptance",
+      "interrupted_separate_sasl_validation"
+    ],
+    "parent_verification": {
+      "captured_at_utc": "2026-10-27T04:24:48.656614+00:00",
+      "receipt_directory": "/private/tmp/prisena-hdfs-shape-parent-2jrh9v46",
+      "fresh_check_exit_code": 0,
+      "unit_tests_passed": 32,
+      "compile_fail_doctests_passed": 4,
+      "rustfmt": "pass",
+      "clippy_all_targets_deny_warnings": "pass",
+      "oracle_independently_rerun": true,
+      "oracle_logical_bytes": [
+        45,
+        182,
+        48,
+        458
+      ],
+      "exact_schema_inputs": 5,
+      "exact_java_inputs": 6,
+      "current_inputs_rehashed": 21,
+      "retained_artifacts_rehashed": 5,
+      "compiled_inputs_unchanged": true,
+      "later_edits": "README scope clarification and owning progress guides only; current README hash updated. Historical wire-only record preserved.",
+      "check_stdout_sha256": "60a0ed0a77c9ba82ca54e079c3d67996fd1c94bcd9884a4059738bf04f622388",
+      "check_stderr_sha256": "5720226acbcef0987bc0a0106df9d68159a25bbe9da43199152450c82531f8d9"
+    }
+  }
+}

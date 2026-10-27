@@ -17,9 +17,9 @@ compatibility on its qualified app pair. Format constructor/source/P-C/W,
 complete capture and row admission remain separate. The [selection record](../../docs/research/iceberg-application-dependency-selection-20261025.md)
 owns exact executed scope, hashes and original incomplete attempts.
 
-The current7c dependency/main synchronization and ae0facec×7c ordinary-enabled
-integration have separate affected gates pending. Current format/source C/P/W
-and native qualification are required; e44/8d results are not relabelled.
+The ordinary-enabled integration retains separate affected gates from the
+qualified dependency sources. Current format/source C/P/W and native
+qualification remain required; dependency results are not relabelled.
 The JSON-only production adapter invokes neither provider nor manifest reader.
 The [core guide](../iceberg-rust/README.prisena.md#current-application-dependency-selection)
 links current dependency results and the unchanged source/authority boundaries.

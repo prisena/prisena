@@ -18,26 +18,15 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 ### HDFS client route — policy only
 
-[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
-records the owner-selected checked Rust client route using published
-`hdfs-native` 0.14.6 as the source baseline, with an application-delivered MIT
-Kerberos cohort. Root manifests, lockfile, build selections and native-library
-packaging have not adopted either dependency. The exact patched artifact,
-MIT source/build identity and application graph remain separate adoption gates.
-[ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) chooses
-Host-only Kerberos acquisition and token-only Worker delivery as policy, with
-an additional isolated proof required. The
-[HDFS decision map](https://github.com/prisena/prisena/issues/752) retains
-cipher, source, credential-integration/proof and acceptance gates. Current build
-prerequisites and the empty-environment/confined Worker contract remain unchanged.
+[ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md) records the checked Rust client route, published `hdfs-native` 0.14.6 source baseline and application-delivered MIT Kerberos direction. [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), accepted through the owner's direct reply on 2026-10-27, selects Host-acquired exact service credentials and an operator-installed, inventoried controlled Hadoop 3.5.0 DataNode cohort. It replaces ADR-0221's TOKEN-only delivery/cleanup route while retaining its keytab/vault and fixed-Generation constraints. Initial macOS Apple Silicon/one-NameNode/ordinary replicated single-Parquet scope and actual dual privacy remain.
 
-The [HDFS publication ledger](research/hdfs-foundation-publication-20261026.md)
-links the accepted records, historical research and completed negative-protection
-evidence. No modern token-only native path is qualified by those experiments.
-The standalone [service-ticket GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md)
-subsequently exercised a controlled client/MIT/DataNode cohort outside the
-workspace. Its source replay and historical native evidence have separate
-identities; neither changes application prerequisites or library packaging.
+Root manifests, lockfile, build selections and native-library packaging have adopted no HDFS dependency. The exact client/MIT/server archives, full source/mode/license inventories, patches, locked checks, library closure/loading, immutable per-owner configuration and coherent native artifacts remain adoption gates. Current prerequisites and existing dependency pins are unchanged.
+
+[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an unimplemented explicit Reader role of the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Exact known native loading/ABI and the prototype's system Kerberos framework linkage must be closed or qualified against the selected controlled MIT closure before activation. The finite prototype does not qualify this new role or its actual app bundle. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; these documents add no working build command or dependency selection.
+
+The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
+
+The [publication ledger](research/hdfs-foundation-publication-20261026.md) retains historical negative token-route evidence. The token-only task #769 is outside the selected route, not passed. [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256/256-bit block-token keys. A new coherent 20-only matrix, exact actual key-role checks and scoped GSS ownership remain required; the earlier proof permitted 20 and 19. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select the ordinary closed-file observed-witness/finite-source contract; actual checked source/mutation/drain and confinement qualification remain mandatory. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select non-secret configuration, native keytab/scoped checks and explicit activation; implementation/native validation and handoff [#760](https://github.com/prisena/prisena/issues/760) remain open in the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md). The selected algorithm policy adds no application capability or root dependency pin.
 
 ### Delta dependency/SDK selection — scoped verification recorded
 
@@ -71,7 +60,7 @@ The [verification record](research/delta-provider-dependency-adoption-verificati
 separates initial/repaired units, automated/core results, the exact new native
 pair/GUI scope and the final review/publication route.
 
-### Iceberg dependency selection — qualified e44/8d compatibility, current merge pending
+### Iceberg dependency selection — scoped compatibility verified
 
 [ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md), accepted
 on 2026-10-25, selects official core 0.10.1 at
@@ -114,6 +103,15 @@ standalone harnesses retain explicit e44 evidence equivalence rather than a
 new-run label. The selection record preserves exact gates, source scopes,
 stopped attempts and both new native process cohorts. No table-row capability
 is granted by this post-sync dependency qualification.
+
+The subsequent main2e source `7c7d7f02`, root lock815/SHA `5d9093f8…`, now
+passes newly executed application/selection, four independent modes and73-artifact
+qualification. The new Saved Host `3db6a112…` / Worker `59f47251…` passes11
+compatibility tests and scoped native checks, including source-FD zero and
+normal Quit. A separate same-bundle Avro First rows Document supplement also
+passes; minimum-window Raw scrolling remains excluded. [The current-source record](research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27)
+keeps exact commands, hashes and earlier partial results separate; this remains
+dependency compatibility, with production table rows None.
 
 ### Planned DuckDB development selection
 
