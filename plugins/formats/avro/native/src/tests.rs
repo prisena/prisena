@@ -78,7 +78,6 @@ fn projected(
         operation_key: format!("avro.{function}.v1"),
         session_id: "session-1".into(),
         private_request: serde_json::to_vec(&request).unwrap(),
-        memory: None,
     };
     match function {
         "schema" => adapter.schema(request),
