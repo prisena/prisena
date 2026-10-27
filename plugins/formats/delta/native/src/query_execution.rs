@@ -1923,7 +1923,7 @@ impl FileFactory {
             id: id.clone(),
             stopped: false,
             errors: self.errors.clone(),
-            checkpoint,
+            _checkpoint: checkpoint,
             _controls: controls,
         }))
     }
@@ -1936,7 +1936,7 @@ struct FileRows {
     id: String,
     stopped: bool,
     errors: Arc<FileErrorPayment>,
-    checkpoint: ScanCheckpoint,
+    _checkpoint: ScanCheckpoint,
     // The actual iterator/payload fields drop before this original W receipt.
     _controls: WorkingLease,
 }
@@ -1954,7 +1954,7 @@ impl Iterator for FileRows {
                     && let Some(after) = &scope.after_checked_batch
                 {
                     after();
-                    if let Err(cause) = (self.checkpoint)() {
+                    if let Err(cause) = (self._checkpoint)() {
                         self.stopped = true;
                         return Some(Err(self.errors.retain(cause)));
                     }

@@ -41,7 +41,7 @@ const TRUSTED_BRIDGE_STORAGE: usize = 1024 * 1024;
 struct Payment {
     held: HeldTableInput,
     planning: QueryPlanningOwner,
-    schema: Option<deltalake_core::datafusion::arrow::datatypes::SchemaRef>,
+    _schema: Option<deltalake_core::datafusion::arrow::datatypes::SchemaRef>,
     // A joined source retains the same original direct-C payment, not another C.
     _constructor: Option<Arc<ConstructorPayment>>,
     _storage: PlanningLease,
@@ -61,7 +61,7 @@ pub enum RangeError {
     Checkpoint(DataFusionError),
     Paid {
         cause: Box<dyn std::error::Error + Send + Sync>,
-        payment: RangePayment,
+        _payment: RangePayment,
     },
 }
 /// Only the actual kernel cause is boxed. Original W stays outside this Box,
@@ -262,7 +262,7 @@ impl HeldTableInput {
             payment: RangePayment(Arc::new(Payment {
                 held: self.clone(),
                 planning,
-                schema: None,
+                _schema: None,
                 _constructor: None,
                 _storage: storage,
             })),
@@ -305,7 +305,7 @@ impl HeldTableInput {
             payment: RangePayment(Arc::new(Payment {
                 held: self.clone(),
                 planning,
-                schema: None,
+                _schema: None,
                 _constructor: None,
                 _storage: storage,
             })),
@@ -382,7 +382,7 @@ impl ReconciledProvider {
             payment: RangePayment(Arc::new(Payment {
                 held: self._payment.held.clone(),
                 planning,
-                schema: Some(self.provider.schema()),
+                _schema: Some(self.provider.schema()),
                 _constructor: Some(self._payment.clone()),
                 _storage: storage,
             })),
@@ -545,7 +545,7 @@ impl HeldRangeScope {
     fn paid<E: std::error::Error + Send + Sync + 'static>(&self, cause: E) -> RangeError {
         RangeError::Paid {
             cause: Box::new(cause),
-            payment: self.payment.clone(),
+            _payment: self.payment.clone(),
         }
     }
 }

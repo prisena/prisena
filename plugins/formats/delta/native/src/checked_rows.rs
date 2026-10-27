@@ -182,7 +182,7 @@ pub enum ConstructorError {
     Escrow(LocalExecutionError),
     Paid {
         cause: DeltaTableError,
-        payment: Arc<ConstructorPayment>,
+        _payment: Arc<ConstructorPayment>,
     },
 }
 impl fmt::Display for ConstructorError {
@@ -212,7 +212,7 @@ fn paid<E: std::error::Error + Send + Sync + 'static>(
         cause: DeltaTableError::GenericError {
             source: Box::new(cause),
         },
-        payment: payment.clone(),
+        _payment: payment.clone(),
     }
 }
 // AdapterFailure is a bounded domain value, not std::error::Error. Preserve the
@@ -461,7 +461,7 @@ impl ReconciledProvider {
             .checkpoint()
             .map_err(|cause| ConstructorError::Paid {
                 cause,
-                payment: self.control.payment.clone(),
+                _payment: self.control.payment.clone(),
             })
     }
     /// Deliberate negative controls over the SAME genuine seed/owner. This is
@@ -474,7 +474,7 @@ impl ReconciledProvider {
             .map(|p| Arc::new(p) as Arc<dyn TableProvider>)
             .map_err(|cause| ConstructorError::Paid {
                 cause: cause.into(),
-                payment: self.control.payment.clone(),
+                _payment: self.control.payment.clone(),
             })
     }
     #[cfg(feature = "test-support")]
@@ -488,7 +488,7 @@ impl ReconciledProvider {
             .map(|p| Arc::new(p) as Arc<dyn TableProvider>)
             .map_err(|cause| ConstructorError::Paid {
                 cause: cause.into(),
-                payment: self.control.payment.clone(),
+                _payment: self.control.payment.clone(),
             })
     }
 }
@@ -632,9 +632,11 @@ impl HeldTableInput {
         original_input::borrowed_profile(inspection).map_err(ConstructorError::Profile)?;
         // Normal construction has no trusted allowance/fallback variant. The
         // only source dimensions come from this same original held input.
+        #[cfg(not(feature = "test-support"))]
+        let ConstructorAdmission::Direct(source) = admission;
+        #[cfg(feature = "test-support")]
         let source = match admission {
             ConstructorAdmission::Direct(source) => source,
-            #[cfg(feature = "test-support")]
             ConstructorAdmission::TrustedFixture => ConstructorSource::metadata(0),
         };
         let constructor_bytes = match admission {
@@ -692,7 +694,7 @@ impl HeldTableInput {
             .checkpoint()
             .map_err(|cause| ConstructorError::Paid {
                 cause,
-                payment: payment.clone(),
+                _payment: payment.clone(),
             })?;
         let build = || -> DeltaResult<ReconciledProvider> {
             let root_geometry = original_input::canonical_root_url(canonical_root)?;
@@ -865,7 +867,10 @@ impl HeldTableInput {
                 _payment: payment.clone(),
             })
         };
-        build().map_err(|cause| ConstructorError::Paid { cause, payment })
+        build().map_err(|cause| ConstructorError::Paid {
+            cause,
+            _payment: payment,
+        })
     }
 }
 
@@ -1534,7 +1539,11 @@ pub struct ConstructorRecipeErrorWitness {
 impl ConstructorError {
     #[cfg(feature = "test-support")]
     pub fn constructor_recipe_error_witness(&self) -> Option<ConstructorRecipeErrorWitness> {
-        let Self::Paid { cause, payment } = self else {
+        let Self::Paid {
+            cause,
+            _payment: payment,
+        } = self
+        else {
             return None;
         };
         let DeltaTableError::GenericError { source } = cause else {

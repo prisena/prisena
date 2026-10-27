@@ -215,7 +215,7 @@ impl HeldRangeScope {
                 "Arrow batch belongs to a different original range source",
             ));
         }
-        let schema = self.payment.0.schema.as_ref().ok_or(RangeError::Invalid(
+        let schema = self.payment.0._schema.as_ref().ok_or(RangeError::Invalid(
             "joined original provider schema required for Arrow forwarding",
         ))?;
         if schema.fields() != batch.batch.schema_ref().fields() {
