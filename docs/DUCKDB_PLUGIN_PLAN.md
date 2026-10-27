@@ -818,3 +818,30 @@ canonical ownership across runtime, encoder or escaped aliases.
 The original failures and new core proof remain preserved. Execution of the
 corrected workspace/strict/Worker matrices and final native acceptance is still
 pending; no passing result is inferred from this source repair.
+
+### P6 default-harness fixture isolation, 2026-10-27
+
+The corrected `2e618faa` workspace run actually passes all three previously
+failed Query lifecycle assertions. It then reaches the DuckDB leaf and reports
+50 passed, seven failed and one ignored. Every failure reports
+`NativeOwnerLimit` for the process-wide native database allowance; six occur at
+the common fixture Open and one while the unwind case starts its next fixture.
+The process group exits naturally with code 101 and is empty. This remains a
+whole-workspace nonpass.
+
+The default parallel test harness can start more than four unrelated native
+fixtures in one process. Earlier scoped commands explicitly used one test
+thread and did not exercise this fixture interaction. Source diagnosis finds
+no remaining database owner in the unwind case: it drops the database, verifies
+source Weak retirement and reopens a real writer before its next fixture.
+
+Only the native test module now shares a mutex across its 31 ordinary tests
+and one ignored subprocess helper. The guard is each body's first local,
+covering direct Opens and the complete unwind loop; nested helpers do not
+reacquire it, and exec'd children have their own process mutex. Pure tests and
+each case's internal scan/interrupt concurrency stay unchanged. Recovering a
+poisoned test mutex prevents cascading fixture failures; production native
+mutexes, the four-database/eight-scan limits and all oracles remain untouched.
+
+The original seven failures are preserved. Default-harness workspace execution
+after this test-only isolation is still pending.
