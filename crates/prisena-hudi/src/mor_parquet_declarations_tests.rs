@@ -1039,3 +1039,39 @@ fn pending_base_and_empty_log_are_never_inferred_into_a_complete_slice() {
         );
     });
 }
+
+#[test]
+fn finite_public_member_name_reuses_base_and_log_declarations() {
+    assert_eq!(
+        member_name("abc-1_1-2-3_20240101000000.parquet"),
+        Some(MemberName::Base {
+            file_id: "abc-1",
+            instant: "20240101000000"
+        })
+    );
+    assert_eq!(
+        member_name(".abc-1_20240101000000.log.10_1-2-3"),
+        Some(MemberName::Log {
+            file_id: "abc-1",
+            base_instant: "20240101000000",
+            version: 10,
+            write_token: "1-2-3"
+        })
+    );
+}
+#[test]
+fn finite_public_member_name_refuses_nonmembers_and_unbounded_input() {
+    for name in [
+        "../abc_1-2-3_20240101000000.parquet",
+        "/abc_1-2-3_1.parquet",
+        "s3://abc_1-2-3_1.parquet",
+        ".abc_1.log.0_1-2-3",
+        ".abc_1.log.01_1-2-3",
+        "abc_1-2-3_1.parquet/child",
+        ".abc_1.log.4294967296_1-2-3",
+        "",
+    ] {
+        assert_eq!(member_name(name), None, "{name}");
+    }
+    assert_eq!(member_name(&"a".repeat(513)), None);
+}

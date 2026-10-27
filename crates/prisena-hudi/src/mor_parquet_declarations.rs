@@ -323,20 +323,58 @@ fn token(raw: &str) -> bool {
     }
     n == 3
 }
+/// Finite basename declarations only; no source membership or permission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemberName<'a> {
+    Base {
+        file_id: &'a str,
+        instant: &'a str,
+    },
+    Log {
+        file_id: &'a str,
+        base_instant: &'a str,
+        version: u32,
+        write_token: &'a str,
+    },
+}
+/// Reuses this module's finite grammar after refusing names over512 UTF-8 bytes.
+/// No heap, I/O or checkpoint callback. A caller pays at most eight bounded name
+/// scans plus fixed scalar work before calling, and owns whole-input work/counts.
+pub fn member_name(raw: &str) -> Option<MemberName<'_>> {
+    if raw.len() > MAX_BASENAME {
+        return None;
+    }
+    if raw.starts_with('.') {
+        let name = log_name(raw)?;
+        Some(MemberName::Log {
+            file_id: name.id,
+            base_instant: name.instant,
+            version: name.version,
+            write_token: name.token,
+        })
+    } else {
+        let name = base_name(raw)?;
+        Some(MemberName::Base {
+            file_id: name.id,
+            instant: name.instant,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
-struct BaseName<'a> {
-    id: &'a str,
-    instant: &'a str,
+pub(crate) struct BaseName<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) instant: &'a str,
 }
 #[derive(Clone, Copy)]
-struct LogName<'a> {
-    id: &'a str,
-    instant: &'a str,
-    version: u32,
-    token: &'a str,
+pub(crate) struct LogName<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) instant: &'a str,
+    pub(crate) version: u32,
+    pub(crate) token: &'a str,
 }
 // Caller prepays eight scans per bounded basename (including decimal/token).
-fn base_name(raw: &str) -> Option<BaseName<'_>> {
+pub(crate) fn base_name(raw: &str) -> Option<BaseName<'_>> {
     let tail = raw.strip_suffix(".parquet")?;
     let (id, tail) = tail.split_once('_')?;
     let (write, time) = tail.split_once('_')?;
@@ -345,7 +383,7 @@ fn base_name(raw: &str) -> Option<BaseName<'_>> {
     }
     Some(BaseName { id, instant: time })
 }
-fn log_name(raw: &str) -> Option<LogName<'_>> {
+pub(crate) fn log_name(raw: &str) -> Option<LogName<'_>> {
     let raw = raw.strip_prefix('.')?;
     let (id, tail) = raw.split_once('_')?;
     let (time, tail) = tail.split_once(".log.")?;

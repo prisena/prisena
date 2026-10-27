@@ -61,3 +61,9 @@ The main-based candidate includes both modules and reuses the existing single re
 Before any MOR rows, a real caller must produce MOR `baseFile`/`logFiles` projections over the existing shared JSON grammar, correlate original metadata operations and file-group lineage, capture complete bounded data/active/archive namespaces, hold Required source members and original range/fence identities, and retain original C/P/W with caller-wide work across both framer and this module. Empty archive/absence is actual captured source evidence, not a public bool here.
 
 A checked physical reader must validate the embedded subrange, all footer/pages/values and exact latest logical versus writer/physical schemas. It must enforce stored non-null record keys, partition identity, an explicitly supported payload/precombine/delete configuration, no hidden delete markers, and all log changes/keys before any Preview output. Duplicate keys within a block, repeated changes across blocks/groups and cross-group identities need real admission/refusal. The Java log-precombine versus final base/log merge distinction needs pinned, two-stage positive/negative oracles before broadening. Source/alias ownership, all original P/W requested Layouts, cancellation/unwind/final fences, same-Worker recovery/account-zero and native Snapshot/Query/Preview remain separate required gates. No return value here guarantees any of them.
+
+The public `member_name` getter reuses the exact finite base/log grammar after
+a512-byte UTF-8 bound. It returns borrowed ordinary declarations, with no heap,
+I/O, source authority or proof token. The caller prepays at most eight bounded
+name scans plus fixed work, and retains its aggregate count/work/namespace
+limits. Two additional getter cases remain UNCOMPILED/UNRUN.

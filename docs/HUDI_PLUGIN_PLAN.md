@@ -40,7 +40,7 @@ each completed and verified stage PR; merge in dependency order after review.
 | H1 | Official-source research, archived capability reconciliation, exact engine-cohort probes and independent oracle fixtures | Locked probes against DF 55.1.0 / Arrow-Parquet 59.3.0; source/feature inventory; explicit supported/refused matrix and failed gates | H1 cohort merged in #744; five fixture/control tests verified; application adoption separate |
 | H2 | Bounded source-neutral Hudi leaf and local metadata plugin, declaration, generated registration, development selection | Properties/timeline/parser limits, actual frozen instant and file-slice recipe, path/revision/cancel tests, Host conformance, generated/selection gates and confined native Open | H2a properties leaf merged in #742; H2b properties-only Open merged in [#747](https://github.com/prisena/prisena/pull/747), with scoped native acceptance at `c64fb874`; H2c timeline names merged in #750; H2d bounded commit declarations merged in #762; H2e active namespace/raw capture has scoped exact-source full automated/confined/native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)); H2f bounded COW declaration selection and owned quote/arena qualified in the [leaf record](research/hudi-cow-selection-verification-20261026.md). Actual native closed COW recipe and row stages remain unfinished |
 | H3 | Correct COW snapshot source, Preview and shared read-only Query | Checked physical handoff; original source P/W; exact results, partitions/schema/replace/rollback cases, source changes, cancellation, actual drain and native Query/Run smoke | Planned |
-| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Pure format-1 framing and finite embedded-Parquet declaration foundation candidate prepared; new main-based Rust tests/strict remain unrun. MOR payload/schema/record admission, merge/deletes, source C/P/W and native rows remain pending |
+| H4 | MOR snapshot reads with admitted log blocks, record merging and deletes | Independent oracle comparison; supported merge/schema/log/codec matrix; malformed/unsupported refusal and original alias/error/source lifetime checks | Pure format-1 framing, finite embedded-Parquet/JSON declarations and legacy key-index selection candidate prepared; current Hudi151/JSON21 tests and strict remain unrun. MOR payload/schema/record admission, merge/deletes, source C/P/W and native rows remain pending |
 | H5 | Complete inspection presentation and historical feature reconciliation | Paged Properties/Schema/Timeline/File groups/File slices/metadata/Bytes as supported by real evidence; real Worker recordings; every historical feature accounted for | Planned |
 | H6 | Integrated acceptance and final documentation | Full affected automated/selection checks; fresh confined and native Open/inspection/Preview/SQL/Run/cancel/change/release checks; system/light/dark and minimum window | Planned |
 
@@ -298,3 +298,11 @@ probe or old acceptance is relabelled as new native evidence.
   not executed results. Actual integrated tests/strict and all MOR capture,
   source/payment, aliases, merge/deletes, Preview/Query and native gates remain
   pending; earlier component or COW evidence is not relabelled for this slice.
+
+- The same H4 pure foundation draft now composes bounded MOR deltacommit JSON
+  declarations and finite legacy key-index selection, with a shared finite name
+  getter. Missing schema, a null metadata parent and an explicit null schema
+  retain distinct evidence. The selector rejects duplicate log changes and all
+  deletions before callbacks, and does not compare base/log ordering in the
+  pinned overwrite-latest profile. Current Hudi151/JSON21 tests and strict remain
+  UNCOMPILED/UNRUN. No native Row/Some, P/W or snapshot authority is enabled.

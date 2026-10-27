@@ -61,12 +61,20 @@
       "sha256": "539e8c850af6df33d5feb58a6833a9ee3df3ebf1df467f9c803cbc9ea83fe71c"
     },
     {
+      "path": "crates/prisena-hudi/MOR_COMMIT_DECLARATIONS.md",
+      "sha256": "3c2d06b10e565d60772ad4cf63481bd0b5fd35dc8dff4c6787027318bd7f2c2a"
+    },
+    {
+      "path": "crates/prisena-hudi/MOR_KEY_SELECTION.md",
+      "sha256": "ca46a8faa703c465dfc8be439ed475d428f766a4d0bf1b38b8a117dab8e8632a"
+    },
+    {
       "path": "crates/prisena-hudi/MOR_PARQUET_DECLARATIONS.md",
-      "sha256": "1eaf61ffc4c18911f7c802ca4b90101b16b31b3013cf77cb13f5be39d38695c7"
+      "sha256": "5335ee24ca763810c6fcc5455438dcc65d5e3f8a25c39a4c1118ded36a6505f8"
     },
     {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "7b4633a269f7b9bc7184876e04267b0b1c645d42600528ce81c5ffc1b7942a12"
+      "sha256": "17cf9458132ad90cc9c81790ac736d1f551fb1289bb7a56603c9cc8703825256"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",
@@ -209,10 +217,6 @@
       "sha256": "c13e68f9fc1c0b7f5f318a81d50af5533da42aaff223a47dad21c03a3a04603d"
     },
     {
-      "path": "crates/prisena-hudi/checks/log_framing/fixtures.py",
-      "sha256": "0abf9723aa30aaad9fc898a058c56ceadf5ab8baf97a333659f515011bcacffa"
-    },
-    {
       "path": "crates/prisena-hudi/checks/log_framing/fixtures/00.hudi-log",
       "sha256": "eb0bd7b89d28a67101fbd1b356de182172ae29cd22a8f08cde4da8596a172fd9"
     },
@@ -257,8 +261,100 @@
       "sha256": "3614a5dc62438d351e07a39e8784979debbe5bb94e6d1c50d70f28af57512425"
     },
     {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures.py",
+      "sha256": "0abf9723aa30aaad9fc898a058c56ceadf5ab8baf97a333659f515011bcacffa"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/FIXTURE_PROVENANCE.json",
+      "sha256": "b042832f58375d521f3af53ab6e1db9bc748ca230ccb7d3582ebe291eee160f8"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/NOTICE",
+      "sha256": "c13e68f9fc1c0b7f5f318a81d50af5533da42aaff223a47dad21c03a3a04603d"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/00.deltacommit",
+      "sha256": "58da6314c5064357d1f0b6b5afb1142234d2756a247c6dfdcf6164fd61a4dc75"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/01.deltacommit",
+      "sha256": "142e08163567d3e206d08ce5e441730ec8c3ad991866420f0d4de7abafdb753b"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/02.deltacommit",
+      "sha256": "0b847daba5a90f324920b316915bb637b460a8575461b9da3388bbe68ca38f5e"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/03.deltacommit",
+      "sha256": "33400ae2b65274b9dbc0abab99e54ea2df4af33adbfeb6ef9e967ba8e882f4c1"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/04.deltacommit",
+      "sha256": "c5a444f4c002069575a61663f0a3e2ad56340acfa174e6c523ed3ca743d078fe"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/05.deltacommit",
+      "sha256": "399a336d8622eedeba5bf9ca2f78992c3e3a7a113dac308ebdeb1db05a44ca59"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/06.deltacommit",
+      "sha256": "1c89c7c8a50a01dc0ec6b780ea416491e3e7e09e1169cf6a6c379ecc7bcbef12"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/07.deltacommit",
+      "sha256": "7c7d51dddb1f05bf4e08d43a2002afacdad48edfe96f37b2216e7d8e984e80e5"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/08.deltacommit",
+      "sha256": "1ec464dcafc9a6d5d69c4e706d9a02b2385cc22f3abf58e4ad0f7fe893726ae7"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/09.deltacommit",
+      "sha256": "6223017730c19c167fd0838768c64f6039454aac9f834485f4628ca626ab7358"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/10.deltacommit",
+      "sha256": "14b5005aee48855f103bbd2690e67812adb9ddc697d5304f4acdf1ba1e892760"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/11.deltacommit",
+      "sha256": "79c585a03376df01662a196ef9654e933e8211497af83eac6877906422db0fc3"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/12.deltacommit",
+      "sha256": "8b5b2be4bf6ad14080efbb628edce250dc21e2a943c39c50521c6560145e400d"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/13.deltacommit",
+      "sha256": "9fb11bc2dd73a4f44fc9ea26a9959e64495734434bbbec08910d55b3a9a02c0f"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/14.deltacommit",
+      "sha256": "6c9c353601794a176d2b5d9a01ceff51838aea180334cbfc877484b70a5981f6"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/15.deltacommit",
+      "sha256": "b9c84be3a3926c3e43c84f74699e7810631acb676350595010e0899813ac0a2f"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/testdata/16.deltacommit",
+      "sha256": "bcb0b7fdcf59521d232bf9b1f2ec4dfac28e4c5bd2f1c6026597a907175845f8"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_commit/verify_fixtures.py",
+      "sha256": "ba20ce145a28302c8eda2708f3e01e31693b72e3d6c02d454f4c234dc31b1113"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_foundation/PRIMARY_REFERENCES.json",
+      "sha256": "de9e346863dc2d4ba5912e68b21f1533492ba31c6ab8b39986cb69e193322ab4"
+    },
+    {
       "path": "crates/prisena-hudi/checks/mor_foundation/SOURCE_PROVENANCE.json",
-      "sha256": "834300576c7ecd1464c26c835106bb3dba4588a147172b4220aa8ba619c2ff17"
+      "sha256": "f709a927061c264c378466870677712e860876ac544a0c87db5283173ece3cf6"
     },
     {
       "path": "crates/prisena-hudi/checks/mor_parquet/FIXTURE_PROVENANCE.json",
@@ -297,8 +393,20 @@
       "sha256": "00b6b65ea669dfabeb6daf0603910e9818f92bff983fd7724cb2788ef83723d1"
     },
     {
+      "path": "crates/prisena-hudi/src/commit/mor.rs",
+      "sha256": "8e8ba2705c5892de50c2132c85a6faf83adb9b25c7ca77e1495aef8224b6e6d2"
+    },
+    {
+      "path": "crates/prisena-hudi/src/commit/mor_fixture_sources.rs",
+      "sha256": "11ee8f527b12c0dcd9a13a8a97e2844f505f0370e1f0900f79b677b28e2f9880"
+    },
+    {
+      "path": "crates/prisena-hudi/src/commit/mor_tests.rs",
+      "sha256": "5b307254ba9379d783227df8ca7f589d597e75112baece9aacf710e8b0f13c2c"
+    },
+    {
       "path": "crates/prisena-hudi/src/commit.rs",
-      "sha256": "605b946cd03775800f961603b2c2068dc50d97ea9414162c8867b2c4c6a2b47b"
+      "sha256": "6092dc12133741f284db99130acec8d0796c7edbd87eddf8ffbbeed998510f49"
     },
     {
       "path": "crates/prisena-hudi/src/commit_fixture_sources.rs",
@@ -330,7 +438,7 @@
     },
     {
       "path": "crates/prisena-hudi/src/lib.rs",
-      "sha256": "6fbddf24186af4a7cdd63a47ba86cd93068f0fb40a37dae90e969a41f410de61"
+      "sha256": "c19f44b431600e2ce8eb4fa167d0ebe36ec0ee556f3b4a451e416f0a24e3df4f"
     },
     {
       "path": "crates/prisena-hudi/src/log_framing.rs",
@@ -341,12 +449,20 @@
       "sha256": "5abd3e2b2fe49de80288ee125552f4baee58349f6ab8676145509dbd7d64bfc5"
     },
     {
+      "path": "crates/prisena-hudi/src/merge_selection.rs",
+      "sha256": "087f5434d8f259ff93fcd1490e9043acb6df0b8a74ce43b51c8812fb85b7b93a"
+    },
+    {
+      "path": "crates/prisena-hudi/src/merge_selection_tests.rs",
+      "sha256": "5ba94be1a7c08787f38710f2b7c3239eef34830a219f9905f63be602b65493f8"
+    },
+    {
       "path": "crates/prisena-hudi/src/mor_parquet_declarations.rs",
-      "sha256": "6bfbd0433ef05fdbe0ea86ddb652933d455d1d57de3daf06b0dd32239113984e"
+      "sha256": "51121ecd2ae9ce2936629207775e947720042db1c054c52abca5b383e4f3ac0c"
     },
     {
       "path": "crates/prisena-hudi/src/mor_parquet_declarations_tests.rs",
-      "sha256": "ed8a974b6bcec70c468b9e2869e229a9cf5e2bfacb58eb88e83451c4a636e65d"
+      "sha256": "ea0b50bd306d926fd6462d080bcfdd8cbcdf5e58b93a4c344856e168aff27c04"
     },
     {
       "path": "crates/prisena-hudi/src/properties.rs",
@@ -431,5 +547,12 @@
     "noH3CowSchemaOrH3InputList": true,
     "rootManifestLockAndJSONUnchanged": true,
     "currentInputCount": 94
+  },
+  "pureMorSourceExtension": {
+    "baseCommit": "55442f0136d91b2f723c84620099416ac4606c5b",
+    "previousCurrentRecordSha256": "76fc0b63e998432ed68288b75e432df6b62e2f1d3cda460c4af7ee2a15f5a887",
+    "currentInputCount": 123,
+    "scope": "Adds bounded per-payload MOR JSON declarations and finite legacy key-index selection; shared finite basename getter, no native caller/dependency/SDK/DTO change",
+    "expectedTests": "Hudi151/JSON21 static inventory, UNCOMPILED/UNRUN; earlier accepted results remain historical"
   }
 }

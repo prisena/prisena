@@ -19,15 +19,16 @@ their bounds, fixture binds and remaining semantic/source gates.
 The only production dependency is the local neutral `prisena-json` leaf.
 
 The main-based H4 foundation candidate also adds pure
-[format-1 log framing](LOG_FRAMING.md) and
-[finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md).
-Both validate borrowed caller declarations with zero requested heap storage and
-preserve original byte spans and caller errors. No native caller selects these
-APIs. Framing and a Parquet envelope are not payload/schema/record admission;
-merge, deletes, snapshot/source completeness and original C/P/W remain pending.
-The 34 added unit cases and the expected combined Hudi 118 / JSON 21 units have
-not been compiled or executed for this main-based candidate. Historical framer
-component results are not integrated qualification.
+[format-1 log framing](LOG_FRAMING.md),
+[finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md),
+[bounded deltacommit JSON projections](MOR_COMMIT_DECLARATIONS.md), and
+[finite legacy key selection](MOR_KEY_SELECTION.md). The filename getter reuses
+the finite basename grammar for ordinary declarations. No native caller selects
+these APIs. Framing/envelopes, ordinary JSON declarations and key indices grant
+no physical/schema/record/source/payment authority. Complete native snapshot
+merging, deletes and original C/P/W remain pending. The 67 added cases and expected
+combined Hudi151 / JSON21 units are **UNCOMPILED/UNRUN** for this candidate.
+Historical component or COW results are not current integrated qualification.
 
 Current source and original fixture checks (no Cargo):
 
@@ -35,6 +36,7 @@ Current source and original fixture checks (no Cargo):
 python3 -B crates/prisena-hudi/checks/cow_selection/verify_sources.py
 python3 -B crates/prisena-hudi/checks/log_framing/fixtures.py verify
 python3 -B crates/prisena-hudi/checks/mor_parquet/fixture.py verify --archive /path/to/v6_nonpartitioned.zip
+python3 -B crates/prisena-hudi/checks/mor_commit/verify_fixtures.py --original-root /path/to/original
 ```
 
 The last command requires the exact original archive from the recorded official

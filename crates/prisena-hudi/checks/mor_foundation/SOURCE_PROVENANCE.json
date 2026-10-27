@@ -2,7 +2,7 @@
   "schema": "prisena-hudi-mor-foundation-candidate-v1",
   "baseCommit": "ca2114f02894a415b78155251204ad6a525d2e94",
   "baseTree": "f4879a60a87040e782ffb8efd1392e0103074f31",
-  "status": "Source candidate; integrated Rust118/JSON21 and strict UNCOMPILED/UNRUN; no native caller",
+  "status": "Expanded pure source candidate; integrated Hudi151/JSON21 tests and strict UNCOMPILED/UNRUN; no native caller",
   "originalPackets": [
     {
       "original_packet_path": "/private/tmp/prisena-hudi-mor-format1-framing",
@@ -77,13 +77,22 @@
     "activeSha256": "089d0d57cf702ae3559a43c25373ec5fa1a24b9ad34141492fbe887633b0798a",
     "delta": "Only explicit original archive location argument; exact archive identity/member/timeline checks unchanged. No fallback."
   },
-  "authority": "Ordinary borrowed declarations and bounded envelope only; no captured source/payment/token/schema/row/merge/native authority",
+  "authority": "Ordinary declarations and finite legacy key-index selection only; no native source/payment/schema/row/snapshot authority",
   "expectedSourceTestInventory": {
     "mainOldHudi": 84,
     "framingNew": 13,
-    "declarationsNew": 21,
-    "combinedHudi": 118,
+    "declarationsNew": 23,
+    "combinedHudi": 151,
     "JSON": 21,
-    "execution": "pending coordinated new target; source inventory is not PASS"
+    "execution": "pending coordinated new target; source inventory is not PASS",
+    "morCommitNew": 19,
+    "legacySelectionNew": 12
+  },
+  "sourceExtension": {
+    "baseCommit": "55442f0136d91b2f723c84620099416ac4606c5b",
+    "previousCurrentRecordSha256": "76fc0b63e998432ed68288b75e432df6b62e2f1d3cda460c4af7ee2a15f5a887",
+    "schemaFixedCommitPacketSha256": "0afe1a2a956a470960ebb4806b6f4884aeaa0503d74feda0add083047e2d77c9",
+    "legacySelectionPacketSha256": "97a7cace246a7e345ea9b79b96dcd048ea889d93f8d97dd193c2709b0d46de16",
+    "delta": "Exact schema-fixed JSON packet; unchanged reviewed key-selection source; finite public bounded name getter; documentation/current inventory synchronization. No dependency/native/SDK/DTO changes."
   }
 }
