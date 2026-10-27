@@ -2,6 +2,12 @@
 
 **Selected contract; application implementation and native qualification pending.** This guide owns the first HDFS source/validation/budget contract under [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md). [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) owns service credentials/controlled DN, [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) owns protection, and the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) owns execution status. Current remote code remains S3; these numerical ceilings are selected acceptance requirements, not measured supported capacity or implemented enforcement.
 
+The isolated [NN wire preflight](../spikes/hdfs-source-kernel/README.md) implements
+allocation-free borrowed response framing/schema/count checks. Its fixtures,
+unit/lifetime tests and compiler checks qualify that finite parser only. It
+provides no admitted observation or downstream decoder, Job funding, actual
+transport, source/revision/drain or native application acceptance.
+
 ## Source and validation basis
 
 Support one ordinary, closed, regular, replicated live file through an explicit native `hdfs://` authority. Directories are Host discovery scopes. First acceptance is macOS Apple Silicon, exact Hadoop 3.5.0 and one NN. HA/federation/observer/viewfs/defaultFS, EC, encryption zones/KMS, snapshots, symlink traversal and data mutation are excluded. No full-file staging or raw DataFusion HDFS store substitutes for the checked random reader.
