@@ -3485,3 +3485,32 @@ cross-thread/concurrent/q-minus-one/poison assertions are retained with the
 correct independent24-byte facts and31,514 total. New code is UNCOMPILED_UNRUN;
 prior actual failures and all qualification limits remain. This narrow source
 price repair does not prove why separate CaptureProbe or cold Open Jobs failed.
+
+
+### Actual ordinary Rows follow-up — exact-source Header payment
+
+The712 combined command actually ran Worker291pass/8fail/26ignored and native
+Iceberg156pass/0fail/2ignored. Original COUNT-null, four mode/typed-entry-detail
+regressions, footer Job identity and DV cancel/multifile cases passed. Six
+Iceberg Open failures remained: five capture probes and the final70KiB padded
+Manifest/RawDeflate normal-factory case. The real mixed failure Display reported
+AccountedHighWaterBytes attempted54,249,730 against50,331,648. Production Open
+and CaptureProbe both retained the original16MiB retained+32MiB working ceiling;
+Query/local-live-read resource policies do not fund this Open.
+
+Complete's Header invoice had used fixed256KiB despite owning a much smaller
+exact immutable OCF Arc. Private Header payment now takes the minimum of that
+source length and the unchanged policy Header cap. Only independent byte-buffer/
+key/error extents narrow; fixed indexes and an independent768-byte fixed-error
+minimum remain. Actual read/parser/codec/source limits and all native48MiB
+policy fields, other constructor families, source fences and last-Drop owners
+are unchanged. The real mixed refusal point has a source-proven6,469,825-byte
+Header reduction, and the saved padded Manifest has4,686,675 bytes reduction.
+No cap increase or borrowed quote-family credit is introduced.
+
+Four new OCF regressions exercise real capture inputs and original receipts,
+short/empty/Unicode/extent/cap boundaries plus numeric q/q-minus-one. All new
+Rust remains UNCOMPILED_UNRUN; final success of the six Opens is pending.
+Every neutral OCF feature/strict mode, existing Avro source/Worker and both
+Complete backend/artifact qualifications must be rerun; old native/app evidence
+stays at its own source and is not reused as this acceptance.

@@ -294,7 +294,7 @@ fn typed_current_and_owned_cancellation_preserve_original_reason_even_after_tree
 #[test]
 fn cost_terms_are_explicit_and_actual_value_size_affects_array_slots() {
     let limits = budget();
-    let header = super::capture_costs::header(&limits).unwrap();
+    let header = super::capture_costs::header(&limits, limits.max_header_bytes as u64).unwrap();
     assert_eq!(header.all, header.buffers + header.indexes + header.errors);
     let stats =
         prisena_json::preflight(INT.as_bytes(), &prisena_json::JsonLimits::default(), || {
@@ -1583,6 +1583,166 @@ fn representation_key_complete_preflight_checkpoints_preserve_original_typed_rea
         .unwrap();
         assert!(matches!(&error.cause, Cause::Interrupted(got) if Arc::ptr_eq(got, &original)));
         assert_eq!(control.calls, fail_at);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn exact_source_header_payment_keeps_fixed_indexes_errors_and_real_boundary_captures() {
+    let limits = budget();
+    let full = super::capture_costs::header(&limits, limits.max_header_bytes as u64).unwrap();
+    for length in [0, 1, 3, 4, 5, 20, 21, 70 * 1024, 256 * 1024, 256 * 1024 + 1] {
+        let q = super::capture_costs::header(&limits, length as u64).unwrap();
+        let h = length.min(limits.max_header_bytes);
+        assert_eq!(q.buffers, 6 * h);
+        assert_eq!(full.indexes - q.indexes, limits.max_header_bytes - h);
+        assert!(
+            q.errors >= 768,
+            "fixed error minimum is an independent family"
+        );
+        assert_eq!(q.all, q.buffers + q.indexes + q.errors);
+        // The capture byte buffers all use reserve_exact. Unlike amortized
+        // push, it must not silently acquire the minimum8-byte Vec capacity.
+        for count in [0, 1.min(h), 4.min(h), h] {
+            let mut bytes = Vec::<u8>::new();
+            bytes.try_reserve_exact(count).unwrap();
+            assert!(bytes.capacity() <= h);
+        }
+    }
+    for length in 0..=21 {
+        let mut bytes = b"Obj\x01"[..length.min(4)].to_vec();
+        if length >= 5 {
+            bytes.push(0); // no metadata; default null codec is reached at21
+            bytes.resize(length, 0);
+        }
+        let source: Arc<[u8]> = Arc::from(bytes);
+        let mut control = current();
+        let error = capture_stage(Arc::clone(&source), (), &limits, &mut control, check())
+            .err()
+            .expect("short/missing-schema source remains invalid");
+        assert!(matches!(&error.cause, Cause::Invalid(_)));
+        let q = super::capture_costs::header(&limits, source.len() as u64).unwrap();
+        assert_eq!(control.requests[1] as usize, q.all);
+        let ledger = Arc::clone(&control.ledger);
+        let held = ledger.used.load(Ordering::Acquire);
+        drop(control);
+        assert_eq!(ledger.used.load(Ordering::Acquire), held);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+    for target in [
+        70 * 1024,
+        limits.max_header_bytes,
+        limits.max_header_bytes + 1,
+    ] {
+        let mut padding = vec![b'p'; target];
+        let source = loop {
+            let source = fixture(EMPTY, &[], &[("padding", &padding)]);
+            if source.len() <= target {
+                assert_eq!(source.len(), target);
+                break source;
+            }
+            padding.truncate(padding.len() - (source.len() - target));
+        };
+        let mut control = current();
+        let captured = capture_stage(Arc::clone(&source), (), &limits, &mut control, check());
+        assert_eq!(captured.is_ok(), target <= limits.max_header_bytes);
+        assert_eq!(
+            control.requests[1] as usize,
+            super::capture_costs::header(&limits, source.len() as u64)
+                .unwrap()
+                .all
+        );
+        drop(captured);
+        assert_eq!(control.ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn exact_source_header_payment_refuses_one_less_before_any_capture_and_keeps_original_error() {
+    struct HeaderLimit {
+        inner: Current,
+        allowance: u64,
+    }
+    impl Control for HeaderLimit {
+        type Error = Reason;
+        type Permit = Permit;
+        fn checkpoint(&mut self) -> Result<(), Reason> {
+            self.inner.checkpoint()
+        }
+        fn reserve_working(&mut self, bytes: u64) -> Result<Permit, Reason> {
+            if self.inner.reserves == 1 && bytes > self.allowance {
+                self.inner.reserves += 1;
+                return Err(Reason::Reserve(2));
+            }
+            self.inner.reserve_working(bytes)
+        }
+    }
+    let source = fixture(INT, &[(2, &[2, 4])], &[]);
+    let q = super::capture_costs::header(&budget(), source.len() as u64)
+        .unwrap()
+        .all as u64;
+    for allowance in [q - 1, q] {
+        let mut control = HeaderLimit {
+            inner: current(),
+            allowance,
+        };
+        let ledger = Arc::clone(&control.inner.ledger);
+        crate::schema::instrumentation::reset();
+        let captured = capture_stage(Arc::clone(&source), (), &budget(), &mut control, check());
+        if allowance < q {
+            let error = captured
+                .err()
+                .expect("one less must refuse the real Header reservation");
+            assert!(matches!(&error.cause, Cause::Resource(Reason::Reserve(2))));
+            assert_eq!(crate::schema::instrumentation::entries(), (0, 0));
+            assert_eq!(control.inner.requests, vec![256]);
+            assert_eq!(ledger.used.load(Ordering::Acquire), 256);
+            drop(control);
+            assert_eq!(ledger.used.load(Ordering::Acquire), 256);
+            drop(error);
+        } else {
+            let captured = captured
+                .ok()
+                .expect("exact prior Header payment admits real capture");
+            assert_eq!(captured.admitted.header_permit._requested as u64, q);
+            assert_eq!(control.inner.requests[1], q);
+            drop(captured);
+        }
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn exact_source_header_payment_preserves_eof_and_short_unicode_codec_error_bounds() {
+    let limits = budget();
+    let mut beyond_eof = b"Obj\x01".to_vec();
+    long(&mut beyond_eof, 1);
+    bytes(&mut beyond_eof, b"avro.schema");
+    long(&mut beyond_eof, 200); // declared bytes are not present in the exact Arc
+    let mut sources = vec![Arc::<[u8]>::from(beyond_eof)];
+    for codec in ["\0", "\u{007f}", "\u{0080}", "é", "\\\""] {
+        sources.push(fixture(EMPTY, &[], &[("avro.codec", codec.as_bytes())]));
+    }
+    for source in sources {
+        crate::schema::instrumentation::reset();
+        let mut control = current();
+        let error = capture_stage(Arc::clone(&source), (), &limits, &mut control, check())
+            .err()
+            .expect("truncated extent or unknown codec remains invalid");
+        let message = match &error.cause {
+            Cause::Invalid(message) => message,
+            other => panic!("original invalid-input classification required: {other:?}"),
+        };
+        let q = super::capture_costs::header(&limits, source.len() as u64).unwrap();
+        assert_eq!(control.requests[1] as usize, q.all);
+        assert_eq!(crate::schema::instrumentation::entries(), (0, 0));
+        assert!(message.len() <= 6 * source.len() + 256);
+        assert!(message.capacity() <= q.errors);
+        let ledger = Arc::clone(&control.ledger);
+        drop(control);
+        assert!(ledger.used.load(Ordering::Acquire) > 0);
         drop(error);
         assert_eq!(ledger.used.load(Ordering::Acquire), 0);
     }
