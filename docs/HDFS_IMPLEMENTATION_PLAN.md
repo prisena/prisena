@@ -19,6 +19,10 @@ The [GSS verification record](research/hdfs-service-ticket-gss-verification-2026
 
 ## Decisions that precede application activation
 
+The [proposed service-ticket/controlled-DN adoption boundary](research/hdfs-service-ticket-adoption-proposal-20261027.md)
+sets out the concrete operator, credential and compatibility choice for review.
+It remains proposed and grants no application or deployment authority.
+
 | Named ticket | Required output |
 | --- | --- |
 | [Choose service-ticket credentials and patched DataNode compatibility](https://github.com/prisena/prisena/issues/786) | Human choice on replacing TOKEN-only delivery and requiring a checked patched server cohort, or keeping stock-server compatibility and reopening modern feasibility |
