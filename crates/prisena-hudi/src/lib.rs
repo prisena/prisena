@@ -3,6 +3,8 @@
 
 pub mod commit;
 pub mod cow_selection;
+pub mod log_framing;
+pub mod mor_parquet_declarations;
 mod properties;
 #[cfg(test)]
 mod requested_layout;

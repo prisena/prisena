@@ -18,6 +18,29 @@ These pure modules read no files or prove capture closure. The linked guides own
 their bounds, fixture binds and remaining semantic/source gates.
 The only production dependency is the local neutral `prisena-json` leaf.
 
+The main-based H4 foundation candidate also adds pure
+[format-1 log framing](LOG_FRAMING.md) and
+[finite MOR embedded-Parquet declarations](MOR_PARQUET_DECLARATIONS.md).
+Both validate borrowed caller declarations with zero requested heap storage and
+preserve original byte spans and caller errors. No native caller selects these
+APIs. Framing and a Parquet envelope are not payload/schema/record admission;
+merge, deletes, snapshot/source completeness and original C/P/W remain pending.
+The 34 added unit cases and the expected combined Hudi 118 / JSON 21 units have
+not been compiled or executed for this main-based candidate. Historical framer
+component results are not integrated qualification.
+
+Current source and original fixture checks (no Cargo):
+
+```sh
+python3 -B crates/prisena-hudi/checks/cow_selection/verify_sources.py
+python3 -B crates/prisena-hudi/checks/log_framing/fixtures.py verify
+python3 -B crates/prisena-hudi/checks/mor_parquet/fixture.py verify --archive /path/to/v6_nonpartitioned.zip
+```
+
+The last command requires the exact original archive from the recorded official
+source. Unit tests use the tracked bounded member copies. See
+`checks/mor_foundation/SOURCE_PROVENANCE.json` for the candidate source identity.
+
 The grammar follows [Oracle Java SE 26 Properties documentation](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.InputStream)):
 ISO-8859-1 bytes, Java whitespace/comments/separators, odd-backslash natural-line
 continuations, standard properties escapes and exactly four Unicode hex digits.

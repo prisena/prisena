@@ -57,8 +57,16 @@
       "sha256": "e405ead8c0c2496bf28176524419a743b66f583a20d200d29e289e6e9cac55ca"
     },
     {
+      "path": "crates/prisena-hudi/LOG_FRAMING.md",
+      "sha256": "539e8c850af6df33d5feb58a6833a9ee3df3ebf1df467f9c803cbc9ea83fe71c"
+    },
+    {
+      "path": "crates/prisena-hudi/MOR_PARQUET_DECLARATIONS.md",
+      "sha256": "1eaf61ffc4c18911f7c802ca4b90101b16b31b3013cf77cb13f5be39d38695c7"
+    },
+    {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "13ae44fc8a7289ce026d36652080d0505cbe6e454f61046100b9e90be49b7aca"
+      "sha256": "7b4633a269f7b9bc7184876e04267b0b1c645d42600528ce81c5ffc1b7942a12"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",
@@ -189,6 +197,94 @@
       "sha256": "c77fb93dd79be9d00c93b67bf20f36315a9c715ebbf8c99265de63ac0c14e847"
     },
     {
+      "path": "crates/prisena-hudi/checks/log_framing/FIXTURE_PROVENANCE.json",
+      "sha256": "fab7eecf9435dd9e0a38bbbce384e3bee7aec237936f413c270604dd82edad32"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/NOTICE",
+      "sha256": "c13e68f9fc1c0b7f5f318a81d50af5533da42aaff223a47dad21c03a3a04603d"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures.py",
+      "sha256": "0abf9723aa30aaad9fc898a058c56ceadf5ab8baf97a333659f515011bcacffa"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/00.hudi-log",
+      "sha256": "eb0bd7b89d28a67101fbd1b356de182172ae29cd22a8f08cde4da8596a172fd9"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/01.hudi-log",
+      "sha256": "8ebf3c430c54a20d0dec624241e294766171721633f1088811eb8ff57b04b465"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/02.hudi-log",
+      "sha256": "669b3b4bc69d755cb82e8901853df1a63de64f8608390339cd00f5b489533267"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/03.hudi-log",
+      "sha256": "4eef3f9d850db4f6626334826874c4d5ea15c7c4ac4bd95a50b6b343e4403ecf"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/04.hudi-log",
+      "sha256": "193f946d5a890ed9b66fdb7b52397097b19aa8620ad3ff33a5732c1e6a390aa1"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/05.hudi-log",
+      "sha256": "5840a5ae100345946fd66a5e3b276833831db602c3be740a017ecd5b84f806ba"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/06.hudi-log",
+      "sha256": "a110ab756e1c5fbee8ce7a30663b40b67e5f991788566d794e5139d979362e59"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/07.hudi-log",
+      "sha256": "85e96a5b97a4423dbd045b0a4a27cbed8348220f4ad0ec5dd644f63ca25b1aeb"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/08.hudi-log",
+      "sha256": "ac621876b2edc6df01db96579b04dfdc0acb6344219d44f736f092e293f06145"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/09.hudi-log",
+      "sha256": "5f0085a57fff822ab340b3a4c8237ea7e36415666c9a673aeb5df351a9766bb1"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/log_framing/fixtures/10.hudi-log",
+      "sha256": "3614a5dc62438d351e07a39e8784979debbe5bb94e6d1c50d70f28af57512425"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_foundation/SOURCE_PROVENANCE.json",
+      "sha256": "834300576c7ecd1464c26c835106bb3dba4588a147172b4220aa8ba619c2ff17"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_parquet/FIXTURE_PROVENANCE.json",
+      "sha256": "71707c5a8dd6971dda903a41701465e447c609d2a9e0fb2b90bbac688d06b1a2"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_parquet/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_parquet/NOTICE",
+      "sha256": "c13e68f9fc1c0b7f5f318a81d50af5533da42aaff223a47dad21c03a3a04603d"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_parquet/fixture.original.py",
+      "sha256": "e45db7c2cd93a4672bc22545607d6b27994ae6e545726bf63e7eb66583c8ad5e"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_parquet/fixture.py",
+      "sha256": "089d0d57cf702ae3559a43c25373ec5fa1a24b9ad34141492fbe887633b0798a"
+    },
+    {
+      "path": "crates/prisena-hudi/checks/mor_parquet/fixtures/05.hudi-log",
+      "sha256": "5840a5ae100345946fd66a5e3b276833831db602c3be740a017ecd5b84f806ba"
+    },
+    {
       "path": "crates/prisena-hudi/checks/properties_oracle.rs",
       "sha256": "ed084419a0e1bed2e13b74689ae5ad1f10b4c47d21e0bf7b7764025deee1cfe0"
     },
@@ -234,7 +330,23 @@
     },
     {
       "path": "crates/prisena-hudi/src/lib.rs",
-      "sha256": "f9607dde4f97c5ce36849f47973252f998f50ec6e756ea01b863f75dda6568aa"
+      "sha256": "6fbddf24186af4a7cdd63a47ba86cd93068f0fb40a37dae90e969a41f410de61"
+    },
+    {
+      "path": "crates/prisena-hudi/src/log_framing.rs",
+      "sha256": "4d4f5a3db045b81f2e9ee891159f7b43fdc521b1797d8bd8eeaa4e05c71bcf35"
+    },
+    {
+      "path": "crates/prisena-hudi/src/log_framing_tests.rs",
+      "sha256": "5abd3e2b2fe49de80288ee125552f4baee58349f6ab8676145509dbd7d64bfc5"
+    },
+    {
+      "path": "crates/prisena-hudi/src/mor_parquet_declarations.rs",
+      "sha256": "6bfbd0433ef05fdbe0ea86ddb652933d455d1d57de3daf06b0dd32239113984e"
+    },
+    {
+      "path": "crates/prisena-hudi/src/mor_parquet_declarations_tests.rs",
+      "sha256": "ed8a974b6bcec70c468b9e2869e229a9cf5e2bfacb58eb88e83451c4a636e65d"
     },
     {
       "path": "crates/prisena-hudi/src/properties.rs",
@@ -309,5 +421,15 @@
       "Cargo.lock"
     ],
     "reason": "Inherited Paimon native/wire local packages and edges only; external resolved source/version/checksum tuples and every Hudi/JSON runtime/test/verifier input unchanged. Fresh current tests, source/fixture and combined application gates required; prior record remains preserved at its Git commit."
+  },
+  "pureMorFoundationRequalification": {
+    "baseCommit": "ca2114f02894a415b78155251204ad6a525d2e94",
+    "previousCurrentRecordSha256": "65dde967e0e998e75d50726ddf14a3da68ea4ebb68de0a9d49c2f95ade0f7c70",
+    "scope": "Current source collection/hash binding extended for two pure MOR foundation modules, unit sources and exact fixture/tools/licenses; no old accepted result relabelled.",
+    "integratedTestsAndStrict": "UNCOMPILED/UNRUN; expected118 Hudi /21 JSON units is static inventory",
+    "historicalFramerComponent": "Not main/integrated qualification",
+    "noH3CowSchemaOrH3InputList": true,
+    "rootManifestLockAndJSONUnchanged": true,
+    "currentInputCount": 94
   }
 }

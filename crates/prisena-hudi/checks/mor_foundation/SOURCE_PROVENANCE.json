@@ -1,0 +1,89 @@
+{
+  "schema": "prisena-hudi-mor-foundation-candidate-v1",
+  "baseCommit": "ca2114f02894a415b78155251204ad6a525d2e94",
+  "baseTree": "f4879a60a87040e782ffb8efd1392e0103074f31",
+  "status": "Source candidate; integrated Rust118/JSON21 and strict UNCOMPILED/UNRUN; no native caller",
+  "originalPackets": [
+    {
+      "original_packet_path": "/private/tmp/prisena-hudi-mor-format1-framing",
+      "original_binding_sha256": "d981df1f13b7e948707e6c6a2b710a8e9eb2561e825cf33dc38fd887de825005",
+      "runtime_and_test_sources": {
+        "src/log_framing.rs": {
+          "bytes": 23376,
+          "sha256": "4d4f5a3db045b81f2e9ee891159f7b43fdc521b1797d8bd8eeaa4e05c71bcf35"
+        },
+        "src/log_framing_tests.rs": {
+          "bytes": 24117,
+          "sha256": "5abd3e2b2fe49de80288ee125552f4baee58349f6ab8676145509dbd7d64bfc5"
+        }
+      },
+      "use": "Original staged source identity only; H3 input lists/old component results are not main qualification."
+    },
+    {
+      "original_packet_path": "/private/tmp/prisena-hudi-mor-parquet-declarations",
+      "original_binding_sha256": "cdd3fb90d96746eb72aab84733d1ff21a3a7b53085d4b4612c934e1923ecd370",
+      "runtime_and_test_sources": {
+        "src/mor_parquet_declarations.rs": {
+          "bytes": 29006,
+          "sha256": "6bfbd0433ef05fdbe0ea86ddb652933d455d1d57de3daf06b0dd32239113984e"
+        },
+        "src/mor_parquet_declarations_tests.rs": {
+          "bytes": 31569,
+          "sha256": "ed8a974b6bcec70c468b9e2869e229a9cf5e2bfacb58eb88e83451c4a636e65d"
+        }
+      },
+      "use": "Original staged source identity only; H3 input lists/old component results are not main qualification."
+    }
+  ],
+  "unchangedMainDependencies": [
+    {
+      "path": "crates/prisena-hudi/src/timeline.rs",
+      "sha256": "7b1d7fdd90c7b25ec0037574a9bf7521f7af3bedf0aab17bd1b401e295f249b9"
+    },
+    {
+      "path": "crates/prisena-hudi/src/requested_layout.rs",
+      "sha256": "0d5b7ebbbc84c9f1ff21c55c8197a48700372274057a53bd1077ddc6ead650c9"
+    },
+    {
+      "path": "crates/prisena-json/src/lib.rs",
+      "sha256": "e08bacc62d4fcd653b6ef008583dfadf7a22d74075c0bbd075c867f28bcb147f"
+    },
+    {
+      "path": "crates/prisena-hudi/Cargo.toml",
+      "sha256": "e405ead8c0c2496bf28176524419a743b66f583a20d200d29e289e6e9cac55ca"
+    },
+    {
+      "path": "crates/prisena-json/Cargo.toml",
+      "sha256": "a471f962d8a42fefc85e8620378436cef6b30341c89405bcc6adb202ba7d041d"
+    },
+    {
+      "path": "Cargo.toml",
+      "sha256": "a1b93dadb4f73d33b27d5f2ff2a2e6f9526ff9267f50447d5cff5664885ee0eb"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "4c7d44a2c4b3428626e30de387907e8307be2f920800ad6d175c3a879b89d38b"
+    },
+    {
+      "path": "rust-toolchain.toml",
+      "sha256": "b14aec16b3f084db5f85273f1903b30fbeb83b5f0aae0f9ed9acf504b6c52da7"
+    }
+  ],
+  "allocator": "Existing main requested_layout.rs remains byte-identical; no second global allocator",
+  "fixtureSourceCheckAdaptation": {
+    "original": "checks/mor_parquet/fixture.original.py",
+    "originalSha256": "e45db7c2cd93a4672bc22545607d6b27994ae6e545726bf63e7eb66583c8ad5e",
+    "active": "checks/mor_parquet/fixture.py",
+    "activeSha256": "089d0d57cf702ae3559a43c25373ec5fa1a24b9ad34141492fbe887633b0798a",
+    "delta": "Only explicit original archive location argument; exact archive identity/member/timeline checks unchanged. No fallback."
+  },
+  "authority": "Ordinary borrowed declarations and bounded envelope only; no captured source/payment/token/schema/row/merge/native authority",
+  "expectedSourceTestInventory": {
+    "mainOldHudi": 84,
+    "framingNew": 13,
+    "declarationsNew": 21,
+    "combinedHudi": 118,
+    "JSON": 21,
+    "execution": "pending coordinated new target; source inventory is not PASS"
+  }
+}
