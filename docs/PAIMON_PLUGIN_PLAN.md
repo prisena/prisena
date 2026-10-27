@@ -41,7 +41,8 @@ policy or native gate warrants it. Open dependent PRs against their predecessor
 when it is unmerged; record that dependency in the PR. The owner's subsequent
 instruction authorizes commits, pushes and PR creation, and permits completed,
 verified PRs to be merged in dependency order, including future stages.
-The final integration may preserve the reviewed staged ancestry with a merge commit.
+The repository permits squash merges only; the final integration retains
+reviewed source commits and stage links in its PR history and this ledger.
 This changes publication procedure only; independent review and every stage's
 applicable automated and native completion gates still apply. The earlier
 no-automatic-merge statement in ADR-0214 remains its original historical body.
