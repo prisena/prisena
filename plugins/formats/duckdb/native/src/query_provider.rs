@@ -93,6 +93,46 @@ enum SourceFailure {
     Admission(AdapterFailure),
     Native(LeafError),
 }
+fn record_source_failure(
+    stopped: &AtomicBool,
+    first: &Mutex<Option<SourceFailure>>,
+    failure: SourceFailure,
+) {
+    // The native cancellation flag is this SourceState's internal stop flag.
+    // A producer arriving after stop must not replace the error that caused
+    // shutdown with its own cooperative aftermath. Actual Job cancellation is
+    // an Admission failure and the final Job fence still has first priority.
+    let cooperative_stop = stopped.load(Ordering::Acquire)
+        && match &failure {
+            SourceFailure::Admission(failure) => {
+                failure.code == "querySourceClosed" && failure.subject == "duckdb"
+            }
+            SourceFailure::Native(error) => error.code == ErrorCode::Cancelled,
+        };
+    if !cooperative_stop
+        && let Ok(mut first) = first.lock()
+        && first.is_none()
+    {
+        *first = Some(failure);
+    }
+}
+fn explain_source_failure(
+    final_failure: Option<AdapterFailure>,
+    first: &Mutex<Option<SourceFailure>>,
+    code: &str,
+    subject: &str,
+) -> AdapterFailure {
+    final_failure
+        .or_else(|| {
+            first.lock().ok().and_then(|first| {
+                first.as_ref().map(|failure| match failure {
+                    SourceFailure::Admission(failure) => failure.clone(),
+                    SourceFailure::Native(error) => row_failure(*error),
+                })
+            })
+        })
+        .unwrap_or_else(|| AdapterFailure::new(code, subject))
+}
 struct SourceState {
     session: Arc<CoveredSession<DuckDbSession>>,
     gate: ReadGate,
@@ -129,11 +169,11 @@ impl SourceState {
         Ok(Arc::new(source))
     }
     fn remember(&self, failure: AdapterFailure) -> DataFusionError {
-        if let Ok(mut first) = self.failure.lock()
-            && first.is_none()
-        {
-            *first = Some(SourceFailure::Admission(failure));
-        }
+        record_source_failure(
+            &self.stopped,
+            &self.failure,
+            SourceFailure::Admission(failure),
+        );
         // The original bounded cause is retained above. The standard engine
         // error envelope is not a second copy of source/native diagnostics.
         DataFusionError::Execution("DuckDB source check failed".into())
@@ -144,14 +184,9 @@ impl SourceState {
         index: usize,
         error: LeafError,
     ) -> DataFusionError {
-        if let Ok(mut first) = self.failure.lock()
-            && first.is_none()
-        {
-            // Fixed inline native cause, not formatted text. The guard states
-            // this real cause because the common engine deliberately does not
-            // export arbitrary DataFusion execution error strings.
-            *first = Some(SourceFailure::Native(error));
-        }
+        // The returned owning engine error remains paid even when its
+        // cooperative cause is excluded from the original-failure witness.
+        record_source_failure(&self.stopped, &self.failure, SourceFailure::Native(error));
         values.native_error(index, error)
     }
     fn before(&self) -> Result<(), AdapterFailure> {
@@ -275,18 +310,12 @@ impl QueryTableGuard for Guard {
         Box::pin(self.source.drain())
     }
     fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
-        self.source
-            .final_witness()
-            .err()
-            .or_else(|| {
-                self.source.failure.lock().ok().and_then(|v| {
-                    v.as_ref().map(|failure| match failure {
-                        SourceFailure::Admission(failure) => failure.clone(),
-                        SourceFailure::Native(error) => row_failure(*error),
-                    })
-                })
-            })
-            .unwrap_or_else(|| AdapterFailure::new(code, subject))
+        explain_source_failure(
+            self.source.final_witness().err(),
+            &self.source.failure,
+            code,
+            subject,
+        )
     }
 }
 
@@ -780,6 +809,105 @@ struct Construction {
 mod tests {
     use super::*;
     use datafusion::arrow::datatypes::{DataType, Field};
+
+    fn late_stop_failures(stopped: &AtomicBool, first: &Mutex<Option<SourceFailure>>) {
+        record_source_failure(
+            stopped,
+            first,
+            SourceFailure::Admission(AdapterFailure::new("querySourceClosed", "duckdb")),
+        );
+        record_source_failure(
+            stopped,
+            first,
+            SourceFailure::Native(LeafError::new(ErrorCode::Cancelled, "native-operation")),
+        );
+    }
+
+    #[test]
+    fn late_cooperative_producer_stop_preserves_the_execution_error_fallback() {
+        let stopped = AtomicBool::new(true);
+        let first = Mutex::new(None);
+        late_stop_failures(&stopped, &first);
+        assert!(first.lock().unwrap().is_none());
+        assert_eq!(
+            explain_source_failure(None, &first, "queryMemoryExhausted", "query-memory"),
+            AdapterFailure::new("queryMemoryExhausted", "query-memory")
+        );
+    }
+
+    #[test]
+    fn real_cancel_source_change_and_deadline_remain_original_failures_after_stop() {
+        for original in [
+            SourceFailure::Admission(AdapterFailure::canceled()),
+            SourceFailure::Admission(AdapterFailure::new("sourceChanged", "source")),
+            SourceFailure::Native(LeafError::new(ErrorCode::SourceChanged, "original-file")),
+            SourceFailure::Native(LeafError::new(
+                ErrorCode::DeadlineExceeded,
+                "native-operation",
+            )),
+        ] {
+            let expected = match &original {
+                SourceFailure::Admission(error) => error.clone(),
+                SourceFailure::Native(error) => row_failure(*error),
+            };
+            let stopped = AtomicBool::new(true);
+            let first = Mutex::new(None);
+            record_source_failure(&stopped, &first, original);
+            late_stop_failures(&stopped, &first);
+            assert_eq!(
+                explain_source_failure(None, &first, "queryExecutionFailed", "datafusion"),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn current_job_cancel_and_final_source_change_keep_their_existing_priority() {
+        let stopped = AtomicBool::new(false);
+        let first = Mutex::new(None);
+        record_source_failure(
+            &stopped,
+            &first,
+            SourceFailure::Native(LeafError::new(
+                ErrorCode::DeadlineExceeded,
+                "native-operation",
+            )),
+        );
+        stopped.store(true, Ordering::Release);
+        late_stop_failures(&stopped, &first);
+        // Production supplies final_witness: admit_read_completion checks the
+        // actual Job cancellation before the original descriptor source fence.
+        // These are result witnesses, not manufactured JobExecutionContexts.
+        for final_failure in [
+            AdapterFailure::canceled(),
+            AdapterFailure::new("sourceChanged", "revision"),
+        ] {
+            assert_eq!(
+                explain_source_failure(
+                    Some(final_failure.clone()),
+                    &first,
+                    "queryExecutionFailed",
+                    "datafusion"
+                ),
+                final_failure
+            );
+        }
+    }
+
+    #[test]
+    fn native_cancel_without_an_internal_stop_is_not_globally_suppressed() {
+        let stopped = AtomicBool::new(false);
+        let first = Mutex::new(None);
+        record_source_failure(
+            &stopped,
+            &first,
+            SourceFailure::Native(LeafError::new(ErrorCode::Cancelled, "native-operation")),
+        );
+        assert_eq!(
+            explain_source_failure(None, &first, "queryExecutionFailed", "datafusion"),
+            AdapterFailure::canceled()
+        );
+    }
 
     #[test]
     fn native_projection_keeps_zero_columns_duplicates_and_actual_ordinal_order() {
