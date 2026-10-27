@@ -805,6 +805,26 @@ public plugin interface.
   (`SessionStore` over `SessionAdmission`); these are Worker reports, not
   host-verified RSS.
 
+
+For a fresh local table delegation, `FrozenTableInput::bind_current_source`
+borrows the frozen native authority and current grant. The runtime checks
+current then original liveness, exact opaque Source Reference, local form and
+explicit metadata member, then device/inode from the two already-held directory
+FDs. It uses the grant-owned resource accessor, drops temporary Arc aliases
+within the check and repeats both live fences; stale authority clones cannot
+retain released grant descriptors. No display path is opened/statted/resolved,
+no member is read and no descriptor, grant or Query account is created. A new
+directory at the old label is refused; a fresh grant for the same held directory
+survives rename when its exact form/reference/metadata member also agree.
+Synthetic access refuses native binding. Both test-support native observers
+forward this same matcher. The listing-only helper keeps its original meaning;
+`capture_with_native_access_observer` also retains its existing check/open
+observations from #775. Neither stores a new Query/read owner or grants source
+rights. Original Job/account/task and Session/window ownership, source drain
+and final Required namespace/member revision fences remain separate duties.
+This shared mechanism and its new tests are source-only/UNCOMPILED_UNRUN and
+activate no adapter, Some profile, Rows or factory.
+
 ### Covered Session publication
 
 [ADR-0203](decisions/0203-retain-original-session-admission-through-source-cleanup.md)

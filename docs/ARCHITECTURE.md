@@ -771,6 +771,18 @@ Session retention is supplied by the optional ADR-0203 publication below;
 Preview policy and table-provider/row adoption remain required. Mechanism tests
 grant none of that row authority.
 
+The frozen native table input can check a fresh delegation through the same
+runtime authority matcher: both live grants, exact Source Reference/form and
+selected metadata, and actual held-directory device/inode. The matcher borrows
+resource-owned descriptor Arcs only for metadata checks and retains none after
+return; source release still retires grant resources while stale authority
+clones exist. Display labels cannot substitute for this identity, and no path,
+member, grant, account or descriptor is acquired by matching. Both native test
+observers forward it, preserving the #775 access observer alongside listing-only
+behavior. Actual Job/Task, Session ownership, source drain and final Required
+fences remain independent. New source/tests are UNCOMPILED_UNRUN; no format
+capability is activated.
+
 Optional covered Session publication retains one original SessionAdmission
 record through actual metadata/FD cleanup. One Arc<CoveredSession<S>> owns S
 before a unique private token; lookup removal/revocation is immediate, while
