@@ -30,6 +30,18 @@ The [publication ledger](research/hdfs-foundation-publication-20261026.md) retai
 
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) selects an owner-approved dual-listener server derivative: retain stock SASL classes and ordinary legacy behavior on the stock endpoint; add distinct GSS-only READ_BLOCK classes/listener for Prisena. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) requires a new complete source/mode/license/patch and actual class/JAR/config cohort, shared resources and all-listener startup/drain. The older replacement-class proof does not qualify this derivative. No new build command, root dependency, package or working HDFS path is introduced.
 
+[ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) records the
+owner-accepted controlled Java runtime direction: one immutable exact Java base,
+paired `java.security.jgss`/`jdk.security.jgss` overlays and controlled Hadoop
+artifacts form the operator-maintained qualification/update unit. The
+[reviewed model](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+requires verified source/vendor/build/notices and release trust, transactional
+enabled startup refusal, per-change requalification and whole-unit qualified
+upgrade/rollback. Those requirements have no implemented installer, startup or
+update gate yet. No shipping JDK/version or server package is selected; the cached
+prototype runtime is historical evidence only. Root dependencies and current app
+build prerequisites remain unchanged, and production deployment is not authorized.
+
 ### Delta dependency/SDK selection — scoped verification recorded
 
 The native Delta manifest selects workspace `deltalake-core =1.1.2`, defaults
