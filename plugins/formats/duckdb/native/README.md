@@ -1,10 +1,12 @@
-# DuckDB metadata plugin candidate
+# DuckDB metadata development plugin
 
 `duckdb-development.json` selects this candidate beside Parquet. The default
 product is unchanged. Open and Metadata Preview are the only declared
 capabilities; Preview, Query, writes, Generate, remote sources and arbitrary
-DuckDB SQL are absent. This source has not yet passed its application/Worker
-or GUI acceptance gates.
+DuckDB SQL are absent. A signed ARM pair at `b99d1001` passes the
+[scoped native metadata workflow](../../../../docs/research/duckdb-metadata-native-verification-20261027.md).
+That source-bound result does not accept P5 rows or the proposed complete
+native resource boundary; automated cohorts remain separately recorded.
 
 The current picker recognizes `.duckdb` and `.ddb`; the native reader validates
 the actual file. The declaration supplies no extensionless magic rule. The FD
@@ -65,8 +67,10 @@ exact source/build identities and limitations are recorded in the
 The Hosted harness uses production typed admission and SCM_RIGHTS; it omits
 process spawning/startup confinement and creates no GUI acceptance.
 
-Remaining gates include full selection/source/cohort and broad regression checks, paired
-Host/Worker Open and paged navigation, malformed/refused sources, source changes,
-release/cleanup, and minimum-window/light/dark/system presentation. No Browser
-Mock or leaf-only test substitutes for those application gates. P5 must deliver
+The later `b99d1001` pair completes native metadata Open/navigation, refused
+sources and recovery, held-original/Open Latest, last-owner cleanup,
+minimum-window/appearances and Worker-loss/Retry/ordinary Quit. The record
+above binds those observations. Full selection/source/cohort and broad
+automated checks retain their own evidence; no Browser Mock or leaf-only test
+substitutes for the actual application workflow. P5 must deliver
 admitted Preview and shared-DataFusion Query before their capabilities are added.

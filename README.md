@@ -38,12 +38,13 @@ The earlier properties-only acceptance at `c64fb874` remains separate. Snapshot
 inspection and COW/MOR Preview/SQL remain unfinished. No Hudi write or Generate
 capability is planned.
 
-The local read-only DuckDB candidate now has an explicit
-`duckdb-development.json` metadata selection. It opens Host-leased checkpointed
-files and projects a paged generic catalog; application/native qualification is
-pending. Preview and shared-DataFusion Query remain the next implementation
-stage. See the [execution plan](docs/DUCKDB_PLUGIN_PLAN.md); Parquet remains the
-default product.
+The local read-only `duckdb-development.json` selection opens Host-leased
+checkpointed files and projects a paged generic catalog. Its scoped ARM native
+metadata workflow passes at `b99d1001`, including source/refusal/lifetime and
+normal-Quit checks ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
+Preview and shared-DataFusion Query remain P5 stages; native heap/RSS remains
+unqualified under proposed ADR-0218. See the [execution plan](docs/DUCKDB_PLUGIN_PLAN.md);
+Parquet remains the default product.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet

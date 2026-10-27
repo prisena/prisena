@@ -127,14 +127,19 @@ passes; minimum-window Raw scrolling remains excluded. [The current-source recor
 keeps exact commands, hashes and earlier partial results separate; this remains
 dependency compatibility, with production table rows None.
 
-### DuckDB metadata development candidate
+### DuckDB metadata development selection
 
-[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) now has a source candidate at
+[The DuckDB plan](DUCKDB_PLUGIN_PLAN.md) has an explicit selection at
 `build-configs/duckdb-development.json`: Parquet plus DuckDB Open/Metadata
-Preview, with Query and Generate available for Parquet only. Its native crate
-selects the exact bundled leaf under proposed ADR-0218; locked application,
-paired Worker and GUI qualification remain pending. DuckDB Preview and Query
-are not yet declared. DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged.
+Preview, with Query and Generate available for Parquet only. Its exact bundled
+leaf remains under proposed ADR-0218. A source-bound signed ARM pair passes the
+[scoped native metadata workflow](research/duckdb-metadata-native-verification-20261027.md)
+at `b99d1001`; its Mach-O/archive minimum is macOS 26.0 and actual GUI execution
+is on 27.0.1 ARM. Automated cohorts, Intel/native-26 execution and resource
+adoption retain their separate scope. DuckDB Preview/Query are undeclared;
+DataFusion 55.1.0 / Arrow 59.3.0 remain unchanged. This historical
+`b99d1001` cohort does not qualify the current rebased application composition.
+Application/native verification of the rebased composition remains pending.
 The bundled native build must retain Tauri’s deployment target. For standalone
 macOS 26 qualification, explicitly set `MACOSX_DEPLOYMENT_TARGET=26.0`; an unset
 value can select the host SDK’s newer default and does not establish that floor.
@@ -483,7 +488,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
 | `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
-| `duckdb-development.json` | `parquet` and the Host-leased local DuckDB metadata candidate; application/native qualification pending. Query and Generate remain Parquet-only until DuckDB P5 |
+| `duckdb-development.json` | `parquet` and Host-leased DuckDB Open/Metadata Preview; historical scoped ARM native workflow at `b99d1001` ([record](research/duckdb-metadata-native-verification-20261027.md)). Current rebased composition is unqualified. Query and Generate remain Parquet-only; DuckDB P5/resource gates remain separate |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and local `paimon` Open/Metadata Preview/finite logical Data Preview/Query through five Functions. The512 MiB/K1, thread1/partition1/batch256 local development profile has [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md), with separately labelled Rust/wire/confined evidence. Query-disabled selection keeps four Functions including Preview. Generate applies only to Parquet; controls remain development-only. Unlisted profiles, remote/write/catalog and release scope remain outside this acceptance. |
