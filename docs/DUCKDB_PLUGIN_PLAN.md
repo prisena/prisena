@@ -153,7 +153,7 @@ qualify an application feature or a native path.
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; [#777](https://github.com/prisena/prisena/pull/777) merged as `ca2114f0` |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Scoped metadata native workflow complete at `b99d1001`: inspection, refusals/recovery, Open Latest, appearances/minimum window, last-owner/loss/Retry/Quit pass ([record](research/duckdb-metadata-native-verification-20261027.md)). Historical leaf 31/1, plugin 8/1 and Hosted 5/strict cohorts remain separate; broad automated/resource/row gates are not inferred |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Scoped automated checkpoint complete at `fe0bce50`: fresh 304 component/four ignored + Hosted10 + neutral7 = 321 passed/four ignored; five-package all-target strict passes. Activated frontend postimages pass 2,433 tests/build/selection checks. Paired native rows, full matrices, platform and P6 acceptance remain pending ([record](research/duckdb-row-source-candidate-20261027.md)) |
-| P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
+| P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | In progress on the scoped P5 automation checkpoint: the existing Worker recorder has a bounded DuckDB branch and four consumption tests. Recording generation, full matrices, platform and paired native acceptance remain unrun |
 
 ## Verification
 
@@ -742,3 +742,24 @@ keeps the pre-fix 30-selection matrix separate from the Host-only repair and
 records the concrete non-passes/reviews. ADR-0217 is accepted for this generic
 mechanism. No repository producer enables it and ADR-0218 remains unadopted;
 actual DuckDB source/reader/catalog/rows are still required.
+
+### P6 real-recording preparation, 2026-10-27
+
+The existing ignored `record_browser_mock_payloads` test now has a macOS
+DuckDB branch. It reuses the real Hosted Open/Some-lease route, existing bounded
+Document crawler and official `test-data/mock/documents/duckdb/` destination.
+Its finite extra traversal captures the fixture's four relation pages and
+three eligible Preview windows. One quoted three-table JOIN is recorded in
+the existing collect/off modes, with actual result/default/NULL and binding
+oracles. Four frontend consumption tests require those real files; missing
+recordings fail instead of silently skipping. There is no new production
+Mock mechanism, DTO, format registration or user SQL engine.
+
+This is preparation only. The recording has not executed and no generated
+payload is committed yet. A dedicated only-DuckDB Query test cohort, exact
+nonzero ignored-test listing, frozen source/pin and a bounded allowed-output
+fence are required before generation. The original tracked database remains
+unchanged; the recorder uses its existing fixed neutral temporary copy.
+Other plugins' recordings are outside this change. Source/temporary/output
+identity and hashes, four actual consumption results, remaining matrices and
+the matching final confined/native application workflow must still be recorded.
