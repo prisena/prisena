@@ -19,6 +19,10 @@ interfaces are still experimental.
   dual privacy, explicit mapped endpoints and no fallback. The new GSS listener,
   shared server resources, coexistence and native application remain unimplemented.
 
+- Preserve the original case of evidence chips, including quoted SQL table
+  bindings and producer-issued block labels. General status tags keep their
+  existing presentation.
+
 - Preserve established Workbench evidence tones when a plugin reuses a shared
   Open icon. Target-file inference now fills only an unassigned icon role;
   explicit declared structural levels keep their palette-slot precedence.

@@ -3,7 +3,7 @@
 //! The optional `native` feature selects exact public C API v1, not a system
 //! library or the Arrow-60 wrapper. Managed admission is separate from the
 //! explicitly unqualified C++ heap, RSS and physical-read volume (proposed
-//! ADR-0218). The metadata-only DuckDB development plugin selects this module;
+//! ADR-0218). The local DuckDB development plugin selects this module;
 //! paired application/native acceptance remains a separate gate.
 
 mod admission;

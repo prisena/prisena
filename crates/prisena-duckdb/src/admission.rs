@@ -472,11 +472,13 @@ impl<T> ManagedVec<T> {
         unsafe { std::slice::from_raw_parts(self.data.as_ptr(), self.len) }
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
         // SAFETY: the vector is uniquely borrowed and len elements are initialized.
         unsafe { std::slice::from_raw_parts_mut(self.data.as_ptr(), self.len) }
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn swap_remove(&mut self, index: usize) -> T {
         assert!(index < self.len);
         // SAFETY: both indexed elements are initialized; reduce len before a
