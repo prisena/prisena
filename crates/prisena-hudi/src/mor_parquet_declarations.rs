@@ -415,45 +415,342 @@ fn partition(raw: &str) -> bool {
     }
     depth <= 8
 }
+// CLOSED transport views, never public source/payment/reader constructors.
+#[derive(Clone, Copy)]
+enum InputView<'s, 'a> {
+    Whole(&'s Input<'a>),
+    Meta(&'s metadata::Input<'a>),
+}
+#[derive(Clone, Copy)]
+struct SliceView<'a> {
+    partition: &'a str,
+    base: Option<Base<'a>>,
+    logs: LogsView<'a>,
+}
+#[derive(Clone, Copy)]
+enum LogsView<'a> {
+    Whole(&'a [Log<'a>]),
+    Meta(&'a [metadata::Log<'a>]),
+}
+#[derive(Clone, Copy)]
+struct LogView<'a> {
+    source_ordinal: usize,
+    basename: &'a str,
+    frames: FramesView<'a>,
+}
+#[derive(Clone, Copy)]
+enum FramesView<'a> {
+    Whole {
+        bytes: &'a [u8],
+        frames: &'a [Frame<'a>],
+    },
+    Meta(&'a crate::log_framing::ranges::OwnedMetadata),
+}
+#[derive(Clone, Copy)]
+enum FrameView<'a> {
+    Whole(&'a Frame<'a>),
+    Meta(crate::log_framing::ranges::FrameView<'a>),
+}
+#[derive(Clone, Copy)]
+enum HeaderView<'a> {
+    Whole(Header<'a>),
+    Meta(crate::log_framing::ranges::HeaderView<'a>),
+}
+#[derive(Clone, Copy)]
+struct HeaderText<'a> {
+    raw: HeaderView<'a>,
+    text: &'a str,
+}
+#[derive(Clone, Copy)]
+struct CoreCandidate<'a> {
+    slice: usize,
+    source_ordinal: usize,
+    frame_ordinal: usize,
+    base_instant: &'a str,
+    block_instant: &'a str,
+    schema: Option<HeaderText<'a>>,
+    frame: FrameView<'a>,
+    instant_header: HeaderView<'a>,
+}
+impl<'s, 'a> InputView<'s, 'a> {
+    fn is_meta(self) -> bool {
+        matches!(self, Self::Meta(_))
+    }
+    fn profile(self) -> TimelineProfile {
+        match self {
+            Self::Whole(i) => i.profile,
+            Self::Meta(i) => i.profile,
+        }
+    }
+    fn instants(self) -> &'a [InstantDeclaration<'a>] {
+        match self {
+            Self::Whole(i) => i.instants,
+            Self::Meta(i) => i.instants,
+        }
+    }
+    fn slices_len(self) -> usize {
+        match self {
+            Self::Whole(i) => i.slices.len(),
+            Self::Meta(i) => i.slices.len(),
+        }
+    }
+    fn slices(self) -> impl Iterator<Item = SliceView<'a>> {
+        let (whole, meta) = match self {
+            Self::Whole(i) => (Some(i.slices), None),
+            Self::Meta(i) => (None, Some(i.slices)),
+        };
+        whole
+            .into_iter()
+            .flat_map(|s| {
+                s.iter().map(|s| SliceView {
+                    partition: s.partition,
+                    base: s.base,
+                    logs: LogsView::Whole(s.logs),
+                })
+            })
+            .chain(meta.into_iter().flat_map(|s| {
+                s.iter().map(|s| SliceView {
+                    partition: s.partition,
+                    base: s.base,
+                    logs: LogsView::Meta(s.logs),
+                })
+            }))
+    }
+}
+impl<'a> LogsView<'a> {
+    fn len(self) -> usize {
+        match self {
+            Self::Whole(l) => l.len(),
+            Self::Meta(l) => l.len(),
+        }
+    }
+    fn iter(self) -> impl Iterator<Item = LogView<'a>> {
+        let (whole, meta) = match self {
+            Self::Whole(l) => (Some(l), None),
+            Self::Meta(l) => (None, Some(l)),
+        };
+        whole
+            .into_iter()
+            .flat_map(|l| {
+                l.iter().map(|l| LogView {
+                    source_ordinal: l.source_ordinal,
+                    basename: l.basename,
+                    frames: FramesView::Whole {
+                        bytes: l.bytes,
+                        frames: l.frames,
+                    },
+                })
+            })
+            .chain(meta.into_iter().flat_map(|l| {
+                l.iter().map(|l| LogView {
+                    source_ordinal: l.source_ordinal,
+                    basename: l.basename,
+                    frames: FramesView::Meta(l.metadata),
+                })
+            }))
+    }
+}
+impl<'a> FramesView<'a> {
+    fn len(self) -> usize {
+        match self {
+            Self::Whole { frames, .. } => frames.len(),
+            Self::Meta(m) => m.frames(),
+        }
+    }
+    fn extent(self) -> usize {
+        match self {
+            Self::Whole { bytes, .. } => bytes.len(),
+            Self::Meta(m) => m.file_extent(),
+        }
+    }
+    fn iter(self) -> impl Iterator<Item = Option<FrameView<'a>>> {
+        let (whole, meta) = match self {
+            Self::Whole { frames, .. } => (Some(frames), None),
+            Self::Meta(m) => (None, Some(m)),
+        };
+        whole
+            .into_iter()
+            .flat_map(|f| f.iter().map(|f| Some(FrameView::Whole(f))))
+            .chain(
+                meta.into_iter()
+                    .flat_map(|m| (0..m.frames()).map(move |i| m.frame(i).map(FrameView::Meta))),
+            )
+    }
+}
+impl<'a> FrameView<'a> {
+    fn kind(self) -> BlockType {
+        match self {
+            Self::Whole(f) => f.block_type(),
+            Self::Meta(f) => f.block_type(),
+        }
+    }
+    fn range(self) -> std::ops::Range<usize> {
+        match self {
+            Self::Whole(f) => f.wire().range(),
+            Self::Meta(f) => f.wire_range(),
+        }
+    }
+    fn headers_len(self) -> usize {
+        match self {
+            Self::Whole(f) => f.headers().len(),
+            Self::Meta(f) => f.headers().len(),
+        }
+    }
+    fn headers(self) -> impl Iterator<Item = HeaderView<'a>> {
+        let (whole, meta) = match self {
+            Self::Whole(f) => (Some(f), None),
+            Self::Meta(f) => (None, Some(f)),
+        };
+        whole
+            .into_iter()
+            .flat_map(|f| f.headers().map(HeaderView::Whole))
+            .chain(
+                meta.into_iter()
+                    .flat_map(|f| f.headers().map(HeaderView::Meta)),
+            )
+    }
+    fn header(self, key: HeaderKey) -> Option<HeaderView<'a>> {
+        self.headers().find(|h| h.key() == key)
+    }
+}
+impl<'a> HeaderView<'a> {
+    fn key(self) -> HeaderKey {
+        match self {
+            Self::Whole(h) => h.key(),
+            Self::Meta(h) => h.key(),
+        }
+    }
+    fn len(self) -> usize {
+        match self {
+            Self::Whole(h) => h.text().len(),
+            Self::Meta(h) => h.bytes().len(),
+        }
+    }
+    fn text<E, C: FnMut() -> Result<(), E>>(
+        self,
+        m: &mut Meter<C>,
+    ) -> Result<HeaderText<'a>, Error<E>> {
+        let text = match self {
+            Self::Whole(h) => h.text(),
+            Self::Meta(h) => {
+                // All per-value/aggregate limits precede this call. The range
+                // framer already checks UTF8; repeat safely under THIS meter.
+                m.charge(add(h.bytes().len(), 1)?)?;
+                std::str::from_utf8(h.bytes())
+                    .map_err(|_| refuse(Refusal::HeaderProfile, None, None, None))?
+            }
+        };
+        Ok(HeaderText { raw: self, text })
+    }
+}
+fn frame_coverage<E, C: FnMut() -> Result<(), E>>(
+    log: LogView<'_>,
+    frame: FrameView<'_>,
+    next: usize,
+    fi: usize,
+    m: &mut Meter<C>,
+) -> Result<bool, Error<E>> {
+    match (log.frames, frame) {
+        (FramesView::Whole { bytes, .. }, FrameView::Whole(frame)) => {
+            let wire = frame.wire();
+            let range = wire.range();
+            Ok(!(frame.ordinal() != fi
+                || range.start != next
+                || range.end > bytes.len()
+                || range.start > range.end
+                || wire.bytes().as_ptr() != bytes[range.clone()].as_ptr()
+                || wire.bytes().len() != range.len()))
+        }
+        (FramesView::Meta(owner), FrameView::Meta(frame)) => {
+            m.charge(16)?;
+            let wire = frame.wire_range();
+            let header = frame.header_range();
+            let content = frame.content_range();
+            let footer = frame.footer_range();
+            let (prefix, prefix_bytes) = frame.captured_prefix();
+            let (trailer, trailer_bytes) = frame.captured_trailer();
+            if frame.ordinal() != fi
+                || wire.start != next
+                || wire.end > owner.file_extent()
+                || wire.start > wire.end
+                || !(wire.start <= header.start
+                    && header.start <= header.end
+                    && header.end <= content.start
+                    && content.start <= content.end
+                    && content.end <= footer.start
+                    && footer.start <= footer.end
+                    && footer.end <= wire.end)
+                || prefix != (wire.start..content.start)
+                || trailer != (content.end..wire.end)
+                || prefix_bytes.len() != prefix.len()
+                || trailer_bytes.len() != trailer.len()
+            {
+                return Ok(false);
+            }
+            for h in frame.headers() {
+                m.charge(12)?;
+                let hr = h.wire_range();
+                let value = h.value_range();
+                if !(header.start <= hr.start
+                    && hr.start <= value.start
+                    && value.start <= value.end
+                    && value.end <= hr.end
+                    && hr.end <= header.end)
+                    || h.bytes().len() != value.len()
+                {
+                    return Ok(false);
+                }
+                let a = value.start - prefix.start;
+                let z = value.end - prefix.start;
+                if h.bytes().as_ptr() != prefix_bytes[a..z].as_ptr() {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 fn preflight<'a, E, C: FnMut() -> Result<(), E>>(
-    input: &Input<'a>,
+    input: InputView<'_, 'a>,
     l: &Limits,
     m: &mut Meter<C>,
 ) -> Result<Stats<'a>, Error<E>> {
-    bound(input.instants.len(), l.timeline, Axis::Timeline)?;
-    bound(input.slices.len(), l.slices, Axis::Slices)?;
-    if input.slices.is_empty() {
+    bound(input.instants().len(), l.timeline, Axis::Timeline)?;
+    bound(input.slices_len(), l.slices, Axis::Slices)?;
+    if input.slices_len() == 0 {
         return Err(refuse(Refusal::MissingBase, None, None, None));
     }
     let mut s = Stats {
-        slices: input.slices.len(),
+        slices: input.slices_len(),
         ..Stats::default()
     };
-    for slice in input.slices {
+    for slice in input.slices() {
         m.charge(1)?;
         s.logs = add(s.logs, slice.logs.len())?;
         bound(s.logs, l.logs, Axis::Logs)?;
-        for log in slice.logs {
+        for log in slice.logs.iter() {
             m.charge(1)?;
             s.frames = add(s.frames, log.frames.len())?;
             bound(s.frames, l.frames, Axis::Frames)?;
-            s.log_bytes = add(s.log_bytes, log.bytes.len())?;
+            s.log_bytes = add(s.log_bytes, log.frames.extent())?;
             bound(s.log_bytes, l.log_bytes, Axis::LogBytes)?;
         }
     }
     Ok(s)
 }
 fn timeline<'a, E, C: FnMut() -> Result<(), E>>(
-    input: &Input<'a>,
+    input: InputView<'_, 'a>,
     l: &Limits,
     m: &mut Meter<C>,
     s: &mut Stats<'a>,
 ) -> Result<(), Error<E>> {
-    if input.profile != TimelineProfile::Table6Layout1 {
+    if input.profile() != TimelineProfile::Table6Layout1 {
         return Err(refuse(Refusal::Profile, None, None, None));
     }
     let mut latest = None;
-    for (i, d) in input.instants.iter().copied().enumerate() {
+    for (i, d) in input.instants().iter().copied().enumerate() {
         m.charge(1)?;
         // Major compaction completes as COMMIT. Filename-only input cannot
         // distinguish it from an ordinary commit: reject ALL commit actions.
@@ -482,7 +779,7 @@ fn timeline<'a, E, C: FnMut() -> Result<(), E>>(
         }
         let mut completed = d.state() == InstantState::Completed;
         let mut earlier = false;
-        for (j, other) in input.instants.iter().copied().enumerate() {
+        for (j, other) in input.instants().iter().copied().enumerate() {
             m.charge(1)?;
             if m.equal(time, other.requested().as_str())? {
                 if j < i && other.state() == d.state() {
@@ -511,12 +808,12 @@ enum Completion {
     Unknown,
 }
 fn completion<E, C: FnMut() -> Result<(), E>>(
-    input: &Input<'_>,
+    input: InputView<'_, '_>,
     time: &str,
     m: &mut Meter<C>,
 ) -> Result<Completion, Error<E>> {
     let mut found = Completion::Unknown;
-    for d in input.instants {
+    for d in input.instants() {
         m.charge(1)?;
         if m.equal(time, d.requested().as_str())? {
             if d.state() == InstantState::Completed {
@@ -528,16 +825,16 @@ fn completion<E, C: FnMut() -> Result<(), E>>(
     Ok(found)
 }
 fn identities<E, C: FnMut() -> Result<(), E>>(
-    input: &Input<'_>,
+    input: InputView<'_, '_>,
     m: &mut Meter<C>,
 ) -> Result<(), Error<E>> {
     // At most MAX_SLICES+MAX_LOGS occurrences. All scalar pairs are prepaid;
     // no HashSet, aliases of ordinary ordinals or implicit authority is made.
-    for (si, slice) in input.slices.iter().enumerate() {
+    for (si, slice) in input.slices().enumerate() {
         let base = slice
             .base
             .ok_or_else(|| refuse(Refusal::MissingBase, Some(si), None, None))?;
-        for (sj, other) in input.slices.iter().enumerate() {
+        for (sj, other) in input.slices().enumerate() {
             m.charge(1)?;
             if sj < si
                 && other
@@ -546,7 +843,7 @@ fn identities<E, C: FnMut() -> Result<(), E>>(
             {
                 return Err(refuse(Refusal::DuplicateSource, Some(si), None, None));
             }
-            for log in other.logs {
+            for log in other.logs.iter() {
                 m.charge(1)?;
                 if base.source_ordinal == log.source_ordinal {
                     return Err(refuse(Refusal::DuplicateSource, Some(si), None, None));
@@ -554,7 +851,7 @@ fn identities<E, C: FnMut() -> Result<(), E>>(
             }
         }
         for (li, log) in slice.logs.iter().enumerate() {
-            for (sj, other) in input.slices.iter().enumerate() {
+            for (sj, other) in input.slices().enumerate() {
                 m.charge(1)?;
                 for (lj, prior) in other.logs.iter().enumerate() {
                     m.charge(1)?;
@@ -586,8 +883,8 @@ fn envelope<E, C: FnMut() -> Result<(), E>>(
     ]);
     Ok(n > 0 && usize::try_from(n).is_ok_and(|n| n <= bytes.len() - 12))
 }
-fn pass<'a, E, C, V>(
-    input: &Input<'a>,
+fn pass_view<'a, E, C, V>(
+    input: InputView<'_, 'a>,
     l: &Limits,
     m: &mut Meter<C>,
     deliver: bool,
@@ -595,14 +892,14 @@ fn pass<'a, E, C, V>(
 ) -> Result<Stats<'a>, Error<E>>
 where
     C: FnMut() -> Result<(), E>,
-    V: FnMut(Candidate<'a>) -> Result<(), E>,
+    V: FnMut(CoreCandidate<'a>) -> Result<(), Error<E>>,
 {
     m.charge(1)?;
     let mut s = preflight(input, l, m)?;
     timeline(input, l, m, &mut s)?;
     identities(input, m)?;
-    let mut writer_schema: Option<Header<'a>> = None;
-    for (si, slice) in input.slices.iter().enumerate() {
+    let mut writer_schema: Option<HeaderText<'a>> = None;
+    for (si, slice) in input.slices().enumerate() {
         m.charge(1)?;
         bound(slice.partition.len(), MAX_PARTITION, Axis::TextBytes)?;
         text(&mut s, slice.partition.len(), l)?;
@@ -634,7 +931,7 @@ where
         if completion(input, base_parts.instant, m)? != Completion::Completed {
             return Err(refuse(Refusal::BaseUncompleted, Some(si), None, None));
         }
-        for prior in &input.slices[..si] {
+        for prior in input.slices().take(si) {
             m.charge(1)?;
             let Some(prior_base) = prior.base else {
                 return Err(refuse(Refusal::MissingBase, Some(si), None, None));
@@ -682,25 +979,22 @@ where
                 }
             }
             prior_log = Some(parts);
-            if log.frames.is_empty() {
+            if log.frames.len() == 0 {
                 return Err(refuse(Refusal::EmptyLog, Some(si), Some(li), None));
             }
             let mut next = 0;
-            for (fi, frame) in log.frames.iter().copied().enumerate() {
+            for (fi, frame) in log.frames.iter().enumerate() {
                 m.charge(1)?;
-                let wire = frame.wire();
-                let range = wire.range();
-                if frame.ordinal() != fi
-                    || range.start != next
-                    || range.end > log.bytes.len()
-                    || range.start > range.end
-                    || wire.bytes().as_ptr() != log.bytes[range.clone()].as_ptr()
-                    || wire.bytes().len() != range.len()
-                {
+                let frame = frame
+                    .ok_or_else(|| refuse(Refusal::FrameCoverage, Some(si), Some(li), Some(fi)))?;
+                let range = frame.range();
+                if !frame_coverage(log, frame, next, fi, m)? {
                     return Err(refuse(Refusal::FrameCoverage, Some(si), Some(li), Some(fi)));
                 }
                 next = range.end;
-                if frame.block_type() != BlockType::ParquetData {
+                if frame.kind() != BlockType::ParquetData
+                    && !(input.is_meta() && frame.kind() == BlockType::Delete)
+                {
                     return Err(refuse(Refusal::BlockType, Some(si), Some(li), Some(fi)));
                 }
                 for header in frame.headers() {
@@ -711,8 +1005,7 @@ where
                 }
                 m.charge(add(
                     frame
-                        .headers()
-                        .len()
+                        .headers_len()
                         .checked_mul(2)
                         .ok_or(Error::Arithmetic)?,
                     2,
@@ -720,23 +1013,31 @@ where
                 let instant_header = frame
                     .header(HeaderKey::InstantTime)
                     .ok_or_else(|| refuse(Refusal::MissingInstant, Some(si), Some(li), Some(fi)))?;
-                let schema = frame
-                    .header(HeaderKey::Schema)
-                    .ok_or_else(|| refuse(Refusal::MissingSchema, Some(si), Some(li), Some(fi)))?;
-                let time = instant_header.text();
-                bound(time.len(), MAX_INSTANT, Axis::TextBytes)?;
-                text(&mut s, time.len(), l)?;
+                let schema_header = frame.header(HeaderKey::Schema);
+                if schema_header.is_none() && frame.kind() != BlockType::Delete {
+                    return Err(refuse(Refusal::MissingSchema, Some(si), Some(li), Some(fi)));
+                }
+                let time_len = instant_header.len();
+                bound(time_len, MAX_INSTANT, Axis::TextBytes)?;
+                text(&mut s, time_len, l)?;
+                let time = instant_header.text(m)?.text;
                 m.charge(add(time.len(), 1)?)?;
                 if !instant(time) {
                     return Err(refuse(Refusal::InstantSyntax, Some(si), Some(li), Some(fi)));
                 }
-                bound(schema.text().len(), l.schema_bytes, Axis::SchemaBytes)?;
-                s.schema_bytes = add(s.schema_bytes, schema.text().len())?;
-                bound(s.schema_bytes, l.total_schema_bytes, Axis::TotalSchemaBytes)?;
-                text(&mut s, schema.text().len(), l)?;
-                if schema.text().is_empty() {
-                    return Err(refuse(Refusal::MissingSchema, Some(si), Some(li), Some(fi)));
-                }
+                let schema = if let Some(raw) = schema_header {
+                    bound(raw.len(), l.schema_bytes, Axis::SchemaBytes)?;
+                    s.schema_bytes = add(s.schema_bytes, raw.len())?;
+                    bound(s.schema_bytes, l.total_schema_bytes, Axis::TotalSchemaBytes)?;
+                    text(&mut s, raw.len(), l)?;
+                    let schema = raw.text(m)?;
+                    if schema.text.is_empty() {
+                        return Err(refuse(Refusal::MissingSchema, Some(si), Some(li), Some(fi)));
+                    }
+                    Some(schema)
+                } else {
+                    None
+                };
                 if m.compare(time, base_parts.instant)? != Ordering::Greater {
                     return Err(refuse(
                         Refusal::BlockBeforeBase,
@@ -753,7 +1054,11 @@ where
                     return Err(refuse(Refusal::BlockOrder, Some(si), Some(li), Some(fi)));
                 }
                 prior_time = Some(time);
-                if !envelope(frame.content().bytes(), m)? {
+                // Whole transport retains the envelope at its original phase.
+                // Meta has NO body accessor and explicitly defers this to W.
+                if let FrameView::Whole(frame) = frame
+                    && !envelope(frame.content().bytes(), m)?
+                {
                     return Err(refuse(
                         Refusal::ParquetEnvelope,
                         Some(si),
@@ -780,12 +1085,19 @@ where
                     }
                     Completion::Completed => {}
                 }
-                if let Some(first) = writer_schema {
-                    if !m.equal(first.text(), schema.text())? {
-                        return Err(refuse(Refusal::SchemaChanged, Some(si), Some(li), Some(fi)));
+                if let Some(schema) = schema {
+                    if let Some(first) = writer_schema {
+                        if !m.equal(first.text, schema.text)? {
+                            return Err(refuse(
+                                Refusal::SchemaChanged,
+                                Some(si),
+                                Some(li),
+                                Some(fi),
+                            ));
+                        }
+                    } else {
+                        writer_schema = Some(schema);
                     }
-                } else {
-                    writer_schema = Some(schema);
                 }
                 candidates = add(candidates, 1)?;
                 if candidates > 1 {
@@ -799,25 +1111,68 @@ where
                 s.candidate_blocks = add(s.candidate_blocks, 1)?;
                 if deliver {
                     m.charge(1)?;
-                    visitor(Candidate {
+                    visitor(CoreCandidate {
                         slice: si,
                         source_ordinal: log.source_ordinal,
                         frame_ordinal: fi,
                         base_instant: base_parts.instant,
                         block_instant: time,
-                        writer_schema: schema,
-                        content: frame.content(),
-                    })
-                    .map_err(Error::Visitor)?;
+                        schema,
+                        frame,
+                        instant_header,
+                    })?;
                 }
             }
-            if next != log.bytes.len() {
+            if next != log.frames.extent() {
                 return Err(refuse(Refusal::FrameCoverage, Some(si), Some(li), None));
             }
         }
     }
     Ok(s)
 }
+fn pass<'a, E, C, V>(
+    input: &Input<'a>,
+    l: &Limits,
+    m: &mut Meter<C>,
+    deliver: bool,
+    visitor: &mut V,
+) -> Result<Stats<'a>, Error<E>>
+where
+    C: FnMut() -> Result<(), E>,
+    V: FnMut(Candidate<'a>) -> Result<(), E>,
+{
+    pass_view(
+        InputView::Whole(input),
+        l,
+        m,
+        deliver,
+        &mut |c| match (c.frame, c.schema) {
+            (
+                FrameView::Whole(frame),
+                Some(HeaderText {
+                    raw: HeaderView::Whole(schema),
+                    ..
+                }),
+            ) => visitor(Candidate {
+                slice: c.slice,
+                source_ordinal: c.source_ordinal,
+                frame_ordinal: c.frame_ordinal,
+                base_instant: c.base_instant,
+                block_instant: c.block_instant,
+                writer_schema: schema,
+                content: frame.content(),
+            })
+            .map_err(Error::Visitor),
+            _ => Err(refuse(
+                Refusal::FrameCoverage,
+                Some(c.slice),
+                None,
+                Some(c.frame_ordinal),
+            )),
+        },
+    )
+}
+
 /// Full validation only, no caller output; no heap constructor exists.
 pub fn measure<'a, E>(
     input: &Input<'a>,
@@ -874,3 +1229,6 @@ pub fn visit<'a, E>(
 #[cfg(test)]
 #[path = "mor_parquet_declarations_tests.rs"]
 mod tests;
+
+#[path = "mor_metadata_declarations.rs"]
+pub mod metadata;

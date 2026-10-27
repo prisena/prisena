@@ -65,11 +65,11 @@
     },
     {
       "path": "crates/prisena-hudi/MOR_PARQUET_DECLARATIONS.md",
-      "sha256": "c845d01975db61d47c4bb7bdb0f912f352c8cc98b619ec79e0b652124875d179"
+      "sha256": "0d8366d341430bfcb7e88073d95063cb00606675a8edb9a731d3c2ec09e00f07"
     },
     {
       "path": "crates/prisena-hudi/README.md",
-      "sha256": "1607a66874dc0023d0fb808a0485ba9c7e9a9d82f83b4684a7541c143971b0b6"
+      "sha256": "84a22e881242afadfec2a3b41f683448ad826016a56abdafd9843df63679a885"
     },
     {
       "path": "crates/prisena-hudi/TIMELINE.md",
@@ -540,8 +540,20 @@
       "sha256": "f9188da206e25d7ff38f1f51b4d938c0429af2b84d3f37d7f9b7380d4d926fdd"
     },
     {
-      "path": "crates/prisena-hudi/src/mor_parquet_declarations.rs",
+      "path": "crates/prisena-hudi/src/mor_metadata_declarations.rs",
+      "sha256": "37074e788744143644eda454c64b0dfb4811d87e899baf341604508064f95b5e"
+    },
+    {
+      "path": "crates/prisena-hudi/src/mor_metadata_declarations_tests.rs",
+      "sha256": "c40eb5e41a39819cb23355a72d87caf6f3dfa0bce17deb606cec4be3a480010b"
+    },
+    {
+      "path": "crates/prisena-hudi/src/mor_metadata_whole_oracle.rs",
       "sha256": "ac2aa5b084ea309b94f6007d9f93d916cc1db6f7159faf5fd6391bddda4caf7f"
+    },
+    {
+      "path": "crates/prisena-hudi/src/mor_parquet_declarations.rs",
+      "sha256": "5038711ab381704c071cb971c24423a788b539cce64d54016c7fa14999b03e37"
     },
     {
       "path": "crates/prisena-hudi/src/mor_parquet_declarations_tests.rs",
@@ -672,5 +684,21 @@
   "currentIntegratedResults": {
     "status": "UNCOMPILED_UNRUN: inventory/fixture verification only; new16schema cases and complete current Rust gates pending",
     "nativeRowAuthority": false
+  },
+  "metadataOnlyDeclarationsIntegration": {
+    "baseCommit": "8e4fe3cd2549a8dccd39893f536a2a8acda10b89",
+    "previousSourceRecordSha256": "7e6ef53d80c7697fad2834eae7e021198cf4211757104fc88cd460aea5e13bff",
+    "packetDeliverySha256": "5271616b99dddefde35acd09dee170cf81477043118ef08170493e9940c892ae",
+    "packetPatchSha256": "a3cbc55a92e8426cb38e1009fe51324b6c20784396af9c3662dd5f406555af77",
+    "changedRuntime": [
+      "crates/prisena-hudi/src/mor_parquet_declarations.rs"
+    ],
+    "addedRuntimeAndTests": [
+      "crates/prisena-hudi/src/mor_metadata_declarations.rs",
+      "crates/prisena-hudi/src/mor_metadata_declarations_tests.rs",
+      "crates/prisena-hudi/src/mor_metadata_whole_oracle.rs"
+    ],
+    "priorWholeTestsUnchangedSha256": "ea0b50bd306d926fd6462d080bcfdd8cbcdf5e58b93a4c344856e168aff27c04",
+    "qualification": "Source integration and CURRENT hashes only; all shared-core/metadata/current Rust tests UNCOMPILED/UNRUN. Original 2f6cc97b qualification retains its exact old source. No native body/source/PW/rows authority."
   }
 }

@@ -67,3 +67,50 @@ a512-byte UTF-8 bound. It returns borrowed ordinary declarations, with no heap,
 I/O, source authority or proof token. The caller prepays at most eight bounded
 name scans plus fixed work, and retains its aggregate count/work/namespace
 limits. The two additional getter cases also passed in that run.
+
+
+## Metadata-only mixed declarations: current uncompiled candidate
+
+The current source adds `mor_parquet_declarations::metadata::{Input, Slice,
+Log, Kind, Candidate, Stats, storage_quote, measure, visit}` over actual borrowed
+`log_framing::ranges::OwnedMetadata`. One closed private Whole/Meta core handles
+timeline, positive completion, names, ordering, aggregate bounds and selection.
+The original Whole public types, errors, limits and measure/visit bodies remain
+exact; its full-byte pointer/EOF and Parquet envelope checks remain in the Whole
+adapter. The prior `2f6cc97b` result above belongs to that prior source. The shared
+refactor, 14 new metadata cases, unchanged 23 Whole tests and additional cfg-test-
+only pinned-original 23 tests are UNCOMPILED/UNRUN at the current combined source.
+
+A metadata Log borrows actual owned prefix/trailer/header bytes. Its Candidate
+contains ordinary source/frame ordinals, base/block instants, original captured
+Instant/Schema HeaderViews and a declared content Range, never body bytes, Span
+or Frame. `Stats::declared_log_extent_bytes` sums declared file extents, not
+requested/delivered Metadata/Data. Actual I/O facts remain with the same range
+Usage and SDK account. No whole-log buffer with missing or zero-filled bodies
+is constructed. The semantic heap quote is zero and excludes the full retained
+OwnedMetadata capacities, native Plan slots, callbacks/errors and original P/W.
+
+Meta permits type 5 Parquet or type 1 dedicated Delete with only InstantTime and
+Schema headers. Parquet requires nonempty Schema; Delete may omit it. A present
+Delete Schema is a bounded original TABLE declaration, never the dedicated Avro
+DeleteRecordList writer schema. Present eligible schema headers must agree
+literally; absent Delete headers remain absent. At most one eligible candidate
+per slice counts both kinds, so same-slice Data+Delete and all multiple eligible
+blocks refuse. All inputs validate and the complete replay is prepaid before
+the first visitor. Pending/future skips retain the same work meter; original
+checkpoint/visitor E stops immediately without conversion.
+
+Metadata selection does not validate content version, Kryo/Avro, PAR1/footer/
+pages/values, keys, deletion or output rows. In particular an unread version-2
+Delete body is indistinguishable here from version 3. The future real W caller
+must repeat whole framing/profile/header/completion/schema/source correspondence,
+then checked type-5 payload admission or dedicated type-1 V3 typed records before
+merge/output. The old Whole API remains Parquet-only. Typed-empty planning need
+not read Data; it also makes no claim that unread Data is valid.
+
+The new cases use original log 09 (expected 14 callbacks / 2,985 metadata bytes,
+Schema [59,2965), unread content [2973,11856)) and original Delete log 03 (table
+Schema [34,863), Instant [871,888), unread content [896,1086)). Their original
+fixtures/license/provenance are reused unchanged. Range calculations and direct
+format/hash checks are source facts only; Rust, allocation/error-prefix execution
+and native source/payment/row gates remain pending.

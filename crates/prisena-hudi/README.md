@@ -21,7 +21,11 @@ The only production dependency is the local neutral `prisena-json` leaf.
 
 The current MOR assembly additionally imports borrowed inner writer-schema
 admission, metadata-only range framing, [dedicated Delete V3 declarations](DELETE_V3.md)
-and typed dedicated-delete selection. These combined sources and all new tests
+and typed dedicated-delete selection. It now also adds the distinct
+[metadata-only mixed Parquet/Delete declaration view](MOR_PARQUET_DECLARATIONS.md#metadata-only-mixed-declarations-current-uncompiled-candidate)
+over actual captured range metadata, using one private Whole/Meta semantic core.
+That view has no body accessor and defers all payload/version/row admission to W.
+These combined sources, the refactored Whole path and all new tests
 are UNCOMPILED/UNRUN; prior `2f6cc97b` results retain their original source.
 [The import record](checks/mor_integration/SOURCE_IMPORTS.json) binds the immutable
 prepared inputs. No native MOR caller or snapshot/row capability is admitted.
