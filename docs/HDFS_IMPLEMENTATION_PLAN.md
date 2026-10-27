@@ -115,6 +115,20 @@ SASL privacy, closed loading/default/KDC paths, native funding or application
 behavior; the actual macOS build includes unqualified system-Kerberos framework
 linkage. Task804, Stage C and all application stages remain unfinished. A later authentic-SASL draft is uncommitted and unqualified: historical normal records lack final artifact binding and no sanitizer fixture run is recorded. The sub-agent's abnormal-sequence validation was stopped by platform safety review and has not been retried. Owned fixture runtime/temporary credentials are absent; incomplete historical cleanup timing remains a gap. This interruption is not a passed check or an application result.
 
+The [loading-only derivative](../spikes/hdfs-credential-kernel/loading/README.md)
+now reconstructs the exact predecessor and a two-file configure policy removing
+macOS CCAPI/API default selection and its Apple Kerberos framework dependency.
+Complete 4,869-entry source/mode/exact-patch checks and three public immutable-
+profile/context/image groups pass in a fresh normal-only cohort; parent replay
+checks all five actual loaded MIT library hashes and 190 installed entries.
+The public adapter is compiled separately, and the built GSS private adapter,
+authentication, GSS/SASL and HDFS are not exercised. Older GSS/sanitizer results
+do not qualify these new artifacts. KCM/Mach/cache/plugin/export/network/default
+closure, native allocation/drain, relocatable signed bundle and coherent
+Reader/Host/source/application qualification remain open. This removes one
+observed dependency in an isolated component, not Stage B/C completion or a
+retry of the interrupted validation.
+
 The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
 allocation-free borrowed framing/schema/count checks before any downstream
 materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
