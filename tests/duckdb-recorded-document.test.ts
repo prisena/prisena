@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Table } from "apache-arrow";
 import { browserMockDocumentQueryRun } from "../src/api/browserMockDocuments";
 import { validateWire } from "../src/api/wire";
+import { decodeQueryRunPayload } from "../src/api/tabularPayload";
 import { validateFormatJobResultEnvelope } from "../src/generated/wire/validators";
 import type { DocumentPage, DocumentValue } from "../src/types";
 import { recordedDocument, recordedOverview, recordedPage, recordedRows } from "./documentFixtures";
@@ -90,11 +91,22 @@ test("the same recorded JOIN replays real Results, envelope and evidence in coll
   if (!query) throw new Error("The real DuckDB recording must contain the shared Query runs");
   expect(query.partial).toBeUndefined();
   expect(query.notKept).toBeUndefined();
+  const nativeTarget = validateWire(recording.queryEnvelope("collect"), validateFormatJobResultEnvelope, "real DuckDB Query envelope").queryRun?.target;
+  expect(nativeTarget).toBeDefined();
   for (const runtimeMetrics of ["collect", "off"] as const) {
     const envelope = validateWire(recording.queryEnvelope(runtimeMetrics), validateFormatJobResultEnvelope, "real DuckDB Query envelope");
     expect(envelope.queryRun?.functionId).toBe("duckdb.query");
     expect(envelope.queryRun?.worker.workerGroupId).toBe("prisena.plugin.duckdb.v1");
-    expect(envelope.queryRun?.target.revision).toBe(overview.sourceRevision);
+    // The envelope uses the SDK's safe wire Revision ID; the frame and
+    // evidence retain the original source Revision. Validate both bindings
+    // through their existing decoders instead of treating the IDs as equal.
+    expect(envelope.queryRun?.target.targetKind).toBe(overview.targetKind);
+    expect(envelope.queryRun?.target).toEqual(nativeTarget);
+    const result = decodeQueryRunPayload(recording.queryFrame(runtimeMetrics), {
+      runId: envelope.workerJobId, sql: query.sql, targetRevision: overview.sourceRevision,
+    });
+    expect(result.header.targetRevision).toBe(overview.sourceRevision);
+    expect(result.table.numRows).toBe(3);
     const run = await browserMockDocumentQueryRun(overview, {
       runId: `duckdb-recorded-${runtimeMetrics}`, sql: query.sql, durationMs: 0, captureProfile: { runtimeMetrics },
     });

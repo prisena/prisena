@@ -1,0 +1,215 @@
+{
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "pluginId": "duckdb",
+  "source": "test-data/duckdb-metadata-small.duckdb",
+  "open": "open.json",
+  "classes": {
+    "duckdb.catalog": "retainedProjection",
+    "duckdb.preview": "liveRead"
+  },
+  "projections": [
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "schemas",
+        "offset": 0
+      },
+      "file": "projection-000.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "tables",
+        "schema": 0,
+        "offset": 0
+      },
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "table",
+        "table": 0
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "columns",
+        "table": 0,
+        "offset": 0
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraints",
+        "table": 0,
+        "offset": 0
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraint",
+        "table": 0,
+        "constraint": 0,
+        "offset": 0
+      },
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraint",
+        "table": 0,
+        "constraint": 1,
+        "offset": 0
+      },
+      "file": "projection-007.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "table",
+        "table": 1
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "columns",
+        "table": 1,
+        "offset": 0
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraints",
+        "table": 1,
+        "offset": 0
+      },
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraint",
+        "table": 1,
+        "constraint": 0,
+        "offset": 0
+      },
+      "file": "projection-012.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraint",
+        "table": 1,
+        "constraint": 1,
+        "offset": 0
+      },
+      "file": "projection-013.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "tables",
+        "schema": 1,
+        "offset": 0
+      },
+      "file": "projection-014.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "table",
+        "table": 2
+      },
+      "file": "projection-015.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "columns",
+        "table": 2,
+        "offset": 0
+      },
+      "file": "projection-017.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "constraints",
+        "table": 2,
+        "offset": 0
+      },
+      "file": "projection-018.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "tables",
+        "schema": null,
+        "offset": 0
+      },
+      "file": "projection-019.json"
+    },
+    {
+      "functionId": "duckdb.catalog",
+      "request": {
+        "section": "table",
+        "table": 3
+      },
+      "file": "projection-020.json"
+    }
+  ],
+  "rows": [
+    {
+      "functionId": "duckdb.preview",
+      "request": {
+        "table": 0
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-003.bin"
+    },
+    {
+      "functionId": "duckdb.preview",
+      "request": {
+        "table": 1
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-009.bin"
+    },
+    {
+      "functionId": "duckdb.preview",
+      "request": {
+        "table": 2
+      },
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-016.bin"
+    }
+  ],
+  "query": {
+    "sql": "SELECT c.\"id\" AS \"编号\", p.\"label\", c.\"note\", d.\"value\"\nFROM \"main\".\"子\"\"δ\" AS c\nJOIN \"main\".\"parent\" AS p ON c.\"a\" = p.\"a\" AND c.\"b\" = p.\"b\"\nLEFT JOIN \"模式\"\"catalog\".\"data\" AS d ON c.\"id\" = d.\"id\"\nORDER BY c.\"id\";\n",
+    "collect": {
+      "file": "query-run.bin",
+      "envelope": "query-envelope.json",
+      "evidence": "query-evidence.bin"
+    },
+    "off": {
+      "file": "query-off-run.bin",
+      "envelope": "query-off-envelope.json",
+      "evidence": "query-off-evidence.bin"
+    }
+  }
+}
