@@ -125,10 +125,26 @@ Metadata-only and append-only stages are intermediate. Writing, remote access,
 catalogs and default-product inclusion remain outside that work. Its pure metadata protocols and current
 official-writer fixture/identity comparisons are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
-`paimon-development.json` now selects the intermediate metadata-only declaration
-and retained Document. [Scoped local metadata acceptance](research/paimon-metadata-native-acceptance-20261026.md)
-is complete at `aa5f78ce`; no official core/provider or logical-row reader is
-adopted. Preview/Query and final read-only acceptance remain incomplete.
+`paimon-development.json` selects Open, Metadata Preview, finite logical Data
+Preview and Query through five Functions. Metadata has [fresh scoped native acceptance](research/paimon-metadata-main-integration-acceptance-20261026.md)
+at `2af3261e`. The finite append reader has component/source-constructor, actual
+confined Worker and [paired native Query acceptance](research/paimon-append-query-native-acceptance-20261027.md)
+at `ed2a1203`, including source refusal, cancellation/recovery and resource
+retirement. Its [guide](../plugins/formats/paimon/native/README.md) owns the finite
+profile and explicit row refusals. Normal `create()` now selects finite append
+or PK admission from the captured Schema. The finite MOR profile includes typed
+partition groups, one BIGINT user sequence and admitted field-ID mappings; DV is
+restricted to unpartitioned/internal-sequence/same-Schema files with no active L0.
+The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+separates the14-gate `78af00ae`/`ade0edb7` Rust composition, wire checks and
+ordinary confined results from [paired native acceptance](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+at `4719ae70`. The listed finite P4/P5/P6 local development scope is complete,
+including the512 MiB/K1 Preview operational profile, one thread/partition and
+batch256, source refusal/recovery and Session/Run/FD/Quit lifecycle. Unsupported
+profiles remain explicit metadata-only shortfalls. This does not extend to
+remote stores, writes, catalogs, RSS guarantees or release distribution.
+Parquet remains the only default product, and no official Paimon
+core/provider is selected as an application dependency.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:
@@ -410,6 +426,15 @@ Through a direct reply on 2026-10-27, the owner accepted [ADR-0224](decisions/02
 The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) proved protected range reads on one DN. Its patched receive path is GSS-only, ordinary-client coexistence and upgrade/rollback matrices are unrun, and its Rust-to-stock-DN control does not prove ordinary-client-to-patched-DN compatibility. One-DN evidence certifies no wider topology. This choice authorizes no production deployment, cluster administration or data mutation.
 
 The owner subsequently accepted [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)'s independent stock/GSS transfer listeners, with legacy algorithms limited to the ordinary Hadoop path. Prisena keeps20-only dual privacy and no fallback, using explicit advertised-to-GSS endpoint mapping. The GSS role is READ_BLOCK-only; shared resources and actual both-listener cleanup remain required. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) owns the selected contract. No dual-listener implementation or ordinary-client compatibility has yet been verified.
+
+The owner additionally accepted [ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md)'s
+conditional long-term controlled Java-base/two-module/DataNode maintenance route.
+The [published model](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+binds exact artifacts and requires source/trust, enabled startup refusal,
+requalification and whole-unit update/rollback. These are selected requirements,
+not an implemented distribution or supported shipping JDK. Normal RFC4752 proof
+and metadata evidence remain finite; real NN/DN/ordinary coexistence and all
+application/native gates remain open.
 
 [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the recommended 20-only GSSAPI/auth-conf and HmacSHA256 block-token policy. Its new coherent 20-only qualification, exact dependencies, immutable per-owner configuration, all GSS paths, source authority/budgets/drain qualification, Connection implementation/native acceptance and handoff #760 remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select ordinary closed-file observed-witness validation, private range/final fences and finite authority/budgets. Atomic reads, leases and all-intermediate-mutation detection are not claimed. Actual source/mutation/native qualification remains open. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select distinct configuration/mount variants, native keytab/principal confirmation, scoped checks, generic explicit Open As and fresh activation witnesses. These flows are unimplemented and natively unaccepted. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select a Host-supervised per-Job role of the same binary, post-confinement credential delivery, shared HDFS aggregate funding and Host-only exit/reap receipt before Format Worker publication. The role, bounded Host acquisition, private channel, loading and actual no-KDC/native qualification remain unimplemented; this adds no current source capability. The older token-only task #769 is off the selected route, not passed. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) distinguishes policy, component proof and real native Open/live-read/SQL acceptance; no current HDFS product capability follows.
 

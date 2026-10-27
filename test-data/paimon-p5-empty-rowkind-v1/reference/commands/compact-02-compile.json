@@ -1,0 +1,32 @@
+{
+  "inputFenceBefore": "0cae2f26d4c8b82b251210ccf50edf8f7526dd5722fe665ca8a741ab8c5d9f00",
+  "inputFenceAfter": "0cae2f26d4c8b82b251210ccf50edf8f7526dd5722fe665ca8a741ab8c5d9f00",
+  "stageRunnerSha256": "24d7ae8df0ca81a95363c3ebcd840d18179d81d6f6b0ba3765c708c13780ca8d",
+  "name": "02-compile",
+  "argv": [
+    "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javac",
+    "-J-Xmx64m",
+    "-J-XX:+UseSerialGC",
+    "-J-XX:ActiveProcessorCount=1",
+    "-J-Djava.io.tmpdir=/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/tmp",
+    "-J-Duser.home=/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/home",
+    "-g:none",
+    "--release",
+    "17",
+    "-encoding",
+    "UTF-8",
+    "-cp",
+    "/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar:/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar:/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar:/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar:/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar:/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar:/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+    "-d",
+    "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/classes-v1",
+    "/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/attempt01/PaimonCompactFullMaskReference.java"
+  ],
+  "pid": 45447,
+  "exitCode": 0,
+  "seconds": 1.000213999999687,
+  "failure": null,
+  "logSha256": "e08796d732d638e420637a5a7a229c3f3675d84f892ef0ae86e4388595e993e8",
+  "logBytes": 201,
+  "freeBytesAfter": 14827520000,
+  "environmentPolicy": "minimal allowlist; no Java/classpath/proxy/cloud/Hadoop hints"
+}

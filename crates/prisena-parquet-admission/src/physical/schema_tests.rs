@@ -478,6 +478,7 @@ fn hudi_int64_decimal_keeps_original_decimal_schema_and_does_not_widen_main_flat
             prepared.schema(),
             &[0],
             &PhysicalLimits::default(),
+            crate::physical::scalar::ScalarPolicy::Original,
             &mut Work::new(100000),
             &mut control,
             PhysicalOptions::hudi_v6_cow(),

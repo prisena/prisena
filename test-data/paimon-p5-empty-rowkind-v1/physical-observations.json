@@ -1,0 +1,1351 @@
+{
+  "scope": "unchanged independent official Parquet observations with additional fixture-member mapping; original source path labels retained",
+  "uniqueParquetFiles": 14,
+  "actualPhysicalRows": 21,
+  "physicalFiles": [
+    {
+      "actualTable": "mor_all_delete",
+      "fixtureMember": "tables/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_all_delete/bucket-0/data-9f0806d2-c66b-4fd8-af70-e0435ba31bcb-0.parquet",
+      "sourceCapsule": "first",
+      "bytes": 1039,
+      "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 0,
+            "_VALUE_KIND": 0,
+            "id": 1,
+            "value": "a"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 1,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "b"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_all_delete",
+      "fixtureMember": "tables/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_all_delete/bucket-0/data-f8455ffd-ad4f-4db4-b98a-04cb1deff2e8-0.parquet",
+      "sourceCapsule": "first",
+      "bytes": 1039,
+      "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 2,
+            "_VALUE_KIND": 3,
+            "id": 1,
+            "value": "a"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 3,
+            "_VALUE_KIND": 3,
+            "id": 2,
+            "value": "b"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_all_delete",
+      "fixtureMember": "tables/mor_all_delete/bucket-0/data-22c80c1a-a96c-45f2-b5d9-e5b9f2e3afe8-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_all_delete/bucket-0/data-22c80c1a-a96c-45f2-b5d9-e5b9f2e3afe8-0.parquet",
+      "sourceCapsule": "first",
+      "bytes": 1034,
+      "sha256": "87b791b064780781feabffb02396d2b50e13add3d328758516b6c1ce6db0c68d",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 4,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "revived"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "dv_all_delete",
+      "fixtureMember": "tables/dv_all_delete/bucket-0/data-3d4214a9-7258-444b-a30f-e325e52e9629-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/dv_all_delete/bucket-0/data-3d4214a9-7258-444b-a30f-e325e52e9629-0.parquet",
+      "sourceCapsule": "first",
+      "bytes": 1039,
+      "sha256": "4474d6b8ac9e7678fe5953f658ffba0c4e8c96bd3d45f4694dc68a84bc2eb219",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 0,
+            "_VALUE_KIND": 0,
+            "id": 1,
+            "value": "a"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 1,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "b"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "dv_all_delete",
+      "fixtureMember": "tables/dv_all_delete/bucket-0/data-89e2342b-e340-45d2-a3eb-5a34f5b7bbb2-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/dv_all_delete/bucket-0/data-89e2342b-e340-45d2-a3eb-5a34f5b7bbb2-0.parquet",
+      "sourceCapsule": "first",
+      "bytes": 1039,
+      "sha256": "684066889f86948eb5e7292a3d0d565566751fff94ba2bef1ff4a51ffee056ac",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 2,
+            "_VALUE_KIND": 3,
+            "id": 1,
+            "value": "a"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 3,
+            "_VALUE_KIND": 3,
+            "id": 2,
+            "value": "b"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "dv_all_delete",
+      "fixtureMember": "tables/dv_all_delete/bucket-0/data-f32dd905-04e2-43a2-a875-8a92631e41a6-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/dv_all_delete/bucket-0/data-f32dd905-04e2-43a2-a875-8a92631e41a6-0.parquet",
+      "sourceCapsule": "first",
+      "bytes": 1034,
+      "sha256": "2c100c06c833118f11645d41faed6f13343ee5568c4fa1ae1f410d03f39b10be",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 0,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "revived"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet",
+      "sourceCapsule": "rowkinds",
+      "bytes": 1069,
+      "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 49
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 0,
+            "_VALUE_KIND": 0,
+            "id": 1,
+            "value": "before"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 1,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "delete"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet",
+      "sourceCapsule": "rowkinds",
+      "bytes": 1021,
+      "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 38
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 2,
+            "_VALUE_KIND": 2,
+            "id": 1,
+            "value": "after"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet",
+      "sourceCapsule": "rowkinds",
+      "bytes": 1021,
+      "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 38
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 3,
+            "_VALUE_KIND": 1,
+            "id": 1,
+            "value": "after"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet",
+      "sourceCapsule": "rowkinds",
+      "bytes": 1028,
+      "sha256": "242005f56af3e0bcb48e267e8e69c16b68b576c2c49f07e1a8b021dd965516c4",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 4,
+            "_VALUE_KIND": 3,
+            "id": 2,
+            "value": "delete"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "mor_rowkinds4",
+      "fixtureMember": "tables/mor_rowkinds4/bucket-0/data-f6d201c8-820c-4c98-8665-33e2c4eac8a7-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/mor_rowkinds4/bucket-0/data-f6d201c8-820c-4c98-8665-33e2c4eac8a7-0.parquet",
+      "sourceCapsule": "rowkinds",
+      "bytes": 1087,
+      "sha256": "e20841c1525053fee23cdc04e315e2a4b4254801363a9c32680ff231b04548ba",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 55
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 5,
+            "_VALUE_KIND": 0,
+            "id": 1,
+            "value": "revived-1"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 6,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "revived-2"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "dv_api_compact_fullmask",
+      "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "sourceCapsule": "compact",
+      "bytes": 1039,
+      "sha256": "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 2,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 48
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 30
+        },
+        {
+          "rowGroupRows": 2,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 2,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 1,
+            "_SEQUENCE_NUMBER": 0,
+            "_VALUE_KIND": 0,
+            "id": 1,
+            "value": "a"
+          }
+        },
+        {
+          "physicalFileOrdinal": 1,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 1,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "b"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "dv_api_compact_fullmask",
+      "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet",
+      "sourceCapsule": "compact",
+      "bytes": 1034,
+      "sha256": "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 2,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "revived"
+          }
+        }
+      ]
+    },
+    {
+      "actualTable": "dv_api_compact_fullmask",
+      "fixtureMember": "tables/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+      "originalObservedPath": "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+      "sourceCapsule": "compact",
+      "bytes": 1034,
+      "sha256": "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+      "schemaText": "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+      "fields": [
+        {
+          "name": "_KEY_id",
+          "id": 1073741823,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "_SEQUENCE_NUMBER",
+          "id": 2147483646,
+          "repetition": "REQUIRED",
+          "physical": "INT64",
+          "logical": null
+        },
+        {
+          "name": "_VALUE_KIND",
+          "id": 2147483645,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": "INTEGER(8,true)"
+        },
+        {
+          "name": "id",
+          "id": 0,
+          "repetition": "REQUIRED",
+          "physical": "INT32",
+          "logical": null
+        },
+        {
+          "name": "value",
+          "id": 1,
+          "repetition": "OPTIONAL",
+          "physical": "BINARY",
+          "logical": "STRING"
+        }
+      ],
+      "columnCodecs": [
+        {
+          "rowGroupRows": 1,
+          "column": "_KEY_id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_SEQUENCE_NUMBER",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 31
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "_VALUE_KIND",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "id",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 27
+        },
+        {
+          "rowGroupRows": 1,
+          "column": "value",
+          "codec": "UNCOMPRESSED",
+          "compressedBytes": 39
+        }
+      ],
+      "actualPhysicalRows": 1,
+      "rows": [
+        {
+          "physicalFileOrdinal": 0,
+          "values": {
+            "_KEY_id": 2,
+            "_SEQUENCE_NUMBER": 2,
+            "_VALUE_KIND": 0,
+            "id": 2,
+            "value": "revived"
+          }
+        }
+      ]
+    }
+  ]
+}

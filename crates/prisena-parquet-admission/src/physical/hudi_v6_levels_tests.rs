@@ -10,12 +10,22 @@ fn hudi_projection(text: &str, selected: &[usize]) -> Projection {
         &schema,
         selected,
         &PhysicalLimits::default(),
+        ScalarPolicy::Original,
         &mut work,
         &mut Control,
         options,
     )
     .unwrap();
-    build_with_options(&schema, selected, size, &mut work, &mut Control, options).unwrap()
+    build_with_options(
+        &schema,
+        selected,
+        size,
+        ScalarPolicy::Original,
+        &mut work,
+        &mut Control,
+        options,
+    )
+    .unwrap()
 }
 const LEGACY: &str = "message root { OPTIONAL group xs (LIST) { REPEATED group array { OPTIONAL BINARY a (UTF8); OPTIONAL INT32 b; } } }";
 const CANONICAL: &str = "message root { OPTIONAL group xs (LIST) { REPEATED group list { OPTIONAL group element { OPTIONAL BINARY a (UTF8); OPTIONAL INT32 b; } } } }";
@@ -107,6 +117,7 @@ fn all_leaf_shape_is_heap_free_profile_closed_and_projection_complete() {
                 &schema,
                 &[0],
                 &PhysicalLimits::default(),
+                ScalarPolicy::Original,
                 &mut Work::new(1_000_000),
                 &mut Control,
                 PhysicalOptions::hudi_v6_cow(),
@@ -191,6 +202,42 @@ fn hudi_canonical_list_struct_refuses_nested_annotated_repeated_and_unselected_t
             )
         });
         assert!(matches!(result, Err(PhysicalError::Unsupported(_))));
+        assert_eq!(allocation.calls, 0);
+    }
+}
+
+#[test]
+fn hudi_options_do_not_select_signed_int8_for_original_or_complete_shape_walks() {
+    let schema = SchemaDescriptor::new(Arc::new(
+        parse_message_type("message root { REQUIRED INT32 kind (INTEGER(8,true)); }").unwrap(),
+    ));
+    for complete in [false, true] {
+        let (result, allocation) = count_allocations(|| {
+            let mut work = Work::new(1_000_000);
+            if complete {
+                estimate_all(
+                    &schema,
+                    &PhysicalLimits::default(),
+                    &mut work,
+                    &mut Control,
+                    PhysicalOptions::hudi_v6_cow(),
+                )
+            } else {
+                estimate_with_options(
+                    &schema,
+                    &[0],
+                    &PhysicalLimits::default(),
+                    ScalarPolicy::Original,
+                    &mut work,
+                    &mut Control,
+                    PhysicalOptions::hudi_v6_cow(),
+                )
+            }
+        });
+        assert!(matches!(
+            result,
+            Err(PhysicalError::Unsupported("selected-scalar-type"))
+        ));
         assert_eq!(allocation.calls, 0);
     }
 }

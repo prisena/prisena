@@ -30,6 +30,7 @@ struct Ledger {
     cancel_at: Option<usize>,
     limit: Option<u64>,
     fail_next_reservation: bool,
+    last_reservation: u64,
 }
 #[derive(Clone, Default)]
 struct Control(Arc<Mutex<Ledger>>);
@@ -66,6 +67,7 @@ impl PhysicalControl for Control {
         if ledger.limit.is_some_and(|limit| next > limit) {
             return Err("range shared limit");
         }
+        ledger.last_reservation = bytes;
         ledger.held = next;
         ledger.peak = ledger.peak.max(next);
         Ok(Permit {
@@ -1454,6 +1456,9 @@ fn range_gzip_requires_opt_in_and_keeps_exact_source_and_batch_contract() {
     drop(prepared);
     assert_eq!(control.held(), 0);
 }
+#[path = "int8_tests.rs"]
+mod int8;
+
 #[path = "schema_only_tests.rs"]
 mod schema_only_tests;
 

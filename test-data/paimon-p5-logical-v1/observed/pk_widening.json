@@ -1,0 +1,489 @@
+{
+  "scope" : "Official Java2.1 temporary writer/reference only; no native/source-to-JAR/PW/adoption claim",
+  "mode" : "pk_widening",
+  "status" : "passed",
+  "failure" : null,
+  "sourceSha256" : "47f36f954d4823071aab2a1823aac6a991fbeff1d29dad9df5f85b75bec3edc1",
+  "loadedClassSha256" : "402cb268792ac2e33d2f6cd72d88fe5e9e12cb303477891f4f5ff100c84a6e76",
+  "apiClassSha256" : {
+    "PaimonP5WideningReference" : "402cb268792ac2e33d2f6cd72d88fe5e9e12cb303477891f4f5ff100c84a6e76",
+    "org.apache.paimon.catalog.CatalogFactory" : "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+    "org.apache.paimon.catalog.CatalogContext" : "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+    "org.apache.paimon.fs.local.LocalFileIO" : "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+    "org.apache.paimon.schema.SchemaChange" : "7381c03a0ce8a1b2d2d4f3693a4e1eb9c104d12c8b3ecc0b39f1769e51804a27",
+    "org.apache.paimon.schema.TableSchema" : "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+    "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader" : "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+    "org.apache.paimon.table.FileStoreTable" : "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+    "org.apache.paimon.catalog.CachingCatalog" : "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a"
+  },
+  "javaVersion" : "17.0.12+8-LTS-286",
+  "javaVendor" : "Oracle Corporation",
+  "fileIO" : "Explicit file-scheme LocalFileIO loader and Configuration(false); no external configuration",
+  "promotions" : "Official lossless INT-to-BIGINT observation only; application/native promotions remain unadmitted",
+  "inputRows" : 5,
+  "physicalRows" : 5,
+  "inputEvents" : [ {
+    "stage" : "W0",
+    "schemaId" : 0,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 1,
+      "quantity" : -2147483648
+    }
+  }, {
+    "stage" : "W0",
+    "schemaId" : 0,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 2,
+      "quantity" : 2147483647
+    }
+  }, {
+    "stage" : "W0",
+    "schemaId" : 0,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 3,
+      "quantity" : null
+    }
+  }, {
+    "stage" : "W1",
+    "schemaId" : 1,
+    "rowKind" : "UPDATE_AFTER",
+    "values" : {
+      "id" : 1,
+      "quantity" : 1099511627776
+    }
+  }, {
+    "stage" : "W1",
+    "schemaId" : 1,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 4,
+      "quantity" : 9223372036854775807
+    }
+  } ],
+  "schemaHistory" : [ {
+    "stage" : "W0",
+    "schemaId" : 0,
+    "version" : 3,
+    "highestFieldId" : 1,
+    "fields" : [ {
+      "id" : 0,
+      "name" : "id",
+      "type" : "INT NOT NULL",
+      "nullable" : false
+    }, {
+      "id" : 1,
+      "name" : "quantity",
+      "type" : "INT",
+      "nullable" : true
+    } ],
+    "primaryKeys" : [ "id" ],
+    "partitionKeys" : [ ],
+    "trimmedPrimaryKeys" : [ "id" ],
+    "bucketKeys" : [ "id" ],
+    "numBuckets" : 1,
+    "options" : {
+      "bucket" : "1",
+      "file.compression" : "uncompressed",
+      "path" : "file:/private/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/pk_widening/warehouse/fixture.db/pk_widening",
+      "merge-engine" : "deduplicate",
+      "write-only" : "true",
+      "file.format" : "parquet"
+    }
+  }, {
+    "stage" : "W1",
+    "schemaId" : 1,
+    "version" : 3,
+    "highestFieldId" : 1,
+    "fields" : [ {
+      "id" : 0,
+      "name" : "id",
+      "type" : "INT NOT NULL",
+      "nullable" : false
+    }, {
+      "id" : 1,
+      "name" : "quantity",
+      "type" : "BIGINT",
+      "nullable" : true
+    } ],
+    "primaryKeys" : [ "id" ],
+    "partitionKeys" : [ ],
+    "trimmedPrimaryKeys" : [ "id" ],
+    "bucketKeys" : [ "id" ],
+    "numBuckets" : 1,
+    "options" : {
+      "bucket" : "1",
+      "file.compression" : "uncompressed",
+      "path" : "file:/private/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/pk_widening/warehouse/fixture.db/pk_widening",
+      "merge-engine" : "deduplicate",
+      "write-only" : "true",
+      "file.format" : "parquet"
+    }
+  } ],
+  "selectedSnapshots" : [ 1, 2 ],
+  "observations" : [ {
+    "stage" : "W0",
+    "snapshotId" : 1,
+    "schemaId" : 0,
+    "selectedSchema" : {
+      "stage" : "W0",
+      "schemaId" : 0,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "quantity",
+        "type" : "INT",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/pk_widening/warehouse/fixture.db/pk_widening",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "1",
+        "write-only" : "true",
+        "file.format" : "parquet",
+        "scan.mode" : "from-snapshot"
+      }
+    },
+    "literalExpected" : [ {
+      "id" : 1,
+      "quantity" : -2147483648
+    }, {
+      "id" : 2,
+      "quantity" : 2147483647
+    }, {
+      "id" : 3,
+      "quantity" : null
+    } ],
+    "officialLogicalRows" : [ {
+      "id" : 1,
+      "quantity" : -2147483648
+    }, {
+      "id" : 2,
+      "quantity" : 2147483647
+    }, {
+      "id" : 3,
+      "quantity" : null
+    } ],
+    "literalRowsPassed" : true,
+    "manifestOccurrences" : [ {
+      "role" : "delta",
+      "list" : "manifest-list-1de3ae56-0ac5-408d-a1d9-f3ad8d036b93-1",
+      "manifest" : "manifest-bad2568a-0d8e-48ff-ae13-6e624b6159b7-0",
+      "decodedEntries" : 1
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 0,
+      "fileName" : "data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet",
+      "fileSize" : 1074,
+      "rowCount" : 3,
+      "schemaId" : 0,
+      "minSequenceNumber" : 0,
+      "maxSequenceNumber" : 2,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND"
+    } ],
+    "officialBatchSplits" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "bucketPath" : "file:/private/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/pk_widening/warehouse/fixture.db/pk_widening/bucket-0",
+      "totalBuckets" : 1,
+      "dataFiles" : [ {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet",
+        "fileSize" : 1074,
+        "rowCount" : 3,
+        "schemaId" : 0,
+        "minSequenceNumber" : 0,
+        "maxSequenceNumber" : 2,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "APPEND",
+        "physicalPath" : "warehouse/fixture.db/pk_widening/bucket-0/data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet"
+      } ]
+    } ],
+    "activeDataSchemaIds" : [ 0 ]
+  }, {
+    "stage" : "W1",
+    "snapshotId" : 2,
+    "schemaId" : 1,
+    "selectedSchema" : {
+      "stage" : "W1",
+      "schemaId" : 1,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "quantity",
+        "type" : "BIGINT",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/pk_widening/warehouse/fixture.db/pk_widening",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "2",
+        "write-only" : "true",
+        "file.format" : "parquet",
+        "scan.mode" : "from-snapshot"
+      }
+    },
+    "literalExpected" : [ {
+      "id" : 1,
+      "quantity" : 1099511627776
+    }, {
+      "id" : 2,
+      "quantity" : 2147483647
+    }, {
+      "id" : 3,
+      "quantity" : null
+    }, {
+      "id" : 4,
+      "quantity" : 9223372036854775807
+    } ],
+    "officialLogicalRows" : [ {
+      "id" : 1,
+      "quantity" : 1099511627776
+    }, {
+      "id" : 2,
+      "quantity" : 2147483647
+    }, {
+      "id" : 3,
+      "quantity" : null
+    }, {
+      "id" : 4,
+      "quantity" : 9223372036854775807
+    } ],
+    "literalRowsPassed" : true,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "list" : "manifest-list-45b1ac56-a6f3-4955-a554-48b87c926765-0",
+      "manifest" : "manifest-bad2568a-0d8e-48ff-ae13-6e624b6159b7-0",
+      "decodedEntries" : 1
+    }, {
+      "role" : "delta",
+      "list" : "manifest-list-45b1ac56-a6f3-4955-a554-48b87c926765-1",
+      "manifest" : "manifest-0ac82920-d59e-4581-835c-593ce35f8e32-0",
+      "decodedEntries" : 1
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 0,
+      "fileName" : "data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet",
+      "fileSize" : 1074,
+      "rowCount" : 3,
+      "schemaId" : 0,
+      "minSequenceNumber" : 0,
+      "maxSequenceNumber" : 2,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND"
+    }, {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 0,
+      "fileName" : "data-094ac6cc-ae07-48f8-9f9c-a062c6cfa9c9-0.parquet",
+      "fileSize" : 1063,
+      "rowCount" : 2,
+      "schemaId" : 1,
+      "minSequenceNumber" : 3,
+      "maxSequenceNumber" : 4,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND"
+    } ],
+    "officialBatchSplits" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "bucketPath" : "file:/private/tmp/prisena-paimon-p5-widening-reference-oywu2jiv/pk_widening/warehouse/fixture.db/pk_widening/bucket-0",
+      "totalBuckets" : 1,
+      "dataFiles" : [ {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet",
+        "fileSize" : 1074,
+        "rowCount" : 3,
+        "schemaId" : 0,
+        "minSequenceNumber" : 0,
+        "maxSequenceNumber" : 2,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "APPEND",
+        "physicalPath" : "warehouse/fixture.db/pk_widening/bucket-0/data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet"
+      }, {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 0,
+        "fileName" : "data-094ac6cc-ae07-48f8-9f9c-a062c6cfa9c9-0.parquet",
+        "fileSize" : 1063,
+        "rowCount" : 2,
+        "schemaId" : 1,
+        "minSequenceNumber" : 3,
+        "maxSequenceNumber" : 4,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "APPEND",
+        "physicalPath" : "warehouse/fixture.db/pk_widening/bucket-0/data-094ac6cc-ae07-48f8-9f9c-a062c6cfa9c9-0.parquet"
+      } ]
+    } ],
+    "activeDataSchemaIds" : [ 0, 1 ]
+  } ],
+  "physicalFiles" : [ {
+    "path" : "warehouse/fixture.db/pk_widening/bucket-0/data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet",
+    "bytes" : 1074,
+    "sha256" : "4b06dc4f7b6a1163f208416b5c0242bc27519f43504082a3230633d023689ecd",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional int32 quantity = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "quantity",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "INT32",
+      "logical" : null
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 1,
+        "_SEQUENCE_NUMBER" : 0,
+        "_VALUE_KIND" : 0,
+        "id" : 1,
+        "quantity" : -2147483648
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 1,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "quantity" : 2147483647
+      }
+    }, {
+      "physicalFileOrdinal" : 2,
+      "values" : {
+        "_KEY_id" : 3,
+        "_SEQUENCE_NUMBER" : 2,
+        "_VALUE_KIND" : 0,
+        "id" : 3,
+        "quantity" : null
+      }
+    } ]
+  }, {
+    "path" : "warehouse/fixture.db/pk_widening/bucket-0/data-094ac6cc-ae07-48f8-9f9c-a062c6cfa9c9-0.parquet",
+    "bytes" : 1063,
+    "sha256" : "dea55448ed90d516073c2592f88ab1f66c33476266cac9ffe96402432aed66ed",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional int64 quantity = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "quantity",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "INT64",
+      "logical" : null
+    } ],
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 1,
+        "_SEQUENCE_NUMBER" : 3,
+        "_VALUE_KIND" : 2,
+        "id" : 1,
+        "quantity" : 1099511627776
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 4,
+        "_SEQUENCE_NUMBER" : 4,
+        "_VALUE_KIND" : 0,
+        "id" : 4,
+        "quantity" : 9223372036854775807
+      }
+    } ]
+  } ]
+}

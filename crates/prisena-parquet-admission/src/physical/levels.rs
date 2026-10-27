@@ -6,13 +6,14 @@ use parquet::schema::types::{SchemaDescriptor, Type};
 
 use super::pages::{CheckedColumn, Level};
 use super::payload::Work;
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Leaf {
     pub column: usize,
-    pub text: bool,
+    pub layout: ScalarLayout,
     max_def: i16,
     max_rep: i16,
     entry_def: Option<i16>,
@@ -94,7 +95,8 @@ pub(super) fn scalar<E>(
     node: &Type,
     options: super::PhysicalOptions,
     flat_owned: bool,
-) -> std::result::Result<bool, PhysicalError<E>> {
+    scalar_policy: ScalarPolicy,
+) -> std::result::Result<ScalarLayout, PhysicalError<E>> {
     let info = node.get_basic_info();
     let converted = info.converted_type();
     let logical = info.logical_type_ref();
@@ -103,7 +105,7 @@ pub(super) fn scalar<E>(
         // This profile returns the real Decimal128, never flat-owned Int64.
         // The separate main flat/schema-only surfaces keep their old subset.
         if !flat_owned && decimal_i64(node) {
-            return Ok(false);
+            return Ok(ScalarLayout::Native);
         }
         let hudi = match node.get_physical_type() {
             PhysicalType::FLOAT | PhysicalType::DOUBLE if plain => true,
@@ -132,35 +134,15 @@ pub(super) fn scalar<E>(
             _ => false,
         };
         if hudi {
-            return Ok(false);
+            return Ok(ScalarLayout::Native);
         }
     }
-    match node.get_physical_type() {
-        PhysicalType::BOOLEAN if plain => Ok(false),
-        PhysicalType::DOUBLE if flat_owned && plain => Ok(false),
-        PhysicalType::INT32
-            if plain
-                || (logical.is_none() && converted == ConvertedType::INT_32)
-                || matches!(logical, Some(LogicalType::Integer(v)) if v.bit_width == 32 && v.is_signed) =>
-        {
-            Ok(false)
-        }
-        PhysicalType::INT64
-            if plain
-                || (logical.is_none() && converted == ConvertedType::INT_64)
-                || matches!(logical, Some(LogicalType::Integer(v)) if v.bit_width == 64 && v.is_signed) =>
-        {
-            Ok(false)
-        }
-        PhysicalType::BYTE_ARRAY if plain => Ok(false),
-        PhysicalType::BYTE_ARRAY
-            if matches!(logical, Some(LogicalType::String))
-                || (logical.is_none() && converted == ConvertedType::UTF8) =>
-        {
-            Ok(true)
-        }
-        _ => Err(PhysicalError::Unsupported("selected-scalar-type")),
+    if flat_owned && node.get_physical_type() == PhysicalType::DOUBLE && plain {
+        return Ok(ScalarLayout::Native);
     }
+    // The main checked INT8 policy remains a separate explicit scan choice;
+    // ordinary Hudi and complete-schema callers pass Original.
+    super::scalar::scalar(node, scalar_policy)
 }
 fn count_leaves<C: PhysicalControl>(
     node: &Type,
@@ -179,11 +161,17 @@ fn count_leaves<C: PhysicalControl>(
     }
     Ok(count)
 }
+// Inline choices for one shape walk, never stored in a source or a grant.
+#[derive(Clone, Copy)]
+struct ShapeProfile {
+    options: super::PhysicalOptions,
+    scalar_policy: ScalarPolicy,
+    flat_owned: bool,
+}
 struct Walk<'a, 'b, C: PhysicalControl> {
     schema: &'a SchemaDescriptor,
     selected: Option<&'a [usize]>,
-    options: super::PhysicalOptions,
-    flat_owned: bool,
+    profile: ShapeProfile,
     plan: Option<&'b mut Projection>,
     size: ShapeSize,
     column: usize,
@@ -240,19 +228,27 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
             return Err(PhysicalError::Unsupported("repeated-scalar"));
         }
         let def = definition(parent_def, repeat == Repetition::OPTIONAL)?;
-        let text = scalar(node, self.options, self.flat_owned)?;
+        let layout = scalar(
+            node,
+            self.profile.options,
+            self.profile.flat_owned,
+            self.profile.scalar_policy,
+        )?;
         let descriptor = self
             .schema
             .columns()
             .get(self.column)
             .ok_or(PhysicalError::Invalid("selected-column"))?;
+        if layout == ScalarLayout::SignedInt8 && descriptor.path().parts().len() != 1 {
+            return Err(PhysicalError::Unsupported("signed-int8-flat-only"));
+        }
         let rep = i16::from(entry.is_some());
         if descriptor.max_def_level() != def || descriptor.max_rep_level() != rep {
             return Err(PhysicalError::Invalid("selected-level-maximum"));
         }
         let leaf = Leaf {
             column: self.column,
-            text,
+            layout,
             max_def: def,
             max_rep: rep,
             entry_def: entry,
@@ -324,17 +320,28 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                     || items[0].name() != "key"
                     || items[1].name() != "value"
                     || repetition(&items[0])? != Repetition::REQUIRED
-                    || !scalar(&items[0], self.options, self.flat_owned)?
+                    || scalar(
+                        &items[0],
+                        self.profile.options,
+                        self.profile.flat_owned,
+                        self.profile.scalar_policy,
+                    )? != ScalarLayout::Utf8
                 {
                     return Err(PhysicalError::Unsupported("canonical-string-map"));
                 }
                 let value = items[1].as_ref();
-                let struct_value = self.options.admits_hudi_v6()
+                let struct_value = self.profile.options.admits_hudi_v6()
                     && !value.is_primitive()
                     && !value.get_fields().is_empty()
                     && self.flat_fields(value.get_fields())?;
                 if !struct_value
-                    && (!value.is_primitive() || !scalar(value, self.options, self.flat_owned)?)
+                    && (!value.is_primitive()
+                        || scalar(
+                            value,
+                            self.profile.options,
+                            self.profile.flat_owned,
+                            self.profile.scalar_policy,
+                        )? != ScalarLayout::Utf8)
                 {
                     return Err(PhysicalError::Unsupported("canonical-string-map"));
                 }
@@ -363,7 +370,7 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                 && items[0].name() == "element"
             {
                 self.leaf(&items[0], entry, Some(entry))?;
-            } else if self.options.admits_hudi_v6()
+            } else if self.profile.options.admits_hudi_v6()
                 && repeated.name() == "list"
                 && items.len() == 1
                 && !items[0].is_primitive()
@@ -390,7 +397,7 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                     });
                 }
                 self.size.repeated += 1;
-            } else if self.options.admits_hudi_v6()
+            } else if self.profile.options.admits_hudi_v6()
                 && repeated.name() == "array"
                 && !items.is_empty()
                 && self.flat_fields(items)?
@@ -444,6 +451,7 @@ pub(super) fn estimate<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
@@ -451,6 +459,7 @@ pub(super) fn estimate<C: PhysicalControl>(
         schema,
         selected,
         limits,
+        scalar_policy,
         work,
         control,
         super::PhysicalOptions::default(),
@@ -460,16 +469,29 @@ pub(super) fn estimate_with_options<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
     options: super::PhysicalOptions,
 ) -> Result<ShapeSize, C> {
-    estimate_profile(schema, selected, limits, work, control, options, false)
+    estimate_profile(
+        schema,
+        selected,
+        limits,
+        work,
+        control,
+        ShapeProfile {
+            options,
+            scalar_policy,
+            flat_owned: false,
+        },
+    )
 }
 pub(super) fn estimate_flat_owned<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
@@ -477,6 +499,7 @@ pub(super) fn estimate_flat_owned<C: PhysicalControl>(
         schema,
         selected,
         limits,
+        scalar_policy,
         work,
         control,
         super::PhysicalOptions::default(),
@@ -486,12 +509,24 @@ pub(super) fn estimate_flat_owned_with_options<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
     options: super::PhysicalOptions,
 ) -> Result<ShapeSize, C> {
     // Flat copying still separately requires direct supported root fields.
-    estimate_profile(schema, selected, limits, work, control, options, true)
+    estimate_profile(
+        schema,
+        selected,
+        limits,
+        work,
+        control,
+        ShapeProfile {
+            options,
+            scalar_policy,
+            flat_owned: true,
+        },
+    )
 }
 fn estimate_profile<C: PhysicalControl>(
     schema: &SchemaDescriptor,
@@ -499,8 +534,7 @@ fn estimate_profile<C: PhysicalControl>(
     limits: &PhysicalLimits,
     work: &mut Work,
     control: &mut C,
-    options: super::PhysicalOptions,
-    flat_owned: bool,
+    profile: ShapeProfile,
 ) -> Result<ShapeSize, C> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     if selected.is_empty() || selected.len() > limits.max_leaves {
@@ -515,8 +549,7 @@ fn estimate_profile<C: PhysicalControl>(
     let mut walk = Walk {
         schema,
         selected: Some(selected),
-        options,
-        flat_owned,
+        profile,
         plan: None,
         size: ShapeSize::default(),
         column: 0,
@@ -542,8 +575,11 @@ pub(super) fn estimate_all<C: PhysicalControl>(
     let mut walk = Walk {
         schema,
         selected: None,
-        options,
-        flat_owned: false,
+        profile: ShapeProfile {
+            options,
+            scalar_policy: ScalarPolicy::Original,
+            flat_owned: false,
+        },
         plan: None,
         size: ShapeSize::default(),
         column: 0,
@@ -559,6 +595,7 @@ pub(super) fn build<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     size: ShapeSize,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
 ) -> Result<Projection, C> {
@@ -566,6 +603,7 @@ pub(super) fn build<C: PhysicalControl>(
         schema,
         selected,
         size,
+        scalar_policy,
         work,
         control,
         super::PhysicalOptions::default(),
@@ -575,21 +613,45 @@ pub(super) fn build_with_options<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     size: ShapeSize,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
     options: super::PhysicalOptions,
 ) -> Result<Projection, C> {
-    build_profile(schema, selected, size, work, control, options, false)
+    build_profile(
+        schema,
+        selected,
+        size,
+        work,
+        control,
+        ShapeProfile {
+            options,
+            scalar_policy,
+            flat_owned: false,
+        },
+    )
 }
 pub(super) fn build_flat_owned_with_options<C: PhysicalControl>(
     schema: &SchemaDescriptor,
     selected: &[usize],
     size: ShapeSize,
+    scalar_policy: ScalarPolicy,
     work: &mut Work,
     control: &mut C,
     options: super::PhysicalOptions,
 ) -> Result<Projection, C> {
-    build_profile(schema, selected, size, work, control, options, true)
+    build_profile(
+        schema,
+        selected,
+        size,
+        work,
+        control,
+        ShapeProfile {
+            options,
+            scalar_policy,
+            flat_owned: true,
+        },
+    )
 }
 fn build_profile<C: PhysicalControl>(
     schema: &SchemaDescriptor,
@@ -597,8 +659,7 @@ fn build_profile<C: PhysicalControl>(
     size: ShapeSize,
     work: &mut Work,
     control: &mut C,
-    options: super::PhysicalOptions,
-    flat_owned: bool,
+    profile: ShapeProfile,
 ) -> Result<Projection, C> {
     let mut plan = Projection {
         leaves: Vec::new(),
@@ -617,8 +678,7 @@ fn build_profile<C: PhysicalControl>(
     let mut walk = Walk {
         schema,
         selected: Some(selected),
-        options,
-        flat_owned,
+        profile,
         plan: Some(&mut plan),
         size: ShapeSize::default(),
         column: 0,

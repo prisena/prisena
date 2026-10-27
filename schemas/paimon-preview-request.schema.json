@@ -1,0 +1,8 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Complete logical table Preview; window fields belong to DocumentRowsRequestV1. No source path, Snapshot, schema projection or execution policy crosses here.",
+  "title": "PaimonPreviewRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

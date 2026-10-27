@@ -10,6 +10,9 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 struct Source(PathBuf);
 impl Source {
     fn new(profile: &str) -> Self {
+        Self::from_corpus("paimon-standard-v1", profile)
+    }
+    fn from_corpus(corpus: &str, profile: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "prisena-paimon-host-{}-{}",
             std::process::id(),
@@ -29,7 +32,7 @@ impl Source {
                 }
             }
         }
-        copy(&fixture(&format!("paimon-standard-v1/{profile}")), &root);
+        copy(&fixture(&format!("{corpus}/{profile}")), &root);
         Self(root.canonicalize().unwrap())
     }
 }
@@ -99,20 +102,90 @@ fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("missing {label}"))
 }
 
+fn assert_paimon_preview_functions(hosted: &HostedPlugin) {
+    let mut functions = hosted.functions.clone();
+    functions.sort();
+    let mut expected = vec![
+        "paimon.open",
+        "paimon.page",
+        "paimon.preview",
+        "paimon.recognize",
+    ];
+    if cfg!(feature = "query") {
+        expected.insert(3, "paimon.query");
+    }
+    assert_eq!(functions, expected);
+    assert_eq!(hosted.live_reads, ["paimon.preview"]);
+}
+
+// The same actual Session Job/claim protocol as HostedPlugin::live_read, with
+// Rows validation before acknowledgement. No parent ledger/Task/issuer is made.
+fn claimed_child_preview_window(
+    hosted: &HostedPlugin,
+    session: &str,
+    offset: u64,
+    limit: u64,
+) -> (
+    prisena_model::document::DocumentRowsHeaderV1,
+    datafusion::arrow::datatypes::SchemaRef,
+    Vec<RecordBatch>,
+) {
+    let job = hosted
+        .workbench
+        .submit_job(
+            "paimon.preview.v1",
+            &FormatJobTarget::Session {
+                session_handle: session.into(),
+            },
+            PrivateFormatPayload::new(
+                serde_json::to_vec(&json!({"request": {}, "offset": offset, "limit": limit}))
+                    .unwrap(),
+            )
+            .unwrap(),
+            HostedPlugin::policy(),
+        )
+        .unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
+    let result = hosted.workbench.fetch_result(&job).unwrap().unwrap();
+    assert!(result.query_run.is_none());
+    let (header, schema, batches) = decode_frame(&result.private_result);
+    let header: prisena_model::document::DocumentRowsHeaderV1 =
+        serde_json::from_value(header).unwrap();
+    header.validate().unwrap();
+    assert!(header.unavailable.is_none());
+    assert!(!header.byte_limited);
+    assert_eq!(header.offset, offset);
+    assert_eq!(header.limit, limit);
+    assert_eq!(header.columns.len(), schema.fields().len());
+    assert_eq!(header.captured_columns, schema.fields().len() as u64);
+    assert_eq!(header.total_columns, schema.fields().len() as u64);
+    assert_eq!(
+        header.retained_rows,
+        batches.iter().map(RecordBatch::num_rows).sum::<usize>() as u64
+    );
+    hosted
+        .workbench
+        .accept_decoded_result(&job, terminal.result.unwrap())
+        .unwrap();
+    assert_eq!(
+        hosted.workbench.ownership_snapshot().fetched_result_bytes,
+        0
+    );
+    (header, schema, batches)
+}
+
 #[test]
-fn paimon_real_jobs_capture_append_mor_and_dv_metadata_without_advertising_rows() {
+fn paimon_real_jobs_capture_metadata_and_advertise_finite_append_queries() {
     for (profile, snapshot, active) in [("append", 2, 2), ("pk_mor", 4, 4), ("pk_dv", 8, 3)] {
         let source = Source::new(profile);
         let hosted = HostedPlugin::start("paimon");
         let (session, open) = open(&hosted, &source, profile).unwrap();
         assert_eq!(open.overview.file_size, None);
         assert_eq!(open.overview.modified_at, None);
-        assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
-        assert!(
-            !hosted.describes_function("paimon.query")
-                && !hosted.describes_function("paimon.preview")
-        );
-        assert!(hosted.live_reads.is_empty());
+        assert!(open.overview.query_tables.is_empty());
+        assert_eq!(open.overview.query_columns, ["id", "value"]);
+        assert_paimon_preview_functions(&hosted);
         let overview = projected(&hosted, &session, json!({}));
         assert_eq!(
             value(&overview, "Selected Snapshot"),
@@ -204,8 +277,7 @@ fn paimon_required_member_change_after_covered_preparation_refuses_publication()
 fn paimon_spawned_confined_metadata_navigation_retention_refusal_and_recovery() {
     let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
     let hosted = HostedPlugin::spawn("paimon");
-    assert!(hosted.live_reads.is_empty());
-    assert!(!hosted.describes_function("paimon.query"));
+    assert_paimon_preview_functions(&hosted);
     for (profile, active) in [("append", 2), ("pk_mor", 4), ("pk_dv", 3)] {
         let source = Source::new(profile);
         let (session, _) = open(&hosted, &source, profile).unwrap();
@@ -217,6 +289,52 @@ fn paimon_spawned_confined_metadata_navigation_retention_refusal_and_recovery() 
         for section in ["schema", "snapshot", "manifests", "files", "index", "raw"] {
             projected(&hosted, &session, json!({"section":section}));
         }
+        let (header, schema, batches) = claimed_child_preview_window(&hosted, &session, 1, 2);
+        assert_eq!(header.total, Some(4));
+        assert_eq!(header.retained_rows, 2);
+        assert_eq!(
+            schema
+                .fields()
+                .iter()
+                .map(|field| field.name().as_str())
+                .collect::<Vec<_>>(),
+            ["id", "value"]
+        );
+        assert_eq!(
+            schema.field(0).data_type(),
+            &datafusion::arrow::datatypes::DataType::Int32
+        );
+        assert_eq!(
+            schema.field(1).data_type(),
+            &datafusion::arrow::datatypes::DataType::Utf8
+        );
+        let mut actual = Vec::new();
+        for batch in &batches {
+            use datafusion::arrow::array::{Array, Int32Array, StringArray};
+            let ids = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int32Array>()
+                .unwrap();
+            let values = batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap();
+            for row in 0..batch.num_rows() {
+                assert!(!ids.is_null(row) && !values.is_null(row));
+                actual.push((ids.value(row), values.value(row).to_owned()));
+            }
+        }
+        // Append emits the two original files in complete-identity filename
+        // order: 22188... (2:b,3:c), then 2fc59... (1:a,2:b). Preview is not SQL
+        // ORDER BY id. PK/DV logical cache output is ordered by its sole key.
+        let expected = if profile == "append" {
+            vec![(3, "c".to_owned()), (1, "a".to_owned())]
+        } else {
+            vec![(2, "b2".to_owned()), (3, "c2".to_owned())]
+        };
+        assert_eq!(actual, expected);
         let before = projected(&hosted, &session, json!({"section":"files"}));
         std::fs::remove_dir_all(source.0.join("manifest")).unwrap();
         assert_eq!(
@@ -281,3 +399,7 @@ fn paimon_empty_without_snapshot_is_a_separate_recipe_and_selected_symlinks_refu
     assert_eq!(state(&failed), JobState::Failed);
     assert!(failed.result.is_none());
 }
+
+#[cfg(feature = "query")]
+#[path = "paimon_query_tests.rs"]
+mod query_tests;

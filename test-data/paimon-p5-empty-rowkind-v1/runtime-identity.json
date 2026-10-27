@@ -1,0 +1,418 @@
+{
+  "scope": "same original9 published runtime JAR/JDK identity; no binaries copied and no source-to-JAR equivalence claim",
+  "cohorts": {
+    "first": {
+      "originalSource": {
+        "bytes": 37644,
+        "sha256": "8b195f886266af028714c09584177e1b767112ba54943afdc9ee187872b25f72"
+      },
+      "includedSource": "reference-tools/PaimonEmptyDeleteReference.java",
+      "compiledClasses": {
+        "PaimonEmptyDeleteReference$1.class": {
+          "bytes": 1200,
+          "sha256": "e1e7e8f3058f9c1ee2d41fe27ff59be23ed52f164454d34d0c7de035c6a86aad"
+        },
+        "PaimonEmptyDeleteReference$1Header.class": {
+          "bytes": 905,
+          "sha256": "0a75f6491d23cb7da1835cd9c31894e10f570dcdbe87d837917a61c192f92486"
+        },
+        "PaimonEmptyDeleteReference$2.class": {
+          "bytes": 1460,
+          "sha256": "4db7a937dd6fb3e4c651643e6a36ce3021a069dafe1ebd3160bb294c49eb981c"
+        },
+        "PaimonEmptyDeleteReference.class": {
+          "bytes": 48346,
+          "sha256": "86f761c7970553cbf57d48c7459a5332afacbb7e27310dacddfad0b5ca1a5605"
+        }
+      },
+      "loadedClassResources": {
+        "PaimonEmptyDeleteReference": {
+          "sha256": "86f761c7970553cbf57d48c7459a5332afacbb7e27310dacddfad0b5ca1a5605",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.table.FileStoreTableFactory": {
+          "sha256": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.catalog.CatalogFactory": {
+          "sha256": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.catalog.CatalogContext": {
+          "sha256": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.fs.local.LocalFileIO": {
+          "sha256": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.schema.TableSchema": {
+          "sha256": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": {
+          "sha256": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.table.FileStoreTable": {
+          "sha256": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.deletionvectors.BitmapDeletionVector": {
+          "sha256": "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.deletionvectors.DeletionVector": {
+          "sha256": "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.deletionvectors.DeletionVectorsIndexFile": {
+          "sha256": "2cf8dc13afe936ff8c3eabe734418538ecf7ee17227a2ed94c4d91e5e6898a0c",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.index.IndexFileMeta": {
+          "sha256": "e0a4c00298fd5df30053b2215a1f261deefee6c692362db8a5fde98fa7a5eaff",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.manifest.IndexManifestEntry": {
+          "sha256": "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.io.DataIncrement": {
+          "sha256": "4f4a902e72f9ec47924ebc75090de4b1c96c4c2942fbcec66356716dd7a6d646",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.io.CompactIncrement": {
+          "sha256": "e50b899829e6ac6d2cdf3b447c5591470949c917718dff0cf4108b79fda60c99",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.table.sink.CommitMessageImpl": {
+          "sha256": "1897136fc9a7ab4bc33bea051bcb44523b231f1ff8e2cf285ed9c0e2b86f1cf8",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.table.sink.BatchTableCommit": {
+          "sha256": "71be5bca8c76a8878461c524c539b48dfae233b3151fc86758fb7fe4ff804de0",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.predicate.PredicateBuilder": {
+          "sha256": "f04abcf5a9191aae8808eba901d030bd342090838b09e781c33e259b77750857",
+          "matches_classpath_archive_entry": true
+        },
+        "org.apache.paimon.catalog.CachingCatalog": {
+          "sha256": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a",
+          "matches_classpath_archive_entry": true
+        }
+      },
+      "runtimeJars": [
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar",
+          "bytes": 51065260,
+          "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar",
+          "bytes": 2445419,
+          "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar",
+          "bytes": 792420,
+          "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar",
+          "bytes": 33015,
+          "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar",
+          "bytes": 19458635,
+          "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar",
+          "bytes": 30085504,
+          "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar",
+          "bytes": 62050,
+          "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar",
+          "bytes": 41125,
+          "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+          "bytes": 15333,
+          "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+        }
+      ],
+      "jdk": {
+        "java": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/java",
+          "bytes": 69968,
+          "sha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026"
+        },
+        "javac": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javac",
+          "bytes": 69872,
+          "sha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1"
+        },
+        "javap": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javap",
+          "bytes": 69872,
+          "sha256": "11678c0565a08a266908d9084b6e1e3375212ea546eff74c20072f9b5b5abc37"
+        }
+      },
+      "jdkRelease": {
+        "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/release",
+        "bytes": 1279,
+        "sha256": "46b2c68f62e624a1f7b5efcfc238d7af2ed21fcb9af6c3b5de2339faecfb6970"
+      },
+      "actualJavaRuntime": "17.0.12+8-LTS-286",
+      "actualJavaVendor": "Oracle Corporation",
+      "sourceBuildEquivalenceClaim": false
+    },
+    "rowkinds": {
+      "originalSource": {
+        "bytes": 39208,
+        "sha256": "b8648d8192c3a48880aeb98cc274c61f5ecf994620060122088ff23ed5448125"
+      },
+      "includedSource": "reference-tools/PaimonRowKindsReference.java",
+      "compiledClasses": {
+        "PaimonRowKindsReference$1.class": {
+          "bytes": 1194,
+          "sha256": "cbee120c82284112df11ef1ececde1150035cea2547e8b53a5bfc84ca7539f75"
+        },
+        "PaimonRowKindsReference$1Header.class": {
+          "bytes": 899,
+          "sha256": "e3964d7fce46caf1114c36e7fb4c8921bdb54047a6e5493d3915c6a5fca7108b"
+        },
+        "PaimonRowKindsReference$2.class": {
+          "bytes": 1454,
+          "sha256": "363258531a024f860bee6ef64944d0afcc823f4dab2b4dfacaf2f04db100190b"
+        },
+        "PaimonRowKindsReference.class": {
+          "bytes": 49354,
+          "sha256": "19e978c13a2517ad0a6afe5e5181ddbffcb47b096ea480005dc320cab259591d"
+        }
+      },
+      "loadedClassResources": {
+        "PaimonRowKindsReference": "19e978c13a2517ad0a6afe5e5181ddbffcb47b096ea480005dc320cab259591d",
+        "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+        "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+        "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+        "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+        "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+        "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+        "org.apache.paimon.deletionvectors.BitmapDeletionVector": "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+        "org.apache.paimon.deletionvectors.DeletionVector": "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+        "org.apache.paimon.deletionvectors.DeletionVectorsIndexFile": "2cf8dc13afe936ff8c3eabe734418538ecf7ee17227a2ed94c4d91e5e6898a0c",
+        "org.apache.paimon.index.IndexFileMeta": "e0a4c00298fd5df30053b2215a1f261deefee6c692362db8a5fde98fa7a5eaff",
+        "org.apache.paimon.manifest.IndexManifestEntry": "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+        "org.apache.paimon.io.DataIncrement": "4f4a902e72f9ec47924ebc75090de4b1c96c4c2942fbcec66356716dd7a6d646",
+        "org.apache.paimon.io.CompactIncrement": "e50b899829e6ac6d2cdf3b447c5591470949c917718dff0cf4108b79fda60c99",
+        "org.apache.paimon.table.sink.CommitMessageImpl": "1897136fc9a7ab4bc33bea051bcb44523b231f1ff8e2cf285ed9c0e2b86f1cf8",
+        "org.apache.paimon.table.sink.BatchTableCommit": "71be5bca8c76a8878461c524c539b48dfae233b3151fc86758fb7fe4ff804de0",
+        "org.apache.paimon.predicate.PredicateBuilder": "f04abcf5a9191aae8808eba901d030bd342090838b09e781c33e259b77750857",
+        "org.apache.paimon.types.RowKind": "daf086909627f0ca352fd78663d14305fdfcb105bfed9c60d97ce33be97a9ac7",
+        "org.apache.paimon.table.sink.BatchTableWrite": "7ee2c0ee7a93152ece283f08b7f7f0546fc77be5e2039629abb1b41ac85b077a",
+        "org.apache.paimon.catalog.CachingCatalog": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a"
+      },
+      "runtimeJars": [
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar",
+          "bytes": 51065260,
+          "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar",
+          "bytes": 2445419,
+          "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar",
+          "bytes": 792420,
+          "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar",
+          "bytes": 33015,
+          "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar",
+          "bytes": 19458635,
+          "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar",
+          "bytes": 30085504,
+          "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar",
+          "bytes": 62050,
+          "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar",
+          "bytes": 41125,
+          "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+          "bytes": 15333,
+          "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+        }
+      ],
+      "jdk": {
+        "java": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/java",
+          "bytes": 69968,
+          "sha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026"
+        },
+        "javac": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javac",
+          "bytes": 69872,
+          "sha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1"
+        },
+        "javap": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javap",
+          "bytes": 69872,
+          "sha256": "11678c0565a08a266908d9084b6e1e3375212ea546eff74c20072f9b5b5abc37"
+        }
+      },
+      "jdkRelease": {
+        "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/release",
+        "bytes": 1279,
+        "sha256": "46b2c68f62e624a1f7b5efcfc238d7af2ed21fcb9af6c3b5de2339faecfb6970"
+      },
+      "actualJavaRuntime": "17.0.12+8-LTS-286",
+      "actualJavaVendor": "Oracle Corporation",
+      "sourceBuildEquivalenceClaim": false
+    },
+    "compact": {
+      "originalSource": {
+        "bytes": 38120,
+        "sha256": "1e0abeb3aa59e13d3732cac00e260d6038f2d0722695ebb76b73b68f0d2ce67f"
+      },
+      "includedSource": "reference-tools/PaimonCompactFullMaskReference.java",
+      "compiledClasses": {
+        "PaimonCompactFullMaskReference$1.class": {
+          "bytes": 1208,
+          "sha256": "563b6aedb048ef0aef5871433c83ffa5680179f5e0ff630cd6ae80836707b470"
+        },
+        "PaimonCompactFullMaskReference$1Header.class": {
+          "bytes": 913,
+          "sha256": "a723ddbc0801cd5ada1a4eb10f2b4b73e23ed972df2eb81c599e280a53ac458d"
+        },
+        "PaimonCompactFullMaskReference$2.class": {
+          "bytes": 1468,
+          "sha256": "2d2ef385e13c0b70f8b4d9ed6a3eee765cdf01b6bdb30c8a10e61a41b4517930"
+        },
+        "PaimonCompactFullMaskReference.class": {
+          "bytes": 48819,
+          "sha256": "3b7f3d2f60839226339bfa85c66073f2310092f7b0522e9f82d54537bc2cba73"
+        }
+      },
+      "loadedClassResources": {
+        "PaimonCompactFullMaskReference": "3b7f3d2f60839226339bfa85c66073f2310092f7b0522e9f82d54537bc2cba73",
+        "org.apache.paimon.table.FileStoreTableFactory": "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+        "org.apache.paimon.catalog.CatalogFactory": "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+        "org.apache.paimon.catalog.CatalogContext": "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+        "org.apache.paimon.fs.local.LocalFileIO": "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+        "org.apache.paimon.schema.TableSchema": "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+        "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader": "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+        "org.apache.paimon.table.FileStoreTable": "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+        "org.apache.paimon.deletionvectors.BitmapDeletionVector": "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+        "org.apache.paimon.deletionvectors.DeletionVector": "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+        "org.apache.paimon.deletionvectors.DeletionVectorsIndexFile": "2cf8dc13afe936ff8c3eabe734418538ecf7ee17227a2ed94c4d91e5e6898a0c",
+        "org.apache.paimon.index.IndexFileMeta": "e0a4c00298fd5df30053b2215a1f261deefee6c692362db8a5fde98fa7a5eaff",
+        "org.apache.paimon.manifest.IndexManifestEntry": "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+        "org.apache.paimon.io.DataIncrement": "4f4a902e72f9ec47924ebc75090de4b1c96c4c2942fbcec66356716dd7a6d646",
+        "org.apache.paimon.io.CompactIncrement": "e50b899829e6ac6d2cdf3b447c5591470949c917718dff0cf4108b79fda60c99",
+        "org.apache.paimon.table.sink.CommitMessageImpl": "1897136fc9a7ab4bc33bea051bcb44523b231f1ff8e2cf285ed9c0e2b86f1cf8",
+        "org.apache.paimon.table.sink.BatchTableCommit": "71be5bca8c76a8878461c524c539b48dfae233b3151fc86758fb7fe4ff804de0",
+        "org.apache.paimon.predicate.PredicateBuilder": "f04abcf5a9191aae8808eba901d030bd342090838b09e781c33e259b77750857",
+        "org.apache.paimon.catalog.CachingCatalog": "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a"
+      },
+      "runtimeJars": [
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/paimon/paimon-bundle/2.1.0/paimon-bundle-2.1.0.jar",
+          "bytes": 51065260,
+          "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/xerial/snappy/snappy-java/1.1.10.8/snappy-java-1.1.10.8.jar",
+          "bytes": 2445419,
+          "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/at/yawk/lz4/lz4-java/1.10.4/lz4-java-1.10.4.jar",
+          "bytes": 792420,
+          "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/com/google/code/findbugs/jsr305/1.3.9/jsr305-1.3.9.jar",
+          "bytes": 33015,
+          "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-api/3.3.4/hadoop-client-api-3.3.4.jar",
+          "bytes": 19458635,
+          "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/apache/hadoop/hadoop-client-runtime/3.3.4/hadoop-client-runtime-3.3.4.jar",
+          "bytes": 30085504,
+          "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/commons-logging/commons-logging/1.1.3/commons-logging-1.1.3.jar",
+          "bytes": 62050,
+          "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar",
+          "bytes": 41125,
+          "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+        },
+        {
+          "path": "/Users/xunixhuang/.m2/repository/org/slf4j/slf4j-simple/1.7.36/slf4j-simple-1.7.36.jar",
+          "bytes": 15333,
+          "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+        }
+      ],
+      "jdk": {
+        "java": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/java",
+          "bytes": 69968,
+          "sha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026"
+        },
+        "javac": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javac",
+          "bytes": 69872,
+          "sha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1"
+        },
+        "javap": {
+          "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/bin/javap",
+          "bytes": 69872,
+          "sha256": "11678c0565a08a266908d9084b6e1e3375212ea546eff74c20072f9b5b5abc37"
+        }
+      },
+      "jdkRelease": {
+        "path": "/Users/xunixhuang/.sdkman/candidates/java/17.0.12-oracle/release",
+        "bytes": 1279,
+        "sha256": "46b2c68f62e624a1f7b5efcfc238d7af2ed21fcb9af6c3b5de2339faecfb6970"
+      },
+      "actualJavaRuntime": "17.0.12+8-LTS-286",
+      "actualJavaVendor": "Oracle Corporation",
+      "sourceBuildEquivalenceClaim": false
+    }
+  }
+}

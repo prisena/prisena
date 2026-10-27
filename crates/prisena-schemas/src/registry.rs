@@ -47,7 +47,7 @@ use prisena_model::document::{
 };
 use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV3};
 use prisena_model::run_evidence::RunEvidenceRecordV1;
-use prisena_plugin_paimon_wire::{PaimonOpenRequest, PaimonPageRequest};
+use prisena_plugin_paimon_wire::{PaimonOpenRequest, PaimonPageRequest, PaimonPreviewRequest};
 use prisena_plugin_parquet_wire::quick_look::{
     QuickLookAccount, QuickLookRequest, QuickLookSeedV1,
 };
@@ -77,6 +77,7 @@ pub fn roots() -> Vec<Root> {
         Root::input::<QuickLookRequest>(),
         Root::input::<PaimonOpenRequest>(),
         Root::input::<PaimonPageRequest>(),
+        Root::input::<PaimonPreviewRequest>(),
         // Worker Jobs, their Channel events and framed results, and retained projections.
         Root::input::<FormatDispatchRequest>(),
         Root::input::<FormatQueryRequest>(),

@@ -1,0 +1,26 @@
+{
+  "version" : 3,
+  "id" : 0,
+  "fields" : [ {
+    "id" : 0,
+    "name" : "id",
+    "type" : "INT NOT NULL"
+  }, {
+    "id" : 1,
+    "name" : "value",
+    "type" : "STRING"
+  } ],
+  "highestFieldId" : 1,
+  "partitionKeys" : [ ],
+  "primaryKeys" : [ "id" ],
+  "options" : {
+    "bucket" : "1",
+    "file.compression" : "uncompressed",
+    "merge-engine" : "deduplicate",
+    "file.format" : "parquet",
+    "lookup-compact" : "radical",
+    "deletion-vectors.enabled" : "true",
+    "lookup-wait" : "true"
+  },
+  "timeMillis" : 1793058912377
+}

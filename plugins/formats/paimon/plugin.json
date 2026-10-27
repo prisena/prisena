@@ -4,16 +4,30 @@
   "formatId": "paimon",
   "targetKind": "paimonTable",
   "targetShape": "directory",
-  "capabilities": ["open", "metadataPreview"],
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query"
+  ],
   "functions": {
     "paimon.open": "open",
     "paimon.page": "retainedProjection",
+    "paimon.preview": "liveRead",
+    "paimon.query": "engineExecution",
     "paimon.recognize": "control"
   },
-  "sources": ["localDirectory"],
+  "sources": [
+    "localDirectory"
+  ],
   "recognition": {
     "directory": {
-      "markers": [{"path": "schema", "kind": "directory"}]
+      "markers": [
+        {
+          "path": "schema",
+          "kind": "directory"
+        }
+      ]
     }
   },
   "open": {
@@ -23,6 +37,11 @@
     "order": 80,
     "picker": "directory"
   },
-  "messages": {"entry": "i18n/en.ts", "moduleExport": "paimonMessages"},
-  "native": {"adapter": "PaimonAdapter"}
+  "messages": {
+    "entry": "i18n/en.ts",
+    "moduleExport": "paimonMessages"
+  },
+  "native": {
+    "adapter": "PaimonAdapter"
+  }
 }

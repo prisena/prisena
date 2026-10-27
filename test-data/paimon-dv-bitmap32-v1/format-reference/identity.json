@@ -1,0 +1,21 @@
+{
+  "repository": "https://github.com/RoaringBitmap/RoaringFormatSpec",
+  "commit": "e1b736158c29d077f37bd8a969bcc78995f59377",
+  "scope": "format reference only; no application dependency selection",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 15576,
+      "sha256": "6fd6ddeaa8e19b2f3279fd61d7b0161c822c1d3be540a07ef0cf8fabf05be2c1",
+      "gitBlobSha1": "60fb94348ae2c8dc26cb22aaa135fbf9b826dc4c",
+      "url": "https://github.com/RoaringBitmap/RoaringFormatSpec/blob/e1b736158c29d077f37bd8a969bcc78995f59377/README.md"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 11357,
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+      "gitBlobSha1": "8dada3edaf50dbc082c9a125058f25def75e625a",
+      "url": "https://github.com/RoaringBitmap/RoaringFormatSpec/blob/e1b736158c29d077f37bd8a969bcc78995f59377/LICENSE"
+    }
+  ]
+}

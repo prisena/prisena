@@ -1,0 +1,201 @@
+{
+  "status": "FROZEN natural exact5 RowKinds4 reference; no further writes in this root",
+  "summary": {
+    "bytes": 9228,
+    "sha256": "198d5e84a126c3e07c6403fdbf6ce4da6b4e1b96ee6d6f38ec4bd1d8082d3321"
+  },
+  "files": {
+    "01-compile-command.json": {
+      "bytes": 1489,
+      "sha256": "6dd55bb99f4c0849eae25b035406ef06a0df6859571185389d03f78ca1bbc370"
+    },
+    "01-compile.json": {
+      "bytes": 2050,
+      "sha256": "73713c2726863826571e23be2668344a2b6b6a82ec221323dd1fb1c6d34aa0c2"
+    },
+    "01-compile.log": {
+      "bytes": 187,
+      "sha256": "df7e32f610a60420765444efebb6e61b2d73a7d5dd0c28429fffae831a7b5bd3"
+    },
+    "02-official-run-command.json": {
+      "bytes": 1594,
+      "sha256": "597f68c2f785ca9e23ba09255b79ca0bf5b3bec1c050c6aed90a430f84ab59ad"
+    },
+    "02-official-run.json": {
+      "bytes": 2156,
+      "sha256": "302e3d85d4baa91ec0efca845b9f18ab846e95252b1a6106b50866b1b0a91a82"
+    },
+    "02-official-run.log": {
+      "bytes": 17627,
+      "sha256": "af86863d707d6bac1ae1ceb52e3be61907ab57ab12b04b7e4f505af3366324a5"
+    },
+    "DERIVATION.json": {
+      "bytes": 495,
+      "sha256": "1f8bb9d5e93983bd9a693d701f3dad9dc9745d75f7666ab022bf692932fb73dd"
+    },
+    "PHYSICAL_ROW_HANDOFF.json": {
+      "bytes": 2443,
+      "sha256": "57361254d6b82ea9b1b82188c8b19c2b91f9ede39f81770e1a8179d3effea2c1"
+    },
+    "README.md": {
+      "bytes": 4573,
+      "sha256": "9172fe1ab1828fd80e8aa913f801ef094f7cb1aca9c8a289a5b6d0f36fd004b8"
+    },
+    "ROWKINDS4_SUMMARY.json": {
+      "bytes": 9228,
+      "sha256": "198d5e84a126c3e07c6403fdbf6ce4da6b4e1b96ee6d6f38ec4bd1d8082d3321"
+    },
+    "attempt01/PaimonRowKindsReference.java": {
+      "bytes": 39208,
+      "sha256": "b8648d8192c3a48880aeb98cc274c61f5ecf994620060122088ff23ed5448125"
+    },
+    "classes-v1/PaimonRowKindsReference$1.class": {
+      "bytes": 1194,
+      "sha256": "cbee120c82284112df11ef1ececde1150035cea2547e8b53a5bfc84ca7539f75"
+    },
+    "classes-v1/PaimonRowKindsReference$1Header.class": {
+      "bytes": 899,
+      "sha256": "e3964d7fce46caf1114c36e7fb4c8921bdb54047a6e5493d3915c6a5fca7108b"
+    },
+    "classes-v1/PaimonRowKindsReference$2.class": {
+      "bytes": 1454,
+      "sha256": "363258531a024f860bee6ef64944d0afcc823f4dab2b4dfacaf2f04db100190b"
+    },
+    "classes-v1/PaimonRowKindsReference.class": {
+      "bytes": 49354,
+      "sha256": "19e978c13a2517ad0a6afe5e5181ddbffcb47b096ea480005dc320cab259591d"
+    },
+    "generated-v1/report.json": {
+      "bytes": 55592,
+      "sha256": "d713fcefbc89258d998dfbf9918ab6e2a2bb4420ae91e3c7bda9beebaa0b453b"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/bucket-0/data-16b34f2e-1e8d-4271-82c1-f3ae5d7be603-0.parquet": {
+      "bytes": 1021,
+      "sha256": "3069acac3caaf3f660db38cc63824df8884b22046ce7a5dfdf3d6054fce38e93"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/bucket-0/data-3581b6b4-d82c-43aa-8d7e-050112c5a342-0.parquet": {
+      "bytes": 1021,
+      "sha256": "93f92246b67f5c811f106d752a5d4a1e1bf8f1d205020162ce4894f864bf0dea"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/bucket-0/data-65de476c-537a-4f74-af9b-a40388315afe-0.parquet": {
+      "bytes": 1028,
+      "sha256": "242005f56af3e0bcb48e267e8e69c16b68b576c2c49f07e1a8b021dd965516c4"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/bucket-0/data-7772a946-1a21-42a1-a5dd-4912050ebe83-0.parquet": {
+      "bytes": 1069,
+      "sha256": "736655d58f89f3dec949c3b9c9eb5a69d69adb9259e1857b60fd995dba72fe19"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/bucket-0/data-f6d201c8-820c-4c98-8665-33e2c4eac8a7-0.parquet": {
+      "bytes": 1087,
+      "sha256": "e20841c1525053fee23cdc04e315e2a4b4254801363a9c32680ff231b04548ba"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-4ba3bec1-d7f9-4e43-9c2b-791c9772ff92-0": {
+      "bytes": 2191,
+      "sha256": "5163bf7dff85a00a1ef96e31b432c3889b4f67ea920d31b9e270be28b133121f"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-6612e7e3-eeea-4010-b41a-534283499f4a-0": {
+      "bytes": 2187,
+      "sha256": "906d95a7a0f76ce9f7d66df28ffe7a9311f10cba9e1d4272a70fea5f465e455a"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-7e25d5e6-dd85-4f0c-a21c-5c4d8cd0bdbb-0": {
+      "bytes": 2190,
+      "sha256": "098215b96cdd5db5688306c57cd5fd415e09773989d882b94a274a48f3a7b3f7"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-ad548aa2-8d12-4859-acb5-b2a48e168352-0": {
+      "bytes": 2205,
+      "sha256": "6010f60e1a3299a7f5003bd6a6d34f7d48fe4ddf9af5fe69376257e844cd0c26"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-c5908273-5c92-42cb-85ad-1484ad77b32f-0": {
+      "bytes": 2211,
+      "sha256": "6ec46a56d5aa3b04719b9c6a978de717ee4b9686f55b53464e1411f5699e0ac6"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-03474e83-19ad-45f1-a980-fa549399a771-0": {
+      "bytes": 1344,
+      "sha256": "828cd87b8d5d74d77d50f841a96dcd385ac0f1a875cf346319a1ed8d2ed99675"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-03474e83-19ad-45f1-a980-fa549399a771-1": {
+      "bytes": 1263,
+      "sha256": "5b597b325736e6eb6c121db7cbd49bbda78db3f8c3b58664bd78997be812870b"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-46b26334-bd7f-4f8e-adb0-6d1b3d4256bb-0": {
+      "bytes": 1318,
+      "sha256": "4690d0a63c3ea0b510d0bc8e77d8ab5f6591607dab2561e5cef75d05a45b60e9"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-46b26334-bd7f-4f8e-adb0-6d1b3d4256bb-1": {
+      "bytes": 1260,
+      "sha256": "e40acb953328ebbe476090c8ba157d6f1492191665715949f1f571ad3bd33401"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-745f0907-4b4f-443f-b302-5840e27900e6-0": {
+      "bytes": 1290,
+      "sha256": "98efd00485ecf05dd56e34e66cfe3a3a79da9a24a120cca74ce63ca34ca479fb"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-745f0907-4b4f-443f-b302-5840e27900e6-1": {
+      "bytes": 1260,
+      "sha256": "75f91dc9dbca8fe78b55cdc28376f8d19819a90230275050cd5b9a4613a12794"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-96a62aaa-4459-4c9d-97d4-7fe45bdc7079-0": {
+      "bytes": 1263,
+      "sha256": "817d125ec76036f4ff8d127bcec86de80be2dd6d91baf4f7878eb8bb549f751a"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-96a62aaa-4459-4c9d-97d4-7fe45bdc7079-1": {
+      "bytes": 1260,
+      "sha256": "ea799ff05a9c7306dbaa483188ae3270a43ee0e659cc2e20c1aa0b346933aa51"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-d13c727f-8627-49a3-98ce-155d25166f63-0": {
+      "bytes": 1158,
+      "sha256": "4a34ef95e8e25718a54b64b02c1f0d0a036c0515483373850d27b05949956eee"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/manifest/manifest-list-d13c727f-8627-49a3-98ce-155d25166f63-1": {
+      "bytes": 1263,
+      "sha256": "9d51769a47883f414cf288b9fd2ab2fd0b9689366b02baff96fd756c892bd0e1"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/schema/schema-0": {
+      "bytes": 465,
+      "sha256": "9320a79fbd6fc9ac21d021525a874a1f84d35fb5002361931cdb324b0acc385d"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/snapshot/LATEST": {
+      "bytes": 1,
+      "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/snapshot/snapshot-1": {
+      "bytes": 632,
+      "sha256": "3f49c18682d371af39e05263b7b6f840b91e8c78f88985d5c62105a72f45886d"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/snapshot/snapshot-2": {
+      "bytes": 632,
+      "sha256": "26bc0634a2b0de0ade2a6291858f68056abe7a5e3c11abdce0f5f0ef8d8ef3dc"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/snapshot/snapshot-3": {
+      "bytes": 632,
+      "sha256": "3dc8031292b251c163198c235a3ec2a2cbf0e477405c263c5158284547446b8f"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/snapshot/snapshot-4": {
+      "bytes": 632,
+      "sha256": "8694286780986bd4e214329a207673fb60b9d9cdf0ff1c98bd351efbdf1c1b3c"
+    },
+    "generated-v1/warehouse/fixture.db/mor_rowkinds4/snapshot/snapshot-5": {
+      "bytes": 632,
+      "sha256": "863b286afb3e4d66bcf0546e9c6146200f988664c66c3bac6f9961e4b12bbbf3"
+    },
+    "old229-after.json": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "old229-before.json": {
+      "bytes": 59638,
+      "sha256": "c576647ab0a2b67af694e1fa8ad5b16d7c20b5a557f37f7f9e398cd44847ca3f"
+    },
+    "preflight.json": {
+      "bytes": 28129,
+      "sha256": "6772bc097ec99d2464acf4c600645a838811d5ac8748a7965fe6770265721def"
+    },
+    "seal_rowkinds.py": {
+      "bytes": 6117,
+      "sha256": "eb8db74e43bac96cb66c99dd75934f4168d35a48bb3e75a890619d3471d35e1c"
+    },
+    "stage.py": {
+      "bytes": 4649,
+      "sha256": "11374bf576dfdbdfe5f6b310750aa82e1f131c6a5abe9d9af75588834bce86fc"
+    }
+  }
+}

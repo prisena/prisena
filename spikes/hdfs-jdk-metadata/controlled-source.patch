@@ -1,3 +1,43 @@
+--- a/java.security.jgss/sun/security/jgss/krb5/Krb5Context.java
++++ b/java.security.jgss/sun/security/jgss/krb5/Krb5Context.java
+@@ -1480,6 +1480,37 @@
+                     gsse.initCause(e);
+                     throw gsse;
+                 }
++            case "PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1": {
++                if (initiator || key == null || cipherHelper == null
++                        || keySrc < SESSION_KEY
++                        || keySrc > ACCEPTOR_SUBKEY) {
++                    throw new GSSException(GSSException.UNAVAILABLE, -1,
++                            "Prisena prototype context metadata unavailable");
++                }
++                final int metadataEnctype = key.getEType();
++                final byte[] metadataKeyBytes = key.getBytes();
++                if (metadataEnctype <= 0 || metadataKeyBytes == null
++                        || metadataKeyBytes.length == 0
++                        || cipherHelper.getEType() != metadataEnctype) {
++                    throw new GSSException(GSSException.UNAVAILABLE, -1,
++                            "Prisena prototype context metadata unavailable");
++                }
++                final int metadataStoredFlags = (credDelegState ? 0x01 : 0)
++                        | (mutualAuthState ? 0x02 : 0)
++                        | (replayDetState ? 0x04 : 0)
++                        | (sequenceDetState ? 0x08 : 0)
++                        | (confState ? 0x10 : 0)
++                        | (integState ? 0x20 : 0);
++                final int metadataDelegatedPresent = delegatedCred != null ? 1 : 0;
++                final int metadataEffectiveFlags = (metadataStoredFlags & 0x33)
++                        | ((metadataStoredFlags & 0x0c) != 0 ? 0x0c : 0)
++                        | (metadataDelegatedPresent == 1 ? 0x01 : 0);
++                return new int[] {
++                    1, 1, 1, metadataEnctype, metadataKeyBytes.length,
++                    keySrc, metadataStoredFlags, metadataEffectiveFlags,
++                    metadataDelegatedPresent
++                };
++            }
+         }
+         throw new GSSException(GSSException.UNAVAILABLE, -1,
+                 "Inquire type not supported.");
 --- a/jdk.security.jgss/com/sun/security/jgss/InquireType.java
 +++ b/jdk.security.jgss/com/sun/security/jgss/InquireType.java
 @@ -86,4 +86,59 @@

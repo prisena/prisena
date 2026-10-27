@@ -2,6 +2,7 @@
 use super::pages::{self, CheckedColumn};
 use super::prepared::PreparedView;
 use super::reader::{GroupState, ReadState};
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
 use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData};
@@ -58,7 +59,7 @@ pub(super) trait ColumnLoader<S, C: PhysicalControl> {
         &mut self,
         source: &S,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C>;
@@ -66,11 +67,11 @@ pub(super) trait ColumnLoader<S, C: PhysicalControl> {
         &mut self,
         source: &S,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C> {
-        self.load(source, chunk, text, limits, control)
+        self.load(source, chunk, layout, limits, control)
     }
 }
 pub(super) struct MemoryLoader {
@@ -81,11 +82,18 @@ impl<C: PhysicalControl> ColumnLoader<Arc<[u8]>, C> for MemoryLoader {
         &mut self,
         source: &Arc<[u8]>,
         chunk: &ColumnChunkMetaData,
-        text: bool,
+        layout: ScalarLayout,
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C> {
-        pages::scan_column_with_options(source.as_ref(), chunk, text, limits, self.options, control)
+        pages::scan_column_with_options(
+            source.as_ref(),
+            chunk,
+            layout,
+            limits,
+            self.options,
+            control,
+        )
     }
 }
 struct LeaseAccount<P> {
@@ -169,7 +177,32 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         control: C,
         loader: L,
     ) -> Result<Self, C> {
-        Self::new_profile(prepared, selected, batch_rows, control, loader, false)
+        Self::new_with_scalar_policy(
+            prepared,
+            selected,
+            batch_rows,
+            control,
+            loader,
+            ScalarPolicy::Original,
+        )
+    }
+    pub(super) fn new_with_scalar_policy(
+        prepared: Arc<PreparedOwner<S, P, O>>,
+        selected: &[usize],
+        batch_rows: usize,
+        control: C,
+        loader: L,
+        scalar_policy: ScalarPolicy,
+    ) -> Result<Self, C> {
+        Self::new_profile(
+            prepared,
+            selected,
+            batch_rows,
+            control,
+            loader,
+            false,
+            scalar_policy,
+        )
     }
     fn new_profile(
         prepared: Arc<PreparedOwner<S, P, O>>,
@@ -178,6 +211,7 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         mut control: C,
         loader: L,
         flat_owned: bool,
+        scalar_policy: ScalarPolicy,
     ) -> Result<Self, C> {
         if selected.is_empty() {
             return Err(PhysicalError::Unsupported("owned-empty-projection"));
@@ -187,7 +221,13 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         let mut state = if flat_owned {
             ReadState::new_flat_owned(&view, selected, batch_rows, &mut control)?
         } else {
-            ReadState::new(&view, selected, batch_rows, &mut control)?
+            ReadState::new_with_scalar_policy(
+                &view,
+                selected,
+                batch_rows,
+                scalar_policy,
+                &mut control,
+            )?
         };
         let ledger_bytes = arc_bytes::<LeaseAccount<C::Permit>, C::Error>()?;
         state.admit_retention::<C>(&view, 0, ledger_bytes)?;
@@ -225,7 +265,15 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
         control: C,
         loader: L,
     ) -> Result<Self, C> {
-        let mut cursor = Self::new_profile(prepared, selected, batch_rows, control, loader, true)?;
+        let mut cursor = Self::new_profile(
+            prepared,
+            selected,
+            batch_rows,
+            control,
+            loader,
+            true,
+            ScalarPolicy::Original,
+        )?;
         cursor
             .state
             .as_mut()
@@ -287,18 +335,18 @@ impl<S, C: PhysicalControl, P, O, L: ColumnLoader<S, C>> Cursor<S, C, P, O, L> {
                     self.group_index,
                     retained,
                     &mut self.control,
-                    |chunk, text, limits, control| {
+                    |chunk, layout, limits, control| {
                         if self.flat_owned {
                             self.loader.load_flat_owned(
                                 &prepared.source,
                                 chunk,
-                                text,
+                                layout,
                                 limits,
                                 control,
                             )
                         } else {
                             self.loader
-                                .load(&prepared.source, chunk, text, limits, control)
+                                .load(&prepared.source, chunk, layout, limits, control)
                         }
                     },
                 )?);

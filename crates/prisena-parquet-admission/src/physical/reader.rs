@@ -21,6 +21,7 @@ use super::levels::{self, Projection, ShapeSize};
 use super::pages::{self, CheckedColumn, CheckedPage};
 use super::payload::Work;
 use super::prepared::PreparedView;
+use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PreparedParquet};
 
 type Result<T, C> = std::result::Result<T, PhysicalError<<C as PhysicalControl>::Error>>;
@@ -370,7 +371,30 @@ impl<P> ReadState<P> {
         batch_rows: usize,
         control: &mut C,
     ) -> Result<Self, C> {
-        Self::new_profile(prepared, selected_leaves, batch_rows, control, false)
+        Self::new_with_scalar_policy(
+            prepared,
+            selected_leaves,
+            batch_rows,
+            ScalarPolicy::Original,
+            control,
+        )
+    }
+
+    pub(super) fn new_with_scalar_policy<C: PhysicalControl<Permit = P>>(
+        prepared: &PreparedView<'_>,
+        selected_leaves: &[usize],
+        batch_rows: usize,
+        scalar_policy: ScalarPolicy,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_profile(
+            prepared,
+            selected_leaves,
+            batch_rows,
+            control,
+            false,
+            scalar_policy,
+        )
     }
     pub(super) fn new_flat_owned<C: PhysicalControl<Permit = P>>(
         prepared: &PreparedView<'_>,
@@ -378,7 +402,14 @@ impl<P> ReadState<P> {
         batch_rows: usize,
         control: &mut C,
     ) -> Result<Self, C> {
-        Self::new_profile(prepared, selected_leaves, batch_rows, control, true)
+        Self::new_profile(
+            prepared,
+            selected_leaves,
+            batch_rows,
+            control,
+            true,
+            ScalarPolicy::Original,
+        )
     }
     fn new_profile<C: PhysicalControl<Permit = P>>(
         prepared: &PreparedView<'_>,
@@ -386,6 +417,7 @@ impl<P> ReadState<P> {
         batch_rows: usize,
         control: &mut C,
         flat_owned: bool,
+        scalar_policy: ScalarPolicy,
     ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         if batch_rows == 0 || batch_rows > prepared.limits.max_batch_rows {
@@ -401,6 +433,7 @@ impl<P> ReadState<P> {
             prepared.schema(),
             selected_leaves,
             &prepared.limits,
+            scalar_policy,
             &mut work,
             control,
             prepared.options,
@@ -424,6 +457,7 @@ impl<P> ReadState<P> {
             prepared.schema(),
             selected_leaves,
             shape,
+            scalar_policy,
             &mut work,
             control,
             prepared.options,
@@ -523,7 +557,7 @@ impl<P> ReadState<P> {
         control: &mut C,
         mut load_column: impl FnMut(
             &ColumnChunkMetaData,
-            bool,
+            ScalarLayout,
             &PhysicalLimits,
             &mut C,
         ) -> Result<CheckedColumn, C>,
@@ -575,7 +609,7 @@ impl<P> ReadState<P> {
                 .columns()
                 .get(leaf.column)
                 .ok_or(PhysicalError::Invalid("selected-column"))?;
-            let column = load_column(chunk, leaf.text, &limits, control)?;
+            let column = load_column(chunk, leaf.layout, &limits, control)?;
             self.work.step(column.work_steps, control)?;
             self.stats.pages = total(self.stats.pages, column.pages.len(), "pages")?;
             self.stats.physical_values = total(
@@ -767,11 +801,11 @@ impl<P> PreparedParquet<'_, P> {
                 group_index,
                 0,
                 control,
-                |chunk, text, limits, control| {
+                |chunk, layout, limits, control| {
                     pages::scan_column_with_options(
                         self.source,
                         chunk,
-                        text,
+                        layout,
                         limits,
                         self.options,
                         control,

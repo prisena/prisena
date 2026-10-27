@@ -356,11 +356,15 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "targetShape": "directory",
   "capabilities": [
     "open",
-    "metadataPreview"
+    "metadataPreview",
+    "dataPreview",
+    "query"
   ],
   "functions": [
     "paimon.open",
     "paimon.page",
+    "paimon.preview",
+    "paimon.query",
     "paimon.recognize"
   ],
   "open": {

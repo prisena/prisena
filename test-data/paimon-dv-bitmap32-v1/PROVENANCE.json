@@ -1,0 +1,339 @@
+{
+  "schemaVersion": "prisena-paimon-dv-bitmap32-reference-provenance-v1",
+  "scope": "Finite independent literal/public-Java portable Bitmap32 reference corpus only. No application dependency, source, Snapshot/index association, native, physical-row, P/W, Preview, Query or P5 completion qualification.",
+  "publishedReference": {
+    "coordinate": "org.apache.paimon:paimon-bundle:2.1.0",
+    "paimonSourceCommit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+    "sourceToJarRebuildClaim": false,
+    "signatureVerificationClaim": false,
+    "newDependencySelection": false
+  },
+  "portableFormatReference": {
+    "repository": "https://github.com/RoaringBitmap/RoaringFormatSpec",
+    "commit": "e1b736158c29d077f37bd8a969bcc78995f59377",
+    "identityPath": "format-reference/identity.json",
+    "identitySha256": "472954e2f7af0d0773abdbb32b3f1a2b9746f0156aa89d6e8c5afadcba43016c",
+    "scope": "format reference only; no application dependency selection",
+    "verbatimFiles": [
+      "README.md",
+      "LICENSE"
+    ],
+    "sourceFilesVerifiedEveryReplay": 2
+  },
+  "generator": {
+    "runner": "../../scripts/paimon-dv-bitmap32-oracle.py",
+    "runnerSha256": "4ff3abee533a4c48df784d3a9c768b1c00dcc52d0890dd1c5db5a6f7fb40b986",
+    "javaSource": "PaimonDvBitmap32Observer.java",
+    "javaSourceSha256": "1e898035d8c86dfa500c9c91c1cbf6ea570054ef851f771467b2d8223dfb9c8e",
+    "loadedObserverClassSha256": "d2234b7f66261aca8ea93bfe0199f0cc7613cc0b9a35cbd5e985ef06b315c4f2",
+    "allCompiledObserverClasses": [
+      {
+        "path": "org/prisena/reference/PaimonDvBitmap32Observer.class",
+        "bytes": 16488,
+        "sha256": "d2234b7f66261aca8ea93bfe0199f0cc7613cc0b9a35cbd5e985ef06b315c4f2"
+      }
+    ],
+    "javacFlags": [
+      "-g:none",
+      "--release",
+      "17",
+      "-encoding",
+      "UTF-8"
+    ],
+    "jdkExecutables": {
+      "java": {
+        "bytes": 69968,
+        "sha256": "3b8800dfefc213409646bd569c52c58a305ac8ae1d1e0f9dabf3b27d5c9c6026"
+      },
+      "javac": {
+        "bytes": 69872,
+        "sha256": "8315e89eae3fcc2bc8291ce9d05d301090b201c3b03038accf9371ce5ec914a1"
+      }
+    },
+    "javaRuntime": {
+      "version": "17.0.12+8-LTS-286",
+      "vendor": "Oracle Corporation"
+    },
+    "javaHeapCeiling": "Standalone reference JVM -Xmx256m; no native/application M, RSS or P/W claim",
+    "dependencyDownloads": false,
+    "mavenCargoCommands": false,
+    "runnerRepositoryWrites": false,
+    "machineClasspathOnlyInTemporaryEvidence": true
+  },
+  "frozenGolden": {
+    "path": "oracle.json",
+    "bytes": 226144,
+    "sha256": "74735a9181f4d389e470578fb2fb1b7360ead22f1f0ddf34d58a287ad7c10d32",
+    "origin": "Unedited actual Java report from /private/tmp/prisena-paimon-dv-bitmap32-oracle-cvnlmuo7/oracle.json; final current-runner canonical/poisoned replays are byte-identical.",
+    "javaProducedLiteralVariants": 10,
+    "explicitlySyntheticVariants": 1,
+    "rustOutputUsedAsProducerInput": false,
+    "standardWriterChanges": false
+  },
+  "observations": {
+    "variantCount": 11,
+    "rawCandidatePolicy": "storedFrameHex is observer-framed BE body length + BE Paimon magic + exact raw portable bytes + BE CRC32. It is separately accepted by public DeletionVector.read; the outer version byte is literal context, not part of this frame.",
+    "publicApiPath": "Public shaded RoaringBitmap.add(int), optional runOptimize(), serialize(DataOutput); public BitmapDeletionVector.deserializeFromByteBuffer; independent candidate DeletionVector.read; public serializeToBytes/read roundtrip. No protected get, reflection or bypass.",
+    "portableDeserializeAndCandidateFrameReadRecordedSeparately": true,
+    "finiteInRangeMembershipProbes": 68,
+    "rowBoundary": "Java has no physical-row-count argument. Actual false at physicalRows is separately recorded with leafExpectation outOfRange; literal physicalRows are not measured physical-file evidence.",
+    "fullBitsetNormalization": {
+      "id": "fullbitset65536",
+      "rawCandidateStoredBytes": 8220,
+      "rawCandidateContainerKinds": [
+        "bitset"
+      ],
+      "publicRoundtripStoredBytes": 27,
+      "publicRoundtripContainerKinds": [
+        "run"
+      ],
+      "sameCardinalityAndFiniteProbes": true,
+      "rawCandidatePreserved": true
+    },
+    "adjacentRuns": {
+      "id": "synthetic-adjacent-runs",
+      "origin": "synthetic-portable-roaring",
+      "literalRuns": [
+        [
+          10,
+          14
+        ],
+        [
+          15,
+          19
+        ]
+      ],
+      "actualPublicJavaAccepted": true,
+      "actualRoundtripByteIdentical": true,
+      "notJavaProduced": true
+    }
+  },
+  "runtimeJars": [
+    {
+      "file": "paimon-bundle-2.1.0.jar",
+      "bytes": 51065260,
+      "sha256": "2ca87657bdb960ee8a8cba7392eba677911abff96a61633446600ea58a6bb03c"
+    },
+    {
+      "file": "snappy-java-1.1.10.8.jar",
+      "bytes": 2445419,
+      "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+    },
+    {
+      "file": "lz4-java-1.10.4.jar",
+      "bytes": 792420,
+      "sha256": "cfc173bd3c7c34751ae2100fc084787ebd1ff1f3f5e494c5787b0c2c382cbfbe"
+    },
+    {
+      "file": "jsr305-1.3.9.jar",
+      "bytes": 33015,
+      "sha256": "905721a0eea90a81534abb7ee6ef4ea2e5e645fa1def0a5cd88402df1b46c9ed"
+    },
+    {
+      "file": "hadoop-client-api-3.3.4.jar",
+      "bytes": 19458635,
+      "sha256": "e513d71b78086b5caaa439f4402b43e20df01446d56b66084ad419452878701c"
+    },
+    {
+      "file": "hadoop-client-runtime-3.3.4.jar",
+      "bytes": 30085504,
+      "sha256": "9377a68071137ae5f5c8cdc2ed20d6f904a1df4d06df26b47ed8872a1b0d8d47"
+    },
+    {
+      "file": "commons-logging-1.1.3.jar",
+      "bytes": 62050,
+      "sha256": "70903f6fc82e9908c8da9f20443f61d90f0870a312642991fe8462a0b9391784"
+    },
+    {
+      "file": "slf4j-api-1.7.36.jar",
+      "bytes": 41125,
+      "sha256": "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0"
+    },
+    {
+      "file": "slf4j-simple-1.7.36.jar",
+      "bytes": 15333,
+      "sha256": "2f39bed943d624dfa8f4102d0571283a10870b6aa36f197a8a506f147010c10f"
+    }
+  ],
+  "actualLoadedApiClassSha256": {
+    "org.apache.paimon.deletionvectors.DeletionVector": "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+    "org.apache.paimon.deletionvectors.BitmapDeletionVector": "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+    "org.apache.paimon.utils.RoaringBitmap32": "4b4fe62193afc5822e3eafb09b07c9efbe838f06a5263aa1b856859f72fe8731",
+    "org.apache.paimon.shade.org.roaringbitmap.RoaringBitmap": "32addd366b335d01502f8e9c11ef69eef284d03af979e41583db1c19b85ae69f",
+    "org.apache.paimon.shade.org.roaringbitmap.ArrayContainer": "4f55e4b483a7f77d587e2ea4bb38741e67ef07d1360869dad0e1dddf7104f9b2",
+    "org.apache.paimon.shade.org.roaringbitmap.BitmapContainer": "264ec74e173e311e81894591b58cf826f0dec9bd5a39f24edccfc91ee63584f2",
+    "org.apache.paimon.shade.org.roaringbitmap.RunContainer": "1b64375578261120e0945bb13579a5b706195f55ef39684721f21e0e9c339252"
+  },
+  "immutableOriginalInputs": {
+    "path": "immutable-inputs.json",
+    "sha256": "9bb2264a05b6d306357985498b9bf180be44244e02cdd4f5fcb6546115b91141",
+    "fileCount": 84,
+    "bytes": 324650,
+    "scope": "All 80 standard-corpus files plus all four PK-oracle files; fences only, not bitmap producer inputs.",
+    "beforeAfterByteIdentical": true,
+    "oldCorpusOrOracleFilesChanged": false
+  },
+  "replayVerification": {
+    "currentRunnerSha256": "4ff3abee533a4c48df784d3a9c768b1c00dcc52d0890dd1c5db5a6f7fb40b986",
+    "canonical": {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp",
+      "verificationSha256": "1b505c715210495abb13a7cf7d4f13c4e6373558fd895d6003b75ae591750e9a",
+      "goldenByteIdentical": true
+    },
+    "poisoned": {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy",
+      "verificationSha256": "8f155e62aa18bf65f196fead5f7577c28c986c44539907a7d276f2bfb5517de2",
+      "goldenByteIdentical": true
+    },
+    "allFiveAmbientJavaVariablesPoisonedAndRemoved": [
+      "JAVA_TOOL_OPTIONS",
+      "_JAVA_OPTIONS",
+      "JDK_JAVA_OPTIONS",
+      "JDK_JAVAC_OPTIONS",
+      "CLASSPATH"
+    ],
+    "actualNineJarsAndSevenLoadedApiClassesVerified": true,
+    "allCompiledObserverClassesVerified": true,
+    "officialPaimonSourceFilesVerifiedPerRun": 48,
+    "portableFormatSourceFilesVerifiedPerRun": 2,
+    "sourcesBeforeAfterUnchanged": true,
+    "comparisonPolicy": "All actual reference/source/JAR/API facts match exactly; only loadedObserverClassSha256 and javaRuntime may differ for another JDK17, with actual binaries/classes retained per run."
+  },
+  "refusalVerification": {
+    "path": "/private/tmp/prisena-paimon-dv-safety-v0u7blym/verification.json",
+    "sha256": "86253b4a7e93776a8d2a818048a111b90a117a3039334ef16f6ec04f632bb931",
+    "status": "passed",
+    "attempts": 19,
+    "distinctCases": 12,
+    "fifoDirectAttempts": 8,
+    "actualCliSourceFifoRefusedBeforeOutput": true,
+    "actualCliWrongJarRefusedBeforeOutput": true,
+    "directJavaExistingReportRefused": true,
+    "sentinelAndOriginal84FilesUnchanged": true,
+    "sourceFenceUnchanged": true,
+    "parentFdCountUnchanged": true,
+    "pythonSourceLoadedWithoutPycache": true
+  },
+  "temporaryEvidence": [
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/verification.json",
+      "bytes": 42229,
+      "sha256": "1b505c715210495abb13a7cf7d4f13c4e6373558fd895d6003b75ae591750e9a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/oracle.json",
+      "bytes": 226144,
+      "sha256": "74735a9181f4d389e470578fb2fb1b7360ead22f1f0ddf34d58a287ad7c10d32"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/java-version.log",
+      "bytes": 177,
+      "sha256": "2d78ec24022eb3bcd0678a459d98f2fa6ca710a3f8343d8f4dc64566cd6c903d"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/javac-version.log",
+      "bytes": 14,
+      "sha256": "17344c69a4e1cc8f9a0b892a7594b0577dacea008b83a2248c7e7ba06c707e43"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/javac.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/observe.log",
+      "bytes": 62,
+      "sha256": "830291a9177a12c420edf819cde8eb351eb729e7ab54f28c97e235c8680c2617"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/classpath.txt",
+      "bytes": 903,
+      "sha256": "65fcc9418016701749f0652113473b8f51950c051d212bdb0c2454d89daa595f"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/PaimonDvBitmap32Observer.java",
+      "bytes": 16255,
+      "sha256": "1e898035d8c86dfa500c9c91c1cbf6ea570054ef851f771467b2d8223dfb9c8e"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pyysi6xp/classes/org/prisena/reference/PaimonDvBitmap32Observer.class",
+      "bytes": 16488,
+      "sha256": "d2234b7f66261aca8ea93bfe0199f0cc7613cc0b9a35cbd5e985ef06b315c4f2"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/verification.json",
+      "bytes": 42229,
+      "sha256": "8f155e62aa18bf65f196fead5f7577c28c986c44539907a7d276f2bfb5517de2"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/oracle.json",
+      "bytes": 226144,
+      "sha256": "74735a9181f4d389e470578fb2fb1b7360ead22f1f0ddf34d58a287ad7c10d32"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/java-version.log",
+      "bytes": 177,
+      "sha256": "2d78ec24022eb3bcd0678a459d98f2fa6ca710a3f8343d8f4dc64566cd6c903d"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/javac-version.log",
+      "bytes": 14,
+      "sha256": "17344c69a4e1cc8f9a0b892a7594b0577dacea008b83a2248c7e7ba06c707e43"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/javac.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/observe.log",
+      "bytes": 62,
+      "sha256": "830291a9177a12c420edf819cde8eb351eb729e7ab54f28c97e235c8680c2617"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/classpath.txt",
+      "bytes": 903,
+      "sha256": "bff7baef387db7068c43217139567a3b01fef23c204300fe0aa9651b506390d5"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/PaimonDvBitmap32Observer.java",
+      "bytes": 16255,
+      "sha256": "1e898035d8c86dfa500c9c91c1cbf6ea570054ef851f771467b2d8223dfb9c8e"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-bitmap32-oracle-pg93wamy/classes/org/prisena/reference/PaimonDvBitmap32Observer.class",
+      "bytes": 16488,
+      "sha256": "d2234b7f66261aca8ea93bfe0199f0cc7613cc0b9a35cbd5e985ef06b315c4f2"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-safety-v0u7blym/verification.json",
+      "bytes": 3289,
+      "sha256": "86253b4a7e93776a8d2a818048a111b90a117a3039334ef16f6ec04f632bb931"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-safety-v0u7blym/bad-cache.log",
+      "bytes": 68,
+      "sha256": "e392c0e0fd4212f97d97b5206df34017becb11e1bbbabb6f6e2017c44ab2e05f"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-safety-v0u7blym/fifo-cli.log",
+      "bytes": 63,
+      "sha256": "30393979d6592a3e4d48393fec2a2f4201a584f3be55f412ea58bac95115afa6"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-safety-v0u7blym/direct-existing-report.log",
+      "bytes": 202,
+      "sha256": "125707b1daf8ebf45b36485cc87f346303f96a5ca1981b8050882b35fda6b7ae"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-oracle-safety.py",
+      "bytes": 5077,
+      "sha256": "8dfeedd8682df94ffa00891ed37120e189405314eb005d42af4977c8307ceb1a"
+    },
+    {
+      "path": "/private/tmp/prisena-paimon-dv-poison-b8ex6nr6/poison-result.json",
+      "bytes": 696,
+      "sha256": "4361c198c52cafb9c4ff1d4c14d9a706d0a6fcafb3a962253d6e1286221b2f8f"
+    }
+  ]
+}

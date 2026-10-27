@@ -102,6 +102,17 @@ Issuer-controlled ticket validity is not a cryptographic Job/path limit. Local r
 
 [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) records the owner's explicit ordinary-server legacy exception: preserve the stock endpoint for ordinary Hadoop participants and add a separate GSS-only READ_BLOCK endpoint for Prisena. Legacy permission is listener-role-scoped and never enters Prisena's algorithm, endpoint or fallback policy. A server port is not software attestation or cryptographic SPN-to-port binding. Require immutable accepted-listener dispatch, exact advertised-to-connect/SPN mapping, unchanged stock SASL classes, one combined resource owner and actual both-listener startup/drain. The [controlled-server guide](docs/HDFS_CONTROLLED_DATANODE.md) separates this selected boundary from unimplemented listeners and unrun compatibility/rollout/native evidence.
 
+[ADR-0231](docs/decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) accepts
+long-term controlled-Java maintenance for the DataNode route: exact Java base,
+both metadata module overlays and controlled Hadoop artifacts must be qualified
+and updated as one immutable unit. The metadata inquiry returns only fresh
+nonsecret observations from the same actual context, never keys/credentials or
+an extra login/delegation acquisition. Local runtime/origin/config/trust checks,
+enabled startup refusal and qualified upgrade/rollback are accepted requirements,
+not implemented evidence. They do not attest a remote server binary. No shipping
+JDK is selected, ordinary compatibility in the changed shared JVM remains a real
+gate, and no Prisena downgrade or fallback follows from an unavailable bundle.
+
 Reader confinement is selected, not verified: bounded non-secret endpoint bootstrap, numeric NN/DN TCP-only profile, post-confinement role Hello, then private secret delivery; no DNS/UDP/auth-file/extension/scratch grant or caller library path. The actual ordinary remote Format Worker keeps its broad S3 IP/mDNS permission, so no-KDC OS denial is a required Reader-role proof, not a claim about every app process or delivered-byte egress. A single shared HDFS controller must cover Readers, Host preparation/discovery and Format Worker HDFS aliases within four Readers, 256 MiB, four NN channels, eight DN attempts, 32 queued operations and 64 tasks, preserving smaller per-Job caps/headroom. Final NN/control drain and native retirement must precede actual Host-confirmed Reader exit/reap/copy cleanup and the Host-only publication receipt; value last-Drop and actual account-zero remain separate. EOF/timers/`done` are not reap or erasure proof. Actual ABI/library closure, including the prototype's unqualified system Kerberos framework linkage, and Reader/Host loss, orphan refusal and all-outcome drain remain activation gates. Existing Format Worker epochs, four lanes, build identity, Sessions and Tauri permissions are unchanged.
 
 The first cohort requires an operator-installed and inventoried controlled Hadoop 3.5.0 DataNode build. The [finite experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md) used a GSS-only DN receive path; no DIGEST/GSS mixed-client support or ordinary-client-to-patched-DN execution was proved. Its stock control was Rust-client-to-stock-DN. The shared-client/upgrade/rollback matrix is unrun, and one-DN evidence does not certify multiple DNs. This policy authorizes no real-production deployment, cluster administration or data mutation.

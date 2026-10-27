@@ -16,6 +16,7 @@ mod prepared;
 mod ranges;
 mod read_metadata;
 mod reader;
+mod scalar;
 mod schema;
 mod schema_only;
 

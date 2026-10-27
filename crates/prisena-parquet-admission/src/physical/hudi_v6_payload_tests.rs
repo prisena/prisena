@@ -10,7 +10,7 @@ fn check(bytes: &[u8], count: usize, kind: Type, work: usize) -> Result<usize, C
         Scalar {
             count,
             kind,
-            text: false,
+            layout: crate::physical::scalar::ScalarLayout::Native,
         },
         &PhysicalLimits::default(),
         &mut Work::new(work),
@@ -77,7 +77,7 @@ fn decimal_payload_cancellation_preserves_original_callback_failure() {
         Scalar {
             count: 1024,
             kind: Type::FIXED_LEN_BYTE_ARRAY,
-            text: false,
+            layout: crate::physical::scalar::ScalarLayout::Native,
         },
         &PhysicalLimits::default(),
         &mut Work::new(100000),
@@ -96,7 +96,7 @@ fn decimal_payload_cancellation_preserves_original_callback_failure() {
                 Scalar {
                     count: 1024,
                     kind: Type::FIXED_LEN_BYTE_ARRAY,
-                    text: false,
+                    layout: crate::physical::scalar::ScalarLayout::Native,
                 },
                 &PhysicalLimits::default(),
                 &mut Work::new(100000),

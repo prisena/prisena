@@ -1,6 +1,8 @@
-//! Local, bounded Paimon metadata through the format-generic plugin path.
+//! Local bounded Paimon inspection and finite append/primary-key Query.
 use std::mem::size_of;
 use std::sync::Arc;
+#[cfg(feature = "test-support")]
+use std::sync::Weak;
 use std::time::Instant;
 
 use prisena_capture::{
@@ -10,10 +12,14 @@ use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{OperationDiagnosticV1, OperationFailureStage};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
-    RetainedProjectionRequest, WorkerTimingStage,
+    LocalExecutionResourceProfile, RetainedProjectionRequest, WorkerTimingStage,
 };
 use prisena_model::document::DocumentOverviewV1;
 use prisena_plugin_paimon_wire::{PaimonOpenRequest, PaimonPageRequest};
+use prisena_plugin_sdk::adapter::{
+    LocalExecutionOptions, LocalLiveReadContext, LocalLiveReadProfile, QueryTable,
+    QueryTableRequest,
+};
 use prisena_plugin_sdk::document_support::{
     encode_document_page, encode_open_document, encode_outline_children,
 };
@@ -25,38 +31,123 @@ use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, Ses
 use serde::Deserialize;
 
 use declaration::PaimonFunctions;
+mod append_arrays;
+mod append_binding_audit;
+mod append_preview;
+mod append_read;
+mod append_sources;
+#[cfg(test)]
+mod append_test_alloc;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
 mod input;
+mod pk_binding_audit;
+mod pk_cache;
+mod pk_dv;
+mod pk_mapping;
+mod pk_output;
+mod pk_sources;
+#[cfg(feature = "test-support")]
+mod private_preview;
 pub use declaration::{MANIFEST, create};
+#[cfg(feature = "test-support")]
+pub use private_preview::{PrivatePreviewObservation, create_with_preview_observer_for_tests};
 
 const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-pub(crate) const WARNING: &str = "Local metadata only: a fixed Snapshot, exact schemas and complete bounded manifest metadata. Data files and deletion-vector payloads are not read; Preview and Query are not yet admitted.";
+pub(crate) const WARNING: &str = "Open captures fixed-Snapshot/schema-only metadata without data/DV reads. SQL supports finite append/PK profiles; others remain metadata-only. Preview admits 1–16 named Boolean/INT/BIGINT/STRING columns; totals require full EOF.";
+
+/// Caller-paid Rust-only observations from the existing private PK test slot.
+/// Fixed scalars carry no Task, source, owner, permission or additional credit.
+/// Neither this enum nor the private selector is a WebView/DTO/profile hook.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrivatePkTestEvent {
+    FileEof {
+        file: usize,
+        actual_rows: u64,
+    },
+    RequestedLayout {
+        planning_bytes: usize,
+        working_bytes: usize,
+    },
+}
 
 pub(crate) struct PaimonAdapter {
     sessions: SessionStore<CoveredSession<PaimonSession>>,
     #[cfg(feature = "test-support")]
     before_final_fence: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-support")]
+    native_access_observer: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-support")]
+    private_pk_after_file_eof: Option<Arc<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
+    #[cfg(feature = "test-support")]
+    private_preview_entered: Option<Arc<dyn Fn(PrivatePreviewObservation) + Send + Sync>>,
 }
 struct PaimonSession {
     source_reference: String,
     source: FrozenTableInput,
     inspection: input::Inspection,
     overview: DocumentOverviewV1,
+    rows: append_sources::RowAdmission,
+    // Borrow the caller-paid test barrier from the adapter. No opaque closure
+    // allocation enters the sealed Session retained graph; adapter fields drop
+    // Sessions before their original strong observer owner.
+    #[cfg(feature = "test-support")]
+    private_pk_after_file_eof: Option<Weak<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
 }
 impl PaimonSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
         let mut audit = self.source.retained_audit();
-        let semantic = self.inspection.retained_bytes()?;
+        let row_bytes = match &self.rows {
+            append_sources::RowAdmission::MetadataOnly(_) => {
+                size_of::<append_sources::RowAdmission>() as u64
+            }
+            append_sources::RowAdmission::Append(rows) => {
+                append_binding_audit::validate(rows, &self.source, &self.inspection)?;
+                rows.retained_bytes()?
+                    .checked_add(
+                        size_of::<append_sources::RowAdmission>()
+                            .checked_sub(size_of::<append_sources::RowBindings>())
+                            .ok_or_else(|| {
+                                budget_failure(
+                                    "session-retention",
+                                    "Row storage accounting overflowed.",
+                                )
+                            })? as u64,
+                    )
+                    .ok_or_else(|| {
+                        budget_failure("session-retention", "Row storage accounting overflowed.")
+                    })?
+            }
+            append_sources::RowAdmission::PrimaryKey(rows) => {
+                pk_binding_audit::validate(rows, &self.source, &self.inspection)?;
+                rows.retained_bytes()?
+                    .checked_add(
+                        (size_of::<append_sources::RowAdmission>()
+                            - size_of::<pk_sources::Bindings>()) as u64,
+                    )
+                    .ok_or_else(|| {
+                        budget_failure("session-retention", "Row storage accounting overflowed.")
+                    })?
+            }
+        };
+        let semantic = self
+            .inspection
+            .retained_bytes()?
+            .checked_add(row_bytes)
+            .ok_or_else(|| {
+                budget_failure("session-retention", "Row storage accounting overflowed.")
+            })?;
         let shell = size_of::<Self>()
             .checked_sub(
                 size_of::<FrozenTableInput>()
                     + size_of::<input::Inspection>()
-                    + size_of::<DocumentOverviewV1>(),
+                    + size_of::<DocumentOverviewV1>()
+                    + size_of::<append_sources::RowAdmission>(),
             )
             .ok_or_else(|| budget_failure("session-retention", "Session accounting overflowed."))?;
         audit.retained_bytes = audit
@@ -70,13 +161,64 @@ impl PaimonSession {
     }
 }
 
+fn row_refusal_subject(reason: append_sources::RowRefusal) -> &'static str {
+    use append_sources::RowRefusal as R;
+    use prisena_paimon::append::AppendRefusal as P;
+    use prisena_paimon::manifest::ManifestLimit as M;
+    match reason {
+        R::Profile(profile) => match profile {
+            P::Version => "source version",
+            P::PrimaryKey => "primary-key merge semantics",
+            P::Options => "table options",
+            P::LogicalType => "logical column type",
+            P::SnapshotFeature => "Snapshot features",
+            P::IndexOrChangelog => "index or changelog semantics",
+            P::Deletes => "manifest delete semantics",
+            P::FileFeature => "data-file features",
+            P::SchemaEvolution => "schema evolution",
+            P::FileLayout => "data-file layout",
+            P::Partition(axis) => axis,
+        },
+        R::PrimaryKey(reason) => match reason {
+            prisena_paimon::pk::Refusal::NoSnapshot => "PK selected Snapshot",
+            prisena_paimon::pk::Refusal::Version => "PK source version",
+            prisena_paimon::pk::Refusal::Key => "PK single signed INT32 key",
+            prisena_paimon::pk::Refusal::Partition => "PK partition grouping",
+            prisena_paimon::pk::Refusal::Options => "PK table options",
+            prisena_paimon::pk::Refusal::LogicalType => "PK logical type",
+            prisena_paimon::pk::Refusal::SnapshotFeature => "PK Snapshot features",
+            prisena_paimon::pk::Refusal::IndexOrChangelog => "PK DV/index/changelog semantics",
+            prisena_paimon::pk::Refusal::FileFeature => "PK data-file features",
+            prisena_paimon::pk::Refusal::SchemaEvolution => "PK schema evolution",
+            prisena_paimon::pk::Refusal::FileLayout => "PK file layout",
+            prisena_paimon::pk::Refusal::DeletionVectors(axis) => axis,
+        },
+        R::PrimaryKeyLimit(axis) => axis,
+        R::AppendLimit(axis) | R::UnsupportedPartition(axis) | R::PartitionLimit(axis) => axis,
+        R::ManifestLimit(axis) => match axis {
+            M::Policy => "manifest policy",
+            M::Entries => "manifest entry limit",
+            M::ManifestListEntries => "manifest-list entry limit",
+            M::TotalBytes => "manifest storage limit",
+            M::FieldBytes => "manifest field limit",
+            M::CollectionItems => "manifest collection limit",
+            M::PathBytes => "manifest path bytes",
+            M::PathComponents => "manifest path components",
+            M::OutputBytes => "manifest output limit",
+            M::Work => "manifest work limit",
+        },
+        R::InvalidPartition => "invalid partition row bytes",
+        R::WorkspaceLayout => "partition working storage layout",
+        R::MemberCapacity => "held-member limit",
+        R::DescriptorCapacity => "descriptor limit",
+        R::BindingCapacity => "row binding storage limit",
+    }
+}
+
 fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
-    // This metadata-only declaration constructs no Query tables. Refuse a
-    // future accidental addition until its owned columns are audited too.
-    if !overview.query_tables.is_empty()
-        || !overview.query_columns.is_empty()
-        || overview.query_catalog.is_some()
-    {
+    // Only data is registered. Column hints own exact name copies, audited
+    // below; metadata tables/catalogs need their own storage/coherence audit.
+    if !overview.query_tables.is_empty() || overview.query_catalog.is_some() {
         return None;
     }
     let mut bytes = size_of::<DocumentOverviewV1>()
@@ -106,7 +248,37 @@ fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
     for warning in &overview.warnings {
         bytes = bytes.checked_add(warning.capacity())?;
     }
+    for column in &overview.query_columns {
+        bytes = bytes.checked_add(column.capacity())?;
+    }
     u64::try_from(bytes).ok()
+}
+fn query_column_hints(
+    rows: &append_sources::RowAdmission,
+    inspection: &input::Inspection,
+) -> Result<Vec<String>, AdapterFailure> {
+    let Some(bindings) = rows.bindings() else {
+        return Ok(Vec::new());
+    };
+    // At most 32 names of 255 bytes, constructed under the original Open
+    // semantic reservation; final Session audit observes owned capacities.
+    let mut hints = Vec::new();
+    hints
+        .try_reserve_exact(bindings.columns.len())
+        .map_err(|_| budget_failure("query-columns", "Column hint allocation was refused."))?;
+    for column in &bindings.columns {
+        let name = &inspection.schema().fields[column.field_index].name;
+        if name.is_empty() || name.chars().any(char::is_control) || hints.contains(name) {
+            continue;
+        }
+        let mut owned = String::new();
+        owned
+            .try_reserve_exact(name.len())
+            .map_err(|_| budget_failure("query-columns", "Column name allocation was refused."))?;
+        owned.push_str(name);
+        hints.push(owned);
+    }
+    Ok(hints)
 }
 impl PaimonAdapter {
     fn new(admission: Arc<SessionAdmission>) -> Self {
@@ -114,8 +286,32 @@ impl PaimonAdapter {
             sessions: SessionStore::new(admission),
             #[cfg(feature = "test-support")]
             before_final_fence: None,
+            #[cfg(feature = "test-support")]
+            native_access_observer: None,
+            #[cfg(feature = "test-support")]
+            private_pk_after_file_eof: None,
+            #[cfg(feature = "test-support")]
+            private_preview_entered: None,
         }
     }
+}
+
+/// Legacy Rust-only PK observer hook for current-Job tests. The normal and
+/// observed adapters select the same finite append/PK classifier from the
+/// captured Schema; this hook adds no profile selector, source factory, runtime,
+/// ledger, namespace or WebView API. Test-support execution alone does not
+/// qualify the ordinary application artifact or native workflow.
+/// The existing optional caller-paid observer receives only measured-file EOF
+/// or source-derived requested P/W scalar events. It cannot acquire a Job/source/
+/// Task/working owner, select another profile, or create an independent source.
+#[cfg(feature = "test-support")]
+pub fn create_private_pk_for_tests(
+    admission: Arc<SessionAdmission>,
+    after_file_eof: Option<Arc<dyn Fn(PrivatePkTestEvent) + Send + Sync>>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = PaimonAdapter::new(admission);
+    adapter.private_pk_after_file_eof = after_file_eof;
+    Arc::new(declaration::PaimonPlugin(adapter))
 }
 
 /// Fault injection after covered preparation, over the normal submitted Job's
@@ -128,6 +324,18 @@ pub fn create_with_final_fence_observer(
 ) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
     let mut adapter = PaimonAdapter::new(admission);
     adapter.before_final_fence = Some(observer);
+    Arc::new(declaration::PaimonPlugin(adapter))
+}
+
+/// Caller-paid, source-free kernel FD observation at actual native access
+/// checkpoints. The original submitted Job/capture still owns all authority.
+#[cfg(feature = "test-support")]
+pub fn create_with_native_access_observer(
+    admission: Arc<SessionAdmission>,
+    observer: Arc<dyn Fn() + Send + Sync>,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = PaimonAdapter::new(admission);
+    adapter.native_access_observer = Some(observer);
     Arc::new(declaration::PaimonPlugin(adapter))
 }
 
@@ -177,7 +385,69 @@ fn publication_failure(error: CoveredSessionError) -> AdapterFailure {
     }
 }
 
+// Proposed compiled admission policy. This is a finite operational ceiling,
+// not measured usage or requested-Layout qualification. Adoption requires the
+// source/backend/allocator and current ordinary-Worker gates in the handoff.
+const PREVIEW_MEMORY_BYTES: u64 = 512 * MIB;
+const PREVIEW_ACTIVE: u32 = 1;
+fn preview_profile() -> Option<LocalLiveReadProfile> {
+    Some(LocalLiveReadProfile {
+        resources: LocalExecutionResourceProfile::new(PREVIEW_MEMORY_BYTES, PREVIEW_ACTIVE).ok()?,
+        execution: LocalExecutionOptions {
+            executor_threads: 1,
+            target_partitions: 1,
+            batch_size: 256,
+            enforce_batch_size_in_joins: false,
+        },
+    })
+}
+
 impl PaimonFunctions for PaimonAdapter {
+    fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {
+        (operation_key == "paimon.preview.v1")
+            .then(preview_profile)
+            .flatten()
+    }
+
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let profile = self
+            .local_live_read_profile(&job.operation_key)
+            .ok_or_else(|| AdapterFailure::new("unsupported", "paimon-preview"))?;
+        #[cfg(feature = "test-support")]
+        if let Some(observe) = &self.private_preview_entered {
+            let account = job
+                .local_execution
+                .as_ref()
+                .filter(|handle| {
+                    handle.belongs_to(&job.job_id, &job.worker_group_id, &job.process_epoch)
+                        && handle.profile() == profile.resources
+                })
+                .ok_or_else(|| AdapterFailure::new("localExecutionInvalid", "paimon-preview"))?;
+            observe(PrivatePreviewObservation {
+                account: account.clone(),
+                task: Arc::downgrade(actual.task_context),
+                pool: Arc::downgrade(actual.task_context.memory_pool()),
+            });
+        }
+        append_preview::execute_private(self, job, context, actual, profile.resources)
+    }
+
+    // Generated ordinary dispatch must never bypass the actual Local callback.
+    fn preview(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "paimon-preview",
+        ))
+    }
     fn open(
         &self,
         job: AdapterJob,
@@ -237,6 +507,19 @@ impl PaimonFunctions for PaimonAdapter {
         )
         .map_err(capture_failure)?;
         context.authorize_read_attempt()?;
+        #[cfg(feature = "test-support")]
+        let capture = if let Some(observer) = &self.native_access_observer {
+            prisena_plugin_sdk::local_table::capture_with_native_access_observer(
+                &job,
+                &context,
+                runtime.clone(),
+                limits,
+                Arc::clone(observer),
+            )?
+        } else {
+            TableInputCapture::new(authority.clone(), runtime.clone(), limits)?
+        };
+        #[cfg(not(feature = "test-support"))]
         let capture = TableInputCapture::new(authority.clone(), runtime.clone(), limits)?;
         // This original Open account pays before constructing any semantic
         // arena, decoder scratch or normalized container. The final retained
@@ -246,7 +529,20 @@ impl PaimonFunctions for PaimonAdapter {
             .map_err(capture_failure)?;
         context.report_timing(WorkerTimingStage::OpenSource, started.elapsed());
         let read_started = Instant::now();
-        let (inspection, capture) = input::capture(capture, &context, &runtime, root)?;
+        let (mut inspection, mut capture) = input::capture(capture, &context, &runtime, root)?;
+        // Original semantic payment is still live; all metadata decoder scratch
+        // has drained before this bounded recipe/binding overlap. The one SDK
+        // capture owns metadata and selected data descriptor holds together.
+        // Only the captured selected Schema chooses the existing finite
+        // classifier. A refused PK profile never retries the append reader.
+        let rows = if inspection.schema().primary_keys.is_empty() {
+            append_sources::capture(&inspection, &mut capture, &context)?
+        } else {
+            pk_sources::capture(&inspection, &mut capture, &context)?
+        };
+        if let Some(bindings) = rows.bindings() {
+            inspection.source_revision = bindings.revision.clone();
+        }
         context.admit_read_completion()?;
         context.report_timing(WorkerTimingStage::OpenRead, read_started.elapsed());
         let document_started = Instant::now();
@@ -254,6 +550,13 @@ impl PaimonFunctions for PaimonAdapter {
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
         let id = format!("session-{}", job.job_id);
+        let mut warnings = vec![WARNING.into()];
+        if let append_sources::RowAdmission::MetadataOnly(reason) = &rows {
+            warnings.push(format!(
+                "No row source is admitted for this table: {}.",
+                row_refusal_subject(*reason)
+            ));
+        }
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
@@ -264,12 +567,16 @@ impl PaimonFunctions for PaimonAdapter {
             source_revision: inspection.source_revision.clone(),
             file_size: None,
             modified_at: None,
-            warnings: vec![WARNING.into()],
-            query_columns: Vec::new(),
+            warnings,
+            query_columns: query_column_hints(&rows, &inspection)?,
             query_tables: Vec::new(),
             query_catalog: None,
         };
-        let document = document::open(&inspection, &overview)?;
+        let document = document::open(
+            &inspection,
+            &overview,
+            append_preview::availability(&rows, &inspection),
+        )?;
         let private_result = encode_open_document(overview.clone(), document)?;
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "paimon-document"));
@@ -282,6 +589,9 @@ impl PaimonFunctions for PaimonAdapter {
             source,
             inspection,
             overview,
+            rows,
+            #[cfg(feature = "test-support")]
+            private_pk_after_file_eof: self.private_pk_after_file_eof.as_ref().map(Arc::downgrade),
         };
         let audit = session.retained_audit()?;
         let semantic = audit
@@ -325,6 +635,41 @@ impl PaimonFunctions for PaimonAdapter {
         })
     }
 
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure> {
+        // Borrowed by the actual Worker after its typed pool/account check.
+        // Validate only ordinary Query here; Local Preview has its own actual
+        // handle/context witness and calls bind_with_planning directly.
+        let witness = request
+            .query_job
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "paimon-query"))?;
+        witness.validate(request.task_context, &request.context)?;
+        if witness.session_id() != session_id || witness.window_id() != request.window_id {
+            return Err(AdapterFailure::new("sessionOwnerMismatch", "paimon-query"));
+        }
+        let session = self
+            .sessions
+            .owned(session_id, Some(&request.window_id), "paimon-query")?;
+        let authority = request
+            .source
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "paimon-query"))?;
+        if authority.is_remote()
+            || authority.local_form() != Some(AdapterLocalSourceForm::TableRoot)
+            || authority.source_reference() != session.source_reference
+        {
+            return Err(AdapterFailure::new("sessionSourceMismatch", "paimon-query"));
+        }
+        session.source.bind_current_source(authority)?;
+        // bind admits P from the runtime's exact Task, audits the held recipe,
+        // and verifies Required members before any physical range read.
+        append_read::bind(session, request)
+    }
+
     fn page(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
         let own: PaimonPageRequest = request(&projection.private_request, "paimon-page")?;
         if own.field.as_ref().is_some_and(|field| field.len() > 64) {
@@ -339,6 +684,7 @@ impl PaimonFunctions for PaimonAdapter {
                 &session.inspection,
                 &session.overview,
                 &own,
+                append_preview::availability(&session.rows, &session.inspection),
             )?)?
         };
         Ok(result(bytes))
@@ -393,9 +739,27 @@ mod tests {
         let before = overview_retained_bytes(&overview).unwrap();
         overview.source_path.reserve(1024);
         assert!(overview_retained_bytes(&overview).unwrap() >= before + 1024);
-        overview.query_columns.push("unexpected".into());
+        let path_grown = overview_retained_bytes(&overview).unwrap();
+        let mut column = String::with_capacity(96);
+        column.push_str("quoted column");
+        overview.query_columns = Vec::with_capacity(7);
+        overview.query_columns.push(column);
+        let extra = overview.query_columns.capacity() * size_of::<String>()
+            + overview.query_columns[0].capacity();
+        assert_eq!(
+            overview_retained_bytes(&overview),
+            Some(path_grown + extra as u64)
+        );
+        overview
+            .query_tables
+            .push(prisena_model::document::DocumentQueryTableV1 {
+                name: "unaudited".into(),
+                columns: vec![],
+            });
         assert!(overview_retained_bytes(&overview).is_none());
+        overview.query_tables = Vec::new();
         overview.query_columns.clear();
+        assert!(overview_retained_bytes(&overview).is_some());
         overview.query_catalog = Some(prisena_model::document::DocumentQueryCatalogV1 {
             tables: vec![prisena_model::document::DocumentQueryCatalogTableV1 {
                 relation: prisena_model::document::QueryRelationV1 {

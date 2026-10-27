@@ -1,5 +1,12 @@
 # Controlled-JDK healthy-context metadata RED
 
+Current follow-up: the [provider case and compile-only checks](../TESTING.md) now
+exist. The remaining body records the historical enum-only RED cohort, whose
+provider case is absent by design; it is not the current derivative's status.
+Its frozen execution inputs and actual evidence remain unchanged. The separate
+[GREEN fixture](../green/README.md) now records a genuine successful metadata
+inquiry and one same-context confidential message in its own fixed cohort.
+
 The actual root run established both genuine Java Kerberos contexts and observed
 the expected unsupported metadata query on that same healthy acceptor:
 UNAVAILABLE, major16/minor-1, no returned metadata. The

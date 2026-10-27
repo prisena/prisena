@@ -5,7 +5,7 @@
 This permits the isolated prototype below. It does not adopt a production JDK,
 change the application dependency graph, authorize deployment, relax the selected
 protection policy or qualify full authentication. [The prototype task](https://github.com/prisena/prisena/issues/832)
-remains open. Internal API/build/limit choices below are selected under standing
+tracks the finite result. Internal API/build/limit choices below are selected under standing
 implementation delegation, not separately invented literal human answers.
 
 ## Selected interface and scope
@@ -81,11 +81,15 @@ does not claim the entire unchanged JDK implementation is reflection-free.
    absent supplies the next feature red. Add the selected case only after that
    observation; never fabricate STATE_DONE, a credential/context, provider result
    or private test hook to force the successful path.
-5. Exercise the same real context's positive inquiry and one unchanged protected
-   exchange, observing fresh independent metadata arrays and actual identities,
-   mechanism, protection and ownership. This is a finite positive component gate,
-   not full SASL/HDFS coexistence or application acceptance. Record actual failures
-   and normal cleanup; no old test is relabelled as a new-cohort pass.
+5. Exercise the same real context's positive inquiry and the normal RFC4752
+   auth-conf exchange required by the original published proposal: consume the
+   final empty client response, protect the layer offer/selection with integrity,
+   select only confidentiality, then exchange one confidential application record.
+   Observe fresh metadata, identities/mechanism, actual message properties, peer
+   limits and ownership. A bare GSS wrap/unwrap is a narrower prerequisite.
+   This finite mechanism proof does not qualify stock-client/HDFS coexistence or
+   application acceptance. Preserve actual failures and normal cleanup; no old
+   result is relabelled as a later protocol pass.
 
 The stopped abnormal SASL validation remains stopped and unqualified. No malformed,
 tampered, replayed or reordered authentication sequence, sanitizer retry, or
@@ -156,6 +160,51 @@ exit0 and are waited; private state is removed afterward, and Docker wait/remove
 explicit absence completes. The122 source/artifact inputs, core14, tools and
 emitted consumer classes remain stable. Compact hashes and limits are in the
 [verification record](../../spikes/hdfs-jdk-metadata/positive/healthy-red-verification.json).
-The harness passes only its expected failing-query observation. No handler,
-metadata GREEN, protected exchange, SASL/HDFS or full authentication is qualified;
-the successful case must be implemented next in a separate frozen cohort.
+The harness passes only its expected failing-query observation. The handler was
+absent at that RED; metadata GREEN, protected exchange, SASL/HDFS and full
+authentication remain unqualified by that run.
+
+The selected31-line provider case is now implemented after the real RED and
+passes its [separate compile-only cohort](../../spikes/hdfs-jdk-metadata/metadata-build-verification.json).
+Removing the exact insertion restores every original context byte. Original and
+derivative compiles preserve all138 original diagnostic tuples under the exact
+line map; nested classes and the enum are unchanged. Final replay B has stable
+source14, classes/JARs and actual owned-container retirement, and matches the
+prior run's artifact bytes. It constructs no GSS context or successful metadata
+inquiry.
+
+Step5 now passes in the separate [healthy GREEN fixture](../../spikes/hdfs-jdk-metadata/green/README.md):
+the actual same acceptor returns [1,1,1,20,32,1,62,62,0], four independent arrays
+remain coherent through caller-result mutation and one confidential public
+32-byte message, and both actual MessageProp results satisfy the selected checks.
+Only key role1 is observed. Three handshake calls carry976 aggregate bytes; the
+single wrapped message is104 bytes. All eight child PIDs exit0 and are waited;
+source17/core14, tools/classes/modules and actual KDC loopback ownership match.
+Private state is removed after waits, and owned Docker wait/remove/explicit
+absence completes. Full hashes and the actual root audit are recorded in the
+[GREEN verification](../../spikes/hdfs-jdk-metadata/green/verification.json).
+This resolves the finite metadata feasibility question after publication/review;
+full authentication, all roles/expiry/funding, ordinary coexistence, complete
+runtime/native closure and application/runtime adoption remain separate gates.
+
+The [original published prototype question](hdfs-gss-provider-options-20261027.md#reviewable-next-action-and-later-evidence)
+also required a standard RFC4752 auth-conf positive exchange. The preceding GSS
+GREEN is a narrower result and did not execute layer negotiation. This scope
+omission was found before asking the owner for runtime adoption; the existing
+authorization covered completing the missing normal protocol item.
+
+The [normal RFC4752 fixture](../../spikes/hdfs-jdk-metadata/rfc4752-positive/README.md)
+now supplies that separate result on the same genuine contexts: an actual final
+null client GSS result produces the empty SASL adapter response; two integrity-
+only4-byte layer messages select0x04; absent authzid maps only to the checked
+actual principal. Server/client receive maxima65536/32768 bound opposite wrapped
+tokens, excluding the4-byte application prefix. Actual plaintext limits are
+65455/32687. Two control tokens are44 bytes each; one32-byte confidential message
+is a104-byte token in a108-byte RFC4422 record. Three metadata queries remain
+coherent with[1,1,1,20,32,1,62,62,0]. Source22/core14 and actual artifacts/PID-owned
+loopback sockets match; all eight child PIDs exit0 and are waited before private
+state removal and owned Docker wait/remove/explicit absence. Its
+[verification](../../spikes/hdfs-jdk-metadata/rfc4752-positive/verification.json)
+binds the distinct source/cohort and actual root audit. This manually driven
+normal mechanism proof is not stock SaslClient/Hadoop success-PDU interoperability,
+full authentication, adverse validation, funding or runtime/application adoption.

@@ -30,6 +30,18 @@ The [publication ledger](research/hdfs-foundation-publication-20261026.md) retai
 
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) selects an owner-approved dual-listener server derivative: retain stock SASL classes and ordinary legacy behavior on the stock endpoint; add distinct GSS-only READ_BLOCK classes/listener for Prisena. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) requires a new complete source/mode/license/patch and actual class/JAR/config cohort, shared resources and all-listener startup/drain. The older replacement-class proof does not qualify this derivative. No new build command, root dependency, package or working HDFS path is introduced.
 
+[ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) records the
+owner-accepted controlled Java runtime direction: one immutable exact Java base,
+paired `java.security.jgss`/`jdk.security.jgss` overlays and controlled Hadoop
+artifacts form the operator-maintained qualification/update unit. The
+[reviewed model](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+requires verified source/vendor/build/notices and release trust, transactional
+enabled startup refusal, per-change requalification and whole-unit qualified
+upgrade/rollback. Those requirements have no implemented installer, startup or
+update gate yet. No shipping JDK/version or server package is selected; the cached
+prototype runtime is historical evidence only. Root dependencies and current app
+build prerequisites remain unchanged, and production deployment is not authorized.
+
 ### Delta dependency/SDK selection — scoped verification recorded
 
 The native Delta manifest selects workspace `deltalake-core =1.1.2`, defaults
@@ -474,7 +486,7 @@ read; the script also accepts `--config`. Both parse it with the one
 | `hudi-development.json` | `parquet` and Hudi Open with candidate COW/MOR Data Preview/read-only Query. Coherent five-library tests868/0 and all-target strict pass; actual Some/backend, closed Worker and matched App/native qualification remain pending. `4fc02769` [qualification](research/hudi-active-metadata-native-verification-20261027.md) remains metadata-only; `c64fb874` remains properties-only. Generate is Parquet-only; development `testControls` remain selected |
 | `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
-| `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
+| `paimon-development.json` | `parquet` and local `paimon` Open/Metadata Preview/finite logical Data Preview/Query through five Functions. The512 MiB/K1, thread1/partition1/batch256 local development profile has [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md), with separately labelled Rust/wire/confined evidence. Query-disabled selection keeps four Functions including Preview. Generate applies only to Parquet; controls remain development-only. Unlisted profiles, remote/write/catalog and release scope remain outside this acceptance. |
 
 Iceberg raw projections keep at most 8 KiB of original source per UTF-8 window.
 Representable windows display original JSON; legal DEL/C1 bytes that Code cannot

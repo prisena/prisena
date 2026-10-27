@@ -1,0 +1,347 @@
+{
+  "schemaVersion": "prisena-paimon-pk-reference-source-identities-v1",
+  "scope": "Exact official Java2.1/spec research source identities only; source facts are distinct from actual published-JAR observations. No application source adoption or source-to-JAR rebuild/signature claim.",
+  "repository": "https://github.com/apache/paimon",
+  "sourceAcquisition": "Official GitHub commit tree and Git blob APIs, each decoded blob independently validated against its Git SHA-1 and SHA-256. Full archive was not used.",
+  "commit": "3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+  "count": 48,
+  "bytes": 420130,
+  "files": [
+    {
+      "path": "paimon-api/src/main/java/org/apache/paimon/table/SpecialFields.java",
+      "bytes": 7753,
+      "gitBlobSha1": "687001ec3969e955e45d0a2bef5f4f38031c13f8",
+      "sha256": "3184bf7f5385cd12a8ac1f9843ab39a89c5baf4591b7b8325d505f8ebe4fb556",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-api/src/main/java/org/apache/paimon/table/SpecialFields.java"
+    },
+    {
+      "path": "paimon-api/src/main/java/org/apache/paimon/types/RowKind.java",
+      "bytes": 4898,
+      "gitBlobSha1": "f7206d2722947589402de4ec01944659db9324f3",
+      "sha256": "fd3523eb142ea2e6ff3559cfea7dd8814b2f02ec77926b0183d4814f12875af6",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-api/src/main/java/org/apache/paimon/types/RowKind.java"
+    },
+    {
+      "path": "paimon-common/src/main/java/org/apache/paimon/casting/CastExecutors.java",
+      "bytes": 10957,
+      "gitBlobSha1": "6822c2c3ce5b12a9ffc3f0251ffb8749706f6b0f",
+      "sha256": "f2c006e247cfe313cffddf7ce18a35d37ec16393953c704f5b1758cfa7f9010e",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-common/src/main/java/org/apache/paimon/casting/CastExecutors.java"
+    },
+    {
+      "path": "paimon-common/src/main/java/org/apache/paimon/utils/FieldsComparator.java",
+      "bytes": 1224,
+      "gitBlobSha1": "557f90b2252779d8723b63af868cdd1c0dc4cae9",
+      "sha256": "574b4ce9c94f7942c1a94dd7086f33f92c21c1dc02c438e7fd8ce89897c6cfdf",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-common/src/main/java/org/apache/paimon/utils/FieldsComparator.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/KeyValue.java",
+      "bytes": 6748,
+      "gitBlobSha1": "4c4ff61c24b24d9dac8e613751112e87509d51ff",
+      "sha256": "979ef69019a367e61c6d029ec0e5da59cd2eb54320ef48231a7227bf2aa1970c",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/KeyValue.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/KeyValueFileStore.java",
+      "bytes": 9968,
+      "gitBlobSha1": "8f84f5e504e51a1eb7d281351209d45e12ce91c4",
+      "sha256": "9cc492c463ec65c6a6cc08705c8e265ce10d96309f2999487658af7a0afcb566",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/KeyValueFileStore.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/KeyValueSerializer.java",
+      "bytes": 3615,
+      "gitBlobSha1": "13a172e49a1573a9cac249daa87ab7253744ca91",
+      "sha256": "bcd428a51f8cbb1cfb495ac56637b602261dd7347027be4b09201f0d8ceebcda",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/KeyValueSerializer.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/ApplyDeletionVectorReader.java",
+      "bytes": 2884,
+      "gitBlobSha1": "7787ac4b5ae5874580abb96b76b3dd6dd37f8d27",
+      "sha256": "c47e42528953e12bb232658b4f3ae00dab76f7dd9ff84d85189c86ebba3f3784",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/ApplyDeletionVectorReader.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/Bitmap64DeletionVector.java",
+      "bytes": 7446,
+      "gitBlobSha1": "ee06d7232b38be11bca8e3c1a56a59080ac4a7b2",
+      "sha256": "62c080efda51a5462cb97b71d1544a9da782553979bdc680ae05f4383bda5020",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/Bitmap64DeletionVector.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/BitmapDeletionVector.java",
+      "bytes": 4970,
+      "gitBlobSha1": "191f314283040a9a1cd13b360fe66776057eec60",
+      "sha256": "17d4f2221df67249dcefd1ab1fbe2c0ebad774370b08b2f1ca2bb09cff64541a",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/BitmapDeletionVector.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVector.java",
+      "bytes": 7709,
+      "gitBlobSha1": "d3f7eed1cede6c1ceb99f4886e2c177868244430",
+      "sha256": "116b3bfe566536b02b2bb757ce724489bf0e57f0e76d300ab963ca1bba9f6925",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVector.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorChecksum.java",
+      "bytes": 2042,
+      "gitBlobSha1": "a3d8584cdd05c9e57375c73de5e64fe9e66d0d17",
+      "sha256": "fffe09cd2847ae42002e525e9ff6b7960a874caa15a2759950573968e1a71c38",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorChecksum.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorIndexFileWriter.java",
+      "bytes": 3583,
+      "gitBlobSha1": "6ce9e1c3875eb39a2fda73057e86e7d5629cbe46",
+      "sha256": "399b58ee4b030edd5217d616dc8766853be8f4afe8ee85aa8589df3a7cf8d86b",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorIndexFileWriter.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorsIndexFile.java",
+      "bytes": 8362,
+      "gitBlobSha1": "04b37e2deb12f86fe4630b8742fbb9c6502f1804",
+      "sha256": "3f36524bb2b1fec154f22f936e249101b3d9aa46e2f1b646abf8d892dc98086d",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionVectorsIndexFile.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/index/DeletionVectorMeta.java",
+      "bytes": 3142,
+      "gitBlobSha1": "175a263b0ab45ebcf6321c4b543316e8c3cc9835",
+      "sha256": "139e4f0e9815dccf72160828d6d8979ea222de6f2e54722290faa1bcd10b4d71",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/index/DeletionVectorMeta.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/io/KeyValueFileReaderFactory.java",
+      "bytes": 15727,
+      "gitBlobSha1": "24a28cb5b2d1c2ef84a8a4752cef7d26664929dc",
+      "sha256": "8925953713129fb04aa8f81b13a79dd3c388abbb11823bc2d296a5c4ac1741bb",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/io/KeyValueFileReaderFactory.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/DropDeleteReader.java",
+      "bytes": 2256,
+      "gitBlobSha1": "980a6a1c7e6545bee268c303ec0a8856e93dde14",
+      "sha256": "cda69624ab11d98e0b5d890f584f9258dcc43dd4b24a5f355282bbc9b0614ad3",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/DropDeleteReader.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/MergeSorter.java",
+      "bytes": 10676,
+      "gitBlobSha1": "705ef5119f0734f2c69ccf3233c554a667f2a22d",
+      "sha256": "ef729203a6a0f9ca9d08ce552949f14c04379e3ed39d1158a70fe7641e47da5d",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/MergeSorter.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/compact/DeduplicateMergeFunction.java",
+      "bytes": 2712,
+      "gitBlobSha1": "50fdec2ad9cf15ccca007fbbc81adca07efb18c0",
+      "sha256": "3a46c545ad209f567ff13ea45b7f0121e07323cfc6755de65f9420d656b62da2",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/DeduplicateMergeFunction.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReader.java",
+      "bytes": 2429,
+      "gitBlobSha1": "598ca2aa692cfb2b55af7cfc22216354cdb71570",
+      "sha256": "888200ed5ae2ad148a2ada27a6b8e8e113cf30e1339767b9b794681acab34114",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReader.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReaderWithLoserTree.java",
+      "bytes": 4495,
+      "gitBlobSha1": "a3b8b1e26f596f797d0b1fd74fdf95c4beaaa27c",
+      "sha256": "80f120e5ca4d8255bb03eae8962bc510aa290025bd58380424899fe85213937c",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReaderWithLoserTree.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReaderWithMinHeap.java",
+      "bytes": 9555,
+      "gitBlobSha1": "db09ce41a7ddfb14f9bba34ceae45360073f6af3",
+      "sha256": "a3f0c19f5d6be4dbffa59727c29e63ec50f6d8429353c6e3211cb5be75bf884b",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/mergetree/compact/SortMergeReaderWithMinHeap.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/operation/MergeFileSplitRead.java",
+      "bytes": 23544,
+      "gitBlobSha1": "9e66aad52fca6753b22cd9767dcb793cffb03765",
+      "sha256": "99d97f5eebda23f044a9fb64cd8063480c80b8a02d0a72c462a60675eedfa31f",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/operation/MergeFileSplitRead.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/schema/KeyValueFieldsExtractor.java",
+      "bytes": 1495,
+      "gitBlobSha1": "1c1d8d7a74a32e4369bb037a5579c419ae677c37",
+      "sha256": "6fbedb39114bd869614e6110e0d41bc1055130ed37dd6adff4d0e8b0921ef908",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/schema/KeyValueFieldsExtractor.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/schema/SchemaEvolutionUtil.java",
+      "bytes": 13563,
+      "gitBlobSha1": "05fb9be9f87c07ae1925a6ee5beacbddf75b83d9",
+      "sha256": "c612f1ae99a2c4b5a55411b2fcce2e44036d28d1cfdb978485ff194fc9b847c0",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/schema/SchemaEvolutionUtil.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/schema/SchemaValidation.java",
+      "bytes": 105886,
+      "gitBlobSha1": "cd5a3fafed0d3d7c3dad6cb840251567aa6fbc86",
+      "sha256": "0c03783030d476f364e38572cbaa369ee4df2806f3f885ecb0973e8ea01d927c",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/schema/SchemaValidation.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyFileStoreTable.java",
+      "bytes": 10477,
+      "gitBlobSha1": "97c541175bd346b2f1da617083304e3dcaad1081",
+      "sha256": "9f54dec1bef52cf8405602013f81ddc0e4f052c26039a81b433a8cae368fbf88",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyFileStoreTable.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/KeyValueTableRead.java",
+      "bytes": 10272,
+      "gitBlobSha1": "687304ba8cab17e3fb56e6db57e930aa36b56120",
+      "sha256": "58de9f48eef45c5c3a3f89a7e134f3d2e5bb9959f4d9a29b79db47b6a6c9bfb1",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/KeyValueTableRead.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/source/PrimaryKeyBatchScan.java",
+      "bytes": 8761,
+      "gitBlobSha1": "646a15dab65d07e97e7bdb904ce87ae6a52bf147",
+      "sha256": "150efe326e6fd71d7451b2367a9c571547fcc4b17778d6f8e8425673abd90f35",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/source/PrimaryKeyBatchScan.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/utils/KeyComparatorSupplier.java",
+      "bytes": 1834,
+      "gitBlobSha1": "6f90cef01a20c7d1e3907635c94bf73b19e7602c",
+      "sha256": "2441f83ac07dfe85f73dd985e2a427f66edcec0ca42ac4d5783c8d0c0d5d3e2e",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/utils/KeyComparatorSupplier.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/utils/UserDefinedSeqComparator.java",
+      "bytes": 3263,
+      "gitBlobSha1": "144c98809e21966e68093b88ebcb5756229e4471",
+      "sha256": "aef8b056127672b567de4eaf690438598dd7f326e6c65e17a02b42f843300351",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/utils/UserDefinedSeqComparator.java"
+    },
+    {
+      "path": "paimon-core/src/test/java/org/apache/paimon/deletionvectors/DeletionVectorTest.java",
+      "bytes": 13467,
+      "gitBlobSha1": "3f1289116e158cfb67e87559e10ac00d57fd2b23",
+      "sha256": "ee58933e56a92dcd9494259a2986e0a147834858f7167bdf75814bced79fe12c",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/test/java/org/apache/paimon/deletionvectors/DeletionVectorTest.java"
+    },
+    {
+      "path": "paimon-core/src/test/java/org/apache/paimon/deletionvectors/DeletionVectorsIndexFileTest.java",
+      "bytes": 20278,
+      "gitBlobSha1": "c1a8e2a0fed28e3883a808db07f546c9b5e3c05a",
+      "sha256": "720d98e6798db27709e3f9287169a3e66832f7405f8ec28d9b587a68043e8ebb",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/test/java/org/apache/paimon/deletionvectors/DeletionVectorsIndexFileTest.java"
+    },
+    {
+      "path": "paimon-core/src/test/java/org/apache/paimon/mergetree/MergeSorterTest.java",
+      "bytes": 8233,
+      "gitBlobSha1": "b368e60147f8759f7eec4c898599d9a49c37457e",
+      "sha256": "7ec754fc1fb024339b97706b68ee605455214eca6475177a4da2471114f43dee",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/test/java/org/apache/paimon/mergetree/MergeSorterTest.java"
+    },
+    {
+      "path": "paimon-core/src/test/java/org/apache/paimon/mergetree/compact/SortMergeReaderTestBase.java",
+      "bytes": 4779,
+      "gitBlobSha1": "83c9cd54ebe857d19e1e0a9d718f8b6d25c1965c",
+      "sha256": "d2838a0ac992def57ae8115ec35c7312d9577fd11353f93585695cc849edebe6",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/test/java/org/apache/paimon/mergetree/compact/SortMergeReaderTestBase.java"
+    },
+    {
+      "path": "paimon-core/src/test/java/org/apache/paimon/schema/SchemaEvolutionUtilTest.java",
+      "bytes": 4382,
+      "gitBlobSha1": "11dec785bb5c718fec77442f92fb8f732dcf2224",
+      "sha256": "ba16d44ca5e45e2fe7a116948a321cea58c1575a83d63d878e6b841c4245ea35",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/test/java/org/apache/paimon/schema/SchemaEvolutionUtilTest.java"
+    },
+    {
+      "path": "paimon-core/src/test/java/org/apache/paimon/table/DeletionVectorsMergeOnReadTest.java",
+      "bytes": 5825,
+      "gitBlobSha1": "e3b99523a25a85ec2f14ef959b15455b64cb0588",
+      "sha256": "b3786b0bce2b5784a4f7b31b291c1ae951dcd60c24aa9ac5df49661d404f2560",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/test/java/org/apache/paimon/table/DeletionVectorsMergeOnReadTest.java"
+    },
+    {
+      "path": "docs/docs/concepts/spec/datafile.md",
+      "bytes": 5142,
+      "gitBlobSha1": "240335200d79400c79695c81e6395e28e60892fb",
+      "sha256": "9d1bfddc258c950624d3c3ecef62904d95949d8f8a3eb41e98e9f3fc3105fb78",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/docs/docs/concepts/spec/datafile.md"
+    },
+    {
+      "path": "docs/docs/primary-key-table/merge-engine/index.md",
+      "bytes": 3489,
+      "gitBlobSha1": "2c95cab86cfdb1088a7dc84a1ab93a2754c23356",
+      "sha256": "43df810d519caee601227acdda554b69e19a10f2b6f2257719bec12f1354f3b9",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/docs/docs/primary-key-table/merge-engine/index.md"
+    },
+    {
+      "path": "docs/docs/primary-key-table/sequence-rowkind.mdx",
+      "bytes": 6694,
+      "gitBlobSha1": "ba9c18510315d5cf7a54ccce93e0543ead0f9209",
+      "sha256": "4d575ed7c3c5123e38cdcad22be53b0c7a5d78c182b2ea588cd45debf6583706",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/docs/docs/primary-key-table/sequence-rowkind.mdx"
+    },
+    {
+      "path": "docs/docs/primary-key-table/table-mode.md",
+      "bytes": 6161,
+      "gitBlobSha1": "78bb6eb24234a4cafbcd2ca3a97825a3a4fe3890",
+      "sha256": "e7c9aade0ce53903697d6700a5443d2ca1de7de1dad2bf1dca71cdaf3caed552",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/docs/docs/primary-key-table/table-mode.md"
+    },
+    {
+      "path": "paimon-common/src/main/java/org/apache/paimon/casting/NumericPrimitiveCastRule.java",
+      "bytes": 2248,
+      "gitBlobSha1": "417bc1d9fe384247783597f29ede260acedd633a",
+      "sha256": "71570597c070de1ffb3780fee371297ea1da4b27bde707287796dda358be34a2",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-common/src/main/java/org/apache/paimon/casting/NumericPrimitiveCastRule.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/ApplyDeletionFileRecordIterator.java",
+      "bytes": 2694,
+      "gitBlobSha1": "474683685e24270d0d330d151d30cee94c2fd21b",
+      "sha256": "73090e69e14d972e35a4a5d79e50f203a191e9e3c17be2059108acad461bb657",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/ApplyDeletionFileRecordIterator.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionFileWriter.java",
+      "bytes": 2754,
+      "gitBlobSha1": "ca2330664dd8b7cd76d4d9f507647fbe3379d05a",
+      "sha256": "8b80229a124779ba19c923f22d754157cddd9342328b737ccc7dada6988310d1",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/deletionvectors/DeletionFileWriter.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/io/KeyValueDataFileRecordReader.java",
+      "bytes": 3229,
+      "gitBlobSha1": "1e4db7046454fdfc0a8885585285ebf9a4a6aba5",
+      "sha256": "5ed21008ba0b3839817881f45e8070d39dd2807c07b0f85d938b0e3076713d10",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/io/KeyValueDataFileRecordReader.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntry.java",
+      "bytes": 5241,
+      "gitBlobSha1": "f69716d455e6adb0b074e5d9d2429a89b5fc16f6",
+      "sha256": "4312ca61e8a3ad10186c098a77c4d6f219bf8d70c89f4584553424389b291cc0",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestEntry.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFile.java",
+      "bytes": 6647,
+      "gitBlobSha1": "8a312f59cf6116c2cf148e9a7a8f3c822d4cffbe",
+      "sha256": "a09c9adbae0d6378bf0bf1b1b295964a59ccc9f232ecce7989905e7b044b7485",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/manifest/IndexManifestFile.java"
+    },
+    {
+      "path": "paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyTableUtils.java",
+      "bytes": 6621,
+      "gitBlobSha1": "904ca51de708ee1f10deaf816713d12d21713737",
+      "sha256": "93c85e83d6fa6e715c7d3ce8e9f05d9cb67104b6890148a570adb92cdb687396",
+      "sourceUrl": "https://github.com/apache/paimon/blob/3a5ffe7870697e2c2605e63413fb5ac5800aae7e/paimon-core/src/main/java/org/apache/paimon/table/PrimaryKeyTableUtils.java"
+    }
+  ]
+}

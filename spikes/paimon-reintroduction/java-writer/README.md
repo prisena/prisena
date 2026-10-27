@@ -7,7 +7,7 @@ Cargo.lock. Java success is not native application acceptance or a bounded reade
 qualification.
 
 Run `python3 spikes/paimon-reintroduction/java-writer/run-oracle.py` from the repo.
-The runner defaults to exact Oracle JDK17.0.12 and Maven3.9.11 SDKMAN directories
+The runner defaults to exact Oracle JDK 17.0.12 and Maven 3.9.11 SDKMAN directories
 under `Path.home()` and resolves them to absolute paths. Override them with
 `--java-home /absolute/jdk-directory --maven /absolute/mvn`; the report records
 the actual resolved paths. It removes proxy variables only from child environments
@@ -40,7 +40,7 @@ logical correctness are separate evidence.
 
 ## Executed evidence — 2026-10-26
 
-The final offline run passed with Oracle JDK17.0.12 and Maven3.9.11, using the
+The final offline run passed with Oracle JDK 17.0.12 and Maven 3.9.11, using the
 exact nine-jar graph and source/class/artifact hashes in [verification.json](verification.json).
 Its full logs, dependency tree, 10 literal observations, per-file hashes and
 archive are at `/tmp/prisena-paimon-java-writer-py94sroq`. The three roots are
@@ -190,3 +190,86 @@ Snapshots4/6/8 selected deletion cardinalities1/2/2. These observations do not
 establish a general equivalence between plan selection and retained metadata.
 No Rust reader, Complete codec, original allocation bill or native acceptance
 is established by this independent Java result.
+
+## Official partition BinaryRow and path oracle
+
+`PaimonPartitionObserver.java` constructs finite source `DataField`/`GenericRow`
+cases in memory, projects **only ordered partition fields**, serializes the
+projection and observes the official key=value path. It performs no table,
+catalog, commit or data-file I/O. Its actual output is frozen unchanged in
+[`test-data/paimon-partition-binary-v1`](../../../test-data/paimon-partition-binary-v1/README.md),
+with separate provenance. The existing writer, metadata observer and original
+77-file corpus are not replaced.
+
+The exact 2.1 bundle's public path class is `PartitionPathUtils`; there is no
+`org.apache.paimon.utils.PathUtils`. `javap -c -p` confirmed these real calls:
+
+- `ProjectedRow.from(partitionType, sourceType).replaceRow(sourceRow)`;
+  argument order matters. `InternalRowSerializer(partitionType).toBinaryRow`
+  constructs the partition, then official `SerializationUtils.serializeBinaryRow`
+  supplies the BE arity prefix plus actual BinaryRow memory.
+- `InternalRowPartitionComputer(defaultName, sourceType, partitionKeys, legacy)`
+  computes original part values from the complete source row.
+- `PartitionPathUtils.generatePartitionPath(parts)` produces key=value paths,
+  including the official trailing slash. `generatePartitionName(parts, false)`
+  is recorded separately. Values-only paths remain deferred.
+- `CoreOptions` option `key()` and `defaultValue()` supply actual defaults:
+  `partition.default-name=__DEFAULT_PARTITION__`, `partition.legacy-name=true`,
+  `format-table.partition-path-only-value=false`.
+
+Generate to a fresh temporary directory from the repository root:
+
+```sh
+paimon_partition_run=$(mktemp -d /tmp/prisena-paimon-partition-oracle.XXXXXX)
+JAVA_HOME="$HOME/.sdkman/candidates/java/17.0.12-oracle" \
+  "$HOME/.sdkman/candidates/maven/3.9.11/bin/mvn" \
+  -f spikes/paimon-reintroduction/java-writer/pom.xml -B -ntp --offline \
+  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+  -Dmdep.outputFile="$paimon_partition_run/classpath.txt" compile
+paimon_partition_classpath="spikes/paimon-reintroduction/java-writer/target/classes:$(cat "$paimon_partition_run/classpath.txt")"
+"$HOME/.sdkman/candidates/java/17.0.12-oracle/bin/java" -Xmx256m \
+  -cp "$paimon_partition_classpath" org.prisena.spike.PaimonPartitionObserver \
+  spikes/paimon-reintroduction/java-writer/src/main/java/org/prisena/spike/PaimonPartitionObserver.java \
+  test-data/paimon-standard-v1/PROVENANCE.json "$paimon_partition_run/output"
+```
+
+The helper requires the same existing nine runtime JAR hashes as that producer
+provenance. It creates its output directory exclusively under `/tmp`; existing
+outputs and output inside the repository refuse. Expanded machine classpaths
+and the actual invocation stay in temporary evidence, rather than the tracked
+fixture. Maven uses only its existing offline cache. Regenerate, verify the
+source/class/JAR identities and review literal semantics before explicitly
+replacing a tracked oracle; this command never silently overwrites one.
+
+Actual execution on 2026-10-26 used Oracle JDK 17.0.12 and Maven 3.9.11. After
+correcting an initial reversed-projection-argument trial, a fresh offline
+compilation and Java run produced **108 cases and two official path refusals**.
+The unchanged helper class produced byte-identical JSON on a second execution;
+existing-output and inside-repository output refusals preserved prior bytes.
+The raw formal oracle is 376,075 bytes, SHA256
+`c3984425db4e90b3491933afc3d713fdfbeb5e8d0c2a11716abd12e96e991d50`.
+Helper source SHA256 is
+`f78a0203cb9cf66dfe312b67388fc92a812e933ba751984843d6e71946201d4e`;
+loaded helper class SHA256 is
+`a6797efbf9581068f2b18d1919086257822af08e15d740cd2bff7bb0c2e9ca76`.
+The complete source/API/class/tool/JAR evidence and the earlier failed trial
+logs remain under `/private/tmp/prisena-paimon-partition-oracle.BmaQ6z`.
+
+The literal observations include INT/BIGINT extrema, BOOLEAN, DATE, nulls,
+STRING byte lengths 0–9, UTF-8 inline/out-of-line boundaries, non-BMP text,
+every ASCII byte, escaped key names, custom defaults, source/partition order
+differences and null-bitmap arities 56/57/63/64. Actual bitmap sizes are 8/16/16/16
+bytes; an arity 0 partition has 8 memory bytes and 12 serialized bytes. Java
+whitespace treats U+001C/U+2003 as blank, while NBSP/U+0085/U+2007/U+202F remain
+literal values. ASCII escaping includes double quote (0x22), 00–1F, 7F and
+the other exact codes in the all-ASCII case; this is not URL encoding.
+
+Nonlegacy DATE observations cover 0001-01-01 through 9999-12-31 and negative
+epoch days; legacy names retain signed decimal epoch days. Four additional
+nonlegacy out-of-range cases are explicitly `boundedProfile:false`: official
+2.1 formatting beyond this range can yield non-ISO results, including epoch
+day 2932897 → `0000-01-01`. These are preserved official observations, not
+required bounded Rust behavior. Two separate `negativeCases` record the
+official `IllegalArgumentException` for null values with an empty default.
+No native containment, allocation funding, table provider or row authority
+is established by this oracle.

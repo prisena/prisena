@@ -212,7 +212,7 @@ and the historical proof inventory without relabelling or overwrite. A test JAR,
 source resemblance, client build identity or successful GSS authentication does
 not attest that the deployed endpoint runs the qualified patched cohort.
 
-## Unresolved runtime metadata interface
+## Selected controlled Java runtime direction
 
 [The exact OpenJDK source audit](research/hdfs-jdk-gss-metadata-20261027.md)
 identifies supported-interface gaps behind stock SaslServer: complete actual
@@ -236,8 +236,32 @@ A separately frozen [healthy-context RED fixture](../spikes/hdfs-jdk-metadata/po
 has now established genuine public Kerberos contexts and observed UNAVAILABLE
 from that same acceptor's new inquiry. Exact source/module artifacts, actual
 loopback KDC sockets and child/container retirement are recorded. The successful
-metadata case is still absent; no ordinary-client, SASL, DataNode listener,
-production credential handoff or native application result follows.
+metadata case is now implemented and [compiled](../spikes/hdfs-jdk-metadata/metadata-build-verification.json);
+its [separate healthy runtime fixture](../spikes/hdfs-jdk-metadata/green/README.md)
+now passes actual strict metadata/fresh-array and one same-context confidential
+message checks. This finite metadata result supplies no ordinary-client, SASL,
+DataNode listener, production credential handoff or native application acceptance.
+
+The [normal RFC4752 follow-up](../spikes/hdfs-jdk-metadata/rfc4752-positive/README.md)
+now verifies the original finite proposal's missing layer offer/selection and
+one confidential RFC4422 application record on those same real contexts. It is
+a manually driven normal mechanism proof with actual MessageProp/peer-limit and
+source/artifact/retirement evidence. It does not qualify stock SASL success-PDU,
+Hadoop listener/coexistence, full authentication/resource or native product gates.
+The earlier GSS-only record is preserved without relabelling.
+
+The owner accepted the [runtime and update proposal](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+through [the direct answer](https://github.com/prisena/prisena/issues/839#issuecomment-6444335025).
+[ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) selects the
+conditional long-term Java-base-plus-two-overlay and controlled-DataNode unit,
+including operator maintenance, source/trust, enabled startup refusal, per-update
+requalification and whole-unit upgrade/qualified rollback. These are accepted
+requirements whose startup/distribution/update implementation and qualification
+remain open. The exact experimental API/module manifest and normal proof do not
+select a shipping Java baseline or qualify actual receivers, ordinary coexistence,
+remote binary attestation or application HDFS. An unchanged-JDK native bridge is
+not an automatic fallback; the captured UGI/service identity and no-key-export
+boundary survive.
 
 ## Excluded component prerequisites
 

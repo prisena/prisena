@@ -65,6 +65,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 prisena-plugin-hudi = { path = "../../plugins/formats/hudi/native", features = ["test-support"] }
+prisena-paimon = { path = "../prisena-paimon" }
 prisena-plugin-paimon = { path = "../../plugins/formats/paimon/native", features = ["test-support"] }
 prisena-plugin-delta = { path = "../../plugins/formats/delta/native", features = ["test-support"] }
 prisena-plugin-iceberg = { path = "../../plugins/formats/iceberg/native", features = ["test-support"] }

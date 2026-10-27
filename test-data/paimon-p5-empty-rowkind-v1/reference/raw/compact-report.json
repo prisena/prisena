@@ -1,0 +1,1209 @@
+{
+  "scope" : "Official published2.1 reference only; no native/PW/SDK/source-to-JAR/adoption authority",
+  "status" : "passed",
+  "failure" : null,
+  "sourceSha256" : "1e0abeb3aa59e13d3732cac00e260d6038f2d0722695ebb76b73b68f0d2ce67f",
+  "loadedDriverClassSha256" : "3b7f3d2f60839226339bfa85c66073f2310092f7b0522e9f82d54537bc2cba73",
+  "apiClassSha256" : {
+    "PaimonCompactFullMaskReference" : "3b7f3d2f60839226339bfa85c66073f2310092f7b0522e9f82d54537bc2cba73",
+    "org.apache.paimon.table.FileStoreTableFactory" : "b58ce69e1759920132011ea3b6f394e248d7580713adb957fc1d1e7c544dd8f8",
+    "org.apache.paimon.catalog.CatalogFactory" : "b942f875ca9efef724f6d792fd939ed4f1a43e226b7516b733c50f770d7c6b04",
+    "org.apache.paimon.catalog.CatalogContext" : "13b69eb9aeade224e1a9e6cf2b60549680e121dc170641583e8e2fa4615a53d4",
+    "org.apache.paimon.fs.local.LocalFileIO" : "c15848cf2f6db315246437537464839c652e66a9836fe3ea683eee96f766f89b",
+    "org.apache.paimon.schema.TableSchema" : "ae43bc04c1206f829eeeb42068b6bd9dcb9c7d410c8c269aaa4a40b621413339",
+    "org.apache.paimon.shade.org.apache.parquet.hadoop.ParquetFileReader" : "90e92f4ae237ab4c6a661c69dbd04e5c6781e9e569c5f101863534166379f678",
+    "org.apache.paimon.table.FileStoreTable" : "f6bc4502a6f562bccb5efb29c10a10bfb7deac34490108b419fdc367c7007548",
+    "org.apache.paimon.deletionvectors.BitmapDeletionVector" : "1e7c8c04b493705c27822357465fa60685edb954851838680ca54c107feb5826",
+    "org.apache.paimon.deletionvectors.DeletionVector" : "ab1ae598f39f09c6e972a20edb727b45bbf9fdc3e004cc31d2cea54a6603fb2c",
+    "org.apache.paimon.deletionvectors.DeletionVectorsIndexFile" : "2cf8dc13afe936ff8c3eabe734418538ecf7ee17227a2ed94c4d91e5e6898a0c",
+    "org.apache.paimon.index.IndexFileMeta" : "e0a4c00298fd5df30053b2215a1f261deefee6c692362db8a5fde98fa7a5eaff",
+    "org.apache.paimon.manifest.IndexManifestEntry" : "436c784a4e771a0f825fa931fa0947db44be86255af63429f978a420af4d859b",
+    "org.apache.paimon.io.DataIncrement" : "4f4a902e72f9ec47924ebc75090de4b1c96c4c2942fbcec66356716dd7a6d646",
+    "org.apache.paimon.io.CompactIncrement" : "e50b899829e6ac6d2cdf3b447c5591470949c917718dff0cf4108b79fda60c99",
+    "org.apache.paimon.table.sink.CommitMessageImpl" : "1897136fc9a7ab4bc33bea051bcb44523b231f1ff8e2cf285ed9c0e2b86f1cf8",
+    "org.apache.paimon.table.sink.BatchTableCommit" : "71be5bca8c76a8878461c524c539b48dfae233b3151fc86758fb7fe4ff804de0",
+    "org.apache.paimon.predicate.PredicateBuilder" : "f04abcf5a9191aae8808eba901d030bd342090838b09e781c33e259b77750857",
+    "org.apache.paimon.catalog.CachingCatalog" : "b84ec8813fa59ed99dddc471a9b53d769d5ac5568596bddb3bf90c415bc7190a"
+  },
+  "javaRuntime" : "17.0.12+8-LTS-286",
+  "javaVendor" : "Oracle Corporation",
+  "inputRows" : 3,
+  "physicalRows" : 4,
+  "inputEvents" : [ {
+    "stage" : "API_VARIANT_INSERT",
+    "schemaId" : 0,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 1,
+      "value" : "a"
+    }
+  }, {
+    "stage" : "API_VARIANT_INSERT",
+    "schemaId" : 0,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 2,
+      "value" : "b"
+    }
+  }, {
+    "stage" : "API_VARIANT_REINSERT",
+    "schemaId" : 0,
+    "rowKind" : "INSERT",
+    "values" : {
+      "id" : 2,
+      "value" : "revived"
+    }
+  } ],
+  "actions" : [ {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_VARIANT_INSERT",
+    "previousLatest" : null,
+    "actualLatest" : 2,
+    "newSnapshotIds" : [ 1, 2 ]
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_CONSTRUCTED_COMPACT_FULL_MASK",
+    "origin" : "public DeletionVectorsIndexFile.writeSingleFile returned meta -> CompactIncrement.newIndexFiles with empty DataIncrement -> actual BatchTableCommit; not natural table writer row event",
+    "actualTargetFile" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+    "actualRows" : 2,
+    "sourceSnapshotBefore" : 2,
+    "returnedIndexFileName" : "index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+    "returnedIndexFileSize" : 33,
+    "returnedRangeCount" : 1
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "ACTUAL_COMMIT_KIND_GATE",
+    "actualSnapshotId" : 3,
+    "actualCommitKind" : "COMPACT",
+    "actualSnapshot" : {
+      "version" : 3,
+      "uuid" : "72d16ea4-dcfc-4449-9154-5656bf3d119a",
+      "id" : 3,
+      "schemaId" : 0,
+      "baseManifestList" : "manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+      "baseManifestListSize" : 1275,
+      "deltaManifestList" : "manifest-list-5095679e-0479-47be-9c06-caac66f04af1-1",
+      "deltaManifestListSize" : 1158,
+      "indexManifest" : "index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+      "commitUser" : "0b102a26-f2c1-46d8-a548-4d0f40bd805f",
+      "writerVersion" : "java-2.1.0-3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "commitIdentifier" : 9223372036854775807,
+      "commitKind" : "COMPACT",
+      "timeMillis" : 1793058913742,
+      "totalRecordCount" : 2,
+      "deltaRecordCount" : 0,
+      "nextRowId" : 0
+    }
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_CONSTRUCTED_COMPACT_FULL_MASK",
+    "previousLatest" : 2,
+    "actualLatest" : 3,
+    "newSnapshotIds" : [ 3 ]
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_VARIANT_REINSERT",
+    "previousLatest" : 3,
+    "actualLatest" : 5,
+    "newSnapshotIds" : [ 4, 5 ]
+  } ],
+  "observations" : [ {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_VARIANT_INSERT",
+    "selection" : "INTERMEDIATE_OBSERVATION_NOT_ASSIGNED_LITERAL",
+    "snapshotId" : 1,
+    "snapshotVersion" : 3,
+    "snapshotCommitKind" : "APPEND",
+    "schemaId" : 0,
+    "selectedReaderSchema" : {
+      "stage" : "API_VARIANT_INSERT",
+      "schemaId" : 0,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "value",
+        "type" : "STRING",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "1",
+        "file.format" : "parquet",
+        "lookup-compact" : "radical",
+        "scan.mode" : "from-snapshot",
+        "deletion-vectors.enabled" : "true",
+        "lookup-wait" : "true"
+      }
+    },
+    "sourceSnapshot" : {
+      "version" : 3,
+      "uuid" : "6be86026-7446-44b9-8708-705f506cff2b",
+      "id" : 1,
+      "schemaId" : 0,
+      "baseManifestList" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-0",
+      "baseManifestListSize" : 1158,
+      "deltaManifestList" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-1",
+      "deltaManifestListSize" : 1263,
+      "commitUser" : "32e23498-34e6-4ee7-a215-93efd84e6922",
+      "writerVersion" : "java-2.1.0-3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "commitIdentifier" : 9223372036854775807,
+      "commitKind" : "APPEND",
+      "timeMillis" : 1793058913567,
+      "totalRecordCount" : 2,
+      "deltaRecordCount" : 2,
+      "nextRowId" : 0
+    },
+    "literalExpected" : null,
+    "literalRowsPassed" : null,
+    "officialDefaultBatchLogicalRows" : [ ],
+    "activeFileCount" : 1,
+    "anyActiveLevel0" : true,
+    "manifestOccurrences" : [ {
+      "role" : "delta",
+      "list" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-1",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+      "entries" : 1
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 0,
+      "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "fileSize" : 1039,
+      "rowCount" : 2,
+      "schemaId" : 0,
+      "minSequenceNumber" : 0,
+      "maxSequenceNumber" : 1,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND",
+      "actualPhysicalRows" : 2,
+      "physicalPath" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet"
+    } ],
+    "officialBatchSplits" : [ ],
+    "metadataActiveNotSelectedByPlan" : [ "{\n  \"partitionHex\" : \"000000000000000000000000\",\n  \"bucket\" : 0,\n  \"level\" : 0,\n  \"fileName\" : \"data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet\",\n  \"extraFiles\" : [ ],\n  \"embeddedIndexHex\" : null,\n  \"externalPath\" : null\n}" ],
+    "planIdentitiesNotInMetadataActive" : [ ],
+    "selectedIndexManifest" : null,
+    "indexEntries" : [ ]
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_VARIANT_INSERT",
+    "selection" : "LATEST_AFTER_COMPLETED_ACTION",
+    "snapshotId" : 2,
+    "snapshotVersion" : 3,
+    "snapshotCommitKind" : "COMPACT",
+    "schemaId" : 0,
+    "selectedReaderSchema" : {
+      "stage" : "API_VARIANT_INSERT",
+      "schemaId" : 0,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "value",
+        "type" : "STRING",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "2",
+        "file.format" : "parquet",
+        "lookup-compact" : "radical",
+        "scan.mode" : "from-snapshot",
+        "deletion-vectors.enabled" : "true",
+        "lookup-wait" : "true"
+      }
+    },
+    "sourceSnapshot" : {
+      "version" : 3,
+      "uuid" : "514af9f8-448c-4b20-a8bb-10cd4eeaa76d",
+      "id" : 2,
+      "schemaId" : 0,
+      "baseManifestList" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-2",
+      "baseManifestListSize" : 1263,
+      "deltaManifestList" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-3",
+      "deltaManifestListSize" : 1265,
+      "commitUser" : "32e23498-34e6-4ee7-a215-93efd84e6922",
+      "writerVersion" : "java-2.1.0-3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "commitIdentifier" : 9223372036854775807,
+      "commitKind" : "COMPACT",
+      "timeMillis" : 1793058913629,
+      "totalRecordCount" : 2,
+      "deltaRecordCount" : 0,
+      "nextRowId" : 0
+    },
+    "literalExpected" : [ {
+      "id" : 1,
+      "value" : "a"
+    }, {
+      "id" : 2,
+      "value" : "b"
+    } ],
+    "literalRowsPassed" : true,
+    "officialDefaultBatchLogicalRows" : [ {
+      "id" : 1,
+      "value" : "a"
+    }, {
+      "id" : 2,
+      "value" : "b"
+    } ],
+    "activeFileCount" : 1,
+    "anyActiveLevel0" : false,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "list" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-2",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+      "entries" : 1
+    }, {
+      "role" : "delta",
+      "list" : "manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-3",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+      "entries" : 2
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 5,
+      "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "fileSize" : 1039,
+      "rowCount" : 2,
+      "schemaId" : 0,
+      "minSequenceNumber" : 0,
+      "maxSequenceNumber" : 1,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND",
+      "actualPhysicalRows" : 2,
+      "physicalPath" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet"
+    } ],
+    "officialBatchSplits" : [ {
+      "snapshotId" : 2,
+      "bucketPath" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask/bucket-0",
+      "dataFiles" : [ {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 5,
+        "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+        "fileSize" : 1039,
+        "rowCount" : 2,
+        "schemaId" : 0,
+        "minSequenceNumber" : 0,
+        "maxSequenceNumber" : 1,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "APPEND",
+        "deletionFile" : null
+      } ],
+      "declaredPhysicalRowCount" : 2
+    } ],
+    "metadataActiveNotSelectedByPlan" : [ ],
+    "planIdentitiesNotInMetadataActive" : [ ],
+    "selectedIndexManifest" : null,
+    "indexEntries" : [ ]
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_CONSTRUCTED_COMPACT_FULL_MASK",
+    "selection" : "LATEST_AFTER_COMPLETED_ACTION",
+    "snapshotId" : 3,
+    "snapshotVersion" : 3,
+    "snapshotCommitKind" : "COMPACT",
+    "schemaId" : 0,
+    "selectedReaderSchema" : {
+      "stage" : "API_CONSTRUCTED_COMPACT_FULL_MASK",
+      "schemaId" : 0,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "value",
+        "type" : "STRING",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "3",
+        "file.format" : "parquet",
+        "lookup-compact" : "radical",
+        "scan.mode" : "from-snapshot",
+        "deletion-vectors.enabled" : "true",
+        "lookup-wait" : "true"
+      }
+    },
+    "sourceSnapshot" : {
+      "version" : 3,
+      "uuid" : "72d16ea4-dcfc-4449-9154-5656bf3d119a",
+      "id" : 3,
+      "schemaId" : 0,
+      "baseManifestList" : "manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+      "baseManifestListSize" : 1275,
+      "deltaManifestList" : "manifest-list-5095679e-0479-47be-9c06-caac66f04af1-1",
+      "deltaManifestListSize" : 1158,
+      "indexManifest" : "index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+      "commitUser" : "0b102a26-f2c1-46d8-a548-4d0f40bd805f",
+      "writerVersion" : "java-2.1.0-3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "commitIdentifier" : 9223372036854775807,
+      "commitKind" : "COMPACT",
+      "timeMillis" : 1793058913742,
+      "totalRecordCount" : 2,
+      "deltaRecordCount" : 0,
+      "nextRowId" : 0
+    },
+    "literalExpected" : [ ],
+    "literalRowsPassed" : true,
+    "officialDefaultBatchLogicalRows" : [ ],
+    "activeFileCount" : 1,
+    "anyActiveLevel0" : false,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "list" : "manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+      "entries" : 1
+    }, {
+      "role" : "base",
+      "list" : "manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+      "entries" : 2
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 5,
+      "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "fileSize" : 1039,
+      "rowCount" : 2,
+      "schemaId" : 0,
+      "minSequenceNumber" : 0,
+      "maxSequenceNumber" : 1,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND",
+      "actualPhysicalRows" : 2,
+      "physicalPath" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet"
+    } ],
+    "officialBatchSplits" : [ {
+      "snapshotId" : 3,
+      "bucketPath" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask/bucket-0",
+      "dataFiles" : [ {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 5,
+        "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+        "fileSize" : 1039,
+        "rowCount" : 2,
+        "schemaId" : 0,
+        "minSequenceNumber" : 0,
+        "maxSequenceNumber" : 1,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "APPEND",
+        "deletionFile" : {
+          "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask/index/index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+          "offset" : 1,
+          "length" : 24,
+          "cardinality" : 2
+        }
+      } ],
+      "declaredPhysicalRowCount" : 2
+    } ],
+    "metadataActiveNotSelectedByPlan" : [ ],
+    "planIdentitiesNotInMetadataActive" : [ ],
+    "selectedIndexManifest" : "index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+    "indexEntries" : [ {
+      "kind" : "ADD",
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "indexType" : "DELETION_VECTORS",
+      "fileName" : "index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+      "fileSize" : 33,
+      "declaredRangeCount" : 1,
+      "rawSha256" : "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e",
+      "actualVersion" : 1,
+      "ranges" : [ {
+        "target" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+        "offset" : 1,
+        "declaredBodyBytes" : 24,
+        "actualFullSpanBytes" : 32,
+        "declaredCardinality" : 2,
+        "officialReadCardinality" : 2,
+        "actualPhysicalRows" : 2,
+        "deletedOrdinals" : [ 0, 1 ],
+        "membership" : [ {
+          "physicalOrdinal" : 0,
+          "deleted" : true
+        }, {
+          "physicalOrdinal" : 1,
+          "deleted" : true
+        } ],
+        "allPhysicalRowsDeleted" : true,
+        "targetActive" : true,
+        "crc32" : 1353145396,
+        "crcPassed" : true,
+        "frameHex" : "000000185e43f2d03a3000000100000000000100100000000000010050a75c34"
+      } ]
+    } ]
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_VARIANT_REINSERT",
+    "selection" : "INTERMEDIATE_OBSERVATION_NOT_ASSIGNED_LITERAL",
+    "snapshotId" : 4,
+    "snapshotVersion" : 3,
+    "snapshotCommitKind" : "APPEND",
+    "schemaId" : 0,
+    "selectedReaderSchema" : {
+      "stage" : "API_VARIANT_REINSERT",
+      "schemaId" : 0,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "value",
+        "type" : "STRING",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "4",
+        "file.format" : "parquet",
+        "lookup-compact" : "radical",
+        "scan.mode" : "from-snapshot",
+        "deletion-vectors.enabled" : "true",
+        "lookup-wait" : "true"
+      }
+    },
+    "sourceSnapshot" : {
+      "version" : 3,
+      "uuid" : "942cd88b-ef09-4f64-afd5-7a1c244bca11",
+      "id" : 4,
+      "schemaId" : 0,
+      "baseManifestList" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-0",
+      "baseManifestListSize" : 1275,
+      "deltaManifestList" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-1",
+      "deltaManifestListSize" : 1263,
+      "indexManifest" : "index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+      "commitUser" : "cb689544-3e92-4da7-9efc-fb67b17e20a2",
+      "writerVersion" : "java-2.1.0-3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "commitIdentifier" : 9223372036854775807,
+      "commitKind" : "APPEND",
+      "timeMillis" : 1793058913792,
+      "totalRecordCount" : 3,
+      "deltaRecordCount" : 1,
+      "nextRowId" : 0
+    },
+    "literalExpected" : null,
+    "literalRowsPassed" : null,
+    "officialDefaultBatchLogicalRows" : [ ],
+    "activeFileCount" : 2,
+    "anyActiveLevel0" : true,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-0",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+      "entries" : 1
+    }, {
+      "role" : "base",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-0",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+      "entries" : 2
+    }, {
+      "role" : "delta",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-1",
+      "manifest" : "manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-0",
+      "entries" : 1
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 5,
+      "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+      "fileSize" : 1039,
+      "rowCount" : 2,
+      "schemaId" : 0,
+      "minSequenceNumber" : 0,
+      "maxSequenceNumber" : 1,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND",
+      "actualPhysicalRows" : 2,
+      "physicalPath" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet"
+    }, {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 0,
+      "fileName" : "data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet",
+      "fileSize" : 1034,
+      "rowCount" : 1,
+      "schemaId" : 0,
+      "minSequenceNumber" : 2,
+      "maxSequenceNumber" : 2,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "APPEND",
+      "actualPhysicalRows" : 1,
+      "physicalPath" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet"
+    } ],
+    "officialBatchSplits" : [ {
+      "snapshotId" : 4,
+      "bucketPath" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask/bucket-0",
+      "dataFiles" : [ {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 5,
+        "fileName" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+        "fileSize" : 1039,
+        "rowCount" : 2,
+        "schemaId" : 0,
+        "minSequenceNumber" : 0,
+        "maxSequenceNumber" : 1,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "APPEND",
+        "deletionFile" : {
+          "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask/index/index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+          "offset" : 1,
+          "length" : 24,
+          "cardinality" : 2
+        }
+      } ],
+      "declaredPhysicalRowCount" : 2
+    } ],
+    "metadataActiveNotSelectedByPlan" : [ "{\n  \"partitionHex\" : \"000000000000000000000000\",\n  \"bucket\" : 0,\n  \"level\" : 0,\n  \"fileName\" : \"data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet\",\n  \"extraFiles\" : [ ],\n  \"embeddedIndexHex\" : null,\n  \"externalPath\" : null\n}" ],
+    "planIdentitiesNotInMetadataActive" : [ ],
+    "selectedIndexManifest" : "index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+    "indexEntries" : [ {
+      "kind" : "ADD",
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "indexType" : "DELETION_VECTORS",
+      "fileName" : "index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+      "fileSize" : 33,
+      "declaredRangeCount" : 1,
+      "rawSha256" : "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e",
+      "actualVersion" : 1,
+      "ranges" : [ {
+        "target" : "data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+        "offset" : 1,
+        "declaredBodyBytes" : 24,
+        "actualFullSpanBytes" : 32,
+        "declaredCardinality" : 2,
+        "officialReadCardinality" : 2,
+        "actualPhysicalRows" : 2,
+        "deletedOrdinals" : [ 0, 1 ],
+        "membership" : [ {
+          "physicalOrdinal" : 0,
+          "deleted" : true
+        }, {
+          "physicalOrdinal" : 1,
+          "deleted" : true
+        } ],
+        "allPhysicalRowsDeleted" : true,
+        "targetActive" : true,
+        "crc32" : 1353145396,
+        "crcPassed" : true,
+        "frameHex" : "000000185e43f2d03a3000000100000000000100100000000000010050a75c34"
+      } ]
+    } ]
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "stage" : "API_VARIANT_REINSERT",
+    "selection" : "LATEST_AFTER_COMPLETED_ACTION",
+    "snapshotId" : 5,
+    "snapshotVersion" : 3,
+    "snapshotCommitKind" : "COMPACT",
+    "schemaId" : 0,
+    "selectedReaderSchema" : {
+      "stage" : "API_VARIANT_REINSERT",
+      "schemaId" : 0,
+      "version" : 3,
+      "highestFieldId" : 1,
+      "fields" : [ {
+        "id" : 0,
+        "name" : "id",
+        "type" : "INT NOT NULL",
+        "nullable" : false
+      }, {
+        "id" : 1,
+        "name" : "value",
+        "type" : "STRING",
+        "nullable" : true
+      } ],
+      "primaryKeys" : [ "id" ],
+      "partitionKeys" : [ ],
+      "trimmedPrimaryKeys" : [ "id" ],
+      "bucketKeys" : [ "id" ],
+      "numBuckets" : 1,
+      "options" : {
+        "bucket" : "1",
+        "file.compression" : "uncompressed",
+        "path" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask",
+        "merge-engine" : "deduplicate",
+        "scan.snapshot-id" : "5",
+        "file.format" : "parquet",
+        "lookup-compact" : "radical",
+        "scan.mode" : "from-snapshot",
+        "deletion-vectors.enabled" : "true",
+        "lookup-wait" : "true"
+      }
+    },
+    "sourceSnapshot" : {
+      "version" : 3,
+      "uuid" : "723b74ed-e952-44a2-81e6-f0e8f61fee6c",
+      "id" : 5,
+      "schemaId" : 0,
+      "baseManifestList" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+      "baseManifestListSize" : 1303,
+      "deltaManifestList" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-3",
+      "deltaManifestListSize" : 1268,
+      "indexManifest" : "index-manifest-51dc5e41-9085-4deb-9c57-5559ee557552-0",
+      "commitUser" : "cb689544-3e92-4da7-9efc-fb67b17e20a2",
+      "writerVersion" : "java-2.1.0-3a5ffe7870697e2c2605e63413fb5ac5800aae7e",
+      "commitIdentifier" : 9223372036854775807,
+      "commitKind" : "COMPACT",
+      "timeMillis" : 1793058913801,
+      "totalRecordCount" : 1,
+      "deltaRecordCount" : -2,
+      "nextRowId" : 0
+    },
+    "literalExpected" : [ {
+      "id" : 2,
+      "value" : "revived"
+    } ],
+    "literalRowsPassed" : true,
+    "officialDefaultBatchLogicalRows" : [ {
+      "id" : 2,
+      "value" : "revived"
+    } ],
+    "activeFileCount" : 1,
+    "anyActiveLevel0" : false,
+    "manifestOccurrences" : [ {
+      "role" : "base",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+      "entries" : 1
+    }, {
+      "role" : "base",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+      "manifest" : "manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+      "entries" : 2
+    }, {
+      "role" : "base",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+      "manifest" : "manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-0",
+      "entries" : 1
+    }, {
+      "role" : "delta",
+      "list" : "manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-3",
+      "manifest" : "manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-1",
+      "entries" : 3
+    } ],
+    "officialMetadataActiveFiles" : [ {
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "level" : 5,
+      "fileName" : "data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+      "fileSize" : 1034,
+      "rowCount" : 1,
+      "schemaId" : 0,
+      "minSequenceNumber" : 2,
+      "maxSequenceNumber" : 2,
+      "extraFiles" : [ ],
+      "externalPath" : null,
+      "embeddedIndexHex" : null,
+      "fileSource" : "COMPACT",
+      "actualPhysicalRows" : 1,
+      "physicalPath" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet"
+    } ],
+    "officialBatchSplits" : [ {
+      "snapshotId" : 5,
+      "bucketPath" : "file:/private/tmp/prisena-paimon-compact-fullmask-oracle-08hucr0f/generated-v1/warehouse/fixture.db/dv_api_compact_fullmask/bucket-0",
+      "dataFiles" : [ {
+        "partitionHex" : "000000000000000000000000",
+        "bucket" : 0,
+        "level" : 5,
+        "fileName" : "data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+        "fileSize" : 1034,
+        "rowCount" : 1,
+        "schemaId" : 0,
+        "minSequenceNumber" : 2,
+        "maxSequenceNumber" : 2,
+        "extraFiles" : [ ],
+        "externalPath" : null,
+        "embeddedIndexHex" : null,
+        "fileSource" : "COMPACT",
+        "deletionFile" : null
+      } ],
+      "declaredPhysicalRowCount" : 1
+    } ],
+    "metadataActiveNotSelectedByPlan" : [ ],
+    "planIdentitiesNotInMetadataActive" : [ ],
+    "selectedIndexManifest" : "index-manifest-51dc5e41-9085-4deb-9c57-5559ee557552-0",
+    "indexEntries" : [ {
+      "kind" : "ADD",
+      "partitionHex" : "000000000000000000000000",
+      "bucket" : 0,
+      "indexType" : "DELETION_VECTORS",
+      "fileName" : "index-3cddc84b-7195-4c90-9351-cb7427c77c6a-0",
+      "fileSize" : 1,
+      "declaredRangeCount" : 0,
+      "rawSha256" : "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+      "actualVersion" : 1,
+      "ranges" : [ ]
+    } ]
+  } ],
+  "filterObservations" : [ {
+    "table" : "dv_api_compact_fullmask",
+    "afterSnapshotId" : 5,
+    "publicFilter" : "value = 'b'",
+    "literalExpected" : [ ],
+    "officialFilteredRows" : [ ],
+    "passed" : true
+  }, {
+    "table" : "dv_api_compact_fullmask",
+    "afterSnapshotId" : 5,
+    "publicFilter" : "value = 'revived'",
+    "literalExpected" : [ {
+      "id" : 2,
+      "value" : "revived"
+    } ],
+    "officialFilteredRows" : [ {
+      "id" : 2,
+      "value" : "revived"
+    } ],
+    "passed" : true
+  } ],
+  "physicalFiles" : [ {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+    "bytes" : 1039,
+    "sha256" : "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "columnCodecs" : [ {
+      "rowGroupRows" : 2,
+      "column" : "_KEY_id",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 30
+    }, {
+      "rowGroupRows" : 2,
+      "column" : "_SEQUENCE_NUMBER",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 39
+    }, {
+      "rowGroupRows" : 2,
+      "column" : "_VALUE_KIND",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 48
+    }, {
+      "rowGroupRows" : 2,
+      "column" : "id",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 30
+    }, {
+      "rowGroupRows" : 2,
+      "column" : "value",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 39
+    } ],
+    "actualPhysicalRows" : 2,
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 1,
+        "_SEQUENCE_NUMBER" : 0,
+        "_VALUE_KIND" : 0,
+        "id" : 1,
+        "value" : "a"
+      }
+    }, {
+      "physicalFileOrdinal" : 1,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 1,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "b"
+      }
+    } ]
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet",
+    "bytes" : 1034,
+    "sha256" : "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "columnCodecs" : [ {
+      "rowGroupRows" : 1,
+      "column" : "_KEY_id",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 27
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "_SEQUENCE_NUMBER",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 31
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "_VALUE_KIND",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 27
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "id",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 27
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "value",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 39
+    } ],
+    "actualPhysicalRows" : 1,
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 2,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "revived"
+      }
+    } ]
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+    "bytes" : 1034,
+    "sha256" : "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+    "schemaText" : "message paimon_schema {\n  required int32 _KEY_id = 1073741823;\n  required int64 _SEQUENCE_NUMBER = 2147483646;\n  required int32 _VALUE_KIND (INTEGER(8,true)) = 2147483645;\n  required int32 id = 0;\n  optional binary value (STRING) = 1;\n}\n",
+    "fields" : [ {
+      "name" : "_KEY_id",
+      "id" : 1073741823,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "_SEQUENCE_NUMBER",
+      "id" : 2147483646,
+      "repetition" : "REQUIRED",
+      "physical" : "INT64",
+      "logical" : null
+    }, {
+      "name" : "_VALUE_KIND",
+      "id" : 2147483645,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : "INTEGER(8,true)"
+    }, {
+      "name" : "id",
+      "id" : 0,
+      "repetition" : "REQUIRED",
+      "physical" : "INT32",
+      "logical" : null
+    }, {
+      "name" : "value",
+      "id" : 1,
+      "repetition" : "OPTIONAL",
+      "physical" : "BINARY",
+      "logical" : "STRING"
+    } ],
+    "columnCodecs" : [ {
+      "rowGroupRows" : 1,
+      "column" : "_KEY_id",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 27
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "_SEQUENCE_NUMBER",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 31
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "_VALUE_KIND",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 27
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "id",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 27
+    }, {
+      "rowGroupRows" : 1,
+      "column" : "value",
+      "codec" : "UNCOMPRESSED",
+      "compressedBytes" : 39
+    } ],
+    "actualPhysicalRows" : 1,
+    "rows" : [ {
+      "physicalFileOrdinal" : 0,
+      "values" : {
+        "_KEY_id" : 2,
+        "_SEQUENCE_NUMBER" : 2,
+        "_VALUE_KIND" : 0,
+        "id" : 2,
+        "value" : "revived"
+      }
+    } ]
+  } ],
+  "members" : [ {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-43eaab37-9dfa-44d5-a12a-1b1181b5fe68-0.parquet",
+    "bytes" : 1039,
+    "sha256" : "9d1a4c264941017ff1f7e230ad25aa6bd8c4e081debd28498ab24fab82e78241",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-5850840b-7746-4cff-8be6-e8d0e5086602-0.parquet",
+    "bytes" : 1034,
+    "sha256" : "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/bucket-0/data-7783c61e-1f06-4b22-91c2-199c49afbb17-0.parquet",
+    "bytes" : 1034,
+    "sha256" : "8990f64644a1a48bab62218369a520e0e644faef62102eb77c4449d55da1e161",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/index/index-3cddc84b-7195-4c90-9351-cb7427c77c6a-0",
+    "bytes" : 1,
+    "sha256" : "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/index/index-6ec6a08a-0c22-4fe7-a09c-aec1bad8d8c6-0",
+    "bytes" : 33,
+    "sha256" : "634b093ab38ec7bb0b3a5f4c09dd8fc5be1c98851db5b6ddb825c508a908221e",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/index-manifest-51dc5e41-9085-4deb-9c57-5559ee557552-0",
+    "bytes" : 1373,
+    "sha256" : "d5c31ee74ec65161e3b0b4ad602c9c384691731c38b31aa4023673017fc6586b",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/index-manifest-7553c90a-29eb-418d-b235-4f342afa1e00-0",
+    "bytes" : 1415,
+    "sha256" : "ec7d2d3609f5206ebd25db2e331334f8113394a096ef2e1611d4f5624e0e5aec",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-0",
+    "bytes" : 2190,
+    "sha256" : "f8db1793f22e4b2fda3087a8af407b98d18036c0bad3f007e1be0c425cb5032a",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-4ae5c7ef-9139-4305-8a1a-1730b7bd6648-1",
+    "bytes" : 2291,
+    "sha256" : "eb29ddc7a8d64add4bf6ac16e10d5bd0658fc328fb7948e79684ee7de38af3e6",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-0",
+    "bytes" : 2197,
+    "sha256" : "cbe58e2a01c83e5a43c7c6a59b90328c49b6294841378d3a635b0b26b76afdff",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-591a0c51-6e70-4b52-9d1f-4cf71180a036-1",
+    "bytes" : 2207,
+    "sha256" : "3dcf1a52b94dc4c0cb20a69d1bd5eac29be908d20433db8d8d5f0ab53c930362",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-0",
+    "bytes" : 1275,
+    "sha256" : "c8356cce924b1107b240dbf3d2c405a8c08c7b6cddd2c15024eb7ae60c46f9ca",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-1",
+    "bytes" : 1263,
+    "sha256" : "8239f01624db77c87fd668dfd0a794b10d39eca862ec3109706c8063ec495a69",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-2",
+    "bytes" : 1303,
+    "sha256" : "497212afe380fc3a84e203515cf583329c8130a0f79643ecc6982f3ac54f888f",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-1002a2e6-6b7b-4fc4-93b4-f0deb409405f-3",
+    "bytes" : 1268,
+    "sha256" : "9bcb6362314b24892bfe85755fc20af4c00549a231ab8888c6cc4845de0c95e1",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-0",
+    "bytes" : 1158,
+    "sha256" : "30af370a6b7011e73a6ca142edc2f251541381bcde6c6fae60c504924e058f29",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-1",
+    "bytes" : 1263,
+    "sha256" : "5cd4388c2316c5eebe14ad07515ddad284c954dfc61675f815b46db1908896b4",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-2",
+    "bytes" : 1263,
+    "sha256" : "74a556300a992cb84141636f9968d820bb5011c4a07308fcdd2acf1482f11843",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-2d99da27-5352-4bf0-9fa3-3654ff45ef72-3",
+    "bytes" : 1265,
+    "sha256" : "ec3cb500eceb26d00f2f419090debc10ade1637f740291f42f37962af3aa0d52",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-5095679e-0479-47be-9c06-caac66f04af1-0",
+    "bytes" : 1275,
+    "sha256" : "75f3c5f75eb0a7e3e17f9ae913b4bae2bcab9ce94c9d9462b5a96303af8927ec",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/manifest/manifest-list-5095679e-0479-47be-9c06-caac66f04af1-1",
+    "bytes" : 1158,
+    "sha256" : "a0c19e5da01b671928bd4ff4aa21b26eda62f223b74385a64a7babd426badb33",
+    "ocfCodec" : "zstandard"
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/schema/schema-0",
+    "bytes" : 541,
+    "sha256" : "654b4cfde454d741138a7ac5b5467b5ae3d513428994e57d10d436337447375b",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/EARLIEST",
+    "bytes" : 1,
+    "sha256" : "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/LATEST",
+    "bytes" : 1,
+    "sha256" : "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/snapshot-1",
+    "bytes" : 632,
+    "sha256" : "4f2916a2fff4e36fddfd8593adc37b7033d0a8d21cf882380d1ba3c3c9e022a4",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/snapshot-2",
+    "bytes" : 633,
+    "sha256" : "5ad2d041248439f84d4a0273a5ca783295517513be44a196c4bc96e87ee9d0bf",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/snapshot-3",
+    "bytes" : 710,
+    "sha256" : "bb490279f7189860b7bd0238b3473c0d9362c44e2c02c39e137dcf4c555d665a",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/snapshot-4",
+    "bytes" : 709,
+    "sha256" : "56c241b7f89801ceba5cd3ead6700f7b0427241ba69b1d9b374734c2c0496a41",
+    "ocfCodec" : null
+  }, {
+    "path" : "warehouse/fixture.db/dv_api_compact_fullmask/snapshot/snapshot-5",
+    "bytes" : 711,
+    "sha256" : "d7a8d25fd902a0bd8476fbda12df6a7c756b19bd5278a2371b46e087108b26f8",
+    "ocfCodec" : null
+  } ]
+}

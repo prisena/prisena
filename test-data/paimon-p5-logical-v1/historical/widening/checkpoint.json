@@ -1,0 +1,116 @@
+{
+  "status": "passed-one-distinct-fourth-case",
+  "scope": "DISTINCT fourth official Java2.1 widening reference only; application/native type promotions remain refused. No native/PW/source-to-JAR/ABI qualification.",
+  "summary": {
+    "tables": 1,
+    "literalSnapshotChecks": 2,
+    "inputRows": 5,
+    "physicalRows": 5,
+    "dataFiles": 2,
+    "otherWarehouseFiles": 11,
+    "allWarehouseFiles": 13,
+    "warehouseBytes": 13684,
+    "reportBytes": 15021,
+    "logsBytes": 4278,
+    "classesBytes": 36385,
+    "sourceBytes": 32373,
+    "priorThreeTablesUnchanged": true
+  },
+  "verification": {
+    "path": "verification.json",
+    "bytes": 23527,
+    "sha256": "7654a6598ecdffcb009653f20b4219c035f5c71b3682b942a64fd103cb60c47f"
+  },
+  "crosscheck": {
+    "path": "crosscheck.json",
+    "bytes": 7601,
+    "sha256": "e11b17d51987f501835a3fd027ee1293a4141ae9dde25026c06a88a038d57299"
+  },
+  "source": {
+    "path": "PaimonP5WideningReference.java",
+    "bytes": 24773,
+    "sha256": "47f36f954d4823071aab2a1823aac6a991fbeff1d29dad9df5f85b75bec3edc1"
+  },
+  "runner": {
+    "path": "run.py",
+    "bytes": 7600,
+    "sha256": "abf04776454e8e546e975e9722957e04677b43920948b04ef44c56143d039c68"
+  },
+  "report": {
+    "path": "pk_widening/report.json",
+    "bytes": 15021,
+    "sha256": "6d2b5fa50f537ede6e5c43da80951a8b6c09ae0d82bc91006e40be758e68bcf7"
+  },
+  "resourceClarification": {
+    "path": "resource-clarification.json",
+    "bytes": 769,
+    "sha256": "b28ddfda7870f03674680887f8d628ee44a845ed6ed7a02bc3fc1fd54bcd736b"
+  },
+  "warehouseInventory": [
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/bucket-0/data-094ac6cc-ae07-48f8-9f9c-a062c6cfa9c9-0.parquet",
+      "bytes": 1063,
+      "sha256": "dea55448ed90d516073c2592f88ab1f66c33476266cac9ffe96402432aed66ed"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/bucket-0/data-83891299-2d68-40a2-9ef8-f3bbc05bb9f8-0.parquet",
+      "bytes": 1074,
+      "sha256": "4b06dc4f7b6a1163f208416b5c0242bc27519f43504082a3230633d023689ecd"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/manifest/manifest-0ac82920-d59e-4581-835c-593ce35f8e32-0",
+      "bytes": 2201,
+      "sha256": "2a9348079311ad2c7de33ae128352a4d8aa03152c505c1dae32a3ed723de548b"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/manifest/manifest-bad2568a-0d8e-48ff-ae13-6e624b6159b7-0",
+      "bytes": 2204,
+      "sha256": "cc9689c9ef426b3facba99f858436df9ad78da7ba336ef8500cd237572bb0b31"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/manifest/manifest-list-1de3ae56-0ac5-408d-a1d9-f3ad8d036b93-0",
+      "bytes": 1158,
+      "sha256": "da65c3ccf60d58bd39b676551cfab6c3ea9fc6ca84ce2ca61ff0d997ca4f5a05"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/manifest/manifest-list-1de3ae56-0ac5-408d-a1d9-f3ad8d036b93-1",
+      "bytes": 1263,
+      "sha256": "c235b2f3f1f88afab3fef3f25a906c8fc4977fa0f55e08317257ed48c7d4c416"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/manifest/manifest-list-45b1ac56-a6f3-4955-a554-48b87c926765-0",
+      "bytes": 1263,
+      "sha256": "524d6f672b7491e196d74d491e55cb2b4b202629b62c2875b7f87b1b285bef27"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/manifest/manifest-list-45b1ac56-a6f3-4955-a554-48b87c926765-1",
+      "bytes": 1260,
+      "sha256": "f829374280a16dc4455e9e8b5a782e37a189f322bd0d2de838a955bba9c170b1"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/schema/schema-0",
+      "bytes": 465,
+      "sha256": "12fbc698982a684b2d7dbb591b38718a5dbeba4190ebca271da99df07beb1e4e"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/schema/schema-1",
+      "bytes": 468,
+      "sha256": "7b69110d5756ffb33e4e3be8437c0b9bfaa86d674200905cb45bee34ddee185e"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/snapshot/LATEST",
+      "bytes": 1,
+      "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/snapshot/snapshot-1",
+      "bytes": 632,
+      "sha256": "6fdbe8eab903eda0a18dce3b6f87feb9afe4bb1fcdcb721ac7327cd39deb2294"
+    },
+    {
+      "path": "pk_widening/warehouse/fixture.db/pk_widening/snapshot/snapshot-2",
+      "bytes": 632,
+      "sha256": "3b08ff428482f7a3233160f9ddc3423932feab8e01d4a5556b720925cc345f2e"
+    }
+  ]
+}
