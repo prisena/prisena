@@ -178,6 +178,26 @@ fn source_paid_encoding_cannot_borrow_a_fake_open_receiver_from_a_fixture_contro
     ));
     assert_eq!(failed.bytes().as_ptr(), ptr);
     assert_eq!(runtime.progress().working_bytes, 8);
+    // A refusal is the same owning encoding, not a new allocation or a detached
+    // permit. Recovery and a legitimate subsequent attempt retain its identity.
+    let (encoded, allocated, requests) =
+        crate::ocf_import::observe_test_requests(|| failed.into_encoded());
+    assert_eq!((allocated, requests), (0, 0));
+    assert_eq!(encoded.bytes().as_ptr(), ptr);
+    assert_eq!(runtime.progress().working_bytes, 8);
+    assert!(runtime.request_cancel());
+    let (result, allocated, requests) =
+        crate::ocf_import::observe_test_requests(|| encoded.into_open_payload(&mut fixture));
+    assert_eq!((allocated, requests), (0, 0));
+    let failed = result.unwrap_err();
+    assert!(matches!(
+        failed.cause(),
+        ProjectionFailure::Current(OpenHandoffCause::Current(SourceControlFailure::Runtime(
+            prisena_capture::CaptureFailure::Canceled
+        )))
+    ));
+    assert_eq!(failed.bytes().as_ptr(), ptr);
+    assert_eq!(runtime.progress().working_bytes, 8);
     drop(failed);
     assert_eq!(runtime.progress().working_bytes, 0);
 }

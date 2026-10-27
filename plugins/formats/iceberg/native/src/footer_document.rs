@@ -103,7 +103,7 @@ fn error_bytes() -> usize {
     size_of::<prisena_model::document::DocumentError>()
         + size_of::<io::Error>()
         + size_of::<Box<str>>()
-        + 8 * size_of::<usize>()
+        + size_of::<[usize; 8]>()
         + 4 * (96 + 128 + 32)
 }
 fn largest_request() -> Result<usize, AdapterFailure> {

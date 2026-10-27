@@ -77,10 +77,10 @@ impl Unavailable {
 }
 /// Borrow the actual selected logical schema. This uses the official captured
 /// Snapshot schema ID and never selects a different JSON/history source.
-pub(crate) fn selected_schema<'a>(
-    table: &'a TableMetadata,
+pub(crate) fn selected_schema(
+    table: &TableMetadata,
     selection: CapturedSelection,
-) -> Option<&'a iceberg::spec::Schema> {
+) -> Option<&iceberg::spec::Schema> {
     match selection {
         CapturedSelection::NotDeclared => None,
         CapturedSelection::Snapshot(id) => {

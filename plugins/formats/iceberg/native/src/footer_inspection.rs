@@ -193,7 +193,9 @@ fn revision_matches(text: &str, original: [u8; 32]) -> bool {
     }
     const HEX: &[u8; 16] = b"0123456789abcdef";
     text.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .zip(original)
         .all(|(v, b)| v[0] == HEX[(b >> 4) as usize] && v[1] == HEX[(b & 15) as usize])
 }

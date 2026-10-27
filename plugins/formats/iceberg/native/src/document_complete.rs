@@ -270,6 +270,13 @@ impl AsRef<[u8]> for OpenResponseOwner {
         &self.bytes
     }
 }
+// This one by-value refusal intentionally retains the exact original encoding
+// and typed cause without another allocation. Bound that inline stack control;
+// this is not payload capacity or additional capture/resource credit.
+const _: () = assert!(
+    size_of::<HandoffFailure<prisena_capture::CaptureReservation, OpenHandoffCause>>() <= 160
+);
+
 impl Encoded<prisena_capture::CaptureReservation> {
     /// Pure receiver subtotal for the EXISTING encoded Vec capacity plus the
     /// exact new shared response owner. Original W already paid construction.
@@ -291,6 +298,10 @@ impl Encoded<prisena_capture::CaptureReservation> {
     /// new owner BEFORE original working credit refunds. No byte is copied.
     /// Refusal keeps the old Encoded/payment intact. Publication's unchanged
     /// final source fence/retained audit/drain/seal remain separately required.
+    #[expect(
+        clippy::result_large_err,
+        reason = "Refusal must return the same prepaid encoding and original typed cause by value without an allocation"
+    )]
     pub fn into_open_payload(
         self,
         control: &mut OriginalCaptureControl,

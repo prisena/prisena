@@ -236,23 +236,25 @@ pub(super) fn admission<T, E>(
 ) -> Result<T, E> {
     let mut original = None;
     let mut pool = None;
-    let mut view = View {
-        source: None,
-        actual: Some(actual),
-        current,
-        original_loan: &mut original,
-        pool_loan: &mut pool,
+    let result = {
+        let mut view = View {
+            source: None,
+            actual: Some(actual),
+            current,
+            original_loan: &mut original,
+            pool_loan: &mut pool,
+        };
+        dispatch(Stage::BeforeAdmission { bytes }, &mut view);
+        let result = run();
+        dispatch(
+            Stage::AfterAdmission {
+                bytes,
+                accepted: result.is_ok(),
+            },
+            &mut view,
+        );
+        result
     };
-    dispatch(Stage::BeforeAdmission { bytes }, &mut view);
-    let result = run();
-    dispatch(
-        Stage::AfterAdmission {
-            bytes,
-            accepted: result.is_ok(),
-        },
-        &mut view,
-    );
-    drop(view);
     drop(original);
     drop(pool);
     result
@@ -266,24 +268,26 @@ pub(super) fn reserve<T, E>(
 ) -> Result<T, E> {
     let mut original = None;
     let mut pool = None;
-    let mut view = View {
-        source: Some(source),
-        actual: None,
-        current,
-        original_loan: &mut original,
-        pool_loan: &mut pool,
+    let result = {
+        let mut view = View {
+            source: Some(source),
+            actual: None,
+            current,
+            original_loan: &mut original,
+            pool_loan: &mut pool,
+        };
+        dispatch(Stage::BeforeModelReserve { kind, bytes }, &mut view);
+        let result = run();
+        dispatch(
+            Stage::AfterModelReserve {
+                kind,
+                bytes,
+                accepted: result.is_ok(),
+            },
+            &mut view,
+        );
+        result
     };
-    dispatch(Stage::BeforeModelReserve { kind, bytes }, &mut view);
-    let result = run();
-    dispatch(
-        Stage::AfterModelReserve {
-            kind,
-            bytes,
-            accepted: result.is_ok(),
-        },
-        &mut view,
-    );
-    drop(view);
     drop(original);
     drop(pool);
     result
