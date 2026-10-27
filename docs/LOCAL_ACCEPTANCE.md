@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last scoped update: 2026-10-27 (finite Paimon append Query);
+Last scoped update: 2026-10-27 (finite local Paimon Preview/Query and lifecycle accepted at4719);
 earlier records retain their own source/evidence dates. Acceptance binds to a Git
 commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
@@ -336,17 +336,34 @@ source/artifact/C binding and affected automated checks. Preview, PK/MOR/DV and
 admitted schema evolution remain unfinished; this does not close P4–P6 or
 qualify release distribution or unlisted row profiles.
 
-### Finite PK Query acceptance pending
+### Ordinary finite PK/Preview native acceptance at4719
 
-The normal finite PK source retains `f3260699` as a historical checkpoint. The
-[current record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
-now records local shared #798/#802 source integration and Paimon caller updates,
-with frontend checks passing at that checkpoint. Source `171b9dab` passes native
-unit/strict in both modes and the full in-process Paimon Worker namespace. A
-fresh ordinary Worker, actual confined child and paired native Query remain
-pending. These gates stay separate from private predecessor components
-and the accepted `ed2a1203` append cohort. Preview remains None; this pending
-section does not record a completed PK workflow.
+The [current record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+separates the14-gate `78af00ae`/`ade0edb7` Rust composition, current wire checks,
+fresh ordinary no-test-support Worker and2 Paimon/7 shared confined checks.
+Ordinary Open, Metadata Preview, Data Preview and Query are declared through
+five Functions. Preview selects the finite512 MiB/K1, thread1/partition1/batch256
+operational profile. The later [paired native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+accepts the listed finite local scope on the exact4719 App/Worker pair.
+
+Use a fresh source-bound App/Worker pair and disposable admitted append/MOR/DV
+tables. Compare literal Preview/Query values and typed-empty schemas, offset
+windows, full-EOF totals, actual Plan/Profile and SQL write refusal. An
+all-partition schema retains metadata without offering Rows; unsupported widths,
+types or names keep explicit limitations. Exercise real cancel/recovery,
+Required data/DV mutation/refusal and a new Open after restoration, retained
+Runs, same-Worker FD retirement and normal Quit. Repeat Parquet regression,
+System/Light/Dark and actual400×270 presentation. Record tested source/artifacts
+and only the observations actually completed; this checklist grants none.
+
+At4719 the listed finite P4/P5/P6 workflow is complete: Preview pagination,
+typed-empty and admitted PK/DV/sequence/evolution cases, source refusal/recovery,
+retained Results/Plan/Profile, same-worker FD0 and normal Quit during a genuine
+development-held Query. The actual backend/payment binding qualifies the named
+local profile, not RSS. GUI cancellation uses explicit held test controls;
+CPU-decoder/Preview cancellation and blocked-I/O latency are not claimed.
+RuntimeOS27.0.1 and deploy26 remain distinct. Earlier metadata, append and private
+records retain their original sources; the record states the finite limits.
 
 ## Opaque-token path encoding regression (2026-10-25)
 

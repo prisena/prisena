@@ -1,4 +1,4 @@
-# Local Paimon inspection and finite append/PK Query
+# Local Paimon inspection and finite logical Preview/Query
 
 This adapter uses the generic plugin path and one selected Worker. Its metadata
 Open and retained Inspection Document are implemented; the latest published
@@ -9,17 +9,17 @@ and actual in-process Host tests, recorded in the
 The later [exact-source native record](../../../../docs/research/paimon-append-query-native-acceptance-20261027.md)
 passes spawned confinement and paired native Query at `ed2a1203`.
 Normal `create()` now implements the finite PK Query route described below.
-Its [current production cohort](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
-now includes the local shared #798/#802 source integration and Paimon caller
-updates, with frontend checks passing at that checkpoint. Tested source `171b9dab`
-passes native unit/strict in both modes and the full in-process Paimon Worker
-namespace; fresh ordinary Worker, confined-child and paired native gates remain
-pending. The earlier append record
-remains bound to `ed2a1203`, not this changed ordinary route. At the tested
-`171b9dab` checkpoint, Preview had no declaration and every local LiveRead profile
-was None. The ordinary Preview candidate below adds a fifth Function and a
-512 MiB local profile; its wire, Rust, confined-Worker and paired native
-qualification remain pending. P5/P6 remain open.
+The [current verification](../../../../docs/research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+composes14 Rust gates at `78af00ae`/`ade0edb7`, current wire checks and a fresh
+ordinary no-test-support Worker with2 Paimon/7 shared confined checks. The
+ordinary declaration has four capabilities and five Functions, including
+`paimon.preview` with the512 MiB local operational profile. The
+[4719 finite native record](../../../../docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes the listed P4/P5/P6 Preview/Query/backend/lifecycle scope. Earlier append
+acceptance stays bound to `ed2a1203`; unlisted profiles and release remain separate.
+At the historical tested `171b9dab` checkpoint, Preview had no declaration and
+every local LiveRead profile was None; its native88/89 and Worker42 results
+remain historical rather than verification of the current ordinary route.
 
 ## Source and Session
 
@@ -204,9 +204,9 @@ Job failure; the same retained Session can recover when its source is intact.
 
 ## Finite primary-key Query source
 
-This normal-entry implementation has focused Rust execution at `171b9dab`; fresh
-ordinary Worker and native acceptance remain pending. The selector uses only the captured selected Schema's PK
-presence: no PK keeps the append classifier; PK uses the finite classifier and
+This normal-entry implementation has current source-labelled Rust/ordinary
+results and [finite native acceptance at4719](../../../../docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md).
+The selector uses only the captured selected Schema's PK presence: no PK keeps the append classifier; PK uses the finite classifier and
 never retries a refusal through append. Unknown profiles remain inspectable
 metadata. Invalid/changed or partly observed sources abort instead of publishing
 a partial member set. The legacy Rust test factory adds a caller-paid scalar
@@ -281,6 +281,11 @@ runtime enters durable values. Stop/drain/table activity, original Required
 final verification, completion and actual account-zero remain separate gates.
 Source-derived quotes and source code are not allocator/backend/native proof.
 
+### Historical shared-source checkpoint at171b9dab
+
+The following results and pending gates describe that earlier checkpoint;
+the latest ordinary results are recorded in the current verification above.
+
 Frontend build/tests and plugin checks pass on the current shared-source
 integration checkpoint. At `171b9dab`, standalone native units pass88 default/89
 test-support, both all-target strict modes pass, and the complete in-process
@@ -299,8 +304,9 @@ explicitly refused unaudited QueryCatalog, and `bind_current_source` before
 Query binding. The matcher compares the fresh grant with the original reference,
 form, selected metadata and held root-FD device/inode; it creates no FD or credit.
 Current Job/Task/account and final Required fences remain independent duties.
-This source integration grants no Paimon catalog, Preview or local LiveRead
-capability and is not Rust/native qualification.
+That shared-interface adaptation alone supplies no Paimon catalog or local
+row capability. The later ordinary Preview wiring and its current Rust/confined
+results and later finite paired-native acceptance are described below.
 
 ## Verification and remaining gates
 
@@ -374,24 +380,32 @@ are recorded separately in the [production verification record](../../../../docs
 its private policy does not qualify the ordinary candidate.
 
 
-## Ordinary Preview wiring candidate (UNCOMPILED/UNRUN)
+## Qualified finite local Preview operational profile
 
-The proposed ordinary declaration selects `paimon.preview` as LiveRead and the
+The ordinary declaration selects `paimon.preview` as LiveRead and the
 same compiled callback/source as Query. Rust-only test observations use the
 ordinary generated manifest/factory; no alternate profile, source or issuer is
-selected. The proposed finite resource ceiling is 512 MiB with one active local
+selected. The finite operational resource ceiling is 512 MiB with one active local
 Preview, one executor thread/partition and batch256, without spill. This is an
 operational admission policy, not measured usage or a requested-Layout proof.
-It must remain unadopted until source-derived overlapping P/W/collector/encoding
-requests, selected allocator/backend and actual ordinary Worker/native gates close.
+The source-derived overlapping P/W/collector/encoding quote, paid-family
+disposition, actual System/std-lock/C26 cohort, ordinary confined and paired
+native checks qualify this finite local profile at4719. The framework setup,
+original Open/Session bill and durable result receiver remain their existing
+responsibilities;512 MiB is not a whole-process or allocator-overhead/RSS bound.
+ADR-0214 and the plan own this per-plugin operational adoption; ADR-0206's
+historical Proposed body/status remain unchanged.
 
 Only genuine retained row admission with 1–16 Boolean/INT/BIGINT/STRING columns
 and nonempty names ≤255 UTF-8 bytes without control characters offers a standard
-Rows action. Query's 32-column profile grants no Preview widening; unsupported
+Rows action, with at least one non-partition physical column. All-partition
+schemas keep metadata and do not advertise Rows, including genuine no-Snapshot
+empty tables. Query's 32-column profile grants no Preview widening; unsupported
 schemas remain inspectable metadata and retain their separate Query admission.
 Open still reports logical row count as unmeasured. Preview reads complete source
 EOF and all PK merge/DV semantics before window encoding, preserves original
 P/W through last raw aliases, verifies Required/quiescence and returns only the
 nominal encoded owner. Runtime join/account-zero and durable payload claim/ack
-remain independent actual-Job gates. No current test/native qualification is
-claimed by this source patch.
+remain independent actual-Job gates. The [finite native record](../../../../docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+binds the exact4719 App/Worker and completed local scope. It excludes unlisted
+profiles, RSS, blocked-I/O/CPU-decoder/GUI Preview-cancel and OS26 runtime claims.

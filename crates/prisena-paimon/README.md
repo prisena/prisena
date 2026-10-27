@@ -724,6 +724,12 @@ it does not switch the ordinary append path to PK. Native Rows/Preview/Query,
 original P/W and the remaining [Paimon stages](../../docs/PAIMON_PLUGIN_PLAN.md)
 still require their own integration and acceptance.
 
+The later [current-main composition](../../docs/research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+also executes these four leaf unit/strict commands at `ade0edb7`:163 neutral and
+183 metadata-zstd passes,0 failed/ignored, both strict modes PASS. This is new
+source-labelled component evidence; the earlier recipe record remains unchanged
+and neither result supplies native source/row authority.
+
 ## Pure selected-DV association prerequisite
 
 `deletion_association::associate(Input, Limits, charge)` relates complete typed

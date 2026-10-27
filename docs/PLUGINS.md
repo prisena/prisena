@@ -53,7 +53,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview, finite logical Preview/Query; no frontend module | Local development (`build-configs/paimon-development.json`); metadata and finite append Query have scoped native acceptance; normal PK and ordinary Preview are source candidates; source `171b9dab` passes native unit/strict in both modes and the full in-process Paimon Worker namespace; new combined-source ordinary Worker/child/native gates remain pending |
+| `paimon` | Open, Metadata Preview, finite logical Data Preview/Query; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps four Functions including Preview; unlisted profiles retain explicit shortfalls. |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
@@ -81,7 +81,7 @@ declaration. Its retained `paimon.page` Function serves section/member/field
 windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
 Finite append and the implemented normal-entry PK classifier use the existing
 `paimon.query` EngineExecution declaration and held-member source path. The
-ordinary Preview source candidate adds `paimon.preview` as the fifth Function
+ordinary Preview declaration exposes `paimon.preview` as the fifth Function
 and selects only `paimon.preview.v1` with512 MiB/K1, thread1, partition1 and
 batch256. No frontend module is introduced. Unsupported row profiles retain
 inspectable metadata and refuse row execution. The [adapter guide](../plugins/formats/paimon/native/README.md)
@@ -90,20 +90,22 @@ states limits and component/actual Host evidence. The
 passes confined Worker and paired native Query for this finite profile, including
 source refusal, cancellation/recovery and FD/shutdown cleanup. The normal PK
 route has a [current shared-source integration record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27):
-frontend checks pass at the integration checkpoint. Source `171b9dab` passes native
-unit/strict in both modes and the full in-process Paimon Worker namespace; fresh
-ordinary Worker, confined-child and paired native checks remain pending. The changed route is not covered by
+the latest [verification](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+composes14 Rust gates at `78af00ae`/`ade0edb7`, current wire checks and a fresh
+ordinary Worker with2 Paimon/7 shared confined checks. The later
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes the listed Preview/Query/profile and lifecycle scope. The changed route is not covered by
 the append acceptance or by private Native89/Worker24 components. Its
 MOR partition/user-sequence/field-ID subset and narrower unpartitioned,
 internal-sequence, same-Schema DV subset are owned by the adapter guide.
 Shared #798/#802 sources and the Paimon caller updates are integrated in the
-current local merge. Paimon converts its existing payloads to the shared carrier,
+current main integration. Paimon converts its existing payloads to the shared carrier,
 keeps the optional QueryCatalog absent and rejects unaudited populated catalogs,
 and calls `bind_current_source` before Query binding. The ordinary Query caller checks its borrowed actual Job witness before
 Session/source binding, while Local Preview explicitly supplies no Query
 witness to the shared funded binder. This source integration adds no Paimon
-catalog; the new combined graph, profile and Worker/native gates remain
-unqualified.
+catalog. Its Rust/ordinary-child and finite paired-native results are recorded
+separately, without inferring process/RSS or other-profile qualification.
 The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks remaining P5/P6 and native gates.
 
 These are the only declarations. Capability subsets and several plugins of one
@@ -3718,11 +3720,14 @@ owns the runtime-minted account and terminal retirement.
 [Proposed ADR-0206](decisions/0206-lend-one-actual-local-live-read-engine-context.md)
 adds the optional actual local engine context/callback mechanism. The finite
 Delta/Iceberg normal factories now select Some profiles as recorded above.
-The ordinary Paimon Preview candidate
-is source-wired to a compiled Some profile (512 MiB/K1, thread1/partition1/batch256).
-Its actual Layout, allocator/backend, ordinary Worker, closed-Worker and native
-gates remain unqualified. This candidate wiring is not adoption of ADR-0206 or
-accepted row authority; ADR-0206 remains Proposed.
+The finite Paimon Preview profile is Some (512 MiB/K1,
+thread1/partition1/batch256) and has [source/artifact-bound local development
+acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md).
+Its named requested-Layout, payment families and actual backend identities are
+qualified for that finite plugin scope, not allocator internals or RSS. This
+per-plugin operational adoption is owned by ADR-0214 and the plan under the
+accepted ADR-0204 capacity mechanism. ADR-0206's historical Proposed status/body
+remain unchanged; that earlier None checkpoint is not the current Paimon status.
 
 The generated Functions hook `local_live_read_profile(&self, operation_key)`
 returns `Option<LocalLiveReadProfile>`. The SDK profile combines

@@ -75,9 +75,9 @@ build contracts; consult the ledger when reviewing that migration.
   passes by explicit source composition. Final review/publication remains
   tracked in the table plan. Read that plan and the plugin guide before
   changing activation, funding or supported source/profile boundaries.
-  `paimon` is the intermediate bounded local metadata plugin
-  (`build-configs/paimon-development.json`), with native acceptance tracked
-  separately in `docs/PAIMON_PLUGIN_PLAN.md`.
+  `paimon` provides bounded local inspection and finite logical Preview/Query
+  (`build-configs/paimon-development.json`). Read `docs/PAIMON_PLUGIN_PLAN.md`
+  for supported profiles and source-bound Rust, confined and native status.
   `hudi` is a bounded local active-metadata Open plugin
   (`build-configs/hudi-development.json`); its current source and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
@@ -108,11 +108,11 @@ build contracts; consult the ledger when reviewing that migration.
   append-only stages are intermediate; the plan owns logical-row targets and
   source-bound acceptance. Before changing Paimon JSON, OCF, normalization,
   reconciliation or codec bounds, read `crates/prisena-paimon/README.md`.
-  Pure metadata protocols and the metadata-only application declaration are
-  implemented. The finite local metadata Open has scoped native acceptance at
-  `aa5f78ce`, recorded in `docs/research/paimon-metadata-native-acceptance-20261026.md`;
-  Preview/Query and PK/delete/DV rows remain separate required stages. ADR-0215 owns its
-  existing-registry static-Zstandard component selection and remaining gates.
+  Pure protocols, finite append/PK Query and ordinary Preview are implemented;
+  the plan owns the source-bound Rust/confined and finite paired-native
+  qualification of its local development profile. Earlier metadata acceptance
+  remains bound to its original source; broader profiles/release stay separate. ADR-0215 owns the existing-registry
+  static-Zstandard component selection and remaining gates.
   **Delta/Iceberg migration:** ADR-0188 authorizes local read-only development
   plugins. Before changing their dependencies, directory recognition/source
   authority, adapters or acceptance, read `docs/TABLE_FORMAT_PLUGIN_PLAN.md`.

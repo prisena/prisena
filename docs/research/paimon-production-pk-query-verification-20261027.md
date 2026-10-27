@@ -1,12 +1,20 @@
 # Paimon normal-entry PK Query: source-bound verification status — 2026-10-27
 
-**Status: tested source `171b9dab` passes standalone native units and strict
-checks in both feature modes, plus the complete in-process Paimon Worker test
-namespace.** The fresh ordinary Worker binary, actual confined child and paired
-native checks remain pending. This is not P5/P6 completion. Preview remains
-undeclared/None; only Parquet is selected by the default product.
+**Current status: ordinary five-Function inspection/Preview/Query has a
+14-gate Rust composition at `78af00ae`/`ade0edb7`, current wire checks, a fresh
+ordinary Worker and2 Paimon/7 shared confined checks.** See the
+[latest layered results](#ordinary-preview-and-current-main-verification--2026-10-27).
+The [4719 finite native acceptance](paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes the listed local P4/P5/P6 scope and512 MiB/K1 operational profile.
+Query/NoQuery selection and current bundled2+7 checks also pass at4719. Actual
+runtimeOS27.0.1/deploy26, named payment/backend and GUI limitations remain
+explicit; Parquet is the only default product and release remains unqualified.
 
 ## Current shared-source integration — 2026-10-27
+
+Historical shared-interface/`171b9dab` checkpoint: the following source labels,
+None profiles and results describe that checkpoint. The current ordinary
+declaration and later results are recorded in the latest layered section below.
 
 Natural merge `a57516547470953072b6997016814f9fbc9eede0` integrates shared parent
 `b824a437a2148798b5f7ccd44a20816d8ed66efc` into documentation/source head
@@ -205,6 +213,9 @@ instead of returning a prefix. Their implementation is not execution proof.
 
 ## Verification state and remaining gates
 
+This table preserves the historical `171b9dab`/predecessor state. The current
+ordinary build and confined results are recorded separately below.
+
 | Slice | Current status |
 | --- | --- |
 | Shared-source integration frontend build/tests and plugin checks | PASS at that checkpoint; not a fresh ordinary Worker/native result |
@@ -340,6 +351,9 @@ component results close the private six-gate sequence only; the changed ordinary
 
 ## Ordinary Preview generated-contract checkpoint — 2026-10-27
 
+Historical dirty-generation checkpoint: its original failure and pending gates
+remain as recorded. Subsequent qualification does not rewrite that STOP.
+
 The ordinary candidate adds the generated fifth Function, standard Rows action,
 closed empty `PaimonPreviewRequest` and compiled512 MiB/K1/thread1/partition1/
 batch256 proposal. Before committing the Rust type together with its outputs,
@@ -394,3 +408,124 @@ These results establish actual generated output only. A new explicit per-unit
 and strict checks, numeric/source/backend/allocator gates, ordinary closed Worker
 and paired native App remain pending. They grant no ordinary512 policy, Rows or
 P4/P5/P6 acceptance and do not promote Paimon to the default product.
+
+
+## Ordinary Preview and current main verification — 2026-10-27
+
+The paimon-development declaration has Open, Metadata Preview, Data Preview and Query
+capabilities and five Functions: open, page, preview, query and recognize.
+Only `paimon.preview.v1` selects the finite512 MiB/K1 local operational candidate,
+thread1/partition1/batch256. The normal factory and actual Local callback use the
+same funded append/PK source. Query validates its actual borrowed Job witness
+before Session/source binding; Local Preview passes None to the generic funded
+binder and uses its own actual context. QueryCatalog remains absent.
+
+The tested integration is `ade0edb73b077fbaabe8d473b01f8531d10f1ce3`, tree
+`70ed7d3ef589ca43c1c1ab31be76d8e354f41eec`. The first four Native gates actually ran
+at `78af00aecb8a97bf9dda65ed9d9d76938ecba586`, tree
+`0a7156ab5436d8fe029cdd35035c84378fcc62c0`. The only source change to ade0 removes
+one redundant Delta result identity conversion, restoring that caller to main;
+Native inputs and the lock are unchanged. The ten remaining gates actually ran
+at ade0, including the affected complete four-package unit/strict rerun. This is
+explicit source composition, not fourteen commands relabelled as ade0 runs.
+
+The current source is `4719ae70f8a7d3a9754c5946b9f95126dcbd46e5`, tree
+`31d6a9970bbffdb310cb7c65b389fa858133369d`. It changes only the Worker test helper's
+expected Function list: four base Functions include Preview, with Query inserted
+only when that Worker has the query feature. Production Rust and the lock remain
+identical to ade0. The original supplementary ade0 NoQuery run remains51 passed/
+1 failed: its test unconditionally expected Query while the actual NoQuery
+Worker correctly exposed four Functions. The four selection gates at4719 now
+pass: NoQuery52/0 with7 ignored, Query namespace46/0 with2 ignored and139 filtered,
+plus both strict modes. The ade0 receipts remain labelled ade0;4719 also runs the
+two Paimon/seven shared tests against the actual bundled child, all passing.
+
+| Actual layer | Source | Result |
+| --- | --- | --- |
+| Standalone Native units/default + test-support | 78af | 104/0/0 and105/0/0; both all-target strict modes PASS |
+| Complete Worker/Runtime/SDK/Query lib units | ade0 | 169/204/159/76 passed,0 failed;18/5/0/2 ignored;608 passes total |
+| Four-package all-target strict | ade0 | PASS with warnings denied |
+| ParquetAdmission neutral/physical | ade0 | 28/166 units PASS; both independent all-target strict modes PASS |
+| Paimon leaf neutral/metadata-zstd | ade0 | 163/183 units PASS; both independent all-target strict modes PASS |
+| Complete Paimon Worker namespace inside the unfiltered Worker suite | ade0 | 46 passed;2 confined cases were still ignored in that unit command |
+| Official wire check | ade0 | Exit0;101 schemas current and2 generated outputs match |
+| Ordinary no-test-support Worker | ade0 | Actual non-test binary build exit0; Paimon features=[] and SDK features=[remote], neither contains test-support |
+| Actual confined Paimon checks | ade0 | 2 passed,0 failed; ordinary Preview/Query, typed-empty/literal windows, source refusal/recovery and claim/ack |
+| Shared confined Parquet/supervision checks | ade0 | 7 passed,0 failed |
+| Frontend build/Bun/registration | 78af | Build PASS;2419 tests/37750 expectations,0 failures;14 generated outputs match |
+| Selected frontend and engine-free Host/schema graphs | 78af | All20 profiles PASS; both macOS target graphs PASS (cargo tree only) |
+| Query/NoQuery additional selection checks | 4719 | NoQuery52/0 with7 ignored; Query namespace46/0 with2 ignored/139 filtered; both strict modes PASS. Original ade0 NoQuery51/1 remains historical |
+| Current parent → bundled-child checks | 4719 | Paimon2/0 and shared7/0 PASS; exact new parent and unchanged ordinary child identities retained |
+| Paired App/native workflow | 4719 | [Finite local scope accepted](paimon-finite-local-read-only-native-acceptance-20261027.md), including paging, admitted semantic cases, source recovery, Run/FD/Quit and minimum-window appearances |
+| Payment/backend policy qualification | 4719 | Named requested-Layout families and actual System/std-lock/C26 cohort bound; framework/Open/durable-result responsibilities remain distinct, without a whole-process/RSS claim |
+
+The14 Rust gates count1357 per-command unit passes, including repeated feature
+modes, with0 failures. They are not1357 distinct tests. The aggregate's child
+pending flag records its creation time; the subsequent ordinary/child results
+above close those named stages independently. The current leaf runs supply
+current-source coverage rather than transferring the old leaf4 label. Earlier
+Native89/Worker24 and the `171b9dab`26/30 union remain their historical scopes.
+
+The compiled worst-geometry price test prints planning P0=604657 B,
+collector=247750 B, full source W upper=201326592 B and four encoding W quotes
+`[153478079,153695679,153695679,267769279]` B, with Revision upper92 B.
+The tested overlapping sum is469948278 B ≤ the actual536870912 B profile.
+This source-derived requested-Layout inequality supplies no new credit or RSS
+guarantee. The later paid-family disposition and actual backend/artifact binding
+close the finite qualification without treating central framework setup as
+unpaid Paimon payload or folding independent Open/result payments into512 MiB.
+
+The actual ordinary child SHA-256 is
+`c314707f839979ea06193e8f811aba2491d9f89c78d272de7cf9ebb6f4f4ce38`;
+the separately compiled test-support parent is
+`4ac03cbfc6d094aa75e10749dcc559c6ad820667b9d6c51c753b1c0cff5e37ae`.
+The child bin's actual features are generate/plugin-paimon/plugin-parquet/query/
+query-test-controls. The parent is the source-bound Worker lib test executable;
+its dev-dependency cohort does not establish test-support absence in the child.
+All four ordinary-phase command groups exit0 and record actual PG closure.
+
+The new lock contains774 complete external records equal to incoming main
+af712, not the old718 cohort. The first Native gate's independent audit closes
+its actual C delta:104 objects,3 archives and one flag-probe binary differ only
+in Mach-O minimum OS27→26; other fingerprint/output differences are attributed
+to that explicit deployment/OUT_DIR transition. Existing ring24 objects/2
+archives retain their r26 records; no ring build/fresh event is invented.
+This finite source-bound audit is not a blanket C-cache exception or a claim
+that all3501 records stayed unchanged. The original dirty wire-write STOP,
+r26 correction and wire-check alias records remain historical and unmodified.
+
+Actual records (local audit references):
+
+- `/private/tmp/prisena-paimon-ade0-matrix-byylc_s1/aggregate.json`, SHA-256
+  `b145d3d0c750ee1c3c609f8181a9cb0b020721dba253606eac810a59f9e3ac86`.
+- `/private/tmp/prisena-paimon-ade0-ordinary-closed-wmcjkp8j/results.json`, SHA-256
+  `b86a9afada12aea84ccb42796bcd60ac0cb897150f6701bcccee97c63865da7a`;
+  the neighboring `ordinary-worker-build/ordinary-artifacts.json` records the
+  actual child/parent features and executable identities.
+- `/private/tmp/prisena-paimon-78af-frontend-3md9jr1n/result.json`, SHA-256
+  `e6e9d16612fe96f84498bc0d4bb12d1bbbd09d1861c008d590e843332ed6ae84`.
+- `/private/tmp/prisena-paimon-78af-frontend-host-checks-pr1xl0ly/result.json`, SHA-256
+  `46b190d2e147793064d504fa4aa0be36ec70e4bf32299b4c19bcaf92dc039f8b`.
+- `/private/tmp/prisena-paimon-78af-first-gate-audit-corkusij/summary.json`, SHA-256
+  `2df53b203aa97895b8cc0ab39088e30b953550e7d297b4702c6705ca70670f63`.
+
+Spec and Standards reviews of the ade0 production integration report no material
+finding. The later [4719 native record](paimon-finite-local-read-only-native-acceptance-20261027.md)
+binds Host `4f05581b…6b39ea9`, Worker `c314707f…f4f4ce38` and current parent
+`ab399ca6…4e570c7`, closing the listed finite local P4/P5/P6 scope. Its actual
+payment/backend and GUI/lifecycle conclusions preserve all earlier source labels
+and raw failures. Release, remote/write/catalog/product-default promotion,
+RSS, blocked I/O, every engine operator, GUI Preview cancellation and actual
+OS26 runtime execution are outside this acceptance.
+
+
+Later4719 records (separate from the historical flags at their earlier cutoffs):
+
+- Query/NoQuery four-gate results:
+  `/private/tmp/prisena-paimon-4719-selections-xxyr8j3u/results.json`, SHA-256
+  `5ad46160253d3ef7eaca8dfe4acdc6ff777a4f295943dc9186f65f364d4c9132`.
+- Current bundled-child2+7 results:
+  `/private/tmp/prisena-paimon-4719-bundled-child-1hvebzcz/results.json`, SHA-256
+  `6c31482e7ee25d51b6fa4adc209fe165cab72279bf5f55dc618c36cc87a19a7a`.
+- [Finite local native acceptance](paimon-finite-local-read-only-native-acceptance-20261027.md)
+  owns final App/input identity, actual GUI facts, lifecycle and scope limits.

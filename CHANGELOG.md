@@ -34,6 +34,12 @@ interfaces are still experimental.
   explicit original-source equivalence. This does not enable table rows;
   [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
 
+- Complete the listed finite local Paimon inspection/Preview/Query slice through
+  the fifth Function and512 MiB/K1 operational profile. The [4719 native record](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+  binds append/PK/DV/sequence/evolution, paging, source recovery, Run/FD/Quit and
+  minimum-window appearance checks to real App/Worker artifacts. Rust/confined
+  source composition and explicit profile/runtime limits remain separate.
+
 - Implement the finite normal-entry Paimon PK Query route: typed-partition MOR,
   one BIGINT user sequence and admitted field-ID mappings, plus the narrower
   unpartitioned/internal-sequence/same-Schema standard-DV subset. The current

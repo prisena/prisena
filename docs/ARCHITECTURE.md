@@ -74,7 +74,7 @@ Normal admission selects the finite append or PK classifier from that captured
 Schema, without retrying a refused PK profile through append. Each admitted
 route holds every selected data/DV member in the original capture; Open reads
 metadata, not those payload bodies.
-The private Query provider maps exact field IDs and manifest partition constants;
+The native Query provider maps exact field IDs and manifest partition constants;
 it borrows the actual Task Arc and prepays source/schema/Arrow ownership from
 original P/W. Every scan uses held members and the shared final Required fence.
 The [adapter guide](../plugins/formats/paimon/native/README.md) owns limits,
@@ -90,19 +90,21 @@ versions and required DV frames, then seals merge output before SQL filtering,
 projection or LIMIT. It uses the same actual Task and original P/W. Values,
 null/offset/slice aliases and schema/error owners keep their original payment;
 source stop/drain, final Required validation and account-zero remain separate.
-The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
-records the local #798/#802 shared-source integration and Paimon caller updates:
-shared payload carriers, compatibility with the QueryCatalog field while refusing
-an unaudited catalog, and current delegation binding to the original held source.
-Frontend checks pass at the integration checkpoint. Source `171b9dab` passes native
-unit/strict in both modes and the full in-process Paimon Worker namespace; fresh
-ordinary Worker, confined-child and paired native checks remain pending. Old
-private component and append acceptance evidence is not transferred. The ordinary
-Preview source candidate declares `paimon.preview.v1` with512 MiB/K1, thread1,
-partition1 and batch256; its combined-source Worker, closed-Worker and paired
-native gates remain pending. P5/P6 remain open
-in [the plan](PAIMON_PLUGIN_PLAN.md).
-The engine-free wire crate owns the unchanged plugin request types.
+The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+records main integration,14 Rust gates by explicit `78af00ae`/`ade0edb7` source
+composition, current wire checks and a fresh ordinary Worker with2 Paimon/7
+shared confined checks. Ordinary Query validates the borrowed actual Job
+witness before Session/source binding; Local Preview supplies None to the same
+funded binder and uses its actual local context. QueryCatalog remains absent.
+The five-Function ordinary declaration selects `paimon.preview.v1` with the
+finite512 MiB/K1 operational profile, thread1/partition1/batch256. Its named
+requested-Layout payment families and actual System/std-lock/C26 cohort are
+bound in the [finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md).
+Original Open/Session, central framework setup, source P/W and durable result
+payments remain separate; the profile is not a whole-process/RSS bound.
+Paired Preview/Query and lifecycle acceptance at `4719ae70` closes the listed
+finite P4/P5/P6 scope. The engine-free wire crate owns Open, retained projection
+and the closed empty Preview request; window fields remain shared.
 
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app

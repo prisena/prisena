@@ -7,13 +7,15 @@ P0 was planning only. P2 implements bounded metadata protocols and fixtures;
 P3 completes the metadata-only declaration, source capture, Document and scoped
 local native acceptance at `aa5f78ce`, refreshed at `2af3261e` after main's
 Host ownership changes ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)).
-Finite append Query has scoped acceptance at `ed2a1203`. The normal finite PK
-Query entry is now implemented and locally integrated with shared #798/#802 and
-its Paimon caller updates. Frontend checks pass at the integration checkpoint;
-source `171b9dab` passes native unit/strict in both modes and the complete in-process
-Paimon Worker namespace. Fresh ordinary Worker, confined-child and native gates
-remain pending.
-Preview and the final read-only milestone remain incomplete.
+Finite append Query has scoped acceptance at `ed2a1203`. Normal finite PK Query and ordinary Preview are implemented. The
+[current record](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+composes14 Rust gates at `78af00ae`/`ade0edb7`, wire checks and a fresh ordinary
+Worker with2 Paimon/7 shared confined checks. The
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+completes the listed local development P4/P5/P6 scope, including the512 MiB/K1
+Preview operational profile and source/Run/FD/Quit lifecycle. Unsupported
+profiles keep explicit shortfalls; writing, remote/catalog/default-product and
+release distribution remain outside this acceptance.
 
 ## Outcome and scope
 
@@ -38,7 +40,8 @@ Each row is a reviewable slice; split further when a source change, dependency
 policy or native gate warrants it. Open dependent PRs against their predecessor
 when it is unmerged; record that dependency in the PR. The owner's subsequent
 instruction authorizes commits, pushes and PR creation, and permits completed,
-verified PRs to be squash-merged in dependency order, including future stages.
+verified PRs to be merged in dependency order, including future stages.
+The final integration may preserve the reviewed staged ancestry with a merge commit.
 This changes publication procedure only; independent review and every stage's
 applicable automated and native completion gates still apply. The earlier
 no-automatic-merge statement in ADR-0214 remains its original historical body.
@@ -46,15 +49,15 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | Stage | Deliverable | Completion gate | State |
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, official-source research and current-document routing | Facts/links, immutable prior ADR bodies, independent review and diff check | Squash-merged [#740](https://github.com/prisena/prisena/pull/740) at `d2a13ec2` |
-| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; full row-cohort qualification remains staged |
+| P1 | Isolated exact-cohort dependency and semantic probes; historical feature/oracle inventory; choose the checked read implementation | Independent lock; DF55.1/Arrow59.3 identities; append/PK/delete/schema/codec oracle and failure evidence; original sources/licenses; no application dependency change | Initial probes squash-merged [#743](https://github.com/prisena/prisena/pull/743) at `500cb9ec`; bounded metadata route selected in ADR-0215; the finite checked row cohort is qualified by P4–P6 below |
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([historical record](research/paimon-metadata-native-acceptance-20261026.md)) and fresh main-integration verification at `2af3261e` ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
-| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Finite append Query passes scoped component, actual confined Worker and paired native acceptance at `ed2a1203`; Preview remains incomplete (see the appended record) |
-| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Finite normal-entry source checkpoint `f3260699`, followed by local shared #798/#802 source/caller integration; frontend build/tests and plugin checks PASS. Source `171b9dab` passes native unit/strict in both modes and the full in-process Paimon Worker namespace; fresh ordinary Worker, confined-child and native gates remain pending. Broader profiles and final milestone remain required ([record](research/paimon-production-pk-query-verification-20261027.md)) |
-| P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
+| P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Complete for the listed finite local append Preview/Query profile: actual Rust/ordinary/confined and paired native source4719 results, including the512 MiB operational profile. Earlier ed2a append evidence retains its source ([record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)). |
+| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Complete for the admitted finite MOR/DV/sequence/row-kind/partition/evolution profiles listed in the native guide and source4719 record. Unadmitted combinations retain explicit metadata-only refusals; this is not all Paimon feature support ([record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)). |
+| P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Complete for the listed local development scope at4719: actual Preview paging/Query/source recovery, retained Run/FD/Quit lifecycle, Parquet regression and System/Light/Dark400×270. RuntimeOS27.0.1/deploy26; no OS26 runtime or release-distribution claim ([record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)). |
 
-P1 must settle the dependency route from measured evidence. Official
-`paimon-rust` v0.4.0 is a candidate, not an adopted application dependency;
+P1 selected the bounded metadata and checked physical-reader route from measured
+evidence. Official `paimon-rust` v0.4.0 remains an unadopted alternative;
 the [research record](research/paimon-read-only-plugin-research-20261026.md)
 tracks its immutable source, engine mismatch and semantic risks. A dependency
 pin, source patch or new shared authority contract needs its own decision and
@@ -460,18 +463,15 @@ owns exact limits, original P/W and source/alias/final-fence obligations.
 The [production record](research/paimon-production-pk-query-verification-20261027.md)
 retains the `f3260699` source inventory as a historical checkpoint and adds the
 [current shared-source integration](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27).
-The local merge of shared #798/#802 includes the Paimon payload-carrier,
-QueryCatalog compatibility and `bind_current_source` caller updates. Frontend
-build/tests and plugin checks pass at the integration checkpoint. At `171b9dab`,
-native units pass 88 default/89 test-support with both strict modes; the full
-in-process Paimon Worker namespace passes42 with2 ignored. Fresh ordinary Worker,
-confined-child and native Query acceptance remain pending. Private predecessor
-Native89/Worker24 and earlier append acceptance do not cover this changed route.
-The predecessor frozen PK leaf checks pass in both unit and strict modes;
-they remain component evidence, not this changed normal-entry qualification.
-The ordinary Preview candidate now declares `paimon.preview` and wires a
-compiled Some policy of512 MiB/K1/thread1/partition1/batch256. Actual numeric
-Layout, allocator/backend, ordinary Worker, closed-Worker and native gates remain
-unqualified; ADR-0206 remains Proposed and P4 Preview remains incomplete.
-P0–P6 remain the owning plan; this implementation is not completion of P5/P6 or
-default-product promotion.
+The current main integration preserves those shared interfaces and checks the
+ordinary Query Job witness before native binding; Local Preview explicitly
+uses None with its actual local context. The [latest layered results](research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
+compose14 Rust gates, current wire checks and ordinary2 Paimon/7 shared confined
+checks without relabelling earlier `171b9dab`, private or append results.
+The five-Function ordinary declaration selects `paimon.preview.v1` with the
+finite512 MiB/K1/thread1/partition1/batch256 operational profile. The
+[4719 finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md)
+closes its named payment/backend, paired App/native and lifecycle gates for the
+listed local P4/P5/P6 scope. ADR-0206 remains Proposed as a historical mechanism
+record; its status/body are unchanged. This finite completion does not promote
+Paimon to the default product or qualify unlisted profiles/release distribution.
