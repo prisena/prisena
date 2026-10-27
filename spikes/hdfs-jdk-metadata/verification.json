@@ -1,0 +1,556 @@
+{
+  "schema": "prisena-jdk-metadata-phase-a-verification-v1",
+  "date": "2026-10-27",
+  "scope": "limited phase A public enum exposure/module-resource compiler prototype only; not successful metadata inquiry or832 completion",
+  "selector": "PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1",
+  "selectorImplemented": true,
+  "metadataCaseImplemented": false,
+  "gssProviderOrContextConstructedByConsumer": false,
+  "credentialApiExecuted": false,
+  "authenticationExecuted": false,
+  "gssSaslExecuted": false,
+  "servicesStarted": false,
+  "dataNetworkTrafficExecuted": false,
+  "localDockerUnixEngineControlUsed": true,
+  "stoppedValidationReadMountedOrRetried": false,
+  "frozenInputs": {
+    "count": 14,
+    "sha256": {
+      "README.md": "ed680a0597aef0e79eeacafe87f637d0d6acf7ec48d5126edbe66fb7c60cc654",
+      "cohort.json": "e43462f8f37cf171cefb1563f5c0404285de3b528c076b893307d2bcdcf151c7",
+      "container_checks.py": "c67e4aca0ddfa4315b90de1a5206693f4deebb059ad4956e479773636b3cd849",
+      "controlled-source.patch": "35448c661d934a1b16b38e571d216d0baf549437102f5122b4c9a973cbc87b7d",
+      "prepare_source.py": "797531734c216176d6dbd8de51ec89f3f05b70cb3016308c60b2682032df5e4e",
+      "run_checks.py": "be4c9e82dd6653a49668d27123a1dd16bfe6652a1b9c3f1600e4722eba398a47",
+      "source-changes.json": "435453ff7cf2b6b39c909d0968a9103c9f06a36159e1a910690e58fb31c0221c",
+      "source-inventory.json": "a19875b2f09f4999b1d8f3296fdd3502db7f9212ce35f5568814540e56dd8d60",
+      "tests/MetadataPreconditions.java": "f545352ec39654c078ce6fde266ecc882055d577d0144e5d080893a816dedb99",
+      "upstream/ADDITIONAL_LICENSE_INFO": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+      "upstream/ASSEMBLY_EXCEPTION": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+      "upstream/LICENSE": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+      "upstream/java.security.jgss/sun/security/jgss/krb5/Krb5Context.java": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+      "upstream/jdk.security.jgss/com/sun/security/jgss/InquireType.java": "9425c3b7a3adee97fbf5edf8c7f879336f41dc6aa49461c8a9ce4051651c79c4"
+    },
+    "freezeReceipt": {
+      "path": "/private/tmp/prisena-jdk-metadata-phase-a-frozen-inputs-20261027.json",
+      "bytes": 2248,
+      "sha256": "15009e959c7afeaf986614a08fc4e3a1788f83f893bb85519214fdfedec80078"
+    }
+  },
+  "finalWriter": {
+    "output": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a",
+    "passed": true,
+    "publicProbeResults": {
+      "rawInstalled": {
+        "actualExitCode": 0,
+        "publicEnumNames": [
+          "ENUM\tKRB5_GET_SESSION_KEY,KRB5_GET_SESSION_KEY_EX,KRB5_GET_TKT_FLAGS,KRB5_GET_AUTHZ_DATA,KRB5_GET_AUTHTIME,KRB5_GET_KRB_CRED"
+        ],
+        "actualEnumClassLoad": [
+          "[0.026s][info][class,load] com.sun.security.jgss.InquireType source: jrt:/jdk.security.jgss"
+        ],
+        "classLoadTraceSha256": "82555560bf87681ad5868a67b08c0759675ad5505f710f01d3a467a0768e102d",
+        "sixModuleResourceFiles": {
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$1.class": {
+            "sha256": "266fc33fb4806484c6fa9fe79158068a3ed88df33d450f0dcde5c9a4c2500bd5",
+            "bytes": 2119,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$2.class": {
+            "sha256": "675fffa56ce35340175c02cbd46bba92cb2a5e939d4ebd6271514a8ed4acb449",
+            "bytes": 1182,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$3.class": {
+            "sha256": "ed5d75f879583fb34757aa94c2ec8f188d897ee3798132f13de3e55154c3a86e",
+            "bytes": 1306,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$KerberosSessionKey.class": {
+            "sha256": "b51697df4056fdc2de5f86923afdd8fc613ca07fdf1805ca2af126bf3452becc",
+            "bytes": 2137,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context.class": {
+            "sha256": "8e9c98f7ba0ca20544a460df04d8b8c43f847b0f6cc5625b3d5fd44046de403b",
+            "bytes": 30069,
+            "mode": "0o644"
+          },
+          "jdk.security.jgss/com/sun/security/jgss/InquireType.class": {
+            "sha256": "606bdadc5a362c5aac65f1aa33c315322dc5217e092c686b17bd5b60a6aa2861",
+            "bytes": 1453,
+            "mode": "0o644"
+          }
+        },
+        "contextResourcesAreNotContextConstruction": true
+      },
+      "originalControl": {
+        "actualExitCode": 1,
+        "publicEnumNames": [
+          "ENUM\tKRB5_GET_SESSION_KEY,KRB5_GET_SESSION_KEY_EX,KRB5_GET_TKT_FLAGS,KRB5_GET_AUTHZ_DATA,KRB5_GET_AUTHTIME,KRB5_GET_KRB_CRED"
+        ],
+        "actualEnumClassLoad": [
+          "[0.053s][info][class,load] com.sun.security.jgss.InquireType source: file:/work/control/jdk.security.jgss/"
+        ],
+        "classLoadTraceSha256": "7adcdbace94995fe417683e716c0662af4126e5d3fa994cbf9fa731e27993873",
+        "sixModuleResourceFiles": {
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$1.class": {
+            "sha256": "ad2bf7433987f2b3a22eedb9cbcc617c796e4a653c58963eb764de8e2bc2a028",
+            "bytes": 1986,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$2.class": {
+            "sha256": "1211db0874b41b9f6111c11b1807d15af4de5e0029ddcbe69b173d9f601dd050",
+            "bytes": 1049,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$3.class": {
+            "sha256": "67ec6c2b2741be3100fe8540b34c71622c4035ded74570e0b99d8e8d0e39301f",
+            "bytes": 1173,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$KerberosSessionKey.class": {
+            "sha256": "736818573b222cf81da50897b9558ffc82eaca792ededc0c613c48c0b1ccf39a",
+            "bytes": 1884,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context.class": {
+            "sha256": "dea14d14742e9d34a932b6f4d693c0488ba4d52799c5ff4fe38b92e5c16adba4",
+            "bytes": 25001,
+            "mode": "0o644"
+          },
+          "jdk.security.jgss/com/sun/security/jgss/InquireType.class": {
+            "sha256": "53f1d03625d69cdc548bed3bae846739d73b259fc6c274b09747874b5d38a672",
+            "bytes": 1361,
+            "mode": "0o644"
+          }
+        },
+        "contextResourcesAreNotContextConstruction": true
+      },
+      "modified": {
+        "actualExitCode": 0,
+        "publicEnumNames": [
+          "ENUM\tKRB5_GET_SESSION_KEY,KRB5_GET_SESSION_KEY_EX,KRB5_GET_TKT_FLAGS,KRB5_GET_AUTHZ_DATA,KRB5_GET_AUTHTIME,KRB5_GET_KRB_CRED,PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1"
+        ],
+        "actualEnumClassLoad": [
+          "[0.051s][info][class,load] com.sun.security.jgss.InquireType source: file:/work/modified/jdk.security.jgss/"
+        ],
+        "classLoadTraceSha256": "76466cb9e523aa638f1bc2f9e47a4f07056c72d24a0dbd1d01d59f876cd25487",
+        "sixModuleResourceFiles": {
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$1.class": {
+            "sha256": "ad2bf7433987f2b3a22eedb9cbcc617c796e4a653c58963eb764de8e2bc2a028",
+            "bytes": 1986,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$2.class": {
+            "sha256": "1211db0874b41b9f6111c11b1807d15af4de5e0029ddcbe69b173d9f601dd050",
+            "bytes": 1049,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$3.class": {
+            "sha256": "67ec6c2b2741be3100fe8540b34c71622c4035ded74570e0b99d8e8d0e39301f",
+            "bytes": 1173,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context$KerberosSessionKey.class": {
+            "sha256": "736818573b222cf81da50897b9558ffc82eaca792ededc0c613c48c0b1ccf39a",
+            "bytes": 1884,
+            "mode": "0o644"
+          },
+          "java.security.jgss/sun/security/jgss/krb5/Krb5Context.class": {
+            "sha256": "dea14d14742e9d34a932b6f4d693c0488ba4d52799c5ff4fe38b92e5c16adba4",
+            "bytes": 25001,
+            "mode": "0o644"
+          },
+          "jdk.security.jgss/com/sun/security/jgss/InquireType.class": {
+            "sha256": "91e2dc6ac1c17b331080e71b31e053050c5ef1312ee33fef48735cc8aefd8a01",
+            "bytes": 1452,
+            "mode": "0o644"
+          }
+        },
+        "contextResourcesAreNotContextConstruction": true
+      }
+    },
+    "probeInterpretation": "raw passes; original-control genuinely fails missing-selector as required negative; modified passes selector append",
+    "image": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "dockerCli": "/Applications/Docker.app/Contents/Resources/bin/docker",
+    "dockerCliSha256": "65530fbf477fb91e9739c5d9e26c61908503e72cd3bb4c75374fa86440e11d7c",
+    "explicitDockerSocket": "/Users/xunixhuang/.docker/run/docker.sock",
+    "hostPreparation": {
+      "arguments": [
+        "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12",
+        "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a-input/prepare_source.py",
+        "--output",
+        "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a-input/prepared"
+      ],
+      "hostPythonSha256": "d4f152f2a753c94e0e7935c8ebbe6b2609979e1df7898422b577d0076383d08b",
+      "exitCode": 0,
+      "stdoutSha256": "89813eab26e35c24ea5117739b30650ea1efb3d56bbd616762de0f7d544d05b3",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "toolsSha256": {
+      "/opt/java/openjdk/bin/java": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4",
+      "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
+      "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3"
+    },
+    "javaModulesSha256": "344da91969dd32b2c72ca121dd52c4ca1c7e212eacb369154a57eeca4b3b544a",
+    "javaReleaseSha256": "9c55d8f503c4f64e861e1e1e03472e0e584da853e7fcc7a30917c7c66bfbe33e",
+    "jdkLegalFilesInventoried": 245,
+    "sourceBeforeAfterStable": true,
+    "artifactBeforeAfterStable": true,
+    "controlClassesBeforeAfterStable": true,
+    "modifiedClassesBeforeAfterStable": true,
+    "ownConsumerBeforeAfterStable": true,
+    "controlSixClassFiles": {
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$1.class": {
+        "sha256": "ad2bf7433987f2b3a22eedb9cbcc617c796e4a653c58963eb764de8e2bc2a028",
+        "bytes": 1986,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$2.class": {
+        "sha256": "1211db0874b41b9f6111c11b1807d15af4de5e0029ddcbe69b173d9f601dd050",
+        "bytes": 1049,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$3.class": {
+        "sha256": "67ec6c2b2741be3100fe8540b34c71622c4035ded74570e0b99d8e8d0e39301f",
+        "bytes": 1173,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$KerberosSessionKey.class": {
+        "sha256": "736818573b222cf81da50897b9558ffc82eaca792ededc0c613c48c0b1ccf39a",
+        "bytes": 1884,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context.class": {
+        "sha256": "dea14d14742e9d34a932b6f4d693c0488ba4d52799c5ff4fe38b92e5c16adba4",
+        "bytes": 25001,
+        "mode": "0o644"
+      },
+      "jdk.security.jgss/com/sun/security/jgss/InquireType.class": {
+        "sha256": "53f1d03625d69cdc548bed3bae846739d73b259fc6c274b09747874b5d38a672",
+        "bytes": 1361,
+        "mode": "0o644"
+      }
+    },
+    "modifiedSixClassFiles": {
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$1.class": {
+        "sha256": "ad2bf7433987f2b3a22eedb9cbcc617c796e4a653c58963eb764de8e2bc2a028",
+        "bytes": 1986,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$2.class": {
+        "sha256": "1211db0874b41b9f6111c11b1807d15af4de5e0029ddcbe69b173d9f601dd050",
+        "bytes": 1049,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$3.class": {
+        "sha256": "67ec6c2b2741be3100fe8540b34c71622c4035ded74570e0b99d8e8d0e39301f",
+        "bytes": 1173,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context$KerberosSessionKey.class": {
+        "sha256": "736818573b222cf81da50897b9558ffc82eaca792ededc0c613c48c0b1ccf39a",
+        "bytes": 1884,
+        "mode": "0o644"
+      },
+      "java.security.jgss/sun/security/jgss/krb5/Krb5Context.class": {
+        "sha256": "dea14d14742e9d34a932b6f4d693c0488ba4d52799c5ff4fe38b92e5c16adba4",
+        "bytes": 25001,
+        "mode": "0o644"
+      },
+      "jdk.security.jgss/com/sun/security/jgss/InquireType.class": {
+        "sha256": "91e2dc6ac1c17b331080e71b31e053050c5ef1312ee33fef48735cc8aefd8a01",
+        "bytes": 1452,
+        "mode": "0o644"
+      }
+    },
+    "ownConsumerClass": {
+      "MetadataPreconditions.class": {
+        "sha256": "67754c98bcda168dc7abc8d79c948be52acf9fdef0a904c8260e0fcc2414509e",
+        "bytes": 6503,
+        "mode": "0o644"
+      }
+    },
+    "productionOnlyPrototypeJars": {
+      "java.security.jgss": {
+        "sha256": "20f72386609ff9c65260ed65108a8dd0b61265bb71969b88ffc06cc4f232c86f",
+        "entries": {
+          "META-INF/MANIFEST.MF": "1c6f4e45b522286f96d07855237b2a05faed9a1e5bede5be50cc3eb3bdfd79e0",
+          "sun/security/jgss/krb5/Krb5Context$1.class": "ad2bf7433987f2b3a22eedb9cbcc617c796e4a653c58963eb764de8e2bc2a028",
+          "sun/security/jgss/krb5/Krb5Context$2.class": "1211db0874b41b9f6111c11b1807d15af4de5e0029ddcbe69b173d9f601dd050",
+          "sun/security/jgss/krb5/Krb5Context$3.class": "67ec6c2b2741be3100fe8540b34c71622c4035ded74570e0b99d8e8d0e39301f",
+          "sun/security/jgss/krb5/Krb5Context$KerberosSessionKey.class": "736818573b222cf81da50897b9558ffc82eaca792ededc0c613c48c0b1ccf39a",
+          "sun/security/jgss/krb5/Krb5Context.class": "dea14d14742e9d34a932b6f4d693c0488ba4d52799c5ff4fe38b92e5c16adba4"
+        }
+      },
+      "jdk.security.jgss": {
+        "sha256": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85",
+        "entries": {
+          "META-INF/MANIFEST.MF": "1c6f4e45b522286f96d07855237b2a05faed9a1e5bede5be50cc3eb3bdfd79e0",
+          "com/sun/security/jgss/InquireType.class": "91e2dc6ac1c17b331080e71b31e053050c5ef1312ee33fef48735cc8aefd8a01"
+        }
+      }
+    },
+    "allFiveContextClassFilesUnchanged": true,
+    "spoolBytes": 734884,
+    "spoolCopiedWithStableHashes": true,
+    "outputLimitBytes": 67108864,
+    "compilerSpoolTmpfsBytes": 62914560,
+    "controllerReservedBytes": 4194304,
+    "mandatoryOwnedCleanupPassed": true,
+    "privateDockerConfigRemoved": true,
+    "ownedInspectWaitRemoveAndExplicitAbsence": [
+      {
+        "action": "ownedInspect",
+        "exitCode": 0,
+        "stderr": ""
+      },
+      {
+        "action": "wait",
+        "exitCode": 0,
+        "result": "0",
+        "stderr": ""
+      },
+      {
+        "action": "remove",
+        "exitCode": 0,
+        "stderr": ""
+      },
+      {
+        "action": "confirmAbsent",
+        "explicitNoSuchContainer": true
+      }
+    ],
+    "sourceSnapshotPath": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a-input",
+    "noWritableSourceAlias": true,
+    "receiptPointers": [
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/controller.json",
+        "bytes": 14143,
+        "sha256": "dacee289756697b69448cb78f10b5f1860b04901891b1f3472d8b918d7eef69c"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/result.json",
+        "bytes": 163070,
+        "sha256": "a05fd32564b5afc1ecbdcf706b90ed7451a38572d8a7a579bf547b69fefaac6c"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/artifact-before.json",
+        "bytes": 63779,
+        "sha256": "25c48641b88a5c40f91eb7e186acb06fadd2ca7ed00c6b02670dc961c486782e"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/artifact-after.json",
+        "bytes": 63779,
+        "sha256": "25c48641b88a5c40f91eb7e186acb06fadd2ca7ed00c6b02670dc961c486782e"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/control-java.security.jgss-diagnostic-baseline.json",
+        "bytes": 61652,
+        "sha256": "ff1547ddac6c5b5dc806a9351446fa4cdeb39cb8d70564735225a8c921abcf06"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/modified-java.security.jgss-diagnostic-baseline.json",
+        "bytes": 61652,
+        "sha256": "e43bb18bc2c2561ef2b52879e3863abf1418a34f110f9ac589f45ef5602e366d"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/raw-installed.stdout",
+        "bytes": 810,
+        "sha256": "0de8a8f3c0801e88c7a6854d609025dd303eff080e6406add13ef966e8018b46"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/original-control.stderr",
+        "bytes": 233,
+        "sha256": "9604d55d511cee4067b8965258db97bd6b0a40e7cf0b15d4b60517ac5e47580f"
+      },
+      {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/modified-selector.stdout",
+        "bytes": 870,
+        "sha256": "7c06a3d8f42c164f45a8ff8179fc5929c9b9e9cc7e6ffd006acc5fe00e76d50f"
+      }
+    ]
+  },
+  "reviewedPristineWarningBaseline": {
+    "module": "java.security.jgss",
+    "pristineSourceSha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+    "count": 138,
+    "onlyCategory": "internal proprietary API and may be removed in a future release",
+    "lintRetained": "all",
+    "maxWarnings": 1000,
+    "WerrorOmittedOnlyForThisUnchangedJdkImplementationSource": true,
+    "enumAndOwnConsumerWerrorStillRequired": true,
+    "sourceLinesCaretColumnsAndRawTextRetained": true,
+    "normalizedTextSha256": "036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e",
+    "modifiedNormalizedDiagnosticsMatch": true,
+    "noErrorsOrTruncationAccepted": true,
+    "newSourceDiagnosticsRequireRootReview": true,
+    "noSuppressionsPrivateJavacSwitchExportsOrOpens": true
+  },
+  "actualTdd": {
+    "red": "genuine-public-selector-RED",
+    "green": "enum-only-public-selector-GREEN",
+    "publicConsumerByteIdenticalAcrossGenuineRedAndGreen": true,
+    "sourceWriterAppendedEnumOnlyAfterCompleteStableOwnedRed": true,
+    "noFakeCompletedContextMetadataStubPrivateGetterOrValidatorAdded": true
+  },
+  "retainedHistory": [
+    {
+      "label": "strict-pristine-Werror-failure",
+      "output": "/private/tmp/prisena-jdk-metadata-control-red-20261027-a",
+      "controller": {
+        "path": "/private/tmp/prisena-jdk-metadata-control-red-20261027-a/controller.json",
+        "bytes": 14184,
+        "sha256": "11d036ca8d2d70a49749581f3d61df304bade0e32d246f78e5557f1f31267610"
+      },
+      "result": {
+        "path": "/private/tmp/prisena-jdk-metadata-control-red-20261027-a/result.json",
+        "bytes": 3228,
+        "sha256": "b36d92021a365b0650eaec98d7084e56656b96241abfbd960d5d422a1ea5001f"
+      },
+      "exitCode": 1,
+      "passed": false,
+      "expectedPublicSelectorRedObserved": false,
+      "failure": "unmodified-control compilation blocked",
+      "sourceStable": true,
+      "artifactStable": true,
+      "ownedCleanupSucceeded": true,
+      "privateDockerConfigRemoved": true
+    },
+    {
+      "label": "diagnostic-parser-harness-failure",
+      "output": "/private/tmp/prisena-jdk-metadata-control-red-20261027-b",
+      "controller": {
+        "path": "/private/tmp/prisena-jdk-metadata-control-red-20261027-b/controller.json",
+        "bytes": 14202,
+        "sha256": "7909ef14ab6b4592c79a2f72c1ebcf334d96c6d26e2dd29623312da7b9e03def"
+      },
+      "result": {
+        "path": "/private/tmp/prisena-jdk-metadata-control-red-20261027-b/result.json",
+        "bytes": 4227,
+        "sha256": "025b717071246b9eae9b85f10ebe8e8d24dafddcbe12435d936531e8a2521596"
+      },
+      "exitCode": 1,
+      "passed": false,
+      "expectedPublicSelectorRedObserved": false,
+      "failure": "pristine diagnostics truncated or contain trailing output",
+      "sourceStable": true,
+      "artifactStable": true,
+      "ownedCleanupSucceeded": true,
+      "privateDockerConfigRemoved": true
+    },
+    {
+      "label": "genuine-public-selector-RED",
+      "output": "/private/tmp/prisena-jdk-metadata-control-red-20261027-c",
+      "controller": {
+        "path": "/private/tmp/prisena-jdk-metadata-control-red-20261027-c/controller.json",
+        "bytes": 14145,
+        "sha256": "5906c020f6fcb7413d32e4f3191293e1e17ca01c877892c6bad0554e9597e069"
+      },
+      "result": {
+        "path": "/private/tmp/prisena-jdk-metadata-control-red-20261027-c/result.json",
+        "bytes": 84093,
+        "sha256": "1c6382a1b77e4a1d158ae527e591cbeb3727d3ffb74c4d4852932cc7b9802cbc"
+      },
+      "exitCode": 1,
+      "passed": false,
+      "expectedPublicSelectorRedObserved": true,
+      "failure": null,
+      "sourceStable": true,
+      "artifactStable": true,
+      "ownedCleanupSucceeded": true,
+      "privateDockerConfigRemoved": true,
+      "completeSourceBoundWarningCount": 138,
+      "normalizedDiagnosticSha256": "036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e"
+    },
+    {
+      "label": "enum-only-public-selector-GREEN",
+      "output": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a",
+      "controller": {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/controller.json",
+        "bytes": 14143,
+        "sha256": "dacee289756697b69448cb78f10b5f1860b04901891b1f3472d8b918d7eef69c"
+      },
+      "result": {
+        "path": "/private/tmp/prisena-jdk-metadata-enum-green-20261027-a/result.json",
+        "bytes": 163070,
+        "sha256": "a05fd32564b5afc1ecbdcf706b90ed7451a38572d8a7a579bf547b69fefaac6c"
+      },
+      "exitCode": 0,
+      "passed": true,
+      "expectedPublicSelectorRedObserved": true,
+      "failure": null,
+      "sourceStable": true,
+      "artifactStable": true,
+      "ownedCleanupSucceeded": true,
+      "privateDockerConfigRemoved": true,
+      "completeSourceBoundWarningCount": 138,
+      "normalizedDiagnosticSha256": "036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e"
+    }
+  ],
+  "retainedFailureInterpretations": [
+    "Strict pristine-Werror failure-a reported138 warnings with only100 shown. No enum probe ran and this was not a feature RED.",
+    "Attempt-b successfully compiled the pristine context but a newline/summary boundary bug in the diagnostic parser stopped before enum. Corrected in-c with unchanged warning policy; not a feature RED.",
+    "Attempt-c is the genuine public enum missing-selector assertion after exact original2module compilation/full138-warning source-bound validation; it intentionally exits1 and is retained unchanged."
+  ],
+  "sourceAndArtifactLimits": {
+    "finitePristineSourceAndLegalInventoryOnly": true,
+    "completeOfficialJdkArchiveOrModeInventoryQualified": false,
+    "sourceEqualsTemurinBinaryClaimed": false,
+    "rawVendorOriginalRecompileAndModifiedResourcesKeptDistinct": true,
+    "fullNativeJvmLoadingClosureQualified": false,
+    "distributionLicenseDecisionOrAdoption": false
+  },
+  "unqualified": [
+    "successful metadata inquiry or established context states/flags/identity/key-type-size-role",
+    "live inquiry no-acquisition property",
+    "per-message privacy/QOP and metadata-to-record correlation",
+    "actual ordinary-client compatibility/Hadoop dual-listener integration",
+    "provider allocation/funding/retirement/faults",
+    "full official source/build/mode/license/native runtime closure",
+    "Host/Reader/application and distribution adoption"
+  ],
+  "parentIndependentReplay": {
+    "status": "passed",
+    "output": "/private/tmp/prisena-jdk-metadata-phase-a-parent-20261027-a",
+    "sameCurrentFrozen14Inputs": true,
+    "sameWriter6Control6ModifiedClassesAndModuleJars": true,
+    "consumerClassCount": 1,
+    "originalWarnings": 138,
+    "warningBaselineNormalizedSha256": "036263ddded48e52a8e2e8867a9b6f6bfd127e41c90123734fe7d5e43e23c09e",
+    "publicProbeExitCodes": {
+      "raw": 0,
+      "originalControlMissingSelector": 1,
+      "modified": 0
+    },
+    "sourceArtifactsClassesStable": true,
+    "ownedCompilerWaitRemoveExplicitAbsence": true,
+    "metadataCaseImplemented": false,
+    "gssProviderContextAuthenticationQualified": false,
+    "jarsSha256": {
+      "java.security.jgss": "20f72386609ff9c65260ed65108a8dd0b61265bb71969b88ffc06cc4f232c86f",
+      "jdk.security.jgss": "fadf2c1bcf2cb2e033abd76d0d1d4a4f5ab336b581dfbe61686e170b34a57a85"
+    },
+    "receiptSha256": "34ce807969668096796b47e4d8c3f45e67c9d1ccc6d8264151508631ecd63dcc",
+    "recordSha256": {
+      "controller.json": "42666c147945fd02d4604d6b2b088d3d660838c1d60c99024cf1e5881e15ac64",
+      "result.json": "5f57baa0beb87d13c70cb538e711adb80c4ff60fedfece6b5c5b6ef9e0723b5c",
+      "artifact-before.json": "25c48641b88a5c40f91eb7e186acb06fadd2ca7ed00c6b02670dc961c486782e",
+      "artifact-after.json": "25c48641b88a5c40f91eb7e186acb06fadd2ca7ed00c6b02670dc961c486782e"
+    }
+  },
+  "preservedUpstreamWhitespace": {
+    "owned16FileCheckPassed": true,
+    "originalUpstreamDiagnosticCount": 28,
+    "allDiagnosticsInByteIdenticalAdditionalLicenseInfo": true,
+    "sourceInventoryHashesMatch": true,
+    "receiptSha256": "b441ca0974543b7f2c2cd80adbb6177f70576f440a5171ccebb4f4335ddf0657",
+    "scope": "preserve original GPL ancillary notice bytes; no new owned-source whitespace errors"
+  }
+}

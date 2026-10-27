@@ -1,0 +1,62 @@
+--- a/jdk.security.jgss/com/sun/security/jgss/InquireType.java
++++ b/jdk.security.jgss/com/sun/security/jgss/InquireType.java
+@@ -86,4 +86,59 @@
+      * @since 9
+      */
+     KRB5_GET_KRB_CRED,
++    /**
++     * Prisena prototype-only metadata selector, not an upstream or production API.
++     * Appended without changing the existing enum member order or ordinals.
++     *
++     * <p>A supported experimental implementation returns a fresh {@code int[9]}
++     * for the same actual, established Kerberos acceptor context queried here:
++     * <ul>
++     * <li>0: schema version, exactly 1.</li>
++     * <li>1: phase, exactly 1 for GSS-established only; not SASL-ready.</li>
++     * <li>2: side, exactly 1 for the checked acceptor.</li>
++     * <li>3: actual selected protection-key enctype, positive.</li>
++     * <li>4: actual selected key byte length, positive; no key bytes.</li>
++     * <li>5: selected key role: 0 session key, 1 initiator subkey,
++     *     or 2 acceptor subkey.</li>
++     * <li>6: direct stored context-state flag subset described below.</li>
++     * <li>7: non-acquiring effective context flag subset described below.</li>
++     * <li>8: already-held delegated credential present, exactly 0 or 1.</li>
++     * </ul>
++     *
++     * <p>The selected bit positions are delegation 0x01, mutual 0x02,
++     * replay 0x04, sequence 0x08, confidentiality 0x10, integrity 0x20 and
++     * anonymity 0x40. The stored subset directly observes the first six
++     * completed-context booleans; it is not the complete original request
++     * checksum. The effective subset couples replay and sequence when either
++     * stored feature is enabled, matching this provider's public effective
++     * service semantics. Its delegation bit is set if stored delegation is
++     * enabled or a delegated credential is already held. The exact Kerberos
++     * provider does not support anonymity, so its anonymity bit is zero.
++     * Neither subset reports unrelated GSS flags or grants their authority.
++     *
++     * <p>A strict prototype consumer checks type, exact length/version/phase/side,
++     * known roles, flag domains and cross-field coherence before requiring actual
++     * enctype 20, 32-byte protection key, required effective services and absent
++     * delegation. Stored bits are observational and do not introduce a separate
++     * InitialToken request-bit equality policy. Actual complete identities and
++     * mechanism, expiry, SASL phases and every message's protection are separate
++     * checks on that same genuinely owned context. This result grants no
++     * authentication, application-readiness, source or resource authority.
++     *
++     * <p>The metadata implementation must read provider-owned state without a
++     * session-key-export inquiry, new secret copy, credential retrieval,
++     * delegation probe, login/acquisition or reflective private access. It must
++     * not invoke the side-effecting delegation getter. The array is independent
++     * caller-owned metadata; it exposes no key, credential or context handle.
++     * Its finite primitive payload is not whole-JVM allocation/funding proof.
++     *
++     * <p>Pre-establishment and disposed contexts refuse with {@code NO_CONTEXT}.
++     * Unsupported side or unavailable/incoherent metadata refuses with
++     * {@code UNAVAILABLE}; an unsupported implementation may refuse this selector.
++     * The normal inquiry permission check remains in force. Adding this enum
++     * member alone does not implement the provider inquiry: the enum-only
++     * prototype cohort retains the original provider switch and qualifies no
++     * successful metadata observation or authentication exchange.
++     */
++    PRISENA_PROTOTYPE_KRB5_CONTEXT_METADATA_V1,
+ }

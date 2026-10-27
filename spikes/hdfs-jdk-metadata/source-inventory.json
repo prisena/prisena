@@ -1,0 +1,54 @@
+{
+  "schema": "prisena-jdk-metadata-source-inventory-v1",
+  "scope": "finite two pristine Java source files and original root legal notices; not complete JDK source/build/vendor inventory",
+  "origin": {
+    "repository": "openjdk/jdk17u",
+    "commit": "20a272cada273ceeec432dc027ddb62a93304143",
+    "tag": "jdk-17.0.18+8",
+    "tagObject": "2a069eaf9e539a89548ee66735d7389fc6add913",
+    "tagVerification": "unsigned; no cryptographic release attestation"
+  },
+  "localModePolicy": "All retained regular files use0644; this records local finite-snapshot modes, not a full upstream tree-mode inventory. Original source copyright/license headers are retained verbatim.",
+  "files": [
+    {
+      "path": "upstream/java.security.jgss/sun/security/jgss/krb5/Krb5Context.java",
+      "upstreamPath": "src/java.security.jgss/share/classes/sun/security/jgss/krb5/Krb5Context.java",
+      "bytes": 55471,
+      "sha256": "035837d2f9f6040113bc4403d94ae0f7802b6d8c738f116078b2a6030e54bb64",
+      "gitBlobSha1": "1f89d733006321851da63a5f15c9fe0374c03a6b",
+      "mode": "0o644"
+    },
+    {
+      "path": "upstream/jdk.security.jgss/com/sun/security/jgss/InquireType.java",
+      "upstreamPath": "src/jdk.security.jgss/share/classes/com/sun/security/jgss/InquireType.java",
+      "bytes": 3747,
+      "sha256": "9425c3b7a3adee97fbf5edf8c7f879336f41dc6aa49461c8a9ce4051651c79c4",
+      "gitBlobSha1": "6240f0d3ddfec8870a9751e3e8da55328153e3b4",
+      "mode": "0o644"
+    },
+    {
+      "path": "upstream/LICENSE",
+      "upstreamPath": "LICENSE",
+      "bytes": 19274,
+      "sha256": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726",
+      "gitBlobSha1": "8b400c7ab81b7b18baff3f81d597f5e511883134",
+      "mode": "0o644"
+    },
+    {
+      "path": "upstream/ADDITIONAL_LICENSE_INFO",
+      "upstreamPath": "ADDITIONAL_LICENSE_INFO",
+      "bytes": 2114,
+      "sha256": "a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916",
+      "gitBlobSha1": "ff700cd09f6ea0cc497f68169fd5c210bdaa7c2b",
+      "mode": "0o644"
+    },
+    {
+      "path": "upstream/ASSEMBLY_EXCEPTION",
+      "upstreamPath": "ASSEMBLY_EXCEPTION",
+      "bytes": 1522,
+      "sha256": "a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb",
+      "gitBlobSha1": "065b8d90239f30b7de3eba350f6446a932d4d131",
+      "mode": "0o644"
+    }
+  ]
+}
