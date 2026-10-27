@@ -157,6 +157,31 @@ key-version policy, real acquisition/funding/error-cleanup/closure, Reader and
 application qualification remain open. No earlier functional result transfers
 to these new artifacts. The interrupted validation stays stopped.
 
+The [non-acquiring native keytab owner](../spikes/hdfs-credential-kernel/keytab-owner/README.md)
+adds an opaque create/retire interface over trusted bounded parser descriptors.
+For this excluded constructor, the primary agent selected ordinary client type1,
+exact realm/component identity and exactly one matching20/32-byte/nonzero-kvno
+entry under the owner's standing configuration delegation. Eligible duplicates
+and malformed used-role keys are refused; unused other entries are not imported.
+These are component restrictions, not separate literal human answers or an
+application credential flow. Safe confirmation comes from the actual official
+MEMORY cursor; no key, native handle or locator is exposed. The owner retains
+its actual table/context/principal until retirement and preserves a terminal
+caller cleanup obligation on uncertain native cleanup. The strict-parser native
+adapter, vault/native-sheet/OCC/Binding, real AS/TGS acquisition, complete native
+allocation payment/fault cleanup/erasure, Reader and application qualification
+remain unimplemented or unqualified. This finite owner does not complete Host
+acquisition or transfer any older authentication result.
+
+Nine public owner-consumer groups pass in normal and full-library ASan/UBSan
+cohorts, including independent parent replay. Private compiled snapshots and
+before/after identities stay stable; actual runtime observations bind five MIT
+libraries and21 symbols with47 installed headers and the190-entry package.
+Real factory capacity composition observes the private table's lifetime and
+ordinary refusal unwind. No real credential, authentication, service or network
+operation runs. Allocation/release faults, timeout cleanup, cryptographic key
+usability and complete account-zero remain unqualified.
+
 The [NN wire preflight](../spikes/hdfs-source-kernel/README.md) now implements
 allocation-free borrowed framing/schema/count checks before any downstream
 materializer. Fifteen public tests, one borrow-lifetime compile-fail case,
