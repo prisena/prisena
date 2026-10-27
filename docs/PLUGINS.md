@@ -106,7 +106,8 @@ Session/source binding, while Local Preview explicitly supplies no Query
 witness to the shared funded binder. This source integration adds no Paimon
 catalog. Its Rust/ordinary-child and finite paired-native results are recorded
 separately, without inferring process/RSS or other-profile qualification.
-The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks remaining P5/P6 and native gates.
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks admitted profiles, source-bound
+acceptance and remaining limits.
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
