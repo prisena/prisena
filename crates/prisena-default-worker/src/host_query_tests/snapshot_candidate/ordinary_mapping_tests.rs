@@ -433,7 +433,27 @@ fn actual_id_mode_missing_physical_ids_refuses_then_new_open_recovers() {
     );
     let failed = hosted.wait_terminal(&id);
     assert_eq!(state(&failed), JobState::Failed, "{failed:?}");
-    assert!(failed.result.is_none());
+    assert_eq!(
+        failure_code(&failed).as_deref(),
+        Some("queryExecutionFailed")
+    );
+    // Missing original IDs refuse during execution. This failed Run retains
+    // plan evidence, with no Results payload, under the ordinary Query contract.
+    let reference = failed
+        .result
+        .expect("missing IDs retain failed Run evidence");
+    assert_eq!(reference.encoded_bytes, 0);
+    let (envelope, segment) = run_evidence_segment(&hosted, &id);
+    assert!(envelope.result_coverage.is_none());
+    assert!(
+        segment_records(&segment)
+            .iter()
+            .any(|record| record["record"] == "planPhase")
+    );
+    hosted
+        .workbench
+        .accept_decoded_result(&id, reference)
+        .unwrap();
     assert!(hosted.connection.is_live());
     release(&hosted, &session, &root);
     assert_jobs_released(&jobs);

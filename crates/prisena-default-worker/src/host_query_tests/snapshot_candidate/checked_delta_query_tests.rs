@@ -316,9 +316,9 @@ impl JoinedInputAdapter {
                     .unwrap()
                     .is_none()
             );
-            // An independently constructed copying/merging child has no source
-            // receipt authority, even though it reuses the real same-source
-            // original input. Rebuild must reject before child execution.
+            // An independently constructed repartition wrapper is not an
+            // admitted physical child, even with the same-source input. The
+            // DV topology guard can reject it before the native source guard.
             let foreign: Arc<dyn ExecutionPlan> = Arc::new(
                 RepartitionExec::try_new(native.input().clone(), Partitioning::RoundRobinBatch(2))
                     .unwrap(),
@@ -330,12 +330,12 @@ impl JoinedInputAdapter {
                     ReplaceChildrenOptions::new(ChildrenPropertiesMode::Recompute),
                 )
                 .unwrap_err();
-            assert!(
-                error
-                    .to_string()
-                    .contains("actual original checked file source"),
-                "{error}"
-            );
+            let expected = if matches!(columns, QueryColumns::DeletionVector) {
+                "DV child contains unsupported node RepartitionExec"
+            } else {
+                "actual original checked file source"
+            };
+            assert!(error.to_string().contains(expected), "{error}");
         }
         drop(original_scan);
         drop(query);
