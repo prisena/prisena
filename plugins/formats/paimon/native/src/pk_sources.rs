@@ -306,10 +306,8 @@ pub(super) fn capture(
         let mut original = None;
         for (index, captured) in inspection.schemas.iter().enumerate() {
             preflight!(work.charge(1, &mut check));
-            if captured.schema.id == entry.file.schema_id {
-                if original.replace(index).is_some() {
-                    return Err(invalid());
-                }
+            if captured.schema.id == entry.file.schema_id && original.replace(index).is_some() {
+                return Err(invalid());
             }
         }
         let original = original.ok_or_else(invalid)?;
@@ -357,9 +355,8 @@ pub(super) fn capture(
             &mut check
         ));
         let mut found = None;
-        for group in 0..group_count {
+        for (group, &other_file) in representatives.iter().take(group_count).enumerate() {
             preflight!(work.charge(1, &mut check));
-            let other_file = representatives[group];
             let other_entry = &inspection.entries[recipe.files[other_file].entry_index];
             let other = preflight!(decode_partition(
                 &schema.schema,
@@ -387,9 +384,9 @@ pub(super) fn capture(
     let group_count = group_count.max(1);
     let mut visit = 0usize;
     for group in 0..group_count {
-        for file in 0..recipe.files.len() {
+        for (file, &file_group) in file_groups.iter().take(recipe.files.len()).enumerate() {
             preflight!(work.charge(1, &mut check));
-            if file_groups[file] as usize == group {
+            if file_group as usize == group {
                 file_order[visit] = file;
                 visit += 1;
             }
@@ -415,7 +412,11 @@ pub(super) fn capture(
         &mut check
     ));
     let mut dv_paths: [Option<String>; 16] = std::array::from_fn(|_| None);
-    for ordinal in 0..recipe.dv_payload_count {
+    for (ordinal, path) in dv_paths
+        .iter_mut()
+        .enumerate()
+        .take(recipe.dv_payload_count)
+    {
         let planned = recipe.dv_payloads[ordinal].ok_or_else(invalid)?;
         preflight!(work.charge(planned.relative_path_bytes + 64, &mut check));
         let mut relative_path = String::new();
@@ -446,7 +447,7 @@ pub(super) fn capture(
         {
             return Err(invalid());
         }
-        dv_paths[ordinal] = Some(relative_path);
+        *path = Some(relative_path);
     }
     let key_field_index = recipe.key_field_index;
     let stored_key_field_id = recipe.stored_key_field_id;
