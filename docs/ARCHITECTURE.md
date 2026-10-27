@@ -755,7 +755,11 @@ TaskContext exists. Schema-qualified mode disables DataFusion's virtual
 intercepted. The private Worker `query_registration` module owns admission,
 programmatic registration, the one aggregate stop/final-source guard and full
 resolved registration keys. It never sends user SQL to an adapter or creates
-another executor, runtime, memory account or source scope.
+another executor, runtime, memory account or source scope. Binding destruction
+requests source stop while its providers are alive, then releases those providers
+before its guard, including admission refusal and unwind. The separate original
+value-only hold still spans the complete Job and encoder; field order does not
+replace that hold or prove that external aliases have retired.
 
 At most 256 relations have 1–1,024 UTF-8 byte components; duplicates and partial
 or unrepresentable catalogs fail as a whole, and empty catalogs remain empty.

@@ -787,3 +787,34 @@ This closes real recording/finite consumption only. Current-main integration,
 broader checks, browser presentation and the final paired native row workflow
 remain pending. See the [recording record](research/duckdb-browser-recording-verification-20261027.md)
 for exact producer/artifact and output provenance.
+
+### P6 workspace lifecycle failure and repair, 2026-10-27
+
+The first full-workspace attempt at `9780d3be` stopped before tests when Cargo
+created a new empty natural DuckDB sys unit. After separate review and resource
+coordination, the next attempt built that exact `f11b7cee14c70314` unit without
+copying artifacts or changing fingerprints. Source checking verifies the 29
+published sys and 4,120 expanded core entries. Its 304 core and one registration
+objects are ARM64/macOS 26.0; this source/archive proof is separate from native
+application and bridge qualification.
+
+That workspace run then failed three existing generic Query lifecycle tests:
+`canonical_value_hold_outlives_active_guard_actual_task_and_runtime`, and both
+collect/off `settlement_first_stop_unwind_*` tests. The Worker suite reported
+49 passed, three failed and six ignored; later packages were not run. Its owned
+process group exited naturally with code 101 and was empty. The earlier seven
+neutral P5 cases do not include these three tests, so their earlier pass does
+not supersede this failure.
+
+Source diagnosis identifies `BoundQueryBinding`'s field order: its guard could
+release the last schema/payment owner while its later provider field still
+owned the input schema. Providers now precede the guard in destruction, while
+`Drop` still requests source stop first. Two independent source reviews confirm
+the change adds no allocation, clone, bound, wire field or new allowance. The
+existing complete-Job value hold, single getter and every failing assertion
+remain unchanged. This repairs the binding's own order; it does not replace
+canonical ownership across runtime, encoder or escaped aliases.
+
+The original failures and new core proof remain preserved. Execution of the
+corrected workspace/strict/Worker matrices and final native acceptance is still
+pending; no passing result is inferred from this source repair.
