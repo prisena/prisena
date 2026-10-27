@@ -280,7 +280,10 @@ impl DefaultFormatAdapter for RequiredPrefixAdapter {
             self.mode == RequiredInterruption::ReleasedAfterProvider,
             "only the post-provider failure follows genuine seed materialization"
         );
-        let FixtureError::Paid { payment, .. } = &error else {
+        let FixtureError::Paid {
+            _payment: payment, ..
+        } = &error
+        else {
             panic!("same original C must cover the owning Required error");
         };
         let payment = Arc::downgrade(payment);
