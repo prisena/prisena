@@ -212,7 +212,7 @@ and the historical proof inventory without relabelling or overwrite. A test JAR,
 source resemblance, client build identity or successful GSS authentication does
 not attest that the deployed endpoint runs the qualified patched cohort.
 
-## Unresolved runtime metadata interface
+## Selected controlled Java runtime direction
 
 [The exact OpenJDK source audit](research/hdfs-jdk-gss-metadata-20261027.md)
 identifies supported-interface gaps behind stock SaslServer: complete actual
@@ -250,14 +250,18 @@ source/artifact/retirement evidence. It does not qualify stock SASL success-PDU,
 Hadoop listener/coexistence, full authentication/resource or native product gates.
 The earlier GSS-only record is preserved without relabelling.
 
-The [runtime and update proposal](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
-now supplies the exact experimental API/module manifest and a proposed immutable
-Java-base-plus-two-overlay delivery/update unit. Trust/source delivery, enabled
-startup refusal, requalification and whole-unit rollback are proposed requirements,
-not implemented or accepted delivery behavior. The
-[maintenance-direction choice](https://github.com/prisena/prisena/issues/839)
-remains with the owner beyond the completed limited prototype; no shipping JDK,
-actual receiver integration or application capability is adopted here.
+The owner accepted the [runtime and update proposal](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
+through [the direct answer](https://github.com/prisena/prisena/issues/839#issuecomment-6444335025).
+[ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) selects the
+conditional long-term Java-base-plus-two-overlay and controlled-DataNode unit,
+including operator maintenance, source/trust, enabled startup refusal, per-update
+requalification and whole-unit upgrade/qualified rollback. These are accepted
+requirements whose startup/distribution/update implementation and qualification
+remain open. The exact experimental API/module manifest and normal proof do not
+select a shipping Java baseline or qualify actual receivers, ordinary coexistence,
+remote binary attestation or application HDFS. An unchanged-JDK native bridge is
+not an automatic fallback; the captured UGI/service identity and no-key-export
+boundary survive.
 
 ## Excluded component prerequisites
 

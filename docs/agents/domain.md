@@ -139,7 +139,8 @@ ADR-0228 selects the same-binary per-Job HDFS Reader and final-receipt boundary.
 ADR-0229 is reserved by the active [Integrate ordinary checked Delta and Iceberg query sources](https://github.com/prisena/prisena/pull/738) proposal.
 ADR-0230 records the owner-approved independent stock/GSS DataNode listener
 boundary; ordinary-server legacy permission never authorizes Prisena downgrade.
-The next provisional unreserved ID is ADR-0231; coordinate against current main
+ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
+route for HDFS. The next provisional unreserved ID is ADR-0232; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
 
 [Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)
@@ -177,3 +178,8 @@ is off the selected route, not passed; research/component checks create no root
 dependency, production deployment authority or application/native capability.
 
 [ADR-0230](../decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) and [Controlled DataNode](../HDFS_CONTROLLED_DATANODE.md) select separate stock/GSS listeners, fixed GSS READ_BLOCK dispatch, explicit endpoint mapping and shared server resource/startup/shutdown ownership. They preserve the client20-only/no-fallback and Reader contracts; the new server cohort is unimplemented and unqualified.
+
+[ADR-0231](../decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) records the
+owner-accepted long-term controlled Java-base/paired-module/DataNode maintenance
+route. Its exact delivery baseline and startup/update/coexistence/runtime/native
+gates remain open; no experimental runtime or application capability is adopted.

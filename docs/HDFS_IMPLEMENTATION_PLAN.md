@@ -36,6 +36,7 @@ cluster-administration or data-file mutation role.
 | [Choose credential confinement for HDFS reading Jobs](https://github.com/prisena/prisena/issues/812) | ADR-0228 and HDFS Reader select one Host-supervised Reader per reading Job in the same binary, private post-confinement supply, shared aggregate funding and actual exit/reap receipt. Role and Host acquisition implementation/native qualification remain open. |
 | [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) | ADR-0230 records the owner-approved independent stock/GSS listeners and ordinary-only server legacy permission; derivative implementation/positive coexistence remain open. |
 | [Choose a runtime boundary for strict DataNode GSS metadata](https://github.com/prisena/prisena/issues/830) | Owner permitted a limited controlled-JDK/provider metadata prototype, tracked separately; production/runtime adoption and full qualification remain open. |
+| [Choose controlled JDK runtime direction for DataNode integration](https://github.com/prisena/prisena/issues/839) | Owner accepted conditional long-term Java-base/two-module/controlled-DataNode maintenance under ADR-0231; exact shipping baseline, startup/update implementation, full runtime and actual coexistence qualification remain open. |
 | [Choose the HDFS integration gates and implementation handoff](https://github.com/prisena/prisena/issues/760) | Frozen coherent source/artifact/server/native matrix and explicit dependency, implementation, application and distribution gates |
 
 [Research bounded HDFS block-vector readers and current source integration](https://github.com/prisena/prisena/issues/787) supplies the current code/client facts for the source decision. The earlier [token-only confined Worker task](https://github.com/prisena/prisena/issues/769) is outside the selected route under ADR-0224; its map disposition is not a passed proof. Accepted ADR bodies remain verbatim behind later status prefacing.
@@ -74,9 +75,9 @@ now records the owner's explicit limited-prototype permission. The
 and [prototype task](https://github.com/prisena/prisena/issues/832) own the finite
 source/API/build and metadata proof. That task and the separately recorded
 [normal RFC4752 follow-up](https://github.com/prisena/prisena/issues/840) are now
-closed within their stated scopes. The remaining
-[maintained-runtime direction](https://github.com/prisena/prisena/issues/839)
-blocks actual GSS integration. No production runtime, native key handoff, policy
+closed within their stated scopes. The owner subsequently accepted the conditional
+[maintained-runtime direction](https://github.com/prisena/prisena/issues/839),
+recorded in ADR-0231; actual GSS integration may now proceed under its gates. No production runtime, native key handoff, policy
 relaxation or application adoption follows from limited-prototype permission.
 The pure framing/local-thread prerequisites remain valid independently; no new
 positive prototype can replace or retry the interrupted validation.
@@ -103,16 +104,21 @@ integrity-protected auth-conf-only selection, opposite wrapped-token maxima and
 one correctly prefixed confidential32-byte record with coherent metadata on the
 same actual contexts. The earlier GSS-only result retains its narrower scope.
 Actual DataNode/ordinary coexistence, full authentication/resource closure and
-application adoption remain open. A further maintained-runtime direction must
-remain a human choice beyond the limited prototype.
+application adoption remain open. The subsequent direct human maintenance choice
+is accepted under [ADR-0231](decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md);
+it selects the conditional route beyond this limited prototype, not its binary
+or application adoption.
 
 The [concrete runtime and update proposal](research/hdfs-controlled-jdk-runtime-direction-proposal-20261027.md)
 now links the exact API/two-module manifest and actual normal protocol proof to a
 proposed immutable Java-base-plus-two-overlay bundle, trust/source delivery,
 startup refusal, requalification and whole-bundle upgrade/rollback model.
-These are reviewable maintenance requirements, not implemented distribution or
-startup/update gates. The owner's long-term runtime-direction answer is pending;
-no experimental JDK is selected as a shipping baseline.
+The owner directly accepted these maintenance requirements. Distribution,
+startup/update gates, a maintained exact baseline and actual NN/DN/ordinary
+coexistence remain unimplemented or unqualified. No experimental JDK is selected
+as a shipping baseline. [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826)
+continues the actual receiver/listener/shared-resource implementation; all source,
+credential, resource and native gates remain independent.
 
 ## Staged implementation
 

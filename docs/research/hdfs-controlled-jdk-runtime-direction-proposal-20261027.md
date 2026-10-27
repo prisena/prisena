@@ -1,3 +1,5 @@
+**Accepted direction on2026-10-27.** The owner directly answered “接受受控 Java 组合路线，继续实施（推荐）” in [the recorded answer](https://github.com/prisena/prisena/issues/839#issuecomment-6444335025). [ADR-0231](../decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md) records the conditional runtime/module maintenance policy. No shipping JDK/version or application activation is selected, and no qualification gate is waived. The complete published proposal below is preserved verbatim as review history; its then-pending statements describe that proposal revision. Current implementation/evidence belongs to [Controlled DataNode](../HDFS_CONTROLLED_DATANODE.md) and the [implementation plan](../HDFS_IMPLEMENTATION_PLAN.md).
+
 # Proposed controlled-JDK direction and update model
 
 2026-10-27. **Proposed; awaiting the owner's runtime-direction choice.** The
