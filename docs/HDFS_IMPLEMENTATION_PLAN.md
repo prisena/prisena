@@ -35,6 +35,7 @@ cluster-administration or data-file mutation role.
 | [Define HDFS Connections, mounted paths and Parquet recognition](https://github.com/prisena/prisena/issues/759) | ADR-0227 and HDFS Connections select protocol-qualified settings/native keytab/checks, bounded discovery, generic explicit Open As and fresh witness before reuse. Actual implementation/native configuration/UI gates remain open. |
 | [Choose credential confinement for HDFS reading Jobs](https://github.com/prisena/prisena/issues/812) | ADR-0228 and HDFS Reader select one Host-supervised Reader per reading Job in the same binary, private post-confinement supply, shared aggregate funding and actual exit/reap receipt. Role and Host acquisition implementation/native qualification remain open. |
 | [Choose ordinary-client coexistence for controlled DataNodes](https://github.com/prisena/prisena/issues/824) | ADR-0230 records the owner-approved independent stock/GSS listeners and ordinary-only server legacy permission; derivative implementation/positive coexistence remain open. |
+| [Choose a runtime boundary for strict DataNode GSS metadata](https://github.com/prisena/prisena/issues/830) | New source findings require a separate choice before a controlled JDK/provider seam or server MIT/JNI credential boundary is prototyped. No route, runtime adoption or relaxation is selected. |
 | [Choose the HDFS integration gates and implementation handoff](https://github.com/prisena/prisena/issues/760) | Frozen coherent source/artifact/server/native matrix and explicit dependency, implementation, application and distribution gates |
 
 [Research bounded HDFS block-vector readers and current source integration](https://github.com/prisena/prisena/issues/787) supplies the current code/client facts for the source decision. The earlier [token-only confined Worker task](https://github.com/prisena/prisena/issues/769) is outside the selected route under ADR-0224; its map disposition is not a passed proof. Accepted ADR bodies remain verbatim behind later status prefacing.
@@ -52,6 +53,26 @@ The owner directly answered “允许独立双端口，旧算法仅限普通客�
 The [coexistence analysis](research/hdfs-datanode-coexistence-analysis-20261027.md) preserves the pre-choice source findings verbatim behind its acceptance preface. The historical replacement-class GSS-only proof is unchanged and does not qualify the selected dual listener. The policy itself supplied no implementation or runtime evidence. The separately inventoried framing prerequisite below now supplies pure component code/checks; actual dual-listener/receiver wiring, lifecycle/throttlers, identity/protection and genuine positive ordinary/Prisena coexistence remain future work. No native app support follows from these components. The interrupted abnormal SASL validation stays stopped and independently unqualified.
 
 [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826) owns the exact derivative/configuration/limit freeze and finite implementation/positive evidence. It remains distinct from the blocked scoped GSS and application qualification gates.
+
+## Open server runtime metadata boundary
+
+The [exact JDK source audit](research/hdfs-jdk-gss-metadata-20261027.md)
+finds that the stock SaslServer interface cannot expose all actual identities,
+flags and protection-key type/size/role facts required by the selected policy.
+Existing key inquiries return secret-bearing objects, and a delegation getter
+can acquire extra credentials. A wrapper or configured auth-conf alone does not
+supply the missing non-exporting, non-acquiring observation.
+
+The [runtime options](research/hdfs-gss-provider-options-20261027.md) compare a
+separately named standard participant with a controlled JDK/provider metadata
+seam against a new server MIT acceptor bridge. The former changes the runtime
+artifact/update cohort; the latter adds JNI/native lifetime/loading and an
+unresolved captured-service-key handoff. Both extend the existing DataNode-only
+patch scope. [The runtime boundary choice](https://github.com/prisena/prisena/issues/830)
+is open and blocks actual GSS integration in the coexistence task. Neither route,
+prototype execution nor a policy relaxation is adopted by these source reports.
+The pure framing/local-thread prerequisites remain valid independently; no new
+positive prototype can replace or retry the interrupted validation.
 
 ## Staged implementation
 
