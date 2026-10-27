@@ -395,7 +395,7 @@ fn each_byte_finish_has_its_own_two_push_buffer_vector_family() {
     use datafusion::arrow::array::ArrayDataBuilder;
 
     let offsets = Buffer::from_slice_ref([0_i32, 1]);
-    let values = Buffer::from_slice_ref([b'x']);
+    let values = Buffer::from_slice_ref(*b"x");
     for data_type in [DataType::Utf8, DataType::Binary] {
         for arrays in [0, 1, 9, MAX_FLAT_ROWS] {
             // These are the actual two add_buffer calls made by every
