@@ -1,0 +1,89 @@
+fileType: IS_FILE
+path: ""
+length: 10
+permission { perm: 420 }
+owner: "u"
+group: "g"
+modification_time: 1
+access_time: 0
+block_replication: 1
+blocksize: 65536
+locations {
+  fileLength: 10
+  blocks {
+    b { poolId: "BP" blockId: 1 generationStamp: 1 numBytes: 4 }
+    offset: 0
+    locs {
+      id {
+        ipAddr: "127.0.0.1"
+        hostName: "localhost"
+        datanodeUuid: "dn-1"
+        xferPort: 9866
+        infoPort: 9864
+        ipcPort: 9867
+      }
+    }
+    corrupt: false
+    blockToken {
+      identifier: "public"
+      password: "\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000"
+      kind: "HDFS_BLOCK_TOKEN"
+      service: ""
+    }
+    isCached: false
+    storageTypes: DISK
+    storageIDs: "s-1"
+  }
+  blocks {
+    b { poolId: "BP" blockId: 2 generationStamp: 2 numBytes: 6 }
+    offset: 4
+    locs {
+      id {
+        ipAddr: "127.0.0.1"
+        hostName: "localhost"
+        datanodeUuid: "dn-1"
+        xferPort: 9866
+        infoPort: 9864
+        ipcPort: 9867
+      }
+    }
+    corrupt: false
+    blockToken {
+      identifier: "public"
+      password: "\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000"
+      kind: "HDFS_BLOCK_TOKEN"
+      service: ""
+    }
+    isCached: false
+    storageTypes: DISK
+    storageIDs: "s-1"
+  }
+  underConstruction: false
+  lastBlock {
+    b { poolId: "BP" blockId: 2 generationStamp: 2 numBytes: 6 }
+    offset: 4
+    locs {
+      id {
+        ipAddr: "127.0.0.1"
+        hostName: "localhost"
+        datanodeUuid: "dn-1"
+        xferPort: 9866
+        infoPort: 9864
+        ipcPort: 9867
+      }
+    }
+    corrupt: false
+    blockToken {
+      identifier: "tail-public"
+      password: "\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001"
+      kind: "HDFS_BLOCK_TOKEN"
+      service: ""
+    }
+    isCached: false
+    storageTypes: DISK
+    storageIDs: "s-1"
+  }
+  isLastBlockComplete: true
+}
+fileId: 42
+flags: 0

@@ -25,11 +25,11 @@
   "sourceFiles": [
     {
       "path": "Cargo.lock",
-      "sha256": "720ea3cb17565603b9789f2ea961c733dd135738d65119632b5c04873651f821"
+      "sha256": "4b5c71bd3e192c2cf851d0eb99ab75763da858e562e0e1ec8692a31a23bf2ab0"
     },
     {
       "path": "Cargo.toml",
-      "sha256": "a1b93dadb4f73d33b27d5f2ff2a2e6f9526ff9267f50447d5cff5664885ee0eb"
+      "sha256": "c32ec506f5c8b2431f26caf8c9635d1539c9ee6ec508a1f202d094c1c60b469a"
     },
     {
       "path": "crates/prisena-hudi/COMMIT.md",

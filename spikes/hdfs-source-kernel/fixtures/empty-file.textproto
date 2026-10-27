@@ -1,0 +1,16 @@
+fileType: IS_FILE
+path: ""
+length: 0
+permission { perm: 420 }
+owner: "u"
+group: "g"
+modification_time: 1
+access_time: 0
+block_replication: 1
+blocksize: 65536
+locations {
+  fileLength: 0
+  underConstruction: false
+  isLastBlockComplete: false
+}
+fileId: 42

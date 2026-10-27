@@ -21,6 +21,8 @@ The [execution plan](DUCKDB_PLUGIN_PLAN.md) gates source/WAL/locking, dependency
 adoption and generic database bindings before an application declaration or
 support claim. The implemented plugin contracts below remain unchanged.
 
+**Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
+
 ## What a plugin is
 
 A plugin is repository-owned and statically compiled. Its own sources are:
@@ -293,9 +295,10 @@ Generate capability. Historical private-parent real-Host and browser checks
 remain distinct from completed public-main automated checks at267f430b and
 main6fa21acf checks at984db983. Confined/functional native checks pass at paired
 source305cd0f5; a separate third cohort at that same pair passes native400×270
-presentation and normal cleanup, as recorded in the migration ledger. This
-JSON plugin does not adopt the separate official core/provider or its
-production dependency policy.
+presentation and normal cleanup, as recorded in the migration ledger. That JSON-only slice did not adopt the separate official core/provider.
+[ADR-0212](decisions/0212-adopt-inventoried-iceberg-core-and-provider.md) now
+authorizes their exact application dependency selection; the adapter still reads
+only selected JSON, and manifest/row authority remains unadmitted.
 Corrected automated raw verification passes all 23 listed commands with
 workspace at 8dc8fbb6 and the equivalent test-only a9ec61e9 follow-up explicitly
 separated. The completed 267f430b gates and f96ae523 documentation retain their
@@ -309,7 +312,7 @@ passes confined Parquet7/Iceberg2 and scoped explicit-member/raw/Parquet/
 retained-Run/same-cohort-FD/normal-Quit smoke; older full/minimum observations
 retain their original305 identity.
 
-The inventoried excluded Iceberg core/provider source under
+The inventoried Iceberg core/provider source mechanism under
 [ADR-0208](decisions/0208-normalize-checked-iceberg-records-through-inventoried-sources.md)
 contains a restricted checked Value normalizer and actual per-execution metadata
 reader injection. This source proof adds no plugin declaration or native
@@ -913,8 +916,10 @@ future readers still need that separate last-buffer-alias bridge, complete
 allocation/control/error admission and actual closed-source qualification. This
 shared prerequisite grants no application table-provider, Preview or row authority.
 Its [component verification record](research/query-retained-value-ownership-verification-20261026.md)
-keeps actual focused gates separate from pending fresh native Query and full
-application qualification.
+retains original focused-source labels. The later [application/native record](research/query-retained-value-native-verification-20261027.md)
+qualifies combined source `7393e45b` and existing production None behavior,
+including Parquet Query/Run and Hudi active metadata. Native Some/provider
+adoption, original physical W and Hudi rows remain separate.
 
 A plugin that declares Query writes no Query handler. Its legacy `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
@@ -2428,6 +2433,15 @@ and the admitted plugins, or the remedy. It describes only once: restart the
 application after rebuilding the Worker.
 
 ### Start, Hello and epochs
+
+The following is the implemented Format Worker startup. The selected,
+unimplemented [HDFS Reader role](HDFS_READER.md#bootstrap-confinement-and-loading)
+instead parses a bounded non-secret endpoint bootstrap, confines to numeric
+NN/DN TCP tuples, then proves its own role/build/nonce/epoch/bootstrap-digest
+Hello before private secret delivery. Its Host-supervised lifecycle grants no
+KDC/DNS/auth-file/scratch authority and does not change this Format Worker
+startup or S3 profile. Historical helper runs qualify neither the role nor
+its actual native library closure.
 
 The first authorized action for an entry, or an explicit Retry, spawns
 `prisena-default-worker --plugin <id> --startup-fd 198 --operation-control-fd

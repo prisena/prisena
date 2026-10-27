@@ -15,6 +15,18 @@ owns engine-specific handoff; the current [plugin guide](PLUGINS.md), under
 plugin-default resolution. [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
 replaces legacy credential sources while preserving non-secret configuration.
 
+## Planned HDFS settings extension
+
+[ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
+and [HDFS Connections](HDFS_CONNECTIONS.md) select explicit protocol-qualified
+Connection/mount variants and versioned migration beside preserved S3 data.
+Current settings remain the implemented S3 versions described below; no HDFS
+variant/migration or keytab importer is implemented by that decision. Local
+restore preserves valid vault Bindings; portable import requires native
+credential re-entry. Neither restore nor import starts remote access. Coordinate
+planned next version numbers before implementation if another change allocates
+them first; never reinterpret existing S3 fields or reset future documents.
+
 ## Scope, domains and timing
 
 One application-wide native document supplies all Windows. There are no source-,

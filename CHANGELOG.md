@@ -10,9 +10,26 @@ interfaces are still experimental.
   empty schemas and final IPC encoding, while preserving source shutdown and
   final verification order. The optional shared SDK handoff and focused component
   checks are recorded in [the verification record](docs/research/query-retained-value-ownership-verification-20261026.md);
-  fresh native Query and full application acceptance remain pending. Shared
+  fresh combined-source application checks and scoped native Parquet Query/Hudi
+  metadata regression pass at `7393e45b` ([record](docs/research/query-retained-value-native-verification-20261027.md)).
+  Production guards remain None; native Some/physical W and Hudi rows remain separate. Shared
   binding now borrows the exact Task Arc for Weak identity; settlement preserves
   payload-before-payment cleanup even if its first source stop unwinds.
+
+- Revalidate Iceberg dependency compatibility at exact main2e source7c with new
+  application, four independent-mode and artifact gates,11 compatibility tests
+  and fresh scoped native checks on the newly bound Saved app. Preserve earlier
+  failed/partial results and record the separate Avro First rows Document
+  supplement; minimum Raw scrolling remains unobserved. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27).
+
+- Complete Iceberg dependency compatibility after source8d synchronization with
+  main: retain both parent identity/edge sets, execute the full affected matrix,
+  qualify new source/artifacts/backend, and verify the new ordinary app through
+  confined tests and fresh five-format/cancel/revision/appearance/minimum-window/
+  resource-release/normal-Quit checks. Closed unchanged harness results retain
+  explicit original-source equivalence. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
 
 - Add the intermediate local `paimon` metadata plugin through the generic
   declaration, development selection, generated wire requests and retained
@@ -103,6 +120,16 @@ interfaces are still experimental.
   positions and their original range lease. Implementation and verification
   status are recorded in the [range proof](docs/research/delta-held-range-reader-proof-20261025.md);
   production remains None/metadata-only without complete P/W or Rows admission.
+
+- Select the owner-approved inventoried official Iceberg core/provider through
+  exact root Git identities and source patches (ADR-0212), retaining all previous
+  external identities and adding 56 registry plus three path packages. Current
+  Rust/engine/source pins stay unchanged. Frozen `e44b5a73` passes compiler,
+  strict/selection, source-bound Complete/backend artifacts and fresh scoped
+  native compatibility on the qualified new app pair, including cancellation,
+  revision recovery, appearance/400×270 and source-FD/normal-Quit checks.
+  Format constructor/source/P-C/W and row admission remain separate. Iceberg
+  still reads selected JSON only; no row/source/default-product capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
 
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and

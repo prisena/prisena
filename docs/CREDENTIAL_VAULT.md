@@ -13,23 +13,13 @@ describe the new vault backend.
 
 ## HDFS credential policy — approved, not implemented
 
-[ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) records
-native import of a bounded keytab copy into the vault, bound to one explicit
-principal. Host-local Kerberos acquisition produces a separate HDFS token for
-each reading Job or Host access operation; the intended Worker receives only
-token material and fixed validity. Runtime tokens/TGTs are not persisted, and
-external-cache/password login is outside the first source scope. Actual expiry,
-non-refreshing Generations, lock/revocation and best-effort server cleanup follow
-that record. The current resolvers, native input and Worker protocol do not yet
-implement this policy; source/cipher/proof/native gates remain required in the
-[HDFS map](https://github.com/prisena/prisena/issues/752). Existing AWS behavior,
-vault protection, storage limits and engine pin are unchanged.
+[ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), accepted through the owner's direct reply on 2026-10-27, preserves [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) clauses 1–2: native bounded keytab-copy import into the vault, explicit principal and exact Binding/Connection Revision, existing payload/metadata limits and AWS compatibility. Its import location is not a live source; external-cache/password login remains outside scope. Existing SQLCipher/rusqlite, protection and storage policies remain unchanged.
 
-The owner-authorized [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
-used synthetic keytabs and Host-issued exact service credentials outside the
-application. Those credentials include session keys and change the proposed
-Worker boundary. The prototype does not import keytabs into the vault, replace
-ADR-0221 or qualify its process-global, file-backed configuration for production.
+For each reading Job or Host access operation, the selected route uses the original Binding for Host-owned explicit KDC and MEMORY-keytab/TGT acquisition. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an unimplemented single-Job Reader role in the same Worker binary as the private recipient of finite exact NN/DN service credentials and frozen validity. Supply follows actual endpoint confinement and role Hello, and binds source/Job/Revision/Binding, both Format Worker and Reader epochs, current readiness, Generation and every client/service/validity member. The set contains secret session keys; the Format Worker receives only bounded ranges and Host-correlated completion, never HDFS tickets/keys/block tokens. A Host-only operation keeps its original Access Lease correlation. No Reader keytab/TGT/KDC/default identity acquisition, WebView secret or persisted runtime credential set/TGT/cache is granted. New or renewed sets require another Generation; no silent refresh or fallback is permitted.
+
+Vault lock stops later acquisition without recalling already issued material. Connection edits do not retarget retained Sessions; cancellation/revocation reject late supply and preserve retained evidence. Reader cleanup stops/joins payload and final-control work and retires native owners; successful publication additionally needs Host-confirmed actual Reader exit/reap/copy cleanup and an exact final receipt. Returned value aliases remain funded after reap. Cleanup makes no per-ticket server-cancellation or byte-erasure promise. Issuer expiry and local validity remain distinct. Service credentials carry no cryptographic Job/path restriction, and separate block-token checks do not automatically bind their owner to the GSS peer.
+
+Current vault resolvers, native input and Worker material still implement AWS static/anonymous for S3, not this policy. The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) used synthetic keytabs outside the application and does not qualify its process-global file-backed configuration for production. Immutable per-owner configuration, all GSS paths, private transport, actual expiry/drain and source/account/native gates remain in the [HDFS plan](HDFS_IMPLEMENTATION_PLAN.md). The controlled DN cohort requires operator installation and shared-client qualification; [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the narrow20-only algorithm policy, while its coherent qualification remains open. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) selects source authority/validation and finite budgets; source qualification remains open. [HDFS Connections](HDFS_CONNECTIONS.md) and ADR-0227 select safe native keytab/principal/configuration flows; their implementation/native tests and integration handoff remain open. Reader confinement/transport/aggregate funding and [Host acquisition](https://github.com/prisena/prisena/issues/814) require actual qualification; the existing S3 network profile does not prove Reader no-KDC behavior. No root dependency or application HDFS support is adopted here.
 
 ## Using saved credentials
 
