@@ -1779,34 +1779,13 @@ mod tests {
         root: &Path,
         metadata: Option<&Path>,
     ) -> AdapterSourceAuthority {
-        static NEXT_BINDING_TICKET: std::sync::atomic::AtomicU64 =
-            std::sync::atomic::AtomicU64::new(1);
-        let ticket = format!(
-            "{:032x}",
-            NEXT_BINDING_TICKET.fetch_add(1, Ordering::Relaxed)
-        );
-        crate::descriptor_lane::tests::send(
-            host,
-            ticket.as_bytes(),
-            &[std::os::fd::AsFd::as_fd(file)],
-        );
+        let form = if metadata.is_some() {
+            LocalSourceForm::TableRootWithMetadata
+        } else {
+            LocalSourceForm::TableRoot
+        };
         AdapterSourceAuthority::decode(
-            SourceAuthority {
-                source_reference: Some(reference.into()),
-                scope: Some(source_authority::Scope::Local(LocalSourceAuthority {
-                    form: if metadata.is_some() {
-                        LocalSourceForm::TableRootWithMetadata as i32
-                    } else {
-                        LocalSourceForm::TableRoot as i32
-                    },
-                    canonical_path: root.as_os_str().as_bytes().to_vec(),
-                    canonical_metadata_path: metadata
-                        .map(|p| p.as_os_str().as_bytes().to_vec())
-                        .unwrap_or_default(),
-                    descriptor_ticket: Some(ticket),
-                    sandbox_extension: None,
-                })),
-            },
+            local_file(host, reference, form, root, metadata, file),
             inbox,
         )
         .unwrap()
@@ -1816,9 +1795,40 @@ mod tests {
         std::fs::read_dir("/dev/fd")
             .unwrap()
             .filter_map(Result::ok)
-            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
-            .filter(|m| (m.dev(), m.ino()) == id)
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<libc::c_int>().ok())
+            .filter_map(|fd| {
+                let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+                // SAFETY: fstat borrows the enumerated descriptor and writes stat on success.
+                // A descriptor closed during enumeration is skipped; none is owned or closed.
+                if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0 {
+                    // SAFETY: successful fstat initialized the complete stat value.
+                    Some(unsafe { stat.assume_init() })
+                } else {
+                    None
+                }
+            })
+            .filter(|stat| stat.st_dev == id.0 as libc::dev_t && stat.st_ino == id.1 as libc::ino_t)
             .count()
+    }
+    #[test]
+    fn held_inode_count_tracks_real_directory_fds_and_ignores_another_inode() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let metadata = std::fs::metadata(root.path()).unwrap();
+        let other_metadata = std::fs::metadata(other.path()).unwrap();
+        let unrelated = File::open(other.path()).unwrap();
+        assert_eq!(held_inode_count(&metadata), 0);
+        let original = File::open(root.path()).unwrap();
+        assert_eq!(held_inode_count(&metadata), 1);
+        let duplicate = original.try_clone().unwrap();
+        assert_eq!(held_inode_count(&metadata), 2);
+        drop(original);
+        assert_eq!(held_inode_count(&metadata), 1);
+        drop(duplicate);
+        assert_eq!(held_inode_count(&metadata), 0);
+        assert_eq!(held_inode_count(&other_metadata), 1);
+        drop(unrelated);
+        assert_eq!(held_inode_count(&other_metadata), 0);
     }
     #[test]
     fn current_table_binding_accepts_same_and_duplicated_held_directory_without_member_opens() {
@@ -1984,6 +1994,32 @@ mod tests {
             Err(AdapterSourceAccessError::Released)
         );
         assert_eq!(held_inode_count(&old_metadata), before_release - 1);
+    }
+    #[test]
+    fn current_table_binding_does_not_retain_grant_descriptors_past_release() {
+        let (host, inbox) = lane();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let root_file = File::open(&root).unwrap();
+        let metadata = root_file.metadata().unwrap();
+        let baseline = held_inode_count(&metadata);
+        let original =
+            table_grant_from_held(&host, &inbox, &root_file, "released-binding", &root, None);
+        let current =
+            table_grant_from_held(&host, &inbox, &root_file, "released-binding", &root, None);
+        let stale_original = original.clone();
+        let stale_current = current.clone();
+        assert_eq!(held_inode_count(&metadata), baseline + 2);
+        assert_eq!(original.require_same_local_table_target(&current), Ok(()));
+        assert_eq!(held_inode_count(&metadata), baseline + 2);
+        original.release();
+        current.release();
+        assert_eq!(held_inode_count(&metadata), baseline);
+        assert_eq!(
+            stale_original.require_same_local_table_target(&stale_current),
+            Err(AdapterSourceAccessError::Released)
+        );
+        assert_eq!(held_inode_count(&metadata), baseline);
     }
 }
 

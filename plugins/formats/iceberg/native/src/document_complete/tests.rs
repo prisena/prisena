@@ -125,6 +125,7 @@ fn overview() -> DocumentOverviewV1 {
         warnings: vec![],
         query_columns: vec![],
         query_tables: vec![],
+        query_catalog: None,
     }
 }
 fn table(page: &Page) -> &Block {
@@ -456,6 +457,12 @@ fn invalid_overview_is_a_pure_prior_refusal_and_fixed_output_limit_is_explicit()
     let mut v = overview();
     v.source_name.clear();
     assert_eq!(quote_open(&f, &v), Err(Refusal::Overview));
+    let mut catalog = overview();
+    catalog.query_catalog = Some(prisena_model::document::DocumentQueryCatalogV1 {
+        tables: Vec::new(),
+        default_table: None,
+    });
+    assert_eq!(quote_open(&f, &catalog), Err(Refusal::Overview));
     let mut b = Budget::default();
     b.text(MAX_ENCODED_BYTES).unwrap();
     assert_eq!(b.finish(), Err(Refusal::EncodedLimit));

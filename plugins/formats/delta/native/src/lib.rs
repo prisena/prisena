@@ -544,6 +544,7 @@ impl DeltaFunctions for DeltaAdapter {
             warnings: vec![WARNING.into()],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         // The P7 guard precedes the model: it covers new navigation and drops
         // only after the complete model, including every error-unwind path.
@@ -631,7 +632,7 @@ impl DeltaFunctions for DeltaAdapter {
         context.report_timing(WorkerTimingStage::OpenDocument, document_started.elapsed());
         context.report_progress("publish", 1, Some(1));
         Ok(AdapterResult {
-            private_result,
+            private_result: private_result.into(),
             published_session_id: Some(id),
             query_run: None,
             generation_result: None,

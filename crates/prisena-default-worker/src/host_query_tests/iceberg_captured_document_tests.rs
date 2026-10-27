@@ -32,6 +32,7 @@ fn overview(source: &CompleteSource) -> DocumentOverviewV1 {
         ],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     }
 }
 fn bind_overview(

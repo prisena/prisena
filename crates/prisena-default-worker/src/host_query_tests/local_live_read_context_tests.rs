@@ -644,7 +644,7 @@ impl DefaultFormatAdapter for LocalAdapter {
         }
         // Mint this fixture's new output while all original source/Arrow
         // payments still cover the existing frame and its producing values.
-        let private_result = local_fixture_payload(&context, &frame)?;
+        let private_result = crate::host_query_tests::mint_test_local_reply(&context, &frame)?;
         drop(frame);
         drop(batches);
         drop(stop);

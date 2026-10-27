@@ -21,14 +21,17 @@ use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentBytesRequestV1, DocumentBytesWindowV1,
     DocumentError, DocumentOutlineResultV1, DocumentOverviewV1, DocumentPageResultV1,
-    DocumentQueryTableV1, DocumentRowsAnnotation, DocumentRowsColumn, DocumentRowsHeaderV1,
-    DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1, MAX_COLUMNS_HINT,
-    MAX_LABEL_BYTES, MAX_QUERY_TABLES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES,
-    MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
+    DocumentQueryCatalogTableV1, DocumentQueryCatalogV1, DocumentQueryTableV1,
+    DocumentRowsAnnotation, DocumentRowsColumn, DocumentRowsHeaderV1, DocumentRowsRequestV1,
+    DocumentRowsUnavailable, InspectionDocumentV1, MAX_COLUMNS_HINT, MAX_LABEL_BYTES,
+    MAX_QUERY_CATALOG_COLUMNS, MAX_QUERY_CATALOG_HINT_BYTES, MAX_QUERY_CATALOG_TABLES,
+    MAX_QUERY_COLUMN_PATH_SEGMENTS, MAX_QUERY_TABLES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS,
+    MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
+    QueryColumnPathV1, QueryRelationV1, valid_query_identifier,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
-use crate::adapter::MetadataTable;
+use crate::adapter::{MetadataTable, SchemaQueryTable};
 use crate::plugin_support::{decode, encode};
 use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
@@ -88,6 +91,94 @@ pub fn query_tables(tables: &[MetadataTable]) -> Vec<DocumentQueryTableV1> {
             columns: query_columns(&table.provider.schema()),
         })
         .collect()
+}
+
+/// Derive exact component hints from the same admitted providers registered by
+/// Query. Every limit is a refusal; no callable catalog or path is truncated.
+pub fn query_catalog(
+    tables: &[SchemaQueryTable],
+    default_table: Option<QueryRelationV1>,
+) -> Result<DocumentQueryCatalogV1, AdapterFailure> {
+    fn refused() -> AdapterFailure {
+        AdapterFailure::new(
+            "invalidQueryCatalog",
+            "query catalog exceeds its declared bounds",
+        )
+    }
+    fn charge(value: &str, bytes: &mut usize) -> Result<(), AdapterFailure> {
+        if !valid_query_identifier(value) {
+            return Err(refused());
+        }
+        *bytes = bytes
+            .checked_add(value.len())
+            .filter(|sum| *sum <= MAX_QUERY_CATALOG_HINT_BYTES)
+            .ok_or_else(refused)?;
+        Ok(())
+    }
+    fn walk(
+        fields: &Fields,
+        prefix: &mut Vec<String>,
+        columns: &mut Vec<QueryColumnPathV1>,
+        total: &mut usize,
+        bytes: &mut usize,
+    ) -> Result<(), AdapterFailure> {
+        for field in fields {
+            if prefix.len() == MAX_QUERY_COLUMN_PATH_SEGMENTS || *total == MAX_QUERY_CATALOG_COLUMNS
+            {
+                return Err(refused());
+            }
+            for segment in prefix
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once(field.name().as_str()))
+            {
+                charge(segment, bytes)?;
+            }
+            prefix.push(field.name().clone());
+            columns.push(QueryColumnPathV1 {
+                segments: prefix.clone(),
+            });
+            *total += 1;
+            if let DataType::Struct(members) = field.data_type() {
+                walk(members, prefix, columns, total, bytes)?;
+            }
+            prefix.pop();
+        }
+        Ok(())
+    }
+    if tables.len() > MAX_QUERY_CATALOG_TABLES {
+        return Err(refused());
+    }
+    let mut catalog = DocumentQueryCatalogV1 {
+        tables: Vec::with_capacity(tables.len()),
+        default_table,
+    };
+    let (mut bytes, mut total) = (0, 0);
+    if let Some(default) = &catalog.default_table {
+        charge(&default.schema, &mut bytes)?;
+        charge(&default.table, &mut bytes)?;
+    }
+    for table in tables {
+        charge(&table.schema, &mut bytes)?;
+        charge(&table.table, &mut bytes)?;
+        let mut columns = Vec::new();
+        walk(
+            table.provider.schema().fields(),
+            &mut Vec::new(),
+            &mut columns,
+            &mut total,
+            &mut bytes,
+        )?;
+        catalog.tables.push(DocumentQueryCatalogTableV1 {
+            relation: QueryRelationV1 {
+                schema: table.schema.clone(),
+                table: table.table.clone(),
+            },
+            columns,
+        });
+    }
+    catalog.validate().map_err(invalid)?;
+    Ok(catalog)
 }
 
 /// Truncate source text at a UTF-8 boundary, marking a cut with an ellipsis.
@@ -606,6 +697,60 @@ mod tests {
     use crate::tabular_frame::decode_frame;
 
     #[test]
+    fn database_catalog_hints_keep_raw_paths_and_never_truncate() {
+        use datafusion::datasource::MemTable;
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("a.b", DataType::Utf8, true),
+            Field::new(
+                "a",
+                DataType::Struct(Fields::from(vec![Field::new("b", DataType::Int64, true)])),
+                true,
+            ),
+        ]));
+        let provider = Arc::new(MemTable::try_new(schema, vec![vec![]]).unwrap());
+        let table = |index: usize| SchemaQueryTable {
+            schema: "模式.\"".into(),
+            table: format!("table{index}"),
+            provider: provider.clone(),
+        };
+        let catalog = query_catalog(&[table(0)], None).unwrap();
+        assert_eq!(
+            catalog.tables[0]
+                .columns
+                .iter()
+                .map(|column| column.segments.clone())
+                .collect::<Vec<_>>(),
+            [
+                vec!["a.b".to_owned()],
+                vec!["a".into()],
+                vec!["a".into(), "b".into()]
+            ]
+        );
+        assert!(query_catalog(&[], None).unwrap().tables.is_empty());
+        assert!(
+            query_catalog(
+                &[table(0)],
+                Some(QueryRelationV1 {
+                    schema: "missing".into(),
+                    table: "table0".into()
+                })
+            )
+            .is_err()
+        );
+        assert!(
+            query_catalog(
+                &(0..MAX_QUERY_CATALOG_TABLES + 1)
+                    .map(table)
+                    .collect::<Vec<_>>(),
+                None
+            )
+            .is_err()
+        );
+        assert!(query_catalog(&[table(0), table(0)], None).is_err());
+    }
+
+    #[test]
     fn query_columns_name_fields_and_struct_members_as_sql_reads_them() {
         let address = DataType::Struct(Fields::from(vec![
             Field::new("city", DataType::Utf8, true),
@@ -744,6 +889,7 @@ mod tests {
             warnings: Vec::new(),
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         }
     }
 

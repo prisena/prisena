@@ -309,12 +309,13 @@
       "type": "string"
     },
     "tables": {
-      "description": "The Session tables the statement's plan reads, subqueries included: `data` first when it reads it, then the tables beside it in the order the plugin registers them. Empty when it reads none, such as `SELECT 1` or a read of `information_schema` alone.",
+      "description": "Opaque labels for the registered source relations the actual plan reads, subqueries included. Legacy names remain bare; database labels quote each schema/table component. Empty when no registered source is read.",
       "items": {
-        "pattern": "^[a-z][a-z0-9_]{0,63}$",
+        "maxLength": 4101,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
         "type": "string"
       },
-      "maxItems": 17,
+      "maxItems": 256,
       "type": "array"
     },
     "targetRevision": {

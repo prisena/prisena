@@ -1,52 +1,77 @@
-# Hudi properties-only native plugin
+# Hudi active-metadata native plugin
 
-This is the H2b properties-only implementation source. It is selected by
+This is the H2e local active-metadata Open source, selected by
 `build-configs/hudi-development.json`; the default application remains Parquet.
-Automated and native acceptance are recorded separately in the Hudi execution
-plan. This crate grants no Hudi row support.
+The [Hudi execution plan](../../../../docs/HUDI_PLUGIN_PLAN.md) separates
+implementation, exact-source automated/native acceptance and unfinished COW/MOR
+row stages. This crate currently supplies no Hudi Preview, Query or Generate.
 
-The plugin opens only the literal `.hoodie/hoodie.properties` below
-one Host-delivered local TableRoot. Property values never select paths or grant
-access. The SDK performs descriptor-relative no-follow opening and final source
-verification. Missing, symlinked or special members are subject to the existing
-SDK/native refusal; this source has not independently run those native gates.
+Open starts from the literal `.hoodie/hoodie.properties` below one
+Host-delivered local TableRoot. Property values never select paths or grant
+access. For exact declared version/layout pairs 6/1, 8/2 and 9/2, it also
+captures a complete bounded immediate active namespace: fixed `.hoodie` for
+layout 1, or fixed `.hoodie/timeline` for layout 2 with an absent/default
+`hoodie.timeline.path`. Other declarations remain labelled properties-only.
+Layout-2 absence is proven by the successful parent listing before capture;
+actual SDK I/O failures propagate without an alternate path.
 
-The preparation declares only Open, with Open/recognize Functions. The current
-declaration contract requires a metadata Function before `metadataPreview` can
-be declared; this inline slice supplies no such deferred callback. Its Open
-Document still carries every properties inspection page. All pages are inline:
-an Overview, 16-occurrence Properties windows and 8 KiB original-byte windows. Every original window carries its complete
-hex Code and Bytes view without a later read. Long/control decoded values are
-retained as Code or explicitly labelled decoded UTF-8 hex on their Properties
-page. Duplicate occurrences, original source intervals and last-key precedence
-remain visible. No checksum, timeline, schema, snapshot, active-file inventory
-or table row count is validated; Preview, Query and Generate are unavailable.
+The SDK owns descriptor-relative no-follow opening, source observations and
+final verification. Every original name, listing ordinal, native kind and
+observed length is retained; basename UTF-8 hex preserves exact spelling.
+Requested/completion/action/state labels describe filenames. They do not reduce
+transitions, infer completion from modification time or admit a snapshot.
+Canonical instant-file payloads are captured as raw bytes. Unknown noncanonical
+payloads, archived history and data/log contents remain unread.
 
-The original Open CaptureRuntime prepays the leaf's source-derived requested
-storage quote, a pure source-error quote and the closed Document's bounded
-construction/validation/encoding quote. Final capacity audit, Required source
-verification, capture seal and covered Session publication follow the existing
-SDK sequence. These component allowances are not RSS or a complete native-C
-proof. The error quote names two bounded AdapterFailure owners (the returned
-error and the SDK's cached first-failure clone), their protocol-bounded
-code/subject/diagnostic buffers, and one fixed-capacity Unicode-offset temporary.
-The source-error allowance is derived from these families rather than a fixed
-KiB margin. This avoids inventing a retained-projection context absent from
-current main's API.
+Finite capture bounds are 64 KiB properties, 128 retained active entries,
+255 UTF-8 bytes per name and 32,640 aggregate name bytes, 32 KiB per canonical
+payload and 128 KiB aggregate payload bytes. SDK raw-listing work additionally
+counts `.` and `..`. At most two Discovery listings, 129 held members and
+134 descriptor slots including temporary traversal fit the declared source
+policy; metadata-source reads are at most 192 KiB. The combined retained
+allowance is 2 MiB. Joint limits can refuse an input before its individual
+maximum; none of these allowances is an RSS or whole-process bound.
 
-Current main reserves the Job's finite result allowance before invoking its
-adapter. Before publication, the producer checks that allowance and converts the
-encoded Vec through a boxed slice, removing spare capacity under original
-Document working admission. Its complete returned allocation then fits the
-framework's existing reservation and moves into PreparedResult. The inline model
-has already dropped when Document working admission closes for capture seal.
-No Open Job/runtime is retained in the Session or response. Source components
-and the framework result pool remain separate accounts; neither claims RSS or
-total native C. Actual Host/result settlement/lifetime tests remain required.
+Only Open/recognize Functions are declared. The declaration contract requires
+a metadata Function before `metadataPreview` can be declared; this inline slice
+has no deferred metadata callback. Its Inspection Document carries Overview,
+16-occurrence Properties windows, 16-entry active-namespace windows and at most
+8 KiB original bytes per raw window. Each raw window includes complete hex Code
+and Bytes with its original file offset, without a later source read. Empty
+canonical members retain a zero-byte window. Long/control decoded property
+values use Code or labelled decoded UTF-8 hex; duplicate occurrences, original
+source intervals and last-key precedence remain visible. Original lengths beyond
+the model's exact numeric display range remain explicitly labelled with their
+exact decimal value. No checksum, payload/schema semantics, valid table,
+snapshot, active-file inventory or logical row count is established.
 
-No generated declaration is hand-written. Registration comes from the normal
-plugin generator and the one Worker feature/dependency. Run the parser/native
-units, standard affected repository checks, conformance and real confined/native
-Open/retirement tests. Record actual results in the Hudi execution plan rather
-than treating implementation or parser tests as native evidence. Default
-Parquet and the canonical Parquet fixture are unaffected.
+Completed canonical payloads are Required; pending payloads and namespace
+observations are Discovery. The original final capture fence verifies both;
+following publication only Required members are rechecked. The metadata Revision
+binds properties, namespace/member witnesses and exact selected bytes; it is not
+a snapshot identity. All retained inspection pages stay unchanged after source
+mutation. Open Latest captures a separate Session and new witness-bound Revision.
+
+The original Open CaptureRuntime prepays leaf parsing, source/listing work,
+owned names/raw payloads, bounded errors and Document construction/validation/
+encoding before those constructors. The error quote covers the returned and
+SDK-cached first-failure owners, their protocol-bounded strings and the finite
+Unicode-offset temporary. Capacity audit, covered-session preparation, Required
+source verification, capture seal and Session publication retain the SDK's
+ordering. Source components and result storage remain separate accounts.
+
+The framework reserves the Job's finite result allowance before adapter entry.
+Before publication, the producer checks that allowance and converts the encoded
+Vec through a boxed slice, removing spare capacity under the original Document
+working admission. The entire returned allocation fits that existing reservation
+and moves into PreparedResult. The inline Document has dropped before its
+working admission closes for seal. No Open Job/runtime is retained in the
+Session or response merely to extend a payment.
+
+Registration comes from the ordinary plugin generator and one Worker feature/
+dependency; generated declarations are never hand-written. Run native/leaf units,
+strict checks, registration/wire/selection gates, Host conformance and actual
+confined/native Open, refusal, source-change, cancel/recovery and retirement
+checks. Record source/artifact-bound results in the plan; parser tests and older
+properties-only acceptance do not qualify a changed native source. Keep ordinary
+Parquet regression checks and canonical fixtures intact.

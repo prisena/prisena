@@ -1,0 +1,48 @@
+{
+  "scope": "finite one-operation-process native GSS proof; no application source adoption",
+  "archiveSha256": "8fd181084003308224efddf737417832186839ce2882d2468ddad0114cfb3551",
+  "patchSha256": "47c8d9e33232671b55290f74d7622af49fe8008aa39144453e2a5bce6c9c84a8",
+  "changedFiles": [
+    {
+      "path": "src/client.rs",
+      "originalSha256": "2044dc3d1aadaa118840b8006ea6af021c76f3dd3dbe8542f4c00bd3632ceb70",
+      "modifiedSha256": "b426273903ec8ef49317fc4b2e2354921c2c3da7e8a88fe3dec915bde8cf9a37"
+    },
+    {
+      "path": "src/hdfs/block_reader.rs",
+      "originalSha256": "08a566a1dcf4eb01b4f0a0b7d8b8c6a102b975c10fcf51d84858b7098b613f41",
+      "modifiedSha256": "1ba576d861b647cd639b9580fa3d56a74fa9397fe6e6e462b53881019a3cfa10"
+    },
+    {
+      "path": "src/hdfs/connection.rs",
+      "originalSha256": "aaf7dfbbb3e7b42d26c65b0035685d13436dfed0208bd35911ad91f3cf83e947",
+      "modifiedSha256": "be79f33f72a1c4dad05bb269758438e64b84e8ec64206f1be4492f53126eb7aa"
+    },
+    {
+      "path": "src/lib.rs",
+      "originalSha256": "a06f0e18f74d0c9f1a737b5fc39b71a0a19367024dc6a3e631a2d70034f8c12a",
+      "modifiedSha256": "8490310ff8a133a9bf6fb912abe57346de05e15dda8388f967854940f8ae5390"
+    },
+    {
+      "path": "src/security/gssapi.rs",
+      "originalSha256": "2e6bdee7c0f35901cfc74df6f4883f8e455ba033a6d6dd952975931459a700af",
+      "modifiedSha256": "1186d424a3669ba95e9a55ff1253331f1e4f464142a6a872b227b8dc136776b4"
+    },
+    {
+      "path": "src/security/mod.rs",
+      "originalSha256": "c5acf1898ff148a35a71329c2d2324daabf493b4b99f959a7d13ff4f7f9bdfab",
+      "modifiedSha256": "7c3d276ae69bc79cd0704746b5916dded677458cb9f0e9cdbf61fb34650b7360"
+    },
+    {
+      "path": "src/security/sasl.rs",
+      "originalSha256": "0c27a6d1b7794404f8022c7f236ba0399e4cd3c28bd5a5b03f060b098dca2152",
+      "modifiedSha256": "066b1f7fdfabc3f273789354638cc9edf0c0835671fe5233945719f896a890cf"
+    },
+    {
+      "path": "src/security/proof.rs",
+      "originalSha256": null,
+      "modifiedSha256": "033fdd64430a0ad0377e62621c7487a4351f3ca74ccef9ceab12a6b6aa405fc8"
+    }
+  ],
+  "originalManifestsAndLicenses": "unchanged"
+}

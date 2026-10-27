@@ -54,7 +54,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); scoped metadata native acceptance is recorded in [the Paimon plan](PAIMON_PLUGIN_PLAN.md); row stages remain required |
 | `delta` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`build-configs/delta-development.json`); ordinary rows implemented but uncompiled/unqualified |
 | `iceberg` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`iceberg-development.json`); Complete/ordinary row sources are implemented but uncompiled/unqualified. Labelled JSON compatibility remains. Existing confined/functional/minimum/native acceptance covers selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption, and the full read-only plugin remains unfinished |
-| `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only development (`build-configs/hudi-development.json`); scoped native qualification at `c64fb874` is recorded in [the Hudi plan](HUDI_PLUGIN_PLAN.md); no table validity, timeline, snapshot, Preview, Query or Generate |
+| `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
 
 Delta/Iceberg local detail has a finite contract: historical Delta CDF rows,
 table-member Page detail, stored Bytes, physical Preview, ORC/Avro child detail
@@ -80,13 +80,40 @@ the Worker's catalog tests), not with extra repository plugins.
 Hudi has an approved local read-only development scope under
 [ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md).
 Its [separate plan](HUDI_PLUGIN_PLAN.md) covers Open, inspection and COW/MOR
-snapshot Preview/Query through this same interface. The current Open-only source
-captures the literal `.hoodie/hoodie.properties` under a local TableRoot and
-preserves decoded duplicate occurrences and original source windows. All pages
-arrive inline, so there are no retained/live callbacks or metadata-preview
-Function. Scoped properties-only application/native qualification at `c64fb874`
-is recorded in the [native record](research/hudi-properties-native-verification-20261026.md). This intermediate source
-establishes no valid Hudi table or snapshot and does not complete the goal.
+snapshot Preview/Query through this same interface. The Open-only source captures
+the literal `.hoodie/hoodie.properties` under a local TableRoot and preserves
+decoded duplicate occurrences and original source windows. For exact declared
+version/layout pairs 6/1, 8/2 and 9/2 it additionally captures the complete bounded
+immediate active namespace: fixed `.hoodie` for layout 1, or fixed
+`.hoodie/timeline` for layout 2 with an absent/default `hoodie.timeline.path`.
+Other declarations remain properties-only; property paths never direct I/O.
+Layout-2 absence is established from the successful parent listing.
+
+Each active namespace has at most 128 retained entries, 255 UTF-8 bytes per name
+and 32,640 aggregate name bytes; SDK raw-work bounds also count `.` and `..`.
+Every name, native kind and original listing ordinal is retained, with basename
+UTF-8 hex for exact evidence. Canonical instant files have at most 32 KiB each
+and 128 KiB total captured raw payload; unknown noncanonical payloads are unread.
+Properties remain bounded by 64 KiB. There are at most two Discovery listings,
+129 held members, 134 descriptor slots including temporary traversal, 192 KiB
+metadata reads and a 2 MiB combined retained allowance. SDK source/listing work,
+leaf parsing, owned names, Document/encoder and bounded errors have original
+prior component reservations; these are not process RSS bounds. Filename states
+are declarations, without transition reduction or legacy mtime interpretation.
+
+Completed canonical payloads are Required; pending payloads and namespace
+observations are Discovery. The original final capture fence verifies both;
+after publication only Required members are rechecked. A metadata Revision binds
+properties, observed namespaces/member witnesses and exact selected raw bytes;
+it is not a snapshot identity. All pages arrive inline, with 16 names and at
+most 8 KiB original raw bytes per window, so there are no retained/live callbacks
+or metadata-preview Function. Scoped properties-only application/native
+qualification at `c64fb874` is recorded in the
+[native record](research/hudi-properties-native-verification-20261026.md).
+The active capture has separate exact-source confined and paired native
+qualification at `4fc02769` in the [active-metadata record](research/hudi-active-metadata-native-verification-20261027.md);
+that older record does not qualify it. No archived history, payload semantics,
+schema, file-slice recipe, valid table or snapshot is established.
 
 Local read-only Delta Lake and Iceberg development plugins are approved under
 [ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md).
@@ -542,6 +569,7 @@ nothing else but its native crate, `native/`, its optional wire crate,
 | `generator` | `{entry, moduleExport}`: a `.ts` file under the plugin's `generator/` (`generator/parquet.ts`), present exactly when `generate` is declared; one Generator per format |
 | `messages` | Optional `{entry, moduleExport}`: a `.ts` file under the plugin's `i18n/` (`i18n/en.ts`) exporting the plugin's own message catalog, merged into the application's when the plugin is selected; the declaration's own keys (`open.label` and the rest) may be in it |
 | `querySettings` | Optional, requires `query`: 1–16 switches the plugin adds to the Query Engine domain, each `{key, kind: "boolean", displayName, default, label, description, note?, engineKeys}`. `key` is a lower-camel identifier the engine does not own (`memoryLimitMib`, `diskSpill`, `executorThreads`, `targetPartitions`, `batchSize`), stored as `queryEngine.<key>`; `displayName` is the English name its Query declaration states; the message keys are the application's or the plugin's own; `engineKeys` are 1–8 DataFusion configuration keys (`datafusion.execution.parquet.pushdown_filters`) the shared executor assigns the value. Plugins that declare one key declare it identically |
+| `queryTableLayout` | Optional closed native layout: `dataWithMetadata` (default) or `schemaQualified` (requires `query`). The latter generates a `QueryBinding` callback and disables the engine's virtual `information_schema` before constructing the actual Query context |
 | `levels` | Optional, 1–4 structural levels of the plugin's documents in palette-slot order, each `{id, icons}`: a lower-camel `id` a table column's `level` names, and 1–32 bound Workbench icons the level's pages, cards, crumbs and Outline rows name. The first level is drawn in the slot `level-1` (`--level-1`), and so on; the target's `open.icon` is the file and no level's. Across plugins an id or an icon takes one slot. Parquet declares `rowGroup`, `columnChunk` and `page` |
 | `native.adapter` | The adapter struct at the root of the native crate `native/` (package `prisena-plugin-<id>`), whose `src/lib.rs` defines it and includes the generated `declaration.generated.rs` |
 
@@ -658,7 +686,7 @@ it (`page-introspect` is `page_introspect`), whose signature its class decides:
 | --- | --- | --- |
 | `open`, `liveRead`, `generation` | `fn <name>(&self, job: AdapterJob, context: JobExecutionContext) -> Result<AdapterResult, AdapterFailure>` | Decode the private request and serve the Job; return an `AdapterResult` (private bytes, an optional published Session, an optional generation envelope) or an `AdapterFailure` code and subject. A generation method exists only with the `generate` feature |
 | `retainedProjection` | `fn <name>(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>` | Answer one zero-source-I/O projection of a retained Session |
-| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>` | Bind one retained Session as a DataFusion table for one Query Job (below) |
+| `engineExecution` | `fn <name>(&self, session_id: &str, request: QueryTableRequest<'_>) -> Result<QueryTable, AdapterFailure>`; `Result<QueryBinding, AdapterFailure>` for `schemaQualified` | Bind one retained Session in its declared Query layout for one Query Job (below) |
 | `control` | none | `recognize` is the Host's |
 
 `AdapterResult.private_result` is an immutable `AdapterPayload`. Existing Vec
@@ -970,6 +998,26 @@ public plugin interface.
   (`SessionStore` over `SessionAdmission`); these are Worker reports, not
   host-verified RSS.
 
+
+For a fresh local table delegation, `FrozenTableInput::bind_current_source`
+borrows the frozen native authority and current grant. The runtime checks
+current then original liveness, exact opaque Source Reference, local form and
+explicit metadata member, then device/inode from the two already-held directory
+FDs. It uses the grant-owned resource accessor, drops temporary Arc aliases
+within the check and repeats both live fences; stale authority clones cannot
+retain released grant descriptors. No display path is opened/statted/resolved,
+no member is read and no descriptor, grant or Query account is created. A new
+directory at the old label is refused; a fresh grant for the same held directory
+survives rename when its exact form/reference/metadata member also agree.
+Synthetic access refuses native binding. Both test-support native observers
+forward this same matcher. The listing-only helper keeps its original meaning;
+`capture_with_native_access_observer` also retains its existing check/open
+observations from #775. Neither stores a new Query/read owner or grants source
+rights. Original Job/account/task and Session/window ownership, source drain
+and final Required namespace/member revision fences remain separate duties.
+This shared mechanism and its new tests are source-only/UNCOMPILED_UNRUN and
+activate no adapter, Some profile, Rows or factory.
+
 ### Covered Session publication
 
 [ADR-0203](decisions/0203-retain-original-session-admission-through-source-cleanup.md)
@@ -1079,7 +1127,7 @@ Covered publication supplies the original retention mechanism; actual table
 provider tasks must hold it through cleanup. A table Preview resource policy
 and provider adoption remain separate required integration work.
 
-A plugin that declares Query writes no Query handler. Its `query` method
+A plugin that declares Query writes no Query handler. Its legacy `query` method
 (behind the runtime's `table_provider`) returns a `QueryTable`: the DataFusion provider, the
 Session's source Revision (restated by the Run), the bound table profile and a
 `QueryTableGuard` that validates the Revision after execution and explains an
@@ -1427,6 +1475,60 @@ engine failures `queryExecutionFailed` or the recorded source failure. Typed
 SQL-parser and schema planning errors may include the bounded public detail
 described below; other engine failures retain their fixed code. Plugins never
 see SQL and define no Run type.
+
+Database producers opt into `queryTableLayout: "schemaQualified"`. The generated
+Query callback then returns `QueryBinding::Schemas(QueryCatalog)` through
+`DefaultFormatAdapter::query_binding`; the default hook wraps existing
+`table_provider` results as `QueryBinding::Data`. The declaration's closed
+`QueryTableLayoutV1` is frozen before the actual SessionContext/TaskContext is
+created and must match the returned binding. A schema-qualified Query has no
+injected `data` table or engine `information_schema`: source schemas named
+`public`, `datafusion`, `system` or `information_schema`, and a source table
+named `data`, retain their ordinary source identities.
+The layout-owned `datafusion.catalog.information_schema` option cannot be a
+plugin switch: the generator, native catalog admission and settings decoder
+refuse it. The context constructor reapplies the layout policy after all
+declared engine assignments, before the actual TaskContext is created.
+
+`QueryCatalog` carries at most 256 `SchemaQueryTable` providers, the common
+Revision/profile facts and one aggregate `QueryTableGuard`. Each raw schema
+and table component is 1–1,024 UTF-8 bytes without control characters. Exact
+duplicate pairs, oversized names/counts and layout mismatches refuse the whole
+binding; an empty set is valid. `query_registration.rs` admits one common
+facts/guard owner and registers components programmatically, without parsing,
+splitting or normalizing SQL strings. Only the fresh context's known-empty
+default schema may be merged; an existing provider is never accepted as a
+replacement. All providers keep the same actual Query resources and existing
+stop, drain, final-source and account-zero duties. Registration itself does
+not authorize source reads, qualify a native reader or create P/W credit.
+SQL identifiers follow DataFusion semantics; quoting preserves source spelling.
+This layout does not promise another database engine's case-folding dialect.
+
+Run `tables` remains a bounded list of opaque evidence labels: legacy names
+remain unchanged; catalog labels quote and escape each component separately
+as `"schema"."table"` (at most 4,101 UTF-8 bytes, at most 256 labels). The
+actual logical plan, including subqueries, is intersected with full resolved
+catalog/schema/table registration keys. Aliases and self-joins are deduplicated
+in registration order; `SELECT 1` reports no source relation. Reading a real
+source `information_schema.tables` reports that source relation.
+
+The Open overview's optional Rust-owned `queryCatalog` states the same callable
+relations, raw column-path components and an optional explicit default relation.
+It is mutually exclusive with legacy `queryColumns`/`queryTables`; a present
+empty catalog means zero tables. Unknown defaults, duplicate relations/paths,
+more than 4,096 column paths in total or paths deeper than 16 components refuse
+the Document. Raw hint text and canonical encoded catalog JSON each have a
+1 MiB ceiling, independent of the Open result's existing transport bound.
+`document_support::query_catalog` derives hints from provider schemas and fails
+rather than truncating a callable catalog. Lists/maps create no invented member
+path. Catalog completion quotes components without guessing a default table
+from SQL text or merging unrelated page/window hints. An explicit default
+starts `SELECT * FROM "schema"."table" LIMIT 100`; absent defaults, including
+empty catalogs, start `SELECT 1`. These neutral interfaces select no DuckDB
+dependency, provider or native row authority.
+Catalog help pages 32 relation labels at a time. Its caption and pager remain
+visible while the names alone scroll, including the focused paging control
+after keyboard opening; Escape returns focus to its trigger.
 
 To write such a table, keep each column's SQL name, Arrow type, nullability
 and the function that builds it from the retained rows in one list, and derive
@@ -2393,7 +2495,7 @@ Runs, Documents and Arrow tables, never a format's pages:
   pointed page, and the renderer lights its node for it, so the Quick Look
   (a Row Group's regions of the file's layout included) and the Outline
   light one page. Each surface clears only its own pointing.
-- Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
+- Legacy Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
   unless the frontend module writes its own, and completion offers the Open's
   `queryColumns`, the document's column hints and loaded windows' columns.
   The Open's `queryTables` are completed too, each table's columns after its
@@ -2401,6 +2503,9 @@ Runs, Documents and Arrow tables, never a format's pages:
   the draft reads after `FROM` or `JOIN` (`data` when it reads several or
   none). The Query editor lists them under the `data` binding, and a Run's
   Properties names the tables it read as its Table Bindings.
+  A schema-qualified overview instead supplies its bounded `queryCatalog`;
+  completion/help/defaults retain those exact identities and never fabricate a
+  `data` binding. An absent explicit catalog default starts `SELECT 1`.
   Every Run is one shared
   `QueryRun`, admitted only for the Session's frozen producer when it declares
   Query, and presented by the shared Run page and its Tools: Results (Rows
@@ -3946,3 +4051,59 @@ LiveRead receiver after source retirement. Statistics remain NotCaptured; no
 Page/Bytes, physical Preview, decode or new file/source family follows. This
 new ordinary Function and its source tests are uncompiled/unrun candidates, not
 new native acceptance or completion of table migration.
+
+
+
+### Shared encoded-result and canonical value-owner source candidate
+
+The source-only ADR-0224 parent adds one canonical ADR-0222 value hold through
+registration/planning/retention/IPC, and a source-free AdapterPayload through
+Runtime retention/framing. Main's QueryBinding/QueryCatalog, declared layout and
+raw component/Run table semantics remain. Providers/schema fields of the common
+binding drop before its guard; source stop/drain/final verification, value last
+Drop and actual account-zero remain separate. This source candidate has no new
+production Some-profile or table Rows authority.
+
+Its one Worker payload ledger covers optional retained projection/Open ownership
+and nominal local LiveRead output, with Rust-only64MiB/64-outstanding-operation
+ceilings introduced on the fixed-main baseline. Those caps are not allocation
+prices. Actual final Vec/Arc/owning-refusal storage is prepaid before construction;
+temporary encoder/model/source work needs its original independent payment.
+Only the current compiled-local callback receives its typed LiveRead receiver;
+its successful return must be that direct current nominal carrier. Vec/Shared
+wrappers are rejected there; unchanged legacy nonlocal producers retain their
+existing behavior through Vec.into. Close/cancel/shutdown refuse growth while
+original encoded aliases retain payment until last Drop. The private test-only
+fixture mint does not normalize production returns or qualify source scratch.
+
+The new Runtime and canonical lifecycle sources/tests are UNCOMPILED_UNRUN in
+this parent candidate. Current graph/artifact/Layout, strict, closed Worker and
+native existing-caller checks remain required; old component/native results are
+not relabelled. The separately layered source-funded encoder companion described below does not
+retroactively qualify this S0/S1 slice or a production caller.
+
+
+### Shared original-account encoding companion (source-only)
+
+QueryEncodingScope binds the caller-authenticated exact Arc Task and original P
+without allocation, then consumes one entry attempt through existing real W
+admission/controls. It creates no source driver, account, runtime or thread and
+refuses foreign/equivalent Task, foreign P and finalized reuse. The flat Rows
+quote derives scratch and controls from actual borrowed schema/window geometry;
+no capacity becomes memory credit. The funded sink reserves before the first
+iterator call, and input Arrow aliases retain original P/W independently of the
+separate fixed-result writer permit. Main's query_catalog helper remains.
+
+The first source profile is macOS64, concrete Bool/I32/I64/F64/Utf8/Binary, at most
+16 columns/100 rows, with metadata strings/counts priced from the actual schema.
+Utf8 uses the real character truncation byte upper and Binary the existing4096
+byte rule. Scope/annotations/unavailable/unsupported types refuse. The same old
+retainer/trimming and canonical RetainedRows.encode_to write directly; old Vec
+APIs remain. General allocating writers/compression/dictionaries are not a
+qualified profile. See the [source invoice](research/live-read-rows-encoding-source-invoice.md).
+
+This companion's code/tests are UNCOMPILED_UNRUN in the shared-parent candidate.
+Current718-graph source/artifact/feature/Layout, actual allocator/error/lifetime,
+closed Worker/strict and affected native checks remain required. No production
+format Some profile, Rows capability, source authority or new dependency is
+enabled by this API.

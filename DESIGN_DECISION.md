@@ -15,6 +15,8 @@ Numbered navigation notices are not decision bodies.
 
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
+| HDFS credential ownership and per-operation tokens (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#planned-hdfs-keytab-and-token-boundary), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); implementation, token-only proof, cipher policy and native adoption remain gated |
+| HDFS client route and first compatibility cohort (policy only) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0220](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md); application adoption, cipher policy, credentials, source semantics and native acceptance remain gated |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md), [ADR-0194](docs/decisions/0194-inventory-delta-provider-read-context-source.md) |
 | Plugin declaration, admission and generated wire types | [Plugin guide](docs/PLUGINS.md) | [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0153](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
@@ -45,6 +47,16 @@ tests cover exact policy/path binding, OFD lifetime and selected-namespace
 negative observations. All seven existing plugin policies remain absent.
 [Proposed ADR-0218](docs/decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 separately drafts the native dependency/resource boundary; it is not adopted.
+
+[ADR-0219](docs/decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
+records neutral bounded Session Query catalogs: a compatible SDK binding hook,
+declaration-selected layouts before the actual TaskContext, owned identifier
+components, plan-derived Table Bindings and Rust-owned completion/default
+hints. Current integrated automated gates, scoped browser presentation and fresh
+existing-caller native Query/retention/Quit regression qualify the neutral
+component; [the record](docs/research/session-query-catalog-verification-20261026.md)
+preserves exact scopes and earlier failures. This accepts no DuckDB reader or
+row capability.
 
 ## Partially superseded records that still carry constraints
 
@@ -163,6 +175,17 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0221: Own HDFS keytabs in the vault and delegate per-Job tokens](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
+  — owner-accepted on 2026-10-26 for native keytab/vault input, Host-only
+  Kerberos and token-only Worker delivery, with actual frozen expiry and
+  best-effort cleanup. Runtime implementation and adoption remain gated.
+
+- [ADR-0220: Choose a checked native HDFS client and bundled Kerberos route](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
+  — owner-accepted on 2026-10-26 for controlled Rust source/MIT delivery,
+  arm64/Hadoop 3.5.0/single-NameNode/replicated-file first acceptance and
+  dual privacy policy. Dependencies, credential sources, sandbox grants,
+  cipher admission and native support remain unadopted.
+
 - [ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
   — selects the pure metadata leaf and a direct optional edge to the existing
   registry codec cohort. Component tests do not grant native metadata or rows.
@@ -204,6 +227,11 @@ successor notes above and the owning contract before applying an older clause.
   and complete native budgeting remain separate.
 
 - [ADR-0205: Bind a gated Delta active-data source closure at Open](docs/decisions/0205-bind-gated-delta-active-data-source-closure-at-open.md)
+
+- [ADR-0222: Retain original Query value owners through result encoding](docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+  — accepted shared value-lifetime contract; implementation remains in
+  [draft #772](https://github.com/prisena/prisena/pull/772). This documentation-only
+  identity allocation admits no production Some profile or native rows.
 
 - [ADR-0204: Retire local LiveRead accounts before terminal capacity](docs/decisions/0204-retire-local-live-read-accounts-before-terminal-capacity.md)
 
@@ -395,7 +423,19 @@ ADR-0212 remains reserved for Iceberg [#731](https://github.com/prisena/prisena/
 [ADR-0215](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
 selects bounded Paimon metadata protocols and the existing-registry static-Zstandard
 component; native capture and row acceptance remain separate gates.
-The next unreserved record is **ADR-0216**. Archived numbers remain reserved.
+[ADR-0222](docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
+canonically identifies the accepted shared Query value-lifetime contract;
+implementation remains in [draft #772](https://github.com/prisena/prisena/pull/772),
+with production Some-profile and native adoption pending.
+ADR-0223 is reserved for the Paimon signed INT8 helper in
+[PR #780](https://github.com/prisena/prisena/pull/780).
+The next unreserved record is **ADR-0224**. Archived numbers remain reserved.
+ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
+DuckDB dependency boundary, and ADR-0219 is reserved for neutral database Query bindings.
+ADR-0220/0221 canonically identify the accepted HDFS route/cohort and credential
+policies; their provisional 0210/0213 bodies remain verbatim behind navigation notices.
+HDFS application dependencies, source/crypto decisions, implementation and native
+acceptance remain gated in the [decision map](https://github.com/prisena/prisena/issues/752).
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
@@ -412,4 +452,7 @@ recorded in [CHANGELOG.md](CHANGELOG.md).
 
 - [ADR-0171: Isolate bounded Worker diagnostic streams](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md).
 
-- [ADR-0224](docs/decisions/0224-own-local-live-read-encoded-results.md) proposes a distinct source-free result issuer for actual compiled local LiveReads. Source and tests are uncompiled/unrun; no production profile or source permission is enabled.
+
+- [ADR-0224: Own local LiveRead encoded results outside source accounts](docs/decisions/0224-own-local-live-read-encoded-results.md)
+  is the Proposed source-free result ownership parent; source integration and
+  canonical ADR-0222 prerequisites do not enable a production table profile.

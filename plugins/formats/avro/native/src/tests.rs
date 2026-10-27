@@ -56,6 +56,7 @@ fn overview(session: &AvroSession) -> DocumentOverviewV1 {
         warnings: Vec::new(),
         query_columns: Vec::new(),
         query_tables: Vec::new(),
+        query_catalog: None,
     }
 }
 fn policy() -> AdapterReadPolicy {
@@ -73,6 +74,7 @@ fn projected(
     request: serde_json::Value,
 ) -> Result<AdapterResult, AdapterFailure> {
     let request = RetainedProjectionRequest {
+        memory: None,
         operation_key: format!("avro.{function}.v1"),
         session_id: "session-1".into(),
         private_request: serde_json::to_vec(&request).unwrap(),

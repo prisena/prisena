@@ -1360,6 +1360,14 @@
           "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
         },
+        "queryCatalog": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentQueryCatalogV1"
+            }
+          ],
+          "description": "Present for schema-qualified database bindings, including zero tables. Legacy `data`/metadata hints must be empty when this is present."
+        },
         "queryColumns": {
           "description": "The Query table `data`'s column names as SQL reads them, in schema order: each top-level field, and a struct's members as `parent.member`. List and map members have no such name and are not listed. SQL completion offers them; absent when the plugin states none.",
           "items": {
@@ -1544,6 +1552,46 @@
         "id",
         "load",
         "title"
+      ],
+      "type": "object"
+    },
+    "DocumentQueryCatalogTableV1": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/definitions/QueryColumnPathV1"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "relation": {
+          "$ref": "#/definitions/QueryRelationV1"
+        }
+      },
+      "required": [
+        "columns",
+        "relation"
+      ],
+      "type": "object"
+    },
+    "DocumentQueryCatalogV1": {
+      "additionalProperties": false,
+      "description": "The complete callable relation set used for defaults and editor hints.",
+      "properties": {
+        "defaultTable": {
+          "$ref": "#/definitions/QueryRelationV1"
+        },
+        "tables": {
+          "items": {
+            "$ref": "#/definitions/DocumentQueryCatalogTableV1"
+          },
+          "maxItems": 256,
+          "type": "array"
+        }
+      },
+      "required": [
+        "tables"
       ],
       "type": "object"
     },
@@ -2330,6 +2378,47 @@
         "pages",
         "schemaVersion",
         "title"
+      ],
+      "type": "object"
+    },
+    "QueryColumnPathV1": {
+      "additionalProperties": false,
+      "description": "A field and its Struct members, without ambiguous joined path strings.",
+      "properties": {
+        "segments": {
+          "items": {
+            "maxLength": 1024,
+            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "segments"
+      ],
+      "type": "object"
+    },
+    "QueryRelationV1": {
+      "additionalProperties": false,
+      "description": "Raw SQL identifier components; dots and quotes are source characters.",
+      "properties": {
+        "schema": {
+          "maxLength": 1024,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 1024,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "table"
       ],
       "type": "object"
     }

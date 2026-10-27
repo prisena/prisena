@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import { checkDocumentPageDescriptor, DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
 import { freezeWire, utf8ByteLength, validateWire } from "./wire";
+import { QUERY_RELATION_LABEL_MAX_BYTES } from "../queryCatalog";
 import {
   measurePluginPerformance,
   pluginPerformanceNow,
@@ -250,6 +251,7 @@ function decodeQueryRunWithTiming(
         fail("batch summaries disagree with their coverage");
       }
       if (new Set(raw.tables).size !== raw.tables.length) fail("names a table twice");
+      if (raw.tables.some((label) => utf8ByteLength(label) > QUERY_RELATION_LABEL_MAX_BYTES)) fail("table label exceeds its UTF-8 byte bound");
       if (expected && (raw.runId !== expected.runId || raw.sql !== expected.sql
         || raw.targetRevision !== expected.targetRevision)) {
         fail("disagrees with its accepted Run binding");

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
     InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
-    RecognitionMarkerKindV1,
+    QueryTableLayoutV1, RecognitionMarkerKindV1,
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
@@ -30,6 +30,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     target_kind: "icebergTable",
     target_shape: InspectionTargetShapeV1::Directory,
     open_order: 60,
+    query_table_layout: QueryTableLayoutV1::DataWithMetadata,
     functions: &[
         DeclaredFunction {
             id: "iceberg.history",
@@ -135,7 +136,7 @@ pub(crate) trait IcebergFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
-    /// `iceberg.query`: bind one owned Session as the Query table `data`;
+    /// `iceberg.query`: bind one owned Session's declared Query layout;
     /// the runtime's Query service runs the SQL.
     fn query(
         &self,

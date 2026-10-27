@@ -764,6 +764,7 @@ impl CsvFunctions for CsvAdapter {
             warnings: warnings.clone(),
             query_columns: query_columns(&schema),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let session = CsvSession {
             source_reference: source.source_reference().to_owned(),
@@ -1189,6 +1190,7 @@ mod tests {
             warnings: Vec::new(),
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         }
     }
 

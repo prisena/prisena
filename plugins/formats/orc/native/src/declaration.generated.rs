@@ -8,6 +8,7 @@ use std::sync::Arc;
 use prisena_format_plugin_contract::grpc_wire::OwnerReference;
 use prisena_format_plugin_contract::{
     InspectionTargetShapeV1, OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
+    QueryTableLayoutV1,
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
@@ -29,6 +30,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
     target_kind: "orcFile",
     target_shape: InspectionTargetShapeV1::File,
     open_order: 30,
+    query_table_layout: QueryTableLayoutV1::DataWithMetadata,
     functions: &[
         DeclaredFunction {
             id: "orc.columns",
@@ -120,7 +122,7 @@ pub(crate) trait OrcFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
-    /// `orc.query`: bind one owned Session as the Query table `data`;
+    /// `orc.query`: bind one owned Session's declared Query layout;
     /// the runtime's Query service runs the SQL.
     fn query(
         &self,

@@ -1054,7 +1054,6 @@ mod tests {
 
     #[tokio::test]
     async fn actual_projection_framing_keeps_original_operation_lease_after_callback_close() {
-        use tokio_stream::StreamExt;
         let bytes = BULK_CHUNK_PAYLOAD_BYTES * 3;
         let shared = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
             .extend(std::alloc::Layout::new::<FundedFramingOwner>())
@@ -1154,7 +1153,6 @@ mod tests {
 
     #[tokio::test]
     async fn result_framing_keeps_original_owner_while_backpressured_and_drops_on_receiver_close() {
-        use tokio_stream::StreamExt;
         let (payload, weak, drops) = owned_framing_payload();
         let mut stream = transfer_stream(
             payload.into_shared(),
@@ -1182,7 +1180,6 @@ mod tests {
 
     #[tokio::test]
     async fn projection_framing_keeps_original_owner_until_last_copy_and_stops_on_shutdown() {
-        use tokio_stream::StreamExt;
         let (payload, weak, drops) = owned_framing_payload();
         let shutdown = CancellationToken::new();
         let mut stream = projection_stream(
@@ -1206,7 +1203,6 @@ mod tests {
 
     #[tokio::test]
     async fn owned_projection_frames_exact_bytes_digest_and_ordinals_before_owner_drop() {
-        use tokio_stream::StreamExt;
         let (payload, weak, drops) = owned_framing_payload();
         let expected = vec![b'x'; BULK_CHUNK_PAYLOAD_BYTES * 3];
         let digest = Sha256::digest(&expected).to_vec();

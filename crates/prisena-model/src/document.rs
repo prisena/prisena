@@ -217,6 +217,15 @@ pub const MAX_BREADCRUMBS: usize = 8;
 pub const MAX_COLUMNS_HINT: usize = 4_096;
 /// Tables a Session's Query reads beside `data`.
 pub const MAX_QUERY_TABLES: usize = 16;
+/// Schema-qualified callable tables in one database Query catalog.
+pub const MAX_QUERY_CATALOG_TABLES: usize = 256;
+/// UTF-8 bytes of one raw Query identifier component.
+pub const MAX_QUERY_IDENTIFIER_BYTES: usize = 1_024;
+pub const MAX_QUERY_COLUMN_PATH_SEGMENTS: usize = 16;
+/// Column-path hints across the complete database catalog.
+pub const MAX_QUERY_CATALOG_COLUMNS: usize = 4_096;
+/// Aggregate raw identifier bytes and canonical encoded catalog JSON bytes.
+pub const MAX_QUERY_CATALOG_HINT_BYTES: usize = 1024 * 1024;
 /// Bytes of a page or outline identifier.
 pub const MAX_ID_BYTES: usize = 128;
 /// Bytes of a label, title, column name, link label or badge.
@@ -1918,6 +1927,49 @@ pub struct DocumentOverviewV1 {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = "MAX_QUERY_TABLES"))]
     pub query_tables: Vec<DocumentQueryTableV1>,
+    /// Present for schema-qualified database bindings, including zero tables.
+    /// Legacy `data`/metadata hints must be empty when this is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_catalog: Option<DocumentQueryCatalogV1>,
+}
+
+/// Raw SQL identifier components; dots and quotes are source characters.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryRelationV1 {
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_QUERY_IDENTIFIER_BYTES"))]
+    pub schema: String,
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_QUERY_IDENTIFIER_BYTES"))]
+    pub table: String,
+}
+
+/// A field and its Struct members, without ambiguous joined path strings.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryColumnPathV1 {
+    #[schemars(
+        length(min = 1, max = "MAX_QUERY_COLUMN_PATH_SEGMENTS"),
+        inner(regex = "LABEL_PATTERN", length(max = "MAX_QUERY_IDENTIFIER_BYTES"))
+    )]
+    pub segments: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentQueryCatalogTableV1 {
+    pub relation: QueryRelationV1,
+    #[schemars(length(max = "MAX_QUERY_CATALOG_COLUMNS"))]
+    pub columns: Vec<QueryColumnPathV1>,
+}
+
+/// The complete callable relation set used for defaults and editor hints.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentQueryCatalogV1 {
+    #[schemars(length(max = "MAX_QUERY_CATALOG_TABLES"))]
+    pub tables: Vec<DocumentQueryCatalogTableV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_table: Option<QueryRelationV1>,
 }
 
 /// One table a Session's Query reads beside `data`.
@@ -2720,6 +2772,109 @@ pub fn valid_query_table_name(name: &str) -> bool {
         })
 }
 
+pub fn valid_query_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_QUERY_IDENTIFIER_BYTES
+        && !value.chars().any(char::is_control)
+}
+
+/// Canonical SQL display/insertion for an already validated relation.
+pub fn quote_query_relation(relation: &QueryRelationV1) -> String {
+    format!(
+        "\"{}\".\"{}\"",
+        relation.schema.replace('"', "\"\""),
+        relation.table.replace('"', "\"\"")
+    )
+}
+
+impl DocumentQueryCatalogV1 {
+    pub fn validate(&self) -> Checked {
+        limit(
+            self.tables.len(),
+            MAX_QUERY_CATALOG_TABLES,
+            "query catalog tables",
+        )?;
+        let mut bytes = 0_usize;
+        let mut columns = 0_usize;
+        let mut relations = BTreeSet::new();
+        let mut identifier = |value: &str| -> Checked {
+            if !valid_query_identifier(value) {
+                return Err(DocumentError::new(
+                    "documentInvalidValue",
+                    "query identifier",
+                ));
+            }
+            bytes = bytes.checked_add(value.len()).ok_or_else(|| {
+                DocumentError::new("documentLimitExceeded", "query catalog hint bytes")
+            })?;
+            limit(
+                bytes,
+                MAX_QUERY_CATALOG_HINT_BYTES,
+                "query catalog hint bytes",
+            )
+        };
+        for table in &self.tables {
+            identifier(&table.relation.schema)?;
+            identifier(&table.relation.table)?;
+            if !relations.insert((&table.relation.schema, &table.relation.table)) {
+                return Err(DocumentError::new(
+                    "documentInvalidValue",
+                    "duplicate query relation",
+                ));
+            }
+            columns = columns.checked_add(table.columns.len()).ok_or_else(|| {
+                DocumentError::new("documentLimitExceeded", "query catalog columns")
+            })?;
+            limit(columns, MAX_QUERY_CATALOG_COLUMNS, "query catalog columns")?;
+            let mut paths = BTreeSet::new();
+            for column in &table.columns {
+                if column.segments.is_empty() || !paths.insert(column.segments.as_slice()) {
+                    return Err(DocumentError::new(
+                        "documentInvalidValue",
+                        "query column path",
+                    ));
+                }
+                limit(
+                    column.segments.len(),
+                    MAX_QUERY_COLUMN_PATH_SEGMENTS,
+                    "query column depth",
+                )?;
+                for segment in &column.segments {
+                    identifier(segment)?;
+                }
+            }
+        }
+        if let Some(default) = &self.default_table {
+            identifier(&default.schema)?;
+            identifier(&default.table)?;
+            if !relations.contains(&(&default.schema, &default.table)) {
+                return Err(DocumentError::new(
+                    "documentInvalidValue",
+                    "query default relation",
+                ));
+            }
+        }
+        struct BoundedHintBytes(usize);
+        impl std::io::Write for BoundedHintBytes {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0 = self
+                    .0
+                    .checked_add(bytes.len())
+                    .filter(|count| *count <= MAX_QUERY_CATALOG_HINT_BYTES)
+                    .ok_or_else(|| std::io::Error::other("query catalog hint byte limit"))?;
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        serde_json::to_writer(BoundedHintBytes(0), self).map_err(|_| {
+            DocumentError::new("documentLimitExceeded", "encoded query catalog hints")
+        })?;
+        Ok(())
+    }
+}
+
 /// Column names as SQL reads them: labels, each listed once.
 fn query_column_names(names: &[String], subject: &str) -> Checked {
     limit(names.len(), MAX_COLUMNS_HINT, subject)?;
@@ -3296,6 +3451,15 @@ impl DocumentOverviewV1 {
         self.warnings
             .iter()
             .try_for_each(|warning| text(warning, MAX_TEXT_BYTES, "overview warning"))?;
+        if let Some(catalog) = &self.query_catalog {
+            if !self.query_columns.is_empty() || !self.query_tables.is_empty() {
+                return Err(DocumentError::new(
+                    "documentInvalidValue",
+                    "mixed query hints",
+                ));
+            }
+            return catalog.validate();
+        }
         query_column_names(&self.query_columns, "query column")?;
         limit(self.query_tables.len(), MAX_QUERY_TABLES, "query tables")?;
         let mut tables = BTreeSet::new();
@@ -4245,6 +4409,115 @@ mod tests {
     }
 
     #[test]
+    fn query_catalog_preserves_components_defaults_and_empty_layout() {
+        let relation = QueryRelationV1 {
+            schema: "模式.a\"".into(),
+            table: "data".into(),
+        };
+        let mut catalog = DocumentQueryCatalogV1 {
+            tables: vec![DocumentQueryCatalogTableV1 {
+                relation: relation.clone(),
+                columns: vec![
+                    QueryColumnPathV1 {
+                        segments: vec!["a.b".into()],
+                    },
+                    QueryColumnPathV1 {
+                        segments: vec!["a".into(), "b".into()],
+                    },
+                ],
+            }],
+            default_table: Some(relation.clone()),
+        };
+        catalog.validate().unwrap();
+        assert_eq!(quote_query_relation(&relation), "\"模式.a\"\"\".\"data\"");
+        let mut repeated = catalog.clone();
+        repeated.tables.push(repeated.tables[0].clone());
+        assert!(repeated.validate().is_err());
+        let mut repeated = catalog.clone();
+        let duplicate = repeated.tables[0].columns[0].clone();
+        repeated.tables[0].columns.push(duplicate);
+        assert!(repeated.validate().is_err());
+        catalog.default_table.as_mut().unwrap().table = "unknown".into();
+        assert!(catalog.validate().is_err());
+        let empty = DocumentQueryCatalogV1 {
+            tables: vec![],
+            default_table: None,
+        };
+        empty.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(empty).unwrap(),
+            serde_json::json!({"tables": []})
+        );
+    }
+
+    #[test]
+    fn query_catalog_enforces_independent_utf8_count_depth_and_encoded_bounds() {
+        let exact = format!("{}a", "界".repeat(341));
+        assert_eq!(exact.len(), MAX_QUERY_IDENTIFIER_BYTES);
+        assert!(valid_query_identifier(&exact));
+        for invalid in [
+            format!("{exact}a"),
+            String::new(),
+            "a\0b".into(),
+            "a\nb".into(),
+        ] {
+            assert!(!valid_query_identifier(&invalid));
+        }
+        let table = |index: usize| DocumentQueryCatalogTableV1 {
+            relation: QueryRelationV1 {
+                schema: "s".into(),
+                table: format!("t{index}"),
+            },
+            columns: vec![],
+        };
+        let mut catalog = DocumentQueryCatalogV1 {
+            tables: (0..MAX_QUERY_CATALOG_TABLES).map(table).collect(),
+            default_table: None,
+        };
+        catalog.validate().unwrap();
+        catalog.tables.push(table(MAX_QUERY_CATALOG_TABLES));
+        assert!(catalog.validate().is_err());
+        catalog.tables.truncate(1);
+        catalog.tables[0].columns = vec![QueryColumnPathV1 {
+            segments: vec!["member".into(); MAX_QUERY_COLUMN_PATH_SEGMENTS],
+        }];
+        catalog.validate().unwrap();
+        catalog.tables[0].columns[0]
+            .segments
+            .push("too_deep".into());
+        assert!(catalog.validate().is_err());
+        catalog.tables[0].columns = (0..MAX_QUERY_CATALOG_COLUMNS)
+            .map(|index| QueryColumnPathV1 {
+                segments: vec![format!("c{index}")],
+            })
+            .collect();
+        catalog.validate().unwrap();
+        catalog.tables[0].columns.push(QueryColumnPathV1 {
+            segments: vec!["extra".into()],
+        });
+        assert!(catalog.validate().is_err());
+        // Quotes fit raw UTF-8 admission yet double in encoded JSON. The
+        // encoded ceiling must refuse independently of row/name/path counts.
+        catalog.tables[0].columns = (0..1_100)
+            .map(|index| QueryColumnPathV1 {
+                segments: vec![format!("{index}{}", "\"".repeat(500))],
+            })
+            .collect();
+        assert!(
+            catalog.tables[0]
+                .columns
+                .iter()
+                .map(|column| column.segments[0].len())
+                .sum::<usize>()
+                < MAX_QUERY_CATALOG_HINT_BYTES
+        );
+        assert_eq!(
+            catalog.validate().unwrap_err().subject,
+            "encoded query catalog hints"
+        );
+    }
+
+    #[test]
     fn envelopes_check_their_versions_and_deferred_pages() {
         let overview = DocumentOverviewV1 {
             session_id: "session-1".into(),
@@ -4259,9 +4532,19 @@ mod tests {
                 name: "row_groups".into(),
                 columns: vec!["row_group".into(), "num_rows".into()],
             }],
+            query_catalog: None,
         };
         let open = OpenDocumentResultV1::new(overview.clone(), document());
         open.validate().unwrap();
+        let mut catalog_mode = overview.clone();
+        catalog_mode.query_catalog = Some(DocumentQueryCatalogV1 {
+            tables: vec![],
+            default_table: None,
+        });
+        assert!(catalog_mode.validate().is_err());
+        catalog_mode.query_tables.clear();
+        catalog_mode.query_columns.clear();
+        catalog_mode.validate().unwrap();
         let wire = serde_json::to_value(&open).unwrap();
         assert_eq!(wire["schemaVersion"], OPEN_DOCUMENT_SCHEMA_V1);
         assert_eq!(wire["overview"]["sourceRevision"], "rev·1");

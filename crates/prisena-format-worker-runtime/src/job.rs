@@ -5562,6 +5562,37 @@ fn unix_seconds() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
+fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
+    match error {
+        crate::ProjectionMemoryError::Capacity => {
+            Status::resource_exhausted("retained projection memory capacity is full")
+        }
+        crate::ProjectionMemoryError::Canceled => {
+            Status::cancelled("retained projection call was canceled")
+        }
+        crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
+        crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
+            Status::failed_precondition("retained projection context is invalid")
+        }
+        crate::ProjectionMemoryError::Invariant => {
+            Status::unavailable("retained projection memory accounting fault")
+        }
+    }
+}
+
+fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
+    let code = match error {
+        crate::PayloadMemoryError::Capacity => "resultMemoryCapacity",
+        crate::PayloadMemoryError::Canceled => "canceled",
+        crate::PayloadMemoryError::Shutdown => "workerShuttingDown",
+        crate::PayloadMemoryError::Closed | crate::PayloadMemoryError::Foreign => {
+            "resultMemoryInvalid"
+        }
+        crate::PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
+    };
+    AdapterFailure::new(code, "result")
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "macos")]
@@ -6715,6 +6746,19 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    /// Running reserves a runtime slot before the blocking adapter is entered.
+    /// These two drain tests require the real callback to have started first.
+    async fn wait_for_adapter_entry(adapter: &TestAdapter) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while adapter.executions.load(Ordering::Acquire) == 0 {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("the actual adapter callback must start before this cancellation");
+        assert_eq!(adapter.executions.load(Ordering::Acquire), 1);
     }
 
     async fn open_session(
@@ -8215,6 +8259,7 @@ mod tests {
         .unwrap();
         let session_id = format!("session-{id}");
         wait_for_state(&runtime, &id, JobState::Running).await;
+        wait_for_adapter_entry(&adapter).await;
         runtime
             .cancel(CancelJobRequest {
                 context: None,
@@ -9054,14 +9099,47 @@ mod tests {
     }
 
     fn descriptors_for_exact_test_file(path: &std::path::Path) -> usize {
-        use std::os::unix::fs::MetadataExt;
         let original = std::fs::metadata(path).unwrap();
+        let id = (original.dev(), original.ino());
         std::fs::read_dir("/dev/fd")
             .unwrap()
             .filter_map(Result::ok)
-            .filter_map(|entry| std::fs::metadata(entry.path()).ok())
-            .filter(|metadata| metadata.dev() == original.dev() && metadata.ino() == original.ino())
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<libc::c_int>().ok())
+            .filter_map(|fd| {
+                let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+                // SAFETY: fstat borrows the enumerated descriptor and writes stat on success.
+                // A descriptor closed during enumeration is skipped; none is owned or closed.
+                if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0 {
+                    // SAFETY: successful fstat initialized the complete stat value.
+                    Some(unsafe { stat.assume_init() })
+                } else {
+                    None
+                }
+            })
+            .filter(|stat| stat.st_dev == id.0 as libc::dev_t && stat.st_ino == id.1 as libc::ino_t)
             .count()
+    }
+
+    #[test]
+    fn exact_test_file_descriptor_count_tracks_open_duplicate_and_release() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("descriptor-observation.bin");
+        let other = root.path().join("another-inode.bin");
+        std::fs::write(&path, b"observed").unwrap();
+        std::fs::write(&other, b"unrelated").unwrap();
+        let unrelated = File::open(&other).unwrap();
+        assert_eq!(descriptors_for_exact_test_file(&path), 0);
+        let original = File::open(&path).unwrap();
+        assert_eq!(descriptors_for_exact_test_file(&path), 1);
+        let duplicate = original.try_clone().unwrap();
+        assert_eq!(descriptors_for_exact_test_file(&path), 2);
+        drop(original);
+        assert_eq!(descriptors_for_exact_test_file(&path), 1);
+        drop(duplicate);
+        assert_eq!(descriptors_for_exact_test_file(&path), 0);
+        assert_eq!(descriptors_for_exact_test_file(&other), 1);
+        drop(unrelated);
+        assert_eq!(descriptors_for_exact_test_file(&other), 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -10440,6 +10518,7 @@ mod tests {
         )
         .unwrap();
         wait_for_state(&runtime, &id, JobState::Running).await;
+        wait_for_adapter_entry(&adapter).await;
         runtime
             .cancel(CancelJobRequest {
                 context: None,
@@ -12299,35 +12378,4 @@ mod tests {
             );
         }
     }
-}
-
-fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
-    match error {
-        crate::ProjectionMemoryError::Capacity => {
-            Status::resource_exhausted("retained projection memory capacity is full")
-        }
-        crate::ProjectionMemoryError::Canceled => {
-            Status::cancelled("retained projection call was canceled")
-        }
-        crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
-        crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
-            Status::failed_precondition("retained projection context is invalid")
-        }
-        crate::ProjectionMemoryError::Invariant => {
-            Status::unavailable("retained projection memory accounting fault")
-        }
-    }
-}
-
-fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
-    let code = match error {
-        crate::PayloadMemoryError::Capacity => "resultMemoryCapacity",
-        crate::PayloadMemoryError::Canceled => "canceled",
-        crate::PayloadMemoryError::Shutdown => "workerShuttingDown",
-        crate::PayloadMemoryError::Closed | crate::PayloadMemoryError::Foreign => {
-            "resultMemoryInvalid"
-        }
-        crate::PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
-    };
-    AdapterFailure::new(code, "result")
 }

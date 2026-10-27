@@ -11,6 +11,26 @@ ADR-0152 supersedes the earlier Keychain, environment-variable and AWS Profile
 credential-storage choices. Historical Keychain acceptance failures do not
 describe the new vault backend.
 
+## HDFS credential policy — approved, not implemented
+
+[ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) records
+native import of a bounded keytab copy into the vault, bound to one explicit
+principal. Host-local Kerberos acquisition produces a separate HDFS token for
+each reading Job or Host access operation; the intended Worker receives only
+token material and fixed validity. Runtime tokens/TGTs are not persisted, and
+external-cache/password login is outside the first source scope. Actual expiry,
+non-refreshing Generations, lock/revocation and best-effort server cleanup follow
+that record. The current resolvers, native input and Worker protocol do not yet
+implement this policy; source/cipher/proof/native gates remain required in the
+[HDFS map](https://github.com/prisena/prisena/issues/752). Existing AWS behavior,
+vault protection, storage limits and engine pin are unchanged.
+
+The owner-authorized [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
+used synthetic keytabs and Host-issued exact service credentials outside the
+application. Those credentials include session keys and change the proposed
+Worker boundary. The prototype does not import keytabs into the vault, replace
+ADR-0221 or qualify its process-global, file-backed configuration for production.
+
 ## Using saved credentials
 
 Create or edit a Connection and select **Saved credential · local vault**. Save

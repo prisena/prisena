@@ -380,6 +380,7 @@ impl crate::IcebergAdapter {
             },
             query_columns: query_columns(&captured),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let projection = crate::document_complete::open_captured(
             &captured,

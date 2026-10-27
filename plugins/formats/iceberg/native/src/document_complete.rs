@@ -1581,6 +1581,11 @@ fn budget_overview(b: &mut Budget, v: &DocumentOverviewV1) -> Result<(), Refusal
     use prisena_model::document::{
         MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_QUERY_TABLES, MAX_WARNINGS, valid_query_table_name,
     };
+    // This finite legacy table overview does not clone a schema-qualified
+    // catalog without its own original nested-storage source invoice.
+    if v.query_catalog.is_some() {
+        return Err(Refusal::Overview);
+    }
     b.storage::<DocumentOverviewV1>(1)?;
     b.text(40)?;
     for s in [

@@ -1277,11 +1277,22 @@ mod tests {
                 sender.send(request_open(&other)).unwrap();
             }));
             completed = receiver.recv_timeout(Duration::from_secs(10)).ok();
-            if completed.is_some() {
-                assert_eq!(
-                    supervisor.read_directory().unwrap().workers[0].status,
-                    WorkerAvailabilityStatusV1::Ready
+            if let Some(result) = completed.as_ref() {
+                let ready = result.as_ref().expect(
+                    "the requested Parquet Worker must become ready under the registry lock",
                 );
+                let directory = supervisor.read_directory().unwrap();
+                let worker = directory
+                    .workers
+                    .iter()
+                    .find(|worker| worker.entry_reference == ready.entry_reference)
+                    .expect("the actual ReadyWorker entry must be present in the directory");
+                assert_eq!(
+                    worker.verified_worker_group_id.as_deref(),
+                    Some(ready.worker_group_id.as_str())
+                );
+                assert_eq!(ready.worker_group_id, PARQUET);
+                assert_eq!(worker.status, WorkerAvailabilityStatusV1::Ready);
             }
         });
         thread.unwrap().join().unwrap();

@@ -1,5 +1,5 @@
 //! Actual generated Hudi factory, runtime, Host and core Open over disposable
-//! local properties inputs. The explicitly ignored spawned gate additionally
+//! local properties and active-metadata inputs. The ignored spawned gate additionally
 //! uses actual process supervision and Seatbelt. Native GUI remains separate.
 use super::*;
 use prisena_core::{SelectedHostErrorCode, SessionReferenceKind};
@@ -9,7 +9,7 @@ use prisena_model::document::{
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, symlink};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MEMBER: &str = ".hoodie/hoodie.properties";
@@ -139,7 +139,7 @@ pub(super) fn recording_payload(hosted: &HostedPlugin) -> (String, Vec<u8>) {
     );
     let (session, bytes, document) = claim(hosted, &job);
     assert_eq!(document.overview.source_name, "hudi-properties-only");
-    properties_only(&document);
+    properties_fixture_scope(&document);
     assert_eq!(raw_bytes(&document), SOURCE);
     (session, bytes)
 }
@@ -258,7 +258,7 @@ fn raw_bytes(open: &OpenDocumentResultV1) -> Vec<u8> {
     }
     bytes
 }
-fn properties_only(open: &OpenDocumentResultV1) {
+fn properties_fixture_scope(open: &OpenDocumentResultV1) {
     assert!(open.overview.file_size.is_none());
     assert!(open.overview.modified_at.is_none());
     assert!(open.overview.query_columns.is_empty());
@@ -266,11 +266,23 @@ fn properties_only(open: &OpenDocumentResultV1) {
     let overview = serde_json::to_value(&open.overview).unwrap();
     assert!(overview.get("fileSize").is_none());
     assert!(overview.get("modifiedAt").is_none());
-    assert!(
-        open.overview
-            .source_revision
-            .starts_with("hudi-properties-sha256:")
-    );
+    let active =
+        fact(page(open, "overview"), "Evidence scope") == &Value::text("Active metadata only");
+    assert!(open.overview.source_revision.starts_with(if active {
+        "hudi-metadata-sha256:"
+    } else {
+        "hudi-properties-sha256:"
+    }));
+    if active {
+        assert_eq!(
+            fact(page(open, "timeline-0"), "Captured canonical payloads"),
+            &Value::count(0)
+        );
+        assert_eq!(
+            fact(page(open, "timeline-0"), "Captured payload bytes"),
+            &Value::bytes(0)
+        );
+    }
     assert!(matches!(
         fact(page(open, "overview"), "Snapshot"),
         Value::Absent { .. }
@@ -280,11 +292,14 @@ fn properties_only(open: &OpenDocumentResultV1) {
         Value::Absent { .. }
     ));
     assert!(open.overview.warnings.iter().any(|warning| {
-        warning.contains("Properties only")
-            && warning.contains(
-                "Timeline, schemas, file groups, file slices, data and log files are not read",
-            )
-            && warning.contains("Preview and Query are not admitted")
+        warning.contains("Preview and Query are not admitted")
+            && if active {
+                warning.contains("Active metadata only")
+                    && warning.contains("No Snapshot, active-file inventory or row counts")
+            } else {
+                warning.contains("Properties only")
+                    && warning.contains("Timeline, schemas, file groups, file slices, data and log files are not read")
+            }
     }));
     for page in &open.document.pages {
         assert!(
@@ -300,7 +315,7 @@ fn properties_only(open: &OpenDocumentResultV1) {
         for block in &page.blocks {
             match block {
                 Block::Rows { .. } | Block::Custom { .. } => {
-                    panic!("properties-only Open acquired row/private UI authority")
+                    panic!("metadata Open acquired row/private UI authority")
                 }
                 Block::Table { more, previous, .. } => {
                     assert!(more.is_none());
@@ -360,9 +375,57 @@ fn release(hosted: &HostedPlugin, session: &str) {
     assert!(hosted.workbench.session_presentation(session).is_err());
 }
 
+/// Read-only inventory of the actual live child, filtered to one disposable
+/// canonical source root. This is source FD retirement, not total FDs or P/W.
+fn worker_source_descriptors(pid: libc::pid_t, root: &std::path::Path) -> usize {
+    assert_eq!(
+        unsafe { libc::kill(pid, 0) },
+        0,
+        "the original Worker must remain live"
+    );
+    let output = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-n", "-P", "-a", "-p", &pid.to_string(), "-F0n"])
+        .output()
+        .expect("the real child source-FD gate requires read-only Darwin lsof");
+    assert!(
+        output.status.success(),
+        "lsof must return the live process inventory: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let root = root.as_os_str().as_bytes();
+    output
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|field| {
+            let field = field.strip_prefix(b"\n").unwrap_or(field);
+            let Some(path) = field.strip_prefix(b"n") else {
+                return false;
+            };
+            path.starts_with(root)
+                && (path.len() == root.len() || path.get(root.len()) == Some(&b'/'))
+        })
+        .count()
+}
+
+fn worker_source_released(pid: libc::pid_t, root: &std::path::Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let count = worker_source_descriptors(pid, root);
+        if count == 0 {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "live Worker retains {count} FDs beneath {}",
+            root.display()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
-#[ignore = "needs a built hudi-development Worker; exercises actual confined process supervision"]
-fn hudi_spawned_worker_preserves_inline_properties_refuses_unsafe_members_and_recovers() {
+#[ignore = "needs the exact built hudi-development Worker; exercises real confined active metadata and source-FD retirement"]
+fn hudi_spawned_worker_captures_active_metadata_refuses_unsafe_members_and_recovers() {
     use prisena_format_plugin_contract::worker_diagnostics::Kind;
 
     let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
@@ -377,7 +440,7 @@ fn hudi_spawned_worker_preserves_inline_properties_refuses_unsafe_members_and_re
     assert!(endpoint.set_generation(1));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        // This receiver emits Ready only after the actual confine_process call.
+        // This receiver emits Ready only after actual confine_process.
         if endpoint
             .drain()
             .iter()
@@ -393,13 +456,14 @@ fn hudi_spawned_worker_preserves_inline_properties_refuses_unsafe_members_and_re
     assert!(!hosted.describes_function("hudi.query"));
     assert!(!hosted.describes_function("hudi.preview"));
     let (session, document) = open(&hosted, &source, "spawned-properties");
-    properties_only(&document);
+    properties_fixture_scope(&document);
     assert_eq!(raw_bytes(&document), SOURCE);
-
-    // Every window is inline: old evidence is still exact after source removal.
+    assert!(worker_source_descriptors(pid, &source.root) > 0);
+    // Inline property evidence survives source removal before Session release.
     std::fs::remove_file(source.properties()).unwrap();
     assert_eq!(raw_bytes(&document), SOURCE);
     release(&hosted, &session);
+    worker_source_released(pid, &source.root);
     for variant in ["missing", "symlink", "fifo", "directory", "malformed"] {
         match variant {
             "missing" => {}
@@ -427,24 +491,200 @@ fn hudi_spawned_worker_preserves_inline_properties_refuses_unsafe_members_and_re
                 _ => "sourceChanged",
             },
         );
+        worker_source_released(pid, &source.root);
         source.restore();
         let (recovered, captured) = open(&hosted, &source, &format!("recover-{variant}"));
-        properties_only(&captured);
+        properties_fixture_scope(&captured);
         assert_eq!(raw_bytes(&captured), SOURCE);
         release(&hosted, &recovered);
+        worker_source_released(pid, &source.root);
         std::fs::remove_file(source.properties()).unwrap();
+        assert_eq!(super::spawned_worker::worker_children(&binary), vec![pid]);
+    }
+    for (version, layout) in [(6, 1), (8, 2), (9, 2)] {
+        let active = Source::new();
+        let directory = timeline_profile(&active, version, layout);
+        let completed = if layout == 1 {
+            "1.commit"
+        } else {
+            "1_2.commit"
+        };
+        let pending = "1.commit.requested";
+        let unknown = "sidecar\u{1}name";
+        let payload = (0..8193).map(|i| (i % 256) as u8).collect::<Vec<_>>();
+        std::fs::write(directory.join(completed), &payload).unwrap();
+        std::fs::write(directory.join(pending), []).unwrap();
+        std::fs::write(directory.join(unknown), b"not selected for payload I/O").unwrap();
+        let (session, captured) = open(&hosted, &active, &format!("spawned-active-v{version}"));
+        no_timeline_row_authority(&captured);
+        assert_eq!(
+            fact(page(&captured, "timeline-0"), "Captured canonical payloads"),
+            &Value::count(2)
+        );
+        assert_eq!(
+            fact(page(&captured, "timeline-0"), "Captured payload bytes"),
+            &Value::bytes(payload.len() as u64)
+        );
+        let names = if layout == 1 {
+            vec![completed, pending, "hoodie.properties", unknown]
+        } else {
+            vec![pending, completed, unknown]
+        };
+        let rows = timeline_rows(&captured);
+        assert_eq!(rows.len(), names.len());
+        for (ordinal, expected) in names.iter().enumerate() {
+            assert!(captured.document.pages.iter().flat_map(|page| &page.blocks).any(|block| matches!(block,
+                Block::Code { title: Some(title), text, provenance: Some(BlockProvenance::DecoderNative), .. }
+                if title == &format!("Original basename UTF-8 bytes (hex) · listing entry {ordinal}")
+                    && text == &prisena_model::document::hex_of(expected.as_bytes())
+            )));
+        }
+        let completed_ordinal = names.iter().position(|name| *name == completed).unwrap();
+        let pending_ordinal = names.iter().position(|name| *name == pending).unwrap();
+        assert_eq!(rows[completed_ordinal][0], Value::text(completed));
+        assert_eq!(rows[completed_ordinal][1], Value::text("1"));
+        assert_eq!(rows[completed_ordinal][3], Value::text("commit"));
+        assert_eq!(
+            rows[completed_ordinal][4],
+            Value::text("Completed filename")
+        );
+        if layout == 1 {
+            assert!(matches!(rows[completed_ordinal][2], Value::Absent { .. }));
+        } else {
+            assert_eq!(rows[completed_ordinal][2], Value::text("2"));
+        }
+        assert_eq!(rows[pending_ordinal][0], Value::text(pending));
+        assert_eq!(rows[pending_ordinal][4], Value::text("Requested filename"));
+        assert_eq!(timeline_payload(&captured, completed_ordinal), payload);
+        assert!(timeline_payload(&captured, pending_ordinal).is_empty());
+        assert!(worker_source_descriptors(pid, &active.root) > 0);
+        std::fs::remove_file(directory.join(completed)).unwrap();
+        std::fs::remove_file(directory.join(pending)).unwrap();
+        assert_eq!(timeline_payload(&captured, completed_ordinal), payload);
+        assert!(timeline_payload(&captured, pending_ordinal).is_empty());
+        release(&hosted, &session);
+        worker_source_released(pid, &active.root);
+        // A fresh Open sees the new literal namespace on the same live Worker.
+        let (session, fresh) = open(
+            &hosted,
+            &active,
+            &format!("spawned-active-v{version}-latest"),
+        );
+        assert_ne!(
+            fresh.overview.source_revision,
+            captured.overview.source_revision
+        );
+        assert_eq!(
+            fact(page(&fresh, "timeline-0"), "Captured canonical payloads"),
+            &Value::count(0)
+        );
+        no_timeline_row_authority(&fresh);
+        release(&hosted, &session);
+        worker_source_released(pid, &active.root);
+        assert_eq!(super::spawned_worker::worker_children(&binary), vec![pid]);
+    }
+    for variant in [
+        "wrong-kind",
+        "symlink-directory",
+        "symlink-member",
+        "special-member",
+        "instant-directory",
+        "member-limit",
+        "aggregate-limit",
+        "entry-limit",
+        "malformed-name",
+    ] {
+        let active = Source::new();
+        let directory = timeline_profile(&active, 8, 2);
+        let outside = Source::new();
+        match variant {
+            "wrong-kind" => {
+                std::fs::remove_dir(&directory).unwrap();
+                std::fs::write(&directory, b"file").unwrap();
+            }
+            "symlink-directory" => {
+                std::fs::remove_dir(&directory).unwrap();
+                symlink(outside.root.join(".hoodie"), &directory).unwrap();
+            }
+            "symlink-member" => {
+                symlink(outside.properties(), directory.join("1_2.commit")).unwrap()
+            }
+            "special-member" => {
+                let path =
+                    CString::new(directory.join("1_2.commit").as_os_str().as_bytes()).unwrap();
+                assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            }
+            "instant-directory" => std::fs::create_dir(directory.join("1_2.commit")).unwrap(),
+            "member-limit" => {
+                std::fs::write(directory.join("1_2.commit"), vec![0; 32 * 1024 + 1]).unwrap()
+            }
+            "aggregate-limit" => {
+                for i in 0..5 {
+                    std::fs::write(directory.join(format!("{i}_9.commit")), vec![0; 32 * 1024])
+                        .unwrap();
+                }
+            }
+            "entry-limit" => {
+                for i in 0..129 {
+                    std::fs::write(directory.join(format!("unknown-{i}")), []).unwrap();
+                }
+            }
+            "malformed-name" => std::fs::write(directory.join("1.commit.unknown"), []).unwrap(),
+            _ => unreachable!(),
+        }
+        let job = submit(
+            &hosted,
+            LocalSourceSelection::TableRoot(&active.root),
+            &format!("spawned-active-{variant}"),
+            b"{}",
+        );
+        failed(
+            &hosted,
+            &job,
+            if matches!(
+                variant,
+                "symlink-directory" | "symlink-member" | "special-member"
+            ) {
+                "sourceChanged"
+            } else if variant == "entry-limit" {
+                "sourceTreeEntryLimit"
+            } else {
+                "hudiTimelineCaptureRefused"
+            },
+        );
+        worker_source_released(pid, &active.root);
+        let metadata = std::fs::symlink_metadata(&directory).unwrap();
+        if metadata.is_dir() && !metadata.file_type().is_symlink() {
+            std::fs::remove_dir_all(&directory).unwrap();
+        } else {
+            std::fs::remove_file(&directory).unwrap();
+        }
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("1_2.commit"), b"recovered").unwrap();
+        let (session, recovered) = open(
+            &hosted,
+            &active,
+            &format!("spawned-active-recover-{variant}"),
+        );
+        assert_eq!(timeline_payload(&recovered, 0), b"recovered");
+        no_timeline_row_authority(&recovered);
+        release(&hosted, &session);
+        worker_source_released(pid, &active.root);
         assert_eq!(super::spawned_worker::worker_children(&binary), vec![pid]);
     }
     assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
     eprintln!(
-        "Hudi post-Seatbelt Worker {pid}: exact inline Open, five refusals and same-process recovery"
+        "Hudi post-Seatbelt Worker {pid}: nonempty v6/v8/v9 active metadata, exact0/8193-byte windows, original properties and nine active refusals, same-process recovery and source-FD retirement"
     );
+    hosted.workbench.shutdown().unwrap();
     drop(endpoint);
+    // Invoke ordinary Host supervision teardown. PID absence proves reaping,
+    // without distinguishing graceful Shutdown from supervisor fallback.
     drop(hosted);
     assert_eq!(
         unsafe { libc::kill(pid, 0) },
         -1,
-        "Worker is reaped on shutdown"
+        "original Worker is reaped after Host shutdown"
     );
     assert_eq!(
         std::io::Error::last_os_error().raw_os_error(),
@@ -459,7 +699,7 @@ fn hudi_host_open_preserves_exact_properties_and_settles_then_releases_its_real_
     let baseline = descriptors(inode.dev(), inode.ino());
     let hosted = HostedPlugin::start("hudi");
     let (session, captured) = open(&hosted, &source, "properties-fixture");
-    properties_only(&captured);
+    properties_fixture_scope(&captured);
     assert!(
         matches!(
             page(&captured, "overview").blocks[0],
@@ -562,7 +802,7 @@ fn hudi_host_inline_windows_reconstruct_non_utf8_source_and_all_bounded_property
     std::fs::write(source.properties(), &bytes).unwrap();
     let hosted = HostedPlugin::start("hudi");
     let (session, captured) = open(&hosted, &source, "properties-windows");
-    properties_only(&captured);
+    properties_fixture_scope(&captured);
     assert_eq!(raw_bytes(&captured), bytes);
     assert_eq!(property_rows(&captured).len(), 34);
     assert_eq!(
@@ -728,11 +968,11 @@ fn hudi_host_keeps_path_bearing_values_declarative_and_refuses_unadmitted_source
     }
     let mut bytes = SOURCE.to_vec();
     bytes.extend_from_slice(
-        b"hoodie.base.path=file:///outside\nhoodie.timeline.path=../../outside\n",
+        b"hoodie.base.path=file:///outside\nhoodie.table.version=8\nhoodie.timeline.layout.version=2\nhoodie.timeline.path=../../outside\n",
     );
     std::fs::write(source.properties(), &bytes).unwrap();
-    // A FIFO under the metadata directory remains unrelated to this exact
-    // member capture; no listing or timeline authority is acquired.
+    // The unsupported layout-two path keeps this properties-only. The fixed
+    // timeline FIFO must not be listed, opened or followed as a fallback.
     let timeline =
         CString::new(source.root.join(".hoodie/timeline").as_os_str().as_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(timeline.as_ptr(), 0o600) }, 0);
@@ -742,7 +982,7 @@ fn hudi_host_keeps_path_bearing_values_declarative_and_refuses_unadmitted_source
         matching_properties(&captured, "hoodie.timeline.path")[0][1],
         Value::text("../../outside")
     );
-    properties_only(&captured);
+    properties_fixture_scope(&captured);
     release(&hosted, &session);
 }
 
@@ -868,4 +1108,435 @@ fn hudi_host_window_shutdown_releases_fetched_unclaimed_result_and_native_source
     released(inode.dev(), inode.ino(), baseline);
     released(root_inode.dev(), root_inode.ino(), root_baseline);
     assert_eq!(raw_bytes(&captured), SOURCE);
+}
+
+fn timeline_profile(source: &Source, version: u8, layout: u8) -> PathBuf {
+    let mut bytes = SOURCE.to_vec();
+    bytes.extend_from_slice(
+        format!("hoodie.table.version={version}\nhoodie.timeline.layout.version={layout}\n")
+            .as_bytes(),
+    );
+    std::fs::write(source.properties(), bytes).unwrap();
+    let directory = source.root.join(if layout == 1 {
+        ".hoodie"
+    } else {
+        ".hoodie/timeline"
+    });
+    std::fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+fn timeline_rows(open: &OpenDocumentResultV1) -> Vec<&Vec<Value>> {
+    open.document
+        .pages
+        .iter()
+        .filter(|page| page.id.starts_with("timeline-") && !page.id.starts_with("timeline-raw-"))
+        .flat_map(|page| &page.blocks)
+        .filter_map(|block| match block {
+            Block::Table { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+fn timeline_payload(open: &OpenDocumentResultV1, ordinal: usize) -> Vec<u8> {
+    let prefix = format!("timeline-raw-{ordinal}-");
+    let pages = open
+        .document
+        .pages
+        .iter()
+        .filter(|page| page.id.starts_with(&prefix))
+        .collect::<Vec<_>>();
+    assert!(
+        !pages.is_empty(),
+        "even a zero-byte captured member has an inline window"
+    );
+    let mut bytes = Vec::new();
+    for page in pages {
+        let code = page
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Code {
+                    text,
+                    provenance: Some(BlockProvenance::SourceArtifact),
+                    ..
+                } => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        let views = page
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Bytes {
+                    views,
+                    provenance: Some(BlockProvenance::SourceArtifact),
+                    ..
+                } => Some(views),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(views.len(), 1);
+        let view = &views[0];
+        assert_eq!(view.file_offset, Some(bytes.len() as u64));
+        assert!(view.length <= 8192);
+        assert!(view.read.is_none());
+        assert_eq!(view.first_window.as_deref(), Some(code.as_str()));
+        let decoded = decode_hex(code);
+        assert_eq!(decoded.len() as u64, view.length);
+        bytes.extend(decoded);
+    }
+    bytes
+}
+
+fn no_timeline_row_authority(open: &OpenDocumentResultV1) {
+    assert!(open.overview.query_tables.is_empty() && open.overview.query_columns.is_empty());
+    assert!(matches!(
+        fact(page(open, "overview"), "Snapshot"),
+        Value::Absent { .. }
+    ));
+    for page in &open.document.pages {
+        assert!(page.load.is_none() && page.detail.is_none() && page.actions.is_empty());
+        for block in &page.blocks {
+            assert!(!matches!(block, Block::Rows { .. } | Block::Custom { .. }));
+            if let Block::Bytes { views, .. } = block {
+                assert!(views.iter().all(|view| view.read.is_none()));
+            }
+        }
+    }
+}
+
+#[test]
+fn hudi_host_active_v6_v8_v9_keep_nonempty_names_and_exact_inline_payloads_without_rows() {
+    let hosted = HostedPlugin::start("hudi");
+    for (version, layout) in [(6, 1), (8, 2), (9, 2)] {
+        let source = Source::new();
+        let directory = timeline_profile(&source, version, layout);
+        let completed = if layout == 1 {
+            "1.commit"
+        } else {
+            "1_2.commit"
+        };
+        let pending = "1.commit.requested";
+        let payload = (0..8193).map(|i| (i % 256) as u8).collect::<Vec<_>>();
+        std::fs::write(directory.join(completed), &payload).unwrap();
+        std::fs::write(directory.join(pending), []).unwrap();
+        std::fs::write(directory.join("2.vendor"), vec![b'x'; 40 * 1024]).unwrap();
+        let control = "sidecar\u{1}name";
+        std::fs::write(directory.join(control), b"not an instant payload").unwrap();
+        let inode = std::fs::metadata(directory.join(completed)).unwrap();
+        let (session, captured) = open(&hosted, &source, &format!("active-v{version}"));
+        no_timeline_row_authority(&captured);
+        assert_eq!(
+            fact(page(&captured, "overview"), "Evidence scope"),
+            &Value::text("Active metadata only")
+        );
+        assert_eq!(
+            fact(page(&captured, "timeline-0"), "Captured canonical payloads"),
+            &Value::count(2)
+        );
+        assert_eq!(
+            fact(page(&captured, "timeline-0"), "Captured payload bytes"),
+            &Value::bytes(payload.len() as u64)
+        );
+        let rows = timeline_rows(&captured);
+        let ordinal = rows
+            .iter()
+            .position(|row| row[0] == Value::text(completed))
+            .unwrap();
+        let empty = rows
+            .iter()
+            .position(|row| row[0] == Value::text(pending))
+            .unwrap();
+        assert_eq!(rows[ordinal][1], Value::text("1"));
+        if layout == 1 {
+            assert!(matches!(rows[ordinal][2], Value::Absent { .. }));
+        } else {
+            assert_eq!(rows[ordinal][2], Value::text("2"));
+        }
+        assert_eq!(rows[ordinal][3], Value::text("commit"));
+        assert_eq!(rows[ordinal][4], Value::text("Completed filename"));
+        assert_eq!(timeline_payload(&captured, ordinal), payload);
+        assert!(timeline_payload(&captured, empty).is_empty());
+        assert_eq!(rows[empty][1], Value::text("1"));
+        assert_eq!(rows[empty][4], Value::text("Requested filename"));
+        let unknown = rows
+            .iter()
+            .find(|row| row[0] == Value::text("2.vendor"))
+            .unwrap();
+        assert!(matches!(unknown[7], Value::Absent { .. }));
+        assert!(captured.document.pages.iter().flat_map(|page| &page.blocks).any(|block| matches!(block,
+            Block::Code { title: Some(title), text, provenance: Some(BlockProvenance::DecoderNative), .. }
+            if title.contains("basename UTF-8 bytes") && text == &prisena_model::document::hex_of(control.as_bytes())
+        )));
+        assert!(descriptors(inode.dev(), inode.ino()) > 0);
+        // Existing inline values do not reread a replaced source. A fresh Open
+        // captures the new literal payload and must issue a different Revision.
+        std::fs::write(directory.join(completed), b"changed").unwrap();
+        assert_eq!(timeline_payload(&captured, ordinal), payload);
+        release(&hosted, &session);
+        released(inode.dev(), inode.ino(), 0);
+        let (next, fresh) = open(&hosted, &source, &format!("active-v{version}-latest"));
+        assert_ne!(
+            captured.overview.source_revision,
+            fresh.overview.source_revision
+        );
+        let ordinal = timeline_rows(&fresh)
+            .iter()
+            .position(|row| row[0] == Value::text(completed))
+            .unwrap();
+        assert_eq!(timeline_payload(&fresh, ordinal), b"changed");
+        release(&hosted, &next);
+    }
+}
+
+#[test]
+fn hudi_host_layout_two_absence_is_evidence_and_wrong_kind_unsafe_limits_refuse_with_recovery() {
+    let hosted = HostedPlugin::start("hudi");
+    let absent = Source::new();
+    timeline_profile(&absent, 8, 2);
+    std::fs::remove_dir(absent.root.join(".hoodie/timeline")).unwrap();
+    let (session, captured) = open(&hosted, &absent, "absent-active");
+    assert_eq!(
+        fact(page(&captured, "timeline-0"), "Namespace observation"),
+        &Value::text("absent from captured metadata directory")
+    );
+    assert!(timeline_rows(&captured).is_empty());
+    no_timeline_row_authority(&captured);
+    release(&hosted, &session);
+    for variant in [
+        "wrong-kind",
+        "symlink-directory",
+        "symlink-member",
+        "special-member",
+        "instant-directory",
+        "member-limit",
+        "aggregate-limit",
+        "entry-limit",
+        "malformed-name",
+    ] {
+        let source = Source::new();
+        let directory = timeline_profile(&source, 8, 2);
+        let outside = Source::new();
+        match variant {
+            "wrong-kind" => {
+                std::fs::remove_dir(&directory).unwrap();
+                std::fs::write(&directory, b"file").unwrap();
+            }
+            "symlink-directory" => {
+                std::fs::remove_dir(&directory).unwrap();
+                symlink(outside.root.join(".hoodie"), &directory).unwrap();
+            }
+            "symlink-member" => {
+                symlink(outside.properties(), directory.join("1_2.commit")).unwrap()
+            }
+            "special-member" => {
+                let path =
+                    CString::new(directory.join("1_2.commit").as_os_str().as_bytes()).unwrap();
+                assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            }
+            "instant-directory" => std::fs::create_dir(directory.join("1_2.commit")).unwrap(),
+            "member-limit" => {
+                std::fs::write(directory.join("1_2.commit"), vec![0; 32 * 1024 + 1]).unwrap()
+            }
+            "aggregate-limit" => {
+                for i in 0..5 {
+                    std::fs::write(directory.join(format!("{i}_9.commit")), vec![0; 32 * 1024])
+                        .unwrap();
+                }
+            }
+            "entry-limit" => {
+                for i in 0..129 {
+                    std::fs::write(directory.join(format!("unknown-{i}")), []).unwrap();
+                }
+            }
+            "malformed-name" => std::fs::write(directory.join("1.commit.unknown"), []).unwrap(),
+            _ => unreachable!(),
+        }
+        let job = submit(
+            &hosted,
+            LocalSourceSelection::TableRoot(&source.root),
+            &format!("active-{variant}"),
+            b"{}",
+        );
+        failed(
+            &hosted,
+            &job,
+            if matches!(
+                variant,
+                "symlink-directory" | "symlink-member" | "special-member"
+            ) {
+                "sourceChanged"
+            } else if variant == "entry-limit" {
+                "sourceTreeEntryLimit"
+            } else {
+                "hudiTimelineCaptureRefused"
+            },
+        );
+        let metadata = std::fs::symlink_metadata(&directory).unwrap();
+        if metadata.is_dir() && !metadata.file_type().is_symlink() {
+            std::fs::remove_dir_all(&directory).unwrap();
+        } else {
+            std::fs::remove_file(&directory).unwrap();
+        }
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("1_2.commit"), b"recovered").unwrap();
+        let (session, captured) = open(&hosted, &source, &format!("active-recover-{variant}"));
+        assert_eq!(timeline_payload(&captured, 0), b"recovered");
+        release(&hosted, &session);
+    }
+}
+
+/// Deterministically cancel the actual Host Job before delegating to the real
+/// generated adapter. This proves cancellation/recovery, not mid-capture drain.
+struct BeforeActiveCapture {
+    inner: Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter>,
+    entered: std::sync::mpsc::SyncSender<()>,
+    first: AtomicBool,
+}
+impl prisena_plugin_sdk::adapter::DefaultFormatAdapter for BeforeActiveCapture {
+    fn contribution(
+        &self,
+        platform: &prisena_format_plugin_contract::PlatformIdentity,
+    ) -> prisena_plugin_sdk::catalog::AdapterContribution {
+        self.inner.contribution(platform)
+    }
+    fn execute(
+        &self,
+        job: prisena_format_worker_runtime::AdapterJob,
+        context: prisena_format_worker_runtime::JobExecutionContext,
+    ) -> Result<
+        prisena_format_worker_runtime::AdapterResult,
+        prisena_format_worker_runtime::AdapterFailure,
+    > {
+        if self.first.swap(false, Ordering::AcqRel) {
+            self.entered.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !context.is_cancelled() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(
+                context.is_cancelled(),
+                "actual Host cancellation must reach the original context"
+            );
+        }
+        self.inner.execute(job, context)
+    }
+    fn project_retained(
+        &self,
+        request: prisena_format_worker_runtime::RetainedProjectionRequest,
+    ) -> Result<
+        prisena_format_worker_runtime::AdapterResult,
+        prisena_format_worker_runtime::AdapterFailure,
+    > {
+        self.inner.project_retained(request)
+    }
+    fn release_session(&self, id: &str) {
+        self.inner.release_session(id);
+    }
+    fn release_owner(&self, owner: &prisena_format_plugin_contract::grpc_wire::OwnerReference) {
+        self.inner.release_owner(owner);
+    }
+    fn revoke_connection_revision(
+        &self,
+        revision: &str,
+    ) -> Result<(), prisena_format_worker_runtime::AdapterFailure> {
+        self.inner.revoke_connection_revision(revision)
+    }
+}
+
+#[test]
+fn hudi_host_active_open_cancellation_before_capture_preserves_context_and_recovers() {
+    let source = Source::new();
+    let directory = timeline_profile(&source, 9, 2);
+    std::fs::write(directory.join("1_2.commit"), b"actual metadata").unwrap();
+    let inode = std::fs::metadata(directory.join("1_2.commit")).unwrap();
+    let (entered, receiver) = std::sync::mpsc::sync_channel(1);
+    let hosted = HostedPlugin::start_with_adapter("hudi", move |inner| {
+        Arc::new(BeforeActiveCapture {
+            inner,
+            entered,
+            first: AtomicBool::new(true),
+        })
+    });
+    let job = submit(
+        &hosted,
+        LocalSourceSelection::TableRoot(&source.root),
+        "cancel-active",
+        b"{}",
+    );
+    receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    hosted.workbench.cancel_job(&job).unwrap();
+    let terminal = hosted.wait_terminal(&job);
+    assert_eq!(state(&terminal), JobState::Canceled, "{terminal:?}");
+    assert!(terminal.result.is_none());
+    assert!(hosted.workbench.fetch_result(&job).unwrap().is_none());
+    let worker = hosted.workbench.job_worker(&job).unwrap();
+    assert_eq!(hosted.workbench.forget_settled_jobs(&worker).unwrap(), 1);
+    assert_eq!(hosted.workbench.ownership_snapshot().sessions, 0);
+    released(inode.dev(), inode.ino(), 0);
+    let (session, captured) = open(&hosted, &source, "after-active-cancel");
+    assert_eq!(timeline_payload(&captured, 0), b"actual metadata");
+    no_timeline_row_authority(&captured);
+    release(&hosted, &session);
+    released(inode.dev(), inode.ino(), 0);
+}
+
+#[test]
+fn hudi_host_active_listing_pages_and_empty_payloads_stay_inline_and_cross_reference_exactly() {
+    let source = Source::new();
+    let directory = timeline_profile(&source, 9, 2);
+    let names = (0..17)
+        .map(|i| format!("{i:04}_9999.commit"))
+        .collect::<Vec<_>>();
+    for name in &names {
+        std::fs::write(directory.join(name), []).unwrap();
+    }
+    let hosted = HostedPlugin::start("hudi");
+    let (session, captured) = open(&hosted, &source, "active-listing-windows");
+    no_timeline_row_authority(&captured);
+    assert_eq!(timeline_rows(&captured).len(), names.len());
+    for (ordinal, name) in names.iter().enumerate() {
+        assert_eq!(timeline_rows(&captured)[ordinal][0], Value::text(name));
+        assert!(timeline_payload(&captured, ordinal).is_empty());
+    }
+    for (id, offset, count) in [("timeline-0", 0, 16), ("timeline-16", 16, 1)] {
+        let block = page(&captured, id)
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Table {
+                    rows,
+                    offset,
+                    total,
+                    more,
+                    previous,
+                    ..
+                } => Some((rows, offset, total, more, previous)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            (block.0.len(), *block.1, *block.2),
+            (count, Some(offset), Some(17))
+        );
+        assert!(block.3.is_none() && block.4.is_none());
+    }
+    assert_eq!(
+        captured.document.outline.len(),
+        captured.document.pages.len()
+    );
+    assert!(captured.document.pages.len() <= prisena_model::document::MAX_DOCUMENT_PAGES);
+    for node in &captured.document.outline {
+        assert!(
+            captured
+                .document
+                .pages
+                .iter()
+                .any(|page| Some(&page.id) == node.page_id.as_ref())
+        );
+    }
+    release(&hosted, &session);
 }

@@ -73,7 +73,10 @@ impl PaimonSession {
 fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
     // This metadata-only declaration constructs no Query tables. Refuse a
     // future accidental addition until its owned columns are audited too.
-    if !overview.query_tables.is_empty() || !overview.query_columns.is_empty() {
+    if !overview.query_tables.is_empty()
+        || !overview.query_columns.is_empty()
+        || overview.query_catalog.is_some()
+    {
         return None;
     }
     let mut bytes = size_of::<DocumentOverviewV1>()
@@ -264,6 +267,7 @@ impl PaimonFunctions for PaimonAdapter {
             warnings: vec![WARNING.into()],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let document = document::open(&inspection, &overview)?;
         let private_result = encode_open_document(overview.clone(), document)?;
@@ -384,11 +388,24 @@ mod tests {
             warnings: vec![WARNING.into()],
             query_columns: Vec::new(),
             query_tables: Vec::new(),
+            query_catalog: None,
         };
         let before = overview_retained_bytes(&overview).unwrap();
         overview.source_path.reserve(1024);
         assert!(overview_retained_bytes(&overview).unwrap() >= before + 1024);
         overview.query_columns.push("unexpected".into());
+        assert!(overview_retained_bytes(&overview).is_none());
+        overview.query_columns.clear();
+        overview.query_catalog = Some(prisena_model::document::DocumentQueryCatalogV1 {
+            tables: vec![prisena_model::document::DocumentQueryCatalogTableV1 {
+                relation: prisena_model::document::QueryRelationV1 {
+                    schema: "public".into(),
+                    table: "unadmitted".into(),
+                },
+                columns: Vec::new(),
+            }],
+            default_table: None,
+        });
         assert!(overview_retained_bytes(&overview).is_none());
     }
 }

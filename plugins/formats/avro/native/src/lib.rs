@@ -286,6 +286,7 @@ impl AvroFunctions for AvroAdapter {
                 .as_ref()
                 .map_or_else(|_| Vec::new(), |schema| query_columns(schema)),
             query_tables: Vec::new(),
+            query_catalog: None,
             warnings,
         };
         let session = AvroSession {

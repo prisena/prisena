@@ -36,3 +36,28 @@ Require actual submitted local Jobs proving current identity/frozen bounds, q-mi
 ## Preserved independent SP1 repair
 
 The first frozen b9bb source candidate validated only an outer nominal variant, so a Shared wrapper could bypass issuer checking. Independent reviewSP1 is preserved with that original packet. v2 requires the direct current nominal variant whenever the actual local receiver exists, and tests real Job1 payloads returned by Job2 directly, through Arc<AdapterPayload>, and through a custom AsRef wrapper. Rejection retains an independently held original permit until its actual last alias; it does not refund live bytes. Existing compiled-local success fixtures explicitly mint their known fixture replies; test-only copies are labelled and do not normalize arbitrary production returns, qualify native encoding prices, or replace the direct Preview sink. Bounds/cancel/closed/first-cause/local-account assertions remain.
+
+
+## Fixed-main shared-parent source extraction
+
+The draft parent at fixed main ca2114 extracts only canonical value ownership and
+neutral Runtime carrier/receiver/legacy compatibility first. Its new source/tests
+remain UNCOMPILED_UNRUN here. Main's Query catalog/layout contract is retained;
+production local profiles stay None and table Rows/provider/source authority are
+excluded.64MiB/64 are unchanged within the earlier source Root but newly added
+Rust operational ceilings relative to this main baseline. Encoder scratch still
+needs the separately source-priced companion; no cap becomes memory credit and
+no prior source/native evidence is relabelled as this parent run. The original
+Proposed record and independent SP1 history above are preserved.
+
+
+## Separate source-funded encoding companion in the draft parent
+
+A separately layered S2 source candidate now supplies QueryEncodingScope and the
+closed flat Rows source-request invoice/direct sink. It reuses original P and
+actual Task/W machinery, with no new source driver, account or format opt-in.
+This code and its new Rust tests are UNCOMPILED_UNRUN on the fixed-main718 graph;
+the original Proposed decision/SP1 history and S0/S1 scope above remain intact.
+A source invoice or generic writer signature grants no native encoding or reader
+authority. Actual qualification and consumer-specific P/W/source/lastalias gates
+remain mandatory; no prior Root result is relabelled.

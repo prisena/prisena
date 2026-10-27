@@ -3198,10 +3198,10 @@ fn projection_domain_failure_survives_the_real_host_protocol() {
     assert_eq!(page["schemaVersion"], "prisena-document-page-v1");
 }
 
-/// Explicit fixture migration to the new compiled-local return contract. The
-/// input bytes remain their caller's original paid/test-harness value through
-/// this copy. Production Preview uses the direct funded sink without this copy.
-fn local_fixture_payload(
+/// Test-only known fixture reply. Pays the exact current receiver's final
+/// storage before copying and minting; never normalizes production returns,
+/// grants source/Task/P/W or qualifies a native encoder's scratch invoice.
+fn mint_test_local_reply(
     context: &prisena_format_worker_runtime::JobExecutionContext,
     bytes: &[u8],
 ) -> Result<
@@ -3209,19 +3209,29 @@ fn local_fixture_payload(
     prisena_format_worker_runtime::AdapterFailure,
 > {
     use prisena_format_worker_runtime::{AdapterFailure, PayloadMemoryError};
-    let failure = |error| match error {
-        PayloadMemoryError::Canceled => AdapterFailure::canceled(),
-        _ => AdapterFailure::new("fixtureResultMemory", "fixture"),
+    use std::io::Write;
+    let failure = |error| {
+        let code = match error {
+            PayloadMemoryError::Capacity => "resultMemoryCapacity",
+            PayloadMemoryError::Canceled => "canceled",
+            PayloadMemoryError::Shutdown => "workerShuttingDown",
+            PayloadMemoryError::Closed | PayloadMemoryError::Foreign => "resultMemoryInvalid",
+            PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
+        };
+        AdapterFailure::new(code, "result")
     };
     let receiver = context
         .live_read_result_receiver()
-        .ok_or_else(|| failure(PayloadMemoryError::Foreign))?;
+        .expect("actual compiled-local fixture receiver");
     let quote = receiver.encoded_bytes_quote(bytes.len()).map_err(failure)?;
     let permit = receiver.reserve(quote).map_err(failure)?;
     let mut writer = receiver
         .writer(context, permit, bytes.len())
         .map_err(|e| failure(e.error()))?;
-    std::io::Write::write_all(&mut writer, bytes)
-        .map_err(|_| AdapterFailure::new("fixtureResultWrite", "fixture"))?;
+    writer.write_all(bytes).map_err(|_| {
+        writer
+            .failure()
+            .map_or_else(|| AdapterFailure::new("fixtureWrite", "result"), failure)
+    })?;
     writer.mint(context).map_err(|e| failure(e.error()))
 }

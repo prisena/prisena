@@ -1,4 +1,5 @@
 import { freezeWire, utf8ByteLength, validateWire } from "../../api/wire";
+import { checkQueryCatalogHints } from "../../queryCatalog";
 import { measurePluginPerformance, type PluginPayloadPerformance } from "../../api/pluginPerformance";
 import {
   validateDocumentBytesWindowV1,
@@ -682,6 +683,7 @@ export function decodeOpenDocument(
     }
     if (overview.modifiedAt !== undefined) bytes(overview.modifiedAt, DOCUMENT_BOUNDS.textBytes, "Open modifiedAt");
     for (const warning of overview.warnings) bytes(warning, DOCUMENT_BOUNDS.textBytes, "Open warning");
+    checkQueryCatalogHints(overview, fail);
     const queryColumns = new Set<string>();
     for (const name of overview.queryColumns ?? []) {
       bytes(name, DOCUMENT_BOUNDS.labelBytes, "Open query column");
