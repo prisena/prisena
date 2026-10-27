@@ -105,10 +105,11 @@ minimum-window/appearance and FD/loss/Retry/normal-Quit checks; the
 observation. Automated cohorts and proposed ADR-0218's unqualified native
 resource boundary remain separate. Current P5 source declares selected-table
 Preview and schema-qualified DataFusion Query with complete eligible-table
-hints; those new Open/hint/row Job entrypoints, real Hosted calls and matched
-native rows are unrun. The [source record](research/duckdb-row-source-candidate-20261027.md)
-separates the 303/four-ignored pre-activation component tests and frontend build
-from these pending gates. Whole base tables require supported primitive columns
+hints. Its `fe0bce50` scoped automated checkpoint passes 321 tests/four ignored
+and five-package strict, including actual in-process Hosted Jobs. Matching
+native rows, full matrices, platform and P6 acceptance remain pending. The
+[source record](research/duckdb-row-source-candidate-20261027.md) keeps the older
+component/frontend and native-metadata cohorts separate from current results. Whole base tables require supported primitive columns
 and no generated expression; views remain unbound. Parquet remains the default
 product and DuckDB writes/Generate are absent.
 

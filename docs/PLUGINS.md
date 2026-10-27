@@ -24,7 +24,8 @@ selection has scoped ARM native verification at `b99d1001`
 source/refusal/lifetime and normal-Quit behavior. Automated cohorts and proposed
 ADR-0218's native resource boundary remain separate. Current P5 declares and
 wires selected-table Preview and schema-qualified Query; these are source
-candidates whose new Open/hint/row Job entrypoints and native workflow are unrun.
+candidates whose scoped `fe0bce50` automated entrypoint/lifecycle checks pass.
+Paired native rows, full matrices, platform and P6 acceptance remain pending.
 
 The [P5 source candidate](research/duckdb-row-source-candidate-20261027.md) now
 contains projected native scans, bounded selected-table windows and DataFusion
@@ -39,9 +40,11 @@ forward the same hold. Raw buffer/Array/timezone/weak aliases retain separate
 original covering ownership. Source shutdown/final verification still precedes
 publication, and actual Job account-zero remains the terminal authority. These
 mechanisms do not turn declaration wiring into runtime/native acceptance.
-The 303/four-ignored component checks and frontend build at `005e7bb8` qualify
-the older test-only phase; actual submitted DuckDB Open/hint/Preview/Query and
-new Hosted tests remain to run.
+The fresh `fe0bce50` batch passes 304 component tests/four ignored, all ten
+actual DuckDB Hosted Jobs and seven unique neutral lifecycle tests (321 total),
+plus five-package all-target strict. The older `005e7bb8` test-only phase and
+activated frontend checks retain their own source/cohort labels. This does not
+qualify a new confined app/Worker row workflow or whole native resource bound.
 
 **Selected, unimplemented HDFS role:** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) add a Host-supervised single-Job Reader role in the same selected Worker binary, without another Format Plugin, sidecar package or per-plugin receipt. Existing Format Workers retain one process per plugin, catalog admission, four lanes, Sessions, Query and results. They receive a typed bounded range channel and Host completion receipt, never HDFS tickets/keys/block tokens. The Reader owns the exact credentials, HDFS observations/ranges and native drain under original source/Job/Binding/Generation plus both epochs/readiness. Success requires final NN validation and actual Host-confirmed Reader exit/reap before the receipt/publication; returned aliases remain paid afterwards. The shared HDFS controller includes Host preparation and Format Worker aliases rather than multiplying allowances by Reader count. Role/Host/source/GSS and native application qualification remain pending; current remote transport is S3.
 
@@ -79,7 +82,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
-| `duckdb` | Open, paged retained Metadata Preview, selected-table Data Preview and schema-qualified Query declared; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); new Open/hint/row entrypoints are unrun source candidates. Older ARM native qualification is metadata-only at `b99d1001` ([record](research/duckdb-row-source-candidate-20261027.md)); no Generate/writes |
+| `duckdb` | Open, paged retained Metadata Preview, selected-table Data Preview and schema-qualified Query; no frontend module | Host-leased local development (`build-configs/duckdb-development.json`); scoped `fe0bce50` automated checks pass (321/four ignored and five-package strict). Paired native rows/full matrices/platform/P6 remain pending; older ARM native evidence is metadata-only at `b99d1001` ([record](research/duckdb-row-source-candidate-20261027.md)); no Generate/writes |
 
 Current normal factories opt Preview and physical callbacks into Some local
 profiles; ordinary SQL uses the common current-Task/source-funded binding.

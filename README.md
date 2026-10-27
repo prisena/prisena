@@ -36,9 +36,11 @@ metadata workflow passes at `b99d1001`, including source/refusal/lifetime and
 normal-Quit checks ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
 The current P5 source candidate declares selected-table Preview and
 schema-qualified shared-DataFusion Query, with complete eligible-table hints.
-Its new Open/hint/row Job entrypoints and matched native workflow are unrun;
-the older metadata record does not qualify them. Pre-activation component and
-current activated frontend checks have separate [source-bound evidence](docs/research/duckdb-row-source-candidate-20261027.md).
+The scoped five-package automated checkpoint at `fe0bce50` passes 321 tests/four
+ignored and all-target strict checks, including real in-process Hosted row Jobs.
+The matching native row workflow, full matrices and platform/release gates
+remain pending. Earlier metadata, component and frontend checks retain separate
+[source-bound evidence](docs/research/duckdb-row-source-candidate-20261027.md).
 Native heap/RSS/read volume remains unqualified under proposed ADR-0218.
 See the [execution plan](docs/DUCKDB_PLUGIN_PLAN.md); Parquet remains the default
 product and database writes are absent.

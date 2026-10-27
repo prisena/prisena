@@ -723,10 +723,13 @@ An invariant refusal retains all original value/payment state, so the real
 Query account cannot report zero or reuse that credit. It does not retain a
 source to extend value life. Its adapter and generated declaration now wire
 Preview/Query and complete eligible-table hints as source candidates. The
-303/four-ignored component run and frontend build at `005e7bb8` cover the earlier
-test-only phase; new Open/Some-hint/row Jobs, actual Hosted entrypoints and native
-application rows remain unrun. Declaration is not allocation-completeness or
-native acceptance.
+`fe0bce50` scoped natural cohort passes 304 component tests/four ignored,
+ten actual DuckDB Hosted and seven unique neutral lifecycle tests, plus
+five-package all-target strict. This verifies the tested source/value/Job
+fences in-process; paired native rows, complete matrices and platform/P6 gates
+remain pending. The older `005e7bb8` phase retains its own qualification.
+Neither declaration nor these tests establish allocation-completeness or a
+whole native heap/RSS/read-volume bound.
 
 The decoder's actual closed primitive mapping includes Null, Boolean, signed
 and unsigned 8/16/32/64-bit integers, Float32/64, Utf8, Binary, Date32 and

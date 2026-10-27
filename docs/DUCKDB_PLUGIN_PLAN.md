@@ -152,7 +152,7 @@ qualify an application feature or a native path.
 | P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Exact optional dependency is selected; component tests and scoped ARM native metadata workflow at `b99d1001` pass at their separate cohorts. ADR-0218 remains Proposed; broad automated/resource/row acceptance is separate |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; [#777](https://github.com/prisena/prisena/pull/777) merged as `ca2114f0` |
 | P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Scoped metadata native workflow complete at `b99d1001`: inspection, refusals/recovery, Open Latest, appearances/minimum window, last-owner/loss/Retry/Quit pass ([record](research/duckdb-metadata-native-verification-20261027.md)). Historical leaf 31/1, plugin 8/1 and Hosted 5/strict cohorts remain separate; broad automated/resource/row gates are not inferred |
-| P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Declaration/adapter/eligible hints are source-wired; activated frontend passes 2,433 tests, development build and 15 generated outputs. Activated `ab88b699` passes 304 component tests/four ignored, carried only by exact subsequent artifact comparisons. `da842d26` passes all ten actual DuckDB Hosted cases, including original-native-alias/account behavior. The canary startup correction passes its two narrow cases and all seven neutral tests at `38fcb9a3`. Strict stops at one reported single-element Vec style error; the equivalent expression correction, complete strict and paired native workflows remain unverified ([record](research/duckdb-row-source-candidate-20261027.md)) |
+| P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Scoped automated checkpoint complete at `fe0bce50`: fresh 304 component/four ignored + Hosted10 + neutral7 = 321 passed/four ignored; five-package all-target strict passes. Activated frontend postimages pass 2,433 tests/build/selection checks. Paired native rows, full matrices, platform and P6 acceptance remain pending ([record](research/duckdb-row-source-candidate-20261027.md)) |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
 
 ## Verification
@@ -252,7 +252,7 @@ no new full workspace/selection result is inferred from GUI evidence.
 ADR-0218 remains Proposed, native C++ heap/RSS/read accounting remains
 unqualified, and P5 Preview/multi-table Query remains separate.
 
-### P5 declared row source candidate, 2026-10-27
+### Historical P5 declared row source candidate, 2026-10-27
 
 The adapter and generated declaration now wire selected-table Preview,
 `schemaQualified` Query and complete eligible-catalog hints. This is declaration
@@ -265,6 +265,24 @@ same-postimage checkpoint passes 2,433 frontend tests, the development build
 and 15 generated plugin outputs; actual Hosted/strict/selection/application row
 gates remain unrun. ADR-0218 stays
 Proposed and its native heap/RSS/read-volume boundary remains unqualified.
+
+### P5 scoped automated completion at fe0bce50, 2026-10-27
+
+A single clean natural five-package cohort at
+`fe0bce50cf08904f629ace297b56fa480f1bf40d` passes all-target strict, then a fresh
+build and all four component suites (57/one ignored, 33/one ignored, 139,
+75/two ignored), six exact Worker listings, all ten DuckDB Hosted cases and all
+seven unique neutral lifecycle cases: **321 passed, zero failed, four ignored**.
+All twelve owned process groups are confirmed empty. No bundled-core C++
+recompilation, warning suppression or budget change is used; existing external
+warnings and every earlier nonpass remain preserved in the
+[source record](research/duckdb-row-source-candidate-20261027.md#scoped-automated-completion-at-fe0bce50).
+
+This closes the scoped automated entrypoint/value-lifecycle batch. It does not
+complete the workspace/Worker feature matrix, current Intel or release cohorts,
+new recordings, paired confined/native row workflow or P6 acceptance. P4's
+`b99d1001` native metadata evidence stays separate. ADR-0218 remains Proposed
+and native heap/RSS/read volume remains unqualified.
 
 ### P3 neutral catalog component candidate, 2026-10-26
 

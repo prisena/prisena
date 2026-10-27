@@ -1,12 +1,13 @@
 # DuckDB P5 source candidate, 2026-10-27
 
-This is a declared source candidate on the P4 metadata implementation, not row
-acceptance. The current declaration and adapter wire selected-table Preview,
-schema-qualified Query and complete eligible-table hints beside Open/Metadata
-Preview. Activated component and first Hosted execution results are recorded
-below; complete row and matched native application acceptance remain pending.
-The older test-only component run and frontend build do not qualify activation. Default Parquet, the engine
-pins, source lease, native dependency, confinement and wire shapes are unchanged.
+The current scoped automated checkpoint at clean `fe0bce50` passes 321 tests,
+zero failed and four ignored, plus five-package all-target strict. This includes
+actual in-process Open/catalog hints/Preview/Query and neutral value-lifecycle
+Jobs. It is not full native row or development acceptance: paired application,
+workspace/feature matrix, current platform/release, recordings and P6 gates
+remain pending. Earlier cohort results and genuine nonpasses below keep their
+original source identities. Default Parquet, engine pins, source lease, native
+dependency, confinement and wire shapes are unchanged.
 
 ## Historical source cohorts and stack integration
 
@@ -218,7 +219,7 @@ submitted DuckDB row Job or native application workflow. Neither run qualifies
 strict checks, neutral/Hosted Worker execution, the full feature matrix,
 current Intel/release/native GUI or full native C++ heap/RSS/read-volume bounds.
 
-## Declared source activation and remaining gates
+## Historical declared source activation and remaining gates
 
 The later working candidate enables `dataPreview` and `query`, selects
 `schemaQualified`, exposes real adapter entrypoints and publishes `Some` catalog
@@ -417,3 +418,79 @@ Exact execution status/logs remain under
 `.scratch/p5-38fc-continuation-results.json`. Strict group 25506 ends with code
 101 and no survivors; the resource slot is returned. Native app/Worker rows,
 remaining matrices, recordings and platform qualifications remain separate.
+
+
+## Scoped automated completion at fe0bce50
+
+At clean `fe0bce50cf08904f629ace297b56fa480f1bf40d`, one locked natural
+five-package ARM test cohort completes all scoped stages: all-target strict
+with warnings denied (42.89 seconds), natural no-run build, four **fresh**
+component executions, six exact Worker listings, complete DuckDB Hosted10 and
+all seven unique neutral lifecycle cases. The exact test counts are:
+
+| Executed suite | Passed | Failed | Ignored |
+| --- | ---: | ---: | ---: |
+| Native-feature DuckDB leaf | 57 | 0 | 1 |
+| DuckDB adapter | 33 | 0 | 1 |
+| SDK with remote/test-support | 139 | 0 | 0 |
+| Shared Query | 75 | 0 | 2 |
+| Actual DuckDB in-process Hosted | 10 | 0 | 0 |
+| Neutral lifecycle, five filters | 7 | 0 | 0 |
+| Total | **321** | **0** | **4** |
+
+The narrow neutral2 belongs to the full neutral7; it is not added again.
+Unlike earlier byte-reuse checkpoints, this run actually executes all four
+component suites after the singleton-vector constructor change. It closes
+that affected hint-construction check and the successful complete strict run.
+Eight unchanged vendored Delta warnings, the proc-macro future-compatibility
+notice and the build's existing compact-unwind advisory remain preserved;
+no lint suppression, timeout increase or budget expansion is introduced.
+
+The test cohort uses Rust1.98.1, `aarch64-apple-darwin`, explicit minimum macOS
+26.0, debug information/incremental disabled, offline and one Cargo job. It
+selects the five packages `prisena-duckdb`, `prisena-plugin-duckdb`,
+`prisena-plugin-sdk`, `prisena-query` and `prisena-default-worker`, with native
+DuckDB, SDK remote/test-support and Worker Parquet/DuckDB/query/generate/test-
+controls. Actual compiler units keep only sys bundled/capi-v1/cc. The natural
+link records select the unchanged core/autoregistration and owned-bridge
+archives below; no bundled-core C++ invocation is observed and their inventories
+remain unchanged. This is the selected test/feature cohort, not every shipping
+selection or a new release build.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native core archive | `ab801aeea65ce431f60c883cfa6cf4cf7a77befdfea37c3814ac337c05bd9eae` |
+| Static autoregistration archive | `a99dc5a16f508a1465e334a2d26cf721060f32969afff233f63d8b55ba5063c9` |
+| Owned bridge archive | `fa8ead67063821d771009c1dd57e3c8ad0181414b97726b4aaf9bdf9b1026066` |
+| Natural Worker test executable | `83c917de38885ea5db79f6c16430cf7ec8c55cb9bdb16486bdcc0e8cebd158f9` |
+| Natural adapter test executable | `68651d4e739d6604f36bed3a078403301011c4e7cd4b940fa57a271f989d7edc` |
+| Natural leaf test executable | `12c8a39eecef87079b8a9dba209c3871b26eac85acb4a07c2f0f0a4c8881738d` |
+| Natural SDK test executable | `9d7a64acc1088e4e18135c9f398859376a2e8baeda6d4a95def4a588924b458d` |
+| Natural Query test executable | `fc8db9cd4b7c2486b319ae9d6686e5f935c111093f52a26c969816747db3d42d` |
+
+The immutable stage status/log copies and their individual hashes are local
+under `.scratch/p5-final-verification-fe0/`. Original summary
+`.scratch/p5-fe0-full-results.json` has SHA-256
+`01513bf74a5a6217c4674c1420b5e3dd77779b63f379dc59f1ef2a1f02b566fe`.
+Stage status hashes bind every terminal command:
+
+| Stage status | SHA-256 |
+| --- | --- |
+| Strict | `5cf1092997c7b23b1d36ab8c25f804db7ef22d46a16a4d06e5809a28307714b0` |
+| Natural build | `37ebf50de047903367af3dc98317872fa6140db9d70b30b75ce539845c0ea36e` |
+| Fresh components | `12771cc5180e996771545fec77060967b2b1f703add85f4c189eef4c32cfd342` |
+| DuckDB Hosted10 | `d1cb6ea2a3f344e318b686a4255b6b5b47f7ad12c9406fbfde1ccb274b8b0b07` |
+| Neutral7 | `fd104bf47acdabed1332c25cb561588749d34cd416feb712b0c3abc282eeb2dd` |
+
+Root's terminal `ps` verification observes no survivors in all twelve owned
+process groups; `.scratch/p5-fe0-pg-return.json` has SHA-256
+`0bea6457af53801089cf679434553ac32b2abdf7ab86e90043bcf7425abc4c91`.
+The slot is returned. Earlier failed runs remain genuine historical nonpasses
+and are not overwritten by this successful checkpoint.
+
+This completes **scoped automated** validation of the candidate's entrypoints,
+source/value lifetimes and failure paths. It does not complete the workspace/
+Worker feature matrix, current P5 Intel/runtime or release cohorts, recordings,
+paired confined/native row workflow or P6 acceptance. P4's `b99d1001` native
+metadata remains separate. Native C++ heap/RSS/read volume is still unqualified;
+ADR-0218 remains Proposed and Parquet remains the only default product.

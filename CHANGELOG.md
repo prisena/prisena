@@ -28,10 +28,13 @@ interfaces are still experimental.
   Preview/Query and schema-qualified bindings are now declared and wired as
   source candidates; Open publishes the complete eligible relation hints.
   The older test-only stage passed 303 component tests/four ignored and its
-  frontend build. The recorded pre-rebase activation cohort passed 2,433
-  frontend tests and the DuckDB-development build; new callable
-  Open/Some-hint/row/Hosted and native application paths remain unrun in the
-  current rebased composition. Exact cohorts and remaining gates are recorded in the
+  frontend build. The historical scoped `fe0bce50` batch passed 321 tests/four
+  ignored and five-package all-target strict, including all ten actual DuckDB
+  Hosted and seven neutral lifecycle tests. Recorded pre-rebase activation
+  frontend postimages passed 2,433 tests and the development build. These
+  results do not qualify the current rebased composition; current full matrices,
+  a new paired App, Intel/row-native and P6 recordings remain pending.
+  Historical nonpasses and exact cohorts are preserved in the
   [P5 source record](docs/research/duckdb-row-source-candidate-20261027.md).
 
 - Revalidate Iceberg dependency compatibility at exact main2e source7c with new
