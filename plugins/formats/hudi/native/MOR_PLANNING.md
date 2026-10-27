@@ -3,7 +3,8 @@
 This native source adds original-P preparation over the actual covered
 HudiSession.mor. It creates no new SDK funding/source constructor, Query engine,
 Task/runtime, provider or MOR row authority. The Root-owned common binder now routes to this P preparation and the separate
-W source. This planning layer grants no MOR rows or native acceptance. The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+W source. This planning layer grants no MOR rows or native acceptance. Current c0/f7 qualification is recorded in [the source record](../../../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
 
 
 Source/format checks alone are not execution qualification.

@@ -1,6 +1,7 @@
 # Hudi local capture and candidate read-only snapshot operations
 
-The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+Current c0/f7 qualification is recorded in [the source record](../../../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
 
 Current source additionally wires finite MOR candidate capture through ordinary
 Open under its existing original C/input and covered Session. This new native
@@ -29,7 +30,8 @@ Canonical-list/exact-INT64-decimal source has component tests and independent
 final review0. These earlier component results alone did not qualify original
 P/W/Layout, Some/backend or native rows. Later source213/94/752c actual scoped
 Some/closed-Worker/native evidence and the83 frontend/BrowserMock appearance are
-recorded above; H3/H4/H5/H6 accept only that finite combined delivery scope.
+retained as the prior main66f checkpoint. Currentc0/f7 qualification is tracked
+above; no prior result accepts this new shared-runtime/consumer cohort.
 MOR is available only inside its explicitly admitted profile; writes and
 Generate remain unavailable. Default Parquet is unchanged. Earlier properties/
 raw acceptance is retained separately and does not supply row qualification.
@@ -277,7 +279,8 @@ ordinary production factory after actual Seatbelt, using the bound original v6
 archive. Its original source-only checkpoint is historical; the actual source213
 spawned COW/MOR gates pass1/0 each. Source94 subsequently failed two strict
 test-only assertions; later source752c generated-factory gates and complete
-official checks qualify the current finite delivery with83 frontend follow-up.
+official checks qualified the prior main66f checkpoint with83 appearance;
+currentc0/f7 qualification is separate.
 It requires `PRISENA_SMOKE_WORKER` pointing to a fresh exact Hudi-development
 Worker and `PRISENA_HUDI_UPSTREAM_ROOT`, then the `hudi_cow_spawned_worker`
 filter with `--ignored --nocapture --test-threads=1`. Its live FD identities,
@@ -296,13 +299,13 @@ reconciled-helper and SDK component checks retain their separately stated
 sources above; current coherent components03/strict03 add the five-library
 results without relabelling the older run. Actual Some-slot/backend/retirement and
 source213 Worker/native lifecycle checks and source94 repair/native delta have
-completed; source752c runtime and83 frontend/BrowserMock appearance qualify the finite
-combined delivery, preserving each earlier failure and source-labelled result. The first Some-observation gate failed an
+completed; source752c runtime and83 BrowserMock appearance qualified the prior main66f
+checkpoint, preserving each earlier failure and source-labelled result. The first Some-observation gate failed an
 identity assertion in its original run; the repaired source213 Some test now
 passes1/0. Its real COW/MOR spawned row/Preview gates also each pass1/0.
 H3/H4/H6 were incomplete at that historical preparation checkpoint; the later
-source752c runtime and83 BrowserMock appearance supply the current scoped
-qualification described above.
+source752c runtime and83 BrowserMock appearance supply the prior main66f
+checkpoint, not the currentc0/f7 qualification.
 
 ## Finite MOR ordinary-Open candidate source
 
@@ -318,8 +321,8 @@ candidate presence, without fallback after a failed admission. Original-P Plan
 preparation and full original-W records/typed deletes/selection are now connected;
 COW retains its existing path. An independent Rows operation has no inferred
 columns, count or Open Snapshot. Source213's real closed/native COW/MOR paths
-have executed. The later source752c runtime and83 frontend/BrowserMock appearance
-qualify the finite combined delivery; broader semantics stay refused/deferred.
+have executed. The later source752c runtime and83 BrowserMock appearance
+qualified the prior main66f checkpoint; broader semantics stay refused/deferred.
 
 Capture, ownership/document/revision/eligibility and P/W/identity/row-slice
 components have the source213 and94 finite observations above; final qualification
@@ -343,7 +346,7 @@ common count-before-encode seam keeps the whole result within the existing
 tests; source213 real Worker/native presentation has now executed. Its matrix
 Properties-routing omission is repaired at94. Its old official gate result
 stays failed; later source752c runtime and83 frontend/BrowserMock checks supply the
-current finite H5 acceptance without relabelling the earlier cohort.
+prior main66f H5 acceptance without relabelling the earlier cohort.
 
 The `document_evidence` producer also adds five generic 16-row COW catalogs for
 partitions, file groups, selected slices, observed members and selection
@@ -354,7 +357,7 @@ COW catalog/schema shape is at most 243 pages; actual complete output can still
 refuse the 2 MiB result bound. Presentation/encoding unit tests are included
 in native-plugin211/0, actual source213 recordings and finite native views.
 The later source752c runtime and83 frontend/BrowserMock appearance provide the
-current finite qualification; source94 retains its own original gate result.
+prior main66f qualification; source94 retains its own original gate result.
 
 
 The implemented H5c producer adds two16-row generic catalogs from the existing
@@ -370,7 +373,8 @@ bounds do not promise all maximum text products fit. H5c unit cases are included
 in coherent native-plugin211/0 and strict03, then source213 real Worker/native
 catalog paging and original-link observations. They keep their original source
 labels; source94 retains its failed strict result, while source752c runtime
-and83 frontend/BrowserMock appearance qualify the current finite integration.
+and83 BrowserMock appearance qualified the prior main66f integration; the
+current c0/f7 finite scope is qualified by the source-bound record above.
 
 
 ## Real H5 Worker recordings

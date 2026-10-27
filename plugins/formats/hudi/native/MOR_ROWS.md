@@ -5,7 +5,8 @@
 facades. The common Query/Preview factory and original-row module are now
 integrated source. The historical components03 checkpoint recorded868/0 across
 five libraries, including native-plugin211/helper195, with all-target strict03.
-The integrated delivery at `83ae34f3` retains source752c's Rust/Worker qualification: 2945 workspace tests (32 ignored), strict and the official gate covering 38 Worker selections plus isolated SDK/native/generator checks (command aggregate 4779 passed; 398 ignored). The752c matched native workflow retains its own source label. The83 frontend role fix separately passes focused97/full2422 tests, build/selection and BrowserMock appearance checks; BrowserMock DuckDB+Parquet actual Source region is-data, Light/Dark/System and400x270, scoped presentation only; viewport/System restored; tab and owned server closed. [The source record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps the213/94 failures and observations under their original labels. This accepts the finite declared v6 COW/MOR subset only; no broader profile, remote/write/Generate or arbitrary alias authority follows.
+Current c0/f7 qualification is recorded in [the source record](../../../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
 
 
 `start(scope, values, batch_rows, checkpoint, original_w, &actual_task)` verifies
@@ -148,7 +149,7 @@ physical corruption, late fail/no-prefix, cancellation and recovery, source
 mutation/final Required/FD cleanup, retained last-alias P/W, real account-zero,
 blocking/source retirement and spawned Worker termination. These acceptance
 gates have source213 scoped Worker/native observations and a narrower94 delta;
-current finite source752c runtime and83 frontend/BrowserMock presentation qualification are
+prior main66f source752c runtime and83 BrowserMock presentation qualifications are
 recorded separately. Earlier component results
 retain their narrower source scope.
 
@@ -160,8 +161,8 @@ private kind plus static axis, preserving their S+B/payment and original E.
 No dynamic cause or permit is extracted. The new enum/actual-zero-work mapping
 regressions are included in coherent native-plugin211/0. Later source213
 actual Some/account tests pass. Source94 keeps its native delta and failed
-strict result. The later source752c runtime and83 frontend/BrowserMock appearance
-qualify the finite combined delivery, with distinct original source labels.
+strict result. The later source752c runtime and83 BrowserMock appearance
+qualified the prior main66f checkpoint, with distinct original source labels.
 
 The existing spawned COW row harness now registers the ignored child
 `hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers`. It uses

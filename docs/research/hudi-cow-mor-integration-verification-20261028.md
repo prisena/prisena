@@ -1,13 +1,13 @@
-# Hudi finite COW/MOR integration — scoped acceptance
+# Hudi prior main66f checkpoint —752c runtime and83 frontend
 
-> **Latest-main requalification in progress (2026-10-28):** the completed
-> `85542b43` documentation binds runtime752c/frontend83 against main66f.
-> Actual main `f7f9f731` subsequently adds DuckDB rows and shared Query
-> value-owner/source-stop changes. This merged candidate requires fresh
-> affected automated, confined and native checks; earlier acceptance keeps its
-> original source and artifact labels and does not qualify this new cohort.
+> **Finite c0/f7 Hudi acceptance complete (2026-10-28):** actual
+> source `c0e91da2` automated and matched-native checks completed. Documentation
+> source `43dbe72a` adds only the independently bound6a8 HDFS docs/excluded-spike
+> bridge; all174 selected inputs and Cargo/lock stay exactc0. See the
+> [current source record](hudi-mainf7-integration-verification-20261028.md); earlier85542/752c/83 acceptance remains prior
+> main66f evidence with its original source/artifact labels.
 
-Final scoped delivery is bound to source
+The prior main66f scoped delivery is bound to source
 `83ae34f3e58f03cb8292a7d6f81d68b5a232aeca`, tree
 `2602262f8ff5719c8414ef958ac431336e4ec487`. Actual Rust/workspace/Worker/native
 executions remain source752c;83 changes only documentIcons.ts and its regression.
@@ -274,7 +274,7 @@ review passes in the independently sealed RESULTS.json. It confirms the scoped
 chain and preserves the matrix-failed boundary; final merged-source
 qualification/review remain pending.
 
-## Final delivery composition —752c runtime and83 frontend
+## Prior main66f delivery composition —752c runtime and83 frontend
 
 Main66f integration retains DuckDB/HDFS and Hudi intent; candidate def41336 and
 the owning-doc CURRENT151 commit produce actual source752c. Root manifests,
@@ -284,7 +284,7 @@ the remaining change is the explicitly gated factory. Native document_schema
 remains the94 repaired b34 input. This is an explicit source bridge, not a claim
 that all application inputs or earlier matrix/native executions were identical.
 
-| Actual current gate | Result |
+| Recorded main66f gate | Result |
 | --- | --- |
 | Locked workspace |2945/0;32 ignored|
 | Workspace all-target strict, wire, Host graph, frontend |PASS, actual terminal records|

@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Integrate published mainf7 DuckDB/shared Query value-owner changes with the
+  finite Hudi reader at `c0e91da2`. Current automated and matched-native
+  checks and scoped final review are complete; see [the source record](docs/research/hudi-mainf7-integration-verification-20261028.md);
+  prior752c/83 acceptance and every earlier failed run keep their source labels.
+
 - Verify the first finite real shared-storage HDFS dual-listener normal cohort:
   ordinary Java write/close/readback and positioned reads, seven same-connection
   GSS block READ/ACKs, exact runtime class origins and normal owned shutdown.

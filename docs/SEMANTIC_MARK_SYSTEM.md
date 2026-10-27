@@ -6,8 +6,10 @@ data/storage role. The source83 resolution fix and combination regression
 restore the contract below after DuckDB's declaration exposed an override of
 Properties/metric tones across plugins. No mark meaning, Semantic Role, Color
 Owner, source graph or generated mark is changed; regeneration is unnecessary.
-The [Hudi integration record](research/hudi-cow-mor-integration-verification-20261028.md)
-keeps source752c runtime/native checks separate from83 frontend/BrowserMock appearance.
+The [prior Hudi checkpoint](research/hudi-cow-mor-integration-verification-20261028.md)
+keeps source752c native and83 BrowserMock evidence separate; the
+[current c0/f7 record](research/hudi-mainf7-integration-verification-20261028.md)
+tracks the later shared-runtime/consumer qualification without changing mark meaning.
 
 **2026-10-21 shared ORC structure:** the Stripe, its Column and its Stream
 reuse `structure.row-group`, `structure.column-chunk` and

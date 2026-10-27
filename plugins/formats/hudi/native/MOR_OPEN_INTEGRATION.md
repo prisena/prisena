@@ -60,9 +60,9 @@ nominal fixed-writer receiver protocol; see [PREVIEW_FUNDING.md](PREVIEW_FUNDING
 See
 [MOR_PLANNING.md](MOR_PLANNING.md), [MOR_ROWS.md](MOR_ROWS.md) and
 [MOR_CANDIDATE.md](MOR_CANDIDATE.md). The native-plugin211 component tests
-pass in coherent components03/strict03; actual Some/Worker/App admission
-is covered by the source752c scoped qualification in
-[the integration record](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md). Earlier import/component checkpoints retain their source labels.
+pass in coherent components03/strict03; the actual admission status is recorded separately.
+Current c0/f7 qualification is recorded in [the source record](../../../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
 
 The imported capture and Open ownership/document/revision/eligibility/refusal
 unit cases are included in native-plugin211/0. Two additional real-factory
@@ -96,5 +96,5 @@ hosted drafts cover v8/v9, missing/unsupported versions/layouts, no candidate/
 Rows and no candidate discovery. The native unit cases are included in the
 coherent component result; actual213 closed/native execution is now recorded. Those finite observations
 retain separate sources and do not relabel earlier import checkpoints. The
-current finite qualification separately composes source752c runtime and83
+prior main66f qualification separately composes source752c runtime and83
 frontend/BrowserMock appearance.

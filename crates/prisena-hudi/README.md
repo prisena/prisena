@@ -41,8 +41,8 @@ the finite basename grammar for ordinary declarations. The finite native
 `mor_plan` now decodes actual captured completed JSON and visits its original
 metadata; `mor_scan` visits complete original-W Delete V3 and typed selection
 before row output. Framing/envelopes, JSON declarations and key indices alone
-grant no physical/schema/record/source/payment authority. The finite source752c integration has scoped qualification;
-[the current record](../../docs/research/hudi-cow-mor-integration-verification-20261028.md) keeps all earlier pure/component results separately labelled.
+grant no physical/schema/record/source/payment authority. Current c0/f7 qualification is recorded in [the source record](../../docs/research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](../../docs/research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
 
 This pure-leaf result does not qualify a native MOR caller.
 
