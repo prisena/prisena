@@ -1,5 +1,19 @@
 # Delta provider read-context source
 
+## Current ordinary local read-only integration — scoped native f985
+
+The normal local table implementation invokes this checked source on its finite
+admitted profile. The original 661 component proof is explicitly reused through
+exact source/artifact equality; affected f985 tests, a new App/Worker chain,
+actual closed tests and the [scoped native workflow](../../docs/research/delta-iceberg-local-read-only-native-verification-20261027.md)
+are complete. The feature matrix passes by explicit source composition;
+final PR review/publication remains pending in [the current table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Original inventories, archive identities, patches, manifests and licenses are
+unchanged by this documentation update. Dated source-only/uncompiled and
+metadata-only statements below retain their original checkpoint meaning; they
+do not describe the current Some factory; its finite native scope is recorded
+above. Unsupported families retain their explicit refusal boundaries.
+
 This is an inventoried copy of the complete published deltalake-core 1.1.2
 archive. The independent checks/ workspace preserves its finite source proofs.
 [ADR-0194](../../docs/decisions/0194-inventory-delta-provider-read-context-source.md)
@@ -15,7 +29,8 @@ adds a process-only typed reconciled-seed import and NoStats policy.
 and [ADR-0211](../../docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
 now authorize the native Delta dependency on exact core 1.1.2, defaults false,
 datafusion/rustls, through the root Cargo patch. The controlled root graph and
-SDK changes are implemented; current metadata code does not invoke this provider.
+SDK changes are implemented; the metadata-only path does not invoke this
+provider, while the finite ordinary row binder does.
 [BUILD](../../docs/BUILD.md) owns the Rust floor/lock and verification bindings.
 Original vendor manifests/licenses and archive identity remain unchanged. The
 complete inventory keeps 4,036 published+6 added files and the 16-patched/6-added

@@ -121,25 +121,38 @@ no DuckDB build configuration or application dependency yet. Its reader must
 preserve the current DataFusion 55.1.0 / Arrow 59.3.0 cohort and source-built
 dependency policy; the plan does not authorize an engine upgrade.
 
-#### Current format-source integration — uncompiled/unqualified
+#### Current table source — scoped f985 native verification and passing matrix composition
 
-Metadata alone does not qualify actual compiler artifacts,
-requested Layout or P/C/W. Source/cohort/artifact, full automated and fresh
-paired native gates remain required. The normal factory source now invokes
-finite current-Snapshot Complete metadata, implemented but uncompiled/unverified;
-labelled JSON compatibility remains. Its explicit Null/raw-Deflate permission
-uses the existing `complete-native-deflate` feature, without a dependency or
-feature change. This round must qualify actual Iceberg-only and all-five normal
-and test artifacts through the Complete cohort gate. Worker tests have an
-unconditional Avro test-support dependency and may unify more codec features
-than the Iceberg-only ordinary binary. Feature names or old partial e44
-artifacts do not establish authority for this candidate; other codecs still
-refuse. Dependency selection alone accepts none
-of that behavior, data/delete bodies, Preview/SQL, remote or default promotion.
+Dependency#731 is merged asf81011db. Its exact23d9 compiler/release73/Saved-pair/
+confined/native compatibility is recorded in the [dependency verification](research/iceberg-application-dependency-selection-20261025.md#mainca-synchronization-verification--2026-10-27).
+These dependency results do not qualify ordinary Rows.
 
-The later dependency source7c and this ae0facec×7c merge retain their own
-pending affected source/artifact/compile/native gates. The completed e44/8d
-results above are not qualification of7c or these ordinary-enabled sources.
+The661 table integration retains lock6153/815packages/774external/3320edges,
+Rust1.95 minimum/tested1.98.1 and the existing engine pins. Its recorded Rust
+component composition, source-static7/wire2/Host1, current frontend build,
+2419 Bun tests and18 frontend selections are complete. The four byte-identical
+marks mtime rewrites retain raw stat-false plus an independent content projection;
+the actual post-Bun fullstat snapshot binds the next App build.
+
+The original 661 Complete/backend/73-artifact proof is explicitly reused after
+68 source hashes and the artifacts/fingerprints/markers match. Its fresh:false
+remains an original compilation fact. The new f985 ordinary release-bin/App
+chain compiles native Iceberg and binds the Saved Worker to that closure.
+Affected native159/exact Host1, two actual confined tests and the
+[finite native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md) pass with their actual sources.
+The full 122-command matrix passes by explicit composition: commands0–59
+actually passed at 4d6, then commands60–121 actually passed at 0bf72c90 after
+the test-only Delta/no-query repair. The new62 calls exit0 in1136.133s; all
+four guards pass. This is not a fresh whole-script execution, and earlier
+failed/guard-stopped records remain unchanged. The final result SHA256 is
+`1cdcf4e8b668aaf9bafcd7132de446438ee233c0e43e5c54450f48d881c6b571`.
+App/native source remains f985; final PR review/publication is pending in the
+[table plan](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Worker tests may unify more codec features than the ordinary Iceberg-only
+binary. Actual features/artifacts, not feature names or old dependency app
+bytes, establish that cohort. Null/raw-Deflate is the finite admitted policy;
+other compiled codecs gain no admission. No dependency/feature upgrade or new
+remote/default-product authority is introduced by this status update.
 
 ## Commands
 
@@ -450,9 +463,9 @@ read; the script also accepts `--config`. Both parse it with the one
 | `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
 | `orc-development.json` | `parquet` and the read-only `orc` plugin, Query, Parquet Generate and `testControls` |
 | `avro-development.json` | `parquet` and the read-only `avro` OCF plugin, Query, Parquet Generate and `testControls` |
-| `delta-development.json` | `parquet` and the metadata-only local `delta` table plugin; Query, Generate and `testControls` remain available for Parquet |
+| `delta-development.json` | `parquet` and finite local read-only `delta`: Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `hudi-development.json` | `parquet` and bounded active-metadata `hudi` Open; scoped local native qualification at `4fc02769` in the [record](research/hudi-active-metadata-native-verification-20261027.md); the earlier properties-only record remains scoped to `c64fb874`. Query, Generate and `testControls` remain available for Parquet only |
-| `iceberg-development.json` | `parquet` and the local metadata `iceberg` plugin; its normal Complete metadata factory source is implemented but uncompiled/unverified, with labelled JSON compatibility. Historical selected-JSON acceptance keeps its source binding. Full C/bootstrap/ABI/closed-Worker/native gates precede adoption; Query, Generate and `testControls` remain available for Parquet |
+| `iceberg-development.json` | `parquet` and finite local read-only `iceberg`: current-Snapshot Complete metadata, labelled JSON compatibility, Document Rows, bounded logical Preview and held Parquet footer inspection; read-only SQL is advertised when Query is enabled. Scoped native workflow is verified at f985 and the full feature matrix passes by explicit source composition; final review/publication remains pending. Generate remains Parquet-only; `testControls` support development Query checks |
 | `format-development.json` | `parquet`, `orc` and `avro`, Query, Parquet Generate and `testControls`; combined local acceptance |
 | `paimon-development.json` | `parquet` and the intermediate metadata-only `paimon` plugin; Query, Generate and `testControls` apply to Parquet. Paimon native acceptance is tracked separately in the [plan](PAIMON_PLUGIN_PLAN.md) |
 

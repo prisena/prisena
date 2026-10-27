@@ -7,6 +7,105 @@ owns scope; [PLUGINS.md](PLUGINS.md) owns the current plugin contracts.
 
 ## Current integration status — 2026-10-27
 
+Finite ordinary local Delta Lake and Iceberg inspection, Document Rows,
+bounded logical Preview and central read-only SQL have completed the scoped
+native workflow at production source
+`f985f5ff79d505da8bbc89dffb79fa939e728f8b`. The 35-fact
+[native verification](research/delta-iceberg-local-read-only-native-verification-20261027.md)
+records the actual Saved App, inputs, supported workflows and limits. The
+full 122-command feature matrix now passes by explicit source composition.
+The migration remains active until final documentation and independent PR
+review/publication complete. The
+current compiler candidate is `0bf72c902941bf8c1d9c2cbce37d54f31980c04b`: the
+SDK handshake and seven Host feature-gate/oracle files change tests only;
+production and native evidence retain their f985 source.
+
+Draft [#738](https://github.com/prisena/prisena/pull/738) is based on main;
+its published production source is f985. #734/#736/#798/#802 are closed as
+superseded by #738, with their branches, original reviews and evidence retained.
+Their old 718-external graph is not revalidated or relabelled as this integrated
+774-external graph. The root lock remains
+`6153d2ced52b0754cd992300ef88f18525c3df8c8383ec4a4ba2e18887018c17`
+(815 packages, 774 external identities, 3320 resolved edges). ADR-0229 remains
+Proposed; this status update changes no accepted decision body.
+
+The original 661 Rust record is an explicit source-equivalence composition:
+workspace units at b763 pass 2255/0/30 ignored; Iceberg units at 623 pass
+156/0/2 ignored; workspace strict passes at 46d952b5; selected units at cc4
+pass Worker 316/0/28 ignored and Iceberg 156/0/2 ignored; selected strict passes
+at 661. Source/static 7, wire 2, Host 1, the frontend build, 2419 Bun tests and
+18 frontend selections pass at their recorded source. Four byte-identical
+marks acquire forward mtimes: the raw frontend result remains stat-false,
+with a separate passing content projection and actual post-Bun source snapshot.
+The original records remain bound to 661, not a new whole-workspace run at f985.
+
+The subsequent production repair preserves a real held-member/source failure
+instead of classifying it as Unsupported. At f985 the affected native Iceberg
+suite passes 159 tests, including three new classification cases; the exact
+ordinary missing-member Host regression and recovery also pass. The original
+661 73-artifact/backend proof is explicitly reused through 68 unchanged source
+hashes and exact artifacts/fingerprints/markers; its OCF fresh:false remains a
+661 compilation fact. A new ordinary f985 release-bin event compiles native
+Iceberg fresh:false and binds the new Saved App/Worker to that unchanged closure.
+The App result is `/private/tmp/prisena-row-f985-component-reuse-v3/app-01/RESULTS.json`,
+SHA `282bf62815dd73a1637b8ddc5b92de359cd00ed7eb118523a77e0360b81c7c05`.
+The changed native implementation is not qualified by the older App bytes.
+
+Two actual confined Rows tests complete through four list/run calls against
+that Saved f985 Worker. The independently copied cc4 test executable supplies
+unchanged, explicitly compared closed-test/harness/writer source; no fresh f985
+test-executable code generation is claimed. The result SHA is
+`29acc548022d770a061809d167063843368494836eadd824c7ca97ad520faf01`.
+Real ordinary writer exports provide the two byte-inventoried native fixtures.
+
+On the Saved f985 pair, Delta returns COUNT/SUM(id) 601/180300; Iceberg returns
+COUNT/SUM(id)/COUNT(region) 514/65792/384. Both Preview windows, Plan/Profile,
+read-only refusal/recovery, controlled hold cancellation, sourceChanged and
+restored new Open, and held Parquet footer declarations are observed. Retained
+Runs remain readable after File close. Closing all Runs gives source FD 0,
+fresh Open succeeds in the same Workers, and normal Quit is followed by the
+Host and all five Worker PIDs disappearing. System/light/dark and the measured
+400×270 main window are covered. GUI observes descriptors, not invented
+cross-process numeric Job accounts or child exit-code 0; deeper cancellation,
+account/alias and delete-role footer checks retain their separate test evidence.
+FACTS SHA is `28881b8c710a97547eb2dd02b330ed8410efcd9eda14b033500f7b326c507a40`.
+
+Native implementation includes Delta JSON/checkpoint reconciliation,
+multi-file DVs, finite flat NoDV Name/Id mapping/evolution, captured action/CDF
+declarations and held active-Add footer inspection; Iceberg includes finite
+current-Snapshot Complete Null/raw-Deflate metadata, held Parquet data/delete
+members, position/equality/mixed deletes, flat field-ID evolution, stable
+Identity partitions and held footer inspection. GUI does not exhaust every
+semantic family; the verification record distinguishes native cases from
+unit/confined coverage. Normal Preview/physical callbacks use Some profiles.
+
+Historical CDF rows, table-member Page detail, member Bytes/physical Preview,
+ORC/Avro child detail and out-of-profile wide/non-flat row families remain
+unavailable with explicit reasons. Delta captured-metadata Bytes, independent
+standalone file Open and logical table Preview/SQL retain their contracts.
+The closed Preview Rows encoder accepts at most 16 flat output columns and
+100 rows. Footer facts are declarations with uncaptured statistics labelled
+NotCaptured, not inferred applied deletes or Page/index evidence.
+
+Dependency #731 is merged as `f81011db4e957737f9d9717cf32871470b77b40f`;
+its exact 23d9 compiler/release/backend/App/11-confined/native compatibility
+remains in the [dependency record](research/iceberg-application-dependency-selection-20261025.md#mainca-synchronization-verification--2026-10-27).
+That earlier dependency-only evidence remains separate from the completed
+f985 Rows workflow.
+
+| Final verification field | Source-bound actual status |
+| --- | --- |
+| Full current 122-command feature matrix | PASS by explicit source composition: original ordinals0–59 actually exit0 at 4d6, then ordinals60–121 actually exit0 at 0bf72c90 after the test-only repair. The new62 calls complete in1136.133s and all four guards pass. RESULTS is `/private/tmp/prisena-row-f985-component-reuse-v3/matrix-04/RESULTS.json`, SHA256 `1cdcf4e8b668aaf9bafcd7132de446438ee233c0e43e5c54450f48d881c6b571`. No fresh whole-script execution is claimed; `standard_success_marker=false` is preserved. Original whole-false/resource-stop records remain unchanged. |
+| Final compiler/source bridge | Matrix source0bf72c90 differs from App/native sourcef985 only in the reviewed SDK test and seven gated Host test files. The original4d6 prefix60 has exact compilation-scope exclusion proof; its binding is `/private/tmp/prisena-row0bf-matrix-tail60-preparation-v1/PREFIX60.json`, SHA256 `6dc03bc26349eee493473ae1b934bcf75ac3dd235149b2e99c9bf3d8a29948cc`. App/cohort/native facts retain their actual sources. The final documentation commit is a docs-only child of0bf, not a new compiler/App/native cohort. |
+| Final PR head, docs and independent review | #738 remains draft; published production source is f985 until the final source/docs are pushed. Documentation checks and source-bound final Standards/Spec review precede ready/merge. This record does not claim #738 is merged. |
+
+Parquet remains the only default product. Remote stores, catalogs, Generate
+and default-product promotion remain outside this local read-only scope.
+Historical sections below preserve their original source and failure/pending
+statements; this section owns current status.
+
+## Historical integration status before source661
+
 The active row integration is draft [#738](https://github.com/prisena/prisena/pull/738).
 At exact Rows `520f17ef`, the fresh six-command follow-up passes formatting,
 Complete Null44 tests and strict, native-Deflate47 tests and strict, and the
@@ -243,11 +342,11 @@ orders heavy compiler use; it does not serialize those implementations.
 | P1 | Independent exact-cohort dependency and semantic probes for both formats; historical local feature inventory | Locked tests and strict Clippy; DF55.1/Arrow59.3 graph; real snapshot/deletion/mapping tests; rejected capabilities recorded; application manifests unchanged | Merged [#694](https://github.com/prisena/prisena/pull/694) |
 | P2 | Generic directory recognition, bounded descriptor-relative member discovery, truthful table summary and confined source-access proof | Generated contracts; no-follow/traversal/FIFO/overflow/cancellation tests; real spawned confined Worker; all affected automated gates and native smoke | P2a merged in [#695](https://github.com/prisena/prisena/pull/695); P2b–d merged in [#696](https://github.com/prisena/prisena/pull/696) as `3a60446e`; actual table workflows remain P3/P5 gates |
 | P3 | Delta bounded log/checkpoint capture, immutable Version evidence, metadata-only generic plugin and development selection | Replay/extent/path/budget/source-change tests; paged Documents and real recordings; native Open/navigation | P3a merged [#698](https://github.com/prisena/prisena/pull/698) as `14099275`, tested source `00168e0e`; P3b-1 merged [#699](https://github.com/prisena/prisena/pull/699) as `15158676`; P3b-2 merged [#700](https://github.com/prisena/prisena/pull/700) as 4f50e993; P3b-3a merged [#701](https://github.com/prisena/prisena/pull/701) as 21975e9b; P3b-3b merged [#702](https://github.com/prisena/prisena/pull/702) as `f78197d5`, native tested source `b753ff93` |
-| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | P4a merged [#703](https://github.com/prisena/prisena/pull/703) as `81c8d0be`; P4b finite owned-source proof merged [#704](https://github.com/prisena/prisena/pull/704) as `7f45130f`, verified at `871394b9`, affected existing-caller native regression passed; production admission/integration remains required; original executing reader, checkpoint/DV, finite mapping/evolution and ordinary factory source are staged in #738; current native/leaf and Worker test targets typecheck at75fe97af, with actual execution/strict/Layout/native qualification still required |
-| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | P5b-1 selected-JSON-only automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; normal current-Snapshot list/manifest metadata factory source is implemented and typechecked at75fe97af, with actual execution/ABI/native qualification pending; full C/bootstrap/ABI/closed-Worker/native acceptance and broader manifests/deletes remain required |
-| P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Original executing reader, position/EQ/mixed deletes, flat evolution and stable Identity composition are staged in #738; ordinary factory activation is implemented and native/leaf/Worker unit targets typecheck at75fe97af; actual runtime/strict/Layout/native qualification and broader combination restrictions remain required |
-| P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Delta action/CDF declarations and held active-Add footer source adopted/typechecked; Iceberg footer candidate and exact historical restrictions remain in progress; runtime/native/appearance acceptance pending |
-| P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Planned |
+| P4 | Delta snapshot-correct Preview and Query, admitted local detail capabilities | Add/Remove, checkpoints, deletion vectors, mapping, partitions/schema evolution, fresh scans, SQL guard, exact Results/Plan/Profile, cancellation and revision fences; native smoke | Historical P4a [#703](https://github.com/prisena/prisena/pull/703) (`81c8d0be`) and P4b [#704](https://github.com/prisena/prisena/pull/704) (`7f45130f`, verified `871394b9`) retain their source bindings. Finite ordinary Delta implementation and scoped native Preview/SQL/Plan/Profile/refusal/cancel/revision/footer/lifetime workflow pass at f985; exact broader-family coverage and limits are in the current record. The passing feature-matrix composition is recorded above; final review/publication is P8 work. |
+| P5 | Iceberg bounded metadata/manifest capture, immutable Snapshot evidence, metadata-only generic plugin and selection | Snapshot/schema/spec IDs, manifests/entries/statuses, metrics/deletes/path/budget tests; real recordings and native Open/navigation | Historical selected-JSON checks at 984db983/305cd0f5/37454827 remain separate. Finite current-Snapshot Complete capture and JSON compatibility have recorded component/App/closed-Worker bindings and scoped f985 native Open/navigation. Unsupported metadata/codecs/families retain explicit reasons; feature-matrix composition passes; final review/publication is pending. |
+| P6 | Iceberg snapshot-correct Preview and Query | Position/equality deletes and sequence rules, field IDs/schema evolution, partitions, repeated scans; exact Results/Plan/Profile, SQL guard, cancellation/revision fences; native smoke | Position/EQ/mixed delete, field-ID evolution and stable Identity implementations retain semantic unit/confined coverage. The finite ordinary f985 native Preview/SQL/Plan/Profile/refusal/cancel/revision workflow passes; GUI does not claim every delete/evolution family. Exact bounds and unobserved cases are recorded; feature-matrix composition passes; final review/publication remains P8 work. |
+| P7 | Complete format-owned structure/detail presentation and local feature reconciliation | Each historical local feature classified and tested or explicitly limited; all appearance modes and 400×270; no invented evidence or format branches in shared UI | Bounded actions/CDF declarations and held Parquet footer inspection are implemented. Scoped f985 native footer/data-role navigation, three appearances and measured400×270 pass. Historical CDF rows, table-member Page/Bytes/physical Preview, ORC/Avro child and out-of-profile wide/non-flat families remain explicitly unavailable; feature-matrix composition passes; final reconciliation/review stays in P8. |
+| P8 | Combined selection, full acceptance and documentation closeout | All automated selections; confined/native workflow at recorded commits; Parquet regression; clean diff and explicit remaining limits | Scoped f985 native workflow and compatibility are complete. All122 feature-matrix commands pass by the explicit4d6-prefix60/0bf-tail62 composition and reviewed production/test-only source bridge. Final documentation, independent PR review and publication/merge remain pending; the goal remains active. |
 
 ## P1 questions and evidence
 

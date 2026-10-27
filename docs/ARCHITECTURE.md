@@ -17,6 +17,18 @@ in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-2
 and the archive branch `archive/v1-formats-20260926`. They are not an
 alternative execution path.
 
+## Current table implementation and evidence
+
+The finite ordinary Delta/Iceberg local read-only source has scoped native
+verification at f985, including actual Some Preview/physical callbacks.
+Original Task/P/C/W, held-source/final fences and source-free encoded-result
+ownership remain distinct. The [current table ledger](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+records the explicit cross-source compiler checks, original 661 component reuse,
+new f985 App/Worker and confined tests, and the [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md).
+The full feature matrix passes by explicit 4d6/0bf source composition; final
+PR review/publication remains pending. Dated source checkpoints
+below retain their original uncompiled/metadata-only status as history.
+
 ## Planned HDFS source and Reader role
 
 [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
@@ -66,7 +78,12 @@ Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app
 and ten affected engine-dependent packages require Rust 1.95, tested 1.98.1;
 [BUILD](BUILD.md) owns prerequisites, lock identity and verification sources.
-The accepted native metadata adapter did not invoke the provider. The new [ordinary Delta source candidate](research/delta-ordinary-row-factory-source-20261026.md) invokes the checked binder and opts only `delta.preview.v1` into an actual LocalLiveRead account; it is uncompiled/unqualified. The other ordinary local profiles remain None.
+The earlier accepted metadata adapter did not invoke the provider. The ordinary
+Delta implementation invokes the checked binder and opts `delta.preview.v1` and
+`delta.physical.v1` into actual LocalLiveRead accounts; Iceberg similarly opts
+its Preview and physical callbacks. The finite local workflow has scoped
+f985 native verification; its passing feature-matrix composition and pending
+final review/publication remain separately source-bound.
 The SDK adds a pure source-declaration quote and admits only its two known
 Notify/Semaphore native-lock Layout branches; original P/W ownership and unknown-
 shape refusal remain. [PLUGINS](PLUGINS.md) owns that contract. SDK control/
@@ -1740,19 +1757,21 @@ retained audit independently measures the frozen input contribution.
 
 The normal Iceberg metadata factory source now selects a finite Complete path
 or labelled JSON compatibility from the same once-captured leaf inspection.
-This ordinary-Open behavior is implemented but uncompiled/unverified; full
-source C/bootstrap/ABI/closed-Worker/native gates precede adoption. The admitted
+This finite ordinary-Open path has the recorded component/App/closed-Worker
+bindings and scoped native verification at f985; the feature matrix passes by
+explicit source composition, while final review/publication remains pending. The admitted
 V2 flat/unpartitioned profile follows only the current Snapshot local list and
 manifest metadata under the explicit `NativeZlibRsDeflateV1` Complete policy.
 That policy admits Null and strict raw Deflate from the same captured Header;
 Snappy/Zstandard/Bzip2/XZ remain unsupported even when compiled. The original
 Open control prepays the existing codec prepass and independent checked-reader
 state before construction. Schema, Values, official normalization, owning
-failures and retained response aliases retain their original payments. Exact
-this-round artifact/backend/C qualification remains pending. Other V1/V2
-declarations retain the JSON path. Complete
-selection never falls back after bad references, codec/constructor or publication
-failure. No data/delete bodies, rows, Preview or Query are enabled. Both stores
+failures and retained response aliases retain their original payments. The
+recorded component reuse and f985 App chain bind this finite profile; the
+feature matrix passes by explicit source composition, with final review/publication open. Other V1/V2 declarations retain the JSON path.
+Complete selection never falls back after bad references, codec/constructor or
+publication failure. Open holds admitted data/delete descriptors; payload bodies
+are read only by their separately admitted logical Preview/Query. Both stores
 share one SessionAdmission; the metadata-only retained facts contain no original
 Open Job/control/deadline. The actual Open receiver owns encoded bytes before
 original W drains and unchanged audit/final source fence/seal publishes.
@@ -1835,8 +1854,8 @@ An internal gated strict active-data strategy
 has strict in-process source verification and separate normal-factory native
 regression at `fa33a003`, including File/Run release and normal Quit, recorded in
 the [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md).
-The current factory keeps metadata-only behavior; strict test-support exercises
-the same Open path. Pure candidate
+At that historical checkpoint the factory kept metadata-only behavior; strict
+test-support exercised the same Open path. Pure candidate
 classification precedes active Add descriptor binding in the existing joint
 128/133 profile. Original paid/audited shallow recipe/Add IDs live in the same
 covered Session, and required data witnesses join the strict source revision.
@@ -2212,7 +2231,7 @@ unverified and grants no normal factory Rows capability; partition/composite
 delete/default and broader evolution qualification remains required.
 
 
-The uncompiled Delta mapping source retains an original checked metadata view, original official read-plan and original per-batch normalization under the source-authenticated BatchOwner. Raw physical evidence precedes target-schema application; the existing Delta transform supplies logical names. A per-stream physical Arrow schema now survives Pending/EOF polls, with the original checkpoint on every poll. The actual new controls/metadata and first errors need source/artifact/requested-Layout requalification; previous ABI/native evidence does not qualify this implementation. See [the source record](research/delta-flat-mapping-evolution-source-20261026.md).
+Historical pre-f985 mapping checkpoint: the uncompiled Delta mapping source retains an original checked metadata view, original official read-plan and original per-batch normalization under the source-authenticated BatchOwner. Raw physical evidence precedes target-schema application; the existing Delta transform supplies logical names. A per-stream physical Arrow schema now survives Pending/EOF polls, with the original checkpoint on every poll. The actual new controls/metadata and first errors need source/artifact/requested-Layout requalification; previous ABI/native evidence does not qualify this implementation. See [the source record](research/delta-flat-mapping-evolution-source-20261026.md).
 
 The source-only [ADR-0229](decisions/0229-own-local-live-read-encoded-results.md)
 implementation gives actual compiled local LiveReads a distinct frozen-bound
@@ -2307,7 +2326,9 @@ helper footer declarations are copied into an original-P bounded model and
 streamed into the distinct LiveRead fixed sink, then source/model/P retire before
 mint. Pages preserve occurrence, entry, role, section, group and eight-item
 window identity; counters are ObservedRead and physical declarations are
-SourceArtifact. Whole native funding/Worker/artifact/GUI qualification is pending.
+SourceArtifact. At that source checkpoint whole native funding/Worker/artifact/GUI
+qualification was pending; the finite f985 workflow now has the separate
+source/component/App/closed/native record linked above.
 
 
 ## Shared result-ownership source candidate

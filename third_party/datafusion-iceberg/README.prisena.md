@@ -1,5 +1,19 @@
 # Inventoried official Iceberg DataFusion source
 
+## Current ordinary local read-only integration — scoped native f985
+
+The normal local table implementation invokes this checked source on its finite
+admitted profile. The original 661 component proof is explicitly reused through
+exact source/artifact equality; affected f985 tests, a new App/Worker chain,
+actual closed tests and the [scoped native workflow](../../docs/research/delta-iceberg-local-read-only-native-verification-20261027.md)
+are complete. The feature matrix passes by explicit source composition;
+final PR review/publication remains pending in [the current table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Original inventories, archive identities, patches, manifests and licenses are
+unchanged by this documentation update. Dated source-only/uncompiled and
+metadata-only statements below retain their original checkpoint meaning; they
+do not describe the current Some factory; its finite native scope is recorded
+above. Unsupported families retain their explicit refusal boundaries.
+
 Complete official `apache/datafusion-iceberg` workspace at
 `b641e5ebe9e92967499ae7e440ba10d7797712df` (`iceberg-datafusion` 0.12.0),
 paired only with inventoried official core 0.10.1 at
@@ -20,7 +34,9 @@ owns exact executed scope, hashes and original incomplete attempts.
 The ordinary-enabled integration retains separate affected gates from the
 qualified dependency sources. Current format/source C/P/W and native
 qualification remain required; dependency results are not relabelled.
-The JSON-only production adapter invokes neither provider nor manifest reader.
+At the dependency-only JSON checkpoint, the adapter invoked neither provider
+nor manifest reader. The current finite ordinary source invokes the checked
+provider under its original Task/P/C/W.
 The [core guide](../iceberg-rust/README.prisena.md#current-application-dependency-selection)
 links current dependency results and the unchanged source/authority boundaries.
 

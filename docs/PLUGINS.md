@@ -54,9 +54,17 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
 | `paimon` | Open, Metadata Preview; no frontend module | Intermediate local metadata development (`build-configs/paimon-development.json`); scoped metadata native acceptance is recorded in [the Paimon plan](PAIMON_PLUGIN_PLAN.md); row stages remain required |
-| `delta` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`build-configs/delta-development.json`); ordinary rows implemented but uncompiled/unqualified |
-| `iceberg` | Open, Metadata Preview, finite source candidate Preview/Query; no frontend module | Local development (`iceberg-development.json`); Complete/ordinary row sources are implemented but uncompiled/unqualified. Labelled JSON compatibility remains. Existing confined/functional/minimum/native acceptance covers selected JSON only; [migration gates](TABLE_FORMAT_PLUGIN_PLAN.md) precede adoption, and the full read-only plugin remains unfinished |
+| `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
+| `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
+
+Current normal factories opt Preview and physical callbacks into Some local
+profiles; ordinary SQL uses the common current-Task/source-funded binding.
+The [native workflow](research/delta-iceberg-local-read-only-native-verification-20261027.md) binds the finite supported flows to the
+Saved f985 pair. The feature matrix passes by explicit source composition;
+final review/publication remains pending. Dated source-only/None
+checkpoints below retain their original source status. The approved goal remains full local
+read-only inspection, Preview and SQL through the generic path.
 
 Delta/Iceberg local detail has a finite contract: historical Delta CDF rows,
 table-member Page detail, stored Bytes, physical Preview, ORC/Avro child detail
@@ -239,8 +247,8 @@ The gated active-data source strategy implements proposed
 The [scoped acceptance](research/delta-held-data-native-acceptance-20261024.md)
 records strict in-process source tests separately from normal-factory native
 metadata regression and completed File/Run release/normal Quit at `fa33a003`.
-The existing generated factory remains metadata-only. An explicit native
-`test-support` factory exercises the same Open body in strict candidate mode
+That earlier generated factory remained metadata-only. An explicit native
+`test-support` factory exercised the same Open body in strict candidate mode
 through submitted TableRoot Jobs; it is not a WebView option or row Function.
 Known unsupported metadata declines before data binding. A candidate uses the
 same joint128-member/133-descriptor inventory for hint, metadata and active
@@ -300,9 +308,11 @@ unsupported codecs fail without fallback. The original Open control funds
 codec prepass and independent checked-reader working state before construction,
 then original Schema/Value/official/retained owners keep their payments. This
 new policy still requires actual this-round source/artifact/backend/C gates.
-Data/delete bodies, rows and historical selection remain unavailable. This is
-an implemented ordinary-Open change, still uncompiled/unverified and awaiting
-full source C/bootstrap/ABI/closed-Worker/native gates before adoption. Its shell-free
+The finite ordinary path now captures admitted data/delete descriptors for
+logical Preview/SQL. Historical selection and out-of-profile rows remain
+unavailable. This implemented ordinary-Open path has compiled components and
+has the recorded component/App/closed-Worker bindings and scoped native verification at f985; the feature matrix passes by explicit source composition and final
+review/publication remains open. Its shell-free
 [leaf](../crates/prisena-iceberg/README.md) checks one bounded v1/v2 declaration
 tree, with original covered Session admission and final source verification.
 Complete Documents page eight retained evidence records with512-byte cells;
@@ -780,7 +790,9 @@ encoded aliases retain the same pure ledger charge until their last Drop.
 Source stop/drain/final Required, Arrow/model last Drop, engine join and actual
 local account-zero/seal still precede terminal success. The Rows/IPC writer variants
 encode directly into the prior-funded sink; legacy Vec APIs and Open/Query remain.
-All new source/tests are uncompiled/unrun; production profiles remain None.
+This source has the recorded compiler components and scoped f985 native
+verification; normal table Preview/physical callbacks use Some. The passing
+feature-matrix composition and pending final PR review/publication remain separate.
 
 Iceberg `Encoded<CaptureReservation>::into_open_payload` transfers ownership of
 already paid encoding without copying its bytes. Original Open W first covers
@@ -809,14 +821,15 @@ adapter source routes Complete Sessions to their current funded projector,
 including legacy schema/properties/spec/order/raw requests. Legacy source quotes
 cover pre-skip key clones, full selected-declaration serialization temporaries,
 model/validation and encoding; they perform no source I/O or semantic-tree clone.
-The focused router/producer/normal-factory tests remain uncompiled/unrun.
+The focused router/producer/normal-factory cases are covered by the recorded
+compiler components; the finite ordinary local path has scoped f985 native verification.
 
 The test-support capture probe can explicitly return an actually encoded paid
 Document through unchanged publication and the real AdapterResult/framing path;
 the normal generated factory source now has its own Complete metadata path.
-That ordinary-Open behavior change is implemented but uncompiled/unverified;
-source C/process/backend/ABI/closed-Worker and final native acceptance gates
-still precede adoption.
+That finite ordinary-Open path has the recorded component/App/closed-Worker
+bindings and scoped f985 native verification; the feature matrix passes by
+explicit source composition, while final review/publication remains pending.
 Shutdown discards the runtime's own terminal results, which cannot be fetched
 after shutdown admission closes. Active transfers and escaped original aliases
 keep their original receiver payments until last Drop. It does not refund or
@@ -845,8 +858,8 @@ adds no Function, operation, capability, profile or Host callability. A declared
 Engine Function continues to use its one required declared method and the same
 wrapper/Query executor; it does not use the optional hook. The Rust name
 `table_provider` is reserved against declared-Function collisions. Delta's normal
-factory still refuses at its metadata-only source-policy gate. Its test-support
-ordinary Query contribution exercises the same wrapper and checked binder;
+ordinary Query contribution uses this same wrapper and checked binder; its
+test-support contribution forwards to that same implementation. Test-only
 fixture roots, inboxes, allocation observers and trusted constructor entries are
 not part of the normal binder.
 
@@ -3971,7 +3984,7 @@ fixture grants and source-only tests do not qualify whole P/W or production Rows
 see the [composition record](research/delta-row-source-composition-20261025.md).
 
 
-The uncompiled Iceberg row-source evolution checkpoint adds source-derived
+Historical pre-f985 source checkpoint: the uncompiled Iceberg evolution source adds source-derived
 original-W charges before the official flat missing-optional/Int32-to-Long
 kernels. Replaced values, offsets and validity buffers retain the existing
 receipt through their actual last aliases, including a wholly new NULL output.
@@ -3980,12 +3993,12 @@ this stage quote authorizes no new read or ordinary callable. Its real ordinary
 Job tests still require execution and the full table migration gates.
 
 
-The unverified Delta mapped-source continuation retains original typed current Metadata and true Add provenance, resolves real physical ID/name evidence with the official plan/fixer inside original Fn4, and retains the original helper/normalization W through all forwarded Buffer aliases. The footer metadata view is metadata-only and prior P-paid; it is not a default reader/source grant. The later [ordinary factory candidate](research/delta-ordinary-row-factory-source-20261026.md) adds Preview/Query declarations and only the `delta.preview.v1` local profile; all new runtime/native gates remain pending. See [source scope and gates](research/delta-flat-mapping-evolution-source-20261026.md).
+Historical pre-f985 source checkpoint: the unverified Delta mapped-source continuation retains original typed current Metadata and true Add provenance, resolves real physical ID/name evidence with the official plan/fixer inside original Fn4, and retains the original helper/normalization W through all forwarded Buffer aliases. The footer metadata view is metadata-only and prior P-paid; it is not a default reader/source grant. The later [ordinary factory candidate](research/delta-ordinary-row-factory-source-20261026.md) adds Preview/Query declarations and only the `delta.preview.v1` local profile; all new runtime/native gates remain pending. See [source scope and gates](research/delta-flat-mapping-evolution-source-20261026.md).
 
 The ordinary Delta candidate uses only the runtime-issued local LiveRead result receiver for source-free encoded output, never the Open receiver or a projection context. Original checked source P/W and all Arrow aliases drain before minting; the shared encoding scope funds source scratch independently of the receiver's exact durable Vec/control quote. No plain Vec is extracted. Its Open response likewise retains the actual capacity/owner permit across AdapterResult/framing last aliases. [Source scope and unverified gates](research/delta-ordinary-row-factory-source-20261026.md).
 
 
-### Ordinary Iceberg rows source candidate — not verified
+### Historical ordinary Iceberg rows source checkpoint — not verified
 
 The generated Iceberg factory candidate now declares one `iceberg.query`
 EngineExecution route and `iceberg.preview` LiveRead. Open reuses its ONE selected

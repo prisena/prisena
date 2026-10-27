@@ -1,5 +1,19 @@
 # Inventoried official Iceberg checked-normalization source
 
+## Current ordinary local read-only integration — scoped native f985
+
+The normal local table implementation invokes this checked source on its finite
+admitted profile. The original 661 component proof is explicitly reused through
+exact source/artifact equality; affected f985 tests, a new App/Worker chain,
+actual closed tests and the [scoped native workflow](../../docs/research/delta-iceberg-local-read-only-native-verification-20261027.md)
+are complete. The feature matrix passes by explicit source composition;
+final PR review/publication remains pending in [the current table ledger](../../docs/TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27).
+Original inventories, archive identities, patches, manifests and licenses are
+unchanged by this documentation update. Dated source-only/uncompiled and
+metadata-only statements below retain their original checkpoint meaning; they
+do not describe the current Some factory; its finite native scope is recorded
+above. Unsupported families retain their explicit refusal boundaries.
+
 This is a complete source snapshot of official `apache/iceberg-rust` at
 `5b82ab99aeaf50bf4f5b3b776ac9cd6380a5f3e3` (`iceberg` 0.10.1), paired with
 [the inventoried official provider](../datafusion-iceberg/README.prisena.md)
@@ -38,7 +52,7 @@ retains all earlier identities, the separate Avro Sample rows Document
 supplement and the unobserved minimum Raw-scroll limit. It grants no
 Complete format/source or table-row authority.
 
-### Current format-source integration — uncompiled/unverified
+### Historical pre-661 format-source integration — uncompiled/unverified
 
 The independent checks keep their own original lock/feature/artifact results.
 New application source/cohort/Complete/Layout/P-C/W and native acceptance remain
