@@ -1,5 +1,10 @@
 # Actual same-context metadata GREEN
 
+The [normal RFC4752 follow-up](../rfc4752-positive/README.md) now completes the
+original proposal's layer-negotiation item. This record remains the earlier
+GSS metadata/freshness and single GSS-message evidence; it is not relabelled as
+RFC4752 negotiation or Hadoop interoperability.
+
 The root reviewed and executed this finite normal fixture. The same genuine
 established acceptor returned `[1,1,1,20,32,1,62,62,0]`; four actual inquiries
 returned distinct arrays, caller-result mutation left the context and later

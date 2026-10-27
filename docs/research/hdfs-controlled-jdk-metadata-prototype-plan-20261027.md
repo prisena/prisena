@@ -81,11 +81,15 @@ does not claim the entire unchanged JDK implementation is reflection-free.
    absent supplies the next feature red. Add the selected case only after that
    observation; never fabricate STATE_DONE, a credential/context, provider result
    or private test hook to force the successful path.
-5. Exercise the same real context's positive inquiry and one unchanged protected
-   exchange, observing fresh independent metadata arrays and actual identities,
-   mechanism, protection and ownership. This is a finite positive component gate,
-   not full SASL/HDFS coexistence or application acceptance. Record actual failures
-   and normal cleanup; no old test is relabelled as a new-cohort pass.
+5. Exercise the same real context's positive inquiry and the normal RFC4752
+   auth-conf exchange required by the original published proposal: consume the
+   final empty client response, protect the layer offer/selection with integrity,
+   select only confidentiality, then exchange one confidential application record.
+   Observe fresh metadata, identities/mechanism, actual message properties, peer
+   limits and ownership. A bare GSS wrap/unwrap is a narrower prerequisite.
+   This finite mechanism proof does not qualify stock-client/HDFS coexistence or
+   application acceptance. Preserve actual failures and normal cleanup; no old
+   result is relabelled as a later protocol pass.
 
 The stopped abnormal SASL validation remains stopped and unqualified. No malformed,
 tampered, replayed or reordered authentication sequence, sanitizer retry, or
@@ -182,3 +186,25 @@ absence completes. Full hashes and the actual root audit are recorded in the
 This resolves the finite metadata feasibility question after publication/review;
 full authentication, all roles/expiry/funding, ordinary coexistence, complete
 runtime/native closure and application/runtime adoption remain separate gates.
+
+The [original published prototype question](hdfs-gss-provider-options-20261027.md#reviewable-next-action-and-later-evidence)
+also required a standard RFC4752 auth-conf positive exchange. The preceding GSS
+GREEN is a narrower result and did not execute layer negotiation. This scope
+omission was found before asking the owner for runtime adoption; the existing
+authorization covered completing the missing normal protocol item.
+
+The [normal RFC4752 fixture](../../spikes/hdfs-jdk-metadata/rfc4752-positive/README.md)
+now supplies that separate result on the same genuine contexts: an actual final
+null client GSS result produces the empty SASL adapter response; two integrity-
+only4-byte layer messages select0x04; absent authzid maps only to the checked
+actual principal. Server/client receive maxima65536/32768 bound opposite wrapped
+tokens, excluding the4-byte application prefix. Actual plaintext limits are
+65455/32687. Two control tokens are44 bytes each; one32-byte confidential message
+is a104-byte token in a108-byte RFC4422 record. Three metadata queries remain
+coherent with[1,1,1,20,32,1,62,62,0]. Source22/core14 and actual artifacts/PID-owned
+loopback sockets match; all eight child PIDs exit0 and are waited before private
+state removal and owned Docker wait/remove/explicit absence. Its
+[verification](../../spikes/hdfs-jdk-metadata/rfc4752-positive/verification.json)
+binds the distinct source/cohort and actual root audit. This manually driven
+normal mechanism proof is not stock SaslClient/Hadoop success-PDU interoperability,
+full authentication, adverse validation, funding or runtime/application adoption.
