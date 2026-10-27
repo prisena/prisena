@@ -1,3 +1,5 @@
+> **Later finite implementation:** [The offline first-step slice](../../spikes/hdfs-credential-kernel/scoped-gss/README.md) implements construction, exact service channels, initial AP-REQ and partial cleanup. The complete exchange/privacy/closure/funding contract described below remains unqualified; synthetic Tickets authenticate no peer.
+
 # Scoped service-ticket GSS: proposed source interface
 
 2026-10-27. Design for the accepted service-ticket/controlled-DN direction; **not implemented, tested, adopted or an account-zero proof**. Reference: pristine MIT 1.22.2, commit `8570e77819563e036027e1da789d08ec9333ed4d`, archive SHA-256 `3243ffbc8ea4d4ac22ddc7dd2a1dc54c57874c40648b60ff97009763554eaf13`. This replaces neither the historical [seven-file proof patch](../../spikes/hdfs-service-ticket-gss-proof/native/mit-patch/explicit-profile-cache-only.patch) nor its [audit](../../spikes/hdfs-service-ticket-gss-proof/native/mit-patch/PROFILE_AUDIT.md); it addresses their [production gaps](hdfs-service-ticket-production-seams-20261027.md). No crypto changes or key-copy inquiries are proposed.

@@ -1,0 +1,1014 @@
+--- a/src/lib/gssapi/krb5/Makefile.in
++++ b/src/lib/gssapi/krb5/Makefile.in
+@@ -30,6 +30,8 @@
+ gssapi_err_krb5.c: gssapi_err_krb5.et
+ 
+ SRCS = \
++	$(srcdir)/scoped_gss.c \
++	$(srcdir)/immutable_profile.c \
+ 	$(srcdir)/accept_sec_context.c \
+ 	$(srcdir)/acquire_cred.c \
+ 	$(srcdir)/canon_name.c \
+@@ -82,8 +84,9 @@
+ 	$(srcdir)/val_cred.c \
+ 	$(srcdir)/wrap_size_limit.c 
+ 
+-
+ OBJS = \
++	$(OUTPRE)scoped_gss.$(OBJEXT) \
++	$(OUTPRE)immutable_profile.$(OBJEXT) \
+ 	$(OUTPRE)accept_sec_context.$(OBJEXT) \
+ 	$(OUTPRE)acquire_cred.$(OBJEXT) \
+ 	$(OUTPRE)canon_name.$(OBJEXT) \
+@@ -141,6 +144,8 @@
+ #	pname_to_uid.$(OBJEXT)
+ 
+ STLIBOBJS = \
++	scoped_gss.o \
++	immutable_profile.o \
+ 	accept_sec_context.o \
+ 	acquire_cred.o \
+ 	canon_name.o \
+--- a/src/lib/gssapi/krb5/acquire_cred.c
++++ b/src/lib/gssapi/krb5/acquire_cred.c
+@@ -973,6 +973,13 @@
+     krb5_principal client_princ;
+ 
+     *minor_status = 0;
++    if (cred == NULL || cred->hdfs_owner == NULL || cred->name == NULL ||
++        cred->ccache == NULL || cred->usage != GSS_C_INITIATE ||
++        cred->impersonator != NULL || cred->iakerb_mech || cred->default_identity ||
++        cred->password != NULL || cred->client_keytab != NULL || cred->have_tgt) {
++        *minor_status = EACCES;
++        return GSS_S_NO_CRED;
++    }
+ 
+     maj = krb5_gss_validate_cred_1(minor_status, cred_handle, context);
+     if (maj != 0)
+--- a/src/lib/gssapi/krb5/disp_status.c
++++ b/src/lib/gssapi/krb5/disp_status.c
+@@ -67,84 +67,12 @@
+ #endif
+     return msg;
+ }
+-#define save_error_string_nocopy gss_krb5_save_error_string_nocopy
+-static int save_error_string_nocopy(OM_uint32 minor_code, char *msg)
+-{
+-    gsserrmap *p;
+-    int ret;
+-
+-#ifdef DEBUG
+-    fprintf(stderr, "%s(%lu, %s)", __FUNCTION__, (unsigned long) minor_code, msg);
+-#endif
+-    p = k5_getspecific(K5_KEY_GSS_KRB5_ERROR_MESSAGE);
+-    if (!p) {
+-        p = malloc(sizeof(*p));
+-        if (p == NULL) {
+-            ret = 1;
+-            goto fail;
+-        }
+-        if (gsserrmap_init(p) != 0) {
+-            free(p);
+-            p = NULL;
+-            ret = 1;
+-            goto fail;
+-        }
+-        if (k5_setspecific(K5_KEY_GSS_KRB5_ERROR_MESSAGE, p) != 0) {
+-            gsserrmap_destroy(p);
+-            free(p);
+-            p = NULL;
+-            ret = 1;
+-            goto fail;
+-        }
+-    }
+-    ret = gsserrmap_replace_or_insert(p, minor_code, msg);
+-fail:
+-#ifdef DEBUG
+-    fprintf(stderr, " p=%p %s\n", (void *)p, ret ? "FAIL" : "SUCCESS");
+-#endif
+-    return ret;
+-}
+ void save_error_string(OM_uint32 minor_code, char *msg)
+-{
+-    char *s = strdup(msg);
+-    if (s) {
+-        if (save_error_string_nocopy(minor_code, s) != 0)
+-            free(s);
+-    }
+-}
++{ (void)minor_code; (void)msg; }
+ void save_error_message(OM_uint32 minor_code, const char *format, ...)
+-{
+-    char *s;
+-    int n;
+-    va_list ap;
+-
+-    va_start(ap, format);
+-    n = vasprintf(&s, format, ap);
+-    va_end(ap);
+-    if (n >= 0) {
+-        if (save_error_string_nocopy(minor_code, s) != 0)
+-            free(s);
+-    }
+-}
++{ (void)minor_code; (void)format; }
+ void krb5_gss_save_error_info(OM_uint32 minor_code, krb5_context ctx)
+-{
+-    char *s;
+-
+-#ifdef DEBUG
+-    fprintf(stderr, "%s(%lu, ctx=%p)\n", __FUNCTION__,
+-            (unsigned long) minor_code, (void *)ctx);
+-#endif
+-    s = (char *)krb5_get_error_message(ctx, (krb5_error_code)minor_code);
+-#ifdef DEBUG
+-    fprintf(stderr, "%s(%lu, ctx=%p) saving: %s\n", __FUNCTION__,
+-            (unsigned long) minor_code, (void *)ctx, s);
+-#endif
+-    save_error_string(minor_code, s);
+-    /* The get_error_message call above resets the error message in
+-       ctx.  Put it back, in case we make this call again *sigh*.  */
+-    k5_setmsg(ctx, (krb5_error_code)minor_code, "%s", s);
+-    krb5_free_error_message(ctx, s);
+-}
++{ (void)minor_code; (void)ctx; }
+ void krb5_gss_delete_error_info(void *p)
+ {
+     gsserrmap_destroy(p);
+--- a/src/lib/gssapi/krb5/gssapiP_krb5.h
++++ b/src/lib/gssapi/krb5/gssapiP_krb5.h
+@@ -160,6 +160,8 @@
+ /** internal types **/
+ 
+ typedef struct _krb5_gss_name_rec {
++    void *hdfs_owner;
++    krb5_context hdfs_release_context;
+     krb5_principal princ;       /* immutable */
+     char *service;              /* immutable */
+     char *host;                 /* immutable */
+@@ -169,6 +171,8 @@
+ } krb5_gss_name_rec, *krb5_gss_name_t;
+ 
+ typedef struct _krb5_gss_cred_id_rec {
++    void *hdfs_owner;
++    krb5_context hdfs_release_context;
+     /* protect against simultaneous accesses */
+     k5_mutex_t lock;
+ 
+--- /dev/null
++++ b/src/lib/gssapi/krb5/immutable_profile.c
+@@ -0,0 +1,182 @@
++#include "immutable_profile.h"
++
++#include <errno.h>
++#include <stdlib.h>
++#include <string.h>
++
++struct owned_relation {
++    size_t depth;
++    size_t value_count;
++    size_t path[HDFS_PROFILE_MAX_DEPTH];
++    size_t values[HDFS_PROFILE_MAX_VALUES];
++};
++
++struct snapshot {
++    size_t count;
++    struct owned_relation relations[HDFS_PROFILE_MAX_RELATIONS];
++    char bytes[HDFS_PROFILE_MAX_TOTAL_BYTES];
++};
++
++static void
++cleanup(void *data)
++{
++    free(data);
++}
++
++static long
++copy(void *data, void **out)
++{
++    struct snapshot *duplicate = malloc(sizeof(*duplicate));
++
++    *out = NULL;
++    if (duplicate == NULL)
++        return ENOMEM;
++    memcpy(duplicate, data, sizeof(*duplicate));
++    *out = duplicate;
++    return 0;
++}
++
++static long
++get_values(void *data, const char *const *names, char ***out)
++{
++    const struct snapshot *snapshot = data;
++    size_t i, j, depth = 0;
++    char **values;
++
++    *out = NULL;
++    if (names == NULL)
++        return PROF_BAD_NAMESET;
++    while (depth <= HDFS_PROFILE_MAX_DEPTH && names[depth] != NULL)
++        depth++;
++    if (depth < 2 || depth > HDFS_PROFILE_MAX_DEPTH)
++        return PROF_BAD_NAMESET;
++    for (i = 0; i < snapshot->count; i++) {
++        const struct owned_relation *relation = &snapshot->relations[i];
++
++        if (relation->depth != depth)
++            continue;
++        for (j = 0; j < depth; j++) {
++            if (strcmp(snapshot->bytes + relation->path[j], names[j]) != 0)
++                break;
++        }
++        if (j != depth)
++            continue;
++        values = calloc(relation->value_count + 1, sizeof(*values));
++        if (values == NULL)
++            return ENOMEM;
++        for (j = 0; j < relation->value_count; j++)
++            values[j] = (char *)snapshot->bytes + relation->values[j];
++        *out = values;
++        return 0;
++    }
++    return PROF_NO_RELATION;
++}
++
++static void
++free_values(void *data, char **values)
++{
++    (void)data;
++    free(values);
++}
++
++static long
++copy_bytes(struct snapshot *snapshot, size_t *used,
++           const struct hdfs_profile_bytes *input, size_t cap,
++           int allow_empty, size_t *offset)
++{
++    if (input->data == NULL || (!allow_empty && input->len == 0))
++        return EINVAL;
++    if (input->len > cap || input->len + 1 > sizeof(snapshot->bytes) - *used)
++        return E2BIG;
++    if (memchr(input->data, '\0', input->len) != NULL)
++        return EINVAL;
++    *offset = *used;
++    memcpy(snapshot->bytes + *used, input->data, input->len);
++    *used += input->len;
++    snapshot->bytes[(*used)++] = '\0';
++    return 0;
++}
++
++long
++hdfs_profile_create(const struct hdfs_profile_relation *relations,
++                    size_t relation_count, profile_t *out)
++{
++    struct profile_vtable vtable = {
++        .minor_ver = 1,
++        .get_values = get_values,
++        .free_values = free_values,
++        .cleanup = cleanup,
++        .copy = copy
++    };
++    struct snapshot *snapshot;
++    size_t i, j, k, prior, used = 0;
++    long ret;
++
++    if (out == NULL)
++        return EINVAL;
++    *out = NULL;
++    if (relation_count > HDFS_PROFILE_MAX_RELATIONS)
++        return E2BIG;
++    if (relation_count != 0 && relations == NULL)
++        return EINVAL;
++    snapshot = calloc(1, sizeof(*snapshot));
++    if (snapshot == NULL)
++        return ENOMEM;
++    snapshot->count = relation_count;
++    for (i = 0; i < relation_count; i++) {
++        const struct hdfs_profile_relation *input = &relations[i];
++        struct owned_relation *owned = &snapshot->relations[i];
++
++        ret = EINVAL;
++        if (input->depth < 2 || input->value_count == 0 ||
++            input->path == NULL || input->values == NULL)
++            goto fail;
++        ret = E2BIG;
++        if (input->depth > HDFS_PROFILE_MAX_DEPTH ||
++            input->value_count > HDFS_PROFILE_MAX_VALUES)
++            goto fail;
++        owned->depth = input->depth;
++        owned->value_count = input->value_count;
++        for (j = 0; j < input->depth; j++) {
++            ret = copy_bytes(snapshot, &used, &input->path[j],
++                             HDFS_PROFILE_MAX_NAME_BYTES, 0, &owned->path[j]);
++            if (ret != 0)
++                goto fail;
++        }
++        for (j = 0; j < input->value_count; j++) {
++            ret = copy_bytes(snapshot, &used, &input->values[j],
++                             HDFS_PROFILE_MAX_VALUE_BYTES, 1,
++                             &owned->values[j]);
++            if (ret != 0)
++                goto fail;
++            for (k = 0; k < j; k++) {
++                if (strcmp(snapshot->bytes + owned->values[k],
++                           snapshot->bytes + owned->values[j]) == 0) {
++                    ret = EEXIST;
++                    goto fail;
++                }
++            }
++        }
++        for (prior = 0; prior < i; prior++) {
++            const struct owned_relation *other = &snapshot->relations[prior];
++
++            if (other->depth != owned->depth)
++                continue;
++            for (k = 0; k < owned->depth; k++) {
++                if (strcmp(snapshot->bytes + other->path[k],
++                           snapshot->bytes + owned->path[k]) != 0)
++                    break;
++            }
++            if (k == owned->depth) {
++                ret = EEXIST;
++                goto fail;
++            }
++        }
++    }
++    ret = profile_init_vtable(&vtable, snapshot, out);
++    if (ret == 0)
++        return 0;
++fail:
++    free(snapshot);
++    return ret;
++}
+--- /dev/null
++++ b/src/lib/gssapi/krb5/immutable_profile.h
+@@ -0,0 +1,31 @@
++#ifndef PRISENA_IMMUTABLE_PROFILE_H
++#define PRISENA_IMMUTABLE_PROFILE_H
++
++#include <stddef.h>
++#include <profile.h>
++
++#define HDFS_PROFILE_MAX_RELATIONS 64u
++#define HDFS_PROFILE_MAX_DEPTH 8u
++#define HDFS_PROFILE_MAX_NAME_BYTES 255u
++#define HDFS_PROFILE_MAX_VALUES 16u
++#define HDFS_PROFILE_MAX_VALUE_BYTES 4096u
++#define HDFS_PROFILE_MAX_TOTAL_BYTES 65536u
++
++struct hdfs_profile_bytes {
++    const char *data;
++    size_t len;
++};
++
++struct hdfs_profile_relation {
++    const struct hdfs_profile_bytes *path;
++    size_t depth;
++    const struct hdfs_profile_bytes *values;
++    size_t value_count;
++};
++
++/* Freeze non-secret relation data into a read-only MIT profile. See README.md
++ * for caller storage, lifetime, finite limits and error invariants. */
++long hdfs_profile_create(const struct hdfs_profile_relation *relations,
++                         size_t relation_count, profile_t *out);
++
++#endif
+--- a/src/lib/gssapi/krb5/init_sec_context.c
++++ b/src/lib/gssapi/krb5/init_sec_context.c
+@@ -124,10 +124,14 @@
+ {
+     krb5_error_code     code;
+     krb5_creds          in_creds, evidence_creds, mcreds, *result_creds = NULL;
+-    krb5_flags          flags = 0;
++    krb5_flags          flags = KRB5_GC_CACHED;
+     krb5_principal_data server_data;
+ 
+     *out_creds = NULL;
++    if (cred->hdfs_owner == NULL || cred->impersonator != NULL ||
++        cred->iakerb_mech || cred->password != NULL || cred->client_keytab != NULL ||
++        cred->have_tgt || cred->default_identity)
++        return EACCES;
+ 
+     k5_mutex_assert_locked(&cred->lock);
+     memset(&in_creds, 0, sizeof(krb5_creds));
+@@ -891,15 +895,22 @@
+     OM_uint32 major_status;
+     OM_uint32 tmp_min_stat;
+ 
++    /* This isolated artifact admits only explicitly owned initiator objects. */
++    cred = (krb5_gss_cred_id_t)claimant_cred_handle;
++    if (cred == NULL || target_name == GSS_C_NO_NAME ||
++        cred->hdfs_owner == NULL || cred->hdfs_release_context == NULL ||
++        cred->hdfs_owner != ((krb5_gss_name_t)target_name)->hdfs_owner ||
++        mech_type == GSS_C_NULL_OID || !g_OID_equal(mech_type, gss_mech_krb5) ||
++        (req_flags & ~(GSS_C_MUTUAL_FLAG | GSS_C_REPLAY_FLAG |
++                       GSS_C_SEQUENCE_FLAG | GSS_C_CONF_FLAG | GSS_C_INTEG_FLAG)) ||
++        (exts == NULL || exts->iakerb.conv != NULL || exts->iakerb.verified)) {
++        *minor_status = EACCES;
++        return GSS_S_FAILURE;
++    }
+     if (*context_handle == GSS_C_NO_CONTEXT) {
+-        kerr = krb5_gss_init_context(&context);
++        kerr = krb5_copy_context(cred->hdfs_release_context, &context);
+         if (kerr) {
+             *minor_status = kerr;
+-            return GSS_S_FAILURE;
+-        }
+-        if (GSS_ERROR(kg_sync_ccache_name(context, minor_status))) {
+-            save_error_info(*minor_status, context);
+-            krb5_free_context(context);
+             return GSS_S_FAILURE;
+         }
+     } else {
+@@ -995,24 +1006,8 @@
+ krb5_error_code
+ krb5_gss_init_context (krb5_context *ctxp)
+ {
+-    krb5_error_code err;
+-#ifndef _WIN32
+-    int is_kdc;
+-#endif
+-
+-    err = gss_krb5int_initialize_library();
+-    if (err)
+-        return err;
+-#ifndef _WIN32
+-    k5_mutex_lock(&kg_kdc_flag_mutex);
+-    is_kdc = kdc_flag;
+-    k5_mutex_unlock(&kg_kdc_flag_mutex);
+-
+-    if (is_kdc)
+-        return krb5int_init_context_kdc(ctxp);
+-#endif
+-
+-    return krb5_init_context(ctxp);
++    *ctxp = NULL;
++    return EACCES; /* No ambient profile/default credential factories. */
+ }
+ 
+ #ifndef _WIN32
+--- a/src/lib/gssapi/krb5/rel_cred.c
++++ b/src/lib/gssapi/krb5/rel_cred.c
+@@ -30,19 +30,16 @@
+     krb5_gss_cred_id_t cred;
+     krb5_error_code code1, code2;
+ 
+-    code1 = krb5_gss_init_context(&context);
+-    if (code1) {
+-        *minor_status = code1;
++    if (*cred_handle == GSS_C_NO_CREDENTIAL) {
++        *minor_status = 0;
++        return GSS_S_COMPLETE;
++    }
++    cred = (krb5_gss_cred_id_t)*cred_handle;
++    context = cred->hdfs_release_context;
++    if (context == NULL || cred->hdfs_owner == NULL) {
++        *minor_status = EACCES;
+         return GSS_S_FAILURE;
+     }
+-
+-    if (*cred_handle == GSS_C_NO_CREDENTIAL) {
+-        *minor_status = 0;
+-        krb5_free_context(context);
+-        return(GSS_S_COMPLETE);
+-    }
+-
+-    cred = (krb5_gss_cred_id_t)*cred_handle;
+ 
+     k5_mutex_destroy(&cred->lock);
+     /* ignore error destroying mutex */
+--- a/src/lib/gssapi/krb5/rel_name.c
++++ b/src/lib/gssapi/krb5/rel_name.c
+@@ -27,11 +27,14 @@
+ krb5_gss_release_name(OM_uint32 *minor_status, gss_name_t *input_name)
+ {
+     krb5_context context;
+-    krb5_error_code code;
+ 
+-    code = krb5_gss_init_context(&context);
+-    if (code) {
+-        *minor_status = code;
++    if (*input_name == GSS_C_NO_NAME) {
++        *minor_status = 0;
++        return GSS_S_COMPLETE;
++    }
++    context = ((krb5_gss_name_t)*input_name)->hdfs_release_context;
++    if (context == NULL || ((krb5_gss_name_t)*input_name)->hdfs_owner == NULL) {
++        *minor_status = EACCES;
+         return GSS_S_FAILURE;
+     }
+ 
+--- /dev/null
++++ b/src/lib/gssapi/krb5/scoped_gss.c
+@@ -0,0 +1,448 @@
++/* Compiled inside the controlled MIT GSS library, never against system GSS. */
++#include "gssapiP_krb5.h"
++#include "scoped_gss.h"
++#include <pthread.h>
++
++struct pg_slot {
++    gss_name_t name;
++    gss_cred_id_t credential;
++};
++struct pg_connection {
++    gss_ctx_id_t context;
++    uint32_t generation;
++    uint32_t service;
++    int live;
++    int stepped;
++};
++struct pg_owner {
++    pthread_mutex_t lock;
++    unsigned char identity[16];
++    profile_t profile;
++    krb5_context context;
++    struct pg_slot services[PG_MAX_SERVICES];
++    size_t service_count;
++    struct pg_connection channels[PG_MAX_CHANNELS];
++};
++
++static void set_status(struct pg_status *s, OM_uint32 major, OM_uint32 minor)
++{ if (s != NULL) { s->major = major; s->minor = minor;
++                   s->cleanup_major = 0; s->cleanup_minor = 0; } }
++static int native_error(struct pg_status *s, krb5_error_code code)
++{ set_status(s, GSS_S_FAILURE, (OM_uint32)code); return code == ENOMEM ? ENOMEM : EIO; }
++
++/* Reject malformed UTF-8, embedded NUL and non-shortest/invalid scalar values. */
++static int valid_text(struct pg_bytes b)
++{
++    size_t i = 0, n;
++    uint32_t c, min;
++    unsigned char first;
++    if (b.data == NULL || b.len == 0 || b.len > PG_MAX_PRINCIPAL)
++        return 0;
++    while (i < b.len) {
++        first = b.data[i++];
++        if (first == 0)
++            return 0;
++        if (first < 0x80)
++            continue;
++        if (first >= 0xc2 && first <= 0xdf) { n = 1; c = first & 31; min = 0x80; }
++        else if (first >= 0xe0 && first <= 0xef) { n = 2; c = first & 15; min = 0x800; }
++        else if (first >= 0xf0 && first <= 0xf4) { n = 3; c = first & 7; min = 0x10000; }
++        else return 0;
++        if (n > b.len - i)
++            return 0;
++        while (n-- != 0) {
++            if ((b.data[i] & 0xc0) != 0x80)
++                return 0;
++            c = (c << 6) | (b.data[i++] & 63);
++        }
++        if (c < min || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff))
++            return 0;
++    }
++    return 1;
++}
++
++static krb5_error_code parse_exact(krb5_context context, struct pg_bytes bytes,
++                                   krb5_principal *out)
++{
++    char text[PG_MAX_PRINCIPAL + 1], *canonical = NULL;
++    krb5_error_code code;
++    *out = NULL;
++    if (!valid_text(bytes))
++        return EINVAL;
++    memcpy(text, bytes.data, bytes.len);
++    text[bytes.len] = 0;
++    code = krb5_parse_name_flags(context, text,
++                               KRB5_PRINCIPAL_PARSE_REQUIRE_REALM, out);
++    if (code != 0)
++        return code;
++    code = krb5_unparse_name(context, *out, &canonical);
++    if (code == 0 && (strlen(canonical) != bytes.len ||
++                      memcmp(canonical, bytes.data, bytes.len) != 0))
++        code = EINVAL;
++    if (code == 0 && (krb5_princ_size(context, *out) == 0 ||
++                     krb5_princ_realm(context, *out)->length == 0))
++        code = EINVAL;
++    if (code == 0 && krb5_princ_component(context, *out, 0)->length == 6 &&
++        memcmp(krb5_princ_component(context, *out, 0)->data, "krbtgt", 6) == 0)
++        code = EACCES;
++    krb5_free_unparsed_name(context, canonical);
++    if (code != 0) {
++        krb5_free_principal(context, *out);
++        *out = NULL;
++    }
++    return code;
++}
++
++static krb5_error_code new_context(pg_owner *o, krb5_context *out)
++{ return krb5_init_context_profile(o->profile, KRB5_INIT_CONTEXT_SECURE, out); }
++
++/* Transfer a construction context only after the mutex/name is complete. */
++static krb5_error_code owned_name(pg_owner *o, krb5_principal principal,
++                                  gss_name_t *out)
++{
++    krb5_context context = NULL;
++    krb5_gss_name_t name = NULL;
++    krb5_error_code code = new_context(o, &context);
++    *out = GSS_C_NO_NAME;
++    if (code == 0)
++        code = kg_init_name(context, principal, NULL, NULL, NULL, 0, &name);
++    if (code != 0) {
++        krb5_free_context(context);
++        return code;
++    }
++    name->hdfs_owner = o;
++    name->hdfs_release_context = context;
++    *out = (gss_name_t)name;
++    return 0;
++}
++
++static krb5_error_code owned_credential(pg_owner *o, krb5_principal client,
++                                        krb5_principal server,
++                                        const struct pg_service *supplied,
++                                        gss_cred_id_t *out,
++                                        struct pg_status *cleanup)
++{
++    krb5_context context = NULL;
++    krb5_gss_cred_id_t cred = NULL;
++    krb5_creds material;
++    krb5_error_code code;
++    OM_uint32 ignored, major;
++    krb5_enctype *types;
++    *out = GSS_C_NO_CREDENTIAL;
++    code = new_context(o, &context);
++    if (code != 0)
++        return code;
++    cred = calloc(1, sizeof(*cred));
++    if (cred == NULL) { krb5_free_context(context); return ENOMEM; }
++    code = k5_mutex_init(&cred->lock);
++    if (code != 0) { free(cred); krb5_free_context(context); return code; }
++    cred->hdfs_owner = o;
++    cred->hdfs_release_context = context;
++    cred->usage = GSS_C_INITIATE;
++    cred->destroy_ccache = 1;
++    cred->expire = supplied->end_time;
++    code = kg_init_name(context, client, NULL, NULL, NULL, 0, &cred->name);
++    if (code != 0)
++        goto fail;
++    types = calloc(2, sizeof(*types));
++    if (types == NULL) { code = ENOMEM; goto fail; }
++    types[0] = ENCTYPE_AES256_CTS_HMAC_SHA384_192;
++    cred->req_enctypes = types;
++    code = krb5_cc_new_unique(context, "MEMORY", NULL, &cred->ccache);
++    if (code != 0)
++        goto fail;
++    code = krb5_cc_initialize(context, cred->ccache, client);
++    if (code != 0)
++        goto fail;
++    memset(&material, 0, sizeof(material));
++    material.magic = KV5M_CREDS;
++    material.client = client;
++    material.server = server;
++    material.keyblock.enctype = ENCTYPE_AES256_CTS_HMAC_SHA384_192;
++    material.keyblock.length = 32;
++    material.keyblock.contents = (unsigned char *)supplied->session_key.data;
++    material.times.authtime = supplied->start_time;
++    material.times.starttime = supplied->start_time;
++    material.times.endtime = supplied->end_time;
++    material.ticket.data = (char *)supplied->ticket.data;
++    material.ticket.length = (unsigned int)supplied->ticket.len;
++    code = krb5_cc_store_cred(context, cred->ccache, &material);
++    if (code != 0)
++        goto fail;
++    *out = (gss_cred_id_t)cred;
++    return 0;
++fail:
++    { gss_cred_id_t handle = (gss_cred_id_t)cred;
++      major = krb5_gss_release_cred(&ignored, &handle);
++      if (major != GSS_S_COMPLETE)
++          set_status(cleanup, major, ignored); }
++    return code;
++}
++
++static void remember(struct pg_status *status, OM_uint32 major, OM_uint32 minor)
++{ if (status != NULL && status->major == 0 && major != GSS_S_COMPLETE)
++      set_status(status, major, minor); }
++static void close_connection(struct pg_connection *c, struct pg_status *status)
++{
++    OM_uint32 major, minor = 0;
++    major = krb5_gss_delete_sec_context(&minor, &c->context, NULL);
++    remember(status, major, minor);
++    c->live = 0;
++    c->stepped = 0;
++}
++static void owner_cleanup(pg_owner *o, struct pg_status *status)
++{
++    size_t i;
++    OM_uint32 major, minor = 0;
++    for (i = 0; i < PG_MAX_CHANNELS; ++i)
++        close_connection(&o->channels[i], status);
++    for (i = 0; i < o->service_count; ++i) {
++        major = krb5_gss_release_cred(&minor, &o->services[i].credential);
++        remember(status, major, minor);
++        major = krb5_gss_release_name(&minor, &o->services[i].name);
++        remember(status, major, minor);
++    }
++    krb5_free_context(o->context);
++    profile_release(o->profile);
++}
++
++int pg_owner_create(const struct pg_frozen *f, pg_owner **out,
++                     struct pg_status *status)
++{
++    pg_owner *o;
++    krb5_error_code code;
++    krb5_principal client = NULL, server = NULL;
++    krb5_ticket *ticket = NULL;
++    krb5_timestamp now;
++    krb5_data encoded;
++    size_t i, j;
++    long profile_code;
++    struct pg_status cleanup = {0, 0, 0, 0};
++    int result;
++    set_status(status, 0, 0);
++    if (out == NULL)
++        return EINVAL;
++    *out = NULL;
++    if (f == NULL || f->services == NULL || f->service_count == 0 ||
++        f->service_count > PG_MAX_SERVICES || !valid_text(f->client))
++        return EINVAL;
++    for (i = 0; i < f->service_count; ++i) {
++        const struct pg_service *s = &f->services[i];
++        if (!valid_text(s->principal) || s->ticket.data == NULL ||
++            s->ticket.len == 0 || s->ticket.len > PG_MAX_TICKET ||
++            s->session_key.data == NULL || s->session_key.len != 32 ||
++            s->start_time >= s->end_time)
++            return EINVAL;
++        for (j = 0; j < i; ++j)
++            if (s->principal.len == f->services[j].principal.len &&
++                memcmp(s->principal.data, f->services[j].principal.data,
++                       s->principal.len) == 0)
++                return EEXIST;
++    }
++    o = calloc(1, sizeof(*o));
++    if (o == NULL)
++        return ENOMEM;
++    code = pthread_mutex_init(&o->lock, NULL);
++    if (code != 0) { free(o); return code; }
++    profile_code = hdfs_profile_create(f->relations, f->relation_count, &o->profile);
++    if (profile_code != 0) { code = (krb5_error_code)profile_code; goto fail; }
++    code = new_context(o, &o->context);
++    if (code != 0)
++        goto fail;
++    encoded.data = (char *)o->identity;
++    encoded.length = sizeof(o->identity);
++    code = krb5_c_random_make_octets(o->context, &encoded);
++    if (code != 0)
++        goto fail;
++    code = parse_exact(o->context, f->client, &client);
++    if (code != 0)
++        goto fail;
++    code = krb5_timeofday(o->context, &now);
++    if (code != 0)
++        goto fail;
++    for (i = 0; i < f->service_count; ++i) {
++        const struct pg_service *s = &f->services[i];
++        if (s->start_time > now || s->end_time <= now) {
++            code = KRB5KRB_AP_ERR_TKT_EXPIRED;
++            goto fail;
++        }
++        code = parse_exact(o->context, s->principal, &server);
++        if (code != 0)
++            goto fail;
++        encoded.data = (char *)s->ticket.data;
++        encoded.length = (unsigned int)s->ticket.len;
++        code = krb5_decode_ticket(&encoded, &ticket);
++        if (code != 0)
++            goto fail;
++        if (!krb5_principal_compare(o->context, server, ticket->server) ||
++            ticket->enc_part.enctype != ENCTYPE_AES256_CTS_HMAC_SHA384_192) {
++            code = EACCES;
++            goto fail;
++        }
++        krb5_free_ticket(o->context, ticket);
++        ticket = NULL;
++        o->service_count = i + 1; /* Include partial slots in cleanup. */
++        code = owned_name(o, server, &o->services[i].name);
++        if (code == 0)
++            code = owned_credential(o, client, server, s,
++                                    &o->services[i].credential, &cleanup);
++        if (code != 0)
++            goto fail;
++        krb5_free_principal(o->context, server);
++        server = NULL;
++    }
++    krb5_free_principal(o->context, client);
++    *out = o;
++    return 0;
++fail:
++    krb5_free_ticket(o->context, ticket);
++    krb5_free_principal(o->context, server);
++    krb5_free_principal(o->context, client);
++    owner_cleanup(o, &cleanup);
++    (void)pthread_mutex_destroy(&o->lock);
++    free(o);
++    result = native_error(status, code);
++    if (status != NULL) {
++        status->cleanup_major = cleanup.major;
++        status->cleanup_minor = cleanup.minor;
++    }
++    return result;
++}
++
++static struct pg_connection *find_channel(pg_owner *o, struct pg_channel h)
++{
++    struct pg_connection *c;
++    if (memcmp(o->identity, h.owner, sizeof(h.owner)) != 0 ||
++        h.slot >= PG_MAX_CHANNELS)
++        return NULL;
++    c = &o->channels[h.slot];
++    return c->live && c->generation == h.generation ? c : NULL;
++}
++
++int pg_channel_open(pg_owner *o, uint32_t service, struct pg_channel *out)
++{
++    size_t i;
++    int result = EMFILE;
++    if (o == NULL || out == NULL)
++        return EINVAL;
++    memset(out, 0, sizeof(*out));
++    (void)pthread_mutex_lock(&o->lock);
++    if (service >= o->service_count) { result = EACCES; goto done; }
++    for (i = 0; i < PG_MAX_CHANNELS; ++i) {
++        struct pg_connection *c = &o->channels[i];
++        if (c->live || c->generation == UINT32_MAX)
++            continue;
++        c->generation++;
++        c->service = service;
++        c->live = 1;
++        memcpy(out->owner, o->identity, sizeof(out->owner));
++        out->slot = (uint32_t)i;
++        out->generation = c->generation;
++        result = 0;
++        break;
++    }
++done:
++    (void)pthread_mutex_unlock(&o->lock);
++    return result;
++}
++
++int pg_channel_first_step(pg_owner *o, struct pg_channel h, struct pg_output *out,
++                          struct pg_status *status)
++{
++    struct pg_connection *c;
++    struct pg_slot *s;
++    gss_buffer_desc token = GSS_C_EMPTY_BUFFER;
++    OM_uint32 major, minor = 0;
++    struct pg_status cleanup = {0, 0, 0, 0};
++    krb5_timestamp now;
++    krb5_error_code time_code;
++    int result = 0;
++    set_status(status, 0, 0);
++    if (out != NULL)
++        out->len = 0;
++    if (o == NULL || out == NULL || out->data == NULL ||
++        out->capacity < PG_OUTPUT_CAPACITY)
++        return EINVAL; /* Preflight before native context mutation. */
++    (void)pthread_mutex_lock(&o->lock);
++    c = find_channel(o, h);
++    if (c == NULL) { result = EACCES; goto done; }
++    if (c->stepped) { result = EALREADY; goto done; }
++    s = &o->services[c->service];
++    time_code = krb5_timeofday(o->context, &now);
++    if (time_code != 0 || now >= ((krb5_gss_cred_id_t)s->credential)->expire) {
++        set_status(status, GSS_S_FAILURE, (OM_uint32)(time_code != 0 ? time_code :
++                                                     KRB5KRB_AP_ERR_TKT_EXPIRED));
++        close_connection(c, &cleanup);
++        if (status != NULL) {
++            status->cleanup_major = cleanup.major;
++            status->cleanup_minor = cleanup.minor;
++        }
++        result = EIO;
++        goto done;
++    }
++    major = krb5_gss_init_sec_context(&minor, s->credential, &c->context,
++              s->name, (gss_OID)gss_mech_krb5,
++              GSS_C_MUTUAL_FLAG | GSS_C_REPLAY_FLAG | GSS_C_SEQUENCE_FLAG |
++              GSS_C_CONF_FLAG | GSS_C_INTEG_FLAG,
++              0, GSS_C_NO_CHANNEL_BINDINGS, GSS_C_NO_BUFFER, NULL,
++              &token, NULL, NULL);
++    set_status(status, major, minor);
++    if (major != GSS_S_CONTINUE_NEEDED || token.length == 0 ||
++        token.length > PG_OUTPUT_CAPACITY) {
++        result = token.length > PG_OUTPUT_CAPACITY ? E2BIG : EIO;
++        close_connection(c, &cleanup);
++        if (status != NULL) {
++            status->cleanup_major = cleanup.major;
++            status->cleanup_minor = cleanup.minor;
++        }
++    } else {
++        memcpy(out->data, token.value, token.length);
++        out->len = token.length;
++        c->stepped = 1;
++    }
++    /* MIT token allocation is internal and not a Job-funded output bound. */
++    gssalloc_free(token.value);
++done:
++    (void)pthread_mutex_unlock(&o->lock);
++    return result;
++}
++
++int pg_channel_close(pg_owner *o, struct pg_channel *h, struct pg_status *status)
++{
++    struct pg_connection *c;
++    struct pg_status local;
++    int result;
++    if (status == NULL)
++        status = &local;
++    set_status(status, 0, 0);
++    if (o == NULL || h == NULL)
++        return EINVAL;
++    (void)pthread_mutex_lock(&o->lock);
++    c = find_channel(o, *h);
++    if (c == NULL) { result = EACCES; goto done; }
++    close_connection(c, status);
++    memset(h, 0, sizeof(*h));
++    result = status != NULL && status->major != 0 ? EIO : 0;
++done:
++    (void)pthread_mutex_unlock(&o->lock);
++    return result;
++}
++int pg_owner_close(pg_owner **handle, struct pg_status *status)
++{
++    pg_owner *o;
++    struct pg_status local;
++    if (status == NULL)
++        status = &local;
++    set_status(status, 0, 0);
++    if (handle == NULL)
++        return EINVAL;
++    o = *handle;
++    if (o == NULL)
++        return 0;
++    *handle = NULL;
++    /* Caller has quiesced and transferred its exclusive close lease. */
++    owner_cleanup(o, status);
++    (void)pthread_mutex_destroy(&o->lock);
++    free(o);
++    return status != NULL && status->major != 0 ? EIO : 0;
++}
+--- /dev/null
++++ b/src/lib/gssapi/krb5/scoped_gss.h
+@@ -0,0 +1,48 @@
++#ifndef PRISENA_SCOPED_GSS_H
++#define PRISENA_SCOPED_GSS_H
++#include <stddef.h>
++#include <stdint.h>
++#include "immutable_profile.h"
++
++#define PG_MAX_SERVICES 2u
++#define PG_MAX_CHANNELS 4u
++#define PG_MAX_PRINCIPAL 1024u
++#define PG_MAX_TICKET 65536u
++#define PG_OUTPUT_CAPACITY 65536u
++
++typedef struct pg_owner pg_owner;
++struct pg_bytes { const unsigned char *data; size_t len; };
++struct pg_service {
++    struct pg_bytes principal;
++    struct pg_bytes ticket;
++    struct pg_bytes session_key; /* Exactly 32 bytes; enctype 20 only. */
++    int32_t start_time;
++    int32_t end_time;
++};
++struct pg_frozen {
++    const struct hdfs_profile_relation *relations;
++    size_t relation_count;
++    struct pg_bytes client;
++    const struct pg_service *services;
++    size_t service_count;
++};
++struct pg_channel { unsigned char owner[16]; uint32_t slot; uint32_t generation; };
++struct pg_status {
++    uint32_t major; uint32_t minor;
++    uint32_t cleanup_major; uint32_t cleanup_minor;
++};
++struct pg_output { unsigned char *data; size_t capacity; size_t len; };
++/* Caller readable input storage is stable during create and may be freed after
++ * return. Owner pointers have one exclusive close lease. Quiesce callers before
++ * close; arbitrary stale C pointers and concurrent owner destruction are excluded.
++ * Operations on a live owner serialize internally; distinct owners may coexist.
++ * Exact realm-qualified principal names only; no cache/keytab/profile paths.
++ * errno-style return codes; bounded numeric GSS status, no formatted error text.
++ * This slice emits FIRST AP-REQ only. It never establishes or claims privacy. */
++int pg_owner_create(const struct pg_frozen *, pg_owner **, struct pg_status *);
++int pg_channel_open(pg_owner *, uint32_t service_slot, struct pg_channel *);
++int pg_channel_first_step(pg_owner *, struct pg_channel, struct pg_output *,
++                          struct pg_status *);
++int pg_channel_close(pg_owner *, struct pg_channel *, struct pg_status *);
++int pg_owner_close(pg_owner **, struct pg_status *);
++#endif
+--- a/src/lib/gssapi/libgssapi_krb5.exports
++++ b/src/lib/gssapi/libgssapi_krb5.exports
+@@ -166,3 +166,8 @@
+ gss_add_cred_from
+ gss_store_cred_into
+ gssint_g_seqstate_init
++pg_owner_create
++pg_channel_open
++pg_channel_first_step
++pg_channel_close
++pg_owner_close

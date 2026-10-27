@@ -106,7 +106,12 @@ source/artifact-bound normal/sanitizer runs cover this slice. It selects no
 product policy keys and qualifies neither GSS ownership nor full credentials,
 source funding/drain, application integration or distribution. The
 [scoped GSS source design](research/hdfs-scoped-gss-interface-20261027.md) remains
-unimplemented. Stage C and all application stages remain unfinished.
+unqualified as a complete contract. The [offline owned first-step slice](../spikes/hdfs-credential-kernel/scoped-gss/README.md)
+now implements construction, exact service channels, initial AP-REQ and partial
+cleanup, with nine normal/full-library sanitizer checks. It proves no real peer,
+SASL privacy, closed loading/default/KDC paths, native funding or application
+behavior; the actual macOS build includes unqualified system-Kerberos framework
+linkage. Task804, Stage C and all application stages remain unfinished.
 
 ## Current completion status
 
