@@ -2214,7 +2214,7 @@ delete/default and broader evolution qualification remains required.
 
 The uncompiled Delta mapping source retains an original checked metadata view, original official read-plan and original per-batch normalization under the source-authenticated BatchOwner. Raw physical evidence precedes target-schema application; the existing Delta transform supplies logical names. A per-stream physical Arrow schema now survives Pending/EOF polls, with the original checkpoint on every poll. The actual new controls/metadata and first errors need source/artifact/requested-Layout requalification; previous ABI/native evidence does not qualify this implementation. See [the source record](research/delta-flat-mapping-evolution-source-20261026.md).
 
-The source-only [ADR-0224](decisions/0224-own-local-live-read-encoded-results.md)
+The source-only [ADR-0229](decisions/0229-own-local-live-read-encoded-results.md)
 implementation gives actual compiled local LiveReads a distinct frozen-bound
 result receiver on the existing pure payload ledger. Its prior-funded fixed
 `io::Write` sink writes the existing Rows frame/Arrow IPC directly and mints only
@@ -2316,7 +2316,7 @@ ADR-0222's single RetainedValueOwner is acquired from the admitted common Query
 binding before registration/SQL planning and follows schema/Arrow aliases through
 retention and IPC. Binding provider/schema fields precede the guard in Drop order.
 Main's Session Query catalog/layout/registration remains the authority boundary.
-ADR-0224's separate nominal LiveRead fixed writer transfers only encoded bytes and
+ADR-0229's separate nominal LiveRead fixed writer transfers only encoded bytes and
 its original pure-result permit through AdapterPayload/Runtime/gRPC last alias;
 it retains no Task, source, Scope, issuer or original P/W. One Worker payload
 ledger has64MiB/64-operation Rust operational ceilings, not a source invoice.

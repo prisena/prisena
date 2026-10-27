@@ -46,7 +46,7 @@ and test-support each155/0/0 and Query75/0/2 pass. A test-only byte literal
 Clippy correction is followed by a fresh passing b824 strict-only tail. This
 is explicitly split-source evidence, not a single current-source four-group
 run; production Runtime/SDK and manifests remain byte-identical across that
-last test-literal correction. Independent source reviews retain their exact scopes. ADR0224 remains
+last test-literal correction. Independent source reviews retain their exact scopes. ADR0229 remains
 Proposed. Fixed-main/shared semantic integration precedes final row qualification.
 
 Dependency prerequisite [#731](https://github.com/prisena/prisena/pull/731) is

@@ -1,4 +1,6 @@
-# ADR-0224: Own local LiveRead encoded results outside source accounts
+# ADR-0229: Own local LiveRead encoded results outside source accounts
+
+> Numbering note, 2026-10-27: this Proposed record is now ADR-0229 because main allocated ADR-0224 to its accepted HDFS policy. The historical proposal body below is preserved. Current implementation and verification are recorded in [the table plan](../TABLE_FORMAT_PLUGIN_PLAN.md).
 
 - **Date:** 2026-10-26
 - **Status:** Proposed; source implementation and new tests are uncompiled/unrun.

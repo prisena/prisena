@@ -136,14 +136,14 @@ ADR-0225 selects the first HDFS 20-only GSSAPI algorithm policy.
 ADR-0226 selects the first ordinary closed-file HDFS observed-witness contract.
 ADR-0227 selects explicit HDFS Connection/mount/activation configuration.
 ADR-0228 selects the same-binary per-Job HDFS Reader and final-receipt boundary.
-The next provisional unreserved ID is ADR-0229; coordinate against current main
+The next provisional unreserved ID is ADR-0230; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
 
-[Proposed ADR-0224](../decisions/0224-own-local-live-read-encoded-results.md)
+[Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)
 records the separately gated source-free local LiveRead result owner and shared
-encoding companion. Its Proposed number currently collides with the Accepted
-HDFS ADR-0224. Both decision files are retained; renumber only this Proposed
-record and its exact links in a separate documentation follow-up.
+encoding companion. Its former Proposed ID0224 was renumbered to0229 after
+main allocated0224 to the Accepted HDFS policy. The accepted bodies and the
+historical proposal body are preserved; this numbering update enables no profile.
 [ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
 owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
 Consult it before changing HDFS client selection, library delivery or protection

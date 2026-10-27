@@ -753,7 +753,7 @@ receiver reservations when that actual callback returns/unwinds. Response
 permits retain only the pure ledger/private operation identity/bytes, without a
 Job, source, per-call cancellation token, timing or context back-reference.
 
-The source-only [ADR-0224](decisions/0224-own-local-live-read-encoded-results.md)
+The source-only [ADR-0229](decisions/0229-own-local-live-read-encoded-results.md)
 implementation adds a separate `JobExecutionContext::live_read_result_receiver`
 only to the actual declared LiveRead callback with a compiled local resource core.
 It never lends Open receiver authority or creates a Query/second source account.
@@ -1114,7 +1114,7 @@ the final encoded payload. The previous borrowed `write_ipc_stream` helper is a
 thin compatibility entry over that one canonical implementation and creates no
 copy or payment. This integration is a source-only candidate; all new Rust and
 combined/native gates remain unrun. Accepted ADR-0222 alone does not qualify the
-ordinary table profiles or the proposed ADR-0224 receiver.
+ordinary table profiles or the proposed ADR-0229 receiver.
 
 `QueryTableGuard::request_stop` synchronously closes new work/wakes checkpoints
 on every outcome; it is idempotent, nonblocking and normally allocation-free.
@@ -4067,7 +4067,7 @@ new native acceptance or completion of table migration.
 
 ### Shared encoded-result and canonical value-owner source candidate
 
-The source-only ADR-0224 parent adds one canonical ADR-0222 value hold through
+The source-only ADR-0229 parent adds one canonical ADR-0222 value hold through
 registration/planning/retention/IPC, and a source-free AdapterPayload through
 Runtime retention/framing. Main's QueryBinding/QueryCatalog, declared layout and
 raw component/Run table semantics remain. Providers/schema fields of the common
