@@ -325,3 +325,33 @@ nonpass logs and component evidence remain under
 `.scratch/p5-actual-*-*ab88b699-activated.json` and
 `.scratch/p5-worker-lists-ab88/`. The corrected test still requires execution;
 this checkpoint does not establish complete native rows or task completion.
+
+## Activated Hosted continuation at 3029f367
+
+At `3029f36785e6506d1ceb5bbb2db12906eaf8265d`, the natural unified test build
+passes in 34.77 seconds. All four component executable SHA-256 values and feature
+sets equal the actual `ab88b699` 304-pass/four-ignored baseline exactly; their
+results are reused by that byte comparison, not relabelled as new executions.
+The new Worker lists the six original filters and the exact narrow regression.
+The cancellation/source-change test then passes both branches as one narrow
+test in 0.95 seconds, including its stronger evidence-only claim assertions.
+
+The complete ten-test DuckDB Hosted run subsequently ends **eight passed,
+two failed** in 2.92 seconds. In addition to the five metadata cases, actual
+cancellation/source-change/recovery, native quoted three-table Query with
+NULL/defaults/detached result bytes, and selected Preview offsets/EOF/invalid
+windows pass. The bounds test reaches public settings construction and refuses
+`resultCellCharacters = 4`: the published valid range begins at 64. Its panic
+poisons the shared test mutex, so the final escaped-buffer test does not execute.
+This is a second test-input defect; production limits are unchanged.
+
+The correction uses the legal 64-character floor and `repeat(label,100)` to
+produce actual values longer than it. It retains the same two-row limit,
+three-row total, two truncated retained cells, exact 64-character prefixes and
+one-MiB frame cap. The separate six-column/65,536-character frame-byte case is
+unchanged. This correction still needs execution. The batch stops before the
+neutral tests and strict checks; Hosted process group 54100 is confirmed empty.
+The natural build, exact component comparison, seven real Worker listings and
+both execution logs remain in `.scratch/p5-actual-*-*3029f367*.json`,
+`.scratch/p5-component-artifact-comparison-3029.json` and
+`.scratch/p5-worker-lists-3029/`. No confined or GUI row acceptance is inferred.
