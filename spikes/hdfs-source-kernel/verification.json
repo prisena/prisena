@@ -505,5 +505,445 @@
       "check_stdout_sha256": "60a0ed0a77c9ba82ca54e079c3d67996fd1c94bcd9884a4059738bf04f622388",
       "check_stderr_sha256": "5720226acbcef0987bc0a0106df9d68159a25bbe9da43199152450c82531f8d9"
     }
+  },
+  "detached_content_slice": {
+    "captured_at_utc": "2026-10-27T06:20:33.139940+00:00",
+    "scope": "Excluded no_std allocation-free detached nonsecret content in caller storage only; no source authority, Job funding, full owning access observation, network/native/app adoption.",
+    "base_commit": "152322bba11e3b679b50784d8a0ec970171b9c37",
+    "previous_verification_sha256": "bd6dce6ca82c475308504c6867230277f22d8a9c5a41ca57667f76c82c26a917",
+    "selected_seam": "Root selected ContentCopyPlan/requirements/copy_into and DetachedFileWitness under standing owner implementation delegation; not literal human Rust method names.",
+    "results": {
+      "rustfmt": "pass",
+      "unit_tests": 42,
+      "unit_tests_added": 10,
+      "compile_fail_doctests": 12,
+      "compile_fail_doctests_added": 8,
+      "clippy_all_targets_deny_warnings": "pass",
+      "offline_locked": true,
+      "check_output": "/private/tmp/prisena-hdfs-detached-check-20261027.txt",
+      "check_output_sha256": "0082d6a9487e3a3010dbc5baca7755f0fb6b057cd1d4e123e564a83c3dee12e8"
+    },
+    "actual_red_green": [
+      {
+        "cycle": 1,
+        "red": {
+          "path": "/private/tmp/prisena-hdfs-detached-red-1-20261027.txt",
+          "sha256": "e788460f603a9b1ea4608e118359b6747779563ec62334a3f30ddab41ad95881"
+        },
+        "green": {
+          "path": "/private/tmp/prisena-hdfs-detached-green-1-20261027.txt",
+          "sha256": "ae569ffe58b2e6bcbd5f6bbf634c10838c8bafb29356de69a3f39362afb5fc95"
+        }
+      },
+      {
+        "cycle": 2,
+        "red": {
+          "path": "/private/tmp/prisena-hdfs-detached-red-2-20261027.txt",
+          "sha256": "9b7727cf72d52d8e587dbe0981b3b81b6df5879577b6e0dd147ba9c2334f188c"
+        },
+        "green": {
+          "path": "/private/tmp/prisena-hdfs-detached-green-2-20261027.txt",
+          "sha256": "acacc6fa1ea906bd7ccd9f0cd43acc061540e340a32dced10c064b9b0fe0e077"
+        }
+      },
+      {
+        "cycle": 3,
+        "red": {
+          "path": "/private/tmp/prisena-hdfs-detached-red-3-20261027.txt",
+          "sha256": "2a53386301f819d8cc536d333abe264c1ee7a72a033747af6c8168b146c1c882"
+        },
+        "green": {
+          "path": "/private/tmp/prisena-hdfs-detached-green-3-20261027.txt",
+          "sha256": "8f3b7badc198fe70d33beb13d9c6d448fbe4c1f1c913242f2e502d61babe4bb6"
+        }
+      }
+    ],
+    "harness_mistakes_in_three_cycles": [],
+    "boundary_tests_were_already_green": true,
+    "layout": {
+      "target": "aarch64-apple-darwin",
+      "slot_bytes": 40,
+      "slot_alignment": 8,
+      "inline_wrapper_bytes": 56,
+      "inline_wrapper_alignment": 8,
+      "two_main_blocks_pool_bytes": 4,
+      "two_main_blocks_element_bytes": 84,
+      "two_main_blocks_component_bytes": 140,
+      "max_tested_main_blocks": 4095,
+      "required_separate_tail_wire_occurrences": 1,
+      "max_tested_two_byte_pool_component_bytes": 172046,
+      "component_ceiling_bytes": 16777216,
+      "conservative_existing_raw_pool_bytes_upper_bound": 8388608,
+      "conservative_max_component_element_plus_wrapper_bound": 8552464,
+      "layout_is_not_allocator_job_account_or_rss": true
+    },
+    "invariants": {
+      "all_fallible_checks_before_destination_mutation": true,
+      "full_count_file_id_length_mtime_ordered_pool_id_gs_offset_length": true,
+      "source_wire_and_scratch_actually_overwritten_and_freed_before_retained_read": true,
+      "original_baseline_remains_after_each_mismatch": true,
+      "access_tokens_replicas_and_redundant_tail_not_copied": true,
+      "internal_expect_only_private_immutable_admitted_shape": "Exact initialized count, in-status spans and UTF8 are guaranteed by existing private constructor; malformed user input cannot construct the plan."
+    },
+    "direct_rustc_contract_replay": {
+      "path": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/receipt.json",
+      "sha256": "3c27ed29598904944a2c722137a74feb8ea2c9d0fe50095f2b2f45975fc6c7d3",
+      "results": [
+        {
+          "contract": 1,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_1.rs",
+          "source_sha256": "3c987dc35ab852658e7faf6d5c9abff91da937850d108f972dfcb8a3eb8b8a80",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0277"
+          ],
+          "observed_codes": [
+            "E0277"
+          ],
+          "stderr_sha256": "e89f3995edd7d87fc344b22e47cd9d30c01499d5598f5c8322de77bc48312798"
+        },
+        {
+          "contract": 2,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_2.rs",
+          "source_sha256": "d84c54aec3f57d92e084d2458236a24e50e67248339250c6e623e1de348dfb6b",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0515"
+          ],
+          "observed_codes": [
+            "E0515"
+          ],
+          "stderr_sha256": "b6087ef9ac34b33b432be24b461b0e1cd878c1962764ad33025c1837b8cabf2b"
+        },
+        {
+          "contract": 3,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_3.rs",
+          "source_sha256": "679d267b5255d1d1fa77d3934afdfa7b61b52afac139eb6f45d9194ebf5fb361",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0515"
+          ],
+          "observed_codes": [
+            "E0515"
+          ],
+          "stderr_sha256": "274b89578a6901a20a79c4b2ff1ba9a53f454ad02feeac0f8a5fee3908ef7777"
+        },
+        {
+          "contract": 4,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_4.rs",
+          "source_sha256": "62f1e67b818aadf744b47e42a28c93b8b6006877c042a9f96b2767dc739dc75c",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0506"
+          ],
+          "observed_codes": [
+            "E0503",
+            "E0506"
+          ],
+          "stderr_sha256": "56d2457a3939c516937e2ed003d79e494e6bac25d086a4cf4606a3373b48f0e9"
+        },
+        {
+          "contract": 5,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_5.rs",
+          "source_sha256": "020730a96681b6f47610df077e21f81f9fd73298b17c3c4e4c8f0a516ab205dd",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0506"
+          ],
+          "observed_codes": [
+            "E0503",
+            "E0506"
+          ],
+          "stderr_sha256": "f7d7bad5908fd1b0167f5449eb75fff6d94cba4e2074a999335b1133e486156d"
+        },
+        {
+          "contract": 6,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_6.rs",
+          "source_sha256": "46aef3685107ca79798ee9b6a47bbd23b2e97fd1f0216d41aed98f022dc9da3e",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0515"
+          ],
+          "observed_codes": [
+            "E0515"
+          ],
+          "stderr_sha256": "4a7b4a35307157594718cfe724ad66925f1f093b09670844a6d8d4a1af68612b"
+        },
+        {
+          "contract": 7,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_7.rs",
+          "source_sha256": "7729a9db484b1a2414ef99fa1c56e16544281838a764b97f922370539aab3c77",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0599"
+          ],
+          "observed_codes": [
+            "E0599"
+          ],
+          "stderr_sha256": "1b78949cbaf2388c841f2adf622e5cf1d7863cd385f3b1ab2fd9fc88a7a2b523"
+        },
+        {
+          "contract": 8,
+          "source": "/private/tmp/prisena-hdfs-detached-compilefail-20261027/contract_8.rs",
+          "source_sha256": "2d421067c966b5ae925a307411ac662cde31dcb95cc52020dc1abf0c75d9b660",
+          "exit_code": 1,
+          "expected_codes": [
+            "E0277"
+          ],
+          "observed_codes": [
+            "E0277"
+          ],
+          "stderr_sha256": "7ae7b14ddca94f87ef9fc37449f3e1e1f883d2404940df190fbb088a00531a88"
+        }
+      ]
+    },
+    "parent_verification": {
+      "receipt": "/private/tmp/prisena-hdfs-detached-frozen-parent-u03jpf1n/check-receipt.json",
+      "receipt_sha256": "53cec905798b05dbc0aa41fadb3c56234783d9b62a47e2ff1ee773819bd44ad8",
+      "exit_code": 0,
+      "compiled_inputs_stable": true,
+      "compiled_input_sha256": {
+        "Cargo.lock": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88",
+        "Cargo.toml": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672",
+        "check.sh": "383203aef7acd217925bc23e6ef0653b511017ae3ac799d8fe2e54ab36cff998",
+        "src/content.rs": "804599409929f83268e0bdd807cc04bd2cd9bea92dc621de621baa98cd6e191b",
+        "src/lib.rs": "34ce3a9530a84d2cbae4adbd50c020ac33b6072a0117ecb03aa5317e81515754",
+        "src/shape.rs": "621e9a19fc1a709c585a260b82437666aa000c1bb94a427d59e635a414437541",
+        "src/shape_tests.rs": "34bf180c9ccfd0cd7ba6857ff9f8c6d1fb1335dacdf159f19fc3133b48d890fc",
+        "src/tests.rs": "e9113cd1239fa03fd126be4fbda09949808806876feaa46a4df5503981fc8240"
+      },
+      "rustfmt": "pass",
+      "unit_tests": 42,
+      "compile_fail_doctests": 12,
+      "strict_clippy": "pass",
+      "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8\n",
+      "stdout_sha256": "23382134ba5995a2b7043480630ac4eb5b1f6909fdb6b61d2071145e96ff9963",
+      "stderr_sha256": "df934beba4f798ca5630f4563cb107cd2f35392401cc4d321ba48f7564b39b28",
+      "retained_artifacts": [
+        {
+          "path": "/private/tmp/prisena-hdfs-detached-frozen-parent-u03jpf1n/target/debug/deps/libprisena_hdfs_source_kernel-55f1f635d656420d.rmeta",
+          "bytes": 129284,
+          "sha256": "b2f9bb496b23737b9e1ae81fef59f18ecab84adbc8c310494b82f400a6ae22a3"
+        },
+        {
+          "path": "/private/tmp/prisena-hdfs-detached-frozen-parent-u03jpf1n/target/debug/deps/libprisena_hdfs_source_kernel-a32f27b40492629e.rlib",
+          "bytes": 979704,
+          "sha256": "ea38912c12949cc7d9cf869231716d1c5afc5b2ae956166e4c1960e225877cbf"
+        },
+        {
+          "path": "/private/tmp/prisena-hdfs-detached-frozen-parent-u03jpf1n/target/debug/deps/libprisena_hdfs_source_kernel-a32f27b40492629e.rmeta",
+          "bytes": 173634,
+          "sha256": "8fb97d69343193d693052a0b71c2671b7c3224ffb5d8c11e8ca0edf4908b51cf"
+        },
+        {
+          "path": "/private/tmp/prisena-hdfs-detached-frozen-parent-u03jpf1n/target/debug/deps/libprisena_hdfs_source_kernel-d814ad6ac29a5bba.rmeta",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "/private/tmp/prisena-hdfs-detached-frozen-parent-u03jpf1n/target/debug/deps/prisena_hdfs_source_kernel-cd36794fc3d0f4ca",
+          "bytes": 2920872,
+          "sha256": "c8704e911548d261fc95877fd228334a3e83d52c99b35e97ed6c37c92bd25681"
+        }
+      ],
+      "earlier_raced_receipt": "/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-hdfs-detached-parent-k4vvluhj/check-receipt.json",
+      "earlier_changed_inputs": [
+        "src/content.rs",
+        "src/shape_tests.rs"
+      ],
+      "earlier_race_has_no_frozen_cohort_authority": true,
+      "oracle_receipt": "/var/folders/m1/3pjmjzbx1dx3dlfk83fn2qyc0000gn/T/prisena-hdfs-detached-parent-k4vvluhj/oracle-receipt.json",
+      "oracle_receipt_sha256": "2c3f3ab524dca46bf1d8e49638afa0f1ab01bb1de8c5fb16fe8ccd95bf0434de",
+      "oracle_exit_code": 0,
+      "oracle_unchanged_synthetic_fixtures": 4,
+      "oracle_exact_schema_inputs": 5,
+      "oracle_exact_java_inputs": 6
+    },
+    "current_input_files": [
+      {
+        "path": "Cargo.lock",
+        "bytes": 170,
+        "mode": "0o644",
+        "sha256": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88"
+      },
+      {
+        "path": "Cargo.toml",
+        "bytes": 198,
+        "mode": "0o644",
+        "sha256": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672"
+      },
+      {
+        "path": "README.md",
+        "bytes": 19970,
+        "mode": "0o644",
+        "sha256": "54e5f5ea5f0d17a63dd4a0933449bb82abf8a87a074660f7dd1a3e7d7149927e"
+      },
+      {
+        "path": "TESTING.md",
+        "bytes": 14585,
+        "mode": "0o644",
+        "sha256": "112090e9f1f0ec15776cadf67bd2f053d812ef6c8fafba8195accc000b64b45f"
+      },
+      {
+        "path": "check.sh",
+        "bytes": 320,
+        "mode": "0o755",
+        "sha256": "383203aef7acd217925bc23e6ef0653b511017ae3ac799d8fe2e54ab36cff998"
+      },
+      {
+        "path": "fixtures/empty-file.hex",
+        "bytes": 135,
+        "mode": "0o644",
+        "sha256": "db537487360e57e1f1977361ce4dd849f87c33c0de7bcf31a7089190f956853c"
+      },
+      {
+        "path": "fixtures/empty-file.textproto",
+        "bytes": 255,
+        "mode": "0o644",
+        "sha256": "e2b15a3be32ce635074b9b0e3bb8b0f6361fd4d1ef6dd823170853e349884b80"
+      },
+      {
+        "path": "fixtures/one-block.hex",
+        "bytes": 546,
+        "mode": "0o644",
+        "sha256": "401e4bbcc57556a7ff75aaf6b90934689fad76357c2b2d9c17df61bd96a493f8"
+      },
+      {
+        "path": "fixtures/one-block.textproto",
+        "bytes": 869,
+        "mode": "0o644",
+        "sha256": "b51cbf5fdd88efd1afa0ac919b5fdedfbda2cf38f77152b7a47e8fbf6047a6f3"
+      },
+      {
+        "path": "fixtures/rpc-header.textproto",
+        "bytes": 26,
+        "mode": "0o644",
+        "sha256": "ef60f46a89f23424cd2d0622ac61bcdc849b8eaf95be5f038f6520545419f8d7"
+      },
+      {
+        "path": "fixtures/semantic-empty.hex",
+        "bytes": 144,
+        "mode": "0o644",
+        "sha256": "b42d31563267ce280584ad62af4c3390184d7d235be6c5faaa85e69b719de94d"
+      },
+      {
+        "path": "fixtures/semantic-empty.textproto",
+        "bytes": 264,
+        "mode": "0o644",
+        "sha256": "effd11aa00f02bb9e0d5ee14c3be84e00139ab85c2b65a6628ca3a85f1734d54"
+      },
+      {
+        "path": "fixtures/semantic-two-block.hex",
+        "bytes": 1374,
+        "mode": "0o644",
+        "sha256": "9939915fc26f60734ef297a031b20bbab2ac3a1e16293de76d1a5552b91861e3"
+      },
+      {
+        "path": "fixtures/semantic-two-block.textproto",
+        "bytes": 2118,
+        "mode": "0o644",
+        "sha256": "bd59288c6e01d987b79eef3511f8503cd7dbe7109b4337518f0bf14d74df505f"
+      },
+      {
+        "path": "schema-inventory.json",
+        "bytes": 3015,
+        "mode": "0o644",
+        "sha256": "8ca2de95a0cda45707a6db5fc2a439a2f3558e9742049386fdeecb1837d5f2a4"
+      },
+      {
+        "path": "semantic-source-inventory.json",
+        "bytes": 5919,
+        "mode": "0o644",
+        "sha256": "a594e11dfe09d0647af3fb11a3dd2e61f17a94bc9e281163236757d7b7d0ef9d"
+      },
+      {
+        "path": "src/content.rs",
+        "bytes": 11029,
+        "mode": "0o644",
+        "sha256": "804599409929f83268e0bdd807cc04bd2cd9bea92dc621de621baa98cd6e191b"
+      },
+      {
+        "path": "src/lib.rs",
+        "bytes": 23707,
+        "mode": "0o644",
+        "sha256": "34ce3a9530a84d2cbae4adbd50c020ac33b6072a0117ecb03aa5317e81515754"
+      },
+      {
+        "path": "src/shape.rs",
+        "bytes": 26558,
+        "mode": "0o644",
+        "sha256": "621e9a19fc1a709c585a260b82437666aa000c1bb94a427d59e635a414437541"
+      },
+      {
+        "path": "src/shape_tests.rs",
+        "bytes": 38989,
+        "mode": "0o644",
+        "sha256": "34bf180c9ccfd0cd7ba6857ff9f8c6d1fb1335dacdf159f19fc3133b48d890fc"
+      },
+      {
+        "path": "src/tests.rs",
+        "bytes": 14083,
+        "mode": "0o644",
+        "sha256": "e9113cd1239fa03fd126be4fbda09949808806876feaa46a4df5503981fc8240"
+      },
+      {
+        "path": "verify_oracle.py",
+        "bytes": 5157,
+        "mode": "0o755",
+        "sha256": "ed8ea9fdfc8960adccd91f376033ef54789cbac0bb0eda2e315771a99a00194e"
+      }
+    ],
+    "unchanged_from_base": [
+      {
+        "path": "Cargo.toml",
+        "sha256": "c32ec506f5c8b2431f26caf8c9635d1539c9ee6ec508a1f202d094c1c60b469a"
+      },
+      {
+        "path": "Cargo.lock",
+        "sha256": "5d9093f80c7ff4a1d16cd29d69ec41b6cfbe7c952a1d566ce91bddbb30fc55db"
+      },
+      {
+        "path": "bun.lock",
+        "sha256": "54923be3cb079aec4cd0bd5c547510376ecc83efd0473cbbb9419a06ed600996"
+      },
+      {
+        "path": "rust-toolchain.toml",
+        "sha256": "b14aec16b3f084db5f85273f1903b30fbeb83b5f0aae0f9ed9acf504b6c52da7"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/Cargo.toml",
+        "sha256": "f5aaa48797d62f01df2defeb24037c7241b93a6a4192306a79f0cb8358349672"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/Cargo.lock",
+        "sha256": "caaed12a6c4753075789eab16951b785075e9da8cc6e9221a071a660192f1b88"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/src/shape.rs",
+        "sha256": "621e9a19fc1a709c585a260b82437666aa000c1bb94a427d59e635a414437541"
+      },
+      {
+        "path": "spikes/hdfs-source-kernel/src/tests.rs",
+        "sha256": "e9113cd1239fa03fd126be4fbda09949808806876feaa46a4df5503981fc8240"
+      }
+    ],
+    "unqualified": [
+      "full_token_bearing_owning_observation",
+      "actual_complete_observation_16mib_joint_allocation_account",
+      "original_fresh_copy_and_last_alias_payment",
+      "source_connection_path_namespace_binding_job_generation_epoch_readiness",
+      "authenticated_rpc_and_error_correlation",
+      "authorized_endpoint_service_bindings",
+      "reader_host_roles_private_delivery_and_receipt",
+      "gss_sasl_native_authentication",
+      "nn_dn_transport_range_packet_and_mutation_fences",
+      "actual_tasks_sockets_native_drain_account_zero",
+      "native_parquet_preview_sql_application",
+      "interrupted_separate_sasl_validation"
+    ],
+    "unforced_guard_branches": [
+      "component_above_16mib_through_narrower_admitted_shape",
+      "usize_arithmetic_overflow_through_narrower_admitted_shape"
+    ]
   }
 }

@@ -177,6 +177,17 @@ acceptance is implemented by this parser. The source qualification task stays
 open. Its verification record retains the historical wire-only evidence and
 binds the current semantic inputs/artifacts separately.
 
+The same kernel now copies complete non-secret content into exclusive caller
+byte and typed-slot storage. A consumed immutable copy plan quotes exact used
+extents plus the actual wrapper, enforcing a16MiB component bound before any
+write. The detached view borrows only destination storage, so token-bearing RPC
+bytes and shape scratch can be released while the original content survives.
+Fresh access metadata does not change content equality, and comparison never
+replaces the retained baseline. Caller allocation payment, joint decoded limits,
+Connection/path/Binding authority, transport, revision fences and actual drain
+remain separate unimplemented gates; no source-controller or application
+capability follows from this finite copy interface.
+
 The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 
 ## Current completion status
