@@ -255,3 +255,21 @@ EOF, reserve_exact minimum capacities and Unicode/control codec diagnostics.
 They are UNCOMPILED_UNRUN. Re-run every neutral feature mode/strict, legacy Avro
 source/Worker gates and both exact Complete backend/artifact cohorts before any
 new qualification. Source arithmetic or older tests do not qualify the new code.
+
+
+### Complete metadata Schema scratch retirement
+
+The metadata Complete path now drops its original `schema_temporary` permit
+only after `metadata_family::validate` succeeds. Capture uses that same payment
+for its first Value, name map/sets and traversal scratch; semantic validation
+reuses it for a second sequential Value tree. Both trees and scratch have
+actually dropped on successful return. The captured graph retains its separate
+resident payment, while Header buffers/index/error families stay unchanged.
+
+Interrupted or invalid validation still returns its owning failure with every
+original prior permit. Caller Header materialization and checked-reader
+constructors follow this boundary and retain their independent prior payments;
+raw Arrow aliases still require the Complete success/error token through last
+Drop. No scalar-test path, quote amount, limit, codec or source policy changes.
+Source phase and numeric q/q-minus-one tests are UNCOMPILED_UNRUN; fresh neutral,
+Complete backend/artifact, Avro/source/Worker and native gates remain required.

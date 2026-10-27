@@ -3523,3 +3523,22 @@ split-source results, not complete final-source qualification.
 Every neutral OCF feature/strict mode, existing Avro source/Worker and both
 Complete backend/artifact qualifications must be rerun; old native/app evidence
 stays at its own source and is not reused as this acceptance.
+
+
+### P6 follow-up: retire completed metadata Schema scratch (source only)
+
+At f5be, v25 actually retained three Open failures at AccountedHighWaterBytes
+50,864,135/50,864,231/50,864,236 against unchanged50,331,648. One exact bound EXE
+LLDB trace located the refusal at Complete metadata's reader-constructor
+`costs.total` reservation, after capture and neutral semantic validation. Its
+variable information was unavailable; the exact source stack is separate from
+runtime acceptance and the debuggee is gone.
+
+The narrow source repair releases the existing original Schema temporary
+permit only after both capture and second semantic Value trees have dropped,
+before caller Header/checked-reader construction. Graph residency, Header and
+all later constructor/Arrow/error payments remain separate and unchanged.
+Validation failures retain the original whole owning error. No budget ceiling
+or invoice amount changes, and the earlier Header/key-slot alternative is not
+implemented. New checkpoint/alias and numeric q/q-minus-one tests remain
+UNCOMPILED_UNRUN; the actual three Opens and full qualification must rerun.

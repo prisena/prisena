@@ -1745,3 +1745,226 @@ fn exact_source_header_payment_preserves_eof_and_short_unicode_codec_error_bound
         assert_eq!(ledger.used.load(Ordering::Acquire), 0);
     }
 }
+
+// The same prior temporary payment covers capture AND the second semantic
+// Value validation. These controls observe actual synchronous checkpoints,
+// not a mirrored parser or a replacement account.
+struct MetadataPhaseControl {
+    inner: Current,
+    after_graph_checks: usize,
+    stop_at: Option<usize>,
+    header_seen: bool,
+    limit: u64,
+}
+impl MetadataPhaseControl {
+    fn new(stop_at: Option<usize>, limit: u64) -> Self {
+        Self {
+            inner: current(),
+            after_graph_checks: 0,
+            stop_at,
+            header_seen: false,
+            limit,
+        }
+    }
+    fn at_header(&mut self) {
+        assert!(!self.header_seen);
+        assert_eq!(self.inner.reserves, 4);
+        assert!(self.after_graph_checks > 0);
+        assert!(self.inner.requests[3] > 0);
+        assert_eq!(
+            self.inner.ledger.used.load(Ordering::Acquire),
+            self.inner.requests.iter().sum::<u64>() - self.inner.requests[3],
+            "only the original Schema temporary payment retires before Header"
+        );
+        self.header_seen = true;
+    }
+}
+impl Control for MetadataPhaseControl {
+    type Error = Reason;
+    type Permit = Permit;
+    fn checkpoint(&mut self) -> Result<(), Reason> {
+        self.inner.checkpoint()?;
+        if self.inner.reserves == 4
+            && crate::schema::instrumentation::entries() == (1, 1)
+            && !self.header_seen
+        {
+            assert_eq!(
+                self.inner.ledger.used.load(Ordering::Acquire),
+                self.inner.requests.iter().sum::<u64>(),
+                "capture/second-Value checkpoints still hold the SAME original temporary permit"
+            );
+            self.after_graph_checks += 1;
+            if self.stop_at == Some(self.after_graph_checks) {
+                return Err(Reason::Cancel(700));
+            }
+        }
+        Ok(())
+    }
+    fn reserve_working(&mut self, bytes: u64) -> Result<Permit, Reason> {
+        let used = self.inner.ledger.used.load(Ordering::Acquire);
+        if used
+            .checked_add(bytes)
+            .is_none_or(|total| total > self.limit)
+        {
+            self.inner.reserves += 1;
+            return Err(Reason::Reserve(self.inner.reserves));
+        }
+        self.inner.reserve_working(bytes)
+    }
+}
+
+#[test]
+fn metadata_temp_retires_after_both_value_phases_but_all_interrupted_checkpoints_keep_original_owner()
+ {
+    use arrow_array::Int32Array;
+    let source = fixture(INT, &[(2, &[2, 4])], &[]);
+    crate::schema::instrumentation::reset();
+    let mut control = MetadataPhaseControl::new(None, u64::MAX);
+    // This is trusted caller-owned alias-container storage, created before
+    // validation. The returned Complete token covers the actual Arrow aliases.
+    let mut aliases = Vec::with_capacity(1);
+    let complete = check_complete(
+        Arc::clone(&source),
+        (),
+        CompleteCodec::Null,
+        &mut control,
+        check(),
+        |_, control| {
+            control.at_header();
+            Ok(())
+        },
+        |batch, _| {
+            aliases.push(Arc::clone(batch.column(0)));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(control.header_seen);
+    assert_eq!(complete.observation().rows, 2);
+    let checkpoints = control.after_graph_checks;
+    let ledger = Arc::clone(&control.inner.ledger);
+    let held = ledger.used.load(Ordering::Acquire);
+    assert_eq!(
+        held,
+        control.inner.requests.iter().sum::<u64>() - control.inner.requests[3]
+    );
+    drop(control);
+    let values = aliases[0].as_any().downcast_ref::<Int32Array>().unwrap();
+    assert_eq!((values.value(0), values.value(1)), (1, 2));
+    assert_eq!(ledger.used.load(Ordering::Acquire), held);
+    drop(aliases);
+    drop(complete);
+    assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+
+    // Every actual checkpoint from graph construction through second Value
+    // validation precedes retirement. Inject each original typed interruption
+    // once: no caller Header/reader may run, and the owning error keeps payment.
+    for stop_at in 1..=checkpoints {
+        crate::schema::instrumentation::reset();
+        let mut control = MetadataPhaseControl::new(Some(stop_at), u64::MAX);
+        let error = check_complete(
+            Arc::clone(&source),
+            (),
+            CompleteCodec::Null,
+            &mut control,
+            check(),
+            |_, _| panic!("interrupted validation must not enter the caller Header"),
+            |_, _| panic!("interrupted validation must not enter a reader"),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error.cause(),
+            CompleteCause::Interrupted(Reason::Cancel(700))
+        ));
+        assert!(!control.header_seen);
+        let ledger = Arc::clone(&control.inner.ledger);
+        let held = ledger.used.load(Ordering::Acquire);
+        assert_eq!(held, control.inner.requests.iter().sum::<u64>());
+        assert!(held > 0);
+        drop(control);
+        assert_eq!(ledger.used.load(Ordering::Acquire), held);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn metadata_reader_q_and_one_less_use_retired_temporary_without_borrowing_live_families() {
+    let source = fixture(INT, &[(2, &[2, 4])], &[]);
+    crate::schema::instrumentation::reset();
+    let mut baseline = MetadataPhaseControl::new(None, u64::MAX);
+    let complete = check_complete(
+        Arc::clone(&source),
+        (),
+        CompleteCodec::Null,
+        &mut baseline,
+        check(),
+        |_, control| {
+            control.at_header();
+            Ok(())
+        },
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(baseline.inner.reserves, 5);
+    let q = baseline.inner.ledger.peak.load(Ordering::Acquire);
+    assert_eq!(
+        q,
+        baseline.inner.requests.iter().sum::<u64>() - baseline.inner.requests[3]
+    );
+    assert!(q > baseline.inner.requests[..4].iter().sum::<u64>());
+    let ledger = Arc::clone(&baseline.inner.ledger);
+    drop(complete);
+    assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    drop(baseline);
+    for limit in [q - 1, q] {
+        crate::schema::instrumentation::reset();
+        let mut control = MetadataPhaseControl::new(None, limit);
+        let mut visited = false;
+        let result = check_complete(
+            Arc::clone(&source),
+            (),
+            CompleteCodec::Null,
+            &mut control,
+            check(),
+            |_, control| {
+                control.at_header();
+                Ok(())
+            },
+            |_, _| {
+                visited = true;
+                Ok(())
+            },
+        );
+        assert!(control.header_seen);
+        let ledger = Arc::clone(&control.inner.ledger);
+        if limit < q {
+            let error = result.unwrap_err();
+            assert!(matches!(
+                error.cause(),
+                CompleteCause::Resource(Reason::Reserve(5))
+            ));
+            assert!(
+                !visited,
+                "one less refuses before ReaderBuilder/Arrow visitation"
+            );
+            assert_eq!(control.inner.requests.len(), 4);
+            let held = ledger.used.load(Ordering::Acquire);
+            assert_eq!(
+                held,
+                control.inner.requests.iter().sum::<u64>() - control.inner.requests[3]
+            );
+            drop(control);
+            assert_eq!(ledger.used.load(Ordering::Acquire), held);
+            drop(error);
+        } else {
+            let complete = result.unwrap();
+            assert!(visited);
+            assert_eq!(complete.observation().rows, 2);
+            drop(control);
+            assert!(ledger.used.load(Ordering::Acquire) > 0);
+            drop(complete);
+        }
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
