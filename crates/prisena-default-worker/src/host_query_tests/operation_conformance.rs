@@ -88,11 +88,21 @@ fn driver(plugin: &str) -> Driver {
         },
         #[cfg(feature = "plugin-hudi")]
         "hudi" => Driver {
-            source: "hudi-properties-only",
-            rows: 0, // Unused: this metadata-only declaration admits no rows.
+            source: "v6_nonpartitioned",
+            // Exact immutable latest-member fixture expectation, exercised by
+            // the real provider; commit row declarations are not the result.
+            rows: 4,
             open: "hudi.open.v1",
             query_tables: &[],
-            cases: vec![],
+            cases: vec![
+                case("hudi.preview.v1", LiveRead, hudi_rows),
+                #[cfg(feature = "query")]
+                case(
+                    "hudi.query.v1",
+                    OperationClassV1::EngineExecution,
+                    query_count,
+                ),
+            ],
         },
         #[cfg(feature = "plugin-iceberg")]
         "iceberg" => Driver {
@@ -511,12 +521,26 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
         #[cfg(feature = "plugin-delta")]
         let delta_source =
             (plugin.manifest.id == "delta").then(super::delta_documents::Source::new);
-        #[cfg(feature = "plugin-delta")]
-        let source = delta_source
-            .as_ref()
-            .map_or_else(|| fixture(driver.source), |source| source.root.clone());
-        #[cfg(not(feature = "plugin-delta"))]
-        let source = fixture(driver.source);
+        #[cfg(feature = "plugin-hudi")]
+        let hudi_source = (plugin.manifest.id == "hudi").then(HudiFixture::new);
+        // Generated table fixtures own their real source until HostedPlugin
+        // retires. Their driver source is a label, not a tracked fixture path;
+        // only the selected tracked-fixture branch may canonicalize it.
+        let source = match plugin.manifest.id {
+            #[cfg(feature = "plugin-delta")]
+            "delta" => delta_source
+                .as_ref()
+                .expect("selected Delta fixture")
+                .root
+                .clone(),
+            #[cfg(feature = "plugin-hudi")]
+            "hudi" => hudi_source
+                .as_ref()
+                .expect("selected Hudi fixture")
+                .root
+                .clone(),
+            _ => fixture(driver.source),
+        };
         #[cfg(feature = "plugin-iceberg")]
         let explicit_metadata = source.join("metadata/00001.metadata.json");
         let selection = match plugin.manifest.target_shape {
@@ -595,6 +619,124 @@ fn every_compiled_operation_has_a_successful_semantic_fixture() {
             (case.exercise)(&hosted, &session, operation, &driver);
         }
     }
+}
+
+/// Smaller trusted composition of authentic v6 fixture bytes. No external ZIP
+/// or environment is needed, and no extra tracked binary copy is introduced.
+/// The obsolete physical base is absent; both real completed commits preserve
+/// predecessor closure. The actual generated adapter owns capture and rows.
+#[cfg(feature = "plugin-hudi")]
+struct HudiFixture {
+    root: PathBuf,
+    outer: PathBuf,
+}
+#[cfg(feature = "plugin-hudi")]
+impl HudiFixture {
+    fn new() -> Self {
+        use sha2::{Digest, Sha256};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let outer = std::env::temp_dir().join(format!(
+            "prisena-hudi-conformance-{}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        std::fs::create_dir(&outer).unwrap();
+        let fixture = Self {
+            root: outer.join("v6_nonpartitioned"),
+            outer,
+        };
+        std::fs::create_dir_all(fixture.root.join(".hoodie/archived")).unwrap();
+        const SELECTED: &str =
+            "a079bdb3-731c-4894-b855-abfcd6921007-0_0-203-274_20240418173551906.parquet";
+        for (relative, bytes, expected) in [
+            (
+                ".hoodie/hoodie.properties",
+                include_bytes!("../../../prisena-hudi/checks/cow_selection/testdata/v6_nonpartitioned/.hoodie/hoodie.properties").as_slice(),
+                "cb5baae820f2764b914f57e6389004511ebf8c19c1df2a5a3767bec829175faf",
+            ),
+            (
+                ".hoodie/20240418173550988.commit",
+                include_bytes!("../../../prisena-hudi/checks/commit/testdata/v6_nonpartitioned/.hoodie/20240418173550988.commit").as_slice(),
+                "5fc7736b10dd227a2c04c9005f1727cd048c6afd5563a93ca9b8ff20410e206e",
+            ),
+            (
+                ".hoodie/20240418173551906.commit",
+                include_bytes!("../../../prisena-hudi/checks/commit/testdata/v6_nonpartitioned/.hoodie/20240418173551906.commit").as_slice(),
+                "ee5e811d6fb929c6555e36f75ebd69918d352b468a3b1ad83e3182f1bc11b2e5",
+            ),
+            (
+                SELECTED,
+                include_bytes!("../../../prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet").as_slice(),
+                "cc18898bf01dcd707edb8552a7931ddd8809f3b5b99881628f351cb852b9c83e",
+            ),
+        ] {
+            assert_eq!(format!("{:x}", Sha256::digest(bytes)), expected);
+            std::fs::write(fixture.root.join(relative), bytes).unwrap();
+        }
+        fixture
+    }
+}
+#[cfg(feature = "plugin-hudi")]
+impl Drop for HudiFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.outer);
+    }
+}
+
+#[cfg(feature = "plugin-hudi")]
+fn hudi_rows(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
+    read(
+        hosted,
+        session,
+        operation,
+        json!({"request":{},"offset":1,"limit":2}),
+        |bytes| {
+            let (header, schema, batches) = decode_frame(bytes);
+            let header: DocumentRowsHeaderV1 = serde_json::from_value(header).unwrap();
+            header.validate().unwrap();
+            assert_eq!(
+                (
+                    header.offset,
+                    header.limit,
+                    header.total,
+                    header.retained_rows
+                ),
+                (1, 2, None, 2)
+            );
+            assert_eq!(header.captured_columns as usize, schema.fields().len());
+            assert_eq!(header.total_columns, header.captured_columns);
+            assert_eq!(rows(&batches), 2);
+            let column = schema.index_of("_hoodie_record_key").unwrap();
+            let keys = batches
+                .iter()
+                .flat_map(|batch| {
+                    let values = batch
+                        .column(column)
+                        .as_any()
+                        .downcast_ref::<StringArray>()
+                        .unwrap();
+                    assert_eq!(values.null_count(), 0);
+                    values
+                        .iter()
+                        .map(|value| value.unwrap().to_owned())
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(keys.len(), 2);
+            assert!(keys.iter().all(|value| !value.is_empty()));
+            assert_ne!(
+                keys[0], keys[1],
+                "real v6 COW fixture record identities are distinct"
+            );
+        },
+    );
 }
 
 #[cfg(all(feature = "plugin-duckdb", target_os = "macos"))]
@@ -2169,3 +2311,7 @@ fn parquet_generation(
         "AFRICA"
     );
 }
+
+#[cfg(feature = "plugin-hudi")]
+#[path = "hudi_local_callback_tests.rs"]
+mod hudi_local_callback_tests;

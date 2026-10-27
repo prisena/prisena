@@ -104,20 +104,27 @@ describe("build selection and the Query test controls", () => {
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
-  test("Hudi properties Open keeps Query and Generate confined to selected Parquet", () => {
+  test("Hudi Preview and Query follow the selected engine feature; Generate stays Parquet-only", () => {
     const selection = parseBuildSelection(config("hudi-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "hudi"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-hudi", "plugin-parquet", "query", "query-test-controls"]);
     const hudi = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi");
-    expect(hudi?.capabilities).toEqual(["open"]);
+    expect(hudi?.capabilities).toEqual(["open", "dataPreview", "query"]);
     expect(hudi?.open.picker).toBe("directory");
-    expect(hudi?.functions).toEqual(["hudi.open", "hudi.recognize"]);
+    expect(hudi?.functions).toEqual(["hudi.open", "hudi.preview", "hudi.query", "hudi.recognize"]);
     const onlyHudi = parseBuildSelection({
       ...config("hudi-development.json"), plugins: ["hudi"], generate: [],
     }, PLUGIN_MANIFESTS);
-    expect(workerFeatures(onlyHudi, PLUGIN_MANIFESTS)).toEqual(["plugin-hudi"]);
-    expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
+    expect(workerFeatures(onlyHudi, PLUGIN_MANIFESTS))
+      .toEqual(["plugin-hudi", "query", "query-test-controls"]);
+    expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("true");
+    const previewOnly = parseBuildSelection({
+      ...config("hudi-development.json"), plugins: ["hudi"], query: false, generate: [],
+    }, PLUGIN_MANIFESTS);
+    expect(workerFeatures(previewOnly, PLUGIN_MANIFESTS)).toEqual(["plugin-hudi"]);
+    expect(frontendDefines(previewOnly, PLUGIN_MANIFESTS).__PRISENA_QUERY__).toBe("false");
+    expect(PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi")?.functions).toContain("hudi.preview");
     expect(frontendDefines(onlyHudi, PLUGIN_MANIFESTS).__PRISENA_GENERATE__).toBe("false");
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });

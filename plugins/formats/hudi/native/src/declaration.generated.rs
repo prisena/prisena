@@ -37,6 +37,14 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::Open,
         },
         DeclaredFunction {
+            id: "hudi.preview",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
+            id: "hudi.query",
+            class: OperationClassV1::EngineExecution,
+        },
+        DeclaredFunction {
             id: "hudi.recognize",
             class: OperationClassV1::Control,
         },
@@ -76,22 +84,27 @@ pub(crate) trait HudiFunctions: PluginSessions {
         Err(AdapterFailure::new("unsupported", "local-live-read"))
     }
 
-    /// Optional Session table hook; no Query Function/capability is declared here.
-    fn table_provider(
-        &self,
-        session_id: &str,
-        request: QueryTableRequest<'_>,
-    ) -> Result<QueryTable, AdapterFailure> {
-        let _ = (session_id, request);
-        Err(AdapterFailure::new("unsupported", "query"))
-    }
-
     /// `hudi.open`: capture the source and publish one Session.
     fn open(
         &self,
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `hudi.preview`: a live read of one owned Session's source.
+    fn preview(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// `hudi.query`: bind one owned Session's declared Query layout;
+    /// the runtime's Query service runs the SQL.
+    fn query(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest<'_>,
+    ) -> Result<QueryTable, AdapterFailure>;
 }
 
 /// Serves a [`HudiFunctions`] implementation as the declared operations.
@@ -127,6 +140,7 @@ impl<T: HudiFunctions> DefaultFormatAdapter for HudiPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "hudi.open.v1" => self.0.open(job, context),
+            "hudi.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
     }
@@ -136,7 +150,7 @@ impl<T: HudiFunctions> DefaultFormatAdapter for HudiPlugin<T> {
         session_id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
-        self.0.table_provider(session_id, request)
+        self.0.query(session_id, request)
     }
 
     fn release_session(&self, session_id: &str) {

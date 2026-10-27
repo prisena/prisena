@@ -1,0 +1,31 @@
+{
+  "schema": "prisena-hudi-mor-source-imports-v1",
+  "combined_base": "cd2ff7038562441eea7e691eeda3ea064f8eab7e",
+  "status": "Source integration only; all imported APIs/new tests UNCOMPILED/UNRUN; no native caller, source/PW or snapshot authority",
+  "packets": [
+    {
+      "packet": "inner-schema",
+      "delivery_sha256": "520bb9c77cce2ad478ddba455523a589e37f842088a6a6366bfe75739327f703",
+      "payload_files_verified": 24,
+      "qualification": "original private UNCOMPILED/UNRUN source; not a successful build"
+    },
+    {
+      "packet": "metadata-ranges",
+      "delivery_sha256": "b6965d3e65e30e82bebc35c50dae281fb30567fb6e4aea106bbe23ff86a9c914",
+      "payload_files_verified": 17,
+      "qualification": "original private UNCOMPILED/UNRUN source; not a successful build"
+    },
+    {
+      "packet": "delete-v3-long",
+      "delivery_sha256": "9f6abcee949a70e37e357f7e028423e7e3cff0fb3e91c228b497d41253a4c133",
+      "payload_files_verified": 56,
+      "qualification": "original private UNCOMPILED/UNRUN source; not a successful build"
+    },
+    {
+      "packet": "typed-delete-selection",
+      "delivery_sha256": "ca3824f1a5d02d5c7bfee801a79d3673aef8b043526a3045eb49d3c8ec440e23",
+      "payload_files_verified": 20,
+      "qualification": "original private UNCOMPILED/UNRUN source; not a successful build"
+    }
+  ]
+}

@@ -13,6 +13,11 @@ interfaces are still experimental.
   including the explicit bounded observer-census correction. Native NN20,
   full credential/source/funding, concurrency/restart and application HDFS remain open.
 
+- Integrate published mainf7 DuckDB/shared Query value-owner changes with the
+  finite Hudi reader at `c0e91da2`. Current automated and matched-native
+  checks and scoped final review are complete; see [the source record](docs/research/hudi-mainf7-integration-verification-20261028.md);
+  prior752c/83 acceptance and every earlier failed run keep their source labels.
+
 - Verify the first finite real shared-storage HDFS dual-listener normal cohort:
   ordinary Java write/close/readback and positioned reads, seven same-connection
   GSS block READ/ACKs, exact runtime class origins and normal owned shutdown.
@@ -20,6 +25,41 @@ interfaces are still experimental.
   [normal ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/normal/VERIFICATION.md).
   Native NN20, ordinary TCP reuse, complete credential/source/funding and
   application HDFS remain unfinished; this historical Java cohort is not shipping.
+
+- Restore the shared `dataFile` icon's existing data/storage role when a plugin
+  declares it as its target icon. DuckDB's declaration no longer overrides the
+  Workbench binding or changes unrelated Properties/metric tones. The source83
+  fix has focused97/full2422 tests, build/selection and BrowserMock appearance
+  checks; its BrowserMock appearance is presentation-only; native evidence remains
+  source752c. No mark
+  meaning, Semantic Role, Color Owner or generated source graph changes.
+
+- Complete scoped local v6 Hudi COW/MOR integration at `752cbaf9`: original
+  source fences/P/W, same-P Preview staging/encoding and shared read-only Query,
+  with full affected automated/Worker checks and matched native verification.
+  The213/94 failures and earlier native observations retain their source labels.
+  [Source-bound record](docs/research/hudi-cow-mor-integration-verification-20261028.md).
+
+- Add paged Hudi COW declarations/observations, MOR held-member associations and
+  a latest declared logical-schema TreeTable using original Raw links and generic
+  Document blocks. One original-C encoder counts the complete bounded output
+  before allocation. Actual recordings/native views are source-labelled above;
+  declaration pages do not grant physical schema or row authority.
+
+- Connect finite MOR ordinary Open to original-P schema planning and complete
+  original-W overwrite/delete selection, returning surviving original rows through
+  shared Preview/SQL. Failed admission never falls back to base-only/COW.
+
+- Replace Hudi Preview's legacy frame Vec with the actual receiver's prior-paid
+  fixed writer and nominal result. Two once-only W scopes on the same original
+  P/task/account prepay bounded staging and the existing nested Rows encoder's
+  scratch before construction. Preserve original physical-buffer W, schema P,
+  source cleanup/final fences and typed receiver failures. Schema comparison
+  permits the actual fixed metadata prefix or data-only fields when population
+  is false, while user fields remain strict. The explicit helper adds canonical
+  List<flat Struct> and exact INT64 DECIMAL(10,5), with helper195/native-plugin211
+  component tests and final independent source review0. Default/GZIP-only
+  subsets are unchanged; this does not accept Some or native rows.
 
 - Retire a Query binding's providers before its guard after requesting source
   stop, including admission refusal and unwind. This preserves original schema
@@ -34,7 +74,6 @@ interfaces are still experimental.
   current `cf2f1997` automation, final gates and every historical nonpass.
   Native heap/RSS/read volume and hard native-call limits stay unqualified;
   Intel compile/link is not runtime/release acceptance.
-
 
 - Preserve the shared retained Query value-owner verification at source
   `7393e45b`, including the matched Parquet Query/Hudi metadata native scope
@@ -92,6 +131,10 @@ interfaces are still experimental.
   resource-release/normal-Quit checks. Closed unchanged harness results retain
   explicit original-source equivalence. This does not enable table rows;
   [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
+
+- Prepare pure bounded Hudi MOR log framing, deltacommit/embedded-Parquet
+  declarations and finite legacy key-index selection. Current tests/strict
+  pass at `2f6cc97b`; no native MOR rows, source/payment or snapshot authority.
 
 - Complete the listed finite local Paimon inspection/Preview/Query slice through
   the fifth Function and512 MiB/K1 operational profile. The [4719 native record](docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)

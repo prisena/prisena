@@ -41,15 +41,33 @@ through the current generic path
 ([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
 The [Hudi execution plan](HUDI_PLUGIN_PLAN.md) separates Open/metadata,
 COW snapshot Preview/SQL, MOR merging and fresh integrated acceptance.
-The intermediate Open-only source presents literal local `hoodie.properties`,
-bounded active filename declarations and original-byte pages. The new fixed
-active namespace/raw capture has scoped native qualification at `4fc02769`
-([record](research/hudi-active-metadata-native-verification-20261027.md));
-it performs no transition or payload-semantic reduction. The older properties-only
-native qualification at `c64fb874` remains separately scoped
-([native record](research/hudi-properties-native-verification-20261026.md)).
-Neither establishes table validity, a snapshot, active-file inventory, Preview
-or Query. Writes, Generate, remote stores, catalogs and default inclusion are deferred.
+Current development source declares Open, Data Preview and read-only Query.
+Open presents literal local `hoodie.properties`, bounded active filename/raw
+pages and a frozen held-member recipe for the narrow v6 COW profile; it reads
+no Parquet rows. Candidate Preview/SQL validate the actual latest captured
+schema and checked physical subset for each operation. A nonempty recipe page
+offers a Rows block without inferred columns or total; empty or unsupported
+recipes refuse row operations. Current c0/f7 qualification is recorded in [the source record](research/hudi-mainf7-integration-verification-20261028.md); the finite local v6 COW/MOR scope has passed automated checks, native acceptance and final scoped review.
+The [prior main66f checkpoint](research/hudi-cow-mor-integration-verification-20261028.md) retains its752c/83 execution, source and artifact labels.
+
+
+The MOR source connects candidate Open, original-P metadata/schema admission
+and a full original-W typed-delete/legacy-overwrite snapshot to the same
+Preview/SQL factory. Complete input selection precedes every original output
+row. Native source213 update/delete/cancel/revision/retention/normal-Quit checks
+and the narrower94 delta retain their separate source/artifact labels.
+
+Inspection adds paged COW declarations/observations and a latest declared
+logical-schema TreeTable with original Raw links. Existing generic blocks and
+one bounded whole-result encoder serve these pages. The 375 real Worker
+recordings have independent audit0; exact scopes and remaining gates are in
+[the source record](research/hudi-cow-mor-integration-verification-20261028.md).
+The active metadata-only native qualification at `4fc02769`
+([record](research/hudi-active-metadata-native-verification-20261027.md)) and older
+properties-only `c64fb874` qualification
+([record](research/hudi-properties-native-verification-20261026.md)) keep their
+original scopes. Neither qualifies the COW row candidate. Writes, Generate,
+remote stores, catalogs and default inclusion are deferred.
 
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
@@ -377,7 +395,7 @@ Parquet writer's controls and output semantics.
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
-| `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); scoped local native qualification at `4fc02769`, no table validity, snapshot, Preview, Query or Generate |
+| `hudi` | Open, finite COW/MOR Preview and read-only Query | `hudi-development.json`; per-operation source/schema/physical/funding admission. [Currentc0/f7 qualification](research/hudi-mainf7-integration-verification-20261028.md) has passed current checks and scoped final review; prior752c/83 acceptance stays separate. Writes/Generate/unlisted profiles remain unavailable |
 | `delta` | Bounded JSON/checkpoint metadata, finite ordinary Document Rows/Preview/SQL, action/CDF declarations and held Parquet footer inspection | Local read-only development (`delta-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 | `iceberg` | Finite current-Snapshot Complete Null/raw-Deflate metadata, labelled JSON compatibility, ordinary Document Rows/Preview/SQL and held Parquet footer inspection; no latest discovery | Local read-only development (`iceberg-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, unavailable families, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 

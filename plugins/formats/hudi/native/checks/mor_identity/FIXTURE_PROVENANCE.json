@@ -1,0 +1,86 @@
+{
+  "status": "SOURCE-ONLY private packet. Extraction/hash/span checks only. ALL Rust uncompiled/unrun. No data decoder executed.",
+  "source": "apache/hudi-rs",
+  "commit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+  "archive": {
+    "path": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.zip",
+    "bytes": 37180,
+    "sha256": "e9a9ae0e486f7086e269a0727e8ad00bf76d80df09d72cac7fbf7cbd1e6991c0"
+  },
+  "sql": {
+    "path": "crates/test/data/sample_table/mor/parquet/v6_simplekeygen_nonhivestyle.sql",
+    "bytes": 6287,
+    "sha256": "63f35db73e3788487875fe40da228689131ca10c6bf1c4866517e2357ce5741e"
+  },
+  "log": {
+    "type": 5,
+    "format": 1,
+    "content_span": [
+      2973,
+      11856
+    ],
+    "content_bytes": 8883,
+    "instant": "20250121000557095"
+  },
+  "members": [
+    {
+      "local": "native/checks/mor_identity/testdata/hoodie.properties",
+      "member": "v6_simplekeygen_nonhivestyle/.hoodie/hoodie.properties",
+      "bytes": 3070,
+      "sha256": "d5218d7a9829117d8adcf3824c206ceae09888d1bde85222d9a3fe874ea5be6d"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/20250121000547796.deltacommit",
+      "member": "v6_simplekeygen_nonhivestyle/.hoodie/20250121000547796.deltacommit",
+      "bytes": 4857,
+      "sha256": "9fb11bc2dd73a4f44fc9ea26a9959e64495734434bbbec08910d55b3a9a02c0f"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/20250121000557095.deltacommit",
+      "member": "v6_simplekeygen_nonhivestyle/.hoodie/20250121000557095.deltacommit",
+      "bytes": 5162,
+      "sha256": "6c9c353601794a176d2b5d9a01ceff51838aea180334cbfc877484b70a5981f6"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/base-20.parquet",
+      "member": "v6_simplekeygen_nonhivestyle/20/b2506c0e-8ddb-48c0-a683-a1d7d13cae0f-0_0-13-24_20250121000547796.parquet",
+      "bytes": 440616,
+      "sha256": "76f856ca4155c1f809ca8d69baad8d8ff3fabfd79d015925a63738caf7eb3c14"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/base-10.parquet",
+      "member": "v6_simplekeygen_nonhivestyle/10/26e33b7b-aa9f-4f2e-b683-a90ef0d5861d-0_1-13-25_20250121000547796.parquet",
+      "bytes": 440879,
+      "sha256": "57be91e684c114ea64ae5ebe31462537079ca7620749f0ed150668d6d7950f6d"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/original.hudi-log",
+      "member": "v6_simplekeygen_nonhivestyle/10/.26e33b7b-aa9f-4f2e-b683-a90ef0d5861d-0_20250121000547796.log.1_0-33-47",
+      "bytes": 11868,
+      "sha256": "5f0085a57fff822ab340b3a4c8237ea7e36415666c9a673aeb5df351a9766bb1"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/base-30.parquet",
+      "member": "v6_simplekeygen_nonhivestyle/30/a3ecc652-e61d-4fec-b219-7acbc16ec864-0_1-33-48_20250121000557095.parquet",
+      "bytes": 440635,
+      "sha256": "0a220f7ff75dcdf117bd90d1007a4cdf38d27ece3e028ffff6440a438d4d3843"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/log-10-content.parquet",
+      "original_log_member": "v6_simplekeygen_nonhivestyle/10/.26e33b7b-aa9f-4f2e-b683-a90ef0d5861d-0_20250121000547796.log.1_0-33-47",
+      "original_log_span": [
+        2973,
+        11856
+      ],
+      "bytes": 8883,
+      "sha256": "7c3715da3baa7c9822f5fca2225f1c9a8ab69de118d8490cf7fe38373fbee0ca"
+    },
+    {
+      "local": "native/checks/mor_identity/testdata/log-writer-schema.json",
+      "original_log_member": "v6_simplekeygen_nonhivestyle/10/.26e33b7b-aa9f-4f2e-b683-a90ef0d5861d-0_20250121000547796.log.1_0-33-47",
+      "original_log_span": null,
+      "bytes": 2906,
+      "sha256": "275de508255721eb26db1aaa67b7e9a943f586b32a6753d666abcb3aa5bfaac1"
+    }
+  ]
+}

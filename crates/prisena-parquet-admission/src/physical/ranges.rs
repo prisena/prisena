@@ -2,7 +2,7 @@
 //! This source-neutral facade supplies no path, FD, revision or Query authority.
 use super::cursor::{self, BatchLease, ColumnLoader, Cursor, CursorBatch, PreparedOwner};
 use super::pages::{self, CheckedColumn, ColumnScan};
-use super::prepared::{FooterLocation, PreparationWork, prepare_metadata};
+use super::prepared::{FooterLocation, PreparationWork, prepare_metadata_with_options};
 use super::scalar::{ScalarLayout, ScalarPolicy};
 use super::{PhysicalControl, PhysicalError, PhysicalLimits, PhysicalReadStats};
 use arrow_array::RecordBatch;
@@ -249,6 +249,7 @@ impl<S> RangeData<S> {
 }
 struct RangeLoader {
     limits: RangeLimits,
+    options: super::PhysicalOptions,
 }
 impl<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>> ColumnLoader<RangeData<S>, C>
     for RangeLoader
@@ -266,7 +267,7 @@ where
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
-        let scan = ColumnScan::new(chunk, limits, control)?;
+        let scan = ColumnScan::new_with_options(chunk, limits, self.options, control)?;
         self.load_checked(source, chunk, layout, limits, control, scan)
     }
     fn load_flat_owned(
@@ -277,7 +278,7 @@ where
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<CheckedColumn, C::Error> {
-        let scan = ColumnScan::new_flat_owned(chunk, limits, control)?;
+        let scan = ColumnScan::new_flat_owned_with_options(chunk, limits, self.options, control)?;
         self.load_checked(source, chunk, layout, limits, control, scan)
     }
 }
@@ -361,9 +362,32 @@ pub fn prepare_ranges<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>,
 where
     C::Permit: Send + 'static,
 {
+    prepare_ranges_with_options(
+        source,
+        source_owner,
+        limits,
+        super::PhysicalOptions::default(),
+        control,
+    )
+}
+/// Same exact range and lease contract, with explicit checked codec opt-in.
+pub fn prepare_ranges_with_options<S: ExactRangeSource, C: PhysicalControl<Error = S::Error>, O>(
+    source: S,
+    source_owner: O,
+    limits: RangeLimits,
+    options: super::PhysicalOptions,
+    control: &mut C,
+) -> Result<RangePreparedParquet<S, C::Permit, O>, C::Error>
+where
+    C::Permit: Send + 'static,
+{
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     limits.validate()?;
-    let decode = PhysicalLimits::default();
+    let decode = if options.admits_hudi_v6() {
+        PhysicalLimits::hudi_v6_cow()
+    } else {
+        PhysicalLimits::default()
+    };
     let mut work = PreparationWork::new(decode.max_work_steps);
     work.charge(1, control)?;
     let length = source.length();
@@ -415,7 +439,7 @@ where
         decode.footer.max_input_bytes,
         control,
     )?;
-    let metadata = prepare_metadata(
+    let metadata = prepare_metadata_with_options(
         &footer.bytes,
         FooterLocation {
             source_length: length,
@@ -425,6 +449,7 @@ where
         &mut work,
         cursor::add(footer.bytes.len() as u64, RAW_CONTROL_BYTES)?,
         control,
+        options,
     )?;
     drop(footer);
     let owner_bytes = cursor::add(
@@ -441,6 +466,7 @@ where
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let meter = initialize_meter(meter)?;
     let inner = Arc::new(PreparedOwner {
+        options,
         source: RangeData {
             source,
             meter,
@@ -472,6 +498,14 @@ impl<S, P, O> RangePreparedParquet<S, P, O> {
     }
     pub fn schema(&self) -> &SchemaDescriptor {
         self.inner.metadata.file_metadata().schema_descr()
+    }
+    /// Construct a value-only schema under the supplied original planning control.
+    /// This performs no range I/O and retains no source or prepared metadata.
+    pub fn owned_arrow_schema<C: PhysicalControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<Arc<super::schema::OwnedArrowSchema<C::Permit>>, C::Error> {
+        super::schema::construct(self.inner.view(), control)
     }
     pub fn io_stats(&self) -> RangeIoStats {
         self.inner.source.stats()
@@ -573,6 +607,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 control,
                 RangeLoader {
                     limits: self.limits,
+                    options: self.inner.options,
                 },
                 ScalarPolicy::CheckedFlatSignedInt8,
             )?,
@@ -600,6 +635,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 control,
                 RangeLoader {
                     limits: self.limits,
+                    options: self.inner.options,
                 },
             )?,
         })
@@ -622,6 +658,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 control,
                 RangeLoader {
                     limits: self.limits,
+                    options: self.inner.options,
                 },
             )?,
         })
@@ -701,6 +738,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 SchemaLoader {
                     base: RangeLoader {
                         limits: self.limits,
+                        options: self.inner.options,
                     },
                     schema,
                 },
@@ -734,6 +772,7 @@ impl<S: ExactRangeSource, P, O> RangePreparedParquet<S, P, O> {
                 SchemaLoader {
                     base: RangeLoader {
                         limits: self.limits,
+                        options: self.inner.options,
                     },
                     schema,
                 },

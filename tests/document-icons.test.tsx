@@ -275,19 +275,23 @@ describe("resolving a drawn slot", () => {
     expect(crumbVisual(undefined)).toEqual({ icon: "page", tone: "page" });
   });
 
-  test("root icon inference preserves an existing Workbench role in either declaration order", () => {
-    // This real declaration reuses a Workbench icon instead of introducing a
-    // new mark. Its target placement must not reclassify that icon globally.
+  test("reusing a Workbench icon as a target preserves its level across plugin selections", () => {
+    // DuckDB's file target borrows the shared data-file mark. Selecting it
+    // must not recolour Parquet's Source facts or data-file metrics.
     expect(PLUGIN_MANIFEST_DUCKDB.open.icon).toBe("dataFile");
-    for (const manifests of [
-      [PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET],
+    for (const selected of [
+      [],
+      [PLUGIN_MANIFEST_DUCKDB],
       [PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_DUCKDB],
+      [PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET],
     ]) {
-      const levels = declaredIconLevels(manifests);
+      const levels = declaredIconLevels(selected);
       expect(levels.get("dataFile")).toBe("dataFile");
-      expect(levels.get("parquet")).toBe("file");
-      // Explicit structural level declarations retain their existing policy.
-      expect(levels.get("page")).toBe("level-3");
+      if (selected.includes(PLUGIN_MANIFEST_PARQUET)) {
+        expect(levels.get("parquet")).toBe("file");
+        // Explicit structural declarations still own their palette slots.
+        expect(levels.get("page")).toBe("level-3");
+      }
     }
   });
 

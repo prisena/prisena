@@ -218,8 +218,11 @@ pub(super) fn plain<C: PhysicalControl>(
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     let width = match kind {
         Type::BOOLEAN => Some(0),
-        Type::INT32 => Some(4),
+        Type::INT32 | Type::FLOAT => Some(4),
         Type::INT64 | Type::DOUBLE => Some(8),
+        // Only the explicit Hudi profile admits this physical kind, with an
+        // exact fixed5 DECIMAL(10,5) schema before this private payload walk.
+        Type::FIXED_LEN_BYTE_ARRAY => Some(5),
         Type::BYTE_ARRAY => None,
         _ => return Err(PhysicalError::Unsupported("physical-scalar")),
     };
@@ -232,7 +235,17 @@ pub(super) fn plain<C: PhysicalControl>(
         if bytes.len() != expected {
             return Err(invalid("plain-value-extent"));
         }
-        work.bytes(bytes, control)?;
+        if kind == Type::FIXED_LEN_BYTE_ARRAY {
+            for value in bytes.as_chunks::<5>().0 {
+                work.step(5, control)?;
+                let mut signed = [if value[0] & 0x80 == 0 { 0 } else { 255 }; 8];
+                signed[3..].copy_from_slice(value);
+                let value = i64::from_be_bytes(signed);
+                decimal_precision(value)?;
+            }
+        } else {
+            work.bytes(bytes, control)?;
+        }
         if layout == ScalarLayout::SignedInt8 {
             // Wire values and dictionary entries remain four-byte signed INT32.
             // Upstream Arrow uses an unchecked `as i8`; admit every value first,
@@ -295,6 +308,34 @@ pub(super) fn plain<C: PhysicalControl>(
         return Err(invalid("plain-trailing-values"));
     }
     Ok(expanded)
+}
+
+fn decimal_precision<E>(value: i64) -> std::result::Result<(), PhysicalError<E>> {
+    if !(-9_999_999_999..=9_999_999_999).contains(&value) {
+        return Err(invalid("decimal-precision"));
+    }
+    Ok(())
+}
+
+/// Only the exact original INT64 DECIMAL(10,5) schema selects this walk. PLAIN
+/// signed integers are little-endian; dictionaries pass their FULL entry count,
+/// including unused entries. No buffer, layout, decoder or cast is constructed.
+pub(super) fn decimal_i64<C: PhysicalControl>(
+    bytes: &[u8],
+    count: usize,
+    work: &mut Work,
+    control: &mut C,
+) -> Result<usize, C> {
+    control.checkpoint().map_err(PhysicalError::Interrupted)?;
+    let expected = count.checked_mul(8).ok_or(invalid("plain-size"))?;
+    if bytes.len() != expected {
+        return Err(invalid("plain-value-extent"));
+    }
+    for value in bytes.as_chunks::<8>().0 {
+        work.step(8, control)?;
+        decimal_precision(i64::from_le_bytes(*value))?;
+    }
+    Ok(0)
 }
 
 /// BOOLEAN RLE value payloads have an exact signed-i32 stream length prefix.

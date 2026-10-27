@@ -1,0 +1,34 @@
+{
+  "status": "Exact original fixture copies ONLY; no checked-row/native execution or invented snapshot oracle",
+  "archive": {
+    "path": "/private/tmp/prisena-hudi-cohort-prep-cc5365/hudi-rs-cc5365b59a4fc84051718fbb40abe2dd444ce0ba/crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip",
+    "original_relative_path": "crates/test/data/quickstart_trips_table/mor/avro/v6_trips_8i3d.zip",
+    "bytes": 42817,
+    "sha256": "f0db33e7368f9a1ab07ae0cdd73dfd54ff7810fb9883418e5991969979148708",
+    "actual_entries": 97,
+    "actual_verified": true
+  },
+  "aggregate_bytes": 1308792,
+  "members": [
+    {
+      "original_member": "v6_trips_8i3d/city=chennai/be2ddd3b-449a-4eda-b31d-7801310fc9d2-0_2-13-62_20250618054711154.parquet",
+      "copy": "testdata/trips-base-chennai.parquet",
+      "bytes": 436185,
+      "sha256": "cd30035a24df4cfffe4917e5264e3b4b2acf66ef0697187864472883b12cba11"
+    },
+    {
+      "original_member": "v6_trips_8i3d/city=san_francisco/6d3d1d6e-2298-4080-a0c1-494877d6f40a-0_0-13-60_20250618054711154.parquet",
+      "copy": "testdata/trips-base-san-francisco.parquet",
+      "bytes": 436403,
+      "sha256": "84c40bdf6498434fa8d8c6af6460628528ac3b4226469ffd4c15017fa09c1f19"
+    },
+    {
+      "original_member": "v6_trips_8i3d/city=sao_paulo/08e82c54-6aa9-4787-acac-c3e8c912be36-0_1-13-61_20250618054711154.parquet",
+      "copy": "testdata/trips-base-sao-paulo.parquet",
+      "bytes": 436204,
+      "sha256": "0d5fd30a8e9c1011a0fcf46217e8f71dfb31a8274d83208c8737e1a3ce7ddd78"
+    }
+  ],
+  "expected_rows": "Footer declarations4+2+2; actual checked rows/native UNRUN",
+  "independent_snapshot": "Original fixture SQL deletes A/C/D and expects5 survivors; W must decode/reconcile original rows, no synthesized output"
+}

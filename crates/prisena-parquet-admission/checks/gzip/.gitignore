@@ -1,0 +1,2 @@
+# Exact bounded compressed Page test copies are intentional.
+!testdata/*.gz

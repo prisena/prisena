@@ -1,0 +1,49 @@
+{
+  "partitionToWriteStats" : {
+    "" : [ {
+      "numInserts" : 0,
+      "numUpdates" : 0,
+      "numDeletes" : 0,
+      "totalLogReadTimeMs" : 0,
+      "totalLogRecords" : 0,
+      "totalLogFilesCompacted" : 0,
+      "totalLogSizeCompacted" : 0,
+      "totalUpdatedRecordsCompacted" : 0,
+      "totalLogBlocks" : 0,
+      "totalValidLogBlocks" : 0,
+      "totalLogBlocksSize" : 0,
+      "totalLogBlocksScanTimeMs" : 0,
+      "totalCorruptLogBlock" : 0,
+      "totalRollbackBlocks" : 0,
+      "fileId" : "a32d33be-9a1c-493a-9880-23eb95bc0abf-0",
+      "path" : ".a32d33be-9a1c-493a-9880-23eb95bc0abf-0_20260815174505835.log.2_0-8-11",
+      "cdcStats" : null,
+      "prevCommit" : "20260815174505835",
+      "numWrites" : 1,
+      "numUpdateWrites" : 1,
+      "totalWriteBytes" : 943,
+      "totalWriteErrors" : 0,
+      "tempPath" : null,
+      "partitionPath" : "",
+      "fileSizeInBytes" : 943,
+      "minEventTime" : null,
+      "maxEventTime" : null,
+      "prevBaseFile" : null,
+      "runtimeStats" : {
+        "totalScanTime" : 0,
+        "totalUpsertTime" : 106,
+        "totalCreateTime" : 0
+      },
+      "logVersion" : 2,
+      "logOffset" : 0,
+      "baseFile" : "a32d33be-9a1c-493a-9880-23eb95bc0abf-0_0-3-6_20260815174505835.parquet",
+      "logFiles" : [ ".a32d33be-9a1c-493a-9880-23eb95bc0abf-0_20260815174505835.log.1_0-8-11", ".a32d33be-9a1c-493a-9880-23eb95bc0abf-0_20260815174505835.log.2_0-8-11" ]
+    } ]
+  },
+  "compacted" : false,
+  "extraMetadata" : {
+    "schema" : "{\"type\":\"record\",\"name\":\"table_uncommitted_log_v6_record\",\"namespace\":\"hoodie.table_uncommitted_log_v6\",\"fields\":[{\"name\":\"ts\",\"type\":[\"null\",\"long\"],\"default\":null},{\"name\":\"uuid\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"rider\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"fare\",\"type\":[\"null\",\"double\"],\"default\":null}]}",
+    "_hoodie.spark.sql.writes.prepped" : "true"
+  },
+  "operationType" : "UPSERT_PREPPED"
+}

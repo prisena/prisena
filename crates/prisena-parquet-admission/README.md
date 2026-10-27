@@ -69,7 +69,7 @@ Lists/sets count elements; maps count key/value pairs. Known text bytes also
 participate in binary bytes. `FooterStats` counts protocol declarations,
 including root rows, the sum of Row Group declarations and the sum/max column
 value declarations; it does not establish equality or observed row totals.
-Known text validation operates on at most 64 KiB slices. Other loops check the
+Known text validation operates on at most 64 KiB slices in this default profile. Other loops check the
 caller within 1024 charged steps, plus entry/exit. `FooterError::Interrupted(E)`
 and `into_interrupted` preserve the original failure; limit/syntax errors carry
 fixed classifications and offsets, not source excerpts.
@@ -160,7 +160,7 @@ The initial value subset is BOOLEAN, signed INT32/INT64 and binary/UTF-8
 BYTE_ARRAY; PLAIN, PLAIN_DICTIONARY/RLE_DICTIONARY and BOOLEAN-only RLE.
 A dictionary Page's PLAIN_DICTIONARY header is its admitted PLAIN payload alias.
 Nonzero levels use RLE/hybrid streams; an unused zero-maximum level may retain
-RLE or BIT_PACKED as its tag. GZIP/Brotli/ZSTD/LZ4, DELTA encodings, byte-stream
+RLE or BIT_PACKED as its tag. Brotli/ZSTD/LZ4, DELTA encodings, byte-stream
 split, selected INT96/fixed/decimal/extension/view types, legacy list forms and
 nested repetition are unadmitted. The existing Parquet product retains its own
 independent codec/type scope.
@@ -186,6 +186,174 @@ observed Page at the chunk start is its sole dictionary; the first Data Page
 must follow that validated dictionary exactly. Explicit dictionary/Data Page
 offsets remain exact. The source declaration and observed layout remain
 distinct facts; the helper does not fabricate a declared offset.
+
+### Explicit bounded GZIP option
+
+Existing `prepare`, `prepare_owned` and `prepare_ranges` retain the original
+UNCOMPRESSED/SNAPPY subset and refuse GZIP. The additive `prepare_with_options`,
+`prepare_owned_with_options` and `prepare_ranges_with_options` take
+`PhysicalOptions::gzip_pages()` to opt into one GZIP member per Page. Default
+options preserve the original subset. No codec option changes source authority,
+physical limits/types/collections, Query funding or native policy/acceptance.
+
+The new framing follows [RFC1952](https://www.rfc-editor.org/rfc/rfc1952.html):
+magic/method/reserved flags, bounded FEXTRA/name/comment, optional header CRC16,
+exact declared ISIZE, complete DEFLATE consumption and decoded CRC32.
+Concatenated members are valid GZIP. The
+[Parquet compression specification](https://github.com/apache/parquet-format/blob/master/Compression.md)
+recommends that readers support multiple members and that writers avoid them by
+default. This explicit first option is a deliberate single-member compatibility
+subset, not complete Parquet GZIP support. Where a later member header is
+recognizable after a valid first trailer, it refuses as
+`Unsupported("gzip-multiple-members")`; otherwise exact trailing/size checks can
+refuse before that distinction. Actual CRC/DEFLATE/ISIZE corruption remains
+invalid.
+A V2 uncompressed values segment remains exact raw bytes; the existing empty
+all-null values segment can require no codec operation. Header/framing admission
+and its fixed state work precede the paid Page output allocation. Caller limits
+already fence both stored and decoded Page bytes (2 MiB ceilings), and output is
+one fallible exact reservation under the existing joint scan allowance.
+
+The published miniz_oxide 0.8.9 raw inflate core uses caller output and fixed inline
+Huffman state; it adds no heap/scratch decoder constructor. Its existing locked
+source is an optional direct physical dependency, with defaults disabled; no
+package version/source/checksum or Cargo default feature changes. The unbounded
+published Parquet GZIP convenience decoder is not called. Logical work prepays
+header bytes/FHCRC, `size_of::<DecompressorOxide>()` initialization, per core call
+new-input bytes + available output bytes + 1, and final CRC bytes. The caller
+also pays/initializes output in 64 KiB units. Every core call sees at most 64 KiB
+new input and 64 KiB available output while retaining prior output as its
+dictionary. A full output slice can still consume bounded input containing
+empty DEFLATE blocks; genuine additional output demand refuses without growing
+or replacing that slice. Actual consumption/progress and exact final lengths are
+checked; original callback E
+survives. These are charged work units, not CPU instructions/RSS/stack or a
+wall-clock bound. The fixed codec state is stack storage; allocator probes cover
+heap requests separately.
+
+[The exact fixture record](checks/gzip/README.md) binds 23 real GZIP Page streams
+from all 23 Parquet members in the seven inventoried official v6 COW ZIPs. Those
+are codec tests; full official schemas remain outside the existing
+scalar/collection subset.
+Synthetic trusted-writer tests separately exercise explicit borrowed/owned/range
+APIs, V1/V2 PLAIN/dictionaries, malformed/header/trailer/CRC/size/refusal and
+original cancellation prefixes. Matching source/feature/runtime and native row
+gates remain separate. Existing Delta/checkpoint callers use default options and
+do not acquire GZIP support through this change.
+
+```sh
+python3 crates/prisena-parquet-admission/checks/gzip/verify_fixtures.py --upstream-root /path/to/exact/hudi-rs
+```
+
+### Explicit inventoried Hudi v6 physical option (source implementation; unbuilt)
+
+`PhysicalOptions::hudi_v6_cow()` adds the exact inventoried v6 COW scalar and
+collection profile plus bounded single-member GZIP. Default options and
+`gzip_pages()` retain their original type/collection subset. The new option
+admits unannotated FLOAT/DOUBLE, DATE on INT32, UTC-adjusted TIMESTAMP_MICROS on
+INT64, and exactly DECIMAL(10,5) stored as fixed-five-byte big-endian signed
+values or the original Parquet-log INT64 little-endian signed values, alongside
+existing scalars.
+It does not add INT8/INT16, INT96, other timestamp units/local timestamps,
+other decimal widths/parameters, casts or source metadata normalization.
+
+The separate `PhysicalLimits::hudi_v6_cow()` metadata profile raises only footer
+input, one binary/text value and aggregate binary bytes to 512 KiB. The exact
+inventory has 20 large footers (maximum 438,774 bytes), including a 431,380-byte
+`org.apache.hudi.bloomfilter` value; it stays opaque known text. All depth/count/
+row/work and 64 MiB joint limits are unchanged. Borrowed/owned callers must pass
+both named Hudi limits and options. A narrowed caller limit is never upgraded.
+The named range path selects those decoder limits only for the Hudi option;
+default and GZIP-only ranges retain their original metadata profile. Neutral
+`preflight_footer` always retains 256 KiB/64 KiB/256 KiB and rejects wider policy.
+Known-text UTF-8 checking is one bounded atomic call of at most 512 KiB in this
+Hudi profile, following prepaid/checkpointed byte traversal. Metadata constructor
+work/storage uses the same actual `FooterStats` terms, including all KV bytes
+and constructor overlap; the larger cap is not an unpriced allocation margin.
+
+Every PLAIN/dictionary decimal entry is interpreted in its actual physical
+representation (signed big-endian fixed5 or signed little-endian INT64) and
+checked within -9,999,999,999 through 9,999,999,999 before Arrow, including
+unused dictionary entries. Ordinary INT64 remains an unrestricted integer;
+only exact original Decimal precision10/scale5 selects the INT64 decimal walk.
+Default/GZIP-only, main flat-owned and schema-only scalar admission do not gain
+Decimal support. The full originally paid schema uses the same locked
+parquet_to_arrow_schema(None) conversion, which maps the real INT64 Decimal
+annotation to Decimal128(10,5); no cast, schema hint or virtual value is used.
+Float/double and logical scalar physical widths are exact; their valid bit patterns are retained. The existing paid scan/Arrow
+allowances cover the fixed-width expansion; no new unbounded decoder is called.
+
+The INT64 decimal check adds no retained fields or allocation. Existing Arrow
+allowance is exactly 64 KiB + 512*values + 8*expandedBinary + 8*dictionaryBytes
++ 64*dictionaryValues + 4096*shapeNodes + 32*shapeNameBytes, plus the original
+metadata allowance before constructor entry. Decimal output still uses 16-byte
+values inside that existing 512-per-value and 64-per-dictionary-entry envelope;
+new input width 8 is counted by the same decoded/dictionary byte terms. No
+working cap, new quote, codec or data/source allowance is introduced. New
+INT64 decimal precision/extent/work/cancel/unused-dictionary/schema-mode tests
+remain UNRUN pending the exact helper/native source qualification.
+
+The additional collection forms are the legacy repeated group named `array`
+whose direct scalar fields form List<Struct>, the standard three-level LIST
+(`list` repeated wrapper and a required/optional `element` direct-scalar Struct)
+observed in the original v6 Parquet log body, and canonical UTF-8 required Map
+keys with an optional/required direct-scalar Struct value. Default/GZIP-only
+options still reject the added Struct element form. Nullable `element` presence
+uses the same per-entry StructSpan reduction as Map values; a null element is
+not an empty container or a present Struct with null fields. One repeated ancestor
+remains the maximum. Projection of these repeated subtrees is complete. Sibling
+entry counts, repetition and container-definition clamps must agree. Optional
+Struct presence inside a repeated collection is checked per entry; optional
+Struct presence above repetition retains the root-row reduction. Null/empty
+containers, null Struct values and null scalar fields remain distinct.
+
+The canonical Struct-element addition uses existing dynamically counted
+`StructSpan`/`RepeatedSpan` slots in both the allocation-free estimate and the
+paid build pass. No projection layout, global cap, codec, source or provider
+statistics changed. Its new real-log/trusted-reader, null/empty/element/field,
+complete projection, malformed topology and sibling-trace tests remain UNRUN
+until the matching new helper/native cohort is actually executed.
+
+The option reaches full metadata topology admission before selection. An
+allocation-free complete-schema walk rejects unsupported scalar/type/collection
+forms before any Arrow schema or reader handoff, so selecting id cannot bypass
+an unadmitted other column. The schema planning seam shares this same walk
+without allocating a temporary all-leaf index vector. Checked Page scans still
+validate all selected payloads/traces before the published Arrow handoff.
+
+[The complete fixture record](checks/hudi_v6/README.md) binds all 23 full Parquet
+members/8,858,682 bytes in the seven inventoried official v6 COW ZIPs. Its light
+source/hash verifier passes. Added Rust source tests cover every full member
+against the locked trusted reader, default/gzip-only refusals, exact/one-less
+work, zero-heap shape measurement, malformed decimal extents/precision,
+unused dictionary entries, complete projections and contradictory sibling
+traces. These new Rust tests and the implementation are **not yet compiled or
+executed**. Matching feature/compiler/original P/W, source fences, schema
+identity/evolution/partition policy, native Preview/Query and semantic snapshot
+acceptance remain separate; this codec/type option grants none of them.
+
+### Originally paid Arrow schema
+
+`PreparedParquet`, `OwnedPreparedParquet` and `RangePreparedParquet` expose
+`owned_arrow_schema(control)`. The caller supplies its current original planning
+control before any Arrow constructor. The method reuses the full checked shape
+walk, quotes source-derived constructor overlap and the two returned Arc
+allocations, and reserves that allowance before conversion. Embedded Arrow hints,
+file key/value metadata and virtual columns do not direct this conversion.
+Range preparation already captured the checked footer; schema construction
+performs no additional source I/O. Empty physical schemas refuse.
+
+The returned `Arc<OwnedArrowSchema<P>>` contains the SchemaRef followed by the
+same original permit. It retains no prepared metadata, source, Session, Task or
+runtime. The caller can erase that same Arc into Query's canonical value owner
+without another wrapper or payment. A bare SchemaRef extracted from it requires
+its covering owner through its last alias. This API does not attach W to raw
+buffers or make generic permits into Query P; the concrete caller must supply
+the original, value-only planning permit and qualify its actual cohort.
+
+This constructor and the explicit v6 subset above are prepared source. Their
+new Rust tests, requested-Layout checks and strict gates remain unrun at this
+checkpoint. They establish no application Hudi Preview/SQL or native acceptance.
 
 ### Physical ceilings and ownership
 
@@ -481,6 +649,13 @@ is predecessor evidence; public method verification is separately source-bound.
 These are helper source-unit proofs; they grant no native source authority, SDK P/W total,
 66-column PK mapping, merge/DV/evolution semantics or application acceptance.
 
+The explicit Hudi physical options and this scalar scan policy remain separate.
+Hudi ordinary readers and complete schema validation select the original scalar
+policy; Hudi options do not implicitly enable signed INT8. Both use the same
+checked Page/payload walkers and actual scalar/leaf Layout quotes. The Hudi
+canonical List/Struct and Map/Struct forms and fixed5/INT64 decimal checks retain
+their explicit option and original precision/level/lease requirements.
+
 ### Closed-consumer schema-only preparation (unqualified implementation)
 
 `RangePreparedParquet::schema_only` reserves the original supplied control
@@ -586,3 +761,26 @@ The source-only `RangePreparedParquet::read_metadata_flat_owned` adds a metadata
 The allocation-free profile is the existing explicit flat-owned schema profile (including plain DOUBLE), with the same nonempty flat/leaves/logical/repetition and embedded `ARROW:schema` refusals. The quote shares only the true schema-construction request families with `schema_only`; it separately prices the new owner and root ParquetField Arc using the existing complete-source upper. Old schema-only Owner/descriptor clone fees are neither borrowed nor changed. Original metadata/tree remains paid by preparation. No dependency, source patch, policy ceiling or new account is added.
 
 Seven meaningful unit functions are written but **UNCOMPILED/UNRUN**: zero-read same-metadata/owner and explicit last alias, actual original q/q−1, checkpoints before/after reservation and after constructor/owner rollback, actual field-ID/maximum-width constructor requests, hint/nested/logical refusal, joint/work limits, and plain-DOUBLE versus unchanged legacy profile. Syntax/application/source bindings do not qualify compiler ABI, allocator/runtime or native use; run both feature modes and the affected source/native consumer gates after integration.
+
+
+### Combined explicit decoder and flat-output selections
+
+The Hudi/GZIP decoder options remain attached to the same prepared member when
+selecting the independent flat-owned or schema-only reader strategy. The latter
+still requires its admitted direct root scalar fields, original schema-product
+profile and exact prepared-member identity. Choosing flat output alone does not
+opt into GZIP or the Hudi type/collection profile; default and GZIP-only readers
+keep their existing scalar/collection refusals. Both projection passes and all
+range loaders receive those same explicit decoder options. The Hudi value-only
+`OwnedArrowSchema` and the closed-consumer `PhysicalSchema`/read-metadata owners
+remain separate public ownership contracts, with their original reservations.
+
+A new source test combines real GZIP Pages with flat-owned and both matching
+schema-reader paths, including the unchanged default GZIP refusal and last
+prepared-source owner. The default-profile schema constructor quote test uses
+a canonical UTF-8 Map value, matching the existing admitted string Map subset;
+its former INT64 value was refused during preparation before the quote probe.
+These merge adaptations and the new regression are UNCOMPILED/UNRUN here. The
+prior f272 component failure remains recorded; it is not relabelled as a passing
+quote measurement. Both feature modes, strict checks and affected caller gates
+remain required on this combined source.

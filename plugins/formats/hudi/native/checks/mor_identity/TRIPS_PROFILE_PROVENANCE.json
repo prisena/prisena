@@ -1,0 +1,13 @@
+{
+  "status": "SOURCE/PROPERTIES only; checked batches/PW/native UNRUN",
+  "archive_bytes": 42817,
+  "archive_sha256": "f0db33e7368f9a1ab07ae0cdd73dfd54ff7810fb9883418e5991969979148708",
+  "original_member": "v6_trips_8i3d/.hoodie/hoodie.properties",
+  "copied_member": "testdata/trips-hoodie.properties",
+  "member_bytes": 1184,
+  "member_sha256": "207f41bf407634b92e501d2b429cd2e33615650c30e0d49d262069f5fff41d3d",
+  "log_format_properties": "ALL ABSENT; no AVRO value exception introduced",
+  "physical_ts": "source-confirmed nullableINT64; no actual Arrow59.3 checked batch run",
+  "latest_schema": "original completed DELETE_PREPPED user428B null-first, not Properties create.schema",
+  "delete_schema": "original829B full five metadata+six user fields, null-first; not dedicated Delete datum schema"
+}

@@ -1,0 +1,110 @@
+{
+  "schemaVersion": "prisena-hudi-cow-confined-gate-proposal-v1",
+  "status": "Applied test-only source: UNCOMPILED and UNRUN; no Cargo or Worker execution under the shared hold",
+  "base": "e29f689178190fa355d6056299754a7bfdb83cb2",
+  "tree": "9b320051c79feb67325ee666cc43c5ea4546a81a",
+  "patchSha256": "b2ae6606609802dc188494a27b4e093f9dd6b0e809c8503071a9b8ce910289e0",
+  "originalFixture": {
+    "officialCommit": "cc5365b59a4fc84051718fbb40abe2dd444ce0ba",
+    "table": "v6_nonpartitioned",
+    "archiveSha256": "afba6847732ebe946cd95e6358bdfff14be4ff139f330a38d2ac4960f8ddcd79",
+    "entries": 18,
+    "expectedLatest": "20240418173551906",
+    "preflightSha256": "2900c8053a092ca82836689f0e466c3bc1962cb0f9e3d27cf09ce6ed2392fc27"
+  },
+  "existingCoverage": {
+    "rawGate": "hudi_spawned_worker_captures_active_metadata_refuses_unsafe_members_and_recovers: hudi_host_tests.rs428-695; no archive/closed recipe",
+    "official7Gate": "hudi_cow_official_archive_held_recipes: hudi_cow_host_tests.rs214; actual factory but in-process, not Seatbelt",
+    "deterministicRaces": "Existing observer-based in-process tests remain unchanged and separate."
+  },
+  "newScope": [
+    "Ordinary production HostedPlugin::spawn, actual post-confinement Ready, same original child PID throughout",
+    "Original archive SHA then complete actual extraction kinds/content/membership; no new copied dataset tracked",
+    "Exact selected T/path/native size plus live child regular-file device/inode/path/length; old unselected base is not held; Required-empty archive is checked as recipe evidence, not invented persistent directory FD",
+    "New Open with missing selected latest remains raw, not an older-file fallback; cached original evidence survives; restored source produces actual new witness revision",
+    "Archive absent/wrong-kind/nonempty and unsupported rollback stay truthful raw; real archive permission failure and unsafe data-tree listing fail hard; recovery on same PID",
+    "Source FD retirement observed with child still alive before supervisor teardown; PID disappearance proves supervised reap only"
+  ],
+  "limits": [
+    "No production/native/wire/API/dependency changes; test cohort gains one ignored test",
+    "No observer/barrier/custom adapter in the spawned process path",
+    "Lsof checks OS device/inode/path/size; no wire exposes internal TableMemberIds or role tokens",
+    "No post-publication Required read operation exists yet; this gate does not invent one or claim deterministic internal race coverage",
+    "No Parquet row decoder, schema reconciliation, COW/MOR rows, original Query P/W or actual account-zero qualification",
+    "Supervised reap does not distinguish graceful Shutdown from termination fallback",
+    "SDK namespaces retain listing/witness/role, not a persistent archive directory FD. The Python preflight explicitly opened its own directory FD only to verify the lsof protocol.",
+    "Archive chmod(000) may fail during initial metadata-parent entry observation; it proves hard source refusal/recovery, not a deterministic precise Required-archive-list stage."
+  ],
+  "requiredRequalification": [
+    "Review/apply/commit test-only patch and establish new test-source freeze",
+    "Compile and strict-check actual Hudi Host/Worker feature cohort; ordinary Host count unchanged, ignored count increases by one",
+    "Build exact ordinary hudi-development Worker from own source without test observer construction",
+    "Explicit new ignored gate with PRISENA_SMOKE_WORKER and PRISENA_HUDI_UPSTREAM_ROOT, then unchanged raw process gate and source/origin guards",
+    "Run held Worker matrix on the final test cohort after shared resource slot is released"
+  ],
+  "suggestedGate": "PRISENA_HUDI_UPSTREAM_ROOT=<inventoried-hudi-rs> PRISENA_SMOKE_WORKER=<exact-built-worker> cargo test -p prisena-default-worker --no-default-features --features plugin-hudi,plugin-parquet,query,generate,query-test-controls --locked --offline --lib hudi_cow_spawned_worker -- --ignored --nocapture --test-threads=1",
+  "staticChecks": {
+    "rustfmtNewModule": 0,
+    "gitApplyWhitespaceCheck": 0,
+    "rustCompileOrWorkerRun": false,
+    "baseWorktreeCleanBeforeApplication": true
+  },
+  "firstProposal": {
+    "directory": "/private/tmp/prisena-hudi-cow-confined-gate-review/v1-before-bounded-archive",
+    "patchSha256": "4772a6c63d05e283b34962ad06a54b4c1ea51cc55a9019815b836cd24037a1ff",
+    "neverCompiledOrRun": true
+  },
+  "reviewRepairs": [
+    "ZIP read is one hard maximum+1 snapshot, SHA-verified before private create_new0600 copy under0700 parent; ditto consumes only that verified copy.",
+    "Extracted files also use bounded expected+1 snapshots; actual membership walk stops on excess entries.",
+    "FD assertion says older unselected base is not held at this observation; it proves no earlier transient-open absence."
+  ],
+  "baseSourceFiles": {
+    "crates/prisena-default-worker/src/host_query_tests/hudi_cow_host_tests.rs": {
+      "sha256": "064677a7f556d1e610a78732e1745acbc75155eff733d2bb5675834a9b7c671d",
+      "bytes": 15729
+    },
+    "crates/prisena-default-worker/src/host_query_tests/hudi_host_tests.rs": {
+      "sha256": "96f0e4328d49caf6fd75a3b07dbec555279d429f8b93e2898dc29a24ed3e1fa3",
+      "bytes": 57866
+    },
+    "crates/prisena-hudi/checks/cow_selection/FIXTURE_PROVENANCE.json": {
+      "sha256": "50ffc6f8e01b60c11ca36271f72d4976236969239a5078d6fa9ebaa9c9b579a4",
+      "bytes": 49864
+    },
+    "plugins/formats/hudi/native/src/cow_capture.rs": {
+      "sha256": "4f4b621dcc285d193251545558a694108a6d004ae8a6c18cfa4691a254de153b",
+      "bytes": 21084
+    },
+    "crates/prisena-plugin-sdk/src/local_table.rs": {
+      "sha256": "ad13d57cdc4520451c42f47cf1b44feda83f1da9d2168f0ba0dbb5082e2626e0",
+      "bytes": 39084
+    },
+    "scripts/build-worker.ts": {
+      "sha256": "97eceb2116fec6b321e62c955eb28ea8ca10d41ee5e8abd5910797e1fdde7119",
+      "bytes": 5007
+    },
+    "build-configs/hudi-development.json": {
+      "sha256": "358345f983bc953fbe33fce68c67d8a4456b19f822b17b722d61cbba3932e63c",
+      "bytes": 171
+    },
+    "crates/prisena-format-worker-runtime/src/local_tree.rs": {
+      "sha256": "9784650bf6e3b358823ddeda2c3f8bed26f3480abcb06af4aed0272bcbf56ba4",
+      "bytes": 13154
+    }
+  },
+  "currentTestSource": {
+    "crates/prisena-default-worker/src/host_query_tests/hudi_cow_host_tests.rs": {
+      "sha256": "ea05a3c064bd978eefe78c85a52f8a3689c56c8f30687663158e70c91c0c0f19",
+      "bytes": 15785,
+      "change": "only append cfg(test)-ancestor child module declaration"
+    },
+    "crates/prisena-default-worker/src/host_query_tests/hudi_cow_spawned_tests.rs": {
+      "sha256": "12e536b8b3dc36b15cabb93591d79338bff5e223b251a54e28b1dd2780e6bef8",
+      "bytes": 18524,
+      "tests": 1,
+      "ignored": 1
+    }
+  },
+  "scopeSeparation": "e29 runtime qualification and prior test facts retain their exact source labels. This new ignored module changes the test cohort and has no runtime pass."
+}
