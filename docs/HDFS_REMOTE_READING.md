@@ -8,6 +8,8 @@ unit/lifetime tests and compiler checks qualify that finite parser only. It
 provides no admitted observation or downstream decoder, Job funding, actual
 transport, source/revision/drain or native application acceptance.
 
+[HDFS Connections](HDFS_CONNECTIONS.md) and [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) own the selected non-secret configuration, native credential input, Check/recognition/activation and recovery contract. Those flows remain unimplemented and natively unaccepted.
+
 ## Source and validation basis
 
 Support one ordinary, closed, regular, replicated live file through an explicit native `hdfs://` authority. Directories are Host discovery scopes. First acceptance is macOS Apple Silicon, exact Hadoop 3.5.0 and one NN. HA/federation/observer/viewfs/defaultFS, EC, encryption zones/KMS, snapshots, symlink traversal and data mutation are excluded. No full-file staging or raw DataFusion HDFS store substitutes for the checked random reader.
