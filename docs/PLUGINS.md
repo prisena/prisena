@@ -1237,6 +1237,16 @@ SDK controls are prepaid before construction, including the selected native
 lock and real channel block storage. A retained checkpoint/error keeps the
 same charge. SourceDrain remains a producer fence, not consumer quiescence.
 
+The explicit local DuckDB development candidate uses this helper for actual
+TaskContext/original P/W, admitted Rust marshalling and copied Arrow/alias/error
+storage, SDK controls and producer drain. Its descriptor-owned leaf scan has a
+separately proposed native C++ risk boundary in
+[ADR-0218](decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md),
+not a measured C++ decoder allowance. Native heap/RSS/read volume and hard-call
+deadlines remain unqualified. That proposal is not accepted by declaration
+wiring or by this paragraph; other readers' funding obligations and the SDK
+API remain unchanged. No extra allowance or general native exemption follows.
+
 The pure SDK `funded_source_declaration_bytes<F>()` quotes the exact factory
 capture type without constructing or invoking it; the original planning P must
 cover declaration/drain storage before construction. Its public result retains

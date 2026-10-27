@@ -184,13 +184,26 @@ acquires a fresh recipe/lease instead of reusing an earlier native instance.
 ### Managed memory and the proposed development risk boundary
 
 Standalone FILE input does not require Delta/Iceberg Complete admission,
-`FrozenTableInput` or Required-namespace machinery. Funded P/W helpers are
-optional interfaces, not a prerequisite imposed by this format. A blocking
-source helper's declared `working_bytes` must cover its actual decoder state
-plus queued/in-progress full-schema batches. Do not put the unqualified C++
-decoder behind that helper with a guessed fixed allowance. Either qualify the
-promised decoder bound or use a separately explicit native execution seam under
-this reviewed risk boundary; existing helper contracts remain unchanged.
+`FrozenTableInput` or Required-namespace machinery. The current adapter uses
+`funded_blocking_batch_source` with the actual TaskContext, original P/W,
+managed Rust marshalling and copied Arrow/alias/error storage, SDK driver
+controls and producer drain. Its descriptor-owned
+[leaf scan](../../crates/prisena-duckdb/README.md#interface-and-ownership)
+separately owns native C++ execution. `ScanLimits::working_bytes()` describes
+only the cumulative managed subdivision; neither that value nor the native
+buffer-manager setting admits the C++ decoder heap.
+
+This proposal would accept that native execution as an explicit risk only for
+this exact local development selection. C++ catalog/execution/decompression
+heap, RSS, physical reads and hard native-call deadlines remain unqualified,
+including work before Rust can inspect a length. The helper does not thereby
+provide complete native-decoder admission. The current candidate has not
+fulfilled the helper's complete decoder/source-payload funding obligation for
+native C++ work; separate leaf ownership is a lifetime boundary, not P/W
+admission proof. Other readers retain their existing funding obligations; no SDK
+API, extra allowance or general native exemption is introduced. A fully admitted
+decoder or broader adoption still needs its own proof rather than inheriting
+this development risk decision.
 
 Every new managed Rust/Arrow buffer and every surviving array, Bytes or error
 alias needs a real finite live-byte lease through its last release. Cloning an
@@ -243,13 +256,24 @@ Worker fencing/reap outcome, before its capacity is reusable. Native OOM,
 crash, excess heap and OS resource pressure remain development risks.
 
 The candidate charges raw Rust allocation layouts before allocation and keeps
-the original data debit through every raw Arrow Buffer alias. Arrow 59.3 and
-standard-library Arc control allocations use a source-qualified conservative
-retained reservation; it is not refunded at payload Drop before the Arc node is
-physically retired. This reservation accumulates until its account is retired,
-is reported separately and can refuse later allocations. It does not establish
-managed account-zero or reusable P/W credit. No existing blocking-source helper
-or Query funding contract is changed by this candidate.
+the original data debit through every raw Arrow Buffer alias. Controlled source
+Buffer/Array/Field/timezone/error payloads and strong/weak controls retain their
+original payment through physical retirement. Source-qualified conservative
+control reservations may accumulate until their account retires, are reported
+separately and can refuse later allocations; a reservation alone does not prove
+complete account-zero or create extra reusable P/W credit.
+
+Retain the already documented bounded framework boundary for opaque
+Schema/Fields/RecordBatch containers and the canonical erased
+`RetainedValueOwner` std Arc shell's allocator epilogue. Their constructor and
+overlap footprints are prepaid, but that quote is not proof that their private
+container/control allocation has physically freed. The shell has no production
+Weak/raw escape; the real Job zero fence runs only after complete owner Drop
+returns. These exceptions include no source row buffers or their Array/Buffer/
+Field/timezone controls, and permit no early refund of those controlled values.
+They supply neither a complete opaque-container allocator proof nor a native
+heap/RSS bound. Source drain, value retirement and actual Job account-zero remain
+separate barriers under the existing Query ownership contract.
 
 Only fixed internally constructed, catalog-identity-checked SQL may reach
 DuckDB. Bind metadata values, quote each admitted identifier component, refuse
