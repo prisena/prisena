@@ -278,18 +278,21 @@ describe("resolving a drawn slot", () => {
   test("reusing a Workbench icon as a target preserves its level across plugin selections", () => {
     // DuckDB's file target borrows the shared data-file mark. Selecting it
     // must not recolour Parquet's Source facts or data-file metrics.
+    expect(PLUGIN_MANIFEST_DUCKDB.open.icon).toBe("dataFile");
     for (const selected of [
       [],
       [PLUGIN_MANIFEST_DUCKDB],
       [PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_DUCKDB],
       [PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET],
     ]) {
-      expect(declaredIconLevels(selected).get("dataFile")).toBe("dataFile");
+      const levels = declaredIconLevels(selected);
+      expect(levels.get("dataFile")).toBe("dataFile");
+      if (selected.includes(PLUGIN_MANIFEST_PARQUET)) {
+        expect(levels.get("parquet")).toBe("file");
+        // Explicit structural declarations still own their palette slots.
+        expect(levels.get("page")).toBe("level-3");
+      }
     }
-    const both = declaredIconLevels([PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_DUCKDB]);
-    expect(both.get("parquet")).toBe("file");
-    // Explicit structural declarations still own their palette slots.
-    expect(both.get("page")).toBe("level-3");
   });
 
   test("a plugin's declared levels take the palette slots in order, and nothing else names one", () => {

@@ -22,6 +22,12 @@ use crate::{
 mod constraints;
 pub use constraints::{ConstraintKind, ConstraintView};
 
+#[path = "scan.rs"]
+mod scan;
+#[path = "scan_schema.rs"]
+mod scan_schema;
+pub use scan::{ScanAccount, ScanCursor, ScanStopHandle, ScanValueRetirement};
+
 const SUCCESS: ffi::duckdb_state = ffi::duckdb_state_DuckDBSuccess;
 static OWNERS: AtomicUsize = AtomicUsize::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -308,6 +314,7 @@ pub enum ObjectKind {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RowAvailability {
+    Available,
     ReaderNotImplemented,
     GeneratedColumn,
     UnsupportedType,
@@ -342,6 +349,7 @@ struct Owner {
     catalog: Catalog,
     budget: ManagedBudget,
     id: u64,
+    scans: AtomicUsize,
 }
 
 pub struct Database {
@@ -489,14 +497,22 @@ impl Database {
         let id = NEXT_ID
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .map_err(|_| Error::new(ErrorCode::CounterOverflow, "database-identity"))?;
+        budget.retain_control(crate::admission::NATIVE_MUTEX_BYTES)?;
+        let native = Mutex::new(database);
+        drop(
+            native
+                .lock()
+                .map_err(|_| Error::new(ErrorCode::NativeUnavailable, "native-call-lock"))?,
+        );
         Ok(Self {
             owner: ManagedOwner::new(
                 &budget,
                 Owner {
-                    native: Mutex::new(database),
+                    native,
                     catalog,
                     budget: budget.share()?,
                     id,
+                    scans: AtomicUsize::new(0),
                 },
             )?,
         })
@@ -617,7 +633,7 @@ impl TableView<'_> {
         {
             RowAvailability::UnsupportedType
         } else {
-            RowAvailability::ReaderNotImplemented
+            RowAvailability::Available
         }
     }
     pub fn columns(&self) -> impl ExactSizeIterator<Item = ColumnView<'_>> {

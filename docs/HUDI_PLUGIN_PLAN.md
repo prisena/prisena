@@ -1,5 +1,12 @@
 # Hudi read-only plugin
 
+> **Latest-main requalification in progress (2026-10-28):** the completed
+> `85542b43` documentation binds runtime752c/frontend83 against main66f.
+> Actual main `f7f9f731` subsequently adds DuckDB rows and shared Query
+> value-owner/source-stop changes. This merged candidate requires fresh
+> affected automated, confined and native checks; earlier acceptance keeps its
+> original source and artifact labels and does not qualify this new cohort.
+
 Approved scope on 2026-10-26: the owner requested Hudi through the current
 plugin path, with opening, inspection and read-only Query, delivered through
 incremental PRs. [ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)

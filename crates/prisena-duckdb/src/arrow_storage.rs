@@ -54,7 +54,11 @@ mod tests {
     }
     #[test]
     fn arrow_control_refusal_retires_the_consumed_data_without_issuing_a_buffer() {
-        let budget = ManagedBudget::new(160).unwrap();
+        let limit = ManagedBudget::control_bytes::<()>().unwrap()
+            + ManagedBudget::allocation_bytes(1, 1).unwrap()
+            + CONTROL_BYTES
+            - 1;
+        let budget = ManagedBudget::new(limit).unwrap();
         let bytes = budget.copy(b"x").unwrap();
         assert!(bytes.into_arrow_buffer().is_err());
         assert_eq!(budget.snapshot().unwrap().live_capacity, 0);

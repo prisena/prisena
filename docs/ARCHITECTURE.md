@@ -809,6 +809,47 @@ or provider-row admission. ADR-0206 remains Proposed. The
 
 ## Query
 
+The current source adopts the canonical value-only `RetainedValueOwner` from
+[accepted ADR-0222](https://github.com/prisena/prisena/blob/main/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md).
+The guard lends an existing admitted Arc once, before planning; the same owner
+is cloned into retention before schema measurement and held by a private bound
+Job continuation until its runtime, providers and encoder consumers have gone,
+including errors and unwind. Retained schema/batches drop before their hold.
+This adds no source, Session, Task or runtime authority and creates no allowance.
+Source shutdown/final verification remains separate and earlier. Escaped bare
+Arrow or schema aliases require their own original covering payment.
+
+The [DuckDB P5 candidate](research/duckdb-row-source-candidate-20261027.md) composes
+that hold with value-only strong retirement anchors and original P/W ownership.
+An invariant refusal retains all original value/payment state, so the real
+Query account cannot report zero or reuse that credit. It does not retain a
+source to extend value life. Its adapter and generated declaration now wire
+Preview/Query and complete eligible-table hints as source candidates. The
+`fe0bce50` scoped natural cohort passes 304 component tests/four ignored,
+ten actual DuckDB Hosted and seven unique neutral lifecycle tests, plus
+five-package all-target strict. This verifies the tested source/value/Job
+fences in-process. Later source-bound signed ARM rows at `5f7b5c47` and
+integrated `cf2f1997` checks are recorded in the
+[development verification](research/duckdb-local-readonly-development-verification-20261027.md); final gates bind `cf2f1997b94702d893e80ba73150305c37620d65`.
+The older `005e7bb8` phase retains its own qualification.
+Neither declaration nor these tests establish allocation-completeness or a
+whole native heap/RSS/read-volume bound.
+
+The decoder's actual closed primitive mapping includes Null, Boolean, signed
+and unsigned 8/16/32/64-bit integers, Float32/64, Utf8, Binary, Date32 and
+second/millisecond/microsecond/nanosecond timestamps; timezone-aware timestamps
+use microseconds/UTC. Date/timestamp infinities refuse. Every column of a stored
+base table must be supported and none generated, including for projections.
+Per scan, 16 MiB covers cumulative managed values/aliases, with 8,192 rows,
+1 MiB copied buffers per batch and 4 KiB variable cells. Four database owners
+per process and eight scan connections per database are distinct caps.
+Ordinary database/connection calls serialize under each database's mutex;
+independent fetched-chunk copying, returned batches and consumer waits do not
+hold it. Interrupt uses its generation-checked connection slot gate. Open's
+10-second, Preview/scan's 30-second and final source witness's 10-second controls
+are cooperative; native lock waits/calls may exceed them. Native C++ heap/RSS
+and physical-read volume remain outside these managed quotes.
+
 The neutral SDK Query binding has two closed layouts. Existing adapters retain
 `QueryTable` through the default `query_binding` hook; database adapters return
 `QueryBinding::Schemas(QueryCatalog)` with bounded owned schema/table components.
@@ -818,7 +859,11 @@ TaskContext exists. Schema-qualified mode disables DataFusion's virtual
 intercepted. The private Worker `query_registration` module owns admission,
 programmatic registration, the one aggregate stop/final-source guard and full
 resolved registration keys. It never sends user SQL to an adapter or creates
-another executor, runtime, memory account or source scope.
+another executor, runtime, memory account or source scope. Binding destruction
+requests source stop while its providers are alive, then releases those providers
+before its guard, including admission refusal and unwind. The separate original
+value-only hold still spans the complete Job and encoder; field order does not
+replace that hold or prove that external aliases have retired.
 
 At most 256 relations have 1–1,024 UTF-8 byte components; duplicates and partial
 or unrepresentable catalogs fail as a whole, and empty catalogs remain empty.
@@ -2484,3 +2529,18 @@ kernel cause; SDK checkpoint `Shared` identities and existing first-error
 owners are unchanged. Native range/error wrapper quotes use their actual
 resulting types. Fresh compiled Layout, unit and strict evidence is required;
 prior artifact/native results do not qualify this changed owner layout.
+
+
+### DuckDB local native funding boundary
+
+ADR-0218 accepts only the named local-development native C++ coverage exception.
+Native configuration/catalog/execution/decompression, native errors and fetched
+C API chunks are not debited to original P/W; native heap/RSS/read volume and
+hard native-call latency remain unqualified. Actual managed Rust/Arrow/control/
+alias/error construction and physical retirement still use their original
+payments. The canonical retained owner adds no source/runtime authority; a
+retirement refusal retains original payment, causing the existing real Job
+zero check to fault rather than recycling credit. Source/FD fences, stop/drain,
+Worker loss/reap and scratch cleanup remain independent requirements. This
+changes no other reader's source or Complete-input/funding contract. The
+[verification record](research/duckdb-local-readonly-development-verification-20261027.md) owns exact source/artifact and platform scope.

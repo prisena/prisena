@@ -111,17 +111,21 @@ historical checkpoint. Current finite support and remaining unsupported families
 are recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md); the feature
 matrix passes by explicit source composition, with final review/publication pending.
 
-On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
-through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
-and the [execution plan](DUCKDB_PLUGIN_PLAN.md) define the staged development
-scope and prerequisites. The `duckdb-development.json` plugin selects Open
-and paged catalog/column/constraint metadata. Its scoped native ARM workflow at
-`b99d1001` passes inspection, refusals/recovery, original-source/Open Latest,
-minimum-window/appearance and FD/loss/Retry/normal-Quit checks; the
-[record](research/duckdb-metadata-native-verification-20261027.md) binds each
-observation. Automated cohorts and proposed ADR-0218's unqualified native
-resource boundary remain separate. Preview/Query are P5 stages and Parquet
-remains the default product.
+The owner-approved DuckDB development scope now includes Host-leased catalog
+inspection, selected-table Preview and schema-qualified multi-table SQL in the
+shared DataFusion service. [ADR-0218](decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+accepts only its named local native C++ funding exception after final
+`cf2f1997b94702d893e80ba73150305c37620d65` gates. The [source-bound record](research/duckdb-local-readonly-development-verification-20261027.md) distinguishes actual
+`5f7b5c47` signed ARM rows/lifetimes/appearances/Quit from current `cf2f1997`
+automation and the older `b99d1001` metadata run. Managed P/W, raw alias payment,
+source guards and real Job account-zero remain mandatory. Whole base tables
+must have supported primitive columns and no generated expression; views are
+unbound metadata. Native heap/RSS/read volume, hard native-call deadlines,
+Intel runtime, native macOS 26 execution and release/product promotion remain
+unqualified. Parquet is the default; DuckDB writes/Generate/remote sources and
+arbitrary native SQL are outside scope. The [plan](DUCKDB_PLUGIN_PLAN.md)
+retains all historical stages and nonpasses. Recording/consumer publication is
+a separate presentation slice.
 
 ## Product focus
 

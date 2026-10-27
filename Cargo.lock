@@ -5634,6 +5634,9 @@ dependencies = [
 name = "prisena-plugin-duckdb"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "datafusion",
+ "futures-util",
  "libc",
  "libduckdb-sys",
  "prisena-capture",
@@ -5645,6 +5648,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

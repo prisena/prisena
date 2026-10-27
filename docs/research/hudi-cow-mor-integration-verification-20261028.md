@@ -1,5 +1,12 @@
 # Hudi finite COW/MOR integration — scoped acceptance
 
+> **Latest-main requalification in progress (2026-10-28):** the completed
+> `85542b43` documentation binds runtime752c/frontend83 against main66f.
+> Actual main `f7f9f731` subsequently adds DuckDB rows and shared Query
+> value-owner/source-stop changes. This merged candidate requires fresh
+> affected automated, confined and native checks; earlier acceptance keeps its
+> original source and artifact labels and does not qualify this new cohort.
+
 Final scoped delivery is bound to source
 `83ae34f3e58f03cb8292a7d6f81d68b5a232aeca`, tree
 `2602262f8ff5719c8414ef958ac431336e4ec487`. Actual Rust/workspace/Worker/native

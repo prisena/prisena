@@ -1,0 +1,171 @@
+{
+  "workerJobId": "job-6",
+  "payloadKind": "binary",
+  "payloadBytes": 52166,
+  "publishesSession": false,
+  "queryRun": {
+    "schemaVersion": "prisena-query-run-envelope-v3",
+    "runId": "job-6",
+    "functionId": "duckdb.query",
+    "worker": {
+      "workerGroupId": "prisena.plugin.duckdb.v1",
+      "processEpoch": "epoch-e2e-duckdb",
+      "operationKey": "duckdb.query.v1"
+    },
+    "target": {
+      "targetKind": "duckdbFile",
+      "privateBindingSchema": {
+        "profileId": "duckdb-stored-base-v1",
+        "sha256": "aaa1908af94ce31edd3da3d52c30d7475f64172ccf7aa677feb6dba3990200a6"
+      },
+      "revision": "revision-fb848a3672a2d5d9144c0c85"
+    },
+    "engine": {
+      "engineId": "datafusion",
+      "version": {
+        "availability": "available",
+        "version": "55.1.0"
+      },
+      "executionLocus": "workerProcess"
+    },
+    "jobPolicyRevision": "settings-0",
+    "jobPolicy": {
+      "credentialWaitSeconds": 15,
+      "cancelDrainSeconds": 30,
+      "queryExecutionSeconds": null,
+      "generateExecutionSeconds": null,
+      "resultRows": 500,
+      "resultBatchSummaries": 64,
+      "resultCellCharacters": 4096,
+      "resultPayloadMib": 8,
+      "unclaimedResultSeconds": 600,
+      "runMetricsMib": 64,
+      "openRead": {
+        "sessionRetainedMib": 256,
+        "processRetainedMib": 1024,
+        "processSessions": 32,
+        "openDeadlineSeconds": 60,
+        "evidenceWindowRows": 50
+      }
+    },
+    "admissionPolicyRevision": "settings-0",
+    "resources": {
+      "cohortId": "query-cohort-0",
+      "policyRevision": "settings-0",
+      "queryMemoryMib": null,
+      "queryExecutionUnits": null,
+      "executionWeight": 1
+    },
+    "settings": {
+      "schema": {
+        "profileId": "settings.datafusion.duckdb.v2",
+        "sha256": "09eaf0c641950de40e0bc4a5b654b98be0d793870340bfd91f44bda860174667"
+      },
+      "values": [
+        {
+          "valueKind": "nullableInteger",
+          "key": "queryEngine.memoryLimitMib",
+          "value": null
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.diskSpill",
+          "value": true
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.targetPartitions",
+          "value": 0
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.executorThreads",
+          "value": 1
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.batchSize",
+          "value": 8192
+        }
+      ]
+    },
+    "resultCoverage": {
+      "totalRows": 3,
+      "retainedRows": 3,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 12,
+      "retainedCells": 12,
+      "totalPlanArtifacts": 4,
+      "retainedPlanArtifacts": 4,
+      "cellCharacterLimit": 4096,
+      "resultPayloadBytes": 52166,
+      "resultPayloadLimitBytes": 8388608,
+      "completeExecution": true
+    },
+    "capture": {
+      "outcome": "notCollected"
+    },
+    "evidenceSegment": {
+      "bytes": 32608,
+      "chunkBytes": 1048576,
+      "chunks": 1,
+      "planPhases": 4,
+      "operatorInstances": 0,
+      "observations": 0,
+      "summaries": 0
+    },
+    "evidence": [
+      {
+        "kind": "raw",
+        "profile": {
+          "profileId": "evidence.datafusion.raw.duckdb.v1",
+          "sha256": "5bf64bfe15910c535fc867b59a380c21e8ff528d7c238e6749bd957e72003734"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "map",
+        "profile": {
+          "profileId": "evidence.datafusion.map.duckdb.v1",
+          "sha256": "fa3f19340caac7664c516465cfa3d37d080bde2b49d1d2cd5eea20851cc6f1fc"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "profile",
+        "profile": {
+          "profileId": "evidence.datafusion.profile.duckdb.v1",
+          "sha256": "12d928ab902e4146b398101c4e3bd9446059e7f93d7e9b1d5e4810df418e4694"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "metrics",
+        "profile": {
+          "profileId": "evidence.datafusion.metrics.duckdb.v1",
+          "sha256": "ae76f3582e2b592018ee3e051324792e9be51959b7d2d0def4897d4939c3456f"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "planOnly",
+        "profile": {
+          "profileId": "evidence.datafusion.plan-only.duckdb.v1",
+          "sha256": "5e7163bcdcf39546461553884850c0f5cc9c24a609f55c6ddf9738661f038aff"
+        },
+        "executionBinding": "planOnly",
+        "availability": "available",
+        "reason": null
+      }
+    ]
+  }
+}

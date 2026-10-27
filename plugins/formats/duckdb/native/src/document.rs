@@ -131,7 +131,7 @@ fn kv(label: &str, value: Value) -> KeyValueRow {
     KeyValueRow::new(label, value)
 }
 fn unavailable() -> Value {
-    Value::absent("not collected; no rows read")
+    Value::absent("whole row count is not collected")
 }
 fn columns(specs: &[(&str, &str, ValueKind)]) -> Vec<TableColumn> {
     specs
@@ -507,6 +507,9 @@ pub(super) fn project(
                     kv(
                         "Row availability",
                         Value::text(match relation.row_availability() {
+                            prisena_duckdb::RowAvailability::Available => {
+                                "Stored values are available to bounded Preview and read-only Query"
+                            }
                             prisena_duckdb::RowAvailability::View => "View binding is unavailable",
                             prisena_duckdb::RowAvailability::GeneratedColumn => {
                                 "Generated expressions are not executed"
@@ -520,7 +523,7 @@ pub(super) fn project(
                         }),
                     ),
                 ],
-            )];
+            ).with_tool(BlockTool::Properties)];
             if relation.kind() == ObjectKind::BaseTable {
                 blocks.push(facts(
                     "Declared metadata",
@@ -558,11 +561,38 @@ pub(super) fn project(
                     )],
                 ));
             }
-            Ok(page(
+            let preview = if super::query_catalog::eligible_table(&relation)? {
+                let operation = OperationRef::with_request(
+                    "duckdb.preview",
+                    serde_json::to_value(super::preview::PreviewRequest { table: ordinal })
+                        .map_err(|_| invalid())?,
+                );
+                blocks.push(Block::Rows {
+                    title: Some("Stored rows".into()),
+                    operation: operation.clone(),
+                    columns_hint: None,
+                    tool: Some(BlockTool::Preview),
+                    icon: Some("preview".into()),
+                    tone: None,
+                    provenance: None,
+                });
+                Some(operation)
+            } else {
+                None
+            };
+            let mut result = page(
                 format!("table-{ordinal}"),
                 format!("Relation {}", ordinal + 1),
                 blocks,
-            ))
+            );
+            if let Some(operation) = preview {
+                result.actions.push(Value::icon_link(
+                    "Preview data",
+                    LinkTarget::rows(operation),
+                    "preview",
+                ));
+            }
+            Ok(result)
         }
         CatalogRequest::Columns {
             table: ordinal,

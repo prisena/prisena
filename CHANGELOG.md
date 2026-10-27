@@ -41,6 +41,20 @@ interfaces are still experimental.
   component tests and final independent source review0. Default/GZIP-only
   subsets are unchanged; this does not accept Some or native rows.
 
+- Retire a Query binding's providers before its guard after requesting source
+  stop, including admission refusal and unwind. This preserves original schema
+  payment until the binding releases every provider; the complete Job's
+  canonical value hold still spans runtime and encoding cleanup.
+
+- Accept local DuckDB catalog inspection, selected-table Preview and multi-table
+  shared SQL only under ADR-0218's explicit native C++ funding exception at
+  `cf2f1997b94702d893e80ba73150305c37620d65`. Managed payments, raw aliases, source/Job fences and default
+  Parquet remain unchanged; no DuckDB writes/Generate/remote or native SQL.
+  [The verification record](docs/research/duckdb-local-readonly-development-verification-20261027.md) separates signed ARM `5f7b5c47` workflows,
+  current `cf2f1997` automation, final gates and every historical nonpass.
+  Native heap/RSS/read volume and hard native-call limits stay unqualified;
+  Intel compile/link is not runtime/release acceptance.
+
 - Preserve the shared retained Query value-owner verification at source
   `7393e45b`, including the matched Parquet Query/Hudi metadata native scope
   ([record](docs/research/query-retained-value-native-verification-20261027.md)).
@@ -53,6 +67,35 @@ interfaces are still experimental.
   Hadoop legacy compatibility stays on its stock endpoint; Prisena keeps20-only
   dual privacy, explicit mapped endpoints and no fallback. The new GSS listener,
   shared server resources, coexistence and native application remain unimplemented.
+
+- Preserve the original case of evidence chips, including quoted SQL table
+  bindings and producer-issued block labels. General status tags keep their
+  existing presentation.
+
+- Preserve established Workbench evidence tones when a plugin reuses a shared
+  Open icon. Target-file inference now fills only an unassigned icon role;
+  explicit declared structural levels keep their palette-slot precedence.
+
+- Preserve negative zero in Arrow cell text and keep 64-bit integer window
+  sorting exact beyond JavaScript's safe-integer range. Data remains in typed
+  Arrow IPC throughout Preview and Query.
+
+- Historically add a DuckDB row-reader source candidate with native ordinal projection,
+  zero-column counting, bounded selected-table windows and funded DataFusion
+  providers. Adopt the accepted Query `RetainedValueOwner` interface and retain
+  that same owner through the complete bound Job, including early failures.
+  Original buffer, Array, timezone and weak-control payments remain separate.
+  Preview/Query and schema-qualified bindings are now declared and wired as
+  source candidates; Open publishes the complete eligible relation hints.
+  The older test-only stage passed 303 component tests/four ignored and its
+  frontend build. The historical scoped `fe0bce50` batch passed 321 tests/four
+  ignored and five-package all-target strict, including all ten actual DuckDB
+  Hosted and seven neutral lifecycle tests. Recorded pre-rebase activation
+  frontend postimages passed 2,433 tests and the development build. These
+  results alone did not qualify a later composition; their remaining gates are
+  historical at that stage. The current source-bound record above owns closeout.
+  Historical nonpasses and exact cohorts are preserved in the
+  [P5 source record](docs/research/duckdb-row-source-candidate-20261027.md).
 
 - Revalidate Iceberg dependency compatibility at exact main2e source7c with new
   application, four independent-mode and artifact gates,11 compatibility tests
@@ -151,8 +194,8 @@ interfaces are still experimental.
   view columns and row counts stay uncollected. Scoped ARM native metadata,
   refusal/Open Latest, last-owner, loss/Retry and normal-Quit checks pass at
   `b99d1001` ([record](docs/research/duckdb-metadata-native-verification-20261027.md)).
-  Automated cohorts remain separately recorded; Preview/Query are undeclared
-  and ADR-0218's native resource boundary remains Proposed.
+  This records the older metadata-only declaration; current P5 row candidates
+  and automated cohorts remain separate. ADR-0218 stays Proposed.
 
 - Add neutral, bounded schema-qualified Query bindings beside the existing
   `data`/metadata layout. Database catalogs retain exact identifier components,

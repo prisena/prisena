@@ -1,9 +1,14 @@
 # ADR-0218: Select bundled DuckDB with an explicit native resource boundary
 
-- **Status:** Proposed on 2026-10-26. Dependency and resource-risk review is
-  pending. A metadata-only implementation candidate now adds the optional
-  bundled dependency and development selection; this proposal does not accept
-  its application/native or release gates and supersedes no accepted body.
+- **Status:** Accepted on 2026-10-28, only for the qualified local
+  `duckdb-development` cohort at `cf2f1997b94702d893e80ba73150305c37620d65` after the final gates in the
+  [verification record](../research/duckdb-local-readonly-development-verification-20261027.md) are complete. The owner explicitly authorized
+  this native C++ coverage exception on 2026-10-27. Product promotion, writes,
+  remote sources, release and other readers receive no exception.
+- **Scope:** Partially supersedes ADR-0198's complete decoder/source-payload P/W
+  obligation only for the exact pinned native C++ boundary described below.
+  ADR-0219's catalog, actual TaskContext, source, lifetime and account-close
+  requirements remain intact. Earlier accepted bodies remain verbatim.
 - **Related:** [DuckDB scope](0210-add-local-readonly-duckdb-plugin.md),
   [descriptor authority](0165-deliver-local-sources-to-workers-as-opened-descriptors.md),
   [Worker confinement](0167-confine-each-worker-process-with-a-seatbelt-profile.md),
@@ -30,7 +35,7 @@ file size, returned-row limit or Arrow reservation cannot prove a whole-native-
 heap or process-RSS bound. See [DuckDB limits](https://duckdb.org/docs/2.0/operations_manual/limits)
 and its [embedding/security guidance](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview).
 
-## Proposed decision
+## Decision
 
 ### Exact published source and build
 
@@ -68,7 +73,7 @@ reviewed dependency decision and repeated artifact gates.
 ### Private descriptor locator and targeted column metadata
 
 The candidate adds a private C++ descriptor locator and metadata bridge
-alongside the unmodified bundled core. Open, configuration and future scans
+alongside the unmodified bundled core. Open, configuration and candidate scans
 retain public C API v1; before Open the exact opaque v1 config is borrowed as
 the pinned `DBConfig` to install the locator. These are additional reviewed C++
 ABI boundaries, not an adoption of C API v2 or a patch/fork of the engine.
@@ -103,8 +108,8 @@ device/inode/size at binding and device/inode on each main open. The opened
 database's reported path is independently checked before catalog publication;
 that final check supplements the closed locator rather than replacing it.
 An ordinary `Arc<File>` does not prove the Host's OFD/negative-sibling admission.
-The eventual adapter must bind the trusted declared admission before calling
-the leaf; no marker may be manufactured merely from a raw file.
+The adapter must bind the trusted declared admission before calling the leaf;
+no marker may be manufactured merely from a raw file.
 
 The public v1 table-description API performs a targeted base-table lookup and
 provides count/name/type, but has no authoritative generated-column flag.
@@ -143,8 +148,10 @@ passes with caller-managed POD/text buffers, 64 raw native constraints per table
 (before derived-backreference filtering), 4,096 retained declarations overall,
 4 KiB fields and the existing 8 MiB aggregate copied-metadata ceiling. CHECK
 column dependencies remain uncollected. Scoped native leaf and in-process
-Host/Worker metadata tests now pass; they do not replace the pending paired
-artifact/application workflow or accept this proposal.
+Host/Worker metadata tests pass separately. The later scoped paired
+[metadata application workflow](../research/duckdb-metadata-native-verification-20261027.md)
+is complete at `b99d1001`; neither record accepts this resource proposal or
+qualifies the new Preview/Query path.
 
 ### Source and native ownership
 
@@ -178,16 +185,32 @@ for the call. An FD-number string, old path or bare pointer is not ownership.
 Continue existing Session Revision checks and final source fences; Open Latest
 acquires a fresh recipe/lease instead of reusing an earlier native instance.
 
-### Managed memory and the proposed development risk boundary
+### Managed memory and the accepted local development exception
 
 Standalone FILE input does not require Delta/Iceberg Complete admission,
-`FrozenTableInput` or Required-namespace machinery. Funded P/W helpers are
-optional interfaces, not a prerequisite imposed by this format. A blocking
-source helper's declared `working_bytes` must cover its actual decoder state
-plus queued/in-progress full-schema batches. Do not put the unqualified C++
-decoder behind that helper with a guessed fixed allowance. Either qualify the
-promised decoder bound or use a separately explicit native execution seam under
-this reviewed risk boundary; existing helper contracts remain unchanged.
+`FrozenTableInput` or Required-namespace machinery. The current adapter uses
+`funded_blocking_batch_source` with the actual TaskContext, original P/W,
+managed Rust marshalling and copied Arrow/alias/error storage, SDK driver
+controls and producer drain. Its descriptor-owned
+[leaf scan](../../crates/prisena-duckdb/README.md#interface-and-ownership)
+separately owns native C++ execution. `ScanLimits::working_bytes()` describes
+only the cumulative managed subdivision; neither that value nor the native
+buffer-manager setting admits the C++ decoder heap.
+
+Accept that native execution as an explicit coverage exception only for this
+exact local development selection. It includes C++ configuration/catalog,
+planning/execution/decompression, native error construction and C API-owned
+result/chunk storage, including allocations before Rust can inspect lengths.
+It does not include managed Rust or Arrow allocations, logical allowances or
+source/FD/Job authority. C++ catalog/execution/decompression
+heap, RSS, physical reads and hard native-call deadlines remain unqualified,
+including work before Rust can inspect a length. The helper does not thereby
+provide complete native-decoder admission. This exception waives that complete decoder/source-payload coverage only for
+native C++ work; separate leaf ownership remains a lifetime boundary, not P/W
+admission proof. Other readers retain their existing funding obligations; no SDK
+API, extra allowance or general native exemption is introduced. A fully admitted
+decoder or broader adoption still needs its own proof rather than inheriting
+this development risk decision.
 
 Every new managed Rust/Arrow buffer and every surviving array, Bytes or error
 alias needs a real finite live-byte lease through its last release. Cloning an
@@ -203,44 +226,62 @@ managed admission and native configuration. Managed Open/catalog storage and
 scan/Arrow storage must be admitted before their allocations; native C++ heap,
 RSS and physical read volume remain unmeasured. A native `memory_limit` is a
 configured buffer-manager allowance, never a debit from P/W or proof of native
-account-zero. A source-size witness is not a bytes-read counter. This is a
-proposed risk boundary requiring review, not a claim of a fully bounded native
-reader or an exception silently granted by the earlier plan.
+account-zero. A source-size witness is not a bytes-read counter. This is the explicit accepted local development risk boundary, not a claim of
+a fully bounded native reader or an exception inferred from the earlier plan.
 
-The proposed initial hard ceilings below are represented in the isolated leaf
-candidate; application selection, scan execution and native acceptance remain
-unimplemented or unverified as stated in the leaf guide.
+The current source represents the ceilings and closed mapping below. The
+older test-only phase at `005e7bb8` passed 303 component tests/four ignored and a
+frontend build. The later `fe0bce50` cohort passes 321 scoped tests/four ignored,
+including actual Open/hints/Preview/Query Hosted Jobs, plus five-package strict.
+Those historical results retain their cohort. The later signed ARM row
+workflow binds `5f7b5c47`, and current integrated automation binds `cf2f1997`;
+final gates bind `cf2f1997b94702d893e80ba73150305c37620d65` in the
+[verification record](../research/duckdb-local-readonly-development-verification-20261027.md).
 Freeze them with each operation, apply any stricter existing Job policy and
 refuse before exceeding managed bounds; never publish a truncated callable
 catalog as complete.
 
-| Dimension | Proposed development ceiling |
+| Dimension | Accepted local development ceiling |
 | --- | --- |
 | Original source size | 16 GiB; size is admission evidence, not a read-volume budget |
-| Catalog | 64 user schemas, 256 persisted base tables, 4,096 total columns, 64 columns per table |
+| Catalog | 64 user schemas; 256 persisted base tables/views combined; 4,096 base columns total, 64 per base table; 4,096 retained constraints, at most 64 native parsed constraints per base table before derived-backreference filtering |
 | Copied metadata | 8 MiB aggregate; 1,024 UTF-8 bytes per identifier component; 4,096 bytes per other retained catalog field |
-| Managed live storage | 64 MiB per Open/retained catalog; 16 MiB per scan for actual managed decoder, batch, error and control storage |
+| Managed live storage | Leaf Open/catalog ceiling 64 MiB; adapter narrows it to at most 32 MiB and current Session headroom, with separately admitted caller/Document/hint construction; 16 MiB cumulative managed scan state/aliases, 4,096 Buffer and 4,096 Array slots per scan |
 | Copied scan output | At most 8,192 rows and 1 MiB of actual admitted Arrow buffers per batch; at most 4,096 bytes per variable cell |
-| Initial row conversion | BOOLEAN, BIGINT, DOUBLE, VARCHAR, BLOB and NULL only; other types remain declared metadata with explicit row unavailability |
-| Concurrency | Four native database owners per Worker; one active ordinary native call per database; independent connection/cursor per scan; one native engine thread per owner |
+| Current row conversion | Null, Boolean, signed/unsigned 8/16/32/64-bit integers, Float32/64, Utf8, Binary, Date32, timestamps in seconds/milliseconds/microseconds/nanoseconds and timezone-aware microseconds/UTC. Date/timestamp infinities refuse. All columns of a stored base table must be supported and none generated, even before projection; other tables/views remain metadata |
+| Concurrency | Four native database owners per process; at most eight scan connections per database, with refusal when full; independent connection/cursor per scan; 128 plan and 128 execution slots per Query; one native engine thread per owner |
 | Native configuration | 64 MiB buffer-manager allowance per database; no temporary spill; required security settings verified and configuration locked |
-| Time | 10-second cooperative Open/catalog deadline, 5-second native statement setting, and the stricter current Job/Query deadline; actual stop/interrupt/drain before capacity return |
+| Time | Cooperative Open/catalog 10 seconds, Preview/each scan 30 seconds and final native source witness 10 seconds; locked native statement setting 5 seconds and stricter actual Job/Query checks; actual stop/interrupt/drain before capacity return |
 
-These values do not bound native catalog/decompression allocations, total
-Worker memory or hard wall-clock syscall latency. Native Open can precede an
-interruptible connection; no hard Open deadline is inferred from the statement
+Ordinary database/connection calls serialize under a per-database mutex.
+Exclusive fetched-chunk copying, returned batches and consumer waits do not hold
+it; interrupt uses its generation-checked connection slot gate without waiting
+for the database mutex. These values do not bound native catalog/decompression
+allocations, total Worker memory or hard wall-clock syscall/lock-wait latency.
+Native Open can precede an interruptible connection; no hard Open deadline is inferred from the statement
 setting. A failed or canceled operation must drain, or reach the existing
 Worker fencing/reap outcome, before its capacity is reusable. Native OOM,
 crash, excess heap and OS resource pressure remain development risks.
 
 The candidate charges raw Rust allocation layouts before allocation and keeps
-the original data debit through every raw Arrow Buffer alias. Arrow 59.3 and
-standard-library Arc control allocations use a source-qualified conservative
-retained reservation; it is not refunded at payload Drop before the Arc node is
-physically retired. This reservation accumulates until its account is retired,
-is reported separately and can refuse later allocations. It does not establish
-managed account-zero or reusable P/W credit. No existing blocking-source helper
-or Query funding contract is changed by this candidate.
+the original data debit through every raw Arrow Buffer alias. Controlled source
+Buffer/Array/Field/timezone/error payloads and strong/weak controls retain their
+original payment through physical retirement. Source-qualified conservative
+control reservations may accumulate until their account retires, are reported
+separately and can refuse later allocations; a reservation alone does not prove
+complete account-zero or create extra reusable P/W credit.
+
+Retain the already documented bounded framework boundary for opaque
+Schema/Fields/RecordBatch containers and the canonical erased
+`RetainedValueOwner` std Arc shell's allocator epilogue. Their constructor and
+overlap footprints are prepaid, but that quote is not proof that their private
+container/control allocation has physically freed. The shell has no production
+Weak/raw escape; the real Job zero fence runs only after complete owner Drop
+returns. These exceptions include no source row buffers or their Array/Buffer/
+Field/timezone controls, and permit no early refund of those controlled values.
+They supply neither a complete opaque-container allocator proof nor a native
+heap/RSS bound. Source drain, value retirement and actual Job account-zero remain
+separate barriers under the existing Query ownership contract.
 
 Only fixed internally constructed, catalog-identity-checked SQL may reach
 DuckDB. Bind metadata values, quote each admitted identifier component, refuse
@@ -250,26 +291,22 @@ Open; disable external access, extension auto-install/load, persistent secrets
 and configuration mutation. Configuration is defense in depth under the
 unchanged closed Worker profile, not a replacement for it.
 
-## Consequences and remaining gates
+## Consequences and qualification
 
-This proposal would permit evaluating the exact native dependency for an
-explicit development selection despite an unproved whole-native-heap boundary.
-Parquet remains the default and only product format. Production/distribution
-adoption, complete native memory accounting and any broader type policy remain
-unresolved; product promotion requires a later decision rather than treating
-successful small fixtures or sampled RSS as a general proof.
+The explicit local development selection accepts the exact published artifact
+and private bridges despite unproved native heap/RSS, physical-read volume and
+hard native-call latency. The managed P/W subdivision, original alias payments,
+physical value/control retirement, actual Job zero check, source fences and
+Worker stop/drain/reap requirements remain mandatory. On escaped controlled
+values the original payment remains nonzero; no test observer manufactures a
+poison, clears an account or silently recycles that credit.
 
-Before implementation is declared accepted, review manifests/lock/source and
-licenses together; verify exact application and feature cohorts on supported
-macOS architectures; test the strong FD/native/interrupt ownership graph,
-post-confinement delivery, source replacement, sidecar/lock refusals, malformed
-catalogs/large compressed values, managed exact/one-less allocation bounds,
-last aliases and repeated/canceled scans. Run newly built paired Host/Worker
-Open/Preview/multi-table Query and ordinary Quit/Worker-loss cleanup workflows.
-Account-zero evidence may describe only the resources actually admitted and
-released; native heap/RSS must remain explicitly outside that statement.
-
-Waiting for a complete native allocator/read boundary is an alternative to
-this limited development risk proposal. The high-level Arrow 60 wrapper,
-ambient/downloaded libraries and unstable v2 filesystem APIs are not selected
-as shortcuts around the ownership or resource gates.
+The qualified native workflow is macOS 27.0.1 ARM, with artifact minimum 26.0.
+Intel evidence is compile/link and strict only, with no Intel execution. Final
+matrix, strict, signed-spawned and both Parquet-admission helper modes are
+recorded under `cf2f1997b94702d893e80ba73150305c37620d65`; the final status reference is
+`0d6404ab8edfe224a3b13f01b48fe5005b91adb5b51bb03535386851d4fc01cb`. Historical nonpasses remain in the
+verification record. Native OOM/crash/resource pressure and Host-crash orphan
+scratch recovery remain risks; no allocator-wide/RSS or hard syscall bound is
+claimed. Other sources/readers and broader deployment require their own policy
+and acceptance. Parquet remains the default product.

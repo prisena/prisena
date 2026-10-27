@@ -35,3 +35,9 @@ spikes/hdfs-dn-coexistence/integration/derivative/org/** whitespace=-blank-at-eo
 spikes/hdfs-dn-coexistence/integration/derivative/controlled-read-dispatch.patch whitespace=-blank-at-eol
 # The exact upstream LICENSE contains a seven-equals section separator.
 spikes/hdfs-dn-coexistence/integration/upstream/hadoop/LICENSE.txt conflict-marker-size=32
+
+# Preserve exact context/legal bytes for the separately inventoried two-TCP derivative.
+spikes/hdfs-dn-coexistence/integration/dual-listener/upstream/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/derivative/** whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/controlled-two-tcp.patch whitespace=-blank-at-eol
+spikes/hdfs-dn-coexistence/integration/dual-listener/upstream/hadoop/LICENSE.txt conflict-marker-size=32

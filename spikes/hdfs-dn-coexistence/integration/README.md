@@ -13,6 +13,12 @@ the actual Receiver helper and DataXceiver dispatch. Its paired compiles pass
 within the [finite compiler record](compile-verification.json); it remains
 unwired to a running DataNode.
 
+The separate [two-TCP DataNode development derivative](dual-listener/VERIFICATION.md)
+now composes these sources with actual shared listener/admission/worker plumbing
+and passes its own fixed compiler controls. It still has no running DataNode,
+shared-storage, ordinary-client coexistence or application acceptance. Its result
+is separate from this receiver's prior compiler/normal evidence.
+
 ## Public interface and ownership
 
 `org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssDataTransferReceiver`
@@ -50,7 +56,7 @@ after transfer. No context, credential, key or helper handle escapes this module
 
 Construction, negotiation, stream use and close occur on the same actual worker
 thread, within the retained captured-UGI `doAs` scope. There is no cross-thread
-ownership-transfer method or acquisition callback. A future DataNode bootstrap
+ownership-transfer method or acquisition callback. The DataNode bootstrap
 must create the context/receiver and call `DataXceiver.createGss(...).run()`
 inside its admitted worker; constructing a receiver on the acceptor thread and
 passing it to another worker is unsupported.

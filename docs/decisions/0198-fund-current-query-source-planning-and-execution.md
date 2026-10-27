@@ -1,3 +1,10 @@
+> **Partial exception on 2026-10-28:** [ADR-0218](0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+> permits only the qualified local `duckdb-development` native C++ decoder/source-
+> payload boundary to remain outside original P/W. Every managed Rust/Arrow/
+> control/alias/error payment, actual TaskContext, source/drain and Job account-zero
+> obligation remains. No other reader receives this exception. The accepted body
+> below is preserved verbatim.
+
 # ADR-0198: Fund current Query source planning and execution separately
 
 - **Date:** 2026-10-23
