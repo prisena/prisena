@@ -381,7 +381,7 @@ fn actual_mixed_native_manifest_orders_sequence_rules_null_duplicates_empty_coun
     let (hosted, capture, admission) = start_ready(read, query);
     for (index, case) in mixed_cases().into_iter().enumerate() {
         let fixture = &fixtures[index];
-        let session = open_ready(&hosted, fixture);
+        let session = open_ready_with_probe(&hosted, fixture, Some(&capture));
         let expected = mixed_oracle(case);
         assert_eq!(expected.len(), [7, 10, 7, 10, 10, 13, 16][index]);
         for _ in 0..2 {

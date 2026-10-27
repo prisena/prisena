@@ -420,7 +420,29 @@ fn start_ready(
     )
 }
 fn open_ready(hosted: &HostedPlugin, source: &CompleteSource) -> String {
+    open_ready_with_probe(hosted, source, None)
+}
+fn open_ready_with_probe(
+    hosted: &HostedPlugin,
+    source: &CompleteSource,
+    probe: Option<&CaptureProbe>,
+) -> String {
     let (id, terminal) = submit(hosted, source, "ready-read-open");
+    if state(&terminal) != JobState::Succeeded {
+        // Test-owned failure stays alive through Display and assertion unwind.
+        // No formatting runs inside native source/payment observations.
+        let held_failure = probe.and_then(CaptureProbe::take_failure);
+        if let Some(cause) = held_failure
+            .as_ref()
+            .and_then(|held| held.capture_failure())
+        {
+            assert_eq!(
+                state(&terminal),
+                JobState::Succeeded,
+                "{terminal:?}; original capture failure: {cause}"
+            );
+        }
+    }
     assert_eq!(state(&terminal), JobState::Succeeded, "{terminal:?}");
     let _ = hosted.workbench.fetch_result(&id).unwrap().unwrap();
     hosted
