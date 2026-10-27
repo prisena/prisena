@@ -28,10 +28,19 @@ const QUERY: &str = "duckdb.query";
 const PREVIEW: &str = "duckdb.preview.v1";
 const MIB: usize = 1024 * 1024;
 
+#[derive(Clone, Copy)]
+enum BindingFault {
+    MissingJob,
+    ForeignTask,
+    ForeignWindow,
+    ForeignSession,
+}
+
 #[derive(Default)]
 struct RowProbe {
     pause_final_once: AtomicBool,
     escape_native: AtomicBool,
+    binding_fault: Mutex<Option<BindingFault>>,
     gate: Mutex<(bool, bool)>,
     changed: Condvar,
     escaped: Mutex<Option<Buffer>>,
@@ -154,6 +163,72 @@ impl DefaultFormatAdapter for RowAdapter {
         request: QueryTableRequest<'_>,
     ) -> Result<QueryBinding, AdapterFailure> {
         assert_eq!(request.task_context.memory_pool().name(), "QueryMemoryPool");
+        let fault = self.probe.binding_fault.lock().unwrap().take();
+        if fault.is_some() {
+            request
+                .query_job
+                .as_ref()
+                .expect("fault starts with the actual ordinary Query Job")
+                .validate(request.task_context, &request.context)
+                .unwrap();
+        }
+        let QueryTableRequest {
+            mut window_id,
+            source,
+            credential,
+            context,
+            mut query_job,
+            task_context,
+            query_runtime,
+        } = request;
+        let foreign_task = if matches!(fault, Some(BindingFault::ForeignTask)) {
+            let foreign = Arc::new(TaskContext::new(
+                task_context.task_id(),
+                task_context.session_id(),
+                task_context.session_config().clone(),
+                task_context.scalar_functions().clone(),
+                task_context.higher_order_functions().clone(),
+                task_context.aggregate_functions().clone(),
+                task_context.window_functions().clone(),
+                task_context.runtime_env(),
+            ));
+            assert!(!Arc::ptr_eq(task_context, &foreign));
+            assert!(Arc::ptr_eq(
+                task_context.memory_pool(),
+                foreign.memory_pool()
+            ));
+            assert!(Arc::ptr_eq(
+                &task_context.runtime_env(),
+                &foreign.runtime_env()
+            ));
+            assert!(Arc::ptr_eq(
+                task_context.session_config().options(),
+                foreign.session_config().options()
+            ));
+            Some(foreign)
+        } else {
+            None
+        };
+        if matches!(fault, Some(BindingFault::MissingJob)) {
+            query_job = None;
+        }
+        if matches!(fault, Some(BindingFault::ForeignWindow)) {
+            window_id = "foreign-window".into();
+        }
+        let id = if matches!(fault, Some(BindingFault::ForeignSession)) {
+            "foreign-session"
+        } else {
+            id
+        };
+        let request = QueryTableRequest {
+            window_id,
+            source,
+            credential,
+            context,
+            query_job,
+            task_context: foreign_task.as_ref().unwrap_or(task_context),
+            query_runtime,
+        };
         let QueryBinding::Schemas(mut catalog) = self.inner.query_binding(id, request)? else {
             panic!("real native catalog layout")
         };
@@ -506,6 +581,57 @@ impl ExecutionPlan for EscapeExec {
             batch
         });
         Ok(Box::pin(RecordBatchStreamAdapter::new(schema, stream)))
+    }
+}
+
+#[test]
+fn actual_query_job_witness_rejects_missing_foreign_task_window_and_session_then_recovers() {
+    let _serial = NATIVE.lock().unwrap();
+    for (fault, expected) in [
+        (BindingFault::MissingJob, "queryAccountInvalid"),
+        (BindingFault::ForeignTask, "queryAccountInvalid"),
+        (BindingFault::ForeignWindow, "sessionOwnerMismatch"),
+        (BindingFault::ForeignSession, "sessionOwnerMismatch"),
+    ] {
+        let source = Source::new();
+        let probe = Arc::new(RowProbe::default());
+        let hosted = hosted(&probe);
+        let (session, _) = opened(&hosted, &source, "rows-job-witness");
+        *probe.binding_fault.lock().unwrap() = Some(fault);
+        let job = hosted.submit_function_query(QUERY, &session, "SELECT COUNT(*) FROM main.parent");
+        let failed = hosted.wait_terminal(&job);
+        assert_eq!(state(&failed), JobState::Failed);
+        assert_eq!(failure_code(&failed).as_deref(), Some(expected));
+        assert!(failed.result.is_none());
+        assert!(probe.binding_fault.lock().unwrap().is_none());
+        assert_eq!(probe.returns.load(Ordering::Acquire), 1);
+        assert!(!probe.adapter_ok.load(Ordering::Acquire));
+        assert_eq!(probe.return_reserved.load(Ordering::Acquire), 0);
+        // These are the real exposed binding/owner/stop observations and final
+        // ledger state, not a claim of zero transient or native C++ allocation.
+        assert_eq!(probe.bindings.load(Ordering::SeqCst), 0);
+        assert_eq!(probe.value_owners.load(Ordering::SeqCst), 0);
+        assert_eq!(probe.stops.load(Ordering::SeqCst), 0);
+        let usage = probe.ledger.lock().unwrap().as_ref().unwrap().usage();
+        assert_eq!(usage.reserved, 0);
+        assert_eq!(usage.registrations, 0);
+        assert_eq!(usage.accounts, 0);
+        assert!(!usage.fault);
+        assert!(hosted.connection.is_live());
+        assert!(source_fds(&source) > 0, "the original Session remains open");
+        assert_eq!(
+            counts(
+                &hosted
+                    .claim_function_query(QUERY, &session, "SELECT COUNT(*) FROM main.parent")
+                    .frame
+            ),
+            [3]
+        );
+        probe.assert_zero();
+        assert_eq!(probe.bindings.load(Ordering::SeqCst), 1);
+        assert_eq!(probe.value_owners.load(Ordering::SeqCst), 1);
+        release(&hosted, &session);
+        source_retired(&source);
     }
 }
 
