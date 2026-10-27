@@ -119,6 +119,19 @@ impl QueryMemoryLedger {
 }
 
 impl QueryMemoryAccount {
+    /// Read-only identity of this original ledger/account, including aliases.
+    /// This does not open, clone, reserve or retire an account.
+    pub fn is_same_account(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.ledger, &other.ledger) && self.job == other.job
+    }
+
+    /// The original scheduler account must still be active for this Job.
+    /// A retired handle cannot authenticate a later Query or recreate credit.
+    pub fn belongs_to(&self, job_id: &str) -> bool {
+        let state = self.ledger.lock();
+        self.job == job_id && !state.fault && state.accounts.contains_key(job_id)
+    }
+
     pub fn limit(&self) -> Option<u64> {
         self.ledger.lock().limit
     }
@@ -284,6 +297,26 @@ impl QueryMemoryAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn borrowed_identity_distinguishes_jobs_ledgers_and_closed_accounts() {
+        let ledger = Arc::new(QueryMemoryLedger::default());
+        let other_ledger = Arc::new(QueryMemoryLedger::default());
+        let original = ledger.open("original").unwrap();
+        let alias = original.clone();
+        let other_job = ledger.open("other").unwrap();
+        let same_name = other_ledger.open("original").unwrap();
+        assert!(original.belongs_to("original"));
+        assert!(!original.belongs_to("other"));
+        assert!(original.is_same_account(&alias));
+        assert!(!original.is_same_account(&other_job));
+        assert!(!original.is_same_account(&same_name));
+        original.close().unwrap();
+        assert!(!alias.belongs_to("original"));
+        assert!(original.is_same_account(&alias));
+        other_job.close().unwrap();
+        same_name.close().unwrap();
+    }
+
     #[test]
     fn close_snapshots_query_and_cohort_peaks_from_the_authoritative_transaction() {
         let ledger = Arc::new(QueryMemoryLedger::default());

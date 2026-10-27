@@ -30,9 +30,13 @@ use prisena_plugin_sdk::session_store::{CoveredSession, CoveredSessionError, Ses
 use serde::Deserialize;
 
 use declaration::DeltaFunctions;
+mod checked_rows;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod document_actions;
+mod document_projection;
+mod document_rows;
 mod input;
 mod log_version;
 #[cfg(feature = "test-support")]
@@ -44,11 +48,17 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-const WARNING: &str = "Local metadata only: bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Data-file, deletion-vector and CDF payloads are not read; Preview and Query are not admitted.";
+const WARNING: &str = "Open captures bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Eligible local sources expose bounded Preview and read-only SQL on demand. CDF payloads and child-file detail are unavailable.";
 
 pub(crate) struct DeltaAdapter {
     sessions: SessionStore<CoveredSession<DeltaSession>>,
     row_source_policy: row_source::RowSourcePolicy,
+    #[cfg(feature = "test-support")]
+    footer_observer: Option<FooterReadObserver>,
+    #[cfg(feature = "test-support")]
+    checked_query_override: Option<checked_rows::checked_query_binding::CheckedQueryPolicy>,
+    #[cfg(feature = "test-support")]
+    checked_batch_hook: Option<Arc<dyn Fn() + Send + Sync>>,
     #[cfg(feature = "test-support")]
     row_source_observer: Option<RowSourceProbeObserver>,
     #[cfg(feature = "test-support")]
@@ -56,6 +66,8 @@ pub(crate) struct DeltaAdapter {
 }
 struct DeltaSession {
     source_reference: String,
+    source_revision: String,
+    query_revision: String,
     source: FrozenTableInput,
     inspection: DeltaInspection,
     row_sources: row_source::RowSources,
@@ -63,6 +75,17 @@ struct DeltaSession {
 impl DeltaSession {
     fn retained_audit(&self) -> Result<RetainedAudit, AdapterFailure> {
         let mut audit = self.source.retained_audit();
+        let query_revision_bytes = self
+            .source_revision
+            .capacity()
+            .checked_add(self.query_revision.capacity())
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .ok_or_else(|| {
+                budget_failure(
+                    "session-retention",
+                    "Delta query provenance retention overflowed.",
+                )
+            })?;
         let semantic = self.inspection.semantic_retained_allowance().map_err(|_| {
             budget_failure(
                 "semantic-retention",
@@ -83,6 +106,7 @@ impl DeltaSession {
             .checked_add(semantic)
             .and_then(|bytes| bytes.checked_add(shell as u64))
             .and_then(|bytes| bytes.checked_add(self.source_reference.capacity() as u64))
+            .and_then(|bytes| bytes.checked_add(query_revision_bytes))
             .and_then(|bytes| bytes.checked_add(row_bytes))
             .ok_or_else(|| {
                 budget_failure(
@@ -95,15 +119,46 @@ impl DeltaSession {
 }
 impl DeltaAdapter {
     fn new(admission: Arc<SessionAdmission>) -> Self {
+        checked_rows::prepare_fixed_constructor_bootstrap();
         Self {
             sessions: SessionStore::new(admission),
-            row_source_policy: row_source::RowSourcePolicy::METADATA_ONLY,
+            row_source_policy: row_source::RowSourcePolicy::LOCAL_ROWS,
+            #[cfg(feature = "test-support")]
+            footer_observer: None,
+            #[cfg(feature = "test-support")]
+            checked_query_override: None,
+            #[cfg(feature = "test-support")]
+            checked_batch_hook: None,
             #[cfg(feature = "test-support")]
             row_source_observer: None,
             #[cfg(feature = "test-support")]
             logical_fixture_inbox: None,
         }
     }
+}
+
+/// Caller-owned observation after the real checked footer has been prepared.
+/// It receives copied read counters only, no source/FD/Task/P/value authority.
+#[cfg(feature = "test-support")]
+pub type FooterReadObserver = Arc<
+    dyn Fn(
+            prisena_plugin_sdk::local_table::query_reads::QueryReadSnapshot,
+        ) -> Result<(), AdapterFailure>
+        + Send
+        + Sync,
+>;
+
+/// Same local ordinary policy and implementation, with one explicit test-only
+/// observation before the real final fence. The normal generated factory has
+/// None; this observer cannot replace source reads, Task or funding.
+#[cfg(feature = "test-support")]
+pub fn create_footer_observer_probe(
+    admission: Arc<SessionAdmission>,
+    observer: FooterReadObserver,
+) -> Arc<dyn prisena_plugin_sdk::adapter::DefaultFormatAdapter> {
+    let mut adapter = DeltaAdapter::new(admission);
+    adapter.footer_observer = Some(observer);
+    Arc::new(declaration::DeltaPlugin(adapter))
 }
 
 /// Caller-paid observer storage used only by explicit submitted-Job probes.
@@ -275,6 +330,82 @@ fn leaf_failure(error: DeltaError<input::InputError>) -> AdapterFailure {
 }
 
 impl DeltaFunctions for DeltaAdapter {
+    fn query(
+        &self,
+        id: &str,
+        request: prisena_plugin_sdk::adapter::QueryTableRequest<'_>,
+    ) -> Result<prisena_plugin_sdk::adapter::QueryTable, AdapterFailure> {
+        // Declaration and the real held source closure must both admit rows.
+        // This is the original ordinary Query binder, with its actual Job/P/C.
+        if !self.row_source_policy.requested() {
+            return Err(AdapterFailure::new("unsupported", "query"));
+        }
+        let policy = checked_rows::checked_query_binding::CheckedQueryPolicy::LOCAL_V1;
+        #[cfg(feature = "test-support")]
+        let policy = self.checked_query_override.unwrap_or(policy);
+        #[cfg(feature = "test-support")]
+        let after_checked_batch = self.checked_batch_hook.clone();
+        checked_rows::checked_query_binding::bind(
+            self,
+            id,
+            request,
+            policy,
+            #[cfg(feature = "test-support")]
+            after_checked_batch,
+        )
+    }
+
+    fn local_live_read_profile(
+        &self,
+        operation_key: &str,
+    ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
+        if !self.row_source_policy.requested() {
+            return None;
+        }
+        match operation_key {
+            "delta.preview.v1" | "delta.physical.v1" => checked_rows::preview::profile(),
+            _ => None,
+        }
+    }
+    fn execute_local_live_read(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+        actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        match job.operation_key.as_str() {
+            "delta.physical.v1" => {
+                checked_rows::footer_inspection::execute(self, job, context, actual)
+            }
+            "delta.preview.v1" => checked_rows::preview::execute(self, job, context, actual),
+            _ => Err(AdapterFailure::new(
+                "unsupportedOperation",
+                "delta-local-read",
+            )),
+        }
+    }
+    fn physical(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "delta-physical-footer",
+        ))
+    }
+    fn preview(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // Only the runtime's compiled local callback supplies an actual Task,
+        // account and typed result receiver. There is no alternate executor.
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "delta-preview",
+        ))
+    }
     fn open(
         &self,
         job: AdapterJob,
@@ -327,7 +458,12 @@ impl DeltaFunctions for DeltaAdapter {
             .max_log_entries
             .checked_add(2)
             .ok_or_else(|| budget_failure("log-entries", "Delta listing allowance overflowed."))?;
-        let max_members = budget.max_metadata_members;
+        // Metadata retains its original 128-member cap. The same capture can
+        // additionally hold at most 16 active data +16 external DV members.
+        let max_members = budget
+            .max_metadata_members
+            .checked_add(self.row_source_policy.max_row_members())
+            .ok_or_else(|| budget_failure("source-members", "Delta member bound overflowed."))?;
         if input::NativeInput::working_allowance(&budget)? > TRANSIENT_WORKING {
             return Err(budget_failure(
                 "native-input-storage",
@@ -365,8 +501,14 @@ impl DeltaFunctions for DeltaAdapter {
         let semantic_working = capture_runtime
             .reserve(ResourceDelta::default().working_bytes(SEMANTIC_WORKING))
             .map_err(capture_failure)?;
-        let mut input =
-            input::NativeInput::new(capture, &context, &capture_runtime, root, &budget)?;
+        let mut input = input::NativeInput::new(
+            capture,
+            &context,
+            &capture_runtime,
+            root,
+            &budget,
+            max_members,
+        )?;
         context.report_timing(WorkerTimingStage::OpenSource, source_started.elapsed());
         context.report_progress("capture", 0, None);
         let read_started = Instant::now();
@@ -389,7 +531,7 @@ impl DeltaFunctions for DeltaAdapter {
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
         let id = format!("session-{}", job.job_id);
-        let overview = DocumentOverviewV1 {
+        let mut overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
                 .file_name()
@@ -404,17 +546,37 @@ impl DeltaFunctions for DeltaAdapter {
             query_tables: Vec::new(),
             query_catalog: None,
         };
-        let private_result =
-            encode_open_document(overview.clone(), document::open(&inspection, &overview))?;
-        drop(overview);
+        // The P7 guard precedes the model: it covers new navigation and drops
+        // only after the complete model, including every error-unwind path.
+        let mut action_model = document_projection::Model::for_open(&capture_runtime)?;
+        let mut document = document::open(&inspection, &overview);
+        document_actions::append_open(&inspection, &mut document, &mut action_model)?;
+        let row_document_working = document_rows::install(
+            &inspection,
+            &row_sources,
+            &mut overview,
+            &mut document,
+            &capture_runtime,
+            self.row_source_policy.normal_profile(),
+        )?;
+        let private_result = encode_open_document(overview.clone(), document)?;
+        drop(action_model);
+        let source_revision = {
+            let mut overview = overview;
+            std::mem::take(&mut overview.source_revision)
+        };
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "delta-document"));
         }
+        let private_result = document_rows::receive(private_result, &context)?;
         // Encode retained evidence first; ALL discovery and required inputs must
         // still agree at the final native fence before any Session can publish.
         let source = capture.finish(&mut || context.authorize_read_attempt())?;
+        let query_revision = prisena_plugin_sdk::plugin_support::query_revision(&source_revision);
         let session = DeltaSession {
             source_reference: authority.source_reference().to_owned(),
+            source_revision,
+            query_revision,
             source,
             inspection,
             row_sources,
@@ -449,6 +611,7 @@ impl DeltaFunctions for DeltaAdapter {
             )
             .map_err(publication_failure)?;
         let audit = publication.retained_audit(publication.session().retained_audit()?)?;
+        drop(row_document_working);
         drop(document_working);
         drop(semantic_working);
         capture_runtime.seal(audit).map_err(capture_failure)?;
@@ -471,6 +634,42 @@ impl DeltaFunctions for DeltaAdapter {
         Ok(AdapterResult {
             private_result: private_result.into(),
             published_session_id: Some(id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn actions(
+        &self,
+        projection: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let own: document_actions::ActionsRequest =
+            request(&projection.private_request, "delta-actions")?;
+        let session = self.sessions.get(&projection.session_id, "delta-actions")?;
+        let memory = projection
+            .memory
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("unsupported", "delta-projection-memory"))?;
+        let mut model = document_projection::Model::new(memory)?;
+        let page = document_actions::actions(&session.inspection, own, &mut model)?;
+        Ok(AdapterResult {
+            private_result: model.encode(page)?,
+            published_session_id: None,
+            query_run: None,
+            generation_result: None,
+        })
+    }
+    fn cdf(&self, projection: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure> {
+        let own: document_actions::CdfRequest = request(&projection.private_request, "delta-cdf")?;
+        let session = self.sessions.get(&projection.session_id, "delta-cdf")?;
+        let memory = projection
+            .memory
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("unsupported", "delta-projection-memory"))?;
+        let mut model = document_projection::Model::new(memory)?;
+        let page = document_actions::cdf(&session.inspection, own, &mut model)?;
+        Ok(AdapterResult {
+            private_result: model.encode(page)?,
+            published_session_id: None,
             query_run: None,
             generation_result: None,
         })

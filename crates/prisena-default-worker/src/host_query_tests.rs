@@ -53,6 +53,9 @@ mod query_preparation_tests;
 mod operation_conformance;
 mod spawned_worker;
 
+#[cfg(any(feature = "plugin-delta", feature = "plugin-iceberg"))]
+mod fixture_export;
+
 #[cfg(feature = "plugin-csv")]
 #[path = "host_query_tests/generated_local_callback_tests.rs"]
 mod generated_local_callback_tests;
@@ -66,6 +69,9 @@ mod avro_documents;
 #[cfg(feature = "plugin-delta")]
 #[path = "host_query_tests/delta_host_tests.rs"]
 mod delta_documents;
+#[cfg(all(feature = "plugin-delta", feature = "query"))]
+#[path = "host_query_tests/delta_dv_fixtures.rs"]
+mod delta_dv_fixtures;
 
 #[cfg(feature = "plugin-hudi")]
 #[path = "host_query_tests/hudi_host_tests.rs"]
@@ -218,7 +224,13 @@ impl HostedPlugin {
         )
         .unwrap()
         .with_descriptor_lane(worker_descriptors);
-        let runtime = std::thread::spawn(move || runtime.run());
+        let runtime = std::thread::spawn(move || {
+            let result = runtime.run();
+            if let Err(error) = &result {
+                eprintln!("actual test Worker runtime failed: {error:?}");
+            }
+            result
+        });
         let catalog = host_catalog.unwrap_or(catalog);
         let connection = Arc::new(
             WorkerConnection::connect(

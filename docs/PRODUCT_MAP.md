@@ -26,6 +26,16 @@ The plan records completed local development acceptance, tested revisions and
 remaining verification/release limits.
 The default product remains Parquet.
 
+Delta/Iceberg ordinary local factories implement finite same-Open row closure,
+generic Document Rows, registered read-only SQL and actual central-Task
+Preview. Original-account encoding W and source-free result ownership stay
+separate from physical source W. Compiler/frontend components at661 are
+complete with explicit source-equivalence bindings. Scoped finite local
+read-only native verification completes at f985, and the full feature matrix
+passes by explicit source composition; final PR review/publication remains pending. The [current table status](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+owns exact supported profiles, unavailable detail and remaining acceptance.
+
+
 On 2026-10-26 the owner requested a local read-only Hudi development plugin
 through the current generic path
 ([ADR-0213](decisions/0213-reintroduce-local-read-only-hudi-plugin.md)).
@@ -44,8 +54,13 @@ or Query. Writes, Generate, remote stores, catalogs and default inclusion are de
 On 2026-10-22 the owner approved local read-only Delta Lake and Iceberg
 development plugins through the same generic path
 ([ADR-0188](decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md)).
-Delta has a bounded metadata implementation with JSON and checked checkpoint
-replay. Iceberg has an intermediate selected-JSON metadata implementation with
+Delta has accepted bounded metadata with JSON and checked checkpoint replay. Its [ordinary row source candidate](research/delta-ordinary-row-factory-source-20261026.md) now declares finite Preview/SQL and a genuine Rows Document through the existing checked source; its finite ordinary local workflow now has scoped native verification at f985; the feature matrix passes by explicit source composition; final review/publication remains pending. Earlier Iceberg native acceptance covers the intermediate selected-JSON slice.
+Its normal factory source now selects current-Snapshot list/manifest metadata
+for its supported V1/V2 profiles, with explicit Null/raw-Deflate admission and
+labelled unqualified-V1/V2 JSON compatibility. Other compiled codecs still
+refuse without fallback; exact component reuse and a new f985 App/Worker chain are recorded separately.
+That ordinary-Open path has scoped f985 native verification with its recorded
+component/App/closed-Worker bindings. The feature matrix passes by explicit source composition; final PR review/publication remains open. Historical JSON
 automated checks on main6fa21acf passed at984db983 and confined/functional native
 checks at paired source305cd0f5. A separate third cohort at that pair passes
 native400×270 presentation and normal cleanup. Fresh37454827/main638 also
@@ -57,11 +72,27 @@ labelled continuous hex of at most 16 KiB, preserving source offsets and UTF-8
 boundaries. The [scoped native record](research/iceberg-json-native-verification-20261024.md)
 records all three themes, source-change behavior, Parquet regression and normal
 File/Run/FD/Quit cleanup and the separately completed native400×270 cohort.
-Historical automated runs keep their original bindings. Both formats' Preview/SQL and Iceberg manifest/delete interpretation remain unfinished. The
+Historical automated runs keep their original bindings. Manifest metadata
+interpretation and delete/Preview/SQL paths are implemented on finite profiles;
+the finite f985 native workflow is complete, with passing feature-matrix composition and final review/publication still open. Historical CDF rows, table-member
+Page/Bytes/physical Preview, ORC/Avro child details and out-of-profile row
+families remain explicitly unavailable. The
 [checkpoint metadata native acceptance](research/delta-checkpoint-native-acceptance-20261022.md)
-is source-bound; the [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) retains the
-unfinished Preview/SQL, Iceberg and combined stages. Remote stores, catalogs,
-Generate and default inclusion are deferred.
+is source-bound. The [migration plan](TABLE_FORMAT_PLUGIN_PLAN.md) distinguishes
+these historical checkpoints from the completed finite f985 ordinary local
+workflow. The feature matrix passes by explicit source composition;
+independent final review and publication remain pending. Remote stores, catalogs, Generate and default inclusion are deferred.
+
+An earlier Delta checked-source checkpoint had a contiguous-
+JSON slice for up to64 original commits,32KiB aggregate logs and16 final active
+Adds with the same flat schema/nullable String partition/NoDV profile. It uses
+real original Add version/physical-line provenance and the current metadata/
+Version; that initial checkpoint enabled no declared rows or Some profile.
+The current ordinary implementation and its Some callbacks are recorded above.
+Checkpoint/DV/mapping/evolution and full P4 were still outstanding at that
+historical checkpoint. Current finite support and remaining unsupported families
+are recorded in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md); the feature
+matrix passes by explicit source composition, with final review/publication pending.
 
 On 2026-10-26 the owner approved local read-only DuckDB inspection and Query
 through the generic plugin path. [ADR-0210](decisions/0210-add-local-readonly-duckdb-plugin.md)
@@ -335,8 +366,8 @@ Parquet writer's controls and output semantics.
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream/index detail and Bytes | Local read-only development (`orc-development.json`); no frontend module |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes/detail | Local read-only OCF development (`avro-development.json`); no frontend module |
 | `hudi` | Open with inline properties, active filename declarations and captured raw/Bytes windows | Active-metadata development source (`hudi-development.json`); scoped local native qualification at `4fc02769`, no table validity, snapshot, Preview, Query or Generate |
-| `delta` | Open and Metadata Preview: Version-bound Schema, History, Files, Metadata, checkpoint members/Bytes and retained state | Local metadata-only development (`delta-development.json`); complete JSON from 0 or a checked base plus contiguous tail is required; Preview and Query remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
-| `iceberg` | Open and Metadata Preview: selected v1/v2 JSON declarations, schemas, snapshots, history, refs, specs/orders and raw JSON | Local JSON-only development (`iceberg-development.json`); explicit root/member selection, no latest discovery or manifest/data/delete access; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass separately at305cd0f5; fresh37454827/main638 paired and scoped native smoke pass; Preview/Query and full P5/P6 remain in the [migration ledger](TABLE_FORMAT_PLUGIN_PLAN.md) |
+| `delta` | Bounded JSON/checkpoint metadata, finite ordinary Document Rows/Preview/SQL, action/CDF declarations and held Parquet footer inspection | Local read-only development (`delta-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
+| `iceberg` | Finite current-Snapshot Complete Null/raw-Deflate metadata, labelled JSON compatibility, ordinary Document Rows/Preview/SQL and held Parquet footer inspection; no latest discovery | Local read-only development (`iceberg-development.json`); finite ordinary workflows natively verified at f985; [exact coverage, unavailable families, passing matrix composition and remaining final review/publication](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) |
 
 New independent Open/Generate for a format uses the format's Settings choice
 when it names a plugin the Worker described, otherwise the format's described
@@ -371,28 +402,15 @@ editing a Connection does not silently retarget existing work. Remote body reads
 remain contained Worker operations. See [S3 remote reading](S3_REMOTE_READING.md)
 for the implemented slice and its separate release gates.
 
-The owner selected a checked Rust native HDFS route with application-delivered
-MIT Kerberos on 2026-10-26
-([ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)).
-Its first acceptance cohort is macOS Apple Silicon, Hadoop 3.5.0, one NameNode
-and ordinary replicated single Parquet files, requiring privacy on both RPC and
-data transfer. This is approved planning scope: HDFS is not implemented or
-adopted by the application. The accepted
-[credential policy](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
-selects a vault-owned native keytab import, Host acquisition and token-only
-Worker delivery; it is not implemented. Exact checked dependencies, algorithm
-admission, source contracts, credential integration/proof and native
-Open/Preview/SQL acceptance remain gated in the
-[HDFS decision map](https://github.com/prisena/prisena/issues/752).
+The owner selected a checked Rust native HDFS route with application-delivered MIT Kerberos on 2026-10-26 ([ADR-0220](decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)). Its first acceptance scope remains macOS Apple Silicon, Hadoop 3.5.0, one NameNode and ordinary replicated single Parquet files, with privacy on RPC and data transfer. HDFS is approved planning scope and is not implemented or adopted by the application.
 
-A separately authorized [service-ticket GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md)
-proved finite protected native range reads with a controlled DataNode patch.
-It explores a replacement for token-only Worker delivery. Stock-server
-compatibility, immutable per-Job configuration, source authority, budgets/drain
-and application adoption remain unresolved; the prototype adds no product capability.
-The [HDFS implementation plan](HDFS_IMPLEMENTATION_PLAN.md) tracks the remaining
-named decisions, staged changes and source/native acceptance gates. It records
-future work and adds no implemented capability.
+Through a direct reply on 2026-10-27, the owner accepted [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)'s service-only GSSAPI route and required operator-installed, inventoried controlled DataNode cohort. It preserves native vault-owned keytab input and explicit principal under [ADR-0221](decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md), with Host-owned KDC/keytab/TGT acquisition and a finite exact NN/DN service-credential set for the per-Job Reader role selected by ADR-0228. Original Binding, fixed validity, non-refreshing Generations, lock/revocation and retained-evidence rules survive. The Reader gets no keytab/TGT/KDC/default identity grant, and the Format Worker gets no HDFS service credential/block token; no silent refresh/fallback or per-ticket server-cancellation promise is adopted.
+
+The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) proved protected range reads on one DN. Its patched receive path is GSS-only, ordinary-client coexistence and upgrade/rollback matrices are unrun, and its Rust-to-stock-DN control does not prove ordinary-client-to-patched-DN compatibility. One-DN evidence certifies no wider topology. This choice authorizes no production deployment, cluster administration or data mutation.
+
+The owner subsequently accepted [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)'s independent stock/GSS transfer listeners, with legacy algorithms limited to the ordinary Hadoop path. Prisena keeps20-only dual privacy and no fallback, using explicit advertised-to-GSS endpoint mapping. The GSS role is READ_BLOCK-only; shared resources and actual both-listener cleanup remain required. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) owns the selected contract. No dual-listener implementation or ordinary-client compatibility has yet been verified.
+
+[ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the recommended 20-only GSSAPI/auth-conf and HmacSHA256 block-token policy. Its new coherent 20-only qualification, exact dependencies, immutable per-owner configuration, all GSS paths, source authority/budgets/drain qualification, Connection implementation/native acceptance and handoff #760 remain gated in the [HDFS map](https://github.com/prisena/prisena/issues/752). [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select ordinary closed-file observed-witness validation, private range/final fences and finite authority/budgets. Atomic reads, leases and all-intermediate-mutation detection are not claimed. Actual source/mutation/native qualification remains open. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select distinct configuration/mount variants, native keytab/principal confirmation, scoped checks, generic explicit Open As and fresh activation witnesses. These flows are unimplemented and natively unaccepted. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select a Host-supervised per-Job role of the same binary, post-confinement credential delivery, shared HDFS aggregate funding and Host-only exit/reap receipt before Format Worker publication. The role, bounded Host acquisition, private channel, loading and actual no-KDC/native qualification remain unimplemented; this adds no current source capability. The older token-only task #769 is off the selected route, not passed. The [implementation plan](HDFS_IMPLEMENTATION_PLAN.md) distinguishes policy, component proof and real native Open/live-read/SQL acceptance; no current HDFS product capability follows.
 
 Saved credentials use one application-wide SQLCipher vault. Master password is
 the default. The explicit public-key mode remains labelled weak protection;
@@ -496,3 +514,25 @@ re-measured after the Lead review fixed a Worker send-path loss, has complete
 capture coverage and qualified warm and process-cold Recording/Watching comparisons;
 block-to-block variance exceeds any capture effect they could resolve. Native GUI acceptance has since passed; it found and
 fixed a WebKit state-update defect and nullable export fields ([#606](https://github.com/prisena/prisena/pull/606), [#607](https://github.com/prisena/prisena/pull/607)).
+
+
+Historical pre-f985 source checkpoint: the Delta flat mapping/evolution family uses original field IDs/physical names and current schema over genuine held files, with prior C/P/W and last-alias ownership. It has not been compiled or natively accepted and does not qualify native Rows. The ordinary source candidate now wires its finite family; Nested/DV intersections, broader evolution, CDF/child-file reconciliation and complete P4/P7/P8 remain pending; see [its source record](research/delta-flat-mapping-evolution-source-20261026.md).
+ ### Delta P7-A inspection source slice
+
+The generated Delta adapter now declares retained Actions and Change data feed
+projections. Their100-row windows index original captured Version/ordinal/kind,
+physical line and byte span; action details expose8KiB original byte windows.
+CDC declarations retain each occurrence's original path, size, partitions and
+origin even when paths repeat. Checkpoint state continues to establish no
+earlier JSON history or original Add Version. CDF configuration/range
+diagnostics are declaration evidence; historical CDF rows are unavailable in
+this finite local profile and the readable CDF range remains absent. This is not
+a CDF SQL table or historical payload-read grant.
+These source changes and new tests are UNCOMPILED_UNRUN, not native acceptance.
+The finite local detail limits are explicit: table-member Page detail, Bytes,
+physical Preview and ORC/Avro child detail are unavailable.
+Held-Parquet footer declarations are separate from logical table Preview/SQL;
+Delta's captured log/checkpoint bytes and retained raw JSON remain available.
+Independent ORC/Avro plugins retain their own file authority. These limits do not
+remove the required logical Preview/SQL and final native/resource acceptance.
+Catalog/refusal/recovery regressions for this scope are written but UNRUN.

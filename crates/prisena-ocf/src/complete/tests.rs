@@ -294,7 +294,7 @@ fn typed_current_and_owned_cancellation_preserve_original_reason_even_after_tree
 #[test]
 fn cost_terms_are_explicit_and_actual_value_size_affects_array_slots() {
     let limits = budget();
-    let header = super::capture_costs::header(&limits).unwrap();
+    let header = super::capture_costs::header(&limits, limits.max_header_bytes as u64).unwrap();
     assert_eq!(header.all, header.buffers + header.indexes + header.errors);
     let stats =
         prisena_json::preflight(INT.as_bytes(), &prisena_json::JsonLimits::default(), || {
@@ -1584,6 +1584,387 @@ fn representation_key_complete_preflight_checkpoints_preserve_original_typed_rea
         assert!(matches!(&error.cause, Cause::Interrupted(got) if Arc::ptr_eq(got, &original)));
         assert_eq!(control.calls, fail_at);
         drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn exact_source_header_payment_keeps_fixed_indexes_errors_and_real_boundary_captures() {
+    let limits = budget();
+    let full = super::capture_costs::header(&limits, limits.max_header_bytes as u64).unwrap();
+    for length in [0, 1, 3, 4, 5, 20, 21, 70 * 1024, 256 * 1024, 256 * 1024 + 1] {
+        let q = super::capture_costs::header(&limits, length as u64).unwrap();
+        let h = length.min(limits.max_header_bytes);
+        assert_eq!(q.buffers, 6 * h);
+        assert_eq!(full.indexes - q.indexes, limits.max_header_bytes - h);
+        assert!(
+            q.errors >= 768,
+            "fixed error minimum is an independent family"
+        );
+        assert_eq!(q.all, q.buffers + q.indexes + q.errors);
+        // The capture byte buffers all use reserve_exact. Unlike amortized
+        // push, it must not silently acquire the minimum8-byte Vec capacity.
+        for count in [0, 1.min(h), 4.min(h), h] {
+            let mut bytes = Vec::<u8>::new();
+            bytes.try_reserve_exact(count).unwrap();
+            assert!(bytes.capacity() <= h);
+        }
+    }
+    for length in 0..=21 {
+        let mut bytes = b"Obj\x01"[..length.min(4)].to_vec();
+        if length >= 5 {
+            bytes.push(0); // no metadata; default null codec is reached at21
+            bytes.resize(length, 0);
+        }
+        let source: Arc<[u8]> = Arc::from(bytes);
+        let mut control = current();
+        let error = capture_stage(Arc::clone(&source), (), &limits, &mut control, check())
+            .err()
+            .expect("short/missing-schema source remains invalid");
+        assert!(matches!(&error.cause, Cause::Invalid(_)));
+        let q = super::capture_costs::header(&limits, source.len() as u64).unwrap();
+        assert_eq!(control.requests[1] as usize, q.all);
+        let ledger = Arc::clone(&control.ledger);
+        let held = ledger.used.load(Ordering::Acquire);
+        drop(control);
+        assert_eq!(ledger.used.load(Ordering::Acquire), held);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+    for target in [
+        70 * 1024,
+        limits.max_header_bytes,
+        limits.max_header_bytes + 1,
+    ] {
+        let mut padding = vec![b'p'; target];
+        let source = loop {
+            let source = fixture(EMPTY, &[], &[("padding", &padding)]);
+            if source.len() <= target {
+                assert_eq!(source.len(), target);
+                break source;
+            }
+            padding.truncate(padding.len() - (source.len() - target));
+        };
+        let mut control = current();
+        let captured = capture_stage(Arc::clone(&source), (), &limits, &mut control, check());
+        assert_eq!(captured.is_ok(), target <= limits.max_header_bytes);
+        assert_eq!(
+            control.requests[1] as usize,
+            super::capture_costs::header(&limits, source.len() as u64)
+                .unwrap()
+                .all
+        );
+        drop(captured);
+        assert_eq!(control.ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn exact_source_header_payment_refuses_one_less_before_any_capture_and_keeps_original_error() {
+    struct HeaderLimit {
+        inner: Current,
+        allowance: u64,
+    }
+    impl Control for HeaderLimit {
+        type Error = Reason;
+        type Permit = Permit;
+        fn checkpoint(&mut self) -> Result<(), Reason> {
+            self.inner.checkpoint()
+        }
+        fn reserve_working(&mut self, bytes: u64) -> Result<Permit, Reason> {
+            if self.inner.reserves == 1 && bytes > self.allowance {
+                self.inner.reserves += 1;
+                return Err(Reason::Reserve(2));
+            }
+            self.inner.reserve_working(bytes)
+        }
+    }
+    let source = fixture(INT, &[(2, &[2, 4])], &[]);
+    let q = super::capture_costs::header(&budget(), source.len() as u64)
+        .unwrap()
+        .all as u64;
+    for allowance in [q - 1, q] {
+        let mut control = HeaderLimit {
+            inner: current(),
+            allowance,
+        };
+        let ledger = Arc::clone(&control.inner.ledger);
+        crate::schema::instrumentation::reset();
+        let captured = capture_stage(Arc::clone(&source), (), &budget(), &mut control, check());
+        if allowance < q {
+            let error = captured
+                .err()
+                .expect("one less must refuse the real Header reservation");
+            assert!(matches!(&error.cause, Cause::Resource(Reason::Reserve(2))));
+            assert_eq!(crate::schema::instrumentation::entries(), (0, 0));
+            assert_eq!(control.inner.requests, vec![256]);
+            assert_eq!(ledger.used.load(Ordering::Acquire), 256);
+            drop(control);
+            assert_eq!(ledger.used.load(Ordering::Acquire), 256);
+            drop(error);
+        } else {
+            let captured = captured.expect("exact prior Header payment admits real capture");
+            assert_eq!(captured.admitted.header_permit._requested as u64, q);
+            assert_eq!(control.inner.requests[1], q);
+            drop(captured);
+        }
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn exact_source_header_payment_preserves_eof_and_short_unicode_codec_error_bounds() {
+    let limits = budget();
+    let mut beyond_eof = b"Obj\x01".to_vec();
+    long(&mut beyond_eof, 1);
+    bytes(&mut beyond_eof, b"avro.schema");
+    long(&mut beyond_eof, 200); // declared bytes are not present in the exact Arc
+    let mut sources = vec![Arc::<[u8]>::from(beyond_eof)];
+    for codec in ["\0", "\u{007f}", "\u{0080}", "é", "\\\""] {
+        sources.push(fixture(EMPTY, &[], &[("avro.codec", codec.as_bytes())]));
+    }
+    for source in sources {
+        crate::schema::instrumentation::reset();
+        let mut control = current();
+        let error = capture_stage(Arc::clone(&source), (), &limits, &mut control, check())
+            .err()
+            .expect("truncated extent or unknown codec remains invalid");
+        let message = match &error.cause {
+            Cause::Invalid(message) => message,
+            other => panic!("original invalid-input classification required: {other:?}"),
+        };
+        let q = super::capture_costs::header(&limits, source.len() as u64).unwrap();
+        assert_eq!(control.requests[1] as usize, q.all);
+        assert_eq!(crate::schema::instrumentation::entries(), (0, 0));
+        assert!(message.len() <= 6 * source.len() + 256);
+        assert!(message.capacity() <= q.errors);
+        let ledger = Arc::clone(&control.ledger);
+        drop(control);
+        assert!(ledger.used.load(Ordering::Acquire) > 0);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+// The same prior temporary payment covers capture AND the second semantic
+// Value validation. These controls observe actual synchronous checkpoints,
+// not a mirrored parser or a replacement account.
+struct MetadataPhaseControl {
+    inner: Current,
+    after_graph_checks: usize,
+    stop_at: Option<usize>,
+    header_seen: bool,
+    limit: u64,
+}
+impl MetadataPhaseControl {
+    fn new(stop_at: Option<usize>, limit: u64) -> Self {
+        Self {
+            inner: current(),
+            after_graph_checks: 0,
+            stop_at,
+            header_seen: false,
+            limit,
+        }
+    }
+    fn at_header(&mut self) {
+        assert!(!self.header_seen);
+        assert_eq!(self.inner.reserves, 4);
+        assert!(self.after_graph_checks > 0);
+        assert!(self.inner.requests[3] > 0);
+        assert_eq!(
+            self.inner.ledger.used.load(Ordering::Acquire),
+            self.inner.requests.iter().sum::<u64>() - self.inner.requests[3],
+            "only the original Schema temporary payment retires before Header"
+        );
+        self.header_seen = true;
+    }
+}
+impl Control for MetadataPhaseControl {
+    type Error = Reason;
+    type Permit = Permit;
+    fn checkpoint(&mut self) -> Result<(), Reason> {
+        self.inner.checkpoint()?;
+        if self.inner.reserves == 4
+            && crate::schema::instrumentation::entries() == (1, 1)
+            && !self.header_seen
+        {
+            assert_eq!(
+                self.inner.ledger.used.load(Ordering::Acquire),
+                self.inner.requests.iter().sum::<u64>(),
+                "capture/second-Value checkpoints still hold the SAME original temporary permit"
+            );
+            self.after_graph_checks += 1;
+            if self.stop_at == Some(self.after_graph_checks) {
+                return Err(Reason::Cancel(700));
+            }
+        }
+        Ok(())
+    }
+    fn reserve_working(&mut self, bytes: u64) -> Result<Permit, Reason> {
+        let used = self.inner.ledger.used.load(Ordering::Acquire);
+        if used
+            .checked_add(bytes)
+            .is_none_or(|total| total > self.limit)
+        {
+            self.inner.reserves += 1;
+            return Err(Reason::Reserve(self.inner.reserves));
+        }
+        self.inner.reserve_working(bytes)
+    }
+}
+
+#[test]
+fn metadata_temp_retires_after_both_value_phases_but_all_interrupted_checkpoints_keep_original_owner()
+ {
+    use arrow_array::Int32Array;
+    let source = fixture(INT, &[(2, &[2, 4])], &[]);
+    crate::schema::instrumentation::reset();
+    let mut control = MetadataPhaseControl::new(None, u64::MAX);
+    // This is trusted caller-owned alias-container storage, created before
+    // validation. The returned Complete token covers the actual Arrow aliases.
+    let mut aliases = Vec::with_capacity(1);
+    let complete = check_complete(
+        Arc::clone(&source),
+        (),
+        CompleteCodec::Null,
+        &mut control,
+        check(),
+        |_, control| {
+            control.at_header();
+            Ok(())
+        },
+        |batch, _| {
+            aliases.push(Arc::clone(batch.column(0)));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(control.header_seen);
+    assert_eq!(complete.observation().rows, 2);
+    let checkpoints = control.after_graph_checks;
+    let ledger = Arc::clone(&control.inner.ledger);
+    let held = ledger.used.load(Ordering::Acquire);
+    assert_eq!(
+        held,
+        control.inner.requests.iter().sum::<u64>() - control.inner.requests[3]
+    );
+    drop(control);
+    let values = aliases[0].as_any().downcast_ref::<Int32Array>().unwrap();
+    assert_eq!((values.value(0), values.value(1)), (1, 2));
+    assert_eq!(ledger.used.load(Ordering::Acquire), held);
+    drop(aliases);
+    drop(complete);
+    assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+
+    // Every actual checkpoint from graph construction through second Value
+    // validation precedes retirement. Inject each original typed interruption
+    // once: no caller Header/reader may run, and the owning error keeps payment.
+    for stop_at in 1..=checkpoints {
+        crate::schema::instrumentation::reset();
+        let mut control = MetadataPhaseControl::new(Some(stop_at), u64::MAX);
+        let error = check_complete(
+            Arc::clone(&source),
+            (),
+            CompleteCodec::Null,
+            &mut control,
+            check(),
+            |_, _| panic!("interrupted validation must not enter the caller Header"),
+            |_, _| panic!("interrupted validation must not enter a reader"),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error.cause(),
+            CompleteCause::Interrupted(Reason::Cancel(700))
+        ));
+        assert!(!control.header_seen);
+        let ledger = Arc::clone(&control.inner.ledger);
+        let held = ledger.used.load(Ordering::Acquire);
+        assert_eq!(held, control.inner.requests.iter().sum::<u64>());
+        assert!(held > 0);
+        drop(control);
+        assert_eq!(ledger.used.load(Ordering::Acquire), held);
+        drop(error);
+        assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn metadata_reader_q_and_one_less_use_retired_temporary_without_borrowing_live_families() {
+    let source = fixture(INT, &[(2, &[2, 4])], &[]);
+    crate::schema::instrumentation::reset();
+    let mut baseline = MetadataPhaseControl::new(None, u64::MAX);
+    let complete = check_complete(
+        Arc::clone(&source),
+        (),
+        CompleteCodec::Null,
+        &mut baseline,
+        check(),
+        |_, control| {
+            control.at_header();
+            Ok(())
+        },
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(baseline.inner.reserves, 5);
+    let q = baseline.inner.ledger.peak.load(Ordering::Acquire);
+    assert_eq!(
+        q,
+        baseline.inner.requests.iter().sum::<u64>() - baseline.inner.requests[3]
+    );
+    assert!(q > baseline.inner.requests[..4].iter().sum::<u64>());
+    let ledger = Arc::clone(&baseline.inner.ledger);
+    drop(complete);
+    assert_eq!(ledger.used.load(Ordering::Acquire), 0);
+    drop(baseline);
+    for limit in [q - 1, q] {
+        crate::schema::instrumentation::reset();
+        let mut control = MetadataPhaseControl::new(None, limit);
+        let mut visited = false;
+        let result = check_complete(
+            Arc::clone(&source),
+            (),
+            CompleteCodec::Null,
+            &mut control,
+            check(),
+            |_, control| {
+                control.at_header();
+                Ok(())
+            },
+            |_, _| {
+                visited = true;
+                Ok(())
+            },
+        );
+        assert!(control.header_seen);
+        let ledger = Arc::clone(&control.inner.ledger);
+        if limit < q {
+            let error = result.unwrap_err();
+            assert!(matches!(
+                error.cause(),
+                CompleteCause::Resource(Reason::Reserve(5))
+            ));
+            assert!(
+                !visited,
+                "one less refuses before ReaderBuilder/Arrow visitation"
+            );
+            assert_eq!(control.inner.requests.len(), 4);
+            let held = ledger.used.load(Ordering::Acquire);
+            assert_eq!(
+                held,
+                control.inner.requests.iter().sum::<u64>() - control.inner.requests[3]
+            );
+            drop(control);
+            assert_eq!(ledger.used.load(Ordering::Acquire), held);
+            drop(error);
+        } else {
+            let complete = result.unwrap();
+            assert!(visited);
+            assert_eq!(complete.observation().rows, 2);
+            drop(control);
+            assert!(ledger.used.load(Ordering::Acquire) > 0);
+            drop(complete);
+        }
         assert_eq!(ledger.used.load(Ordering::Acquire), 0);
     }
 }

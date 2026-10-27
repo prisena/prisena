@@ -315,6 +315,9 @@ pub struct FrozenTableInput {
 
 trait SourceAccess: Send + Sync {
     fn check(&self) -> Result<(), AdapterFailure>;
+    fn native_table_root_label(&self) -> Option<&Path> {
+        None
+    }
     fn bind_current(&self, _: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
         Err(failure("sourceOutsideScope"))
     }
@@ -329,6 +332,9 @@ trait SourceAccess: Send + Sync {
 }
 struct NativeAccess(AdapterSourceAuthority);
 impl SourceAccess for NativeAccess {
+    fn native_table_root_label(&self) -> Option<&Path> {
+        self.0.local_table_root_path()
+    }
     fn bind_current(&self, current: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
         self.0
             .require_same_local_table_target(current)
@@ -398,6 +404,9 @@ fn capture_with_native_observer<const OBSERVE_ACCESS: bool>(
         observer: Arc<dyn Fn() + Send + Sync>,
     }
     impl<const OBSERVE_ACCESS: bool> SourceAccess for ObservedAccess<OBSERVE_ACCESS> {
+        fn native_table_root_label(&self) -> Option<&Path> {
+            self.native.native_table_root_label()
+        }
         fn bind_current(&self, current: &AdapterSourceAuthority) -> Result<(), AdapterFailure> {
             self.native.bind_current(current)
         }
@@ -864,6 +873,14 @@ impl TableInputCapture {
 }
 
 impl FrozenTableInput {
+    /// Borrow the original native table-root label for provenance or pure URL
+    /// geometry. No path is reopened, grant cloned or read authority created.
+    /// Synthetic access has no native label. Current delegation, Job/account
+    /// binding and Required source verification remain separate obligations.
+    pub fn native_table_root_label(&self) -> Option<&Path> {
+        self.access.native_table_root_label()
+    }
+
     /// Validate the fresh Query delegation against the original held native
     /// table target, including real root-FD identity and selected metadata.
     /// This opens/reads no member and creates no descriptor. Synthetic access

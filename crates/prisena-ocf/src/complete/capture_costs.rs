@@ -20,8 +20,17 @@ pub struct HeaderCosts {
     pub indexes: usize,
     pub errors: usize,
 }
-pub(crate) fn header(budget: &OcfOpenBudget) -> Result<HeaderCosts, Overflow> {
-    let h = budget.max_header_bytes;
+pub(crate) fn header(
+    budget: &OcfOpenBudget,
+    exact_source_bytes: u64,
+) -> Result<HeaderCosts, Overflow> {
+    // Complete owns the exact immutable Arc and derives this length itself.
+    // Capture checks every extent against that length before reserve/read;
+    // even an invalid declared Header cannot allocate bytes outside the source.
+    // This narrows payment only: the parser's actual Header cap is unchanged.
+    let h = budget
+        .max_header_bytes
+        .min(usize::try_from(exact_source_bytes).map_err(|_| Overflow)?);
     let json_nodes = mul(budget.max_schema_nodes, 16)?;
     // Distinct owners: Header old+new reserve_exact, current read Vec,
     // retained metadata key/value bytes, schema text copy, codec String.
@@ -38,7 +47,9 @@ pub(crate) fn header(budget: &OcfOpenBudget) -> Result<HeaderCosts, Overflow> {
     // Exact constant-format error sites: Debug UTF8 codec expansion<=6*H,
     // fixed contexts<=256, plus old+new String growth. Cursor<Arc bytes> IO
     // cannot invent an unbounded third-party error string.
-    let errors = vec_bound(256, add(mul(h, 6)?, 256)?, 1)?.old_plus_new_peak_bytes;
+    let errors = vec_bound(256, add(mul(h, 6)?, 256)?, 1)?
+        .old_plus_new_peak_bytes
+        .max(768); // independent fixed errors, including empty/short sources
     Ok(HeaderCosts {
         all: sum(&[buffers, indexes, errors])?,
         buffers,

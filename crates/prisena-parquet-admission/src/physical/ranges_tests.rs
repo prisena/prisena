@@ -26,6 +26,7 @@ struct Ledger {
     held: u64,
     peak: u64,
     checkpoints: usize,
+    reservations: usize,
     cancel_at: Option<usize>,
     limit: Option<u64>,
     fail_next_reservation: bool,
@@ -58,6 +59,7 @@ impl PhysicalControl for Control {
     }
     fn reserve(&mut self, bytes: u64) -> std::result::Result<Self::Permit, Self::Error> {
         let mut ledger = self.0.lock().unwrap();
+        ledger.reservations += 1;
         if std::mem::take(&mut ledger.fail_next_reservation) {
             return Err("original range reservation");
         }
@@ -1394,3 +1396,365 @@ fn captured_actual_eight_mib_boundary_reads_rows_and_one_larger_refuses_before_a
 
 #[path = "int8_tests.rs"]
 mod int8;
+
+#[path = "schema_only_tests.rs"]
+mod schema_only_tests;
+
+#[path = "owned_arrow_batch_tests.rs"]
+mod owned_arrow_batch_tests;
+
+#[path = "flat_owned_tests.rs"]
+mod flat_owned;
+
+#[test]
+fn physical_allocation_ceiling_is_borrowed_footer_geometry_not_decoded_row_evidence() {
+    for empty in [false, true] {
+        let (bytes, _) = if empty {
+            writer_fixture(&[], false, false)
+        } else {
+            writer_fixture(&[&[1, 2], &[3]], false, false)
+        };
+        let mut control = Control::default();
+        let source = Source::whole(bytes);
+        let (range, _) = prepared(source.clone(), RangeLimits::bounded_columns(), &mut control);
+        let expected = if empty { 0 } else { 3 };
+        assert_eq!(range.physical_row_allocation_bound(), Some(expected));
+        assert_eq!(
+            source.column_calls(),
+            0,
+            "the scalar borrow cannot decode data"
+        );
+        let mut reader = range.reader(&[0], 1, control.clone()).unwrap();
+        if !empty {
+            assert!(!reader.is_complete());
+        }
+        for batch in reader.by_ref() {
+            drop(batch.unwrap());
+        }
+        assert!(reader.is_complete());
+        assert_eq!(reader.stats().rows, usize::try_from(expected).unwrap());
+        drop(reader);
+        drop(range);
+        assert_eq!(control.held(), 0);
+    }
+    let (bytes, _) = writer_fixture(&[&[1, 2], &[3]], false, true);
+    let mut control = Control::default();
+    let source = Source::whole(bytes);
+    let (range, _) = prepared(source.clone(), RangeLimits::bounded_columns(), &mut control);
+    assert_eq!(
+        range.physical_row_allocation_bound(),
+        None,
+        "contradictory explicit ordinal refuses this allocation proof"
+    );
+    assert_eq!(source.column_calls(), 0);
+    drop(range);
+    assert_eq!(control.held(), 0);
+}
+
+#[path = "read_metadata_tests.rs"]
+mod read_metadata_tests;
+
+fn footer_evidence_fixture(groups: &[&[i64]]) -> (Arc<[u8]>, ParquetMetaData) {
+    use parquet::data_type::{ByteArray, ByteArrayType};
+
+    let schema = Arc::new(
+        parse_message_type(
+            "message physical_rows { REQUIRED INT64 physical_id = 41; \
+             OPTIONAL BINARY region (STRING) = 42; }",
+        )
+        .unwrap(),
+    );
+    let properties = Arc::new(
+        WriterProperties::builder()
+            .set_created_by("footer-evidence-real-writer".to_owned())
+            .set_writer_version(WriterVersion::PARQUET_1_0)
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_dictionary_enabled(false)
+            .set_statistics_enabled(EnabledStatistics::Chunk)
+            .set_offset_index_disabled(true)
+            .build(),
+    );
+    let mut bytes = Vec::new();
+    let mut writer = SerializedFileWriter::new(&mut bytes, schema, properties).unwrap();
+    for ids in groups {
+        let mut group = writer.next_row_group().unwrap();
+        let mut id = group.next_column().unwrap().unwrap();
+        id.typed::<Int64Type>()
+            .write_batch(ids, None, None)
+            .unwrap();
+        id.close().unwrap();
+        let texts = vec![ByteArray::from("north"); ids.len()];
+        let definitions = vec![1; ids.len()];
+        let mut region = group.next_column().unwrap().unwrap();
+        region
+            .typed::<ByteArrayType>()
+            .write_batch(&texts, Some(&definitions), None)
+            .unwrap();
+        region.close().unwrap();
+        group.close().unwrap();
+    }
+    let metadata = writer.close().unwrap();
+    (bytes.into(), metadata)
+}
+
+#[test]
+fn footer_evidence_borrows_real_schema_and_groups_without_allocation_io_or_payment() {
+    use crate::physical::FooterStatisticsCoverage;
+    use parquet::basic::{CompressionCodec, ConvertedType, LogicalType, Repetition, Type};
+
+    // Fixture creation and the existing checked construction are outside the
+    // measurement epoch. No data reader, schema builder or writer is warmed
+    // as part of a footer_evidence call.
+    let (bytes, original) = footer_evidence_fixture(&[&[10, 20, 30], &[40, 50]]);
+    assert_eq!(original.num_row_groups(), 2);
+    assert!(original.row_group(0).column(0).statistics().is_some());
+    assert!(original.row_group(1).column(1).statistics().is_some());
+    let source = Source::whole(Arc::clone(&bytes));
+    let mut control = Control::default();
+    let (range, dropped) = prepared(source.clone(), RangeLimits::bounded_columns(), &mut control);
+    // This is a private test observation of the actual prepared metadata, not
+    // a new public raw-metadata or statistics accessor.
+    assert!(
+        range
+            .inner
+            .metadata
+            .row_group(0)
+            .column(0)
+            .statistics()
+            .is_none()
+    );
+    let before_io = range.io_stats();
+    let before_calls = source.trace();
+    let before = {
+        let mut ledger = control.0.lock().unwrap();
+        ledger.cancel_at = Some(ledger.checkpoints);
+        ledger.fail_next_reservation = true;
+        (
+            ledger.held,
+            ledger.peak,
+            ledger.checkpoints,
+            ledger.reservations,
+        )
+    };
+    let ((footer, encoded_kinds), allocations) = crate::adversarial::count_allocations(|| {
+        let footer = range.footer_evidence();
+        let mut encoded_kinds = 0;
+        for index in 0..footer.row_group_count() {
+            let group = footer.row_group(index).unwrap();
+            let expected = original.row_group(index);
+            assert_eq!(group.declared_rows(), expected.num_rows());
+            assert_eq!(
+                group.declared_uncompressed_bytes(),
+                expected.total_byte_size()
+            );
+            assert_eq!(
+                group.sum_declared_compressed_bytes(),
+                expected.compressed_size()
+            );
+            assert_eq!(group.ordinal(), expected.ordinal());
+            assert_eq!(group.declared_file_offset(), expected.file_offset());
+            assert_eq!(group.column_count(), 2);
+            for column_index in 0..group.column_count() {
+                let column = group.column(column_index).unwrap();
+                let expected = expected.column(column_index);
+                assert_eq!(column.path(), expected.column_path().parts());
+                assert_eq!(column.physical_type(), expected.column_type());
+                assert_eq!(column.codec(), CompressionCodec::UNCOMPRESSED);
+                for encoding in column.encodings() {
+                    assert!(expected.encodings_mask().is_set(encoding));
+                    encoded_kinds += 1;
+                }
+                assert_eq!(column.declared_values(), expected.num_values());
+                assert_eq!(
+                    column.declared_compressed_bytes(),
+                    expected.compressed_size()
+                );
+                assert_eq!(
+                    column.declared_uncompressed_bytes(),
+                    expected.uncompressed_size()
+                );
+                assert_eq!(
+                    column.declared_data_page_offset(),
+                    expected.data_page_offset()
+                );
+                assert_eq!(column.declared_dictionary_page_offset(), None);
+                assert_eq!(column.declared_metadata_offset(), expected.file_offset());
+                assert_eq!(
+                    column.statistics_coverage(),
+                    FooterStatisticsCoverage::NotCaptured
+                );
+                assert!(group.column(usize::MAX).is_none());
+            }
+        }
+        let schema = footer.schema();
+        assert_eq!(schema.name(), "physical_rows");
+        assert_eq!(schema.physical_type(), None);
+        assert_eq!(schema.repetition(), None);
+        assert_eq!(schema.field_id(), None);
+        assert_eq!(schema.child_count(), 2);
+        let id = schema.child(0).unwrap();
+        assert_eq!(id.name(), "physical_id");
+        assert_eq!(id.physical_type(), Some(Type::INT64));
+        assert_eq!(id.repetition(), Some(Repetition::REQUIRED));
+        assert_eq!(id.field_id(), Some(41));
+        assert_eq!(id.converted_type(), ConvertedType::NONE);
+        assert_eq!(id.logical_type(), None);
+        assert_eq!(id.child_count(), 0);
+        assert!(id.child(0).is_none());
+        let region = schema.child(1).unwrap();
+        assert_eq!(region.name(), "region");
+        assert_eq!(region.physical_type(), Some(Type::BYTE_ARRAY));
+        assert_eq!(region.repetition(), Some(Repetition::OPTIONAL));
+        assert_eq!(region.field_id(), Some(42));
+        assert_eq!(region.converted_type(), ConvertedType::UTF8);
+        assert_eq!(region.logical_type(), Some(&LogicalType::String));
+        assert!(schema.child(2).is_none());
+        assert!(schema.child(usize::MAX).is_none());
+        assert!(footer.row_group(2).is_none());
+        assert!(footer.row_group(usize::MAX).is_none());
+        (footer, encoded_kinds)
+    });
+    assert!(encoded_kinds >= 4);
+    assert_eq!(footer.version(), original.file_metadata().version());
+    assert_eq!(footer.declared_rows(), 5);
+    assert_eq!(footer.created_by(), Some("footer-evidence-real-writer"));
+    assert_eq!(footer.source_length(), bytes.len() as u64);
+    assert_eq!(
+        footer.footer_body_range(),
+        footer_start(&bytes) as u64..bytes.len() as u64 - 8
+    );
+    assert_eq!(
+        footer.schema().child(1).unwrap().name().as_ptr(),
+        range.schema().root_schema().get_fields()[1].name().as_ptr(),
+        "name is borrowed from this original schema, not copied"
+    );
+    assert_eq!(allocations.calls, 0, "{allocations:?}");
+    assert_eq!(allocations.requested_bytes, 0, "{allocations:?}");
+    assert_eq!(allocations.live_requested_bytes, 0, "{allocations:?}");
+    assert_eq!(
+        allocations.unmatched_deallocation_bytes, 0,
+        "{allocations:?}"
+    );
+    assert_eq!(range.io_stats(), before_io);
+    assert_eq!(source.trace(), before_calls);
+    assert_eq!(source.column_calls(), 0);
+    {
+        let ledger = control.0.lock().unwrap();
+        assert_eq!(
+            (
+                ledger.held,
+                ledger.peak,
+                ledger.checkpoints,
+                ledger.reservations
+            ),
+            before
+        );
+        assert!(
+            ledger.fail_next_reservation,
+            "no source/control reserve was attempted"
+        );
+    }
+    assert!(!dropped.load(Ordering::Acquire));
+    drop(range);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
+}
+
+#[test]
+fn footer_evidence_empty_file_preserves_schema_without_inventing_group_or_rows() {
+    let (bytes, original) = footer_evidence_fixture(&[]);
+    let source = Source::whole(Arc::clone(&bytes));
+    let mut control = Control::default();
+    let (range, dropped) = prepared(source.clone(), RangeLimits::bounded_columns(), &mut control);
+    let (summary, allocations) = crate::adversarial::count_allocations(|| {
+        let footer = range.footer_evidence();
+        assert!(footer.row_group(0).is_none());
+        assert!(footer.row_group(usize::MAX).is_none());
+        let schema = footer.schema();
+        assert_eq!(schema.child_count(), 2);
+        assert_eq!(schema.child(0).unwrap().field_id(), Some(41));
+        assert_eq!(schema.child(1).unwrap().field_id(), Some(42));
+        (
+            footer.declared_rows(),
+            footer.row_group_count(),
+            footer.footer_body_range(),
+        )
+    });
+    assert_eq!(
+        summary,
+        (0, 0, footer_start(&bytes) as u64..bytes.len() as u64 - 8)
+    );
+    assert_eq!(original.file_metadata().num_rows(), 0);
+    assert_eq!(allocations.calls, 0, "{allocations:?}");
+    assert_eq!(source.column_calls(), 0);
+    drop(range);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
+}
+
+#[test]
+fn footer_evidence_borrow_remains_under_the_original_last_prepared_owner() {
+    let (bytes, _) = footer_evidence_fixture(&[&[7], &[8, 9]]);
+    let mut control = Control::default();
+    let (range, dropped) = prepared(
+        Source::whole(bytes),
+        RangeLimits::bounded_columns(),
+        &mut control,
+    );
+    let held = control.held();
+    assert!(held > 0);
+    let last = range.clone();
+    drop(range);
+    assert_eq!(control.held(), held);
+    assert!(!dropped.load(Ordering::Acquire));
+    {
+        // Copying the view copies a borrow, not an owner. Every nested string,
+        // path and annotation here remains tied to this same last preparation.
+        let footer = last.footer_evidence();
+        let copy = footer;
+        let group = copy.row_group(1).unwrap();
+        let path = group.column(1).unwrap().path();
+        let annotation = copy.schema().child(1).unwrap().logical_type().unwrap();
+        assert_eq!(path[0], "region");
+        assert_eq!(annotation, &parquet::basic::LogicalType::String);
+        assert_eq!(group.declared_rows(), 2);
+        assert_eq!(control.held(), held);
+        assert!(!dropped.load(Ordering::Acquire));
+    }
+    drop(last);
+    assert!(dropped.load(Ordering::Acquire));
+    assert_eq!(control.held(), 0);
+}
+
+#[test]
+fn footer_evidence_indices_are_local_and_do_not_rebind_another_preparation() {
+    let (first, _) = footer_evidence_fixture(&[&[1, 2, 3], &[4, 5]]);
+    let (second, _) = footer_evidence_fixture(&[]);
+    let mut first_control = Control::default();
+    let mut second_control = Control::default();
+    let (first, first_dropped) = prepared(
+        Source::whole(first),
+        RangeLimits::bounded_columns(),
+        &mut first_control,
+    );
+    let (second, second_dropped) = prepared(
+        Source::whole(second),
+        RangeLimits::bounded_columns(),
+        &mut second_control,
+    );
+    let first_view = first.footer_evidence();
+    let second_view = second.footer_evidence();
+    assert_eq!(first_view.declared_rows(), 5);
+    assert_eq!(second_view.declared_rows(), 0);
+    assert!(first_view.row_group(1).is_some());
+    assert!(second_view.row_group(1).is_none());
+    assert!(first_view.row_group(1).unwrap().column(2).is_none());
+    assert_eq!(second_view.schema().child(0).unwrap().field_id(), Some(41));
+    drop(first);
+    assert!(first_dropped.load(Ordering::Acquire));
+    assert_eq!(first_control.held(), 0);
+    assert!(!second_dropped.load(Ordering::Acquire));
+    drop(second);
+    assert!(second_dropped.load(Ordering::Acquire));
+    assert_eq!(second_control.held(), 0);
+}

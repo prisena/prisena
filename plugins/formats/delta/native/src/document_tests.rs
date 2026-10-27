@@ -76,6 +76,10 @@ fn fixture() -> DeltaInspection {
             operation: None,
             metadata_change: None,
             protocol_change: None,
+            actions: Vec::new(),
+            change_data: Vec::new(),
+            cdf_configuration_change: None,
+            cdf_enabled: prisena_delta::DeltaCdfEnablement::Unknown,
         }],
         active_files: vec![DeltaFile {
             identity: DeltaFileIdentity {
@@ -110,7 +114,7 @@ fn fixture() -> DeltaInspection {
             // Projection uses stats_raw and declared_records, not this tree.
             stats: Some(DeltaJsonValue::null()),
             declared_records: Some(1000),
-            tags: BTreeMap::new(),
+            tags: None,
             base_row_id: None,
             default_row_commit_version: None,
             clustering_provider: None,
@@ -478,7 +482,8 @@ fn checkpoint_fixture() -> DeltaInspection {
     let sidecar: Arc<[u8]> = Arc::from(b"PAR1retained-projection-fixture".as_slice());
     i.recipe=DeltaReplayRecipe {
         base:Some(DeltaCheckpointRecipe {
-            version:8,instance:DeltaCheckpointInstance::Uuid{filename:"00000000000000000008.checkpoint.00000000-0000-0000-0000-000000000001.json".into()},
+            version:8,
+            state: prisena_delta::DeltaCheckpointState {protocol:i.protocol.clone(),metadata:prisena_delta::DeltaMetadataChange{id:i.metadata.id.clone(),schema_string:i.metadata.schema.raw.clone(),partition_columns:i.metadata.partition_columns.clone()},format_provider:i.metadata.format_provider.clone(),format_options:i.metadata.format_options.clone(),configuration:i.metadata.configuration.clone()},instance:DeltaCheckpointInstance::Uuid{filename:"00000000000000000008.checkpoint.00000000-0000-0000-0000-000000000001.json".into()},
             format:DeltaCheckpointFormat::V2Json,
             members:vec![DeltaCheckpointMember{
                 relative_path:"_delta_log/00000000000000000008.checkpoint.00000000-0000-0000-0000-000000000001.json".into(),
@@ -503,7 +508,10 @@ fn checkpoint_fixture() -> DeltaInspection {
     };
     i.active_files[0].origin = base.clone();
     i.active_files[0].added_version = None;
-    i.active_files[0].tags = BTreeMap::from([("long-tag".into(), Some("测".repeat(6000)))]);
+    i.active_files[0].tags = Some(BTreeMap::from([(
+        "long-tag".into(),
+        Some("测".repeat(6000)),
+    )]));
     let mut tail = i.active_files[0].clone();
     tail.identity.path = "tail.parquet".into();
     tail.relative_path = "tail.parquet".into();
@@ -1055,7 +1063,7 @@ fn nullable_partition_and_tag_catalogs_and_complete_values_keep_null_distinct_fr
     ]);
     let mut i = checkpoint_fixture();
     i.active_files[0].partition_values = nullable.clone();
-    i.active_files[0].tags = nullable.clone();
+    i.active_files[0].tags = Some(nullable.clone());
     i.tombstones[0].partition_values = nullable.clone();
     i.tombstones[0].tags = nullable;
     for request in [
@@ -1171,4 +1179,83 @@ fn metadata_nullable_and_json_values_keep_their_actual_type_in_complete_value_pa
             assert_retained_value_type(&value(&i, own(name_request)).unwrap(), "string", name);
         }
     }
+}
+
+#[test]
+fn original_add_tag_declaration_and_retained_audit_distinguish_none_from_some_empty() {
+    let mut i = fixture();
+    i.active_files[0].tags = None;
+    let absent = file(&i, 0).unwrap();
+    assert_eq!(
+        row_value(&absent, "Declared tags"),
+        &Value::absent("not declared or null")
+    );
+    let without = i.semantic_retained_allowance().unwrap();
+    i.active_files[0].tags = Some(BTreeMap::new());
+    let empty = file(&i, 0).unwrap();
+    assert_eq!(row_value(&empty, "Declared tags"), &Value::count(0));
+    // The Vec uses actual DeltaFile Layout in both cases. Only a declared map
+    // adds its documented semantic map envelope; no map is invented for None.
+    assert_eq!(i.semantic_retained_allowance().unwrap() - without, 2048);
+    i.active_files[0].tags = Some(BTreeMap::from([("actual".to_owned(), None)]));
+    let nullable = file(&i, 0).unwrap();
+    assert_eq!(row_value(&nullable, "Declared tags"), &Value::count(1));
+}
+
+#[test]
+fn ordinary_rows_document_additions_are_prior_paid_and_q_minus_one_keeps_original_model() {
+    use crate::row_source::{BoundSources, RowSources};
+    use prisena_capture::{CaptureLimits, CaptureRuntime};
+    let runtime = |bytes| {
+        CaptureRuntime::new(
+            "rows-document-model",
+            CaptureLimits {
+                retained_bytes: 1,
+                accounted_high_water_bytes: bytes,
+                metadata_source_read_bytes: 1,
+                witnessed_subjects: 1,
+                provider_paths: 1,
+                opaque_handles: 1,
+                deadline_millis: 10000,
+                max_blocking_tasks: 1,
+                max_open_subjects: 1,
+            },
+        )
+        .unwrap()
+    };
+    let i = fixture();
+    let rows = RowSources::Bound(BoundSources {
+        adds: vec![],
+        metadata: vec![],
+        deletion_vectors: vec![],
+    });
+    let mut described = overview();
+    let mut document = open(&i, &described);
+    let funding = runtime(1024 * 1024);
+    let payment =
+        crate::document_rows::install(&i, &rows, &mut described, &mut document, &funding, true)
+            .unwrap();
+    let q = funding.progress().working_bytes;
+    assert!(q > 0);
+    assert_eq!(described.query_columns, ["id"]);
+    assert!(
+        document.pages[0].blocks.iter().any(
+            |b| matches!(b,Block::Rows{operation,..}if operation.function_id=="delta.preview")
+        )
+    );
+    drop(document);
+    drop(described);
+    drop(payment);
+    assert_eq!(funding.progress().working_bytes, 0);
+    let mut original = overview();
+    let mut document = open(&i, &original);
+    let unchanged = document.clone();
+    let short = runtime(q - 1);
+    assert!(
+        crate::document_rows::install(&i, &rows, &mut original, &mut document, &short, true)
+            .is_err()
+    );
+    assert_eq!(document, unchanged);
+    assert!(original.query_columns.is_empty());
+    assert_eq!(short.progress().working_bytes, 0);
 }

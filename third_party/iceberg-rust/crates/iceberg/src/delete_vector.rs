@@ -51,6 +51,11 @@ impl DeleteVector {
         DeleteVectorIterator { outer, inner: None }
     }
 
+    /// Test an original physical file position without allocating a selection.
+    pub fn contains(&self, position: u64) -> bool {
+        self.inner.contains(position)
+    }
+
     pub fn insert(&mut self, pos: u64) -> bool {
         self.inner.insert(pos)
     }

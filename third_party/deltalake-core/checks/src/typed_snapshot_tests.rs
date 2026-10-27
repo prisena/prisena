@@ -939,7 +939,15 @@ async fn empty_seed_requires_actual_activity_and_keeps_delta_exec_without_reader
     let input = inputs(&opened, &session, 0).await?;
     assert!(input.adds.is_empty());
     assert_eq!(input.core.metadata().created_time(), None);
+    assert_eq!(
+        input.core.reconciled_seed_file_count(),
+        None,
+        "stock is no process seed"
+    );
     let typed = import(&input, &[], control.clone())?;
+    assert_eq!(typed.reconciled_seed_file_count(), Some(0));
+    assert!(typed.reconciled_seed_path().is_none());
+    assert!(typed.reconciled_seed_child_array_references().is_none());
     let route = Arc::new(SeedContext::new(&opened, control.clone()));
     let (rows, plan) = run(
         &session,

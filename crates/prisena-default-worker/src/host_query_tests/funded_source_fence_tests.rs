@@ -1013,4 +1013,4 @@ fn actual_table_root_release_keeps_original_credit_through_running_and_queued_cl
 }
 
 #[path = "local_live_read_context_tests.rs"]
-mod local_live_read_context;
+pub(in crate::host_query_tests) mod local_live_read_context;

@@ -77,3 +77,22 @@ impl FromIterator<Option<Literal>> for Struct {
         }
     }
 }
+
+
+impl Struct {
+    pub(crate) fn checked_retained_storage(
+        &self,
+        a: &mut crate::spec::checked_records::retained_storage::Audit,
+        d: usize,
+    ) -> Result<(), crate::spec::checked_records::retained_storage::Refusal> {
+        use crate::spec::checked_records::retained_storage::{Refusal, literal};
+        if d > 64 {
+            return Err(Refusal::Depth);
+        }
+        a.vec(&self.fields)?;
+        for value in self.fields.iter().flatten() {
+            literal(value, a, d + 1)?;
+        }
+        Ok(())
+    }
+}

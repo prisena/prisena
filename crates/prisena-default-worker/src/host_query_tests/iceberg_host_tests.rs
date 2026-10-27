@@ -341,6 +341,11 @@ fn last_actual_covered_lease_keeps_metadata_descriptor_and_original_admission_af
 fn exact_explicit_selected_bytes_survive_source_mutation_and_lookup_release() {
     let source = Source::new();
     let hosted = HostedPlugin::start("iceberg");
+    assert_eq!(
+        hosted.describes_function("iceberg.query"),
+        cfg!(feature = "query")
+    );
+    assert!(hosted.describes_function("iceberg.preview"));
     let (session, document) =
         open(&hosted, &source.root, Some(&source.selected()), "selected").unwrap();
     assert!(document.overview.file_size.is_none());
@@ -459,9 +464,9 @@ fn iceberg_spawned_worker_binds_only_explicit_metadata_and_recovers_after_refusa
     let _serialized = super::spawned_worker::one_spawned_worker_at_a_time();
     let source = Source::new();
     let hosted = HostedPlugin::spawn("iceberg");
-    assert!(hosted.live_reads.is_empty());
-    assert!(!hosted.describes_function("iceberg.preview"));
-    assert!(!hosted.describes_function("iceberg.query"));
+    assert_eq!(hosted.live_reads, ["iceberg.physical", "iceberg.preview"]);
+    assert!(hosted.describes_function("iceberg.preview"));
+    assert!(hosted.describes_function("iceberg.query"));
 
     let root_only = open(&hosted, &source.root, None, "spawned-root-only").unwrap_err();
     assert_eq!(state(&root_only), JobState::Failed);
@@ -651,4 +656,12 @@ fn iceberg_spawned_worker_preserves_literal_del_and_c1_bytes_across_raw_windows(
     }
     assert_eq!(recovered, bytes);
     release_spawned_session(&hosted, &session);
+}
+
+#[path = "iceberg_capture_tests.rs"]
+mod complete_capture;
+
+/// Forward only to the existing ordinary writer/source fixture; no native hook.
+pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
+    complete_capture::ordinary_conformance(hosted, function)
 }

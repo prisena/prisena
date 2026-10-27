@@ -26,6 +26,10 @@ fn commit(version: u64) -> DeltaCommit {
         operation: None,
         metadata_change: None,
         protocol_change: None,
+        actions: Vec::new(),
+        change_data: Vec::new(),
+        cdf_configuration_change: None,
+        cdf_enabled: DeltaCdfEnablement::Unknown,
     }
 }
 fn protocol() -> Value {
@@ -303,6 +307,7 @@ fn final_audit_counts_new_actual_capacities_but_not_shared_raw_bodies_or_statist
     let recipe = DeltaReplayRecipe {
         base: Some(DeltaCheckpointRecipe {
             version: 10,
+            state: r.checkpoint_state(&mut Input, &mut meter).unwrap(),
             instance: DeltaCheckpointInstance::Classic,
             format: DeltaCheckpointFormat::V1,
             members: vec![member],
@@ -567,4 +572,63 @@ fn active_path_boundary_checks_charge_work_and_preserve_the_original_stop() {
         r.finish_checkpoint(&mut Stop, &mut meter),
         Err(DeltaError::Input("boundary-stop"))
     ));
+}
+
+#[test]
+fn base_metadata_subset_is_copied_before_tail_changes_with_its_original_invoice() {
+    let budget = DeltaOpenBudget::default();
+    let ledger = WorkingLedger::new(&budget);
+    let mut meter = Meter::new(&budget, &ledger);
+    let mut r = Reducer::new();
+    let mut original = metadata("base-table");
+    original["name"] = json!("base name not part of copied subset");
+    original["configuration"] =
+        json!({"delta.checkpointPolicy":"classic","user.setting":"original"});
+    original["format"]["options"] = json!({"actual":"value"});
+    for (kind, value) in [("protocol", protocol()), ("metaData", original)] {
+        r.apply_checkpoint::<&str>(action(kind, value, cp(), &mut meter), &mut meter)
+            .unwrap();
+    }
+    r.finish_checkpoint(&mut Input, &mut meter).unwrap();
+    let invoice = crate::allowance::checkpoint_state_copy_allowance(
+        r.protocol.as_ref().unwrap(),
+        r.metadata.as_ref().unwrap(),
+    )
+    .unwrap();
+    let before = meter.retained();
+    let state = r.checkpoint_state(&mut Input, &mut meter).unwrap();
+    assert_eq!(meter.retained() - before, invoice);
+    assert_eq!(state.metadata.id, "base-table");
+    assert_eq!(state.format_provider, "parquet");
+    assert_eq!(state.format_options["actual"].as_str(), Some("value"));
+    assert_eq!(
+        state.configuration["user.setting"].as_deref(),
+        Some("original")
+    );
+    let mut tail = commit(11);
+    let mut current = metadata("base-table");
+    current["configuration"] = json!({"user.setting":"tail"});
+    r.apply_json::<&str>(
+        action(
+            "metaData",
+            current,
+            DeltaActionOrigin::Json {
+                version: 11,
+                line: 1,
+            },
+            &mut meter,
+        ),
+        &mut tail,
+        &mut meter,
+    )
+    .unwrap();
+    assert_eq!(
+        state.configuration["user.setting"].as_deref(),
+        Some("original")
+    );
+    assert_eq!(
+        r.metadata.as_ref().unwrap().configuration["user.setting"].as_deref(),
+        Some("tail")
+    );
+    assert_eq!(state.protocol.min_reader_version, 1);
 }

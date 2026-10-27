@@ -555,6 +555,7 @@ pub(super) fn execute_private(
             source: job.source.take(),
             credential: job.credential.take(),
             context: context.clone(),
+            query_job: None,
             task_context: actual.task_context,
             query_runtime: actual.runtime,
         },

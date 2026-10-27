@@ -104,7 +104,8 @@ pub mod native_layout;
 mod read_context;
 mod table_provider;
 pub use read_context::{
-    DeltaFileSource, DeltaFileSourceRequest, DeltaMetadataActivity, DeltaReadContext,
+    DeltaBatchProjectionPayment, DeltaDeletionVectorReadMode, DeltaDvMaskView, DeltaFileSource,
+    DeltaFileSourceRequest, DeltaInputBatchPolicy, DeltaMetadataActivity, DeltaReadContext,
 };
 pub(crate) mod utils;
 

@@ -53,6 +53,12 @@ impl<T: Debug + Send + Sync + 'static> ReconciledSnapshotReservation for T {}
 
 /// One process-local, already funded caller; no executor, store or SDK here.
 pub trait ReconciledSnapshotControl: Debug + Send + Sync + 'static {
+    /// Authenticate a DV-bearing original Add against the same caller's
+    /// immutable admitted inventory. This confirms metadata identity only;
+    /// external bytes/mask construction remain the actual execution's W.
+    fn admit_original_deletion_vector(&self, _index: usize, _add: &Add) -> DeltaResult<()> {
+        Err(refused("original checked DV descriptor admission required"))
+    }
     /// Preserve this caller's original cancellation/deadline/source failure.
     fn checkpoint(&self) -> DeltaResult<()>;
     /// Optional allocation observation around only the fixed, source-free
@@ -93,6 +99,12 @@ fn plus(value: &mut usize, n: usize) -> DeltaResult<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum OriginalProfile {
+    NoDv,
+    ExecutionDv,
+    MappedNoDv,
+}
 impl Snapshot {
     /// Import an already reconciled COMPLETE active inventory at exactly V.
     ///
@@ -116,6 +128,75 @@ impl Snapshot {
         metadata: &Metadata,
         active_adds: &[Add],
         control: Arc<dyn ReconciledSnapshotControl>,
+    ) -> DeltaResult<Self> {
+        Self::try_from_reconciled_profile(
+            table_root,
+            version,
+            log_segment,
+            protocol,
+            metadata,
+            active_adds,
+            control,
+            OriginalProfile::NoDv,
+        )
+    }
+    /// Import the genuine original DV descriptors without reading or decoding
+    /// their payload. Every descriptor additionally needs the original control's
+    /// admission; physical execution must use the checked original-W context.
+    /// No stats/pruning/default engine/source authority is introduced here.
+    pub fn try_from_reconciled_execution_dv(
+        table_root: &Url,
+        version: Version,
+        log_segment: &LogSegment,
+        protocol: &Protocol,
+        metadata: &Metadata,
+        active_adds: &[Add],
+        control: Arc<dyn ReconciledSnapshotControl>,
+    ) -> DeltaResult<Self> {
+        Self::try_from_reconciled_profile(
+            table_root,
+            version,
+            log_segment,
+            protocol,
+            metadata,
+            active_adds,
+            control,
+            OriginalProfile::ExecutionDv,
+        )
+    }
+    /// Separate original-input flat column-mapped NoDV import. The genuine
+    /// schemaString/configuration are interpreted by original TableConfiguration;
+    /// physical file identity, metadata ownership and execution remain caller
+    /// obligations. No stats, default reader, DV or new source is admitted.
+    pub fn try_from_reconciled_mapped_no_dv(
+        table_root: &Url,
+        version: Version,
+        log_segment: &LogSegment,
+        protocol: &Protocol,
+        metadata: &Metadata,
+        active_adds: &[Add],
+        control: Arc<dyn ReconciledSnapshotControl>,
+    ) -> DeltaResult<Self> {
+        Self::try_from_reconciled_profile(
+            table_root,
+            version,
+            log_segment,
+            protocol,
+            metadata,
+            active_adds,
+            control,
+            OriginalProfile::MappedNoDv,
+        )
+    }
+    fn try_from_reconciled_profile(
+        table_root: &Url,
+        version: Version,
+        log_segment: &LogSegment,
+        protocol: &Protocol,
+        metadata: &Metadata,
+        active_adds: &[Add],
+        control: Arc<dyn ReconciledSnapshotControl>,
+        profile: OriginalProfile,
     ) -> DeltaResult<Self> {
         control.checkpoint()?;
         if table_root.query().is_some()
@@ -158,8 +239,64 @@ impl Snapshot {
                         )
                     })
             });
-        if !legacy && !v2 {
+        let dv = matches!(profile, OriginalProfile::ExecutionDv)
+            && protocol.min_reader_version() == 3
+            && protocol.min_writer_version() == 7
+            && protocol.reader_features().is_some_and(|features| {
+                features.contains(&TableFeature::DeletionVectors)
+                    && features.iter().all(|f| {
+                        matches!(
+                            f,
+                            TableFeature::DeletionVectors | TableFeature::V2Checkpoint
+                        )
+                    })
+            })
+            && protocol.writer_features().is_some_and(|features| {
+                features.contains(&TableFeature::DeletionVectors)
+                    && features.iter().all(|f| {
+                        matches!(
+                            f,
+                            TableFeature::DeletionVectors
+                                | TableFeature::V2Checkpoint
+                                | TableFeature::DomainMetadata
+                        )
+                    })
+            });
+        let mapped = matches!(profile, OriginalProfile::MappedNoDv)
+            && ((protocol.min_reader_version() == 2
+                && protocol.min_writer_version() == 5
+                && protocol.reader_features().is_none()
+                && protocol.writer_features().is_none())
+                || (protocol.min_reader_version() == 3
+                    && protocol.min_writer_version() == 7
+                    && protocol.reader_features().is_some_and(|features| {
+                        features.contains(&TableFeature::ColumnMapping)
+                            && features.iter().all(|f| {
+                                matches!(
+                                    f,
+                                    TableFeature::ColumnMapping | TableFeature::V2Checkpoint
+                                )
+                            })
+                    })
+                    && protocol.writer_features().is_some_and(|features| {
+                        features.contains(&TableFeature::ColumnMapping)
+                            && features.iter().all(|f| {
+                                matches!(
+                                    f,
+                                    TableFeature::ColumnMapping
+                                        | TableFeature::V2Checkpoint
+                                        | TableFeature::DomainMetadata
+                                )
+                            })
+                    })));
+        if matches!(profile, OriginalProfile::MappedNoDv) && !mapped {
+            return Err(refused("mapped NoDV protocol profile"));
+        }
+        if matches!(profile, OriginalProfile::NoDv) && !legacy && !v2 {
             return Err(refused("NoDV protocol profile"));
+        }
+        if matches!(profile, OriginalProfile::ExecutionDv) && !dv {
+            return Err(refused("original execution DV protocol profile"));
         }
         let mut layout = ReconciledSnapshotLayout {
             active_adds: active_adds.len(),
@@ -219,8 +356,18 @@ impl Snapshot {
             plus(&mut layout.declared_string_bytes, value.len())?;
             let accepted = match key.as_str() {
                 "delta.appendOnly" => matches!(value.as_str(), "true" | "false"),
-                "delta.enableChangeDataFeed" | "delta.enableDeletionVectors" => value == "false",
-                "delta.columnMapping.mode" => value == "none",
+                "delta.enableChangeDataFeed" => value == "false",
+                "delta.enableDeletionVectors" => value == "false" || dv && value == "true",
+                "delta.columnMapping.mode" => {
+                    if mapped {
+                        matches!(value.as_str(), "name" | "id")
+                    } else {
+                        value == "none"
+                    }
+                }
+                "delta.columnMapping.maxColumnId" if mapped => {
+                    value.parse::<i32>().is_ok_and(|n| n > 0)
+                }
                 "delta.checkpointPolicy" => matches!(value.as_str(), "classic" | "v2"),
                 "delta.checkpoint.writeStatsAsStruct" | "delta.checkpoint.writeStatsAsJson" => {
                     matches!(value.as_str(), "true" | "false")
@@ -246,7 +393,7 @@ impl Snapshot {
                 || active_adds[..index]
                     .iter()
                     .any(|previous| previous.path == add.path)
-                || add.deletion_vector.is_some()
+                || add.deletion_vector.is_some() && !dv
                 || add.base_row_id.is_some()
                 || add.default_row_commit_version.is_some()
                 || add.clustering_provider.is_some()
@@ -254,12 +401,42 @@ impl Snapshot {
                 return Err(refused("active Add identity/NoDV profile"));
             }
             if add.partition_values.len() != metadata.partition_columns().len()
-                || add
-                    .partition_values
-                    .keys()
-                    .any(|key| !metadata.partition_columns().contains(key))
+                || !mapped
+                    && add
+                        .partition_values
+                        .keys()
+                        .any(|key| !metadata.partition_columns().contains(key))
             {
                 return Err(refused("complete partition key set"));
+            }
+            if let Some(vector) = &add.deletion_vector {
+                // Original typed fields, never a normalized/deleted descriptor.
+                // Binary framing/cardinality/highest validation precedes the
+                // official decoder later under actual execution W.
+                if vector.size_in_bytes < 12
+                    || vector.cardinality < 0
+                    || vector.offset.is_some_and(|n| n < 1)
+                    || matches!(
+                        vector.storage_type,
+                        crate::kernel::models::actions::StorageType::AbsolutePath
+                    )
+                    || matches!(
+                        vector.storage_type,
+                        crate::kernel::models::actions::StorageType::Inline
+                    ) && vector.offset.is_some()
+                    || matches!(
+                        vector.storage_type,
+                        crate::kernel::models::actions::StorageType::UuidRelativePath
+                    ) && vector.offset.is_none()
+                {
+                    return Err(refused("finite original execution DV descriptor"));
+                }
+                control.admit_original_deletion_vector(index, add)?;
+                plus(
+                    &mut layout.declared_string_bytes,
+                    vector.path_or_inline_dv.len(),
+                )?;
+                plus(&mut layout.declared_string_bytes, 1)?;
             }
             plus(&mut layout.declared_string_bytes, add.path.len())?;
             if let Some(stats) = &add.stats {
@@ -342,9 +519,19 @@ impl Snapshot {
             || schema.fields().len() > 512
             || schema.fields().any(|f| {
                 !matches!(f.data_type, DataType::Primitive(_))
-                    || f.metadata
-                        .keys()
-                        .any(|key| key.starts_with("delta.columnMapping."))
+                    || if mapped {
+                        f.metadata.len() != 2
+                            || f.metadata.keys().any(|key| {
+                                !matches!(
+                                    key.as_str(),
+                                    "delta.columnMapping.id" | "delta.columnMapping.physicalName"
+                                )
+                            })
+                    } else {
+                        f.metadata
+                            .keys()
+                            .any(|key| key.starts_with("delta.columnMapping."))
+                    }
             })
         {
             return Err(refused("flat primitive metadata profile"));
@@ -355,6 +542,21 @@ impl Snapshot {
                 .is_none_or(|f| f.data_type != DataType::STRING)
             {
                 return Err(refused("string partition profile"));
+            }
+        }
+        if mapped {
+            // Partition map keys are the genuine physical names. Resolve via
+            // original configured schema, never by logical-name substitution.
+            for add in active_adds {
+                if add.partition_values.keys().any(|key| {
+                    !metadata.partition_columns().iter().any(|logical| {
+                        schema.field(logical).is_some_and(|field| {
+                            field.physical_name(configuration.column_mapping_mode()) == key
+                        })
+                    })
+                }) {
+                    return Err(refused("complete physical partition key set"));
+                }
             }
         }
         control.checkpoint()?;
@@ -446,6 +648,49 @@ impl Snapshot {
         (paths.len() == 1).then(|| paths.value(0))
     }
 
+    /// Borrow one original canonical seed path by its row ordinal. This does
+    /// not clone, replay, scan, construct a URL, or grant source authority.
+    /// A caller must independently match its held Add and real scan identity.
+    #[doc(hidden)]
+    pub fn reconciled_seed_path_at(&self, mut index: usize) -> Option<&str> {
+        self.reconciled.as_ref()?;
+        let files = self.materialized_files()?;
+        for batch in files.batches.iter() {
+            let paths = batch
+                .column_by_name("path")?
+                .as_any()
+                .downcast_ref::<arrow_array::StringArray>()?;
+            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
+                return None;
+            }
+            if index < paths.len() {
+                return Some(paths.value(index));
+            }
+            index = index.checked_sub(paths.len())?;
+        }
+        None
+    }
+
+    /// Borrow-only cardinality of the complete process-local reconciled seed.
+    /// Some(0) distinguishes its genuine empty batch list from a missing seed
+    /// or stock Snapshot. No Stats, array/owner clone, scan or source grant is
+    /// used; callers still bind the original admission and fixed source recipe.
+    #[doc(hidden)]
+    pub fn reconciled_seed_file_count(&self) -> Option<usize> {
+        self.reconciled.as_ref()?;
+        let files = self.materialized_files()?;
+        files.batches.iter().try_fold(0usize, |count, batch| {
+            let paths = batch
+                .column_by_name("path")?
+                .as_any()
+                .downcast_ref::<arrow_array::StringArray>()?;
+            if paths.null_count() != 0 || paths.len() != batch.num_rows() {
+                return None;
+            }
+            count.checked_add(paths.len())
+        })
+    }
+
     pub(crate) fn reconciled_no_stats(&self) -> bool {
         self.reconciled.is_some()
     }
@@ -472,7 +717,34 @@ fn scan_value(field: &StructField, add: &Add) -> DeltaResult<Scalar> {
             .clone()
             .map(Scalar::String)
             .unwrap_or_else(|| Scalar::Null(field.data_type.clone())),
-        "deletionVector" => Scalar::Null(field.data_type.clone()),
+        "deletionVector" => match &add.deletion_vector {
+            None => Scalar::Null(field.data_type.clone()),
+            Some(vector) => {
+                let DataType::Struct(fields) = &field.data_type else {
+                    return Err(refused("canonical DV schema changed"));
+                };
+                let values = fields
+                    .fields()
+                    .map(|nested| match nested.name.as_str() {
+                        "storageType" => {
+                            Ok(Scalar::String(vector.storage_type.as_ref().to_owned()))
+                        }
+                        "pathOrInlineDv" => Ok(Scalar::String(vector.path_or_inline_dv.clone())),
+                        "offset" => Ok(vector
+                            .offset
+                            .map(Scalar::Integer)
+                            .unwrap_or_else(|| Scalar::Null(nested.data_type.clone()))),
+                        "sizeInBytes" => Ok(Scalar::Integer(vector.size_in_bytes)),
+                        "cardinality" => Ok(Scalar::Long(vector.cardinality)),
+                        _ => Err(refused("canonical DV field changed")),
+                    })
+                    .collect::<DeltaResult<Vec<_>>>()?;
+                Scalar::Struct(StructData::try_new(
+                    fields.fields().cloned().collect(),
+                    values,
+                )?)
+            }
+        },
         "fileConstantValues" => {
             let DataType::Struct(fields) = &field.data_type else {
                 return Err(refused("canonical constants schema changed"));

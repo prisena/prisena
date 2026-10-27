@@ -63,24 +63,42 @@ pub(super) enum DvExecutionState {
         /// Object store and metadata for each child file ID.
         physical_file_identities: Arc<super::PhysicalFileIdentityMap>,
     },
+    /// Same physical guards, with mask ownership on each original input's W.
+    OriginalExecution {
+        entries: Arc<HashMap<String, DeletionVectorEntry>>,
+        physical_file_identities: Arc<super::PhysicalFileIdentityMap>,
+        files: Arc<HashSet<String>>,
+    },
 }
 
 impl DvExecutionState {
     fn is_present(&self) -> bool {
-        matches!(self, Self::Physical { .. })
+        matches!(self, Self::Physical { .. } | Self::OriginalExecution { .. })
     }
 
     fn entries(&self) -> Option<&Arc<HashMap<String, DeletionVectorEntry>>> {
         match self {
             Self::NotPresent => None,
-            Self::Physical { entries, .. } => Some(entries),
+            Self::Physical { entries, .. } | Self::OriginalExecution { entries, .. } => {
+                Some(entries)
+            }
         }
     }
 
+    fn execution_files(&self) -> Option<&Arc<HashSet<String>>> {
+        match self {
+            Self::OriginalExecution { files, .. } => Some(files),
+            _ => None,
+        }
+    }
     fn physical_file_identities(&self) -> Option<&super::PhysicalFileIdentityMap> {
         match self {
             Self::NotPresent => None,
             Self::Physical {
+                physical_file_identities,
+                ..
+            }
+            | Self::OriginalExecution {
                 physical_file_identities,
                 ..
             } => Some(physical_file_identities),
@@ -171,6 +189,19 @@ fn plan_properties(
 }
 
 impl DeltaScanExec {
+    /// Borrow the exact physical input used by this node, without cloning an
+    /// Arc or children Vec. Inspection alone authenticates no source/receipt.
+    pub fn input(&self) -> &Arc<dyn ExecutionPlan> {
+        &self.input
+    }
+    fn preserves_original_batches(&self) -> bool {
+        self.read_context.as_ref().is_some_and(|context| {
+            matches!(
+                context.input_batch_policy(),
+                crate::delta_datafusion::DeltaInputBatchPolicy::PreserveOriginalBatches
+            )
+        })
+    }
     pub(super) fn new(
         scan_plan: Arc<KernelScanPlan>,
         input: Arc<dyn ExecutionPlan>,
@@ -267,12 +298,10 @@ impl DeltaScanExec {
         let scalar = |v: &Precision<ScalarValue>| match v {
             Precision::Absent => Ok(0),
             Precision::Exact(ScalarValue::Utf8(v)) | Precision::Inexact(ScalarValue::Utf8(v)) => {
-                let n = v.as_ref().map_or(0, String::len);
-                if n > 64 {
-                    Err(NativeLayoutError::Profile)
-                } else {
-                    Ok(n)
-                }
+                // String::clone requests its current UTF-8 length. This is
+                // the actual held statistic, counted before Self::clone, not a
+                // field-name bound or a fixed allowance for partition values.
+                Ok(v.as_ref().map_or(0, String::len))
             }
             _ => Err(NativeLayoutError::Profile),
         };
@@ -300,6 +329,109 @@ impl DeltaScanExec {
             // constraints/equality/order collections: no separate allocation.
         }
         Ok(n)
+    }
+
+    /// Requested storage for this plan's sealed NoDV stream prefix. The
+    /// ordinal comes from the checked caller's actual execution admission,
+    /// not a supplied partition count or a replacement Task. It bounds the
+    /// shared metrics Vec even across optimizer clones of this same plan.
+    pub fn native_execution_parts(
+        &self,
+        ordinal: usize,
+    ) -> std::result::Result<
+        crate::delta_datafusion::native_layout::NativeExecutionParts,
+        crate::delta_datafusion::native_layout::NativeLayoutError,
+    > {
+        use crate::delta_datafusion::native_layout::NativeLayoutError;
+        if self.has_deletion_vectors()
+            || self.file_pruner.is_some()
+            || self.file_id_column.is_some()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        self.native_execution_prefix_parts(ordinal)
+    }
+
+    /// The same stream-construction prefix for the already selected original
+    /// execution DV path. This is a pure price, never source/mask/Task authority.
+    /// Original masks and physical-row positions keep their separate caller W;
+    /// the metadata maps/marker set keep their original planning payment.
+    pub fn native_original_execution_dv_parts(
+        &self,
+        ordinal: usize,
+    ) -> std::result::Result<
+        crate::delta_datafusion::native_layout::NativeExecutionParts,
+        crate::delta_datafusion::native_layout::NativeLayoutError,
+    > {
+        use crate::delta_datafusion::native_layout::NativeLayoutError;
+        // The held table can contain a DV while this actual selected scan does
+        // not. Reuse the existing NoDV quote and its complete guard verbatim;
+        // never reinterpret a stock Physical state as original execution.
+        if matches!(&self.dv_state, DvExecutionState::NotPresent) {
+            return self.native_execution_parts(ordinal);
+        }
+        let DvExecutionState::OriginalExecution { entries, files, .. } = &self.dv_state else {
+            return Err(NativeLayoutError::Profile);
+        };
+        // Only core's deferred-mask state is priced here. Stock materialized
+        // masks, public file IDs, retained merge ordinals and pruners are not
+        // admitted by sharing this prefix. Never invoke a caller trait in a
+        // supposedly pure quote; actual source/Task checks remain its caller's.
+        if self.read_context.is_none()
+            || files.is_empty()
+            || files.iter().any(|id| !entries.contains_key(id))
+            || entries
+                .values()
+                .any(|entry| entry.keep_mask.is_some() || entry.row_count.is_some())
+            || self.file_pruner.is_some()
+            || self.file_id_column.is_some()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
+        {
+            return Err(NativeLayoutError::Profile);
+        }
+        self.native_execution_prefix_parts(ordinal)
+    }
+
+    fn native_execution_prefix_parts(
+        &self,
+        ordinal: usize,
+    ) -> std::result::Result<
+        crate::delta_datafusion::native_layout::NativeExecutionParts,
+        crate::delta_datafusion::native_layout::NativeLayoutError,
+    > {
+        use crate::delta_datafusion::native_layout::{
+            NativeExecutionParts, NativeLayoutError, arc_bytes, core_controls,
+            native_execution_metric_parts,
+        };
+        use datafusion_physical_expr_adapter::DefaultPhysicalExprAdapterFactory;
+        let [metric_records, metric_slots] = native_execution_metric_parts(ordinal)?;
+        // BatchAdapterFactory::new first allocates its default ZST factory;
+        // with_adapter_factory replaces it with the Delta ZST factory. Both
+        // ArcInner requests exist even though their payload types are empty.
+        let schema_factories = arc_bytes::<DefaultPhysicalExprAdapterFactory>()?
+            .checked_add(arc_bytes::<DeltaPhysicalExprAdapterFactory>()?)
+            .ok_or(NativeLayoutError::Arithmetic)?;
+        let mut parts = NativeExecutionParts {
+            stream_box: core_controls()?.exec_stream_box,
+            file_id_string: self.input_file_id_column.len(),
+            metric_records,
+            metric_slots,
+            schema_factories,
+            total: 0,
+        };
+        parts.total = [
+            parts.stream_box,
+            parts.file_id_string,
+            parts.metric_records,
+            parts.metric_slots,
+            parts.schema_factories,
+        ]
+        .into_iter()
+        .try_fold(0usize, |sum, term| {
+            sum.checked_add(term).ok_or(NativeLayoutError::Arithmetic)
+        })?;
+        Ok(parts)
     }
 
     fn has_deletion_vectors(&self) -> bool {
@@ -551,11 +683,14 @@ impl ExecutionPlan for DeltaScanExec {
     }
 
     fn input_distribution_requirements(&self) -> InputDistributionRequirements {
-        if self.scan_plan.contract.retained_row_index_field().is_some()
+        if self.preserves_original_batches()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
             || self.has_deletion_vectors()
         {
-            // DeltaScanExec requires one stream to preserve physical row order for retained row
-            // indexes. DV scans also use one stream.
+            // Original source receipt buffers must reach the format transform
+            // without an intervening copying/merging repartition. The default
+            // benefits_from_input_partitioning derives false from SinglePartition.
+            // Retained row indexes and DV scans keep their existing constraint.
             InputDistributionRequirements::new(vec![Distribution::SinglePartition])
         } else {
             InputDistributionRequirements::new(vec![Distribution::UnspecifiedDistribution])
@@ -609,11 +744,14 @@ impl ExecutionPlan for DeltaScanExec {
         target_partitions: usize,
         config: &ConfigOptions,
     ) -> Result<Option<Arc<dyn ExecutionPlan>>> {
-        if self.scan_plan.contract.retained_row_index_field().is_some()
+        if self.preserves_original_batches()
+            || self.scan_plan.contract.retained_row_index_field().is_some()
             || self.has_deletion_vectors()
         {
-            // A DeltaScanStream stores row ordinals for one execution partition.
-            // DataFusion can split a file across streams after repartitioning.
+            // A checked source receipt is not recreated by file splitting or
+            // rebatching. Generic query repartition may occur above this format
+            // node after its original ownership-preserving transformation.
+            // Retained row ordinal and DV callers keep their existing behavior.
             return Ok(None);
         }
 
@@ -635,7 +773,7 @@ impl ExecutionPlan for DeltaScanExec {
         checkpoint(self.read_context.as_ref())?;
         if let Some(read_context) = &self.read_context {
             read_context.validate_execution(context.as_ref())?;
-            read_context.bind_execution_task(&context)?;
+            read_context.before_execution(self, &context)?;
         }
         // The exact actual task, not a replacement from planning Session,
         // covers delayed FileOpener callbacks for this complete execution.
@@ -684,6 +822,7 @@ impl ExecutionPlan for DeltaScanExec {
             baseline_metrics: BaselineMetrics::new(&self.metrics, partition),
             transforms: Arc::clone(&self.transforms),
             entries: self.dv_state.entries().cloned(),
+            execution_dv_files: self.dv_state.execution_files().cloned(),
             public_file_ids: Arc::clone(&self.public_file_ids),
             input_file_id_column: self.input_file_id_column.clone(),
             file_id_column: self.file_id_column.clone(),
@@ -842,6 +981,7 @@ struct DeltaScanStream {
     transforms: Arc<HashMap<String, ExpressionRef>>,
     /// DV masks and Parquet row counts by scan file ID.
     entries: Option<Arc<HashMap<String, DeletionVectorEntry>>>,
+    execution_dv_files: Option<Arc<HashSet<String>>>,
     /// Public file paths keyed by compact scan file id.
     public_file_ids: Arc<super::PublicFileIdMap>,
     /// File id column name carried by the input batches for per file correlation.
@@ -867,6 +1007,26 @@ struct DeltaScanStream {
 
 impl DeltaScanStream {
     fn batch_project(&mut self, batch: RecordBatch) -> Result<Vec<RecordBatch>> {
+        let payment = match &self.read_context {
+            Some(context) => context.before_batch_projection(
+                &batch,
+                &self.input_file_id_column,
+                &self.schema(),
+            )?,
+            None => None,
+        };
+        let result = self.batch_project_inner(batch, payment.as_deref());
+        match payment {
+            Some(payment) => payment.complete(result),
+            None => result,
+        }
+    }
+
+    fn batch_project_inner(
+        &mut self,
+        batch: RecordBatch,
+        payment: Option<&dyn crate::delta_datafusion::DeltaBatchProjectionPayment>,
+    ) -> Result<Vec<RecordBatch>> {
         // Clone the metric so the timer guard does not immutably borrow `self`,
         // which would conflict with the `&mut self` calls below.
         let elapsed = self.baseline_metrics.elapsed_compute().clone();
@@ -881,7 +1041,7 @@ impl DeltaScanStream {
 
         let mut results = Vec::with_capacity(file_runs.len());
         for (file_id, slice) in file_runs {
-            results.push(self.batch_project_single_file(slice, file_id, file_id_idx)?);
+            results.push(self.batch_project_single_file(slice, file_id, file_id_idx, payment)?);
         }
         Ok(results)
     }
@@ -891,13 +1051,44 @@ impl DeltaScanStream {
         batch: RecordBatch,
         file_id: String,
         mut file_id_idx: usize,
+        payment: Option<&dyn crate::delta_datafusion::DeltaBatchProjectionPayment>,
     ) -> Result<RecordBatch> {
         let mut batch = if let Some(entries) = &self.entries {
             let entry = entries.get(&file_id).ok_or_else(|| {
                 DataFusionError::Execution(format!("unknown compact file id '{file_id}'"))
             })?;
             let position_idx = batch.schema().index_of(super::PHYSICAL_POSITION_COLUMN)?;
-            let mut filtered = if let Some(mask) = &entry.keep_mask {
+            let execution_mask = if self
+                .execution_dv_files
+                .as_ref()
+                .is_some_and(|files| files.contains(&file_id))
+            {
+                let view = payment
+                    .ok_or_else(|| {
+                        internal_datafusion_err!("original execution DV has no paid input receipt")
+                    })?
+                    .checked_deletion_vector(&file_id)?
+                    .ok_or_else(|| {
+                        internal_datafusion_err!(
+                            "original execution DV has no matching original mask"
+                        )
+                    })?;
+                if view.keep_mask.len() as u64 > view.physical_rows_allocation_bound {
+                    return exec_err!("original DV mask exceeds its checked allocation bound");
+                }
+                Some(view)
+            } else {
+                None
+            };
+            let mask = execution_mask
+                .as_ref()
+                .map(|view| view.keep_mask)
+                .or(entry.keep_mask.as_deref());
+            let row_bound = execution_mask
+                .as_ref()
+                .map(|view| view.physical_rows_allocation_bound)
+                .or(entry.row_count);
+            let mut filtered = if let Some(mask) = mask {
                 let positions = batch
                     .column(position_idx)
                     .as_any()
@@ -914,7 +1105,7 @@ impl DeltaScanStream {
                         let position = u64::try_from(position).map_err(|_| {
                             DataFusionError::Execution("negative physical row position".into())
                         })?;
-                        if entry.row_count.is_some_and(|count| position >= count) {
+                        if row_bound.is_some_and(|count| position >= count) {
                             return exec_err!(
                                 "physical row position {position} exceeds file bounds"
                             );
@@ -942,7 +1133,16 @@ impl DeltaScanStream {
         };
         batch.remove_column(file_id_idx);
 
-        let result = if let Some(transform) = self.transforms.get(&file_id) {
+        // Checked COUNT carries real decoded cardinality after removing the
+        // synthetic ID. With no input or target fields there is nothing to
+        // rename/insert; kernel apply_schema's StructArray::try_new cannot
+        // construct an empty-field struct with a preserved row count.
+        let empty_checked_projection = self.read_context.is_some()
+            && batch.num_columns() == 0
+            && matches!(&self.kernel_type, KernelDataType::Struct(fields) if fields.fields().next().is_none());
+        let result = if empty_checked_projection {
+            batch
+        } else if let Some(transform) = self.transforms.get(&file_id) {
             let evaluator = ARROW_HANDLER
                 .new_expression_evaluator(
                     self.scan_plan.scan.physical_schema().clone(),
@@ -3044,6 +3244,7 @@ mod tests {
             baseline_metrics: BaselineMetrics::new(&ExecutionPlanMetricsSet::new(), 0),
             transforms: Arc::new(HashMap::new()),
             entries,
+            execution_dv_files: None,
             public_file_ids: Arc::new(public_file_ids),
             input_file_id_column,
             file_id_column,

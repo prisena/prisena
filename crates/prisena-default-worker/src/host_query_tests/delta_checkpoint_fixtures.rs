@@ -246,7 +246,10 @@ fn json_lines(actions: &[Json]) -> Vec<u8> {
             .collect::<Vec<_>>(),
     )
 }
-pub(super) fn checkpoint_bytes(actions: &[Json], compression: Compression) -> Vec<u8> {
+pub(in crate::host_query_tests) fn checkpoint_bytes(
+    actions: &[Json],
+    compression: Compression,
+) -> Vec<u8> {
     let actions = actions
         .iter()
         .cloned()

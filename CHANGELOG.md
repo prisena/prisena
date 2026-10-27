@@ -6,6 +6,27 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record the owner-approved separate ordinary/GSS DataNode listener boundary
+  in [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md). Ordinary
+  Hadoop legacy compatibility stays on its stock endpoint; Prisena keeps20-only
+  dual privacy, explicit mapped endpoints and no fallback. The new GSS listener,
+  shared server resources, coexistence and native application remain unimplemented.
+
+- Revalidate Iceberg dependency compatibility at exact main2e source7c with new
+  application, four independent-mode and artifact gates,11 compatibility tests
+  and fresh scoped native checks on the newly bound Saved app. Preserve earlier
+  failed/partial results and record the separate Avro First rows Document
+  supplement; minimum Raw scrolling remains unobserved. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#main2e-synchronization-verification--2026-10-27).
+
+- Complete Iceberg dependency compatibility after source8d synchronization with
+  main: retain both parent identity/edge sets, execute the full affected matrix,
+  qualify new source/artifacts/backend, and verify the new ordinary app through
+  confined tests and fresh five-format/cancel/revision/appearance/minimum-window/
+  resource-release/normal-Quit checks. Closed unchanged harness results retain
+  explicit original-source equivalence. This does not enable table rows;
+  [exact verification](docs/research/iceberg-application-dependency-selection-20261025.md#post-synchronization-verification--2026-10-26).
+
 - Implement the finite normal-entry Paimon PK Query route: typed-partition MOR,
   one BIGINT user sequence and admitted field-ID mappings, plus the narrower
   unpartitioned/internal-sequence/same-Schema standard-DV subset. The current
@@ -13,8 +34,9 @@ interfaces are still experimental.
   checks pass at that checkpoint. Source `171b9dab` passes native unit/strict in both
   modes and the full in-process Paimon Worker namespace; fresh ordinary Worker,
   confined-child and paired native checks remain pending. Private predecessor Native89/Worker24
-  results are not transferred. Preview remains
-  None and Parquet remains the only default product. See the
+  results are not transferred. The ordinary Preview source candidate now
+  declares one512 MiB/K1 local profile; its combined-source Worker/native gates
+  remain pending. Parquet remains the only default product. See the
   [source-bound status](docs/research/paimon-production-pk-query-verification-20261027.md).
 
 - Paimon P4 intermediate: implement finite fixed-Snapshot append Query with
@@ -117,6 +139,59 @@ interfaces are still experimental.
   through incremental PRs. The scope decision and execution plan add no
   application capability or dependency; writes and Generate remain excluded.
 
+- Prepare normal Iceberg same-capture row descriptors, generic Document Rows and
+  selected-schema hints, ordinary registered read-only SQL and actual central-
+  Task bounded Preview. Reuse the original provider/Plan/source P/W/guard/final
+  Required and shared funded direct Rows/result-receiver paths. New source and
+  genuine generated-factory/row/null/count/recovery/cleanup tests are uncompiled/
+  unrun; full combined/native qualification and wider P6 remain required before
+  adopting this activation candidate.
+
+- Prepare bounded original Delta DV execution through the official decoder and
+  same held source/Task/P/C/W, with structural preflight, real physical ordinals
+  and last-buffer payment. Add source-only inline/external, refusal, recovery,
+  cancellation and account/alias tests; all new Rust is uncompiled/unrun and
+  normal Rows remains off.
+
+- Prepare original Delta checkpoint base+tail seeds for the held checked reader,
+  preserving Add tags absence/null/empty, actual pre-tail metadata inputs and
+  Required multipart/sidecar ownership. Add bounded recipe C/P and real Host
+  regression source; all new Rust is uncompiled/unrun and normal Rows stays off.
+
+- Prepare finite mixed Iceberg position/equality deletes through the same
+  official Task-local parsers/filter pipeline and existing original payments.
+  Add source-only bounds, both Task/manifest order checks and real Host
+  row/error/alias/recovery tests; runtime and native qualification remain open.
+  Other P6 partition/evolution/key families and ordinary Rows remain pending.
+
+- Prepare Iceberg V2 equality deletes through the actual held NativeReader and
+  original official parser/binder/filter, with same-account stage payments.
+  The finite flat Boolean/Int/Long/String key family includes NULL, duplicate
+  keys, strict delete/data sequences and key-independent projections/COUNT;
+  floating equality keys refuse. New native/Host tests are written, unrun.
+  This source does not activate Rows or complete P6/native qualification.
+
+- Prepare Delta's original C/P/W checked reader behind one private normal-factory
+  binder and the existing generated table hook. Test-only contributions now use
+  that same wrapper; normal declarations/policies stay metadata-only with no
+  Rows/Some. Runtime/graph/native verification is still required for this source.
+
+- Iceberg: connect the original planned source to a concrete paid checked reader
+  and actual-task funded producer. Add prior-W stream/task/batch/alias/error
+  controls and sealed COUNT schema escrow through result consumption. This new
+  source and its tests await compilation; complete transforms/deletes, scan P,
+  native gates and ordinary Rows/Preview/SQL activation remain unfinished.
+
+- Prepare Iceberg original-P Table/provider/expected-schema construction and bind
+  that exact owner into the inline planner. Add an explicit residual-only filter
+  policy to preserve WHERE/LIMIT ordering. New source/tests are uncompiled;
+  remaining scan P, official W, concrete Fn4/native gates and Rows stay pending.
+
+- Add an unverified Delta test-support whole-file composition using its original
+  Session/Job/P/C/W, official provider, checked FileSource and SDK Fn4, with
+  per-buffer lease ownership and ordinary Preview/SQL lifecycle probes.
+  Production stays metadata-only; complete P/W and row acceptance remain open.
+
 - Add a finite direct-constructor C source ledger and add independently
   paid configuration/visitor/canonical-field/validation-type/encoded-path request
   families. Source-separated real-Job observations, actual Required-prefix
@@ -146,6 +221,18 @@ interfaces are still experimental.
   positions and their original range lease. Implementation and verification
   status are recorded in the [range proof](docs/research/delta-held-range-reader-proof-20261025.md);
   production remains None/metadata-only without complete P/W or Rows admission.
+
+- Iceberg: prepare the bounded selected-metadata/Complete OCF capture pipeline with actual parent occurrences, staged original-account constructor payments, eager official schema indexes, pure inventoried Layout/retained-capacity helpers and a concrete same-account covered retention transition. Three source-quote stages pass39 library tests on their recorded source; the subsequent owner transition remains unverified. The generated development plugin remains JSON-only; production constructor/retained qualification and manifest native acceptance are still required.
+
+- Select the owner-approved inventoried official Iceberg core/provider through
+  exact root Git identities and source patches (ADR-0212), retaining all previous
+  external identities and adding 56 registry plus three path packages. Current
+  Rust/engine/source pins stay unchanged. Frozen `e44b5a73` passes compiler,
+  strict/selection, source-bound Complete/backend artifacts and fresh scoped
+  native compatibility on the qualified new app pair, including cancellation,
+  revision recovery, appearance/400×270 and source-FD/normal-Quit checks.
+  Format constructor/source/P-C/W and row admission remain separate. Iceberg
+  still reads selected JSON only; no row/source/default-product capability is added. [Selection record](docs/research/iceberg-application-dependency-selection-20261025.md).
 
 - Preserve bounded native sandbox tokens containing spaces or Unicode path
   bytes. The private validator keeps its nonempty/2,048-byte/NUL limits and
@@ -2952,3 +3039,15 @@ interfaces are still experimental.
   first frontend page.
 - Result UI no longer claims the limited JSON result window is Arrow IPC.
 - Result and Arrow summaries distinguish retained items from true totals.
+
+- Iceberg source preparation adds a finite stable scalar Identity partition route through original Manifest normalization, actual planner tasks and official transformation, with distinct original C/P/W invoices and real ordinary SQL/NULL/empty/Unicode/physical-precedence/COUNT/last-alias/source-mutation test source. All new runtime/native qualification remains pending; normal Rows stays unavailable and wider partition/deletion/evolution combinations remain required.
+
+- Iceberg source preparation composes finite data evolution with position/EQ/mixed deletion and stable Identity with actual scoped indexes. Add distinct original P key/map and W delete-evolution/scalar-cast terms plus real ordinary tuple/set/sequence/ordinal/alias/recovery fixture source. New tests remain UNRUN; physical-domain literal normalization and nonNULL missing Identity EQ keys remain required follow-ups, and normal Rows stays unavailable.
+
+- Iceberg checked equality composition now has a source-only paid physical-domain binder view: logical Long keys stored as Int32 use the original Datum/binder AboveMax/BelowMin normalization. New ordinary boundary fixtures and exact original-W builder probes remain uncompiled/unrun; production Rows stays disabled.
+
+- Iceberg checked equality source now folds physically missing nonNULL Identity keys from the actual typed Task partition via original Transform::project, binder and partition evaluator. The evaluator adds only a borrowed crate-only facade; stock DataFile evaluation delegates to the same visitor. Exact original-W schema/leaf/tree fees and real NULL/empty/required/last-Buffer-alias source tests are uncompiled/unrun; normal Rows remains None.
+
+- Source preparation adds a distinct fixed-bound local LiveRead encoded-result receiver and direct Rows/Arrow IPC sink so detached Preview bytes can outlive original source-account cleanup. It preserves actual Job/phase, original P/W/final fences and Open/Query behavior; all new tests remain uncompiled/unrun and no production profile is enabled (proposed ADR-0217).
+
+- The source-only local-result receiver v2 closes independent SP1: actual compiled-local callbacks must return their current issuer's direct minted carrier; opaque Shared/Vec wrappers refuse. Actual cross-Job wrapper/last-alias tests and explicit test-only fixture migrations remain uncompiled/unrun; legacy no-local-core/Open/Query/Generate paths keep their carriers.

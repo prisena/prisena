@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, Int64Array, StringArray, StructArray};
+use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch, StringArray, StructArray};
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
 use tokio::sync::oneshot::{Receiver, channel};
@@ -112,8 +112,256 @@ impl CachingDeleteFileLoader {
         self.basic_delete_file_loader = BasicDeleteFileLoader::new(
             self.basic_delete_file_loader.file_io().clone(),
             scan_metrics,
-        );
+        )
+        .with_checked_reader(self.basic_delete_file_loader.checked_reader());
         self
+    }
+
+    pub(crate) fn with_checked_reader(
+        mut self,
+        reader: Arc<dyn crate::arrow::CheckedParquetReader>,
+    ) -> Self {
+        self.basic_delete_file_loader = self
+            .basic_delete_file_loader
+            .with_checked_reader(Some(reader));
+        self
+    }
+
+    /// Consume the same official delete parse/apply rules on the caller's
+    /// existing producer, including the empty slice. No channel/task is made.
+    pub(crate) async fn load_deletes_inline(
+        &self,
+        tasks: &[FileScanTaskDeleteFile],
+        schema: SchemaRef,
+        position_control: Option<&dyn crate::arrow::CheckedPositionControl>,
+    ) -> Result<DeleteFilter> {
+        // The checked index is TASK-LOCAL. The official planner has already
+        // selected deletes by this data file's sequence/partition coordinates;
+        // a globally merged path index could otherwise leak an older delete
+        // loaded for an earlier task into a later task that did not select it.
+        // before_task must prepay this actual state Arc on the original W.
+        // The stock cache and the checked no-position route are unchanged.
+        let mut filter = if position_control.is_some()
+            && tasks
+                .iter()
+                .any(|task| task.file_type() == DataContentType::PositionDeletes)
+        {
+            DeleteFilter::new(self.runtime.clone())
+        } else {
+            self.delete_filter.clone()
+        };
+        for task in tasks {
+            if task.file_type() == DataContentType::EqualityDeletes {
+                if filter.equality_is_loaded(task.file_path())? {
+                    continue;
+                }
+                let ids = task.equality_ids().ok_or_else(|| {
+                    Error::new(ErrorKind::DataInvalid, "equality delete IDs missing")
+                })?;
+                let raw = self.basic_delete_file_loader.read_task(task).await?;
+                let evolved =
+                    BasicDeleteFileLoader::evolve_schema(raw, schema.clone(), ids).await?;
+                let predicate = Self::parse_equality_deletes_record_batch_stream(
+                    evolved,
+                    HashSet::from_iter(ids.iter().copied()),
+                )
+                .await?;
+                filter.insert_loaded_equality(task.file_path(), predicate)?;
+            } else if let Some(control) = position_control {
+                // Only a native selected checked route can request this mode.
+                // Never merge a stock Roaring index into checked Vec storage.
+                if task.file_type() != DataContentType::PositionDeletes {
+                    return Err(control.position_refusal());
+                }
+                self.load_checked_positions_inline(task, &mut filter, control)
+                    .await?;
+            } else {
+                let context = Self::load_file_for_task(
+                    task,
+                    self.basic_delete_file_loader.clone(),
+                    filter.clone(),
+                    schema.clone(),
+                )
+                .await?;
+                let parsed = Self::parse_file_content_for_task(context).await?;
+                Self::apply_parsed(&mut filter, parsed);
+            }
+        }
+        Ok(filter)
+    }
+
+    /// Same original position parser/index for position-only and mixed tasks.
+    /// The supplied state belongs only to the actual data Task; no stock cache
+    /// or second state is introduced by composing the two delete families.
+    async fn load_checked_positions_inline(
+        &self,
+        task: &FileScanTaskDeleteFile,
+        filter: &mut DeleteFilter,
+        control: &dyn crate::arrow::CheckedPositionControl,
+    ) -> Result<()> {
+        let index = match filter.checked_position_index(control)? {
+            Some(index) => index,
+            None => crate::arrow::CheckedPositionIndex::empty(control)?,
+        };
+        let (raw, schema_owner) = self
+            .basic_delete_file_loader
+            .read_task_with_schema(task)
+            .await?;
+        let index = Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
+            raw,
+            index,
+            control,
+            schema_owner,
+        )
+        .await?;
+        filter.set_checked_position_index(index, control)
+    }
+
+    /// Actual native checked tasks use their own equality program, not the
+    /// stock cross-task unbound cache. The existing stock entry stays unchanged.
+    /// The original Send (not Sync) data stream stays exclusively borrowed
+    /// across delete awaits; no file or covering owner is copied or replaced.
+    pub(crate) async fn load_deletes_inline_paid(
+        &self,
+        data: &crate::scan::FileScanTask,
+        data_file: &mut crate::arrow::CheckedParquetFile,
+        positions: Option<&dyn crate::arrow::CheckedPositionControl>,
+        equality: Option<&dyn crate::arrow::CheckedEqualityControl>,
+        task_owner: Option<&crate::arrow::CheckedWorkOwner>,
+    ) -> Result<(
+        DeleteFilter,
+        Option<Arc<crate::arrow::CheckedEqualityCompilation>>,
+    )> {
+        let Some(control) = equality else {
+            return self
+                .load_deletes_inline(data.deletes(), data.schema_ref(), positions)
+                .await
+                .map(|filter| (filter, None));
+        };
+        let Some(task_owner) = task_owner else {
+            return Err(control.equality_refusal());
+        };
+        let count = data
+            .deletes()
+            .iter()
+            .filter(|task| task.file_type() == DataContentType::EqualityDeletes)
+            .count();
+        if count == 0 {
+            return self
+                .load_deletes_inline(data.deletes(), data.schema_ref(), positions)
+                .await
+                .map(|filter| (filter, None));
+        }
+        let mut compilation =
+            crate::arrow::CheckedEqualityCompilation::prepare(control, task_owner, count)?;
+        // A real independent state for the actual task, including EQ-only.
+        // before_task prepays the same typed state Arc before this constructor.
+        let mut filter = DeleteFilter::new(self.runtime.clone());
+        for delete in data.deletes() {
+            // Preserve the original planner's actual per-Task selection and
+            // file order. Each family keeps its own before-constructor owner;
+            // the first real parser failure stops the same inline producer.
+            if delete.file_type() == DataContentType::PositionDeletes {
+                let positions = positions.ok_or_else(|| control.equality_refusal())?;
+                self.load_checked_positions_inline(delete, &mut filter, positions)
+                    .await?;
+                continue;
+            }
+            if delete.file_type() != DataContentType::EqualityDeletes {
+                return Err(control.equality_refusal());
+            }
+            let reader = self
+                .basic_delete_file_loader
+                .checked_reader()
+                .ok_or_else(|| control.equality_refusal())?;
+            let file = self
+                .basic_delete_file_loader
+                .open_checked_task(delete)?
+                .ok_or_else(|| control.equality_refusal())?;
+            let storage = std::alloc::Layout::array::<RecordBatch>(16)
+                .map_err(|_| control.equality_refusal())?;
+            let file_owner =
+                control.before_file(task_owner, delete, &file, &data.schema_ref(), storage)?;
+            let mut raw = Vec::with_capacity(16);
+            let mut rows = 0usize;
+            let schema_owner = file.schema_owner;
+            let mut physical = file.batches;
+            while let Some(batch) = physical
+                .try_next()
+                .await
+                .map_err(|cause| control.own_equality_error(cause, file_owner.clone()))?
+            {
+                if batch.batch.num_rows() == 0 {
+                    continue;
+                }
+                rows = rows.checked_add(batch.batch.num_rows()).ok_or_else(|| {
+                    control.own_equality_error(control.equality_refusal(), file_owner.clone())
+                })?;
+                if rows > 16 || raw.len() == 16 {
+                    return Err(
+                        control.own_equality_error(control.equality_refusal(), file_owner.clone())
+                    );
+                }
+                raw.push(batch.batch);
+            }
+            drop(physical); // raw batch owners, not an exhausted iterator, retain decoder work
+            // Real row/body geometry is now known. This stage does not use a
+            // manifest/footer count as row data and has not built any key.
+            let owner = control.before_parse(&file_owner, delete, &raw, &data.schema_ref())?;
+            let stream = futures::stream::iter(raw.into_iter().map(Ok));
+            let stream_owner = reader
+                .before_delete_stream(std::alloc::Layout::for_value(&stream), schema_owner)?;
+            let stream =
+                crate::arrow::reader::retain_schema(Box::pin(stream), stream_owner.clone());
+            let evolved = BasicDeleteFileLoader::evolve_schema_paid(
+                stream,
+                data.schema_ref(),
+                delete
+                    .equality_ids()
+                    .ok_or_else(|| control.equality_refusal())?,
+                reader.as_ref(),
+                stream_owner,
+            )
+            .map_err(|cause| control.own_equality_error(cause, owner.clone()))?;
+            let ids = delete
+                .equality_ids()
+                .ok_or_else(|| control.equality_refusal())?;
+            let predicate = Self::parse_equality_deletes_record_batch_stream(
+                evolved,
+                HashSet::from_iter(ids.iter().copied()),
+            )
+            .await
+            .map_err(|cause| control.own_equality_error(cause, owner.clone()))?;
+            crate::arrow::CheckedEqualityCompilation::push(&mut compilation, predicate, owner);
+        }
+        if let Err(cause) = crate::arrow::CheckedEqualityCompilation::compile(
+            &mut compilation,
+            control,
+            task_owner,
+            data,
+            data_file,
+        ) {
+            return Err(control.own_equality_error(cause, compilation));
+        }
+        Ok((filter, Some(compilation)))
+    }
+
+    fn apply_parsed(filter: &mut DeleteFilter, parsed: ParsedDeleteFileContext) {
+        match parsed {
+            ParsedDeleteFileContext::DelVecs { file_path, results } => {
+                for (data_file_path, delete_vector) in results {
+                    filter.upsert_delete_vector(data_file_path, delete_vector);
+                }
+                filter.finish_pos_del_load(&file_path);
+            }
+            ParsedDeleteFileContext::DelVec {
+                data_file_path,
+                delete_vector,
+            } => {
+                filter.upsert_delete_vector(data_file_path, delete_vector);
+            }
+            ParsedDeleteFileContext::EqDel | ParsedDeleteFileContext::ExistingPosDel => {}
+        }
     }
 
     /// Initiates loading of all deletes for all the specified tasks
@@ -228,23 +476,7 @@ impl CachingDeleteFileLoader {
                     .try_buffer_unordered(concurrency_limit_data_files);
 
                 while let Some(item) = results_stream.next().await {
-                    match item? {
-                        ParsedDeleteFileContext::DelVecs { file_path, results } => {
-                            for (data_file_path, delete_vector) in results.into_iter() {
-                                del_filter.upsert_delete_vector(data_file_path, delete_vector);
-                            }
-                            // Mark the positional delete file as fully loaded so waiters can proceed
-                            del_filter.finish_pos_del_load(&file_path);
-                        }
-                        ParsedDeleteFileContext::DelVec {
-                            data_file_path,
-                            delete_vector,
-                        } => {
-                            del_filter.upsert_delete_vector(data_file_path, delete_vector);
-                        }
-                        ParsedDeleteFileContext::EqDel
-                        | ParsedDeleteFileContext::ExistingPosDel => {}
-                    }
+                    Self::apply_parsed(&mut del_filter, item?);
                 }
 
                 Ok(del_filter)
@@ -282,13 +514,7 @@ impl CachingDeleteFileLoader {
                     }
                     PosDelLoadAction::Load => Ok(DeleteFileContext::PosDels {
                         file_path: task.file_path().to_string(),
-                        stream: basic_delete_file_loader
-                            .parquet_to_batch_stream(
-                                task.file_path(),
-                                task.file_size_in_bytes(),
-                                task.key_metadata(),
-                            )
-                            .await?,
+                        stream: basic_delete_file_loader.read_task(task).await?,
                     }),
                 }
             }
@@ -305,13 +531,7 @@ impl CachingDeleteFileLoader {
                 // equality_ids columns, not all table columns.
                 let equality_ids_vec = task.equality_ids().unwrap().to_vec();
                 let evolved_stream = BasicDeleteFileLoader::evolve_schema(
-                    basic_delete_file_loader
-                        .parquet_to_batch_stream(
-                            task.file_path(),
-                            task.file_size_in_bytes(),
-                            task.key_metadata(),
-                        )
-                        .await?,
+                    basic_delete_file_loader.read_task(task).await?,
                     schema,
                     &equality_ids_vec,
                 )
@@ -404,6 +624,9 @@ impl CachingDeleteFileLoader {
         task: &FileScanTaskDeleteFile,
         basic_delete_file_loader: BasicDeleteFileLoader,
     ) -> Result<DeleteFileContext> {
+        if let Some(reader) = basic_delete_file_loader.checked_reader() {
+            return Err(reader.refusal(crate::arrow::CheckedReadRefusal::DeleteProfile));
+        }
         let (start, len, data_file_path, record_count) = Self::validate_deletion_vector_task(task)?;
 
         let input_file = basic_delete_file_loader
@@ -493,57 +716,117 @@ impl CachingDeleteFileLoader {
             debug_assert!(run_positions.is_empty());
 
             let batch = batch?;
-            let columns = batch.columns();
-
-            let Some(file_paths) = columns[0].as_any().downcast_ref::<StringArray>() else {
-                return Err(invalid_data!(
-                    "Could not downcast file paths array to StringArray"
-                ));
-            };
-            let Some(positions) = columns[1].as_any().downcast_ref::<Int64Array>() else {
-                return Err(invalid_data!(
-                    "Could not downcast positions array to Int64Array"
-                ));
-            };
-
-            // Within a batch, positional deletes are sorted by (file_path, pos),
-            // so the rows for one data file form a contiguous run. Buffer each
-            // run and merge it with a single map lookup, allocating and hashing
-            // the key once per run instead of once per row. Grouping is per
-            // batch, not across the whole stream: a run never spans batch
-            // boundaries, so a path that also appears in another batch merges
-            // into its existing delete vector (order does not affect the result).
-            let mut run_path: Option<&str> = None;
-
-            for (file_path, pos) in file_paths.iter().zip(positions.iter()) {
-                let (Some(file_path), Some(pos)) = (file_path, pos) else {
-                    return Err(invalid_data!("null values in delete file"));
-                };
-                if pos < 0 {
-                    return Err(invalid_data!(
-                        "negative position in delete file {file_path}: {pos}"
-                    ));
-                }
-
-                if run_path != Some(file_path) {
-                    if let Some(prev_path) = run_path {
-                        Self::merge_delete_positions(&mut result, prev_path, &run_positions);
-                        run_positions.clear();
-                    }
-
-                    run_path = Some(file_path);
-                }
-
-                run_positions.push(pos as u64);
-            }
-
-            if let Some(prev_path) = run_path {
-                Self::merge_delete_positions(&mut result, prev_path, &run_positions);
-                run_positions.clear();
-            }
+            Self::parse_position_batch(&batch, &mut run_positions, &mut |path, positions| {
+                Self::merge_delete_positions(&mut result, path, positions);
+                Ok(())
+            })?;
         }
 
         Ok(result)
+    }
+
+    /// Shared official path/NULL/negative/run semantics, independent of the
+    /// selected membership representation. This adds no sequence interpretation.
+    fn parse_position_batch<F>(
+        batch: &RecordBatch,
+        run_positions: &mut Vec<u64>,
+        flush: &mut F,
+    ) -> Result<()>
+    where
+        F: FnMut(&str, &[u64]) -> Result<()>,
+    {
+        let columns = batch.columns();
+        if columns.len() < 2 {
+            return Err(invalid_data!("positional delete requires two columns"));
+        }
+
+        let Some(file_paths) = columns[0].as_any().downcast_ref::<StringArray>() else {
+            return Err(invalid_data!(
+                "Could not downcast file paths array to StringArray"
+            ));
+        };
+        let Some(positions) = columns[1].as_any().downcast_ref::<Int64Array>() else {
+            return Err(invalid_data!(
+                "Could not downcast positions array to Int64Array"
+            ));
+        };
+
+        // Within a batch, positional deletes are sorted by (file_path, pos),
+        // so the rows for one data file form a contiguous run. Buffer each
+        // run and merge it with a single map lookup, allocating and hashing
+        // the key once per run instead of once per row. Grouping is per
+        // batch, not across the whole stream: a run never spans batch
+        // boundaries, so a path that also appears in another batch merges
+        // into its existing delete vector (order does not affect the result).
+        let mut run_path: Option<&str> = None;
+
+        for (file_path, pos) in file_paths.iter().zip(positions.iter()) {
+            let (Some(file_path), Some(pos)) = (file_path, pos) else {
+                return Err(invalid_data!("null values in delete file"));
+            };
+            if pos < 0 {
+                return Err(invalid_data!(
+                    "negative position in delete file {file_path}: {pos}"
+                ));
+            }
+
+            if run_path != Some(file_path) {
+                if let Some(prev_path) = run_path {
+                    flush(prev_path, run_positions)?;
+                    run_positions.clear();
+                }
+
+                run_path = Some(file_path);
+            }
+
+            run_positions.push(pos as u64);
+        }
+
+        if let Some(prev_path) = run_path {
+            flush(prev_path, run_positions)?;
+            run_positions.clear();
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    async fn parse_checked_positional_deletes_record_batch_stream(
+        stream: ArrowRecordBatchStream,
+        index: Arc<crate::arrow::CheckedPositionIndex>,
+        control: &dyn crate::arrow::CheckedPositionControl,
+    ) -> Result<Arc<crate::arrow::CheckedPositionIndex>> {
+        Self::parse_checked_positional_deletes_record_batch_stream_with_schema(
+            stream, index, control, None,
+        )
+        .await
+    }
+
+    async fn parse_checked_positional_deletes_record_batch_stream_with_schema(
+        mut stream: ArrowRecordBatchStream,
+        mut index: Arc<crate::arrow::CheckedPositionIndex>,
+        control: &dyn crate::arrow::CheckedPositionControl,
+        schema_owner: Option<crate::arrow::CheckedWorkOwner>,
+    ) -> Result<Arc<crate::arrow::CheckedPositionIndex>> {
+        while let Some(batch) = stream.next().await {
+            let batch = batch?; // Original physical owning error moves intact.
+            let owner = match &schema_owner {
+                Some(schema) => control.before_position_batch_with_schema(&batch, schema)?,
+                None => control.before_position_batch(&batch)?,
+            };
+            let mut run_positions = Vec::with_capacity(batch.num_rows());
+            let result =
+                Self::parse_position_batch(&batch, &mut run_positions, &mut |path, positions| {
+                    index = index.merge(path, positions, control)?;
+                    Ok(())
+                });
+            // run Vec dies before owner. On error, actual typed cause and batch
+            // owner move into the shell prepaid by before_position_batch.
+            drop(run_positions);
+            if let Err(cause) = result {
+                return Err(control.own_position_error(cause, owner));
+            }
+        }
+        Ok(index)
     }
 
     /// Marks every position in `positions` as deleted for `file_path`, merging
@@ -700,10 +983,12 @@ impl<'a> EqDelColumnProcessor<'a> {
                                 .map(|primitive_literal| {
                                     Datum::new(primitive_type.clone(), primitive_literal)
                                 })
-                                .ok_or(Error::new(
-                                    ErrorKind::Unexpected,
-                                    "failed to convert to primitive literal",
-                                ))
+                                .ok_or_else(|| {
+                                    Error::new(
+                                        ErrorKind::Unexpected,
+                                        "failed to convert to primitive literal",
+                                    )
+                                })
                         })
                         .transpose()
                     }));
@@ -905,11 +1190,11 @@ mod tests {
             true,
             "3",
         )]));
-        let batch =
-            RecordBatch::try_new(schema, vec![
-                Arc::new(StringArray::from(vec![Some("INACTIVE")])) as ArrayRef,
-            ])
-            .unwrap();
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![Arc::new(StringArray::from(vec![Some("INACTIVE")])) as ArrayRef],
+        )
+        .unwrap();
         let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
 
         let predicate = CachingDeleteFileLoader::parse_equality_deletes_record_batch_stream(
@@ -935,9 +1220,10 @@ mod tests {
             true,
             "3",
         )]));
-        let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec![
-            None as Option<&str>,
-        ])) as ArrayRef])
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![Arc::new(StringArray::from(vec![None as Option<&str>])) as ArrayRef],
+        )
         .unwrap();
         let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
 
@@ -959,10 +1245,13 @@ mod tests {
             simple_field("id", DataType::Int64, true, "1"),
             simple_field("status", DataType::Utf8, true, "3"),
         ]));
-        let batch = RecordBatch::try_new(schema, vec![
-            Arc::new(Int64Array::from(vec![1])) as ArrayRef,
-            Arc::new(StringArray::from(vec![Some("X")])) as ArrayRef,
-        ])
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(Int64Array::from(vec![1])) as ArrayRef,
+                Arc::new(StringArray::from(vec![Some("X")])) as ArrayRef,
+            ],
+        )
         .unwrap();
         let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
 
@@ -989,10 +1278,10 @@ mod tests {
             true,
             "3",
         )]));
-        let batch = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec![
-            Some("A"),
-            Some("B"),
-        ])) as ArrayRef])
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![Arc::new(StringArray::from(vec![Some("A"), Some("B")])) as ArrayRef],
+        )
         .unwrap();
         let stream: ArrowRecordBatchStream = futures::stream::iter(vec![Ok(batch)]).boxed();
 
@@ -1066,9 +1355,10 @@ mod tests {
             Arc::new(arrow_schema::Schema::new(fields))
         };
 
-        let equality_deletes_to_write = RecordBatch::try_new(equality_delete_schema.clone(), vec![
-            col_y, col_z, col_a, col_s, col_b,
-        ])
+        let equality_deletes_to_write = RecordBatch::try_new(
+            equality_delete_schema.clone(),
+            vec![col_y, col_z, col_a, col_s, col_b],
+        )
         .unwrap();
 
         let path = format!("{}/equality-deletes-1.parquet", &table_location);
@@ -1159,15 +1449,21 @@ mod tests {
     async fn test_parse_positional_deletes_merges_sorted_runs() {
         let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
 
-        let batch1 = RecordBatch::try_new(schema.clone(), vec![
-            Arc::new(StringArray::from_iter_values(vec!["a", "a", "a", "b"])),
-            Arc::new(Int64Array::from_iter_values(vec![1i64, 3, 5, 2])),
-        ])
+        let batch1 = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(StringArray::from_iter_values(vec!["a", "a", "a", "b"])),
+                Arc::new(Int64Array::from_iter_values(vec![1i64, 3, 5, 2])),
+            ],
+        )
         .unwrap();
-        let batch2 = RecordBatch::try_new(schema, vec![
-            Arc::new(StringArray::from_iter_values(vec!["b", "c"])),
-            Arc::new(Int64Array::from_iter_values(vec![4i64, 0])),
-        ])
+        let batch2 = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(StringArray::from_iter_values(vec!["b", "c"])),
+                Arc::new(Int64Array::from_iter_values(vec![4i64, 0])),
+            ],
+        )
         .unwrap();
         let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
 
@@ -1190,10 +1486,13 @@ mod tests {
     async fn test_parse_positional_deletes_merges_spec_noncompliant_unsorted_runs() {
         let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
 
-        let batch = RecordBatch::try_new(schema, vec![
-            Arc::new(StringArray::from_iter_values(vec!["a", "b", "a"])),
-            Arc::new(Int64Array::from_iter_values(vec![3i64, 2, 1])),
-        ])
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(StringArray::from_iter_values(vec!["a", "b", "a"])),
+                Arc::new(Int64Array::from_iter_values(vec![3i64, 2, 1])),
+            ],
+        )
         .unwrap();
         let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
 
@@ -1214,15 +1513,21 @@ mod tests {
     async fn test_parse_positional_deletes_merges_overlapping_cross_batch_runs() {
         let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
 
-        let batch1 = RecordBatch::try_new(schema.clone(), vec![
-            Arc::new(StringArray::from_iter_values(vec!["a", "a"])),
-            Arc::new(Int64Array::from_iter_values(vec![5i64, 10])),
-        ])
+        let batch1 = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(StringArray::from_iter_values(vec!["a", "a"])),
+                Arc::new(Int64Array::from_iter_values(vec![5i64, 10])),
+            ],
+        )
         .unwrap();
-        let batch2 = RecordBatch::try_new(schema, vec![
-            Arc::new(StringArray::from_iter_values(vec!["a", "a"])),
-            Arc::new(Int64Array::from_iter_values(vec![3i64, 7])),
-        ])
+        let batch2 = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(StringArray::from_iter_values(vec!["a", "a"])),
+                Arc::new(Int64Array::from_iter_values(vec![3i64, 7])),
+            ],
+        )
         .unwrap();
         let stream = futures::stream::iter(vec![Ok(batch1), Ok(batch2)]).boxed();
 
@@ -1242,10 +1547,13 @@ mod tests {
     async fn test_parse_positional_deletes_merges_duplicate_positions() {
         let schema = crate::arrow::delete_filter::tests::create_pos_del_schema();
 
-        let batch = RecordBatch::try_new(schema, vec![
-            Arc::new(StringArray::from_iter_values(vec!["a", "a", "a"])),
-            Arc::new(Int64Array::from_iter_values(vec![3i64, 3, 7])),
-        ])
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(StringArray::from_iter_values(vec!["a", "a", "a"])),
+                Arc::new(Int64Array::from_iter_values(vec![3i64, 3, 7])),
+            ],
+        )
         .unwrap();
         let stream = futures::stream::iter(vec![Ok(batch)]).boxed();
 
@@ -1376,12 +1684,11 @@ mod tests {
         let file_path_col = Arc::new(StringArray::from_iter_values(&file_path_values));
         let pos_col = Arc::new(Int64Array::from_iter_values(vec![0i64, 1, 2, 3]));
 
-        let positional_deletes_to_write =
-            RecordBatch::try_new(positional_delete_schema.clone(), vec![
-                file_path_col,
-                pos_col,
-            ])
-            .unwrap();
+        let positional_deletes_to_write = RecordBatch::try_new(
+            positional_delete_schema.clone(),
+            vec![file_path_col, pos_col],
+        )
+        .unwrap();
 
         let props = WriterProperties::builder()
             .set_compression(Compression::SNAPPY)
@@ -1790,5 +2097,127 @@ mod tests {
                 .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::DataInvalid);
         assert!(err.message().contains("expected 2 from record_count"));
+    }
+}
+
+#[cfg(test)]
+mod checked_position_storage_tests {
+    use super::*;
+    use crate::arrow::{
+        CheckedPositionControl, CheckedPositionIndex, CheckedPositionRequest, CheckedPositions,
+        CheckedWorkOwner,
+    };
+
+    struct FixtureControl;
+    impl CheckedPositionControl for FixtureControl {
+        fn before_positions(
+            &self,
+            request: CheckedPositionRequest<'_>,
+        ) -> Result<CheckedWorkOwner> {
+            assert!(request.storage_bytes().is_some());
+            Ok(Arc::new(())) // trusted semantic fixture only, no native authority
+        }
+        fn before_position_batch(&self, _: &RecordBatch) -> Result<CheckedWorkOwner> {
+            Ok(Arc::new(()))
+        }
+        fn filter_positions(
+            &self,
+            _: RecordBatch,
+            _: u64,
+            _: Arc<CheckedPositions>,
+            _: CheckedWorkOwner,
+        ) -> Result<RecordBatch> {
+            panic!("semantic parser fixture never filters data")
+        }
+        fn own_position_error(&self, cause: Error, _: CheckedWorkOwner) -> Error {
+            cause
+        }
+        fn position_refusal(&self) -> Error {
+            Error::new(ErrorKind::PreconditionFailed, "fixture position refusal")
+        }
+    }
+    fn batch(paths: Vec<Option<&str>>, positions: Vec<Option<i64>>) -> RecordBatch {
+        let fields = arrow_schema::Schema::new(vec![
+            arrow_schema::Field::new("file_path", arrow_schema::DataType::Utf8, true),
+            arrow_schema::Field::new("pos", arrow_schema::DataType::Int64, true),
+        ]);
+        RecordBatch::try_new(
+            Arc::new(fields),
+            vec![
+                Arc::new(StringArray::from(paths)),
+                Arc::new(Int64Array::from(positions)),
+            ],
+        )
+        .unwrap()
+    }
+    fn stream(batches: Vec<RecordBatch>) -> ArrowRecordBatchStream {
+        Box::pin(futures::stream::iter(batches.into_iter().map(Ok)))
+    }
+    #[tokio::test]
+    async fn checked_sorted_positions_matches_stock_across_runs_batches_duplicates_and_wide_ordinals()
+     {
+        let batches = vec![
+            batch(
+                vec![
+                    Some("data/a"),
+                    Some("data/a"),
+                    Some("data/b"),
+                    Some("data/a"),
+                ],
+                vec![Some(9), Some(9), Some(i64::MAX), Some(2)],
+            ),
+            batch(
+                vec![Some("data/b"), Some("data/a"), Some("data/a")],
+                vec![Some(0), Some(9), Some(1)],
+            ),
+        ];
+        let stock = CachingDeleteFileLoader::parse_positional_deletes_record_batch_stream(stream(
+            batches.clone(),
+        ))
+        .await
+        .unwrap();
+        let empty = CheckedPositionIndex::empty(&FixtureControl).unwrap();
+        let checked =
+            CachingDeleteFileLoader::parse_checked_positional_deletes_record_batch_stream(
+                stream(batches),
+                empty,
+                &FixtureControl,
+            )
+            .await
+            .unwrap();
+        for path in ["data/a", "data/b"] {
+            let values = checked.get(path).unwrap();
+            assert_eq!(values.values(), stock[path].iter().collect::<Vec<_>>());
+            for row in [0, 1, 2, 3, 9, i64::MAX as u64] {
+                assert_eq!(values.contains(row), stock[path].contains(row));
+            }
+        }
+        assert!(checked.get("data/b").unwrap().contains(i64::MAX as u64));
+        assert!(checked.get("unrelated").is_none());
+    }
+    #[tokio::test]
+    async fn checked_and_stock_share_null_negative_and_path_diagnostics() {
+        for fixture in [
+            batch(vec![None], vec![Some(0)]),
+            batch(vec![Some("data/a")], vec![None]),
+            batch(vec![Some("data/a")], vec![Some(-1)]),
+        ] {
+            let stock = CachingDeleteFileLoader::parse_positional_deletes_record_batch_stream(
+                stream(vec![fixture.clone()]),
+            )
+            .await
+            .unwrap_err();
+            let empty = CheckedPositionIndex::empty(&FixtureControl).unwrap();
+            let checked =
+                CachingDeleteFileLoader::parse_checked_positional_deletes_record_batch_stream(
+                    stream(vec![fixture]),
+                    empty,
+                    &FixtureControl,
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(checked.kind(), stock.kind());
+            assert_eq!(checked.message(), stock.message());
+        }
     }
 }

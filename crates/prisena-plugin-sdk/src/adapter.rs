@@ -41,6 +41,9 @@ pub struct QueryTableRequest<'q> {
     pub source: Option<AdapterSourceAuthority>,
     pub credential: Option<AdapterCredential>,
     pub context: JobExecutionContext,
+    /// Borrowed original ordinary-Query Job/account identity. Older adapters
+    /// may ignore None; native funded constructors must refuse its absence.
+    pub query_job: Option<OrdinaryQueryJob<'q>>,
     /// Borrow the actual retained executing Arc, whose pool/options exist.
     /// Binding may derive its Weak allocation identity; providers/readers must
     /// not retain a strong Task/RuntimeEnv back-reference or create another Task.
@@ -48,6 +51,111 @@ pub struct QueryTableRequest<'q> {
     /// The Query's owned runtime, lent to synchronous binding on its blocking
     /// caller. Async metadata work must use this runtime, never a replacement.
     pub query_runtime: &'q tokio::runtime::Runtime,
+}
+
+/// Borrowed ordinary-Query identity from the actual Worker binding caller.
+/// The Worker verifies its concrete QueryMemoryPool owns this same account
+/// before construction. This is not a LocalLiveRead handle or source grant;
+/// native binding still checks its Session/window/delegated source and P.
+/// No credential, owned String, new account or strong Task clone is stored.
+pub struct OrdinaryQueryJob<'q> {
+    job_id: &'q str,
+    worker_group_id: &'q str,
+    process_epoch: &'q str,
+    window_id: &'q str,
+    session_id: &'q str,
+    account: &'q prisena_format_worker_runtime::QueryMemoryAccount,
+    task: &'q Arc<datafusion::execution::TaskContext>,
+    task_session_id_bytes: usize,
+    context: &'q JobExecutionContext,
+}
+impl<'q> OrdinaryQueryJob<'q> {
+    /// Called by the actual Worker after typed pool/account verification.
+    /// Borrow the already-dispatched Job; never synthesize a replacement.
+    pub fn borrow(
+        job: &'q AdapterJob,
+        context: &'q JobExecutionContext,
+        task: &'q Arc<datafusion::execution::TaskContext>,
+        state: &datafusion::execution::context::SessionState,
+    ) -> Result<Self, AdapterFailure> {
+        let account = job
+            .query_memory
+            .as_ref()
+            .filter(|account| job.local_execution.is_none() && account.belongs_to(&job.job_id))
+            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "binding"))?;
+        context.check_cancelled()?;
+        if !Arc::ptr_eq(state.runtime_env(), &task.runtime_env())
+            || !Arc::ptr_eq(state.config_options(), task.session_config().options())
+        {
+            return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+        }
+        Ok(Self {
+            job_id: &job.job_id,
+            worker_group_id: &job.worker_group_id,
+            process_epoch: &job.process_epoch,
+            window_id: job
+                .owner
+                .window_id
+                .as_deref()
+                .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?,
+            session_id: job
+                .session_id
+                .as_deref()
+                .ok_or_else(|| AdapterFailure::new("missingSession", "query"))?,
+            account,
+            task,
+            task_session_id_bytes: state.session_id().len(),
+            context,
+        })
+    }
+
+    /// Validate current allocation/account identity without making resources.
+    /// This does not replace native source or Session admission.
+    pub fn validate(
+        &self,
+        task: &Arc<datafusion::execution::TaskContext>,
+        context: &JobExecutionContext,
+    ) -> Result<(), AdapterFailure> {
+        if !Arc::ptr_eq(self.task, task)
+            || !self.context.is_same_execution(context)
+            || !self.account.belongs_to(self.job_id)
+        {
+            return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+        }
+        context.check_cancelled()
+    }
+
+    /// The current dispatched Job identifier.
+    pub fn job_id(&self) -> &str {
+        self.job_id
+    }
+    /// The current Worker group identifier; not a resource account.
+    pub fn worker_group_id(&self) -> &str {
+        self.worker_group_id
+    }
+    /// The current process epoch; not a source Revision.
+    pub fn process_epoch(&self) -> &str {
+        self.process_epoch
+    }
+    /// The original Job owner Window that native binding must match.
+    pub fn window_id(&self) -> &str {
+        self.window_id
+    }
+    /// The original Query target Session that native binding must match.
+    pub fn session_id(&self) -> &str {
+        self.session_id
+    }
+    /// Exact UTF-8 length borrowed from the same prepared SessionState at the
+    /// actual Task construction/binding point. This supplies no source, pool
+    /// or Session authority and allocates no String. A source copying that
+    /// immutable Task identifier prepays this size and verifies its copy.
+    pub fn task_session_id_bytes(&self) -> usize {
+        self.task_session_id_bytes
+    }
+    /// Borrow the original scheduler account without creating or cloning it.
+    pub fn account(&self) -> &prisena_format_worker_runtime::QueryMemoryAccount {
+        self.account
+    }
 }
 
 pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AdapterFailure>> + Send + 'a>>;

@@ -68,9 +68,13 @@ build contracts; consult the ledger when reviewing that migration.
   (`build-configs/csv-development.json`); `orc`, a local read-only
   development plugin (`build-configs/orc-development.json`); `avro` is the
   corresponding local read-only OCF plugin (`build-configs/avro-development.json`);
-  `delta` is an intermediate local metadata-only table plugin
-  (`build-configs/delta-development.json`); `iceberg` is the intermediate
-  selected-JSON-only table plugin (`build-configs/iceberg-development.json`);
+  `delta` and `iceberg` provide finite ordinary local read-only inspection,
+  Document Rows, Preview/SQL and held Parquet footer declarations through
+  `build-configs/delta-development.json` / `iceberg-development.json`. Their
+  scoped native workflow is verified at f985; the 122-command feature matrix
+  passes by explicit source composition. Final review/publication remains
+  tracked in the table plan. Read that plan and the plugin guide before
+  changing activation, funding or supported source/profile boundaries.
   `paimon` is the intermediate bounded local metadata plugin
   (`build-configs/paimon-development.json`), with native acceptance tracked
   separately in `docs/PAIMON_PLUGIN_PLAN.md`.
@@ -148,10 +152,9 @@ build contracts; consult the ledger when reviewing that migration.
   synchronous paths have application authority; the source guides state limits.
 - **Delta provider selection (ADR-0194/0195/0207/0209/0211):** native Delta now
   selects exact inventoried deltalake-core 1.1.2 through the root Cargo patch,
-  with defaults disabled and explicit datafusion/rustls. Current metadata code
-  does not invoke the provider. Source-bound automated/core and scoped native
-  compatibility results are recorded below; final review and publication are tracked
-  in [#724](https://github.com/prisena/prisena/pull/724). See the
+  with defaults disabled and explicit datafusion/rustls. The metadata-only path
+  does not invoke it; the ordinary checked row binder does. Dependency/SDK
+  adoption merged in [#724](https://github.com/prisena/prisena/pull/724). See the
   [verification record](docs/research/delta-provider-dependency-adoption-verification-20261024.md).
   Before changing this selection or its checked handoffs, read its
   [source guide](third_party/deltalake-core/README.prisena.md) and run its
@@ -162,17 +165,26 @@ build contracts; consult the ledger when reviewing that migration.
   its finite fixture allowance is not a production constructor bound.
   Preserve original manifests/licenses, complete inventory and exact patch.
   The [table plan](docs/TABLE_FORMAT_PLUGIN_PLAN.md) separates dependency/SDK
-  adoption from row admission. Delta remains Open+MetadataPreview only and all
-  six production local profiles remain None; fixture hooks grant no row authority.
-- **Iceberg source proof (ADR-0208):** complete official core/provider workspaces
-  are inventoried under `third_party/iceberg-rust` and
-  `third_party/datafusion-iceberg`, selected only by the independent core
-  `checks/` workspace. Read the [source guide](third_party/iceberg-rust/README.prisena.md)
-  before changing checked-record normalization, inheritance or actual reader
-  injection. Preserve exact Git archives, full source/mode inventories, original
-  manifests/licenses and exact patches; run source/cohort/locked test/strict
-  gates. Checked Value input is not Complete OCF provenance or native admission.
-  The application graph, Rust floor and capabilities remain unchanged.
+  adoption from row admission. The finite ordinary local path has scoped native
+  verification at f985; Preview and held-footer callbacks use actual Some
+  profiles. Before changing Rows funding or result ownership, read the table
+  plan and [source scope](docs/research/delta-ordinary-row-factory-source-20261026.md).
+  Fixture allowances do not grant new source/profile authority.
+- **Iceberg source/dependency policy (ADR-0208/0212):** root Git-source patches
+  select the complete official core/provider inventories under
+  `third_party/iceberg-rust` and `third_party/datafusion-iceberg`. Read their
+  [source guide](third_party/iceberg-rust/README.prisena.md) before changing
+  selection, checked-record normalization, inheritance or reader injection.
+  Preserve exact Git archives, full source/mode inventories, original manifests/
+  licenses and exact patches; run source/cohort/locked test/strict gates.
+  Independent fixture results do not qualify the application feature/artifact
+  cohort, Complete provenance, P/W or rows. Finite ordinary Complete capture,
+  same-capture Rows/Preview/SQL and held-footer inspection have scoped native
+  verification at f985. Before changing activation, source or result ownership,
+  read the table plan and Query funding/source section of the plugin guide;
+  preserve their exact source/artifact/closed-Worker/native bindings. The
+  passing feature-matrix composition, pending final review/publication and
+  unsupported families remain explicit there.
 - **Query-funded table sources (ADR-0200–0203):** read the Query funding/source
   section of `docs/PLUGINS.md` before changing Required verification, original
   P/W ownership, covered Session publication, input-wide temporary FD limits
@@ -208,12 +220,14 @@ controls, and `build-configs/csv-development.json` adds the development `csv`
 plugin. ORC and Avro OCF have explicit local read-only development selections
 (`orc-development.json`, `avro-development.json`); `format-development.json`
 selects both beside Parquet. Their completed local acceptance and remaining
-limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta metadata has its own
-`delta-development.json` selection. Iceberg JSON metadata has an intermediate
-`iceberg-development.json` selection. Its completed scoped native acceptance,
-source-bound automated checks and remaining read-only stages are recorded in
-`docs/TABLE_FORMAT_PLUGIN_PLAN.md`. Read that plan
-for bounded JSON/checkpoint admission, unfinished row stages and native gates.
+limits are in `docs/FORMAT_REINTRODUCTION_PLAN.md`. Delta development has its own
+`delta-development.json` selection; Iceberg uses `iceberg-development.json`.
+Their finite ordinary local read-only workflow is natively verified at f985.
+`docs/TABLE_FORMAT_PLUGIN_PLAN.md` owns the supported profiles, precise
+unavailable families, source-bound evidence, passing matrix composition and
+remaining final review/publication.
+Read it before changing table admission or acceptance; Parquet stays the only
+default product and remote/catalog/Generate promotion remains outside scope.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke

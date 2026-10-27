@@ -164,6 +164,13 @@ impl DeltaInspection {
         a.metadata(&self.metadata)?;
         a.vec(&self.history)?;
         for commit in &self.history {
+            a.vec(&commit.actions)?;
+            a.vec(&commit.change_data)?;
+            for change in &commit.change_data {
+                a.string(&change.raw_path)?;
+                a.string(&change.relative_path)?;
+                a.string_map(&change.partition_values)?;
+            }
             if let Some(info) = &commit.commit_info {
                 a.value(info)?;
             }
@@ -189,7 +196,9 @@ impl DeltaInspection {
             if let Some(stats) = &file.stats {
                 a.value(stats)?;
             }
-            a.string_map(&file.tags)?;
+            if let Some(tags) = &file.tags {
+                a.string_map(tags)?;
+            }
             a.optional(&file.clustering_provider)?;
         }
         a.vec(&self.tombstones)?;
@@ -216,6 +225,17 @@ impl DeltaInspection {
             a.string(&domain.configuration)?;
         }
         if let Some(base) = &self.recipe.base {
+            a.protocol(&base.state.protocol)?;
+            a.string(&base.state.metadata.id)?;
+            a.string(&base.state.metadata.schema_string)?;
+            a.strings(&base.state.metadata.partition_columns)?;
+            a.string(&base.state.format_provider)?;
+            a.map(&base.state.format_options)?;
+            for (key, value) in &base.state.format_options {
+                a.string(key)?;
+                a.value(value)?;
+            }
+            a.string_map(&base.state.configuration)?;
             if let DeltaCheckpointInstance::Uuid { filename } = &base.instance {
                 a.string(filename)?;
             }
@@ -266,6 +286,28 @@ pub(crate) fn json_heap_allowance(stats: &prisena_json::JsonStats) -> Option<u64
     (stats.nodes as u64)
         .checked_mul(JSON_NODE_ALLOWANCE)?
         .checked_add((stats.string_source_bytes as u64).checked_mul(4)?)
+}
+
+/// Original capture's copy invoice for the exact retained base metadata subset.
+/// Stack visitor only; no clone/collection/allocation precedes the reservation.
+#[cfg(any(feature = "checkpoints", test))]
+pub(crate) fn checkpoint_state_copy_allowance(
+    protocol: &DeltaProtocol,
+    metadata: &DeltaMetadata,
+) -> Result<u64, DeltaAllowanceOverflow> {
+    let mut a = Account::default();
+    a.protocol(protocol)?;
+    a.string(&metadata.id)?;
+    a.string(&metadata.schema.raw)?;
+    a.strings(&metadata.partition_columns)?;
+    a.string(&metadata.format_provider)?;
+    a.map(&metadata.format_options)?;
+    for (key, value) in &metadata.format_options {
+        a.string(key)?;
+        a.value(value)?;
+    }
+    a.string_map(&metadata.configuration)?;
+    Ok(a.0)
 }
 
 #[cfg(test)]

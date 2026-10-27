@@ -924,22 +924,22 @@
     "upstream": "1da5356c3cdceb09379c6f9a0356260dc20f541ec1aca240b0008c82a66d0731"
   },
   "crates/iceberg/src/arrow/caching_delete_file_loader.rs": {
-    "bytes": 72136,
-    "checked": "47b6dd01e2dc69cf6c26f67698d9d812630b4dc95e30ffd22c0ccc80d29786d5",
+    "bytes": 89320,
+    "checked": "a17d932d3126f9de40962127c5ad6fe60a95eeeb131d571c8b9e02aa77f3d9cb",
     "kind": "file",
     "mode": "100644",
     "upstream": "47b6dd01e2dc69cf6c26f67698d9d812630b4dc95e30ffd22c0ccc80d29786d5"
   },
   "crates/iceberg/src/arrow/delete_file_loader.rs": {
-    "bytes": 11794,
-    "checked": "57b4c2648717888ee47fb37effc084c92ee995e8153c4fed52a11467a258c2f7",
+    "bytes": 15475,
+    "checked": "f9975a98c09db9a56208081e533b6c62227fb46fccaa2c3aaf9b6ae734af5978",
     "kind": "file",
     "mode": "100644",
     "upstream": "57b4c2648717888ee47fb37effc084c92ee995e8153c4fed52a11467a258c2f7"
   },
   "crates/iceberg/src/arrow/delete_filter.rs": {
-    "bytes": 21576,
-    "checked": "00bcb51c8a713cb88e2ca235ed952b672b2780d9358264a23507030296f51f75",
+    "bytes": 23648,
+    "checked": "9658e317e7d681a9bc26a74acb5a1c854ed551c5128b0106d03af236f918218d",
     "kind": "file",
     "mode": "100644",
     "upstream": "00bcb51c8a713cb88e2ca235ed952b672b2780d9358264a23507030296f51f75"
@@ -972,16 +972,23 @@
     "mode": "100644",
     "upstream": "2043a84acdbaf061530c7a41da63f814e3e21bcf62360023efc2ba92189734b4"
   },
+  "crates/iceberg/src/arrow/reader/checked.rs": {
+    "bytes": 54848,
+    "checked": "2ad180f31a072331a4e8dfba3b61b3a3dfe171533f4c3ab878ac4a02f0185e3a",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": null
+  },
   "crates/iceberg/src/arrow/reader/file_reader.rs": {
-    "bytes": 13159,
-    "checked": "d7a25f708013dcebb7898e5c4a7b1c4b77c1b66f8a535fa284649bc9e589ff8a",
+    "bytes": 13705,
+    "checked": "e99392916a7aa4d521d65863585a8313086b5506271d3ccd4b508f27220197b9",
     "kind": "file",
     "mode": "100644",
     "upstream": "d7a25f708013dcebb7898e5c4a7b1c4b77c1b66f8a535fa284649bc9e589ff8a"
   },
   "crates/iceberg/src/arrow/reader/mod.rs": {
-    "bytes": 7052,
-    "checked": "0d9eac8b4af315478b4aeb8241193a1a27de1b4c41032252d66506b192e9e716",
+    "bytes": 7928,
+    "checked": "5d07071c9a018642faae47bc744313494ca3149942e4113fde5ab7b277a21fa6",
     "kind": "file",
     "mode": "100644",
     "upstream": "0d9eac8b4af315478b4aeb8241193a1a27de1b4c41032252d66506b192e9e716"
@@ -994,8 +1001,8 @@
     "upstream": "1b8fde68263b869c1313760f7d9b7eeb1853786d3c01fe340f7910dc0dd72a67"
   },
   "crates/iceberg/src/arrow/reader/pipeline.rs": {
-    "bytes": 160973,
-    "checked": "73cbf2ec44251ff3c1f26145e126577309ba1801ddfb7e4fcd5b86e981c34dd6",
+    "bytes": 165484,
+    "checked": "6e15bcfdb1652cc17346d72a8631dd0374b8fb54f18ddaf8fa95841e5b37e71f",
     "kind": "file",
     "mode": "100644",
     "upstream": "73cbf2ec44251ff3c1f26145e126577309ba1801ddfb7e4fcd5b86e981c34dd6"
@@ -1050,15 +1057,15 @@
     "upstream": "ca29c9128f8ecef8b612ea2d7d4f550ab0704142c5a3e497f64decc0e8008e2c"
   },
   "crates/iceberg/src/arrow/record_batch_transformer.rs": {
-    "bytes": 125737,
-    "checked": "3cadb7ca2d3cc3bdb090b2816d1157a632168bd0c89d0942d2e1fff23785d7e7",
+    "bytes": 129400,
+    "checked": "5e0f37abdd214807956266e8b2aae3a54afa6a92a7383c57ae6e6e907cc8d46f",
     "kind": "file",
     "mode": "100644",
     "upstream": "3cadb7ca2d3cc3bdb090b2816d1157a632168bd0c89d0942d2e1fff23785d7e7"
   },
   "crates/iceberg/src/arrow/scan_metrics.rs": {
-    "bytes": 2924,
-    "checked": "29ad7815fa500821f07c9d83a9065927b263d755f251bf75ebdaa4887879750f",
+    "bytes": 4239,
+    "checked": "405f680557114dce6c57a10d96d9cc98e5d8db8adeb6f370740c7e277d707ddb",
     "kind": "file",
     "mode": "100644",
     "upstream": "29ad7815fa500821f07c9d83a9065927b263d755f251bf75ebdaa4887879750f"
@@ -1204,15 +1211,15 @@
     "upstream": "3cc95b622b207c208f1136cfbc389196d292a72d33ac817bab84b94d6498c07b"
   },
   "crates/iceberg/src/delete_file_index.rs": {
-    "bytes": 56655,
-    "checked": "e9e4e03d60276fd8144bf54202efa215a3dc6e8283d5c91cf72f1a2d87a05af7",
+    "bytes": 58650,
+    "checked": "07414d2cb45976ecb1565870bb29c77b5fdc1636aff71c4ee859cfadbc71b0a2",
     "kind": "file",
     "mode": "100644",
     "upstream": "e9e4e03d60276fd8144bf54202efa215a3dc6e8283d5c91cf72f1a2d87a05af7"
   },
   "crates/iceberg/src/delete_vector.rs": {
-    "bytes": 19139,
-    "checked": "778b910cc0ae21cb223dfeac24643fdc648af493561427676aa480aa7f4818dc",
+    "bytes": 19316,
+    "checked": "b0985b190d94ba2cd7031c24f0514e566e4b797f0792de9fb164cb9fa8426c83",
     "kind": "file",
     "mode": "100644",
     "upstream": "778b910cc0ae21cb223dfeac24643fdc648af493561427676aa480aa7f4818dc"
@@ -1288,15 +1295,15 @@
     "upstream": "246ca8efbe6d1d9820826241435f08ed967132ff5703a50e2acccf5f997cd9bc"
   },
   "crates/iceberg/src/error.rs": {
-    "bytes": 18807,
-    "checked": "ff6821e08d2016f6b5f3b9962619c9444c786e866ca79781989f738b4b6223df",
+    "bytes": 21954,
+    "checked": "80ce3bee79200aa16034d62aff6b92ffcfc2e93397d255d39fb22bd994dd2dd8",
     "kind": "file",
     "mode": "100644",
     "upstream": "ff6821e08d2016f6b5f3b9962619c9444c786e866ca79781989f738b4b6223df"
   },
   "crates/iceberg/src/expr/accessor.rs": {
-    "bytes": 5087,
-    "checked": "2b11fb383820bbb06cdd09ad22f0136001a55df85129e82abb41454be8bbef34",
+    "bytes": 5628,
+    "checked": "52f0ad38a1ca0e33249d77312b9d4fd6e176e7957a6c5e8a9c4f13306442b2ef",
     "kind": "file",
     "mode": "100644",
     "upstream": "2b11fb383820bbb06cdd09ad22f0136001a55df85129e82abb41454be8bbef34"
@@ -1337,8 +1344,8 @@
     "upstream": "70a3558af7bddaa5c17a3b794f2eb65a8ffe3845065f379868a92ec51a54d47e"
   },
   "crates/iceberg/src/expr/visitors/expression_evaluator.rs": {
-    "bytes": 25114,
-    "checked": "3e0d04a656922a67fa17785a4e9a51c86c42945151344c53f74d4e9888f8c88a",
+    "bytes": 26647,
+    "checked": "81b1a764c189d3150b9ef0a0eaf85c0ec3426d3ba83319f1dd175a2eaec3062b",
     "kind": "file",
     "mode": "100644",
     "upstream": "3e0d04a656922a67fa17785a4e9a51c86c42945151344c53f74d4e9888f8c88a"
@@ -1449,8 +1456,8 @@
     "upstream": "f25406f14bf169384a7076235d4d578c9ca1af585824884ba34c9d81b737bc0d"
   },
   "crates/iceberg/src/io/file_io.rs": {
-    "bytes": 22500,
-    "checked": "c70d9e3e1b9a37978a3656ec1a5d381a005c0aa4734f94f7f542c72f30af17f1",
+    "bytes": 23151,
+    "checked": "6eab67bbf5aaa13d5e6186e5de5b815363bf9fdf59e81851fb7b118dbc720df5",
     "kind": "file",
     "mode": "100644",
     "upstream": "c70d9e3e1b9a37978a3656ec1a5d381a005c0aa4734f94f7f542c72f30af17f1"
@@ -1463,8 +1470,8 @@
     "upstream": "006fd34b567c7843e29a92ed7c606cdf27adfbe0951e9e68b501b0dc2e00a11e"
   },
   "crates/iceberg/src/io/object_cache.rs": {
-    "bytes": 25034,
-    "checked": "86288905cac36fcdfd43d72739f4e04c1317905526ebd015e9890f3c25a0bb1a",
+    "bytes": 27694,
+    "checked": "c947785d590f8cafe77eecfea266bea0443aa8646b2ed7520105b143549703e1",
     "kind": "file",
     "mode": "100644",
     "upstream": "86288905cac36fcdfd43d72739f4e04c1317905526ebd015e9890f3c25a0bb1a"
@@ -1603,29 +1610,29 @@
     "upstream": "6000d356587c07182a2064f7ecd39b58e93e7c8ab5fd5916bfbd1b043ca12333"
   },
   "crates/iceberg/src/scan/cache.rs": {
-    "bytes": 12712,
-    "checked": "2962df781291313743b2a55c7933631a23f8eb9a655c6d62629d983818f8b9ef",
+    "bytes": 13225,
+    "checked": "f54daa34ff1cd8a3b3a1ad5f5943aa55199e33082b358f5ec552b89ee9c0cbde",
     "kind": "file",
     "mode": "100644",
     "upstream": "2962df781291313743b2a55c7933631a23f8eb9a655c6d62629d983818f8b9ef"
   },
   "crates/iceberg/src/scan/context.rs": {
-    "bytes": 15046,
-    "checked": "bd2dede7fd1fb72a48b500d892401115dbcbeece2585768d414c5c4341c71040",
+    "bytes": 15862,
+    "checked": "0a0a62b780a537cfbc5c601e501776dcf99dc9c88b7a21e56948ff0536dbc7e1",
     "kind": "file",
     "mode": "100644",
     "upstream": "4ed5d02a3711dd98e53627dc96ba13e81d52e17ed29e555c05491946567d3bd5"
   },
   "crates/iceberg/src/scan/metadata_reader.rs": {
-    "bytes": 2131,
-    "checked": "a1594003acb37ff9bdd98841d81ced156b09b6bb3c738c25924d2908bc5dbd08",
+    "bytes": 2905,
+    "checked": "b0068c2bf59eb393dfd9d26cbb93fc1f5be2d1b7304f13f751dd2db426add46a",
     "kind": "file",
     "mode": "100644",
     "upstream": null
   },
   "crates/iceberg/src/scan/mod.rs": {
-    "bytes": 110056,
-    "checked": "fc0efc21a5eadadad75221a98ff3150a5d611595ff3546c60823746824103247",
+    "bytes": 115598,
+    "checked": "76ad38e7c7cb0948920aea56ac07185d6baa65ef203715b9a2717c6aa4567ad4",
     "kind": "file",
     "mode": "100644",
     "upstream": "aa12bac426d80925b08ebb63170a7762da032af53e892b9f9735ff1f1704d6fd"
@@ -1645,8 +1652,8 @@
     "upstream": "71bb00bfbe0088adfa1686dc76216f9d94bff6e696b33c874971a0dbbd1f9a91"
   },
   "crates/iceberg/src/spec/datatypes.rs": {
-    "bytes": 55861,
-    "checked": "7be8581e827adcb57e2c71722305b153406d8a2dafd4a8c54df699d7c4a4b34e",
+    "bytes": 57060,
+    "checked": "4ec3b312f7683544e4e1b41c0f792e4db9645cda98219226a21370a61236359e",
     "kind": "file",
     "mode": "100644",
     "upstream": "7be8581e827adcb57e2c71722305b153406d8a2dafd4a8c54df699d7c4a4b34e"
@@ -1659,22 +1666,36 @@
     "upstream": "e89380636e1b440a84cf380a40baa32d396784bc5f56ed814d306b7d30c73293"
   },
   "crates/iceberg/src/spec/manifest/_serde.rs": {
-    "bytes": 24773,
-    "checked": "de469c3c212773da3eefd2c4b950f5c23c2a79a9b32fde4977aeee274885596e",
+    "bytes": 25362,
+    "checked": "79207833e5a355226b71c072cdc0937b3c9706906e962e6affe1a2918bea0319",
     "kind": "file",
     "mode": "100644",
     "upstream": "de469c3c212773da3eefd2c4b950f5c23c2a79a9b32fde4977aeee274885596e"
   },
   "crates/iceberg/src/spec/manifest/checked_records.rs": {
-    "bytes": 13411,
-    "checked": "59c16ec4453b10d4f47bf4702b22a078e42c29e669d316b8524b6e68b86f558e",
+    "bytes": 14338,
+    "checked": "7f84025c196611e2a85c35af9de684eda46a3dfd3bcd676d1b4f2453ca67350e",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": null
+  },
+  "crates/iceberg/src/spec/manifest/checked_records/requested_layouts.rs": {
+    "bytes": 3527,
+    "checked": "ace420b648c827de2e9168968b764c88fbe2f4e0ae2ae6100477800723d161d6",
+    "kind": "file",
+    "mode": "100644",
+    "upstream": null
+  },
+  "crates/iceberg/src/spec/manifest/checked_records/retained_storage.rs": {
+    "bytes": 13750,
+    "checked": "7573a1efa2ecd6027810af1ff5a0982bec0c40270266a4c1dda12b6cd00202f0",
     "kind": "file",
     "mode": "100644",
     "upstream": null
   },
   "crates/iceberg/src/spec/manifest/data_file.rs": {
-    "bytes": 16205,
-    "checked": "580e059c83511396707bd4fdad67cc2ebd5b49c29b1935cc033a05965bc47ceb",
+    "bytes": 17349,
+    "checked": "782e3f9952d90d69b195954a4a6321c945417d8676f14bc1b6726f58fb798d2e",
     "kind": "file",
     "mode": "100644",
     "upstream": "580e059c83511396707bd4fdad67cc2ebd5b49c29b1935cc033a05965bc47ceb"
@@ -1694,8 +1715,8 @@
     "upstream": "f76123a0bcb7a1ab33eb640fb422e211ac65d55b0ac56f0eaf2fcaac1bff9e3c"
   },
   "crates/iceberg/src/spec/manifest/mod.rs": {
-    "bytes": 94885,
-    "checked": "6fb67b36cdd79d1b2f9b653bc0b5d65e17aec442dc2ad36b051ece59e9733bcd",
+    "bytes": 95245,
+    "checked": "d3eed875f8fc0d09795a724bef7c7a081b2cbc17183c411a862a5bebe9c8003f",
     "kind": "file",
     "mode": "100644",
     "upstream": "98c914bf2a78b8602f0fbcb514b6c61d2700d958d409f77e8e998ab6ef4cd9ee"
@@ -1722,8 +1743,8 @@
     "upstream": "938e814a57ee9741aaec21e0d80c92f78634a0033e179647ef612ba23a840743"
   },
   "crates/iceberg/src/spec/manifest_list/_serde.rs": {
-    "bytes": 26886,
-    "checked": "2a380e634b9f7b068e0ddccb92a830a4cc576c06894facd264afc29e5d352c87",
+    "bytes": 27297,
+    "checked": "41d429d00d88a664b5dd7fd425f141b27edf524609bcb00bc62990ccf2d3ce20",
     "kind": "file",
     "mode": "100644",
     "upstream": "2a380e634b9f7b068e0ddccb92a830a4cc576c06894facd264afc29e5d352c87"
@@ -1736,8 +1757,8 @@
     "upstream": "31ba6c5ff29a83de76460d99cf1549e2ded2a854acfaa18f88725ae6cc377c83"
   },
   "crates/iceberg/src/spec/manifest_list/mod.rs": {
-    "bytes": 15176,
-    "checked": "6b79fa7980797201468b1756bdf41a8e15ca1a51e98ef08b36b22bba7125a864",
+    "bytes": 15679,
+    "checked": "161411bd99cdabc2e016fb6b73f0e841de9d93025d393b237fb7f512dad8740e",
     "kind": "file",
     "mode": "100644",
     "upstream": "a7572b961d170fd6027969a7b268798a64300c4f5f804de4071496af73ee164a"
@@ -1771,8 +1792,8 @@
     "upstream": "b666c06d2b423321c10b075040961646fc3d5acc795caddb735c7aef8b071eca"
   },
   "crates/iceberg/src/spec/partition.rs": {
-    "bytes": 73829,
-    "checked": "fb803a705499d7421618bd775346e231a34e9e4991678597e8517cf9689ad929",
+    "bytes": 74209,
+    "checked": "b0c4891c179aa3cc0b8db5e8284618ec46498b02c3515028f2d02320e489c958",
     "kind": "file",
     "mode": "100644",
     "upstream": "fb803a705499d7421618bd775346e231a34e9e4991678597e8517cf9689ad929"
@@ -1799,8 +1820,8 @@
     "upstream": "6fb19a6ab084126dc7c528acfc3b8a7cf3342842dd6c0d71c1a89bc62cdef0c0"
   },
   "crates/iceberg/src/spec/schema/mod.rs": {
-    "bytes": 57141,
-    "checked": "ae3eb8468b4e235012a8f4a9bd68d49a93801e33c8042a290f32141fb17d032c",
+    "bytes": 59240,
+    "checked": "60186edcc24082d2f4cfb1031dc884b3ba662c5da9f383aa1dcca10a7ce326e3",
     "kind": "file",
     "mode": "100644",
     "upstream": "ae3eb8468b4e235012a8f4a9bd68d49a93801e33c8042a290f32141fb17d032c"
@@ -1855,8 +1876,8 @@
     "upstream": "7bcb9e25cd6a01834c0914210a0057b5579a80641e8e3cea3bfe85ad052be991"
   },
   "crates/iceberg/src/spec/table_metadata.rs": {
-    "bytes": 171989,
-    "checked": "a38e1d12c48e252f9212260069f41ad2849831e1a03d5816bd9b0a83876bb4e0",
+    "bytes": 172735,
+    "checked": "46c123c61388a9616511e9cb65e51bc9e19f5b18e9b1bad68dc7b9114cfc5e6c",
     "kind": "file",
     "mode": "100644",
     "upstream": "a38e1d12c48e252f9212260069f41ad2849831e1a03d5816bd9b0a83876bb4e0"
@@ -1904,8 +1925,8 @@
     "upstream": "8175084c00f09df8284a8b5ae01c265e7826808807d2bf8ed953887adb999b4e"
   },
   "crates/iceberg/src/spec/values/map.rs": {
-    "bytes": 4533,
-    "checked": "176351dc314757f301001c2d09284866d86f7c80049d966f1451968bb75211fe",
+    "bytes": 5355,
+    "checked": "4d1352e9bb0c357dc6159ecacb6e4723082043e3dbd04b99cd17a66cbbb1640a",
     "kind": "file",
     "mode": "100644",
     "upstream": "176351dc314757f301001c2d09284866d86f7c80049d966f1451968bb75211fe"
@@ -1925,15 +1946,15 @@
     "upstream": "5327e12f1e7018ed3eb8635d9f44db7412f06473e3a17ca5a5d8c96e43389284"
   },
   "crates/iceberg/src/spec/values/serde.rs": {
-    "bytes": 35502,
-    "checked": "e47f8b8729b5fa6b0b7b29de1c468a8aac85a3745d569fdc343ad9c0ec4069e6",
+    "bytes": 36129,
+    "checked": "5a3793a468bb90772b35ee6cdbacf40f34be90ab3f9b13ce0c1e385efaa20032",
     "kind": "file",
     "mode": "100644",
     "upstream": "e47f8b8729b5fa6b0b7b29de1c468a8aac85a3745d569fdc343ad9c0ec4069e6"
   },
   "crates/iceberg/src/spec/values/struct_value.rs": {
-    "bytes": 2467,
-    "checked": "671d75b442636a00514bb8d88f60991f29731c65b60cfe7d488108a11885e3f5",
+    "bytes": 3014,
+    "checked": "6ee2efc11c737ced5d9bd88620745a1fc37842822756e73477e9353eaf582438",
     "kind": "file",
     "mode": "100644",
     "upstream": "671d75b442636a00514bb8d88f60991f29731c65b60cfe7d488108a11885e3f5"
@@ -1974,8 +1995,8 @@
     "upstream": "08b05d613a6faa9612d690364cc25c209c9eb1d5110cbe6c793d29a0bce0208a"
   },
   "crates/iceberg/src/table.rs": {
-    "bytes": 20246,
-    "checked": "7de80c2fbd9b610bc9ffdb0de7c72e156489441d1b12beb158ed398c07a0e1d5",
+    "bytes": 20933,
+    "checked": "b5a7b6af117c5fa43303885eea4dbf8cef1ae8cb855081c8a26b10a831d6b873",
     "kind": "file",
     "mode": "100644",
     "upstream": "7de80c2fbd9b610bc9ffdb0de7c72e156489441d1b12beb158ed398c07a0e1d5"

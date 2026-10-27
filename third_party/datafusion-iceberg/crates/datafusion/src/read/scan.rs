@@ -15,8 +15,11 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::alloc::Layout;
+use std::any::Any;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use datafusion::arrow::array::RecordBatch;
 use datafusion::arrow::datatypes::SchemaRef as ArrowSchemaRef;
@@ -27,6 +30,7 @@ use datafusion::error::Result;
 use datafusion::execution::{SendableRecordBatchStream, TaskContext};
 use datafusion::physical_expr::projection::ProjectionExprs;
 use datafusion::physical_expr::{EquivalenceProperties, PhysicalExpr};
+use datafusion::physical_plan::metrics::ExecutionPlanMetricsSet;
 use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
 use datafusion::physical_plan::{DisplayFormatType, Partitioning};
 use datafusion::prelude::Expr;
@@ -34,8 +38,8 @@ use futures::{Stream, TryStreamExt};
 use iceberg::expr::Predicate;
 use iceberg::table::Table;
 
-use super::QueryMetadataReaderFactory;
 use super::predicate::convert_filters_to_predicate;
+use super::{QueryMetadataReaderFactory, QueryScanStream, QueryScanStreamFactory};
 use crate::to_datafusion_error;
 
 /// Manages the scanning process of an Iceberg [`Table`], encapsulating the
@@ -55,6 +59,7 @@ pub struct IcebergDataSource {
     /// Optional limit on the number of rows to return
     fetch: Option<usize>,
     metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+    scan_stream: Option<Arc<dyn QueryScanStream>>,
 }
 
 impl IcebergDataSource {
@@ -70,6 +75,7 @@ impl IcebergDataSource {
             predicate: None,
             fetch: None,
             metadata_reader_factory: None,
+            scan_stream_factory: None,
         }
     }
 
@@ -113,6 +119,7 @@ pub struct IcebergDataSourceBuilder {
     predicate: Option<Predicate>,
     fetch: Option<usize>,
     metadata_reader_factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
+    scan_stream_factory: Option<Arc<dyn QueryScanStreamFactory>>,
 }
 
 impl IcebergDataSourceBuilder {
@@ -122,6 +129,16 @@ impl IcebergDataSourceBuilder {
         factory: Option<Arc<dyn QueryMetadataReaderFactory>>,
     ) -> Self {
         self.metadata_reader_factory = factory;
+        self
+    }
+
+    /// Use an admitted stream in this original DataSourceExec on actual open.
+    /// Default sources retain the stock Iceberg execution route.
+    pub fn with_scan_stream_factory(
+        mut self,
+        factory: Option<Arc<dyn QueryScanStreamFactory>>,
+    ) -> Self {
+        self.scan_stream_factory = factory;
         self
     }
 
@@ -173,6 +190,10 @@ impl IcebergDataSourceBuilder {
             .iter()
             .map(|field| field.name().clone())
             .collect();
+        let scan_stream = self
+            .scan_stream_factory
+            .map(|factory| factory.for_scan_schema(&schema))
+            .transpose()?;
         Ok(IcebergDataSource {
             table: self.table,
             snapshot_id: self.snapshot_id,
@@ -181,6 +202,7 @@ impl IcebergDataSourceBuilder {
             predicate: self.predicate,
             fetch: self.fetch,
             metadata_reader_factory: self.metadata_reader_factory,
+            scan_stream,
         })
     }
 }
@@ -195,7 +217,7 @@ impl DataSource for IcebergDataSource {
 
     fn open(
         &self,
-        _partition: usize,
+        partition: usize,
         context: Arc<TaskContext>,
     ) -> Result<SendableRecordBatchStream> {
         let metadata_reader = self
@@ -203,46 +225,69 @@ impl DataSource for IcebergDataSource {
             .as_ref()
             .map(|factory| factory.for_task(&context))
             .transpose()?;
-        let fut = get_batch_stream(
-            self.table.clone(),
-            self.snapshot_id,
-            Some(self.projection.clone()),
-            self.predicate.clone(),
-            metadata_reader,
-        );
-        let stream = futures::stream::once(fut).try_flatten();
+        let stream = if let Some(factory) = &self.scan_stream {
+            let metrics = factory.metrics();
+            futures::future::Either::Left(factory.open(
+                self,
+                partition,
+                context,
+                &metrics,
+                metadata_reader,
+            )?)
+        } else {
+            let fut = get_batch_stream(
+                self.table.clone(),
+                self.snapshot_id,
+                Some(self.projection.clone()),
+                self.predicate.clone(),
+                metadata_reader,
+            );
+            futures::future::Either::Right(futures::stream::once(fut).try_flatten())
+        };
 
-        // Apply the fetch if specified.
-        let limited_stream: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
+        // Native explicit wrappers own their source stream and schema; they
+        // are separately paid on original P before either actual Box. Defaults
+        // retain the former native-free path and constructor semantics.
+        if let Some(factory) = &self.scan_stream {
+            let adapter = Layout::new::<RecordBatchStreamAdapter<OwnedOpenStream>>();
+            let (limited, owner): (Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>, _) =
+                if let Some(limit) = self.fetch {
+                    let stream = limited_stream(stream, limit);
+                    let owner =
+                        factory.before_open_wrappers(Layout::for_value(&stream), adapter)?;
+                    (Box::pin(stream), owner)
+                } else {
+                    let owner =
+                        factory.before_open_wrappers(Layout::for_value(&stream), adapter)?;
+                    (Box::pin(stream), owner)
+                };
+            return Ok(Box::pin(RecordBatchStreamAdapter::new(
+                self.schema.clone(),
+                OwnedOpenStream {
+                    inner: limited,
+                    _owner: owner,
+                },
+            )));
+        }
+        let limited: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>> =
             if let Some(limit) = self.fetch {
-                let mut remaining = limit;
-                Box::pin(stream.try_filter_map(move |batch| {
-                    futures::future::ready(if remaining == 0 {
-                        Ok(None)
-                    } else if batch.num_rows() <= remaining {
-                        remaining -= batch.num_rows();
-                        Ok(Some(batch))
-                    } else {
-                        let limited_batch = batch.slice(0, remaining);
-                        remaining = 0;
-                        Ok(Some(limited_batch))
-                    })
-                }))
+                Box::pin(limited_stream(stream, limit))
             } else {
                 Box::pin(stream)
             };
-
         Ok(Box::pin(RecordBatchStreamAdapter::new(
             self.schema.clone(),
-            limited_stream,
+            limited,
         )))
     }
 
-    fn fmt_as(
-        &self,
-        _t: DisplayFormatType,
-        f: &mut std::fmt::Formatter,
-    ) -> std::fmt::Result {
+    fn metrics(&self) -> ExecutionPlanMetricsSet {
+        self.scan_stream
+            .as_ref()
+            .map_or_else(ExecutionPlanMetricsSet::new, |factory| factory.metrics())
+    }
+
+    fn fmt_as(&self, _t: DisplayFormatType, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "format=iceberg",)?;
         write!(f, ", projection=[{}]", self.projection.join(", "))?;
         if let Some(predicate) = &self.predicate {
@@ -267,6 +312,13 @@ impl DataSource for IcebergDataSource {
     }
 
     fn with_fetch(&self, fetch: Option<usize>) -> Option<Arc<dyn DataSource>> {
+        // Native checked streams keep source-owned clones behind their prior
+        // original-P scan/open callbacks. Returning None preserves semantics:
+        // the engine retains its Limit operator instead of an unpaid deep
+        // Table/projection clone. Default sources retain the original route.
+        if self.scan_stream.is_some() {
+            return None;
+        }
         let mut source = self.clone();
         source.fetch = fetch;
         Some(Arc::new(source))
@@ -282,6 +334,38 @@ impl DataSource for IcebergDataSource {
     ) -> Result<Option<Arc<dyn DataSource>>> {
         Ok(None)
     }
+}
+
+// The complete native wrapper drops its real stream/schema payload before
+// its returned original-P owner. It adds no task, runtime or execution plan.
+struct OwnedOpenStream {
+    inner: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>,
+    _owner: Option<Arc<dyn Any + Send + Sync>>,
+}
+impl Stream for OwnedOpenStream {
+    type Item = Result<RecordBatch>;
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.get_mut().inner.as_mut().poll_next(cx)
+    }
+}
+// Exactly the existing official fetch rule, shared by default and opt-in.
+fn limited_stream<S: Stream<Item = Result<RecordBatch>>>(
+    stream: S,
+    limit: usize,
+) -> impl Stream<Item = Result<RecordBatch>> {
+    let mut remaining = limit;
+    stream.try_filter_map(move |batch| {
+        futures::future::ready(if remaining == 0 {
+            Ok(None)
+        } else if batch.num_rows() <= remaining {
+            remaining -= batch.num_rows();
+            Ok(Some(batch))
+        } else {
+            let limited_batch = batch.slice(0, remaining);
+            remaining = 0;
+            Ok(Some(limited_batch))
+        })
+    })
 }
 
 /// Asynchronously retrieves a stream of [`RecordBatch`] instances

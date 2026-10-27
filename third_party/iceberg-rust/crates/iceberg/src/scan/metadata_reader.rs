@@ -46,3 +46,19 @@ pub trait ScanMetadataReader: Debug + Send + Sync {
     /// Read and normalize under this exact parent occurrence's inheritance.
     async fn manifest(&self, parent: &ManifestFile) -> Result<Arc<Manifest>>;
 }
+
+/// Captured metadata access for one inline plan on the caller's existing task.
+/// The caller prepays clones/planning/errors and preserves all alias/source
+/// owners. This trait performs no runtime scheduling and has no raw fallback.
+pub trait InlineScanMetadataReader: Debug + Send + Sync {
+    /// Check the same current execution before each borrowed planning unit.
+    fn check_live(&self) -> Result<()>;
+    /// Return only this exact selected captured Snapshot's list.
+    fn manifest_list_now(
+        &self,
+        snapshot: &SnapshotRef,
+        metadata: &TableMetadataRef,
+    ) -> Result<Arc<ManifestList>>;
+    /// Return normalization under this exact actual parent occurrence.
+    fn manifest_now(&self, parent: &ManifestFile) -> Result<Arc<Manifest>>;
+}

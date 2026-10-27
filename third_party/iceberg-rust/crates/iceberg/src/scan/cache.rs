@@ -345,3 +345,14 @@ mod tests {
         assert!(Arc::ptr_eq(&partition_filter, &cached));
     }
 }
+
+/// Actual private cache-node layouts; no cache/object is constructed or read.
+pub(crate) fn checked_inline_planning_cache_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 3] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<PartitionFilterCache>("InlinePartitionFilterCache"),
+        N::of::<ManifestEvaluatorCache>("InlineManifestEvaluatorCache"),
+        N::of::<ExpressionEvaluatorCache>("InlineExpressionEvaluatorCache"),
+    ]
+}

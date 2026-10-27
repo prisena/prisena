@@ -1922,7 +1922,7 @@ mod tests {
             &root,
             Some(&selected),
         );
-        released.inner.released.store(true, Ordering::Release);
+        released.release();
         revoked.inner.revoked.store(true, Ordering::Release);
         let moved = temp.path().join("old-table");
         std::fs::rename(&root, &moved).unwrap();
@@ -1983,6 +1983,17 @@ mod tests {
             original.require_same_local_table_target(&original_again),
             Ok(())
         );
+        // Retiring the real resource owner closes its root FD even while an
+        // authority clone survives. Binding cannot lend that released resource.
+        let stale = original_again.clone();
+        let before_release = held_inode_count(&old_metadata);
+        original_again.release();
+        assert_eq!(held_inode_count(&old_metadata), before_release - 1);
+        assert_eq!(
+            original.require_same_local_table_target(&stale),
+            Err(AdapterSourceAccessError::Released)
+        );
+        assert_eq!(held_inode_count(&old_metadata), before_release - 1);
     }
     #[test]
     fn current_table_binding_does_not_retain_grant_descriptors_past_release() {

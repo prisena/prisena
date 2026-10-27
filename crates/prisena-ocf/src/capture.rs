@@ -504,3 +504,62 @@ fn check_retained(result: &AvroInspection, budget: &AvroOpenBudget) -> Result<()
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod exact_source_extent_tests {
+    use super::*;
+
+    struct NeverRead {
+        reads: usize,
+        seeks: usize,
+    }
+    impl Read for NeverRead {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            self.reads += 1;
+            panic!("an out-of-source extent must refuse before read")
+        }
+    }
+    impl Seek for NeverRead {
+        fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+            self.seeks += 1;
+            panic!("an out-of-source extent must refuse before seek")
+        }
+    }
+    #[test]
+    fn exact_source_extent_refuses_before_an_impossible_reserve_or_any_read() {
+        let mut reader = NeverRead { reads: 0, seeks: 0 };
+        let mut checkpoint = || Ok(());
+        let mut control = LegacyControl {
+            checkpoint: &mut checkpoint,
+        };
+        let limits = AvroOpenBudget::default();
+        let exact_source = b"Obj";
+        let mut capture = Capture {
+            reader: &mut reader,
+            file_size: exact_source.len() as u64,
+            position: 0,
+            source_bytes: 0,
+            header: Vec::new(),
+            in_header: true,
+            budget: &limits,
+            control: &mut control,
+        };
+        // Moving reserve_exact before checked_end would fail with the distinct
+        // allocation error at usize::MAX instead of this original extent error.
+        let error = capture.bytes(usize::MAX).unwrap_err();
+        assert_eq!(
+            error,
+            "Avro declared extent is outside the source or overflows"
+        );
+        assert_eq!(
+            (
+                capture.position,
+                capture.source_bytes,
+                capture.header.capacity()
+            ),
+            (0, 0, 0)
+        );
+        drop(capture);
+        assert_eq!((reader.reads, reader.seeks), (0, 0));
+    }
+}

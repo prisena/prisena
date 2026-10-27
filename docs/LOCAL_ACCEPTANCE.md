@@ -14,6 +14,63 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+## Delta/Iceberg ordinary local read-only verification — f985
+
+The [scoped native record](research/delta-iceberg-local-read-only-native-verification-20261027.md) completes the finite ordinary
+local workflow on the Saved f985 App/Worker pair. Delta COUNT/SUM(id) is
+601/180300; Iceberg COUNT/SUM(id)/COUNT(region) is 514/65792/384. Preview paging,
+actual Plan/Profile, read-only refusal/recovery, controlled hold cancellation,
+source mutation/refusal/restored new Open, and held data-role footer
+inspection are observed. Retained Runs survive File close; all Runs close to
+source FD 0, the same Workers support fresh Open, and normal Quit is followed
+by the Host/five Workers disappearing. System/light/dark and the measured
+400×270 main window are verified with existing scroll/dock controls.
+
+The two actual closed Rows tests separately exercise the new Saved f985
+Worker using an explicitly source-equivalent cc4 harness. Delete-role footer,
+active decoder cancellation and numeric account/last-alias evidence remain
+separate semantic/confined tests; GUI claims no fabricated cross-process
+account counters or child exit-code 0. This run's selected-JSON Raw evidence
+is UTF-8, not hex. Unsupported CDF/member detail/wide families retain their
+explicit boundaries. Original inputs and final bundle bytes/modes are verified.
+
+The full 122-command feature matrix passes by explicit source composition:
+commands0–59 actually pass at 4d6; commands60–121 actually pass at 0bf72c90
+after the test-only Delta/no-query repair. The remaining62 exit0 in1136.133s
+and all four guards pass; original whole-false/guard-stop records are retained.
+The [table plan](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27)
+binds the actual result and source bridge; App/native source stays f985. Final
+documentation, independent PR review and publication remain open. Earlier dependency/metadata
+native records retain their original source and scope.
+
+**Selected HDFS Reader gate — unimplemented and unverified.**
+[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and
+[HDFS Reader](HDFS_READER.md#qualification-and-activation-gates) require the
+actual same-binary single-Job role, endpoint bootstrap, post-confinement Hello
+and private credential delivery before application activation. Historical
+helper/component results and this checklist qualify none of that path; the
+normal one-Format-Worker-per-plugin/four-lane/build-identity route remains.
+
+Required evidence covers admitted IPv4/IPv6 NN/DN access and actual KDC/DNS,
+other endpoint and authentication-file denials; the exact controlled MIT/client/
+server and app-bundle ABI/loading closure; stale epochs/readiness, concurrent
+identities, expiry/revocation/late supply; source/cipher/mutation/final fences;
+cancellation/crash/hang, actual exit/reap and orphan refusal. Verify the shared
+application HDFS controller across Readers, Host preparation/discovery and
+Format Worker HDFS aliases, all transport copies and last-value ownership.
+Final publication needs the Host's correlated receipt after actual Reader
+reap/copy cleanup; source quiescence and account-zero are separate observations.
+The ordinary S3 Format Worker's broad network grant is not a Reader no-KDC proof.
+
+Then exercise real native vault/keytab/Connection/check/list/Open, bounded live
+reads/Preview/read-only SQL and retained Session behavior against authentic
+oracles. [Reader qualification](https://github.com/prisena/prisena/issues/813),
+[Host acquisition](https://github.com/prisena/prisena/issues/814), source/GSS and
+[integration handoff](https://github.com/prisena/prisena/issues/760) remain open.
+Record exact source/artifact/server bindings, passed and rejected runs and cleanup
+outcomes in the implementation ledger. No new test command, root dependency,
+native support, production deployment or distribution acceptance is claimed.
+
 The local read-only ORC development selection uses
 `PRISENA_BUILD_CONFIG=build-configs/orc-development.json bun run dev`.
 Open a disposable copy of `test-data/orc-inspection-v1.orc` and check its four

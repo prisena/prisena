@@ -640,6 +640,17 @@ impl PaimonFunctions for PaimonAdapter {
         session_id: &str,
         request: QueryTableRequest<'_>,
     ) -> Result<QueryTable, AdapterFailure> {
+        // Borrowed by the actual Worker after its typed pool/account check.
+        // Validate only ordinary Query here; Local Preview has its own actual
+        // handle/context witness and calls bind_with_planning directly.
+        let witness = request
+            .query_job
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("queryAccountInvalid", "paimon-query"))?;
+        witness.validate(request.task_context, &request.context)?;
+        if witness.session_id() != session_id || witness.window_id() != request.window_id {
+            return Err(AdapterFailure::new("sessionOwnerMismatch", "paimon-query"));
+        }
         let session = self
             .sessions
             .owned(session_id, Some(&request.window_id), "paimon-query")?;

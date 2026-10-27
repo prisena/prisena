@@ -229,12 +229,15 @@ fn genuine_leaf_missing_metadata_is_refused_before_official_conversion() {
     )
     .unwrap();
     assert!(matches!(
-        classify_no_dv_source_candidate(&admitted, || Ok::<(), std::convert::Infallible>(())),
+        prisena_delta::classify_no_dv_source_candidate(&admitted, || Ok::<
+            (),
+            std::convert::Infallible,
+        >(())),
         Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
     ));
     assert_eq!(
         borrowed_profile(&admitted),
-        Err("flat explicit unique ASCII field profile")
+        Err("flat unique logical/physical field and original CM metadata profile")
     );
     // Missing nullable is already rejected by the leaf; it is not a newly
     // discovered gap in the held-source chain or constructor guard authority.
@@ -264,7 +267,10 @@ fn genuine_leaf_case_distinct_names_are_checked_for_constructor_case_collisions(
         )
         .unwrap();
         assert!(matches!(
-            classify_no_dv_source_candidate(&admitted, || Ok::<(), std::convert::Infallible>(())),
+            prisena_delta::classify_no_dv_source_candidate(&admitted, || Ok::<
+                (),
+                std::convert::Infallible,
+            >(())),
             Ok(DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1)
         ));
         assert_eq!(
@@ -273,4 +279,297 @@ fn genuine_leaf_case_distinct_names_are_checked_for_constructor_case_collisions(
             "{second_name}"
         );
     }
+}
+
+#[test]
+fn genuine_empty_original_log_has_no_typed_add_or_tags_placeholder() {
+    let (_, original) = replay(false, None, None, json!({}));
+    let bytes = std::str::from_utf8(&original)
+        .unwrap()
+        .lines()
+        .filter(|line| {
+            serde_json::from_str::<Value>(line)
+                .unwrap()
+                .get("add")
+                .is_none()
+        })
+        .map(|line| line.to_owned() + "\n")
+        .collect::<String>()
+        .into_bytes();
+    let inspection = prisena_delta::inspect(
+        &mut MemoryLog(Arc::from(bytes.as_slice())),
+        &DeltaOpenBudget::default(),
+    )
+    .unwrap();
+    assert!(inspection.active_files.is_empty());
+    borrowed_profile(&inspection).unwrap();
+    let typed = original_inputs(&inspection, &bytes).unwrap();
+    assert!(typed.adds.is_empty());
+    assert_eq!(
+        typed.metadata.schema_string(),
+        &inspection.metadata.schema.raw
+    );
+    assert_eq!(
+        typed.metadata.partition_columns(),
+        &inspection.metadata.partition_columns
+    );
+    assert_eq!(typed.protocol.min_reader_version(), 1);
+    assert_eq!(typed.protocol.min_writer_version(), 2);
+    // The shallow raw census cannot be replaced with a caller's empty Vec.
+    assert!(original_inputs(&inspection, &original).is_err());
+}
+
+#[test]
+fn zero_add_source_components_skip_every_row_builder_and_keep_metadata_terms() {
+    use deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout;
+    // Arithmetic-only domain fixture, no source/admission/Rows authority.
+    let empty = ReconciledInputLayout {
+        fields: 6,
+        field_name_bytes: 31,
+        active_adds: 0,
+        recipe_members: 1,
+        schema_json_bytes: 1024,
+        source_string_bytes: 1100,
+        map_entries: 0,
+        partition_entries: 0,
+        tag_entries: 0,
+        path_bytes: 0,
+        stats_bytes: 0,
+        partition_key_bytes: 0,
+        partition_value_bytes: 0,
+        tag_key_bytes: 0,
+        tag_value_bytes: 0,
+        partition_columns: 1,
+        root_url_bytes: 104,
+        recipe_path_bytes: 36,
+    };
+    let old = empty.constructor_components().unwrap();
+    assert!(
+        old.seed_controls > 0,
+        "the historical public calculator remains unchanged"
+    );
+    let parts = empty.direct_constructor_components().unwrap();
+    assert_eq!(
+        (
+            parts.canonical_scalars,
+            parts.seed_payload,
+            parts.seed_controls
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(parts.controls, old.controls);
+    assert_eq!(parts.metadata_scalar, old.metadata_scalar);
+    assert_eq!(parts.schema, old.schema);
+    assert_eq!(parts.typed_inputs, old.typed_inputs);
+    let extra = empty.direct_constructor_additions(32, 2048).unwrap();
+    for row_term in [
+        extra.encoded_path_scalar,
+        extra.canonical_field_vectors,
+        extra.canonical_validation_types,
+        extra.constants_scalar_vector,
+        extra.seed_field_references,
+        extra.nested_array_references,
+        extra.map_finish_field_arcs,
+        extra.map_finish_name_strings,
+        extra.map_finish_fields_slices,
+        extra.map_finish_vectors,
+        extra.row_value_references,
+    ] {
+        assert_eq!(row_term, 0);
+    }
+    assert!(extra.recipe_and_url > 0 && extra.provider_schema > 0 && extra.provider_arc > 0);
+    assert!(extra.metadata_partition_vectors > 0 && extra.configuration_partition_sets > 0);
+    assert!(empty.native_metadata_kernel_components().is_ok());
+    assert!(empty.native_metadata_datafusion_components().is_ok());
+    assert!(
+        empty.preview_limit_source_components(0).is_err(),
+        "no fake inner FSC for zero files"
+    );
+    let mut over = empty;
+    over.active_adds = 17;
+    assert!(over.direct_constructor_components().is_err());
+    assert!(over.direct_constructor_additions(32, 2048).is_err());
+}
+
+#[test]
+fn multi_add_tags_are_bound_to_original_decoded_paths_not_replay_order() {
+    for count in [2, 3, 16] {
+        let (_, old) = replay(false, None, None, json!({}));
+        let mut actions = old
+            .split(|b| *b == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice::<Value>(line).unwrap())
+            .filter(|action| action.get("add").is_none())
+            .collect::<Vec<_>>();
+        // Deliberately reverse original log order relative to leaf path order.
+        for ordinal in (0..count).rev() {
+            let mut add = json!({"add":{
+                "path":format!("part%20{ordinal:02}.parquet"),"size":12,
+                "modificationTime":4321,"dataChange":true,
+                "partitionValues":{"region":format!("r{ordinal}")}
+            }});
+            match ordinal % 5 {
+                0 => {}
+                1 => add["add"]["tags"] = Value::Null,
+                2 => add["add"]["tags"] = json!({}),
+                3 => add["add"]["tags"] = json!({"real":format!("v{ordinal}")}),
+                _ => add["add"]["tags"] = json!({"nullable":null}),
+            }
+            actions.push(add);
+        }
+        let raw = actions
+            .iter()
+            .map(|action| action.to_string() + "\n")
+            .collect::<String>()
+            .into_bytes();
+        let inspection = prisena_delta::inspect(
+            &mut MemoryLog(Arc::from(raw.as_slice())),
+            &DeltaOpenBudget::default(),
+        )
+        .unwrap();
+        borrowed_profile(&inspection).unwrap();
+        let actual = original_inputs(&inspection, &raw).unwrap();
+        let official = serde_json::Deserializer::from_slice(&raw)
+            .into_iter::<deltalake_core::kernel::Action>()
+            .map(Result::unwrap)
+            .filter_map(|action| {
+                if let deltalake_core::kernel::Action::Add(add) = action {
+                    Some(add)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(actual.adds.len(), count);
+        for add in &actual.adds {
+            let oracle = official.iter().find(|old| old.path == add.path).unwrap();
+            assert_eq!(
+                serde_json::to_value(add).unwrap(),
+                serde_json::to_value(oracle).unwrap()
+            );
+        }
+        let mut repeated = raw.clone();
+        repeated.extend_from_slice((actions.last().unwrap().to_string() + "\n").as_bytes());
+        assert!(original_inputs(&inspection, &repeated).is_err());
+        let foreign = raw
+            .iter()
+            .copied()
+            .chain(
+                b"{\"add\":{\"path\":\"not-held.parquet\"}}\n"
+                    .iter()
+                    .copied(),
+            )
+            .collect::<Vec<_>>();
+        assert!(original_inputs(&inspection, &foreign).is_err());
+    }
+    assert!(original_path_matches(
+        "a%20b/%e5%88%97.parquet",
+        "a b/列.parquet"
+    ));
+    assert!(!original_path_matches("a%20b", "a%20b"));
+    assert!(!original_path_matches("a%", "a"));
+}
+
+#[test]
+fn multi_add_constructor_families_separate_rows_from_one_arrow_builder_batch() {
+    use deltalake_core::delta_datafusion::native_layout::ReconciledInputLayout;
+    let one = ReconciledInputLayout {
+        fields: 2,
+        field_name_bytes: 11,
+        active_adds: 1,
+        recipe_members: 1,
+        schema_json_bytes: 512,
+        source_string_bytes: 640,
+        map_entries: 1,
+        partition_entries: 1,
+        tag_entries: 0,
+        path_bytes: 20,
+        stats_bytes: 0,
+        partition_key_bytes: 6,
+        partition_value_bytes: 4,
+        tag_key_bytes: 0,
+        tag_value_bytes: 0,
+        partition_columns: 1,
+        root_url_bytes: 100,
+        recipe_path_bytes: 36,
+    };
+    let single = one.direct_constructor_additions(32, 2048).unwrap();
+    for count in [2, 3, 16] {
+        let mut multi = one;
+        multi.active_adds = count;
+        multi.source_string_bytes = 640 + 128 * (count - 1);
+        multi.map_entries = count;
+        multi.partition_entries = count;
+        multi.path_bytes = 20 * count;
+        multi.partition_key_bytes = 6 * count;
+        multi.partition_value_bytes = 4 * count;
+        let parts = multi.direct_constructor_additions(32, 2048).unwrap();
+        assert_eq!(
+            parts.constants_scalar_vector,
+            single.constants_scalar_vector * count
+        );
+        assert_eq!(
+            parts.canonical_validation_types,
+            single.canonical_validation_types * count
+        );
+        assert_eq!(
+            parts.row_value_references,
+            single.row_value_references * count
+        );
+        // One complete create_many/StructBuilder/MapBuilder finish, not A
+        // independent batches; row payload capacities are priced separately.
+        assert_eq!(parts.seed_field_references, single.seed_field_references);
+        assert_eq!(
+            parts.nested_array_references,
+            single.nested_array_references
+        );
+        assert_eq!(parts.map_finish_vectors, single.map_finish_vectors);
+        assert_eq!(parts.map_finish_field_arcs, single.map_finish_field_arcs);
+        assert_eq!(
+            parts.encoded_path_scalar,
+            16 * count + 12 * multi.path_bytes
+        );
+        let old = multi.constructor_components().unwrap();
+        let direct = multi.direct_constructor_components().unwrap();
+        assert_eq!(direct.seed_payload, old.seed_payload);
+        assert_eq!(direct.seed_controls, old.seed_controls);
+        assert!(multi.native_metadata_kernel_components().is_ok());
+        assert!(multi.native_metadata_datafusion_components().is_ok());
+    }
+}
+
+#[path = "logical_json_tail_tests.rs"]
+mod json_tail;
+
+#[path = "logical_checkpoint_tests.rs"]
+mod checkpoint_recipe_layouts;
+
+#[test]
+fn ordinary_open_eligibility_borrows_the_same_finite_source_and_rejects_unknown_configuration() {
+    let (mut inspection, _) = replay(false, None, None, json!({}));
+    assert!(
+        crate::checked_rows::ordinary_source_profile(
+            &inspection,
+            std::path::Path::new("/selected/original-table")
+        )
+        .is_ok()
+    );
+    inspection
+        .metadata
+        .configuration
+        .insert("unadmitted.property".into(), Some("retained".into()));
+    assert!(
+        crate::checked_rows::ordinary_source_profile(
+            &inspection,
+            std::path::Path::new("/selected/original-table")
+        )
+        .is_err()
+    );
+    assert!(
+        crate::checked_rows::ordinary_source_profile(
+            &inspection,
+            std::path::Path::new("relative/table")
+        )
+        .is_err()
+    );
 }

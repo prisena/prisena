@@ -15,8 +15,13 @@ Numbered navigation notices are not decision bodies.
 
 | Area | Current contract | Governing decisions |
 | --- | --- | --- |
-| HDFS credential ownership and per-operation tokens (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#planned-hdfs-keytab-and-token-boundary), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); implementation, token-only proof, cipher policy and native adoption remain gated |
-| HDFS client route and first compatibility cohort (policy only) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0220](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md); application adoption, cipher policy, credentials, source semantics and native acceptance remain gated |
+| HDFS keytab ownership and exact service credentials (policy only) | [Credential Vault](docs/CREDENTIAL_VAULT.md), [Security](SECURITY.md#planned-hdfs-keytab-and-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) partially supersedes [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md); keytab/vault, original Binding, fixed Generation and lock constraints survive; implementation and native acceptance remain gated |
+| HDFS Reader and private completion (selected; implementation pending) | [HDFS Reader](docs/HDFS_READER.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md); same-binary single-Job credential role, post-confinement supply, shared funding and actual exit/reap receipt; ordinary Format Worker contracts survive |
+| HDFS Connection, mount and activation (selected; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
+| HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
+| HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#planned-hdfs-keytab-and-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
+| HDFS client route and controlled server cohort (policy only) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0220](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md); handoff decision, Connection/source/cipher qualification, dependencies, shared-client compatibility and native acceptance remain gated |
+| HDFS ordinary/GSS DataNode coexistence (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md); separate listeners, server-only ordinary legacy permission, GSS READ_BLOCK-only, explicit mapping and shared lifecycle; no Prisena downgrade |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md), [ADR-0194](docs/decisions/0194-inventory-delta-provider-read-context-source.md) |
 | Plugin declaration, admission and generated wire types | [Plugin guide](docs/PLUGINS.md) | [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0153](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md), [ADR-0190](docs/decisions/0190-recognize-directory-targets-and-select-explicit-metadata.md) |
 | Worker availability, authority and Sessions | [Plugin lifecycle](docs/PLUGINS.md), [Architecture](docs/ARCHITECTURE.md) | [ADR-0139](docs/decisions/0139-track-format-worker-availability-independently.md), [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md), [ADR-0165](docs/decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md), [ADR-0167](docs/decisions/0167-confine-each-worker-process-with-a-seatbelt-profile.md), [ADR-0189](docs/decisions/0189-grant-local-table-roots-read-only-worker-extensions.md), [ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md), [ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md) |
@@ -175,20 +180,59 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0230: Separate ordinary and GSS HDFS DataNode listeners](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)
+  — owner accepted independent ports and legacy algorithms only for ordinary
+  Hadoop participants. Prisena keeps20-only dual privacy and no fallback; the
+  GSS role is READ_BLOCK-only with immutable dispatch and shared resources.
+  Implementation, source/cohort and native coexistence qualification remain open.
+
+- [ADR-0228: Isolate HDFS credentials in a Job Reader role](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md)
+  — selected recommendation under standing delegation: a Host-supervised role
+  of the same binary for one reading Job, endpoint confinement before private
+  supply, one shared aggregate and actual exit/reap receipt before publication.
+  Partially refines ADR-0155/0167/0224/0226; implementation/native gates remain.
+
+- [ADR-0227: Configure explicit HDFS Connections and file activation](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
+  — selected recommendation under standing delegation: distinct configuration
+  and mount variants, native keytab confirmation, scoped Check proofs, explicit
+  extensionless Open As and fresh witness before Session reuse. Implementation,
+  native configuration/UI and actual confinement handoff remain unfinished.
+
+- [ADR-0226: Validate closed HDFS file witnesses before publication](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
+  — selected recommendation under standing delegation: ordinary closed files,
+  complete observed witnesses, private post-range validation and real drain/final
+  fences under finite source authority. No atomic read/lease or all-mutation claim;
+  source and native qualification remain unfinished.
+
+- [ADR-0225: Require AES256-SHA2 GSSAPI for the first HDFS cohort](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md)
+  — selected recommendation under standing owner delegation: 20-only on each
+  used network key role, standard Kerberos GSSAPI/auth-conf on both legs,
+  phase-specific control/data checks and HmacSHA256/256-bit block-token keys.
+  Exact implementation/cohort and native qualification remain unfinished.
+
+- [ADR-0224: Use service-only GSSAPI for controlled HDFS](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md)
+  — owner-accepted through the live 2026-10-27 reply for exact Host-acquired
+  NN/DN service credentials and an operator-installed controlled DataNode
+  cohort. Current proof is GSS-only; shared-client/upgrade validation, exact
+  handoff decision, Connection/source/cipher qualification and native adoption remain open.
+
 - [ADR-0223: Admit explicit flat signed INT8 range reading](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
   — one named checked range-reader addition; ordinary/captured/borrowed policies
   and numerical ceilings stay unchanged. Native Paimon PK adoption is separate.
 
 - [ADR-0221: Own HDFS keytabs in the vault and delegate per-Job tokens](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
-  — owner-accepted on 2026-10-26 for native keytab/vault input, Host-only
-  Kerberos and token-only Worker delivery, with actual frozen expiry and
-  best-effort cleanup. Runtime implementation and adoption remain gated.
+  — partially superseded by ADR-0224. Native keytab/vault and explicit principal,
+  original Binding, fixed non-refreshing Generation, lock/revocation and
+  retained-evidence constraints survive. Its earlier TOKEN-only delivery,
+  token cancellation and proof route are historical; the canonical bytes remain
+  verbatim below the later status preface.
 
 - [ADR-0220: Choose a checked native HDFS client and bundled Kerberos route](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
   — owner-accepted on 2026-10-26 for controlled Rust source/MIT delivery,
   arm64/Hadoop 3.5.0/single-NameNode/replicated-file first acceptance and
   dual privacy policy. Dependencies, credential sources, sandbox grants,
-  cipher admission and native support remain unadopted.
+  cipher qualification and native support remain unadopted; ADR-0225 now selects
+  the narrow first algorithm policy.
 
 - [ADR-0215: Use bounded Paimon metadata protocols and caller-owned static Zstandard](docs/decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md)
   — selects the pure metadata leaf and a direct optional edge to the existing
@@ -202,6 +246,13 @@ successor notes above and the owning contract before applying an older clause.
   — accepted scope on 2026-10-26; implementation, dependency decisions and
   fresh native acceptance remain separate in the Hudi execution plan.
 
+
+- [ADR-0212: Adopt inventoried official Iceberg core and provider](docs/decisions/0212-adopt-inventoried-iceberg-core-and-provider.md)
+  — owner-accepted on 2026-10-25: exact official core/provider inventories and
+  the reviewed 810-record root graph. Frozen `e44b5a73` dependency compiler,
+  cohort and fresh scoped native compatibility pass; format constructor/source/
+  P-C/W and row admission remain separate. The [selection record](docs/research/iceberg-application-dependency-selection-20261025.md)
+  owns exact executed scope and evidence.
 - [ADR-0211: Permit the upstream Delta allocator pin exception](docs/decisions/0211-permit-upstream-delta-allocator-pin-exception.md)
   — owner-accepted policy only: alloc-stdlib 0.2.4→0.2.2, preserving the other 659
   old registry identities; lock/SDK/selected-cohort results are source-bound,
@@ -426,22 +477,33 @@ implementation remains in [draft #772](https://github.com/prisena/prisena/pull/7
 with production Some-profile and native adoption pending.
 [ADR-0223](docs/decisions/0223-admit-explicit-flat-signed-int8-range-reading.md)
 canonically identifies the checked signed INT8 helper in [PR #780](https://github.com/prisena/prisena/pull/780),
-without native PK adoption. ADR-0224 is reserved for the proposed local LiveRead
-encoded-result ownership contract in active Delta/Iceberg work.
-The next unreserved record is **ADR-0225**. Archived numbers remain reserved.
+without native PK adoption.
+ADR-0224 is allocated to the accepted HDFS service-credential/controlled-DN policy.
+ADR-0225 selects the first HDFS algorithm policy under standing owner delegation.
+ADR-0226 selects the first closed-file HDFS source/validation/budget contract.
+ADR-0227 selects explicit HDFS Connection/mount/check/activation configuration.
+ADR-0228 selects the same-binary per-Job HDFS Reader and final-receipt boundary.
+ADR-0229 is reserved by the active [Integrate ordinary checked Delta and Iceberg query sources](https://github.com/prisena/prisena/pull/738) proposal.
+ADR-0230 records the owner-approved separate ordinary/GSS DataNode listeners.
+The next provisional unreserved record is **ADR-0231**; coordinate against current
+main and active work before allocation. Archived numbers remain reserved.
 ADR-0216/0217 are existing Worker/source contracts; ADR-0218 is the proposed
 DuckDB dependency boundary, and ADR-0219 is reserved for neutral database Query bindings.
-ADR-0220/0221 canonically identify the accepted HDFS route/cohort and credential
-policies; their provisional 0210/0213 bodies remain verbatim behind navigation notices.
-HDFS application dependencies, source/crypto decisions, implementation and native
-acceptance remain gated in the [decision map](https://github.com/prisena/prisena/issues/752).
+ADR-0220/0221 canonically identify the original accepted HDFS route/cohort and
+credential policies; their provisional 0210/0213 bodies remain verbatim behind
+navigation notices. ADR-0224 partially supersedes ADR-0221's delivery/cleanup route
+following the owner's direct 2026-10-27 acceptance. HDFS application dependencies,
+handoff decision, Connection/source/crypto qualification, implementation, shared-client
+compatibility and native acceptance remain gated in the
+[decision map](https://github.com/prisena/prisena/issues/752).
 ADR-0205 records the gated source-closure proposal in this checkout; ADR-0206 records the proposed optional actual local LiveRead context contract;
 its compiled mechanism/component evidence grants no production profile or row
 authority. The owner accepted ADR-0209 and ADR-0211's native Delta dependency/
 SDK and single allocator exception policies on 2026-10-24. Their original bodies
 remain verbatim; selection has source-bound automated/core and scoped native
 results; final review/publication are tracked in [#724](https://github.com/prisena/prisena/pull/724).
-These results grant no native rows. ADR-0207 and ADR-0208 record only
+ADR-0212 records the owner-approved Iceberg dependency policy; its selection
+and verification remain distinct from native rows. ADR-0207 and ADR-0208 record only
 their finite excluded source contracts. These statuses grant no row capability.
 [The domain documentation policy](docs/agents/domain.md#when-to-write-a-decision-record)
 owns the criteria for new records, immutable bodies and selective archival.
@@ -451,6 +513,6 @@ recorded in [CHANGELOG.md](CHANGELOG.md).
 - [ADR-0171: Isolate bounded Worker diagnostic streams](docs/decisions/0171-isolate-bounded-worker-diagnostic-streams.md).
 
 
-- [ADR-0224: Own local LiveRead encoded results outside source accounts](docs/decisions/0224-own-local-live-read-encoded-results.md)
+- [ADR-0229: Own local LiveRead encoded results outside source accounts](docs/decisions/0229-own-local-live-read-encoded-results.md)
   is the Proposed source-free result ownership parent; source integration and
   canonical ADR-0222 prerequisites do not enable a production table profile.

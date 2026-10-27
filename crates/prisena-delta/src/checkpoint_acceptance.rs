@@ -239,7 +239,7 @@ fn real_v2_manifest_sidecar_and_tail_reconstruct_one_fixed_version() {
         .iter()
         .find(|f| f.added_version == Some(9))
         .unwrap();
-    assert_eq!(added.tags.len(), 4);
+    assert_eq!(added.tags.as_ref().unwrap().len(), 4);
     assert_eq!(added.declared_records, Some(1));
     assert!(
         inspection

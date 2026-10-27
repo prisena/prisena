@@ -1,0 +1,761 @@
+{
+  "schema": "prisena-hdfs-dn-pure-framing-verification-v1",
+  "date": "2026-10-27",
+  "scope": "excluded actual byte/protobuf source module; no live DataNode/crypto/application qualification",
+  "policyBase": "dc1bcb61c2e33ed2619db747da15f5c3209fffa0",
+  "authenticationExecuted": false,
+  "gssExecuted": false,
+  "saslExecuted": false,
+  "servicesStarted": false,
+  "dataNetworkTrafficExecuted": false,
+  "localDockerUnixEngineControlUsed": true,
+  "realCredentialMaterialUsed": false,
+  "stoppedSeparateSaslValidationReadOrRetried": false,
+  "newGssFunctionalCohortQualified": false,
+  "applicationAdopted": false,
+  "final": {
+    "output": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a",
+    "publicGroupsPassed": 11,
+    "compileExitCode": 0,
+    "testExitCode": 0,
+    "compileWarningsDenied": true,
+    "annotationProcessingDisabled": true,
+    "testStderrBytes": 0,
+    "sourceBeforeAfterStable": true,
+    "artifactBeforeAfterStable": true,
+    "classesBeforeAfterStable": true,
+    "mandatoryCleanupPassed": true,
+    "ownedInspectWaitRemoveExitCodes": [
+      0,
+      0,
+      0
+    ],
+    "explicitNoSuchContainerAfterRemoval": true,
+    "privateDockerConfigRemoved": true,
+    "sourceSnapshotPath": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a-input",
+    "snapshotHasNoWritableMountAlias": true,
+    "currentTestedInputCount": 18,
+    "currentTestedInputsSha256": {
+      "cohort.json": "70132ffa418cbadf90e59a7520ae386bf144d9d4f1c62aefecd0e89139e9e064",
+      "container_checks.py": "6c9b777490baa28e37182cf88e8ca2e63e3104d6ed46f8126a858de58532ec54",
+      "run_checks.py": "af4107ab3aa5dc80594c18ac9901bd036811116275b6200c99a4388fc91177c9",
+      "source-inventory.json": "67a530a8b1db9d33df904c6e04f4b4f78c5cc351090652b6f513c90dcfc98bdf",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.java": "3df680fb4360ef39a6a205ac0632e4549a31eb93bd1cae9d086bd8588c418ba5",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.java": "cfb50ad1c9f48bfc3d104333a2110b69f423b5e1d5e010a491699107758c0f71",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.java": "8cca7d1dd0896835ec29c288820a5acdd1e8f6186ead6db24660fd5cb1cafe25",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire.java": "9fbf5e385deac280f479ac3c0f8b1eaade9ca75c3904a981187502cfd3197328",
+      "tests/FramingChecks.java": "cec1e64fa5c9512ecf0c067beffd6a5fee935a1b114a1d421b26d9c3212e11b8",
+      "upstream/DataTransferProtocol.java": "c765d796000d7165970e5e3f7bf0a41d6f6321602ff6904e36d8563cb027d276",
+      "upstream/LICENSE.txt": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "upstream/NOTICE.txt": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "upstream/Op.java": "9bbedf0bff8617349b0dff2041290ab8f15ef1b14aff33ed801b539ebef9e271",
+      "upstream/Receiver.java": "ae5e2bdb68a51c8129485cc88feb0638d11e13e34516b133ecb437480e29f63e",
+      "upstream/Security.proto": "dbb3ee3261fbd5af0bca31c406978ab191f55ba50f36be127327d9bb6a2c6d0c",
+      "upstream/acl.proto": "0097e7fddb2e20e7898a06f203c8dfddba08b6827deb259d44cc1dbb6058ab8f",
+      "upstream/datatransfer.proto": "ce48b55ed3adcb553c98474f43a38c030e158f2ecba69a318e0c33375ad851f6",
+      "upstream/hdfs.proto": "91a34ac0529968fce689d38977c95ddb529b7c86d37a6ef7a989a0a9999d21af"
+    },
+    "exactImage": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "classpathJarCount": 328,
+    "toolsSha256": {
+      "/opt/java/openjdk/bin/java": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4",
+      "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
+      "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3",
+      "/opt/java/openjdk/bin/javap": "f8f4d1754583fa6934cd7cee58a91e6e5aeb9596a388791d9174526e32cd4a7c"
+    },
+    "distributionLegalFileCount": 249,
+    "jarLicenseNoticeEntryCount": 466,
+    "producedClassesSha256": {
+      "FramingChecks$Checked.class": "4cb48ae49304e23967b4d2dbed38ce5fca233d8bfe061fb5dfcfd43cc1daa436",
+      "FramingChecks.class": "0003f193087e9726372bec59bc99982fcb32c6abb458411291cb3d63f747860c",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.class": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.class": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.class": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$1.class": "10a047e87b93f7def764ef44dcf59582d98b9c638e0a0a75c017b1610ec2f39f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Scan.class": "e9b471e5fd11adce775deba37e6575ad410b6661e00e89732c5fb6485f3bda9e",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Schema.class": "b3ab95ca72278db064a6662a95a53420418eb8449eb09c0e8942c4db0bee5bb3",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire.class": "9ba48deba00e0a8ad56ccf7aa973f4902b2a4917cec454cac5bf3b9bd2530f72"
+    },
+    "jarSha256": "ecf2d226b0943470fe36b3b98ac7d23b85558d57e4f22a0c1995d97219726d30",
+    "jarEntriesSha256": {
+      "META-INF/MANIFEST.MF": "1c6f4e45b522286f96d07855237b2a05faed9a1e5bede5be50cc3eb3bdfd79e0",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.class": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.class": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.class": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$1.class": "10a047e87b93f7def764ef44dcf59582d98b9c638e0a0a75c017b1610ec2f39f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Scan.class": "e9b471e5fd11adce775deba37e6575ad410b6661e00e89732c5fb6485f3bda9e",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Schema.class": "b3ab95ca72278db064a6662a95a53420418eb8449eb09c0e8942c4db0bee5bb3",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire.class": "9ba48deba00e0a8ad56ccf7aa973f4902b2a4917cec454cac5bf3b9bd2530f72"
+    },
+    "runtimeClassLookupInitialize": false,
+    "runtimeClassOrigins": [
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssReadInput",
+        "resource": "file:/owned-output/classes/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.class",
+        "origin": "file:/owned-output/classes/",
+        "sha256": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssFrames",
+        "resource": "file:/owned-output/classes/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.class",
+        "origin": "file:/owned-output/classes/",
+        "sha256": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssLimits",
+        "resource": "file:/owned-output/classes/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.class",
+        "origin": "file:/owned-output/classes/",
+        "sha256": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$OpReadBlockProto",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$OpReadBlockProto.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "b7d650dc8ad02daa87be838b7434f03d4f0510fa2f88b170505069656efc2160"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$ClientReadStatusProto",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$ClientReadStatusProto.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "c5c9edde6f04f98eb557fb4891c110bab5d3a597656d817586aefc46573e1894"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$DataTransferEncryptorMessageProto",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$DataTransferEncryptorMessageProto.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "1116d6653cad3493e9668b4a2e9d32c590d7086d46db5bba19fff82b799043fe"
+      },
+      {
+        "name": "org.apache.hadoop.thirdparty.protobuf.CodedInputStream",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar!/org/apache/hadoop/thirdparty/protobuf/CodedInputStream.class",
+        "origin": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+        "sha256": "f6c21a8537f770cb79e3215b2f49ecf74bc6373ebd57b798f545037e6f5da12b"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslParticipant.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "215c01848606df248bca073398a5752dfd8d34a46c9d9a34cf370b9eb380cac4"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+        "sha256": "ab8b2c743f7c3076488475d7800adc0aef78b0897febe62c2e55ccfd6e0c9d15"
+      }
+    ],
+    "receiptPointers": [
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/controller.json",
+        "bytes": 14929,
+        "sha256": "1659ca6e17f27f49c838e48d5a3a3023d013cc9acdbd7b9e061f504be064e87a"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/result.json",
+        "bytes": 71066,
+        "sha256": "ccc66b0327b0aceba5e0bb8fec36bcda3a07bd021742e70ca048ea8ee52e55f9"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/artifact-before.json",
+        "bytes": 227339,
+        "sha256": "605d82ddb86010ea5be5d028c1d781d411679d913bd2c054e7752d34319391cb"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/artifact-after.json",
+        "bytes": 227339,
+        "sha256": "605d82ddb86010ea5be5d028c1d781d411679d913bd2c054e7752d34319391cb"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/runtime-metadata.json",
+        "bytes": 3433,
+        "sha256": "d55e914fc012a9920afdebb36778e7a850f1a47838c1be94e85508f15a3f0859"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/protobuf-api.stdout",
+        "bytes": 25596,
+        "sha256": "8e51a6599c3927f039147e366d4640a70fb273943ecccf060dc3d6b31e3d594d"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/java-version.stderr",
+        "bytes": 183,
+        "sha256": "b38fbed26ab8493b105dfdf4c588f483cb8a4a050bd7ce383e19fe06abf60175"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/checks.stdout",
+        "bytes": 80,
+        "sha256": "a17bd0833065d0eca024c5c546772f2e5770267cf96bec4a89d18c68194d28a8"
+      }
+    ],
+    "dockerCliPath": "/Applications/Docker.app/Contents/Resources/bin/docker",
+    "dockerUnixSocketPath": "/Users/xunixhuang/.docker/run/docker.sock",
+    "engineEndpoint": "unix:///Users/xunixhuang/.docker/run/docker.sock"
+  },
+  "tdd": {
+    "actualVerticalSteps": [
+      {
+        "red": "read-interface-red",
+        "green": "read-literal-green",
+        "observation": "public read/limits classes missing, then real independent literal parse and clean EOF pass"
+      },
+      {
+        "red": "tag-limit-red",
+        "green": "tag-limit-green",
+        "observation": "real generated parser admitted4097 tags, then public reader refuses through cumulative preflight"
+      },
+      {
+        "red": "ack-frame-interface-red",
+        "green": "ack-frame-interface-green",
+        "observation": "public ack/protected-frame classes missing, then real literal consumers pass"
+      }
+    ],
+    "additionalFullPublicBoundaryGroupsPassed": 11,
+    "noClaimEveryBoundaryHadSeparateImplementationRed": true
+  },
+  "retainedRuns": [
+    {
+      "label": "read-interface-red",
+      "output": "/private/tmp/prisena-dn-framing-missing-red-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-missing-red-20261027/controller.json",
+        "bytes": 8699,
+        "sha256": "d0636ff5d0fbc96aecb6739ec1619545f71257a34b14db6cd41916fdb79683ac"
+      },
+      "controllerExitCode": 1,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": null,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-missing-red-20261027/result.json",
+        "bytes": 44267,
+        "sha256": "0e00c4f02aeaea1f91c09f1e21d51a4496a0bada737fbbc6fac827edf7bd5ee2"
+      },
+      "compileExitCode": 1,
+      "testExitCode": null,
+      "groupsPassed": null,
+      "passed": false,
+      "artifactStable": true,
+      "compile.stderr": {
+        "path": "/private/tmp/prisena-dn-framing-missing-red-20261027/compile.stderr",
+        "bytes": 1107,
+        "sha256": "a7d607c58683adef624de93d378dee212ecee12382f9f7c53d38d7df996acf68"
+      }
+    },
+    {
+      "label": "read-literal-green",
+      "output": "/private/tmp/prisena-dn-framing-literal-green-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-literal-green-20261027/controller.json",
+        "bytes": 10082,
+        "sha256": "60d386b71d97e16bcc8d50d7c8f4580d5f379fb57f0ff151275e5a287bc0b628"
+      },
+      "controllerExitCode": 0,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": null,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-literal-green-20261027/result.json",
+        "bytes": 67552,
+        "sha256": "bd5e761a998d49a7a0f4451c41c478f24db6fc3e467842955fc33d8a31e2aa45"
+      },
+      "compileExitCode": 0,
+      "testExitCode": 0,
+      "groupsPassed": 1,
+      "passed": true,
+      "artifactStable": true
+    },
+    {
+      "label": "tag-limit-red",
+      "output": "/private/tmp/prisena-dn-framing-tags-red-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-tags-red-20261027/controller.json",
+        "bytes": 10068,
+        "sha256": "b1800860a62f9801338b3d96b24bba5a84b7da030871a142c15e550d2c859cae"
+      },
+      "controllerExitCode": 1,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": null,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-tags-red-20261027/result.json",
+        "bytes": 67517,
+        "sha256": "d6a97f4be61cf4dc3d83a0dd72c0073e2f2c0b1087b65335f132eecba09ea35e"
+      },
+      "compileExitCode": 0,
+      "testExitCode": 1,
+      "groupsPassed": null,
+      "passed": false,
+      "artifactStable": true,
+      "checks.stderr": {
+        "path": "/private/tmp/prisena-dn-framing-tags-red-20261027/checks.stderr",
+        "bytes": 138,
+        "sha256": "05adc4eebba8a32f17601b2ab1f5d96f808fd06772b2c7a097d208375132b557"
+      }
+    },
+    {
+      "label": "tag-limit-green",
+      "output": "/private/tmp/prisena-dn-framing-tags-green-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-tags-green-20261027/controller.json",
+        "bytes": 10692,
+        "sha256": "7c2f461038cc2182b9f725d65834516389951420c26ea70e38f76d6c6ddc1379"
+      },
+      "controllerExitCode": 0,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": null,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-tags-green-20261027/result.json",
+        "bytes": 68867,
+        "sha256": "7af67c498d550ebadf6b786e690a22b500338a3a83029cfd7ea982c94394558a"
+      },
+      "compileExitCode": 0,
+      "testExitCode": 0,
+      "groupsPassed": 2,
+      "passed": true,
+      "artifactStable": true
+    },
+    {
+      "label": "ack-frame-interface-red",
+      "output": "/private/tmp/prisena-dn-framing-frame-api-red-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-frame-api-red-20261027/controller.json",
+        "bytes": 10706,
+        "sha256": "6822537dca34e23d3c7aa213c755593d6e46dabd508ae7cafc4a20d34dfbb22f"
+      },
+      "controllerExitCode": 1,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": null,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-frame-api-red-20261027/result.json",
+        "bytes": 44559,
+        "sha256": "4b56307cda5c06030b29205e3e3c0d4f3b08d7508afeef94c69537f7b1435e68"
+      },
+      "compileExitCode": 1,
+      "testExitCode": null,
+      "groupsPassed": null,
+      "passed": false,
+      "artifactStable": true,
+      "compile.stderr": {
+        "path": "/private/tmp/prisena-dn-framing-frame-api-red-20261027/compile.stderr",
+        "bytes": 1001,
+        "sha256": "2f7c81e3e204d34fb34ac6059b35641c95f5b9448b2e0fcbb0cadba6c89886b4"
+      }
+    },
+    {
+      "label": "ack-frame-interface-green",
+      "output": "/private/tmp/prisena-dn-framing-frame-api-green-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-frame-api-green-20261027/controller.json",
+        "bytes": 12350,
+        "sha256": "fe2e37f842319487575770958aa49fcc39e447969d0904661022d7161df92aef"
+      },
+      "controllerExitCode": 0,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": null,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-frame-api-green-20261027/result.json",
+        "bytes": 69266,
+        "sha256": "5711979d43978ff5eb7c388cca9a7a425ffca874261d5f6c2baa28662973bca3"
+      },
+      "compileExitCode": 0,
+      "testExitCode": 0,
+      "groupsPassed": 4,
+      "passed": true,
+      "artifactStable": true
+    },
+    {
+      "label": "full-earlier-controller",
+      "output": "/private/tmp/prisena-dn-framing-full-a-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-full-a-20261027/controller.json",
+        "bytes": 14674,
+        "sha256": "81c9a6af468d5474cc2d61d96f107599b50b388193fc97e41fe3e1947b7aba70"
+      },
+      "controllerExitCode": 0,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": true,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-full-a-20261027/result.json",
+        "bytes": 69460,
+        "sha256": "0ee0e24fda33d53c6b6540475a8c1f7642116b24a17eaa29e1f78184740b8f59"
+      },
+      "compileExitCode": 0,
+      "testExitCode": 0,
+      "groupsPassed": 11,
+      "passed": true,
+      "artifactStable": true
+    },
+    {
+      "label": "controller-prestart-rejected",
+      "output": "/private/tmp/prisena-dn-framing-final-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-final-20261027/controller.json",
+        "bytes": 14024,
+        "sha256": "01b24d618f57f08ed5d525b255038d83f4fac8034de069d11ecde29cc63e3fab"
+      },
+      "controllerExitCode": 125,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": false,
+      "historicalReportedOwnedAbsent": null,
+      "compilerOrTestsExecuted": false,
+      "preStartDockerExit125": true,
+      "failureWitness": {
+        "path": "/private/tmp/prisena-dn-framing-final-20261027/controller.stderr",
+        "bytes": 171,
+        "sha256": "9e2ce2fe3c3035d9f5a2819f89d3da1b7f68bb13a0f4f2232941ae391237f24f"
+      }
+    },
+    {
+      "label": "final-frozen-full",
+      "output": "/private/tmp/prisena-dn-framing-final-b-20261027",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/controller.json",
+        "bytes": 14676,
+        "sha256": "ecac2bbd8c5be6a292c63054719b66475dbf4eed0ff8e024c3ae5f7aabc8ecd0"
+      },
+      "controllerExitCode": 0,
+      "sourceStable": true,
+      "mandatoryCleanupPassed": true,
+      "historicalReportedOwnedAbsent": true,
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/result.json",
+        "bytes": 71066,
+        "sha256": "ccc66b0327b0aceba5e0bb8fec36bcda3a07bd021742e70ca048ea8ee52e55f9"
+      },
+      "compileExitCode": 0,
+      "testExitCode": 0,
+      "groupsPassed": 11,
+      "passed": true,
+      "artifactStable": true
+    },
+    {
+      "label": "portable-controller-current-writer",
+      "output": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a",
+      "controller": {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/controller.json",
+        "bytes": 14929,
+        "sha256": "1659ca6e17f27f49c838e48d5a3a3023d013cc9acdbd7b9e061f504be064e87a"
+      },
+      "result": {
+        "path": "/private/tmp/prisena-dn-framing-portable-writer-20261027-a/result.json",
+        "bytes": 71066,
+        "sha256": "ccc66b0327b0aceba5e0bb8fec36bcda3a07bd021742e70ca048ea8ee52e55f9"
+      },
+      "controllerExitCode": 0,
+      "compileExitCode": 0,
+      "testExitCode": 0,
+      "groupsPassed": 11,
+      "sourceStable": true,
+      "artifactStable": true,
+      "mandatoryCleanupPassed": true,
+      "passed": true
+    }
+  ],
+  "retainedFailureNotes": [
+    "Initial missing-interface red used the earlier controller with a writable output-bind alias to its input; later literal-green and all current-source runs use an independent read-only snapshot. That red is compiler-failure evidence only.",
+    "The setup/unwind controller refactor temporarily reused its container-name variable in the source-copy loop. Docker rejected the source filename as an invalid container name before any compiler/test ran (exit125). Cleanup was correctly not qualified without positive owned inspection. Receipt retained; source loop variable corrected before final-b.",
+    "Older incremental controllers recorded generic absence and did not yet require the current exact cleanup gate. Mandatory owned inspect/wait/remove/explicit-absence qualification belongs to full-a/final-b, not retroactively to those receipts."
+  ],
+  "sameNewJarBytesAcrossEarlierFullAndFinal": true,
+  "earlierFullHasDifferentHarnessInputs": true,
+  "unqualified": [
+    "DataNode immutable-role wiring and stock-client coexistence",
+    "authentication and actual strict20/GSS context flags",
+    "provider decoded/wrapped allocation and whole JVM/native memory",
+    "actual protected record crypto/exchange and outgoing RAW_SEND_SIZE chunking",
+    "real deadline/provider interruption",
+    "worker16/8 admission, shared throttlers and actual listener/peer lifecycle",
+    "allocation/setup/release-fault injection and hard death",
+    "payment/funding/erasure/full native closure",
+    "Host/vault/Worker/Reader/application/distribution adoption"
+  ],
+  "sourceNotRedistributionLicenseDecision": true,
+  "parentIndependentReplay": {
+    "status": "passed",
+    "output": "/private/tmp/prisena-dn-framing-portable-parent-20261027-a",
+    "groupsPassed": 11,
+    "sameCurrentFrozen18Inputs": true,
+    "sameCurrentWriter9ClassesAndJar": true,
+    "actualRuntimeClassResources": 9,
+    "exactJars": 328,
+    "pinnedJdkTools": 4,
+    "jarLicenseNoticeEntries": 466,
+    "distributionLegalFiles": 249,
+    "sourceArtifactsClassesStable": true,
+    "ownedCompilerContainerWaitRemoveExplicitAbsent": true,
+    "explicitDockerCliAndUnixSocketRecorded": true,
+    "jarSha256": "ecf2d226b0943470fe36b3b98ac7d23b85558d57e4f22a0c1995d97219726d30",
+    "receiptSha256": "d839703db4092551e39dfde3da68fc9716f5ad60c3365401ab29b3d830cde8d9",
+    "recordsSha256": {
+      "controller.json": "08434330e7734468199b1ba3493841fd9043a693d56ca7db1ad0c208b6f54953",
+      "result.json": "ccc66b0327b0aceba5e0bb8fec36bcda3a07bd021742e70ca048ea8ee52e55f9",
+      "artifact-before.json": "605d82ddb86010ea5be5d028c1d781d411679d913bd2c054e7752d34319391cb",
+      "artifact-after.json": "605d82ddb86010ea5be5d028c1d781d411679d913bd2c054e7752d34319391cb",
+      "runtime-metadata.json": "d55e914fc012a9920afdebb36778e7a850f1a47838c1be94e85508f15a3f0859"
+    },
+    "scope": "pure byte/protobuf only; no auth/live listener/application qualification"
+  },
+  "preservedUpstreamWhitespace": {
+    "ownedFilesChecked": 15,
+    "ownedDiffcheckPassed": true,
+    "preservedUpstreamFiles": 9,
+    "allOriginalUpstreamHashesMatch": true,
+    "fullDiffcheckExit": 2,
+    "preservedOriginalDiagnosticCount": 18,
+    "diagnostics": [
+      "spikes/hdfs-dn-coexistence/framing/upstream/LICENSE.txt:262: leftover conflict marker",
+      "spikes/hdfs-dn-coexistence/framing/upstream/Receiver.java:168: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/Receiver.java:230: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/Security.proto:74: new blank line at EOF.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:89: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:139: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:178: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:188: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:191: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:223: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/datatransfer.proto:230: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:44: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:238: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:261: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:267: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:465: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:559: trailing whitespace.",
+      "spikes/hdfs-dn-coexistence/framing/upstream/hdfs.proto:561: trailing whitespace."
+    ],
+    "licenseMarkerExplanation": "upstream LICENSE.txt line262 is a verbatim equals-sign separator in embedded third-party license text; no merge is in progress",
+    "receiptSha256": "cc519c2ec89b14d63c556dcc6528ccbf5208885fb8f499b50c23c0579779d250"
+  },
+  "previousWriterFinal": {
+    "output": "/private/tmp/prisena-dn-framing-final-b-20261027",
+    "publicGroupsPassed": 11,
+    "compileExitCode": 0,
+    "testExitCode": 0,
+    "compileWarningsDenied": true,
+    "annotationProcessingDisabled": true,
+    "testStderrBytes": 0,
+    "sourceBeforeAfterStable": true,
+    "artifactBeforeAfterStable": true,
+    "classesBeforeAfterStable": true,
+    "mandatoryCleanupPassed": true,
+    "ownedInspectWaitRemoveExitCodes": [
+      0,
+      0,
+      0
+    ],
+    "explicitNoSuchContainerAfterRemoval": true,
+    "privateDockerConfigRemoved": true,
+    "sourceSnapshotPath": "/private/tmp/prisena-dn-framing-final-b-20261027-input",
+    "snapshotHasNoWritableMountAlias": true,
+    "currentTestedInputCount": 18,
+    "currentTestedInputsSha256": {
+      "cohort.json": "70132ffa418cbadf90e59a7520ae386bf144d9d4f1c62aefecd0e89139e9e064",
+      "container_checks.py": "6c9b777490baa28e37182cf88e8ca2e63e3104d6ed46f8126a858de58532ec54",
+      "run_checks.py": "7a9a9e1cfd059267ee7f105b1066a3c57a4dee2feb57855586f94bd9a2c72f78",
+      "source-inventory.json": "67a530a8b1db9d33df904c6e04f4b4f78c5cc351090652b6f513c90dcfc98bdf",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.java": "3df680fb4360ef39a6a205ac0632e4549a31eb93bd1cae9d086bd8588c418ba5",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.java": "cfb50ad1c9f48bfc3d104333a2110b69f423b5e1d5e010a491699107758c0f71",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.java": "8cca7d1dd0896835ec29c288820a5acdd1e8f6186ead6db24660fd5cb1cafe25",
+      "src/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire.java": "9fbf5e385deac280f479ac3c0f8b1eaade9ca75c3904a981187502cfd3197328",
+      "tests/FramingChecks.java": "cec1e64fa5c9512ecf0c067beffd6a5fee935a1b114a1d421b26d9c3212e11b8",
+      "upstream/DataTransferProtocol.java": "c765d796000d7165970e5e3f7bf0a41d6f6321602ff6904e36d8563cb027d276",
+      "upstream/LICENSE.txt": "558e26751f0c7f72b79ce8b1be2c03b38629dbb639d6412f940603451f6cecd2",
+      "upstream/NOTICE.txt": "bd8d44431e4ce7a8d03d194d6d11f6d1b3206de594885825ef7ce98ee40c456e",
+      "upstream/Op.java": "9bbedf0bff8617349b0dff2041290ab8f15ef1b14aff33ed801b539ebef9e271",
+      "upstream/Receiver.java": "ae5e2bdb68a51c8129485cc88feb0638d11e13e34516b133ecb437480e29f63e",
+      "upstream/Security.proto": "dbb3ee3261fbd5af0bca31c406978ab191f55ba50f36be127327d9bb6a2c6d0c",
+      "upstream/acl.proto": "0097e7fddb2e20e7898a06f203c8dfddba08b6827deb259d44cc1dbb6058ab8f",
+      "upstream/datatransfer.proto": "ce48b55ed3adcb553c98474f43a38c030e158f2ecba69a318e0c33375ad851f6",
+      "upstream/hdfs.proto": "91a34ac0529968fce689d38977c95ddb529b7c86d37a6ef7a989a0a9999d21af"
+    },
+    "exactImage": {
+      "Id": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
+      "Os": "linux",
+      "Architecture": "arm64",
+      "RepoDigests": []
+    },
+    "classpathJarCount": 328,
+    "toolsSha256": {
+      "/opt/java/openjdk/bin/java": "5b573fb29319147f5d93edbf44cd95442f54cd5a08ce740006e3bd3ebb5eb7d4",
+      "/opt/java/openjdk/bin/javac": "63741ae18fd252e431a16f42072089deef24d2067015a7ec94e12ceb2a791b76",
+      "/opt/java/openjdk/bin/jar": "7e0ba22b9397ca4020562e2ed98b810694bd37de74bd22fd8b9c76b50eb1d7d3",
+      "/opt/java/openjdk/bin/javap": "f8f4d1754583fa6934cd7cee58a91e6e5aeb9596a388791d9174526e32cd4a7c"
+    },
+    "distributionLegalFileCount": 249,
+    "jarLicenseNoticeEntryCount": 466,
+    "producedClassesSha256": {
+      "FramingChecks$Checked.class": "4cb48ae49304e23967b4d2dbed38ce5fca233d8bfe061fb5dfcfd43cc1daa436",
+      "FramingChecks.class": "0003f193087e9726372bec59bc99982fcb32c6abb458411291cb3d63f747860c",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.class": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.class": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.class": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$1.class": "10a047e87b93f7def764ef44dcf59582d98b9c638e0a0a75c017b1610ec2f39f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Scan.class": "e9b471e5fd11adce775deba37e6575ad410b6661e00e89732c5fb6485f3bda9e",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Schema.class": "b3ab95ca72278db064a6662a95a53420418eb8449eb09c0e8942c4db0bee5bb3",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire.class": "9ba48deba00e0a8ad56ccf7aa973f4902b2a4917cec454cac5bf3b9bd2530f72"
+    },
+    "jarSha256": "ecf2d226b0943470fe36b3b98ac7d23b85558d57e4f22a0c1995d97219726d30",
+    "jarEntriesSha256": {
+      "META-INF/MANIFEST.MF": "1c6f4e45b522286f96d07855237b2a05faed9a1e5bede5be50cc3eb3bdfd79e0",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.class": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.class": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.class": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$1.class": "10a047e87b93f7def764ef44dcf59582d98b9c638e0a0a75c017b1610ec2f39f",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Scan.class": "e9b471e5fd11adce775deba37e6575ad410b6661e00e89732c5fb6485f3bda9e",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire$Schema.class": "b3ab95ca72278db064a6662a95a53420418eb8449eb09c0e8942c4db0bee5bb3",
+      "org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssWire.class": "9ba48deba00e0a8ad56ccf7aa973f4902b2a4917cec454cac5bf3b9bd2530f72"
+    },
+    "runtimeClassLookupInitialize": false,
+    "runtimeClassOrigins": [
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssReadInput",
+        "resource": "file:/owned-output/classes/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssReadInput.class",
+        "origin": "file:/owned-output/classes/",
+        "sha256": "a4b6b407259dd671de853527d35bae1dd839a948661bca52fb9d6fff1613ca4f"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssFrames",
+        "resource": "file:/owned-output/classes/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssFrames.class",
+        "origin": "file:/owned-output/classes/",
+        "sha256": "bf68dafe1ab555e3f663b32c843812949b263f6216f94cae3336d3903277c484"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.prisena.PrisenaGssLimits",
+        "resource": "file:/owned-output/classes/org/apache/hadoop/hdfs/protocol/datatransfer/prisena/PrisenaGssLimits.class",
+        "origin": "file:/owned-output/classes/",
+        "sha256": "a9bc49039b7e6fb157705a2d02b85252be4d2bfd90091a8d23f0ade98068ea0c"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$OpReadBlockProto",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$OpReadBlockProto.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "b7d650dc8ad02daa87be838b7434f03d4f0510fa2f88b170505069656efc2160"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$ClientReadStatusProto",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$ClientReadStatusProto.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "c5c9edde6f04f98eb557fb4891c110bab5d3a597656d817586aefc46573e1894"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.proto.DataTransferProtos$DataTransferEncryptorMessageProto",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/proto/DataTransferProtos$DataTransferEncryptorMessageProto.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "1116d6653cad3493e9668b4a2e9d32c590d7086d46db5bba19fff82b799043fe"
+      },
+      {
+        "name": "org.apache.hadoop.thirdparty.protobuf.CodedInputStream",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar!/org/apache/hadoop/thirdparty/protobuf/CodedInputStream.class",
+        "origin": "file:/opt/hadoop/share/hadoop/common/lib/hadoop-shaded-protobuf_3_25-1.5.0.jar",
+        "sha256": "f6c21a8537f770cb79e3215b2f49ecf74bc6373ebd57b798f545037e6f5da12b"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslParticipant",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslParticipant.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-client-3.5.0.jar",
+        "sha256": "215c01848606df248bca073398a5752dfd8d34a46c9d9a34cf370b9eb380cac4"
+      },
+      {
+        "name": "org.apache.hadoop.hdfs.protocol.datatransfer.sasl.SaslDataTransferServer",
+        "resource": "jar:file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar!/org/apache/hadoop/hdfs/protocol/datatransfer/sasl/SaslDataTransferServer.class",
+        "origin": "file:/opt/hadoop/share/hadoop/hdfs/hadoop-hdfs-3.5.0.jar",
+        "sha256": "ab8b2c743f7c3076488475d7800adc0aef78b0897febe62c2e55ccfd6e0c9d15"
+      }
+    ],
+    "receiptPointers": [
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/controller.json",
+        "bytes": 14676,
+        "sha256": "ecac2bbd8c5be6a292c63054719b66475dbf4eed0ff8e024c3ae5f7aabc8ecd0"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/result.json",
+        "bytes": 71066,
+        "sha256": "ccc66b0327b0aceba5e0bb8fec36bcda3a07bd021742e70ca048ea8ee52e55f9"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/artifact-before.json",
+        "bytes": 227339,
+        "sha256": "55d30ab08f40681bbc7fc5c525414cd9a6900149fd1f378001bd37a98e76d224"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/artifact-after.json",
+        "bytes": 227339,
+        "sha256": "55d30ab08f40681bbc7fc5c525414cd9a6900149fd1f378001bd37a98e76d224"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/runtime-metadata.json",
+        "bytes": 3433,
+        "sha256": "d55e914fc012a9920afdebb36778e7a850f1a47838c1be94e85508f15a3f0859"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/protobuf-api.stdout",
+        "bytes": 25596,
+        "sha256": "8e51a6599c3927f039147e366d4640a70fb273943ecccf060dc3d6b31e3d594d"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/java-version.stderr",
+        "bytes": 183,
+        "sha256": "b38fbed26ab8493b105dfdf4c588f483cb8a4a050bd7ce383e19fe06abf60175"
+      },
+      {
+        "path": "/private/tmp/prisena-dn-framing-final-b-20261027/checks.stdout",
+        "bytes": 80,
+        "sha256": "a17bd0833065d0eca024c5c546772f2e5770267cf96bec4a89d18c68194d28a8"
+      }
+    ]
+  },
+  "previousParentIndependentReplay": {
+    "status": "passed",
+    "output": "/private/tmp/prisena-dn-framing-parent-20261027-a",
+    "groupsPassed": 11,
+    "sameFrozen18Inputs": true,
+    "sameProduced9ClassesAndJar": true,
+    "actualRuntimeClassResources": 9,
+    "exactJars": 328,
+    "pinnedJdkTools": 4,
+    "jarLicenseNoticeEntries": 466,
+    "distributionLegalFiles": 249,
+    "sourceArtifactsClassesStable": true,
+    "ownedCompilerContainerWaitRemoveExplicitAbsent": true,
+    "jarSha256": "ecf2d226b0943470fe36b3b98ac7d23b85558d57e4f22a0c1995d97219726d30",
+    "receiptSha256": "62ab1a42835cbd2cc6dfd79df6eb7bfbc70bddbfd51e791b0676ecd4448827a9",
+    "recordsSha256": {
+      "controller.json": "fc4e9c2f08ec0c32a2adaf2ddf2156f6d60f29719929d1af0e90ba463c28b0ab",
+      "result.json": "ccc66b0327b0aceba5e0bb8fec36bcda3a07bd021742e70ca048ea8ee52e55f9",
+      "artifact-before.json": "55d30ab08f40681bbc7fc5c525414cd9a6900149fd1f378001bd37a98e76d224",
+      "artifact-after.json": "55d30ab08f40681bbc7fc5c525414cd9a6900149fd1f378001bd37a98e76d224",
+      "runtime-metadata.json": "d55e914fc012a9920afdebb36778e7a850f1a47838c1be94e85508f15a3f0859"
+    },
+    "scope": "pure byte/protobuf only; no auth/live listener/application qualification"
+  },
+  "portableControllerAmendment": {
+    "reason": "active controller must accept explicit local tool/socket paths rather than a developer-specific path",
+    "changedTestedInputOnly": "run_checks.py",
+    "other17InputsUnchanged": true,
+    "newControllerSourceSha256": "af4107ab3aa5dc80594c18ac9901bd036811116275b6200c99a4388fc91177c9",
+    "previousWriterAndParentReceiptsPreserved": true,
+    "javaSourceTestContainerScriptAndCohortUnchanged": true,
+    "sameNewJarBytes": true,
+    "freezeMap": {
+      "path": "/private/tmp/prisena-dn-framing-portable-frozen-inputs-20261027.json",
+      "bytes": 2855,
+      "sha256": "f62ec23d37e514995e67223a0172dd2b49e503b3ef9521e5b942d4f4c0415c3d"
+    }
+  },
+  "portableCliInputCheck": {
+    "path": "/private/tmp/prisena-dn-framing-portable-argument-check-20261027.json",
+    "sha256": "3d57d962a2bef011357db381a1d05d26141473cd324921e46767f472a022f53b",
+    "scope": "actual CLI input refusal before output creation/Engine call",
+    "nonSocketRefused": true,
+    "exitCode": 1,
+    "outputAbsent": true
+  }
+}

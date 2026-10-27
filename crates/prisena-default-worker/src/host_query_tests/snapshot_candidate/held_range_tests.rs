@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Write;
 
-fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
+fn range_fixture(source: &Source) -> std::path::PathBuf {
     let root = source.root.join("range-fixture");
     std::fs::create_dir_all(root.join("_delta_log")).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new(
@@ -66,7 +66,10 @@ fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
             .collect::<String>(),
     )
     .unwrap();
-    let root = root.canonicalize().unwrap();
+    root.canonicalize().unwrap()
+}
+fn range_table(source: &Source) -> (HostedPlugin, String, HeldFixtureOpen) {
+    let root = range_fixture(source);
     let (adapter, inbox) = create_strict_fixture_probe(
         Arc::new(prisena_plugin_sdk::session_admission::SessionAdmission::default()),
         &root,
@@ -541,3 +544,6 @@ fn actual_held_ranges_stop_on_current_job_cancel() {
 fn actual_held_ranges_consumer_drop_joins_before_final_fence_and_last_lease() {
     run_range(RangeMode::DropConsumer);
 }
+
+#[path = "joined_input_funding_tests.rs"]
+mod joined_input_funding_tests;

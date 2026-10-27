@@ -84,12 +84,28 @@ impl ColumnScan {
         limits: &PhysicalLimits,
         control: &mut C,
     ) -> Result<Self, C> {
+        Self::new_profile(chunk, limits, control, false)
+    }
+    pub(super) fn new_flat_owned<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        control: &mut C,
+    ) -> Result<Self, C> {
+        Self::new_profile(chunk, limits, control, true)
+    }
+    fn new_profile<C: PhysicalControl>(
+        chunk: &ColumnChunkMetaData,
+        limits: &PhysicalLimits,
+        control: &mut C,
+        flat_owned: bool,
+    ) -> Result<Self, C> {
         control.checkpoint().map_err(PhysicalError::Interrupted)?;
         let physical = chunk.column_descr().physical_type();
         if !matches!(
             physical,
             Type::BOOLEAN | Type::INT32 | Type::INT64 | Type::BYTE_ARRAY
-        ) {
+        ) && !(flat_owned && physical == Type::DOUBLE)
+        {
             return Err(PhysicalError::Unsupported("physical-scalar"));
         }
         if !matches!(

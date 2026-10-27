@@ -16,6 +16,9 @@ third_party/deltalake-core/read-context.patch whitespace=-blank-at-eol
 
 # Preserve the exact upstream Roaring format reference, including trailing spaces.
 test-data/paimon-dv-bitmap32-v1/format-reference/README.md whitespace=-blank-at-eol
+# Preserve exact unified-diff blank context for the inventoried Iceberg core/provider.
+third_party/iceberg-rust/checked-records.patch whitespace=-blank-at-eol
+third_party/datafusion-iceberg/checked-records.patch whitespace=-blank-at-eol
 
 # Finite HDFS proof: preserve exact captured patch context and upstream Java
 # whitespace, including unchanged lines in the executed modified source.

@@ -1,7 +1,7 @@
 //! Selected canonical shapes and cross-column Dremel alignment before Arrow.
 use std::mem::size_of;
 
-use parquet::basic::{ConvertedType, LogicalType, Repetition};
+use parquet::basic::{ConvertedType, LogicalType, Repetition, Type as PhysicalType};
 use parquet::schema::types::{SchemaDescriptor, Type};
 
 use super::pages::{CheckedColumn, Level};
@@ -76,6 +76,21 @@ fn definition<E>(parent: i16, optional: bool) -> std::result::Result<i16, Physic
         .checked_add(i16::from(optional))
         .ok_or(PhysicalError::Invalid("definition-depth"))
 }
+fn scalar_profile<E>(
+    node: &Type,
+    scalar_policy: ScalarPolicy,
+    flat_owned: bool,
+) -> std::result::Result<ScalarLayout, PhysicalError<E>> {
+    let info = node.get_basic_info();
+    if flat_owned
+        && node.get_physical_type() == PhysicalType::DOUBLE
+        && info.logical_type_ref().is_none()
+        && info.converted_type() == ConvertedType::NONE
+    {
+        return Ok(ScalarLayout::Native);
+    }
+    scalar(node, scalar_policy)
+}
 fn count_leaves<C: PhysicalControl>(
     node: &Type,
     work: &mut Work,
@@ -95,6 +110,7 @@ fn count_leaves<C: PhysicalControl>(
 }
 struct Walk<'a, 'b, C: PhysicalControl> {
     schema: &'a SchemaDescriptor,
+    flat_owned: bool,
     selected: &'a [usize],
     scalar_policy: ScalarPolicy,
     plan: Option<&'b mut Projection>,
@@ -129,7 +145,7 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
             return Err(PhysicalError::Unsupported("repeated-scalar"));
         }
         let def = definition(parent_def, repeat == Repetition::OPTIONAL)?;
-        let layout = scalar(node, self.scalar_policy)?;
+        let layout = scalar_profile(node, self.scalar_policy, self.flat_owned)?;
         let descriptor = self
             .schema
             .columns()
@@ -207,8 +223,10 @@ impl<C: PhysicalControl> Walk<'_, '_, C> {
                     || items[0].name() != "key"
                     || items[1].name() != "value"
                     || repetition(&items[0])? != Repetition::REQUIRED
-                    || scalar(&items[0], self.scalar_policy)? != ScalarLayout::Utf8
-                    || scalar(&items[1], self.scalar_policy)? != ScalarLayout::Utf8
+                    || scalar_profile(&items[0], self.scalar_policy, self.flat_owned)?
+                        != ScalarLayout::Utf8
+                    || scalar_profile(&items[1], self.scalar_policy, self.flat_owned)?
+                        != ScalarLayout::Utf8
                 {
                     return Err(PhysicalError::Unsupported("canonical-string-map"));
                 }
@@ -269,6 +287,28 @@ pub(super) fn estimate<C: PhysicalControl>(
     work: &mut Work,
     control: &mut C,
 ) -> Result<ShapeSize, C> {
+    estimate_profile(schema, selected, limits, scalar_policy, work, control, false)
+}
+pub(super) fn estimate_flat_owned<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
+    work: &mut Work,
+    control: &mut C,
+) -> Result<ShapeSize, C> {
+    // The explicit caller additionally admits only direct flat root fields.
+    estimate_profile(schema, selected, limits, scalar_policy, work, control, true)
+}
+fn estimate_profile<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    limits: &PhysicalLimits,
+    scalar_policy: ScalarPolicy,
+    work: &mut Work,
+    control: &mut C,
+    flat_owned: bool,
+) -> Result<ShapeSize, C> {
     control.checkpoint().map_err(PhysicalError::Interrupted)?;
     if selected.is_empty() || selected.len() > limits.max_leaves {
         return Err(PhysicalError::Unsupported("nonempty-leaf-projection"));
@@ -281,6 +321,7 @@ pub(super) fn estimate<C: PhysicalControl>(
     }
     let mut walk = Walk {
         schema,
+        flat_owned,
         selected,
         scalar_policy,
         plan: None,
@@ -301,6 +342,28 @@ pub(super) fn build<C: PhysicalControl>(
     work: &mut Work,
     control: &mut C,
 ) -> Result<Projection, C> {
+    build_profile(schema, selected, size, scalar_policy, work, control, false)
+}
+pub(super) fn build_flat_owned<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    size: ShapeSize,
+    scalar_policy: ScalarPolicy,
+    work: &mut Work,
+    control: &mut C,
+) -> Result<Projection, C> {
+    // The explicit caller additionally admits only direct flat root fields.
+    build_profile(schema, selected, size, scalar_policy, work, control, true)
+}
+fn build_profile<C: PhysicalControl>(
+    schema: &SchemaDescriptor,
+    selected: &[usize],
+    size: ShapeSize,
+    scalar_policy: ScalarPolicy,
+    work: &mut Work,
+    control: &mut C,
+    flat_owned: bool,
+) -> Result<Projection, C> {
     let mut plan = Projection {
         leaves: Vec::new(),
         structs: Vec::new(),
@@ -317,6 +380,7 @@ pub(super) fn build<C: PhysicalControl>(
         .map_err(|_| PhysicalError::Allocation)?;
     let mut walk = Walk {
         schema,
+        flat_owned,
         selected,
         scalar_policy,
         plan: Some(&mut plan),

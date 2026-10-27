@@ -829,3 +829,65 @@ fn representation_key_observe_ordinary_work_checkpoint_and_payment_trace() {
         admitted.stats().work_steps
     );
 }
+
+#[test]
+fn official_implicit_zero_defaults_preserve_original_declarations_without_inventing_rows() {
+    for keep_other in [false, true] {
+        let mut v = v2();
+        v["partition-specs"] = if keep_other {
+            json!([{"spec-id": 4, "fields": []}])
+        } else {
+            json!([])
+        };
+        v["sort-orders"] = if keep_other {
+            json!([{"order-id": 8, "fields": []}])
+        } else {
+            json!([])
+        };
+        let admitted = parse(&v).unwrap();
+        assert_eq!(admitted.metadata(), v.as_object().unwrap());
+        assert_eq!(
+            admitted.array("partition-specs").len(),
+            usize::from(keep_other)
+        );
+        assert_eq!(admitted.array("sort-orders").len(), usize::from(keep_other));
+        assert!(
+            !admitted
+                .array("partition-specs")
+                .iter()
+                .any(|v| v["spec-id"] == 0)
+        );
+        assert!(
+            !admitted
+                .array("sort-orders")
+                .iter()
+                .any(|v| v["order-id"] == 0)
+        );
+    }
+    for list in ["partition-specs", "sort-orders"] {
+        let mut missing = v2();
+        missing.as_object_mut().unwrap().remove(list);
+        assert!(
+            parse(&missing).is_err(),
+            "V2's required array {list} is not fabricated"
+        );
+    }
+    let mut legacy = v1();
+    legacy["default-sort-order-id"] = json!(0);
+    let admitted = parse(&legacy).unwrap();
+    assert!(!admitted.metadata().contains_key("sort-orders"));
+    // V1's explicit empty partition-specs vector does not have V2's fallback.
+    legacy["default-spec-id"] = json!(0);
+    legacy["partition-specs"] = json!([]);
+    assert!(parse(&legacy).is_err());
+    for key in ["default-spec-id", "default-sort-order-id"] {
+        let mut v = v2();
+        v[key] = json!(99);
+        assert!(matches!(
+            parse(&v),
+            Err(IcebergError::Invalid(
+                "default spec/order ID is absent from its declarations"
+            ))
+        ));
+    }
+}

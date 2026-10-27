@@ -14,7 +14,7 @@ use std::sync::Arc;
 /// let mut value = prisena_delta::DeltaJsonValue::null();
 /// value.as_object_mut(); // A hidden IndexMap capacity cannot be mutated.
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaJsonValue(Value);
 impl DeltaJsonValue {
     pub(crate) fn admitted(value: Value) -> Self {
@@ -43,7 +43,7 @@ impl serde::Serialize for DeltaJsonValue {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaProtocol {
     pub min_reader_version: u32,
     pub min_writer_version: u32,
@@ -78,7 +78,7 @@ pub struct DeltaMetadata {
     pub configuration: BTreeMap<String, Option<String>>,
     pub created_time: Option<i64>,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaMetadataChange {
     pub id: String,
     pub schema_string: String,
@@ -95,6 +95,72 @@ pub struct DeltaActionCounts {
     pub cdc: u64,
     pub domain_metadata: u64,
 }
+/// One accepted action in an original JSON commit. Its zero-based ordinal is
+/// its index in `DeltaCommit.actions`; its Version belongs to that commit.
+/// The raw span indexes the matching immutable `DeltaCapturedLog.bytes` and
+/// includes original whitespace/CR, excluding only the LF separator. No action
+/// body is copied, and blank physical lines do not create occurrences.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeltaActionOccurrence {
+    pub kind: DeltaActionKind,
+    /// Actual Add/Remove declaration only; other action kinds remain absent.
+    pub data_change: Option<bool>,
+    /// Whether this original Add/Remove declares a DV, independent of later
+    /// active/tombstone state. Other action kinds remain absent.
+    pub deletion_vector: Option<bool>,
+    /// Original one-based physical NDJSON line, including blank lines.
+    pub line: usize,
+    pub offset: usize,
+    pub len: usize,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaActionKind {
+    Add,
+    Remove,
+    Metadata,
+    Protocol,
+    CommitInfo,
+    Transaction,
+    DomainMetadata,
+    ChangeData,
+}
+impl DeltaActionKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Remove => "remove",
+            Self::Metadata => "metaData",
+            Self::Protocol => "protocol",
+            Self::CommitInfo => "commitInfo",
+            Self::Transaction => "txn",
+            Self::DomainMetadata => "domainMetadata",
+            Self::ChangeData => "cdc",
+        }
+    }
+}
+/// Retained metadata declaration only; this grants no CDF execution authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeltaCdfEnablement {
+    Enabled,
+    Disabled,
+    Unrecognized,
+    /// No metadata state is known at this completed commit.
+    Unknown,
+}
+impl DeltaCdfEnablement {
+    /// A known Metadata without this property disables CDF. This pure helper
+    /// classifies null/unknown strings as Unrecognized; bounded capture keeps
+    /// its existing refusal of null configuration values. Matching Boolean
+    /// text is case-insensitive for inspection only.
+    pub fn from_configuration(configuration: &BTreeMap<String, Option<String>>) -> Self {
+        match configuration.get("delta.enableChangeDataFeed") {
+            None => Self::Disabled,
+            Some(Some(value)) if value.eq_ignore_ascii_case("true") => Self::Enabled,
+            Some(Some(value)) if value.eq_ignore_ascii_case("false") => Self::Disabled,
+            Some(_) => Self::Unrecognized,
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeltaCommit {
     pub version: u64,
@@ -105,6 +171,13 @@ pub struct DeltaCommit {
     pub operation: Option<String>,
     pub metadata_change: Option<DeltaMetadataChange>,
     pub protocol_change: Option<DeltaProtocol>,
+    pub actions: Vec<DeltaActionOccurrence>,
+    /// Original CDC declarations, including repeated paths, never active rows.
+    pub change_data: Vec<DeltaChangeData>,
+    /// Present only when this actual JSON commit contains Metadata.
+    pub cdf_configuration_change: Option<DeltaCdfEnablement>,
+    /// Effective known Metadata configuration after the whole commit.
+    pub cdf_enabled: DeltaCdfEnablement,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum DeltaDvStorage {
@@ -146,7 +219,8 @@ pub struct DeltaFile {
     pub stats_raw: Option<String>,
     pub stats: Option<DeltaJsonValue>,
     pub declared_records: Option<u64>,
-    pub tags: BTreeMap<String, Option<String>>,
+    /// Original optional map: absent/null is None; a present empty map is Some(empty).
+    pub tags: Option<BTreeMap<String, Option<String>>>,
     pub base_row_id: Option<u64>,
     pub default_row_commit_version: Option<u64>,
     pub clustering_provider: Option<String>,
@@ -341,9 +415,21 @@ pub struct DeltaSidecarDeclaration {
     pub modification_time: Option<i64>,
     pub tags: BTreeMap<String, Option<String>>,
 }
+/// Original pre-tail schema/protocol identity and format/configuration inputs.
+/// This is a metadata SUBSET, not complete Metadata (name/description/time are
+/// not copied). Values are evidence, not a caller/source/row admission token.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeltaCheckpointState {
+    pub protocol: DeltaProtocol,
+    pub metadata: DeltaMetadataChange,
+    pub format_provider: String,
+    pub format_options: BTreeMap<String, DeltaJsonValue>,
+    pub configuration: BTreeMap<String, Option<String>>,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeltaCheckpointRecipe {
     pub version: u64,
+    pub state: DeltaCheckpointState,
     pub instance: DeltaCheckpointInstance,
     pub format: DeltaCheckpointFormat,
     pub members: Vec<DeltaCheckpointMember>,

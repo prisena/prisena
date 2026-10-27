@@ -910,3 +910,94 @@ fn serde_private_schema_metadata_refuses_before_schema_value_construction() {
         ));
     }
 }
+
+#[test]
+fn checkpoint_base_format_and_configuration_are_not_inferred_from_current_metadata() {
+    // Classification over retained DTOs only: no checkpoint source/row grant.
+    let original = partitioned_source_candidate();
+    let mut inspection = original.clone();
+    inspection.recipe.base = Some(DeltaCheckpointRecipe {
+        version: 8,
+        state: DeltaCheckpointState {
+            protocol: inspection.protocol.clone(),
+            metadata: DeltaMetadataChange {
+                id: inspection.metadata.id.clone(),
+                schema_string: inspection.metadata.schema.raw.clone(),
+                partition_columns: inspection.metadata.partition_columns.clone(),
+            },
+            format_provider: inspection.metadata.format_provider.clone(),
+            format_options: inspection.metadata.format_options.clone(),
+            configuration: inspection.metadata.configuration.clone(),
+        },
+        instance: DeltaCheckpointInstance::Classic,
+        format: DeltaCheckpointFormat::V1,
+        members: Vec::new(),
+        sidecars: Vec::new(),
+        checkpoint_metadata: None,
+        sidecar_declarations: Vec::new(),
+    });
+    assert_eq!(
+        source_candidate(&inspection),
+        DeltaSourceCandidate::FlatScalarStringPartitionNoDvV1
+    );
+    inspection
+        .recipe
+        .base
+        .as_mut()
+        .unwrap()
+        .state
+        .format_provider = "different".into();
+    assert_eq!(
+        source_candidate(&inspection),
+        DeltaSourceCandidate::Unsupported(DeltaSourceCandidateRefusal::Format)
+    );
+    inspection
+        .recipe
+        .base
+        .as_mut()
+        .unwrap()
+        .state
+        .format_provider = original.metadata.format_provider;
+    for (key, value, reason) in [
+        (
+            "delta.enableDeletionVectors",
+            Some("true"),
+            DeltaSourceCandidateRefusal::Configuration,
+        ),
+        (
+            "delta.columnMapping.mode",
+            Some("id"),
+            DeltaSourceCandidateRefusal::Configuration,
+        ),
+        (
+            "delta.enableChangeDataFeed",
+            Some("true"),
+            DeltaSourceCandidateRefusal::Configuration,
+        ),
+        (
+            "custom.null",
+            None,
+            DeltaSourceCandidateRefusal::Configuration,
+        ),
+        (
+            "delta.checkpointInterval",
+            Some("9223372036854775808"),
+            DeltaSourceCandidateRefusal::Configuration,
+        ),
+    ] {
+        let state = &mut inspection.recipe.base.as_mut().unwrap().state;
+        let old = state
+            .configuration
+            .insert(key.into(), value.map(str::to_owned));
+        assert_eq!(
+            source_candidate(&inspection),
+            DeltaSourceCandidate::Unsupported(reason)
+        );
+        let state = &mut inspection.recipe.base.as_mut().unwrap().state;
+        if let Some(old) = old {
+            state.configuration.insert(key.into(), old);
+        } else {
+            state.configuration.remove(key);
+        }
+    }
+}

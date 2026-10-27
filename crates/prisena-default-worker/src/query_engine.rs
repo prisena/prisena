@@ -253,14 +253,39 @@ pub(crate) fn execute_query_job(
         })
         .map_err(|_| AdapterFailure::new("queryExecutionFailed", "datafusion"))?;
     context.check_cancelled()?;
+    // Verify the real prepared Task's typed bridge before lending the original
+    // Job/account. No new account/Task or replacement runtime is constructed.
+    if let Some(account) = &job.query_memory {
+        let pool: &dyn std::any::Any = prepared.task_context.memory_pool().as_ref();
+        if !pool
+            .downcast_ref::<crate::query_memory::QueryMemoryPool>()
+            .is_some_and(|pool| pool.is_query_account(account))
+        {
+            return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
+        }
+    }
+    let credential = job.credential.take();
+    let query_job = job
+        .query_memory
+        .as_ref()
+        .map(|_| {
+            prisena_plugin_sdk::adapter::OrdinaryQueryJob::borrow(
+                &job,
+                &context,
+                &prepared.task_context,
+                &prepared.context.state_ref().read(),
+            )
+        })
+        .transpose()?;
     let table = BoundQueryBinding::admit(
         adapter.query_binding(
             &session_id,
             QueryTableRequest {
                 window_id,
                 source: job.source.clone(),
-                credential: job.credential.take(),
+                credential,
                 context: context.clone(),
+                query_job,
                 task_context: &prepared.task_context,
                 query_runtime: &runtime,
             },
@@ -1201,6 +1226,8 @@ async fn query_cancelled(context: Option<&JobExecutionContext>) {
 }
 
 fn table_query_failure(table: &BoundQueryBinding, error: QueryFailure) -> AdapterFailure {
+    #[cfg(test)]
+    eprintln!("actual table Query failure: {error:?}");
     match error {
         QueryFailure::Planning(diagnostic) => {
             AdapterFailure::new("queryPlanningFailed", "sql").with_diagnostic(diagnostic)

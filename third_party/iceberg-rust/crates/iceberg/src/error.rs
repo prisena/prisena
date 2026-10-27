@@ -18,7 +18,7 @@
 use std::backtrace::{Backtrace, BacktraceStatus};
 use std::fmt;
 use std::fmt::{Debug, Display, Formatter};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use chrono::{DateTime, TimeZone as _, Utc};
 
@@ -137,10 +137,64 @@ pub struct Error {
 
     context: Vec<(&'static str, String)>,
 
-    source: Option<anyhow::Error>,
-    backtrace: Backtrace,
+    details: ErrorDetails,
 
     retryable: bool,
+}
+
+// Default backtrace and shared source are mutually exclusive. Keep them in
+// one variant rather than enlarging every Result with unused storage.
+enum ErrorDetails {
+    Default {
+        source: Option<anyhow::Error>,
+        backtrace: Backtrace,
+    },
+    Shared(Arc<dyn std::error::Error + Send + Sync>),
+}
+impl ErrorDetails {
+    fn source(&self) -> Option<ErrorSource<'_>> {
+        match self {
+            Self::Default { source, .. } => source.as_ref().map(ErrorSource::Default),
+            Self::Shared(source) => Some(ErrorSource::Shared(source)),
+        }
+    }
+
+    fn backtrace(&self) -> &Backtrace {
+        static DISABLED: Backtrace = Backtrace::disabled();
+        match self {
+            Self::Default { backtrace, .. } => backtrace,
+            Self::Shared(_) => &DISABLED,
+        }
+    }
+}
+
+enum ErrorSource<'a> {
+    Default(&'a anyhow::Error),
+    Shared(&'a Arc<dyn std::error::Error + Send + Sync>),
+}
+impl<'a> ErrorSource<'a> {
+    fn as_error(self) -> &'a (dyn std::error::Error + Send + Sync + 'static) {
+        match self {
+            Self::Default(value) => value.as_ref(),
+            Self::Shared(value) => value.as_ref(),
+        }
+    }
+}
+impl Display for ErrorSource<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Default(value) => Display::fmt(value, f),
+            Self::Shared(value) => Display::fmt(value, f),
+        }
+    }
+}
+impl Debug for ErrorSource<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Default(value) => Debug::fmt(value, f),
+            Self::Shared(value) => Debug::fmt(value, f),
+        }
+    }
 }
 
 impl Display for Error {
@@ -165,7 +219,7 @@ impl Display for Error {
             write!(f, " => {}", self.message)?;
         }
 
-        if let Some(source) = &self.source {
+        if let Some(source) = self.details.source() {
             write!(f, ", source: {source}")?;
         }
 
@@ -181,8 +235,8 @@ impl Debug for Error {
             de.field("kind", &self.kind);
             de.field("message", &self.message);
             de.field("context", &self.context);
-            de.field("source", &self.source);
-            de.field("backtrace", &self.backtrace);
+            de.field("source", &self.details.source());
+            de.field("backtrace", self.backtrace());
             return de.finish();
         }
 
@@ -199,15 +253,15 @@ impl Debug for Error {
                 writeln!(f, "   {k}: {v}")?;
             }
         }
-        if let Some(source) = &self.source {
+        if let Some(source) = self.details.source() {
             writeln!(f)?;
             writeln!(f, "Source: {source:#}")?;
         }
 
-        if self.backtrace.status() == BacktraceStatus::Captured {
+        if self.backtrace().status() == BacktraceStatus::Captured {
             writeln!(f)?;
             writeln!(f, "Backtrace:")?;
-            writeln!(f, "{}", self.backtrace)?;
+            writeln!(f, "{}", self.backtrace())?;
         }
 
         Ok(())
@@ -216,7 +270,7 @@ impl Debug for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source.as_ref().map(|v| v.as_ref())
+        self.details.source().map(|v| v.as_error() as _)
     }
 }
 
@@ -228,11 +282,31 @@ impl Error {
             message: message.into(),
             context: Vec::default(),
 
-            source: None,
-            // `Backtrace::capture()` will check if backtrace has been enabled
-            // internally. It's zero cost if backtrace is disabled.
-            backtrace: Backtrace::capture(),
+            details: ErrorDetails::Default {
+                source: None,
+                // Backtrace capture checks whether capture is enabled.
+                backtrace: Backtrace::capture(),
+            },
 
+            retryable: false,
+        }
+    }
+
+    /// Retain an already-owned typed source without new storage or a backtrace.
+    ///
+    /// The embedding caller prepays the source Arc and its complete deep/error
+    /// ownership before this call. This creates no message, context, Anyhow box
+    /// or captured backtrace; later formatting/builder calls need their own
+    /// original payment. Default errors keep their existing construction route.
+    pub fn from_shared_source(
+        kind: ErrorKind,
+        source: Arc<dyn std::error::Error + Send + Sync>,
+    ) -> Self {
+        Self {
+            kind,
+            message: String::new(),
+            context: Vec::new(),
+            details: ErrorDetails::Shared(source),
             retryable: false,
         }
     }
@@ -255,9 +329,24 @@ impl Error {
     ///
     /// If the source has been set, we will raise a panic here.
     pub fn with_source(mut self, src: impl Into<anyhow::Error>) -> Self {
-        debug_assert!(self.source.is_none(), "the source error has been set");
+        debug_assert!(
+            self.details.source().is_none(),
+            "the source error has been set"
+        );
 
-        self.source = Some(src.into());
+        let source = src.into();
+        match &mut self.details {
+            ErrorDetails::Default {
+                source: current, ..
+            } => *current = Some(source),
+            ErrorDetails::Shared(_) => {
+                // Preserve the existing release-build replacement behavior.
+                self.details = ErrorDetails::Default {
+                    source: Some(source),
+                    backtrace: Backtrace::disabled(),
+                };
+            }
+        }
         self
     }
 
@@ -267,7 +356,12 @@ impl Error {
     /// by users.
     #[cfg(test)]
     fn with_backtrace(mut self, backtrace: Backtrace) -> Self {
-        self.backtrace = backtrace;
+        match &mut self.details {
+            ErrorDetails::Default {
+                backtrace: value, ..
+            } => *value = backtrace,
+            ErrorDetails::Shared(_) => panic!("test backtrace override requires a default error"),
+        }
         self
     }
 
@@ -311,7 +405,7 @@ impl Error {
     /// ]
     /// ```
     pub fn backtrace(&self) -> &Backtrace {
-        &self.backtrace
+        self.details.backtrace()
     }
 
     /// Return error's kind.

@@ -1,0 +1,44 @@
+--- a/src/configure
++++ b/src/configure
+@@ -14652,14 +14652,12 @@
+   OSX=osx
+   ;;
+ *-*-darwin*)
+-  # macOS 10.6 (Darwin 11) uses the KCM type by default.  macOS 11
+-  # (Darwin 20) uses an xpc-based cache type called XCACHE by default.
+-  # We can access either of these collections via a macos-specific
+-  # implementation of the API cache type.  Build the KCM Mach RPC
+-  # support.
++  # Prisena loading-only cohort: omit native macOS CCAPI registration
++  # and the Apple Kerberos framework dependency.  MEMORY is a build
++  # default only; explicit owned profiles remain mandatory at the facade.
++  # KCM Mach RPC support is still built and is NOT qualified by this change.
+   OSX=osx
+-  macos_defccname=API:
+-  MACOS_FRAMEWORK="-framework Kerberos"
++  macos_defccname=MEMORY:prisena-loading-no-credentials
+   ;;
+ *)
+   # This is not macOS; do not build the Mach RPC support and use the
+--- a/src/configure.ac
++++ b/src/configure.ac
+@@ -1426,14 +1426,12 @@
+   OSX=osx
+   ;;
+ *-*-darwin*)
+-  # macOS 10.6 (Darwin 11) uses the KCM type by default.  macOS 11
+-  # (Darwin 20) uses an xpc-based cache type called XCACHE by default.
+-  # We can access either of these collections via a macos-specific
+-  # implementation of the API cache type.  Build the KCM Mach RPC
+-  # support.
++  # Prisena loading-only cohort: omit native macOS CCAPI registration
++  # and the Apple Kerberos framework dependency.  MEMORY is a build
++  # default only; explicit owned profiles remain mandatory at the facade.
++  # KCM Mach RPC support is still built and is NOT qualified by this change.
+   OSX=osx
+-  macos_defccname=API:
+-  MACOS_FRAMEWORK="-framework Kerberos"
++  macos_defccname=MEMORY:prisena-loading-no-credentials
+   ;;
+ *)
+   # This is not macOS; do not build the Mach RPC support and use the

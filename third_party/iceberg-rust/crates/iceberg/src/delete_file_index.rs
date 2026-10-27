@@ -134,6 +134,38 @@ impl DeleteFileIndex {
         (DeleteFileIndex { state }, tx)
     }
 
+    /// Build the same official populated state without a channel/background task.
+    pub(crate) fn from_entries(entries: Vec<DeleteFileContext>) -> Result<Self> {
+        Ok(Self {
+            state: Arc::new(RwLock::new(DeleteFileIndexState::Populated(Box::new(
+                PopulatedDeleteFileIndex::new(entries)?,
+            )))),
+        })
+    }
+
+    pub(crate) fn get_deletes_for_data_file_now(
+        &self,
+        data_file: &DataFile,
+        seq_num: Option<i64>,
+    ) -> Result<Vec<FileScanTaskDeleteFile>> {
+        let guard = self.state.read().map_err(|_| {
+            Error::new(
+                crate::ErrorKind::Unexpected,
+                "delete index state unavailable",
+            )
+        })?;
+        match guard.deref() {
+            DeleteFileIndexState::Populated(index) => {
+                index.get_deletes_for_data_file(data_file, seq_num)
+            }
+            DeleteFileIndexState::Failed(error) => Err(clone_failed_index_error(error)),
+            DeleteFileIndexState::Populating(_) => Err(Error::new(
+                crate::ErrorKind::PreconditionFailed,
+                "inline delete index is not populated",
+            )),
+        }
+    }
+
     /// Gets all the delete files that apply to the specified data file.
     ///
     /// Fails if building the index found a spec violation, such as multiple deletion vectors
@@ -1377,4 +1409,19 @@ mod tests {
             .data_file(file.clone())
             .build()
     }
+}
+
+/// Actual private index/element layouts only. This constructs no index or lock,
+/// scans no records, and grants no budget, source or alias authority.
+pub(crate) fn checked_inline_planning_index_layouts()
+-> [crate::spec::checked_records::requested_layouts::NamedLayout; 6] {
+    use crate::spec::checked_records::requested_layouts::NamedLayout as N;
+    [
+        N::of::<RwLock<DeleteFileIndexState>>("InlineDeleteIndexState"),
+        N::of::<PopulatedDeleteFileIndex>("InlinePopulatedDeleteIndex"),
+        N::of::<DeleteFileContext>("InlineDeleteContext"),
+        N::of::<Arc<DeleteFileContext>>("InlineDeleteContextArc"),
+        N::of::<(String, Vec<Arc<DeleteFileContext>>)>("InlinePosPathEntry"),
+        N::of::<(Struct, Vec<Arc<DeleteFileContext>>)>("InlinePosPartitionEntry"),
+    ]
 }
