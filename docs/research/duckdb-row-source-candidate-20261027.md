@@ -355,3 +355,36 @@ The natural build, exact component comparison, seven real Worker listings and
 both execution logs remain in `.scratch/p5-actual-*-*3029f367*.json`,
 `.scratch/p5-component-artifact-comparison-3029.json` and
 `.scratch/p5-worker-lists-3029/`. No confined or GUI row acceptance is inferred.
+
+## Complete in-process row Hosted checkpoint at da842d26
+
+At `da842d265757143903d654897d7eaaf97d993250`, the natural five-package test
+build and exact four-component hash/feature comparison pass again, without
+core C++ compilation. The actual original-buffer escape case passes alone in
+0.29 seconds: it requires a direct `StreamingTableExec` child, keeps the native
+Buffer's original payment, observes the actual runtime account fence and
+checks source FD/OFD retirement. The test-only transparent wrapper declines
+input repartitioning and preserves ordering so an optimizer-inserted engine
+copy cannot be mistaken for the source's original allocation. The earlier e1
+success/escaped-buffer/zero-credit observation did not establish original
+allocation identity and is not a native accounting defect finding.
+
+The same executable then passes **all ten DuckDB Hosted tests**. This closes
+the in-process actual Open/catalog-hints/Preview/multi-table Query, read-only
+refusal, row/cell/frame bounds, cancellation/source-change/recovery,
+detached-byte and original-native-alias/account cases at that source. It does
+not establish confinement, GUI/Tab ownership, native heap/RSS or Intel runtime.
+The actual statuses/logs are preserved under
+`.scratch/p5-actual-*-*da842d26*.json`; earlier failed attempts are unchanged.
+
+The following neutral phase passes its first two canonical scope tests, then
+aborts in the synthetic Hosted value-retirement fixture. That fixture spawns
+an async canary on the actual single-thread Query runtime during synchronous
+binding, then waits five seconds before binding returns; the runtime is not
+driven until binding completes. The canary times out and a destructor's test
+assertion produces a second panic. This is a test startup cycle, not evidence
+of a production Query deadlock. The correction keeps the same runtime, canary,
+five-second bound, original P/W and all retirement assertions, but waits in
+the SDK's actual blocking source factory after async execution starts. That
+correction still needs a real run. Strict checks have not started. Groups
+87835, 88055 and 88083 are confirmed empty and the batch is returned.
