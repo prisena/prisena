@@ -1,3 +1,5 @@
+> **Partial process-model refinement, 2026-10-27:** [ADR-0228](0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects an additional Host-supervised per-Job HDFS Reader role of the same Worker binary. Clause 2's ordinary one-Format-Worker-per-plugin model, generic format path and build identity remain; Reader implementation/native qualification are pending. The complete earlier file below is preserved verbatim.
+
 # ADR-0155: Simplify to one format-generic plugin path, a single Worker binary and build-identity admission
 
 > **Scope update, 2026-10-21:** [ADR-0184](0184-reintroduce-orc-and-avro-through-generic-plugins.md)

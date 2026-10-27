@@ -1,3 +1,5 @@
+> **Partially superseded — 2026-10-27:** The owner accepted [ADR-0224](0224-use-service-only-gssapi-for-controlled-hdfs.md) through a direct live reply after review of the service-credential/controlled-DataNode proposal. ADR-0224 replaces clauses 3–6, clause 9's HDFS-token server-cancellation route and the token-only proof requirement with Host-acquired exact service credentials and explicit local retirement/issuer expiry. Clauses 1–2 and original Binding, non-refreshing Generation, lock/revocation and retained-evidence constraints survive. Application/dependency/native acceptance and exact cipher/source/Connection/handoff decisions remain gated. The entire prior canonical file follows byte for byte; its TOKEN-only statements describe the earlier policy.
+
 **ADR-0221: Canonical HDFS record identity**
 
 > **Identity correction — 2026-10-26.** This accepted HDFS record was first

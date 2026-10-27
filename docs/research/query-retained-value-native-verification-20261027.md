@@ -161,3 +161,21 @@ Native evidence is sealed under
 This completes the scoped existing-None application/native prerequisite only.
 It does not resolve the separately tracked historical Paimon cancellation
 observations, admit a production Some profile or complete Hudi H3/H4 rows.
+
+## Later published main integration
+
+Published main `f81011db4e957737f9d9717cf32871470b77b40f` adds accepted HDFS
+documentation/excluded proofs and ADR-0212 Iceberg core/provider dependency
+selection. The sole merge conflict is the Unreleased changelog insertion; both
+entries are retained. Query/SDK/Worker runtime and test bytes remain exact to
+`7393e45b`, and the two root manifest/lock hashes in Hudi CURRENT are rebound.
+The incoming Iceberg manifest, exact source patches and lock graph are preserved.
+
+The frozen results above still qualify `7393e45b` and its named artifacts.
+New combined dependency/feature checks are pending; no earlier application or
+native result is silently relabelled as qualification of the merged graph.
+
+The full first-parent merge diff-check reports inherited whitespace in the
+immutable HDFS `scoped-source.patch`. That file remains byte-identical to
+published main. The Query change relative to incoming main passes diff-check;
+no source patch is rewritten to hide this historical diagnostic.

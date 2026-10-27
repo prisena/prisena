@@ -43,7 +43,8 @@ Original scoped logs and RED source are retained outside the repository.
 The published decision bodies are unchanged; ADR-0219 remains reserved for P3,
 ADR-0222 is now centrally published by [#783](https://github.com/prisena/prisena/pull/783),
 and ADR-0223 is reserved for Paimon signed INT8 [#780](https://github.com/prisena/prisena/pull/780).
-The next unreserved decision is ADR-0224. No Hudi/JSON runtime or engine pin changes.
+At that checkpoint, ADR-0224 was next unreserved; later main publishes HDFS
+ADR-0224–0228. No Hudi/JSON runtime or engine pin changes in the Query component.
 Main's Paimon addition changes only the leaf verification's Cargo.lock input:
 its CURRENT source record is copied byte-identically from the coordinating
 `4fc02769` source, SHA256

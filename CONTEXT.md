@@ -47,7 +47,7 @@ The process-local discovery hint that refines one Workspace Entry from `checking
 _Avoid_: Open Attempt, Structure Availability, Live Read Availability, file validation
 
 **Activation Observation**:
-The Root-bound, non-authoritative current-Revision observation used only by ordinary `focusOrOpen`: one temporary local descriptor/witness or one guarded remote HEAD under the Root's exact discovery Access Lease. An exact match may focus an existing Inspection Session; otherwise the observation is discarded before a new authoritative Open acquires its own source binding.
+The Root-bound, non-authoritative current-Revision observation used only by ordinary `focusOrOpen`: a temporary local descriptor/witness or the remote protocol's bounded native observation under the Root's exact discovery Access Lease. An exact match may focus an existing Inspection Session; otherwise the observation is discarded before a new authoritative Open acquires its own source binding.
 _Avoid_: Entry Recognition, Open Attempt, Inspection Session source binding
 
 **Connection**:
@@ -59,7 +59,7 @@ The immutable identity of the exact access-affecting Connection configuration us
 _Avoid_: Target Revision, mutable connection settings, credential version
 
 **Transport Security Policy**:
-The explicit access-affecting choice on one Connection Revision between HTTPS with system trust and cleartext HTTP. Cleartext HTTP is a supported policy for any endpoint rather than a test-only exception, but remains visibly marked; it neither permits invalid-certificate bypass nor authorizes scheme-downgrade or cross-origin signed redirects.
+The explicit S3 access-affecting choice on one Connection Revision between HTTPS with system trust and cleartext HTTP. Cleartext HTTP is a supported policy for any endpoint rather than a test-only exception, but remains visibly marked; it neither permits invalid-certificate bypass nor authorizes scheme-downgrade or cross-origin signed redirects.
 _Avoid_: test mode, certificate exception, remembered warning acknowledgment
 
 **Bucket Discovery**:
@@ -71,11 +71,11 @@ A Workspace Root mounted at one bucket and optional prefix through a Connection.
 _Avoid_: Connection, bucket dataset, Inspection Target
 
 **Mounted Root Specification**:
-The durable, non-secret bucket, optional prefix, and bucket-region binding from which one Object-store Workspace Root can be recreated in a later process. Restoration performs no remote access, mints fresh process-local references, and leaves the Root unchecked until an explicit operation needs access. It is not the process-local Root or one of that Root's opaque references.
+The durable, non-secret, protocol-qualified discovery scope from which one remote Workspace Root can be recreated in a later process: bucket/prefix/region for an object store, or an absolute namespace path for HDFS. Restoration performs no remote access, mints fresh process-local references, and leaves the Root unchecked until an explicit operation needs access. It is not the process-local Root or one of that Root's opaque references.
 _Avoid_: Workspace Root, Root ID, recent source, dataset
 
 **Mount ID**:
-The durable opaque identity of one Mounted Root Specification across application launches. Editing its bucket, prefix, or bucket-region binding preserves the Mount ID but replaces every process-local Root ID, generation, Entry, Cursor, and discovery cache derived from the old specification.
+The durable opaque identity of one Mounted Root Specification across application launches. Editing its protocol-qualified discovery scope preserves the Mount ID but replaces every process-local Root ID, generation, Entry, Cursor, and discovery cache derived from the old specification.
 _Avoid_: Root ID, bucket, prefix, bucket region, Inspection Target
 
 **Application Settings Document**:
@@ -139,12 +139,20 @@ The complete authorization material obtained from a Credential Source, such as a
 _Avoid_: Credential Binding, Connection metadata, persisted settings field
 
 **Keytab Credential**:
-The Credential Vault-owned copy of long-term Kerberos keys bound to one explicitly selected principal under the [accepted HDFS policy](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md). Its import location is not an ongoing Credential Source.
-_Avoid_: TGT, HDFS Delegation Token, live keytab path
+The Credential Vault-owned copy of long-term Kerberos keys bound to one explicitly selected principal. Its import location is not an ongoing Credential Source.
+_Avoid_: TGT, Kerberos Service Credential, HDFS Delegation Token, live keytab path
+
+**Kerberos Service Credential**:
+A ticket and matching secret session key authorizing one client identity to authenticate to one service within issuer-controlled validity. It is distinct from a TGT, a Keytab Credential and an HDFS bearer token; a local Job association does not cryptographically restrict it to that Job or path.
+_Avoid_: HDFS Delegation Token, HDFS Block Token, TGT, Keytab Credential
 
 **HDFS Delegation Token**:
-The HDFS-service-issued bearer credential associated with one local Credential Generation under the accepted HDFS policy, with server-controlled validity and identity/service scope. That local association creates no cryptographic Job/path limit, Target Revision or Delegated Source Authority.
-_Avoid_: Keytab Credential, TGT, file permission, Delegated Source Authority
+An HDFS-service-issued bearer credential with server-controlled identity/service scope and validity. It is distinct from a Kerberos Service Credential and does not establish a Target Revision or Delegated Source Authority.
+_Avoid_: Kerberos Service Credential, Keytab Credential, TGT, file permission, Delegated Source Authority
+
+**HDFS Block Token**:
+A bearer authorization for the server-declared block, access modes and validity checked by an HDFS block operation. Possession does not itself establish a binding to the authenticated GSS peer or local Job/source authority.
+_Avoid_: Kerberos Service Credential, HDFS Delegation Token, Target Revision, Delegated Source Authority
 
 **Access Lease**:
 A non-serializable, host-local capability binding one native access scope to an exact Connection Revision, resolved location, Credential Binding, Credential Generation and revocation state. It serves host access and credential ownership, and does not cross into a Worker or substitute for Delegated Source Authority.
@@ -583,7 +591,7 @@ One opaque, process-local, Session- and Revision-scoped reference to a complete 
 _Avoid_: File Reference, source offset, lazy source value, payload cache key
 
 **Target Revision**:
-The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit. A remote Target Revision includes its Connection Revision and the Object Revisions needed to distinguish the bytes and table state admitted into that Session.
+The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit. A remote Target Revision includes its Connection Revision and the protocol-qualified source witnesses needed to distinguish the state admitted into that Session; their guarantees remain explicit.
 _Avoid_: Content digest, source version
 
 **Revision Witness**:
@@ -593,6 +601,14 @@ _Avoid_: content identity, immutable bytes, filesystem snapshot
 **Object Revision**:
 The exact native read identity of one remote object within a Connection Revision, bucket, and normalized key: a non-null provider Version ID when available, otherwise an explicitly weaker ETag-conditioned observation with size and last-modified evidence. It is neither a content digest nor the Target Revision that may compose several objects.
 _Avoid_: checksum, content hash, Target Revision, latest object
+
+**HDFS File Observation**:
+A bounded observation of one HDFS file's namespace identity, closure state, visible extent and complete ordered block descriptors at an observation point. It grants no read lease, snapshot, conditional-read guarantee or new source authority.
+_Avoid_: immutable file, content digest, HDFS writer lease
+
+**HDFS Revision Witness**:
+The retained content-relevant identity from an HDFS File Observation against which later source observations are compared. Replica locations and bearer tokens are separate access material; a match is not proof that every intermediate change was detected.
+_Avoid_: Object Revision, ETag, cryptographic content version, immutable bytes
 
 **File-or-Query Route**:
 One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.

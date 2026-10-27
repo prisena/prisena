@@ -1,0 +1,28 @@
+{
+  "schema": "prisena-loading-predecessor-v1",
+  "mergedPullRequest": "https://github.com/prisena/prisena/pull/808",
+  "mergeCommit": "bd348e0b3b0df014211f9edec865ce8e7f41dc5c",
+  "recordedSourceInputs": [
+    "prepare_source.py",
+    "verify_source.py",
+    "scoped-source.patch",
+    "source-changes.json",
+    "upstream-inventory.json",
+    "scoped_gss.c",
+    "scoped_gss.h",
+    "../profile/immutable_profile.c",
+    "../profile/immutable_profile.h"
+  ],
+  "sha256": {
+    "scoped-gss/prepare_source.py": "51d30d3818693815d8d91f916b6058003a7454d42abff70aa0486cf45c686e38",
+    "scoped-gss/verify_source.py": "6bdf742be391e54c6219d7babd04c8df73143fbd4c9c88177f8a2007b0766ccc",
+    "scoped-gss/scoped-source.patch": "fc21cd599a2fb2de9a1e9881b31fcfe680178e8cb98c40504e29ef019d8b01e1",
+    "scoped-gss/source-changes.json": "f09e1e7fcb8287f7ab235aabddfde164cfdbdc464c4e3d79284b27981c543031",
+    "scoped-gss/upstream-inventory.json": "fbbeac3179990c35d0e95e676a4576439b238dddf0039ace72fe13ef9e0b7df9",
+    "scoped-gss/scoped_gss.c": "4a3d6904904738d1fb3bf766ecd867cd714f67dc5fe4db8bdecd7ff40b957a8d",
+    "scoped-gss/scoped_gss.h": "791f807b67832986ad0f009fc91dc1ea2acb63d899dbe7dbb00b7a2d5d2c51c6",
+    "scoped-gss/../profile/immutable_profile.c": "0058ec998b1122e22ba0203c4a8801069a1d6e6304f9bb4b4ef5eafea1607900",
+    "scoped-gss/../profile/immutable_profile.h": "5345c3bd45945168e388d2516b7919f5043e1bacbb1e66dc084e58ae1de982f9",
+    "scoped-gss/verification.json": "c25c819c012f7be4257bf98fa9b8911f23e1842ea7ed405ce513f13cb7195aa7"
+  }
+}

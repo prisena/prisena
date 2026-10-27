@@ -11,6 +11,12 @@ publish = false
 test-support = []
 
 [dependencies]
+iceberg.workspace = true
+iceberg-datafusion.workspace = true
+# Same exact normalizer type family already checked independently.
+apache-avro = { version = "=0.22.0", default-features = false }
+prisena-json = { path = "../../../../crates/prisena-json" }
+prisena-ocf = { path = "../../../../crates/prisena-ocf", features = ["complete-native-deflate"] }
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }

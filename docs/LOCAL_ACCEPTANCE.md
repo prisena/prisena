@@ -14,6 +14,34 @@ contracts are the [plugin guide](PLUGINS.md) (composition, frontend
 availability, native authority/lifetime and startup) and the
 [credential vault](CREDENTIAL_VAULT.md).
 
+**Selected HDFS Reader gate — unimplemented and unverified.**
+[ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and
+[HDFS Reader](HDFS_READER.md#qualification-and-activation-gates) require the
+actual same-binary single-Job role, endpoint bootstrap, post-confinement Hello
+and private credential delivery before application activation. Historical
+helper/component results and this checklist qualify none of that path; the
+normal one-Format-Worker-per-plugin/four-lane/build-identity route remains.
+
+Required evidence covers admitted IPv4/IPv6 NN/DN access and actual KDC/DNS,
+other endpoint and authentication-file denials; the exact controlled MIT/client/
+server and app-bundle ABI/loading closure; stale epochs/readiness, concurrent
+identities, expiry/revocation/late supply; source/cipher/mutation/final fences;
+cancellation/crash/hang, actual exit/reap and orphan refusal. Verify the shared
+application HDFS controller across Readers, Host preparation/discovery and
+Format Worker HDFS aliases, all transport copies and last-value ownership.
+Final publication needs the Host's correlated receipt after actual Reader
+reap/copy cleanup; source quiescence and account-zero are separate observations.
+The ordinary S3 Format Worker's broad network grant is not a Reader no-KDC proof.
+
+Then exercise real native vault/keytab/Connection/check/list/Open, bounded live
+reads/Preview/read-only SQL and retained Session behavior against authentic
+oracles. [Reader qualification](https://github.com/prisena/prisena/issues/813),
+[Host acquisition](https://github.com/prisena/prisena/issues/814), source/GSS and
+[integration handoff](https://github.com/prisena/prisena/issues/760) remain open.
+Record exact source/artifact/server bindings, passed and rejected runs and cleanup
+outcomes in the implementation ledger. No new test command, root dependency,
+native support, production deployment or distribution acceptance is claimed.
+
 The local read-only ORC development selection uses
 `PRISENA_BUILD_CONFIG=build-configs/orc-development.json bun run dev`.
 Open a disposable copy of `test-data/orc-inspection-v1.orc` and check its four

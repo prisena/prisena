@@ -94,28 +94,17 @@ already-compromised native process. See [current behavior and validation](docs/C
 and [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md).
 Application distribution and signed-artifact acceptance remain separate.
 
-### Planned HDFS keytab and token boundary
+### Planned HDFS keytab and service-credential boundary
 
-The accepted [HDFS credential policy](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)
-keeps the vault-owned keytab, TGT and KDC acquisition in the Host; the intended
-Worker gets only a per-operation HDFS token and source authority. This is not
-implemented or accepted application access. Tokens retain server-controlled
-identity/service permissions and validity, not cryptographic Job/path scope.
-Mint/renew/cancel change NameNode authentication state, and bounded cleanup is
-best effort: Host loss or an unknown orphan can leave server-valid material
-until expiry. No runtime-token persistence, TGT forwarding, default resolver or
-new Worker authentication grant is approved for application adoption. The exact
-token-only, dual-privacy,
-cipher, cancellation/drain and native cohort remain adoption gates.
+The owner accepted the [service-only GSSAPI/controlled-DataNode policy](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md) through a direct reply on 2026-10-27. It preserves [ADR-0221](docs/decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md)'s bounded native keytab/vault input and explicit principal, original Binding, non-refreshing Generations, lock/revocation and retained-evidence rules. Host-owned explicit KDC/MEMORY-keytab/TGT acquisition supplies a finite exact NN/DN service-credential set, including secret session keys, through private native IPC. [ADR-0228](docs/decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](docs/HDFS_READER.md) select an unimplemented Host-supervised single-Job Reader role in the same selected Worker binary as its recipient. Correlation includes original source/Job/Binding/Revision, both Format Worker and Reader epochs, readiness nonce, Generation, client/service and actual validity. Format Workers receive no HDFS ticket/key/block token; Readers receive no keytab/TGT/KDC grant or default/ambient identity acquisition, and perform no silent refresh or fallback.
 
-A separately authorized [finite service-ticket/GSSAPI experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md)
-observed modern encrypted and authenticated native reads with a controlled
-DataNode patch and no Worker TGT/keytab/KDC grant. Its service credentials,
-modified sandbox and server patch are proposed boundary changes, not application
-policy. File-backed profile reload, multi-Job isolation, full source/allocation
-funding and cancellation/drain remain unqualified. Generated experiment
-credentials and owned services were removed; the sanitized receipt records
-cleanup after the finite service lease expired.
+Issuer-controlled ticket validity is not a cryptographic Job/path limit. Local retirement/expiry makes no per-ticket server-cancellation, byte-erasure or remote-retraction promise. Original block tokens remain separately checked bearer authorization, not automatically bound to the GSS peer. GSS authenticates service identity and actual protection, not the server binary. Preserve immutable per-owner configuration, the empty Worker environment and confinement; qualify every GSS acquire/name/use/display/release path, concurrent identities, actual stop/join, source quiescence and Job account-zero before activation.
+
+Reader confinement is selected, not verified: bounded non-secret endpoint bootstrap, numeric NN/DN TCP-only profile, post-confinement role Hello, then private secret delivery; no DNS/UDP/auth-file/extension/scratch grant or caller library path. The actual ordinary remote Format Worker keeps its broad S3 IP/mDNS permission, so no-KDC OS denial is a required Reader-role proof, not a claim about every app process or delivered-byte egress. A single shared HDFS controller must cover Readers, Host preparation/discovery and Format Worker HDFS aliases within four Readers, 256 MiB, four NN channels, eight DN attempts, 32 queued operations and 64 tasks, preserving smaller per-Job caps/headroom. Final NN/control drain and native retirement must precede actual Host-confirmed Reader exit/reap/copy cleanup and the Host-only publication receipt; value last-Drop and actual account-zero remain separate. EOF/timers/`done` are not reap or erasure proof. Actual ABI/library closure, including the prototype's unqualified system Kerberos framework linkage, and Reader/Host loss, orphan refusal and all-outcome drain remain activation gates. Existing Format Worker epochs, four lanes, build identity, Sessions and Tauri permissions are unchanged.
+
+The first cohort requires an operator-installed and inventoried controlled Hadoop 3.5.0 DataNode build. The [finite experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md) used a GSS-only DN receive path; no DIGEST/GSS mixed-client support or ordinary-client-to-patched-DN execution was proved. Its stock control was Rust-client-to-stock-DN. The shared-client/upgrade/rollback matrix is unrun, and one-DN evidence does not certify multiple DNs. This policy authorizes no real-production deployment, cluster administration or data mutation.
+
+This is policy only. Current resolvers and private material remain AWS static/anonymous for S3; no HDFS application path or root dependency is adopted. [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the recommended 20-only standard Kerberos GSSAPI/auth-conf policy, with HmacSHA256/256-bit block-token keys, actual key-role/context checks and fatal protection failures. Standard integrity-only SASL control negotiation is separate from confidential application data. A new coherent 20-only matrix and complete ownership/source proof are still required. [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](docs/HDFS_REMOTE_READING.md) select ordinary closed-file observed-witness validation, strict path/endpoint authority and finite funded range/final fences. This is not atomic reading, a lease or all-intermediate-mutation detection. Actual source/cleanup and new Reader confinement qualification remain required; neither the current remote-IP profile nor the finite helper proves Reader-role KDC OS denial. [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](docs/HDFS_CONNECTIONS.md) select explicit protocol-qualified settings, native keytab/principal confirmation and scope-checked activation without WebView secrets or path authority. Native implementation/tests and native/handoff [#760](https://github.com/prisena/prisena/issues/760), immutable configuration and complete native acceptance remain gates. Legacy refusals survive; the 20/19-allowed prototype does not qualify the selected 20-only cohort. The earlier token-only proof #769 is off the selected route, not passed.
 
 ## Worker delegation and plugin boundaries
 
