@@ -104,23 +104,23 @@ impl DefaultFormatAdapter for Observe {
         } else {
             self.inner.execute_local_live_read(job, context, actual)
         };
-        if let Some((job, receiver)) = retained {
-            if let Ok(result) = &result {
-                let original_ptr = result.private_result.as_ref().as_ptr() as usize;
-                // The real direct LiveRead variant shares its original Arc;
-                // no Vec, Shared wrapper, alternate mint or result replacement.
-                let payload = result.private_result.clone();
-                assert_eq!(payload.as_ref().as_ptr() as usize, original_ptr);
-                let paid = receiver.encoded_bytes_quote(payload.len()).unwrap();
-                let mut slot = self.seen.footer_payload.lock().unwrap();
-                assert!(slot.is_none(), "one opt-in native result alias only");
-                *slot = Some(FooterPayloadAlias {
-                    payload,
-                    original_ptr,
-                    paid,
-                    job,
-                });
-            }
+        if let Some((job, receiver)) = retained
+            && let Ok(result) = &result
+        {
+            let original_ptr = result.private_result.as_ref().as_ptr() as usize;
+            // The real direct LiveRead variant shares its original Arc;
+            // no Vec, Shared wrapper, alternate mint or result replacement.
+            let payload = result.private_result.clone();
+            assert_eq!(payload.as_ref().as_ptr() as usize, original_ptr);
+            let paid = receiver.encoded_bytes_quote(payload.len()).unwrap();
+            let mut slot = self.seen.footer_payload.lock().unwrap();
+            assert!(slot.is_none(), "one opt-in native result alias only");
+            *slot = Some(FooterPayloadAlias {
+                payload,
+                original_ptr,
+                paid,
+                job,
+            });
         }
         result
     }

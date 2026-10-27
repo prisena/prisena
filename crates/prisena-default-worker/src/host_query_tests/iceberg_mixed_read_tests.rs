@@ -570,7 +570,7 @@ fn actual_mixed_bad_position_and_eq_preserve_first_cause_schema_and_w_then_same_
     };
     let read: ReadCallback = Arc::new(move |job, context, actual, held| {
         let index = mode.load(Ordering::Acquire);
-        let invalid = index % 2 == 0;
+        let invalid = index.is_multiple_of(2);
         records
             .lock()
             .unwrap()

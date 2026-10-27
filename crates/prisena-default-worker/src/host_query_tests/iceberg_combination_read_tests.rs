@@ -28,7 +28,7 @@ struct Case {
     sequence_b: i64,
 }
 fn id(row: usize) -> Option<i64> {
-    (row % 7 != 0).then_some(row as i64)
+    (!row.is_multiple_of(7)).then_some(row as i64)
 }
 fn region(file: usize, row: usize) -> Option<String> {
     match row % 4 {

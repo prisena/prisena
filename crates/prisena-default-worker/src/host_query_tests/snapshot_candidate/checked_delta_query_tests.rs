@@ -242,7 +242,7 @@ impl JoinedInputAdapter {
             0
         };
         let removed_sum = if matches!(columns, QueryColumns::DeletionVector) {
-            0 + 255 + 8191
+            255 + 8191
         } else {
             0
         };

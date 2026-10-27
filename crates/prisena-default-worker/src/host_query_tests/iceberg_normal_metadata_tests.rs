@@ -8,10 +8,11 @@ use std::collections::BTreeSet;
 fn operations(value: &Json, pending: &mut Vec<OperationRef>) {
     match value {
         Json::Object(map) => {
-            if map.contains_key("functionId") && map.contains_key("request") {
-                if let Ok(operation) = serde_json::from_value(value.clone()) {
-                    pending.push(operation);
-                }
+            if map.contains_key("functionId")
+                && map.contains_key("request")
+                && let Ok(operation) = serde_json::from_value(value.clone())
+            {
+                pending.push(operation);
             }
             for value in map.values() {
                 operations(value, pending);
