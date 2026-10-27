@@ -661,3 +661,7 @@ fn hudi_cow_spawned_worker_reads_original_rows_previews_and_recovers() {
     // observed separately. The public supervisor does not expose the startup
     // control-lane exit disposition, so no no-fallback claim is made.
 }
+
+// Actual generated-factory MOR row gate; ignored until explicitly qualified.
+#[path = "hudi_mor_rows_spawned_tests.rs"]
+mod mor_rows_gate;

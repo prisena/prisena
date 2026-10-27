@@ -155,3 +155,16 @@ remain malformed/schema failures. Original-row errors expose only a borrowed
 private kind plus static axis, preserving their S+B/payment and original E.
 No dynamic cause or permit is extracted. The new enum/actual-zero-work mapping
 regressions remain UNCOMPILED/UNRUN, like the other combined tests.
+
+The existing spawned COW row harness now registers the ignored child
+`hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers`. It uses
+actual generated Open/Preview/Query after Worker confinement with two exact
+original ZIPs and their complete 51-member table inventories. Its independent
+rowset precedes any natural-order Preview comparison; COUNT/full typed rows,
+Alice/filter and typed Delete 8→5, corrupt base/opaque log data, source change,
+external hold cancellation/recovery, same-PID FD retirement and correlated
+Shutdown/reap are source assertions. Original COW helper bodies remain exact.
+A fresh matched Host/Worker feature/build selection, query-test-controls and
+`PRISENA_SMOKE_WORKER` plus `PRISENA_HUDI_UPSTREAM_ROOT` are required. This gate
+is UNCOMPILED/UNRUN; its presence does not establish Some pool/alias/account-zero
+or native application acceptance.

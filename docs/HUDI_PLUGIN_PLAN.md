@@ -439,3 +439,14 @@ probe or old acceptance is relabelled as new native evidence.
   Rust/allocator/Some/closed/native execution remains UNCOMPILED/UNRUN; H3–H6 and
   full MOR compatibility remain incomplete. Older component passes keep their
   original source labels.
+
+- MOR source `253ba673` plus intentional provenance-bound original Parquet
+  fixture commit `3a338f92` now has source review closure for budget/unsupported
+  error classes and original-row typed classifications. The frontend production
+  build, 2,418 Bun tests and 14 generated registration checks pass at `3a338f92`.
+  These are frontend/source results only. The real generated-factory spawned
+  MOR row gate is now registered under the existing COW row harness, including
+  two exact original ZIPs, independent full-row/DELETE oracles and source/FD/
+  recovery/shutdown assertions. Its initial unordered-query completeness blind
+  spot was fixed before qualification. All new Rust/allocator/Some/closed/native
+  gates remain UNCOMPILED/UNRUN; no H3–H6 acceptance is inferred.
