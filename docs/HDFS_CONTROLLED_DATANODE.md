@@ -237,8 +237,10 @@ has now established genuine public Kerberos contexts and observed UNAVAILABLE
 from that same acceptor's new inquiry. Exact source/module artifacts, actual
 loopback KDC sockets and child/container retirement are recorded. The successful
 metadata case is now implemented and [compiled](../spikes/hdfs-jdk-metadata/metadata-build-verification.json);
-its successful runtime branch remains unverified. No ordinary-client, SASL,
-DataNode listener, production credential handoff or native application result follows.
+its [separate healthy runtime fixture](../spikes/hdfs-jdk-metadata/green/README.md)
+now passes actual strict metadata/fresh-array and one same-context confidential
+message checks. This finite metadata result supplies no ordinary-client, SASL,
+DataNode listener, production credential handoff or native application acceptance.
 
 ## Excluded component prerequisites
 

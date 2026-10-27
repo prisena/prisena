@@ -5,7 +5,7 @@
 This permits the isolated prototype below. It does not adopt a production JDK,
 change the application dependency graph, authorize deployment, relax the selected
 protection policy or qualify full authentication. [The prototype task](https://github.com/prisena/prisena/issues/832)
-remains open. Internal API/build/limit choices below are selected under standing
+tracks the finite result. Internal API/build/limit choices below are selected under standing
 implementation delegation, not separately invented literal human answers.
 
 ## Selected interface and scope
@@ -167,5 +167,18 @@ derivative compiles preserve all138 original diagnostic tuples under the exact
 line map; nested classes and the enum are unchanged. Final replay B has stable
 source14, classes/JARs and actual owned-container retirement, and matches the
 prior run's artifact bytes. It constructs no GSS context or successful metadata
-inquiry. Step5's genuine same-context metadata/freshness and confidential-message
-observations remain open before this finite prototype can be resolved.
+inquiry.
+
+Step5 now passes in the separate [healthy GREEN fixture](../../spikes/hdfs-jdk-metadata/green/README.md):
+the actual same acceptor returns [1,1,1,20,32,1,62,62,0], four independent arrays
+remain coherent through caller-result mutation and one confidential public
+32-byte message, and both actual MessageProp results satisfy the selected checks.
+Only key role1 is observed. Three handshake calls carry976 aggregate bytes; the
+single wrapped message is104 bytes. All eight child PIDs exit0 and are waited;
+source17/core14, tools/classes/modules and actual KDC loopback ownership match.
+Private state is removed after waits, and owned Docker wait/remove/explicit
+absence completes. Full hashes and the actual root audit are recorded in the
+[GREEN verification](../../spikes/hdfs-jdk-metadata/green/verification.json).
+This resolves the finite metadata feasibility question after publication/review;
+full authentication, all roles/expiry/funding, ordinary coexistence, complete
+runtime/native closure and application/runtime adoption remain separate gates.

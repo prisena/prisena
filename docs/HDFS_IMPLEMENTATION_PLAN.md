@@ -86,7 +86,12 @@ The source-bound122-input cohort, actual loopback KDC sockets, eight child waits
 and owned Docker removal are verified. This is a missing-feature observation,
 not successful metadata, SASL/HDFS or application qualification. The provider
 case is now implemented and passes its [source-bound compile checks](../spikes/hdfs-jdk-metadata/metadata-build-verification.json).
-The same-context successful metadata/protected-message checks remain unfinished.
+The separate [healthy GREEN fixture](../spikes/hdfs-jdk-metadata/green/README.md)
+now observes actual20/32 protection-key metadata, one known key role, required
+effective services/no held delegation, independent caller arrays and one normal
+32-byte confidential message on the same retained contexts. Its actual source/
+artifact/child/container receipts qualify this finite metadata question only;
+full authentication, actual dual-listener and application gates remain open.
 
 ## Staged implementation
 
