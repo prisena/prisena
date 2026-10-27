@@ -5562,6 +5562,37 @@ fn unix_seconds() -> u64 {
         .map_or(0, |duration| duration.as_secs())
 }
 
+fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
+    match error {
+        crate::ProjectionMemoryError::Capacity => {
+            Status::resource_exhausted("retained projection memory capacity is full")
+        }
+        crate::ProjectionMemoryError::Canceled => {
+            Status::cancelled("retained projection call was canceled")
+        }
+        crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
+        crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
+            Status::failed_precondition("retained projection context is invalid")
+        }
+        crate::ProjectionMemoryError::Invariant => {
+            Status::unavailable("retained projection memory accounting fault")
+        }
+    }
+}
+
+fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
+    let code = match error {
+        crate::PayloadMemoryError::Capacity => "resultMemoryCapacity",
+        crate::PayloadMemoryError::Canceled => "canceled",
+        crate::PayloadMemoryError::Shutdown => "workerShuttingDown",
+        crate::PayloadMemoryError::Closed | crate::PayloadMemoryError::Foreign => {
+            "resultMemoryInvalid"
+        }
+        crate::PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
+    };
+    AdapterFailure::new(code, "result")
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "macos")]
@@ -12347,35 +12378,4 @@ mod tests {
             );
         }
     }
-}
-
-fn projection_memory_status(error: crate::ProjectionMemoryError) -> Status {
-    match error {
-        crate::ProjectionMemoryError::Capacity => {
-            Status::resource_exhausted("retained projection memory capacity is full")
-        }
-        crate::ProjectionMemoryError::Canceled => {
-            Status::cancelled("retained projection call was canceled")
-        }
-        crate::ProjectionMemoryError::Shutdown => Status::unavailable("Worker is shutting down"),
-        crate::ProjectionMemoryError::Closed | crate::ProjectionMemoryError::Foreign => {
-            Status::failed_precondition("retained projection context is invalid")
-        }
-        crate::ProjectionMemoryError::Invariant => {
-            Status::unavailable("retained projection memory accounting fault")
-        }
-    }
-}
-
-fn payload_memory_failure(error: crate::PayloadMemoryError) -> AdapterFailure {
-    let code = match error {
-        crate::PayloadMemoryError::Capacity => "resultMemoryCapacity",
-        crate::PayloadMemoryError::Canceled => "canceled",
-        crate::PayloadMemoryError::Shutdown => "workerShuttingDown",
-        crate::PayloadMemoryError::Closed | crate::PayloadMemoryError::Foreign => {
-            "resultMemoryInvalid"
-        }
-        crate::PayloadMemoryError::Invariant => "resultMemoryAccountingFault",
-    };
-    AdapterFailure::new(code, "result")
 }
