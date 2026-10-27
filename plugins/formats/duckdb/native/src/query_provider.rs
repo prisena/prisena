@@ -58,26 +58,31 @@ fn row_failure(error: LeafError) -> AdapterFailure {
     }
 }
 
-enum ReadGate {
-    Job(JobExecutionContext),
+struct ReadGate {
+    context: Option<JobExecutionContext>,
+}
+impl ReadGate {
+    fn job(context: JobExecutionContext) -> Self {
+        Self {
+            context: Some(context),
+        }
+    }
     // Focused provider tests still use the real native/SDK source witnesses.
     // This does not construct a Job or claim Host/Worker admission.
     #[cfg(test)]
-    Fixture,
-}
-impl ReadGate {
+    fn fixture() -> Self {
+        Self { context: None }
+    }
     fn before(&self) -> Result<(), AdapterFailure> {
-        match self {
-            Self::Job(context) => context.authorize_read_attempt(),
-            #[cfg(test)]
-            Self::Fixture => Ok(()),
+        match &self.context {
+            Some(context) => context.authorize_read_attempt(),
+            None => Ok(()),
         }
     }
     fn after(&self) -> Result<(), AdapterFailure> {
-        match self {
-            Self::Job(context) => context.admit_read_completion(),
-            #[cfg(test)]
-            Self::Fixture => Ok(()),
+        match &self.context {
+            Some(context) => context.admit_read_completion(),
+            None => Ok(()),
         }
     }
 }
@@ -635,7 +640,7 @@ pub(super) fn catalog(
     validate_catalog(&session.database)?;
     let witness = Arc::clone(&session);
     let gate = context.clone();
-    build_catalog(session, ReadGate::Job(context), actual_task).map_err(|_| {
+    build_catalog(session, ReadGate::job(context), actual_task).map_err(|_| {
         // Admission errors do not erase a real cancellation/released source or
         // changed original descriptor observed during catalog construction.
         gate.authorize_read_attempt()
@@ -664,7 +669,7 @@ pub(super) fn fixture_catalog(
 ) -> EngineResult<QueryCatalog> {
     construct_catalog(
         session,
-        ReadGate::Fixture,
+        ReadGate::fixture(),
         task,
         refuse_after.map_or(
             ConstructionMode::Normal,
