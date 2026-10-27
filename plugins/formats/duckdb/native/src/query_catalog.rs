@@ -231,8 +231,7 @@ pub(super) fn query_catalog_hints(
         }
         let mut columns = Vec::with_capacity(table.columns().len());
         for column in table.columns() {
-            let mut segments = Vec::with_capacity(1);
-            segments.push(column.name().to_owned());
+            let segments = vec![column.name().to_owned()];
             columns.push(QueryColumnPathV1 { segments });
         }
         tables.push(DocumentQueryCatalogTableV1 {
