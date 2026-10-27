@@ -1,4 +1,4 @@
-# Local Paimon inspection and finite append Query
+# Local Paimon inspection and finite append/PK Query
 
 This adapter uses the generic plugin path and one selected Worker. Its metadata
 Open and retained Inspection Document are implemented; the latest published
@@ -8,7 +8,11 @@ and actual in-process Host tests, recorded in the
 [component verification](../../../../docs/research/paimon-append-query-component-verification-20261026.md).
 The later [exact-source native record](../../../../docs/research/paimon-append-query-native-acceptance-20261027.md)
 passes spawned confinement and paired native Query at `ed2a1203`.
-Preview and primary-key logical rows remain required later work.
+Normal `create()` now implements the finite PK Query route described below.
+Its [current production cohort](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
+is **UNCOMPILED/UNRUN and not natively accepted**. The earlier append record
+remains bound to `ed2a1203`, not this changed ordinary route. Preview still has
+no declaration, every local LiveRead profile remains None, and P5/P6 are open.
 
 ## Source and Session
 
@@ -30,7 +34,8 @@ Malformed selected metadata never falls back to an older recipe.
 Statistics side dependencies and nonempty manifest-list sidecar declarations
 are explicitly unsupported in this slice. Metadata declarations alone, including data-file auxiliary/external paths,
 partition/key BinaryRows and DV/index bodies, confer no row-read authority.
-The separately bounded append admission below is the only new data-member route.
+The separately bounded append and PK admissions hold only their complete
+selected data/DV members under that same original capture.
 Metadata count declarations never become measured logical row totals.
 
 Discovery observations are verified at capture completion. All Required
@@ -190,7 +195,101 @@ original Required sources and checks Job completion before successful Results.
 Changed sources discard Results. Cancellation preserves the existing original
 Job failure; the same retained Session can recover when its source is intact.
 
+## Finite primary-key Query source
+
+This is implemented normal-entry source, not current production execution or
+native acceptance. The selector uses only the captured selected Schema's PK
+presence: no PK keeps the append classifier; PK uses the finite classifier and
+never retries a refusal through append. Unknown profiles remain inspectable
+metadata. Invalid/changed or partly observed sources abort instead of publishing
+a partial member set. The legacy Rust test factory adds a caller-paid scalar
+observer to this same route; it grants no profile, Task, source or payment.
+
+MOR requires `bucket=1`, `file.format=parquet`,
+`file.compression=uncompressed`, `write-only=true` and
+`merge-engine=deduplicate`. Its only optional option pair is one BIGINT
+`sequence.field` plus explicit `sequence.field.sort-order=ascending|descending`.
+Typed partition constants come from manifest BinaryRows and merge separately by
+typed group. The current physical gate still requires stored original partition
+fields; omitted stored partitions are unsupported. Selected columns are flat
+BOOLEAN/INT/BIGINT/STRING, with one non-null INT key after partition-key trimming.
+A NULL user-sequence value refuses Query.
+
+Every file binds its captured ORIGINAL Schema by ID. Existing field-ID planning
+admits only identity/rename/reorder/drop, INT-to-BIGINT, the sufficient missing-ID
+nullable rule and partition constants. A missing physical column declared by
+that original Schema is not a nullable missing-ID mapping. Ordinary original
+ID/name/type/nullability and all three hidden key/sequence/RowKind fields are
+validated exactly; there is no name fallback or general schema-history claim.
+All four physical RowKinds and signed internal sequence participate before SQL.
+
+The standard-DV branch instead requires the exact seven-option profile:
+`bucket=1`, `deletion-vectors.enabled=true`, `file.compression=uncompressed`,
+`file.format=parquet`, `lookup-compact=radical`, `lookup-wait=true` and
+`merge-engine=deduplicate`. It is unpartitioned, uses internal sequence only,
+requires same-original-Schema files and refuses every active L0. Other merge
+engines, bucket modes, options, logical types, casts and DV encodings refuse.
+
+| PK axis | Current finite ceiling |
+| --- | --- |
+| Selected data files / logical columns | 16 / 32 |
+| Physical fields | Exact original logical fields + three hidden fields, at most35 |
+| Original logical field name | 255 B |
+| Physical field name | 260 B; the hidden key name adds `_KEY_` to the original key name |
+| Relative data path | 4 KiB |
+| Raw physical versions across all files in one scan | 16,384, including versions later masked/retracted |
+| Original-source / normalized logical value bytes | 16 MiB each; separate counters |
+| One row / one string | 2 MiB / 64 KiB |
+| Execution work across mapping, copy, all groups, merge and output | 192 Mi steps per scan; never reset per file/group |
+| Logical output batch | At most256 rows |
+| DV payloads / ranges / selected frame | 16 / 16 / 65,559 B |
+| DV row-ID domain | Actual per-file EOF, within16,384 rows |
+
+Logical value bytes count NULL as zero, BOOLEAN as one byte, INT as four,
+BIGINT as eight and STRING by its UTF-8 byte length. These counters do not
+measure container capacity, offsets/null buffers, controls, requested Layout or
+allocator/RSS usage; original P/W separately covers those actual requests.
+
+All metadata, checked Parquet footer/page/codec, read-byte and file-extent limits
+also apply. The original128 held-member/133 input-FD budget includes metadata,
+data and DV together; the listed maxima are not independent extra headroom.
+The table compression option does not widen the checked physical codec profile.
+The pure recipe's128 Mi work cap and original-Open compatibility/grouping192 Mi
+cap remain separate bounded phases; `working_storage_bytes()` and the original
+Open account prepay their actual declared requests, not an arbitrary RSS margin.
+
+Each fresh scan reads/validates every selected physical file through actual EOF,
+reads every DV payload version byte (also for an empty payload), and validates
+selected prefix/body/CRC/Bitmap32/cardinality against that EOF. KnownAbsent,
+complete empty index, empty payload and known-unmapped range remain distinct.
+Only after DV and complete merge does the cache expose logical rows to SQL
+filter/projection/LIMIT. COUNT runs the real source; there is no Stats answer.
+A late physical/DV/schema/source failure discards the whole result.
+
+Original planning P and execution W come from the actual central Task/pool.
+Cache/state/decoder/output/error constructors and raw value/null/offset/slice
+aliases retain their original leases; the value-only schema owner survives the
+shared encoder, including empty/failure/unwind. No readable source, Job, Task or
+runtime enters durable values. Stop/drain/table activity, original Required
+final verification, completion and actual account-zero remain separate gates.
+Source-derived quotes and source code are not allocator/backend/native proof.
+
+Normal builds and tests for this changed cohort have not run. Native89 and
+Worker24 are predecessor private-frozen component results. The predecessor's frozen PK validation tree passed 163 no-default and 183
+metadata-zstd leaf units plus both all-target Clippy modes with warnings denied.
+Those current leaf-source results qualify its leaf component, not this changed
+normal entry; the pure #806 cohort keeps its independent binding.
+Normal unit/strict/Worker, actual confined Worker and paired App Query/FD/cancel/
+recovery/Quit plus append/Parquet regressions remain required. The
+[source-bound record](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
+keeps those statuses separate. #798/#802 remain unqualified/unmerged; their
+carrier/QueryCatalog/current-source own-caller patch is not applied here.
+
 ## Verification and remaining gates
+
+The following results belong to the earlier append sources/cohorts. Their MOR/DV
+refusal observations describe those earlier entry points, not the implemented
+normal PK route above. They do not qualify this branch's changed ordinary build.
 
 The exact command logs, source hashes, actual compiler artifacts and external
 lock-record comparisons are retained in these execution records:

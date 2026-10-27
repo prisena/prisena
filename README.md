@@ -20,9 +20,12 @@ exact schemas, manifest metadata, active-file identities, index declarations and
 captured bytes. Metadata has [fresh scoped native acceptance](docs/research/paimon-metadata-main-integration-acceptance-20261026.md)
 at `2af3261e`. Finite ordinary-append SQL has scoped component, confined Worker
 and [paired native Query acceptance](docs/research/paimon-append-query-native-acceptance-20261027.md)
-at `ed2a1203`. Preview and primary-key merge/delete/DV semantics remain required
-implementation stages. The [adapter guide](plugins/formats/paimon/native/README.md)
-states the finite profile and explicit row refusals.
+at `ed2a1203`; that acceptance remains bound to its append source/artifacts.
+The normal entry point now implements finite primary-key MOR and the narrower
+DV profile, but the [current production cohort](docs/research/paimon-production-pk-query-verification-20261027.md)
+is **UNCOMPILED/UNRUN and not natively accepted**. Preview and the remaining
+P5/P6 scope stay incomplete. The [adapter guide](plugins/formats/paimon/native/README.md)
+states the exact supported profiles, refusals and pending gates.
 
 Local read-only Hudi is now planned through that same plugin path
 ([execution plan](docs/HUDI_PLUGIN_PLAN.md)). A properties-only Open source
@@ -129,8 +132,9 @@ capabilities from native acceptance. The default product remains Parquet.
 | Iceberg (local root and selected metadata JSON) | `iceberg-development.json`: bounded v1/v2 JSON declarations, schemas, snapshots, logs, refs, specs/orders and captured JSON; metadata only. Manifest/data/delete reads, Preview and SQL remain migration stages; automated984db983 and confined/functional native305cd0f5 checks pass; native400×270 checks pass in a separate305cd0f5 cohort; fresh37454827/main638 paired and selected-JSON/Parquet native smoke pass |
 
 Paimon (`paimon-development.json`) adds bounded metadata inspection and an
-intermediate finite append Query profile with scoped native acceptance.
-Preview, PK/delete/DV and final combined stages are tracked in the
+finite append Query profile with scoped `ed2a1203` native acceptance and a
+finite normal-entry PK Query implementation whose current cohort is uncompiled,
+unrun and not natively accepted. Preview and final combined stages are tracked in the
 [Paimon plan](docs/PAIMON_PLUGIN_PLAN.md). Start its development selection with
 `PRISENA_BUILD_CONFIG=build-configs/paimon-development.json bun run dev` and
 choose **Paimon table**, then its local table root.

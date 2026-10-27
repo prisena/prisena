@@ -21,9 +21,12 @@ alternative execution path.
 
 The intermediate Paimon development plugin uses its bounded leaf, the SDK's
 descriptor-relative `TableInputCapture` and covered Session publication. Open
-fixes a Snapshot and exact schemas. Retained Document projections read no source
-and retain no Open Job context or deadline. Finite append admission additionally
-holds every selected data member in that original capture, without data reads.
+fixes a Snapshot or explicit schema-only state and exact schemas. Retained
+Document projections read no source and retain no Open Job context or deadline.
+Normal admission selects the finite append or PK classifier from that captured
+Schema, without retrying a refused PK profile through append. Each admitted
+route holds every selected data/DV member in the original capture; Open reads
+metadata, not those payload bodies.
 The private Query provider maps exact field IDs and manifest partition constants;
 it borrows the actual Task Arc and prepays source/schema/Arrow ownership from
 original P/W. Every scan uses held members and the shared final Required fence.
@@ -33,8 +36,20 @@ tests pass. The [exact `ed2a1203` native record](research/paimon-append-query-na
 adds bound Host/Worker/C artifacts, confined Query, native cancellation/recovery,
 source refusal and FD/shutdown cleanup for this finite append profile. These
 scoped checks are not universal allocator/RSS or release qualification.
-Preview and PK/delete/DV/evolution remain stages in [the plan](PAIMON_PLUGIN_PLAN.md).
-The engine-free wire crate owns the plugin's request types.
+The normal PK route now has a bounded version cache, typed partition grouping,
+single-BIGINT user sequence, original-to-selected field-ID mapping and the
+narrower standard-DV path. A fresh scan fully reads/validates selected physical
+versions and required DV frames, then seals merge output before SQL filtering,
+projection or LIMIT. It uses the same actual Task and original P/W. Values,
+null/offset/slice aliases and schema/error owners keep their original payment;
+source stop/drain, final Required validation and account-zero remain separate.
+The [current source-bound record](research/paimon-production-pk-query-verification-20261027.md)
+marks this changed ordinary cohort UNCOMPILED/UNRUN and not natively accepted;
+old private component and append acceptance evidence is not transferred.
+Preview remains None. The unqualified, unmerged #798/#802 carrier/QueryCatalog/
+current-source migration is a separate follow-up; its own-caller patch has not
+been applied here. P5/P6 remain open in [the plan](PAIMON_PLUGIN_PLAN.md).
+The engine-free wire crate owns the unchanged plugin request types.
 
 Native Delta now selects exact inventoried deltalake-core 1.1.2, defaults false,
 explicit datafusion/rustls, through the root patch under ADR-0209/0211. Whole-app

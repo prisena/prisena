@@ -235,6 +235,14 @@ source/artifact/C binding and affected automated checks. Preview, PK/MOR/DV and
 admitted schema evolution remain unfinished; this does not close P4–P6 or
 qualify release distribution or unlisted row profiles.
 
+### Finite PK Query acceptance pending
+
+The normal finite PK source at `f3260699` is implemented but UNCOMPILED/UNRUN
+and not natively accepted. The [current record](research/paimon-production-pk-query-verification-20261027.md)
+tracks the normal build/Worker/native gates separately from private predecessor
+components and the accepted `ed2a1203` append cohort. Preview remains None;
+this pending section does not record a completed PK workflow.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

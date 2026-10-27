@@ -51,7 +51,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview, Query; no frontend module | Intermediate local development (`build-configs/paimon-development.json`); metadata and finite append Query have scoped native acceptance |
+| `paimon` | Open, Metadata Preview, Query; no frontend module | Intermediate local development (`build-configs/paimon-development.json`); metadata and finite append Query have scoped native acceptance; finite normal PK source is implemented but uncompiled/unrun and not natively accepted |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
 | `hudi` | Open with properties/raw/Bytes pages inline; no frontend module | Properties-only source preparation (`build-configs/hudi-development.json`), application/native qualification pending; no table validity, timeline, snapshot, Preview, Query or Generate |
@@ -59,17 +59,23 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 The `paimon-development.json` configuration selects the intermediate `paimon`
 declaration. Its retained `paimon.page` Function serves section/member/field
 windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
-The finite ordinary-append Query uses the shared EngineExecution path and exact
-held-member source authority. Unsupported row profiles retain inspectable
+Finite append and the implemented normal-entry PK classifier use the existing
+`paimon.query` EngineExecution declaration and held-member source path. No new
+Function, profile selector or frontend module is introduced. Unsupported row
+profiles retain inspectable
 metadata and refuse Query. The [adapter guide](../plugins/formats/paimon/native/README.md)
 states limits and component/actual Host evidence. The
 [exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
 passes confined Worker and paired native Query for this finite profile, including
-source refusal, cancellation/recovery and FD/shutdown cleanup. Other row profiles,
-Preview and release distribution remain unqualified. No frontend module or
-Preview is declared.
-The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks remaining PK/delete/DV/evolution
-and final native stages separately from completed metadata acceptance.
+source refusal, cancellation/recovery and FD/shutdown cleanup. The normal PK
+route is a changed, [UNCOMPILED/UNRUN production cohort](research/paimon-production-pk-query-verification-20261027.md),
+not covered by that acceptance or by private Native89/Worker24 components. Its
+MOR partition/user-sequence/field-ID subset and narrower unpartitioned,
+internal-sequence, same-Schema DV subset are owned by the adapter guide.
+No Preview is declared and every production local LiveRead profile remains None.
+#798/#802 have not been qualified or naturally integrated; the carrier,
+QueryCatalog and `bind_current_source` caller migration remains unapplied.
+The [Paimon plan](PAIMON_PLUGIN_PLAN.md) tracks remaining P5/P6 and native gates.
 
 These are the only declarations. Capability subsets and several plugins of one
 format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,

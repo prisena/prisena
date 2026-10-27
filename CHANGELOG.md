@@ -5,12 +5,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the finite normal-entry Paimon PK Query route: typed-partition MOR,
+  one BIGINT user sequence and admitted field-ID mappings, plus the narrower
+  unpartitioned/internal-sequence/same-Schema standard-DV subset. The current
+  production cohort is UNCOMPILED/UNRUN and not natively accepted; private
+  predecessor Native89/Worker24 results are not transferred. Preview remains
+  None and Parquet remains the only default product. See the
+  [source-bound status](docs/research/paimon-production-pk-query-verification-20261027.md).
+
 - Paimon P4 intermediate: implement finite fixed-Snapshot append Query with
   original held-member source authority and Task/pool P/W, field-ID mapping,
   manifest partition constants and final source fences. Component and real
   in-process Host and scoped source-constructor/FD qualification pass;
-  matching spawned/native Query remains gated. Preview and PK/delete/DV/evolution are unfinished;
-  see `plugins/formats/paimon/native/README.md` and `docs/PAIMON_PLUGIN_PLAN.md`.
+  the separate `ed2a1203` record passes scoped spawned/native append Query.
+  That historical acceptance does not qualify the changed normal PK route.
+  Preview and the remaining P5/P6 work are unfinished; see `plugins/formats/paimon/native/README.md` and `docs/PAIMON_PLUGIN_PLAN.md`.
 
 - Add a pure conditional Paimon PK metadata recipe, composing bounded file paths
   and DV association with an explicit schema-only `None` Snapshot case. Original

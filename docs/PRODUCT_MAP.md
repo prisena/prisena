@@ -82,9 +82,16 @@ at `2af3261e`. The finite append reader has component/source-constructor, actual
 confined Worker and [paired native Query acceptance](research/paimon-append-query-native-acceptance-20261027.md)
 at `ed2a1203`, including source refusal, cancellation/recovery and resource
 retirement. Its [guide](../plugins/formats/paimon/native/README.md) owns the finite
-profile and explicit row refusals. Preview, primary-key merge/delete/DV/evolution
-and final read-only acceptance remain incomplete. No official Paimon core/provider
-is selected as an application dependency.
+profile and explicit row refusals. Normal `create()` now selects finite append
+or PK admission from the captured Schema. The finite MOR profile includes typed
+partition groups, one BIGINT user sequence and admitted field-ID mappings; DV is
+restricted to unpartitioned/internal-sequence/same-Schema files with no active L0.
+This [production source cohort](research/paimon-production-pk-query-verification-20261027.md)
+is implemented but UNCOMPILED/UNRUN and not natively accepted. Private predecessor
+components and the `ed2a1203` append record do not qualify the changed ordinary
+route. Preview, broader P5/P6 profiles and final read-only acceptance remain
+incomplete. Parquet remains the only default product, and no official Paimon
+core/provider is selected as an application dependency.
 
 Help a technically experienced data engineer answer three questions without
 switching between command-line tools:
