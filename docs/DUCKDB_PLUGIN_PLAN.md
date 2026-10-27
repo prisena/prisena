@@ -146,12 +146,12 @@ qualify an application feature or a native path.
 | --- | --- | --- | --- |
 | P0 | Scope ADR, this plan, cited research and current-document links | Fact/link/diff checks and independent scope review | Merged [#739](https://github.com/prisena/prisena/pull/739); `d1464728` |
 | P1 | Excluded exact-version source/locking/reader probe | Locked tests and warnings-denied Clippy; real clean/WAL/locked/corrupt fixtures; exact Arrow handoff, cancellation/drain and cleanup; no app dependency | Merged [#745](https://github.com/prisena/prisena/pull/745); `a74f2a7e`; excluded tests and strict Clippy pass |
-| P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a lifecycle complete and P2b generic lease verified; native reader/dependency adoption remains later |
+| P2 | Proven local descriptor acquisition and dependency adoption | Source/authority and pin decisions; no-follow/lock/race/limit/error/cleanup tests; generated contracts and affected native regression | P2a/P2b complete; exact native candidate is selected for P4's scoped metadata workflow, while ADR-0218/resource adoption remains Proposed |
 | P2a | Connection-bound Submit-owned descriptors, early refusal guards and Host-owned Worker scratch | Ownership/error/channel/drop/poison/reap tests, strict checks and paired native regression | Complete; integrated 30-selection matrix and scoped native Query/Quit pass; [#748](https://github.com/prisena/prisena/pull/748) merged as `384515e6` |
 | P2b | Declarative standalone OFD lease/negative-sibling admission | Exact source-policy decision; no-follow, lock, identity, bounded prepared ownership, refusal and cleanup tests; generated declaration contracts and native regression | Complete generic mechanism; current workspace/strict, 30 selections and scoped native/spawned gates pass; all seven policies None; [#765](https://github.com/prisena/prisena/pull/765) merged as `3b216dc4` |
-| P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Exact optional dependency and metadata candidate are source-wired; leaf/plugin locked component tests and strict Clippy pass; selected Worker/application/native acceptance remains pending under Proposed ADR-0218 |
+| P2c | Exact published native reader dependency and application selection | Dependency decision, unchanged engine cohort, locked application/feature/artifact and native compatibility gates | Exact optional dependency is selected; component tests and scoped ARM native metadata workflow at `b99d1001` pass at their separate cohorts. ADR-0218 remains Proposed; broad automated/resource/row acceptance is separate |
 | P3 | Neutral bounded database catalog Query bindings | Rust-owned wire/generated changes, actual registered-table evidence and frontend completion; schema/name/collision/empty-catalog tests; old plugin regression and native Query smoke | Complete neutral component under accepted ADR-0219; source-bound workspace/strict, 34-selection matrix, frontend/browser and legacy native Query/retention/Quit gates pass; later main integration has a shared-source byte audit and affected Hudi checks; [#777](https://github.com/prisena/prisena/pull/777) merged as `ca2114f0` |
-| P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Source implemented; leaf 31/1, plugin 8/1 and DuckDB-only Hosted 5 tests plus strict Clippy pass; full development selection and native gates pending |
+| P4 | DuckDB leaf and metadata-only generic plugin | Declaration/registration/selection/conformance; bounded catalog/Document and malformed-file tests; native Open and table navigation | Scoped metadata native workflow complete at `b99d1001`: inspection, refusals/recovery, Open Latest, appearances/minimum window, last-owner/loss/Retry/Quit pass ([record](research/duckdb-metadata-native-verification-20261027.md)). Historical leaf 31/1, plugin 8/1 and Hosted 5/strict cohorts remain separate; broad automated/resource/row gates are not inferred |
 | P5 | Selected-table Preview and guarded multi-table Query | Exact values/types, projection, JOIN, NULL/empty/zero-column, huge cell, LIMIT/early-drop, interrupt/drain/source-change tests; bounded frame and owner/account cleanup; native Preview/Query | Planned, depends on P3/P4 |
 | P6 | Complete development acceptance and reconciled docs | Full automated matrix, confined Worker and paired native workflows; three themes/minimum window; real Browser Mock recordings, Run retention and FD/scratch/normal-Quit cleanup | Planned, depends on P5 |
 
@@ -230,7 +230,27 @@ constraints in fixed windows; row counts remain unknown and no Preview/Query
 capability is declared. The [source-stage record](research/duckdb-metadata-plugin-source-verification-20261026.md)
 separates completed frontend/source, locked component and in-process Hosted
 checks from pending full-selection/native/application gates. This intermediate candidate does not complete
-P4 acceptance or the full read-only Preview/Query goal.
+the full read-only Preview/Query goal. That source-stage checkpoint preceded
+the separate native follow-up below.
+
+### P4 scoped metadata native workflow, 2026-10-27
+
+The signed ARM pair at clean `b99d1001` completes the actual metadata workflow:
+two schemas/three base tables/one view, grouped constraints and quoted names;
+three exact WAL sibling refusals, real writer/corrupt refusal and recovery;
+held-original rename/Open Latest with independently retired locks; real
+400×270 System/Light/Dark; last-File FD release; Worker-loss/reap, Retry without
+automatic Open and explicit Reopen; ordinary native Quit and all three exact
+scratch retirements. Existing Parquet COUNT 6,000, generated `region` COUNT 5
+and retained-Run FD release pass separately in the same selection. The
+[native record](research/duckdb-metadata-native-verification-20261027.md) binds
+artifacts, observations and excluded failed-resize/wrong-route attempts.
+
+This completes the intermediate metadata native stage, not the full DuckDB
+goal. The source-stage component/strict results retain their original cohorts;
+no new full workspace/selection result is inferred from GUI evidence.
+ADR-0218 remains Proposed, native C++ heap/RSS/read accounting remains
+unqualified, and P5 Preview/multi-table Query remains separate.
 
 ### P3 neutral catalog component candidate, 2026-10-26
 

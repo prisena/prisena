@@ -117,8 +117,11 @@ component; native capture and row acceptance remain gated.
 [ADR-0216](../decisions/0216-own-prepared-descriptors-and-worker-scratch.md)
 records Submit-owned rights and reap-bound Worker scratch.
 [ADR-0217](../decisions/0217-admit-declared-standalone-file-read-leases.md)
-records declared standalone file leases; all current native policies remain
-absent. [Proposed ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
+records declared standalone file leases; eight existing declarations omit the
+policy and DuckDB metadata enables it. Its
+[scoped native verification](../research/duckdb-metadata-native-verification-20261027.md)
+binds `b99d1001`, separately from row/resource acceptance.
+[Proposed ADR-0218](../decisions/0218-select-bundled-duckdb-with-explicit-native-resource-boundary.md)
 reserves native reader/resource adoption.
 [ADR-0219](../decisions/0219-bind-session-query-catalogs-with-qualified-relations.md)
 accepts neutral bounded Session Query catalogs and remains separate from native

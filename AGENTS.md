@@ -83,8 +83,10 @@ build contracts; consult the ledger when reviewing that migration.
   (`build-configs/hudi-development.json`); its current source and separate
   native qualification are recorded in `docs/HUDI_PLUGIN_PLAN.md`.
   Snapshot, Preview and Query admission remain separate.
-  `duckdb` is the local metadata candidate (`build-configs/duckdb-development.json`),
-  with Preview/Query and application/native qualification pending.
+  `duckdb` is the local metadata development plugin
+  (`build-configs/duckdb-development.json`), with scoped ARM native metadata
+  acceptance at `b99d1001` in `docs/research/duckdb-metadata-native-verification-20261027.md`.
+  Preview/Query and native resource adoption remain separate gates.
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration with its native crate
@@ -94,8 +96,9 @@ build contracts; consult the ledger when reviewing that migration.
   metadata/constraint bridge, adapters, rows or acceptance, read
   `docs/DUCKDB_PLUGIN_PLAN.md` and `crates/prisena-duckdb/README.md`.
   Proposed ADR-0218 owns the exact bundled/private-C++ candidate and explicit
-  unqualified native heap/read boundary; metadata source checks do not qualify
-  application admission, Preview or Query.
+  unqualified native heap/read boundary. Consult the source-bound native
+  metadata record for completed application checks; Preview/Query and full
+  resource acceptance remain separate.
 - **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
   Delta Lake and Hudi were removed entirely under ADR-0155, preserved on the
   Git branch `archive/v1-formats-20260926` with their adoption decisions

@@ -1,7 +1,9 @@
 # DuckDB P4 metadata source candidate, 2026-10-26
 
 This records source, frontend and scoped component checks in `codex/duckdb-plugin`, based on
-`02bb014d`. It is not application or native acceptance. The new
+`02bb014d`. These are historical source/component cohorts, not application or
+native acceptance. The later [scoped native record](duckdb-metadata-native-verification-20261027.md)
+binds actual application metadata checks at `b99d1001`. The new
 [declaration](../../plugins/formats/duckdb/plugin.json) selects only Open and
 retained Metadata Preview, under the exact Host standalone-file lease.
 `duckdb-development.json` adds it beside Parquet; the default remains Parquet.
@@ -143,7 +145,8 @@ reports its existing proc-macro future-compatibility note. The selected
 workspace strict check itself passes; no suppression or native linker/profile
 change was added to hide these messages.
 
-Required remaining gates include the full development selection and broader
+At that component checkpoint, required remaining gates included the full
+development selection and broader
 regressions, final selected source/feature/build cohorts, paired Worker
 bootstrap, paged native navigation, source mutation/replacement and cleanup,
 and minimum-window/light/dark/system presentation. The native heap/RSS/read
@@ -160,4 +163,21 @@ Paimon retains Open order 80; DuckDB moves to 90 because duplicate orders are
 refused. The DuckDB reader, constraints, adapter and fixture source bytes remain
 unchanged; generated declarations differ only in this menu order. The component
 results above retain their historical source cohorts. Combined checks and the
-fresh paired native workflow remain required.
+fresh paired native workflow remained required at that integration checkpoint.
+
+## Subsequent b99 metadata native workflow
+
+The P4 source was later rebased onto native-reader `9acdfc57` and merged P3
+`ca2114f0`, preserving current Hudi metadata, accepted decisions and the eight
+existing absent lease declarations. DuckDB remains first-Some metadata, Open
+order 90. The complete [ARM native metadata record](duckdb-metadata-native-verification-20261027.md)
+binds clean `b99d1001`, exact signed pair/archive hashes, actual metadata and
+refusal/recovery, rename/Open Latest, native appearances/minimum window,
+source/lock retirement, Parquet Query/Generate regression, Worker-loss/Retry
+and ordinary-Quit/exact-scratch observations. Older resize and incorrect
+Parquet-route attempts are excluded explicitly.
+
+Those GUI/process results close that intermediate native workflow. The 31/1,
+8/1 and five Hosted results above retain their original artifact/feature
+cohorts; this follow-up adds no fresh full automatic matrix or strict run.
+Proposed ADR-0218's native resource boundary and P5 rows remain separate.

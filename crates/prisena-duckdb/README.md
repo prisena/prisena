@@ -189,3 +189,17 @@ revision checks after native Open followed by rename or rename-over. The
 subprocess cases retain the production sandbox and receive the FD after
 confinement. These leaf results do not verify the plugin adapter, actual Worker
 bootstrap, GUI, rows, or Intel cohort.
+
+### P4 application metadata follow-up
+
+A later signed ARM application/Worker pair at clean `b99d1001` completes the
+[scoped native metadata workflow](../../docs/research/duckdb-metadata-native-verification-20261027.md):
+actual declared Host lease/bootstrap, catalog/constraints, refusal/recovery,
+held-original/Open Latest, native minimum-window/appearances and source/lock/
+loss/Retry/normal-Quit retirement. The native core and three owned bridge
+members, as well as both final executables, report minimum macOS 26.0; GUI
+execution is on 27.0.1 ARM. The record binds its exact archive hashes separately
+from the older component archive and any architecture-only compile checks.
+It introduces no new leaf unit/strict result or Intel/native-26 GUI execution.
+ADR-0218 stays Proposed; row scans, complete native resource accounting and
+release adoption remain separate gates.
