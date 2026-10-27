@@ -91,8 +91,9 @@ partition groups, one BIGINT user sequence and admitted field-ID mappings; DV is
 restricted to unpartitioned/internal-sequence/same-Schema files with no active L0.
 This [production source integration](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27)
 now includes shared #798/#802 and Paimon caller updates. Frontend build/tests and
-plugin checks pass; the ordinary Rust cohort remains UNCOMPILED/UNRUN and not
-natively accepted. Private predecessor components and the `ed2a1203` append record
+plugin checks pass at the integration checkpoint. Source `171b9dab` passes native
+unit/strict in both modes and the complete in-process Paimon Worker namespace;
+fresh ordinary Worker, confined-child and paired native checks remain pending. Private predecessor components and the `ed2a1203` append record
 do not qualify the changed ordinary route. Preview, broader P5/P6 profiles and
 final read-only acceptance remain incomplete. Parquet remains the only default product, and no official Paimon
 core/provider is selected as an application dependency.

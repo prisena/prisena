@@ -51,7 +51,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview, Query; no frontend module | Intermediate local development (`build-configs/paimon-development.json`); metadata and finite append Query have scoped native acceptance; finite normal PK source includes shared #798/#802 integration and passes frontend checks; ordinary Rust/native gates remain unrun |
+| `paimon` | Open, Metadata Preview, Query; no frontend module | Intermediate local development (`build-configs/paimon-development.json`); metadata and finite append Query have scoped native acceptance; finite normal PK source includes shared #798/#802 integration and passes frontend checks; source `171b9dab` passes native unit/strict in both modes and the full in-process Paimon Worker namespace; ordinary Worker/child/native gates remain pending |
 | `delta` | Open, Metadata Preview; no frontend module | Metadata-only local development (`build-configs/delta-development.json`) |
 | `iceberg` | Open, Metadata Preview; no frontend module | Selected-JSON-only local development (`build-configs/iceberg-development.json`); confined/functional native305cd0f5 and its separate400×270 cohort pass; fresh37454827/main638 paired and scoped native smoke also pass |
 | `hudi` | Open with properties, active-name declarations and raw/Bytes pages inline; no frontend module | Active-metadata development source (`build-configs/hudi-development.json`); scoped local native qualification at `4fc02769` ([record](research/hudi-active-metadata-native-verification-20261027.md)). No table validity, snapshot, Preview, Query or Generate |
@@ -69,8 +69,9 @@ states limits and component/actual Host evidence. The
 passes confined Worker and paired native Query for this finite profile, including
 source refusal, cancellation/recovery and FD/shutdown cleanup. The normal PK
 route has a [current shared-source integration record](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27):
-frontend build/tests and plugin checks pass, while ordinary production Rust is
-UNCOMPILED/UNRUN and not natively accepted. The changed route is not covered by
+frontend checks pass at the integration checkpoint. Source `171b9dab` passes native
+unit/strict in both modes and the full in-process Paimon Worker namespace; fresh
+ordinary Worker, confined-child and paired native checks remain pending. The changed route is not covered by
 the append acceptance or by private Native89/Worker24 components. Its
 MOR partition/user-sequence/field-ID subset and narrower unpartitioned,
 internal-sequence, same-Schema DV subset are owned by the adapter guide.
@@ -842,8 +843,9 @@ forward this same matcher. The listing-only helper keeps its original meaning;
 observations from #775. Neither stores a new Query/read owner or grants source
 rights. Original Job/account/task and Session/window ownership, source drain
 and final Required namespace/member revision fences remain separate duties.
-This shared mechanism and its new tests are source-only/UNCOMPILED_UNRUN and
-activate no adapter, Some profile, Rows or factory.
+The selected Paimon cohort has [source-bound shared component results](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures)
+at `30bb6e41` / `46c138f4`. These do not activate an adapter, Some profile, Rows or factory or
+qualify native adoption.
 
 ### Covered Session publication
 
@@ -3733,8 +3735,9 @@ existing behavior through Vec.into. Close/cancel/shutdown refuse growth while
 original encoded aliases retain payment until last Drop. The private test-only
 fixture mint does not normalize production returns or qualify source scratch.
 
-The new Runtime and canonical lifecycle sources/tests are UNCOMPILED_UNRUN in
-this parent candidate. Current graph/artifact/Layout, strict, closed Worker and
+The selected Paimon cohort records source-bound Runtime/canonical lifecycle
+unit results at `30bb6e41` and separate shared strict/projection results at `46c138f4` in its
+[verification record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures). Current graph/artifact/Layout, strict, closed Worker and
 native existing-caller checks remain required; old component/native results are
 not relabelled. The separately layered source-funded encoder companion described below does not
 retroactively qualify this S0/S1 slice or a production caller.
@@ -3759,7 +3762,8 @@ retainer/trimming and canonical RetainedRows.encode_to write directly; old Vec
 APIs remain. General allocating writers/compression/dictionaries are not a
 qualified profile. See the [source invoice](research/live-read-rows-encoding-source-invoice.md).
 
-This companion's code/tests are UNCOMPILED_UNRUN in the shared-parent candidate.
+This companion has selected-cohort SDK unit results at `30bb6e41` and shared
+strict/projection results at `46c138f4` in the [Paimon record](research/paimon-production-pk-query-verification-20261027.md#earlier-source-bound-results-and-preserved-failures).
 Current718-graph source/artifact/feature/Layout, actual allocator/error/lifetime,
 closed Worker/strict and affected native checks remain required. No production
 format Some profile, Rows capability, source authority or new dependency is

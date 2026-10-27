@@ -9,8 +9,10 @@ local native acceptance at `aa5f78ce`, refreshed at `2af3261e` after main's
 Host ownership changes ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)).
 Finite append Query has scoped acceptance at `ed2a1203`. The normal finite PK
 Query entry is now implemented and locally integrated with shared #798/#802 and
-its Paimon caller updates. Frontend build/tests and plugin checks pass; the changed
-ordinary production Rust cohort remains UNCOMPILED/UNRUN and not natively accepted.
+its Paimon caller updates. Frontend checks pass at the integration checkpoint;
+source `171b9dab` passes native unit/strict in both modes and the complete in-process
+Paimon Worker namespace. Fresh ordinary Worker, confined-child and native gates
+remain pending.
 Preview and the final read-only milestone remain incomplete.
 
 ## Outcome and scope
@@ -48,7 +50,7 @@ no-automatic-merge statement in ADR-0214 remains its original historical body.
 | P2 | Pure bounded `prisena-paimon` capture/reconciliation leaf and reproducible fixtures | Snapshot-first/exact schema; complete manifest closure and active identities; JSON/OCF/type/path/extent limits; malformed/one-over/cancellation tests | P2a protocol/fixture prerequisite squash-merged [#746](https://github.com/prisena/prisena/pull/746) at `f4bd8278`; P3 closes finite metadata capture funding and accepting-artifact follow-up; Query/row P/W remains separate |
 | P3 | New generic metadata plugin, local development selection and retained Document pages | Generated registration/wire/selection/conformance gates; no-follow held members; atomic capture/publication; fresh confined/native Open/navigation | Complete; scoped metadata native verification at `aa5f78ce` ([historical record](research/paimon-metadata-native-acceptance-20261026.md)) and fresh main-integration verification at `2af3261e` ([record](research/paimon-metadata-main-integration-acceptance-20261026.md)); [#749](https://github.com/prisena/prisena/pull/749) records publication status |
 | P4 | Admitted fixed-Snapshot ordinary append Preview/Query through the actual shared runtime | Fresh scans, empty/multiple/partitioned data, schema identity, read-only SQL, original P/W funding and source fences; real Host/native Results/Plan/Profile/cancel/recovery | Finite append Query passes scoped component, actual confined Worker and paired native acceptance at `ed2a1203`; Preview remains incomplete (see the appended record) |
-| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Finite normal-entry source checkpoint `f3260699`, followed by local shared #798/#802 source/caller integration; frontend build/tests and plugin checks PASS. Current ordinary Rust build/unit/Worker/native gates UNRUN, no native acceptance. Broader profiles and final milestone remain required ([record](research/paimon-production-pk-query-verification-20261027.md)) |
+| P5 | Primary-key deduplicate MOR, deletes/DV and admitted schema evolution; reconcile all historical local features | Independent logical oracles across levels, sequence and row kinds; post-merge filters; delete-only/compaction/schema changes; each unsupported profile explicitly refuses rows; native Query acceptance | Finite normal-entry source checkpoint `f3260699`, followed by local shared #798/#802 source/caller integration; frontend build/tests and plugin checks PASS. Source `171b9dab` passes native unit/strict in both modes and the full in-process Paimon Worker namespace; fresh ordinary Worker, confined-child and native gates remain pending. Broader profiles and final milestone remain required ([record](research/paimon-production-pk-query-verification-20261027.md)) |
 | P6 | Complete bounded presentation, combined selection and final acceptance | All affected automated gates, three appearance modes/400×270, native Open/Preview/Query/lifetime and Parquet regression; tested commits and precise limitations recorded | Planned |
 
 P1 must settle the dependency route from measured evidence. Official
@@ -460,8 +462,10 @@ retains the `f3260699` source inventory as a historical checkpoint and adds the
 [current shared-source integration](research/paimon-production-pk-query-verification-20261027.md#current-shared-source-integration--2026-10-27).
 The local merge of shared #798/#802 includes the Paimon payload-carrier,
 QueryCatalog compatibility and `bind_current_source` caller updates. Frontend
-build/tests and plugin checks pass. Ordinary Rust builds, native unit/strict,
-Worker and native Query acceptance remain UNCOMPILED/UNRUN; private predecessor
+build/tests and plugin checks pass at the integration checkpoint. At `171b9dab`,
+native units pass 88 default/89 test-support with both strict modes; the full
+in-process Paimon Worker namespace passes42 with2 ignored. Fresh ordinary Worker,
+confined-child and native Query acceptance remain pending. Private predecessor
 Native89/Worker24 and earlier append acceptance do not cover this changed route.
 The predecessor frozen PK leaf checks pass in both unit and strict modes;
 they remain component evidence, not this changed normal-entry qualification.

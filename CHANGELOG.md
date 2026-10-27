@@ -10,8 +10,9 @@ interfaces are still experimental.
   one BIGINT user sequence and admitted field-ID mappings, plus the narrower
   unpartitioned/internal-sequence/same-Schema standard-DV subset. The current
   source now integrates shared #798/#802 and its Paimon caller updates. Frontend
-  build/tests and plugin checks pass; the ordinary production Rust cohort remains
-  UNCOMPILED/UNRUN and not natively accepted. Private predecessor Native89/Worker24
+  checks pass at that checkpoint. Source `171b9dab` passes native unit/strict in both
+  modes and the full in-process Paimon Worker namespace; fresh ordinary Worker,
+  confined-child and paired native checks remain pending. Private predecessor Native89/Worker24
   results are not transferred. Preview remains
   None and Parquet remains the only default product. See the
   [source-bound status](docs/research/paimon-production-pk-query-verification-20261027.md).

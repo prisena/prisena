@@ -1,9 +1,10 @@
 # Paimon normal-entry PK Query: source-bound verification status — 2026-10-27
 
-**Status: shared-source integration with frontend checks PASS; ordinary
-production Rust remains UNCOMPILED/UNRUN and not natively accepted.** This is not
-a successful ordinary Rust build, Query execution or P5/P6 completion record.
-Preview remains undeclared/None; only Parquet is selected by the default product.
+**Status: tested source `171b9dab` passes standalone native units and strict
+checks in both feature modes, plus the complete in-process Paimon Worker test
+namespace.** The fresh ordinary Worker binary, actual confined child and paired
+native checks remain pending. This is not P5/P6 completion. Preview remains
+undeclared/None; only Parquet is selected by the default product.
 
 ## Current shared-source integration — 2026-10-27
 
@@ -37,11 +38,71 @@ Actual checks on this local source integration, reported by the merge owner:
 | `bun run frontend-selection:check` | PASS: selected inclusion/exclusion and no-recordings checks |
 | `cargo fmt --all -- --check` | PASS |
 
-These frontend and generated/import checks do not compile or execute the ordinary
-production Rust cohort. Ordinary Rust build/unit/strict, closed Worker, source/
-artifact/feature/backend binding and paired native checks remain UNRUN. Preview
-and all Paimon local LiveRead profiles remain None. Earlier component and append
-results retain their own sources and are not relabelled for this merge.
+Those frontend/generated checks belong to the shared-source integration
+checkpoint. Subsequent source-bound Rust results are recorded below; they do
+not replace ordinary-binary, confined-child or native qualification. Preview and
+all Paimon local LiveRead profiles remain None. Earlier component and append
+results retain their own sources.
+
+## Focused Rust verification at `171b9dab`
+
+Epoch9 of the local raw run `prisena-paimon-production-rust7-pxzzujwg` completed
+all five commands at `171b9dabef4f48c87d83115a9c28fa8044320b28`, tree
+`95631928d0721afa7f7dcb2aee186393aa472701`. Every command exits0 and its
+source/artifact post-check passes. The final result SHA-256 is
+`1d9c25c9b109fab5a682280143cc1a1ec7bae26eae204fc202e28fc619a1fd18`.
+
+| Command cohort | Actual result | Selected local units / matched edges | Raw-result SHA-256 |
+| --- | --- | --- | --- |
+| Native default unit | 88 passed,0 failed,0 ignored | 15 / 24 | `d8b0e73d751e381cb78346917c93e364fc6b4abf86957a04de607e2a888ae2fc` |
+| Native default all-target Clippy | PASS, warnings denied | 16 / 33 | `593b51b9a46182660865fb6b9785b074bad37d57ca4c5ede6cf97a67ad1e41dd` |
+| Native `test-support` unit | 89 passed,0 failed,0 ignored | 15 / 24 | `6b9cb6cafc28d8f4f69625b0749751884d67d8e20f556692cfb18f540b062e44` |
+| Native `test-support` all-target Clippy | PASS, warnings denied | 16 / 33 | `bb22094959b1f7430fdbda48e89ef6bf6df8fe951a493a4c284e04d935b86c1f` |
+| Complete `host_query_tests::paimon_documents::` namespace | 42 passed,0 failed,2 ignored,138 filtered | 28 / 70 | `65a0d312476132b78f47223b00c71848eef3043aa55535a04706e7624367eb38` |
+
+The actual commands, in that order, were:
+
+```sh
+cargo test -p prisena-plugin-paimon --lib --no-default-features --locked --offline --jobs=1 --message-format=json -- --test-threads=1 --nocapture
+cargo clippy -p prisena-plugin-paimon --all-targets --no-default-features --locked --offline --jobs=1 --message-format=json -- -D warnings
+cargo test -p prisena-plugin-paimon --lib --no-default-features --features test-support --locked --offline --jobs=1 --message-format=json -- --test-threads=1 --nocapture
+cargo clippy -p prisena-plugin-paimon --all-targets --no-default-features --features test-support --locked --offline --jobs=1 --message-format=json -- -D warnings
+cargo test -p prisena-default-worker --lib --no-default-features --features plugin-paimon,plugin-parquet,query,generate,query-test-controls --locked --offline --jobs=1 --message-format=json host_query_tests::paimon_documents:: -- --test-threads=1 --nocapture
+```
+
+Actual compiler artifacts distinguish the native default and `test-support`
+units. Both standalone modes still use SDK `test-support` through the declared
+dev dependency; the Worker namespace uses native `test-support` and SDK
+`remote,test-support`. These are test/build cohorts, not a fresh ordinary
+no-test-support Worker executable. The two ignored confined-child cases remain
+unexecuted. The overlapping 88/89 suites are separate modes, not 177 unique tests.
+The lock remains `ec50ea72b1975eb8700c310abd3d3f561dcde40b1e7e4e5824e2afae3faa5a93`
+with 718 external records. No original payment, ceiling or production profile is
+created by these results.
+
+The original30 owned Rust files are not all compiled by these commands. Actual
+selected-unit depfiles include20/30 in each native unit mode and22/30 in the
+Worker namespace,26/30 across their union. Four leaf `*_tests.rs` files remain
+outside these cohorts; the earlier separate leaf results are not borrowed or
+relabelled as current full30 coverage.
+
+## Earlier source-bound results and preserved failures
+
+| Source / epochs | Actual result and retained limit |
+| --- | --- |
+| `5110b7e4` / 1–2 | Ordinary selected Worker build exits0, but its original inode post-check STOP remains alongside later inode-only reconciliation. Unit compilation then fails `E0425` before a harness; its post-check also stops. `30bb6e41` fixes the ignored child test's nonexistent parent ledger. |
+| `30bb6e41` / 3 | Four nonempty unfiltered Runtime/SDK/Query/Worker library suites pass599 with25 ignored. Four-package all-target Clippy fails six native-code lints and the post-check also stops. `0bc72cbf` supplies the reviewed inline-layout/argument/traversal fixes. |
+| `0bc72cbf` / 4 | Full Paimon namespace passes42 with2 ignored/138 filtered and a passing post-check; strict fails two Worker-test styles, fixed at `46c138f4`. |
+| `46c138f4` / 5–6 | Namespace passes42 with2 ignored/138 filtered. Four-package strict Cargo exits0; the original `confined_remote` artifact post-check STOP remains. Subsequent independent read-only projection passes36 local units/107 edges and475 external artifact identities against718 records, without source changes or Cargo rerun. Native-default compilation later fails sole `E0063` before a harness; its post-check passes14 units/14 edges. `693ea503` supplies the missing test-fixture `query_catalog: None`. |
+| `693ea503`, `9ce19dbe` / 7–8 | At693, native-default runs87 passed/1 failed because static warning copy is305 bytes; its post-check passes. The244-byte copy at9ce passes all88 units, then strict fails only the test helper's8-argument lint; its post-check passes. `171b9dab` groups two borrowed slices without changing helper body or its17 literal calls. |
+
+Epoch3's599 tests remain bound to `30bb6e41`; four-package strict remains bound
+to `46c138f4` and its separate read-only projection, whose report SHA-256 is
+`6f8c1d28e102e9ad1de7e9449f44621e739778a5cd067d37c38d280b39519e22`.
+Neither is relabelled for `171b9dab`. Every original epoch1–8 raw terminal STOP and its
+Cargo result is preserved; subsequent reconciliation does not rewrite a failure.
+Only the affected native/Worker gates were rerun after the local fixes. Closed
+Worker, paired App, requested Layout/backend and P5/P6 acceptance remain separate.
 
 ## Historical source checkpoint and inventory
 
@@ -146,11 +207,12 @@ instead of returning a prefix. Their implementation is not execution proof.
 
 | Slice | Current status |
 | --- | --- |
-| Current shared-source integration frontend build/tests and plugin checks | PASS as recorded above; no Rust/native qualification |
-| Current normal native/ordinary Worker build | UNCOMPILED/UNRUN |
-| Current normal native unit/strict, both feature modes | UNRUN |
+| Shared-source integration frontend build/tests and plugin checks | PASS at that checkpoint; not a fresh ordinary Worker/native result |
+| Current ordinary no-test-support Worker binary | Pending fresh build at the tested implementation; the5110 build result and original post-check STOP remain historical |
+| Native unit/strict, both feature modes | PASS at `171b9dab`: default88/0/0 and test-support89/0/0; both all-target Clippy commands pass with warnings denied |
 | Predecessor frozen PK validation tree: four leaf unit/strict checks | PASS: 163 no-default and 183 metadata-zstd units; both all-target Clippy modes with warnings denied. Leaf component only; does not qualify the changed normal entry |
-| Current normal in-process/closed Worker Query matrix | UNRUN |
+| Complete in-process Worker Paimon namespace | PASS at `171b9dab`:42/0,2 ignored,138 filtered; post-check PASS |
+| Current actual confined Worker Query matrix | UNRUN; the two ignored Paimon child cases remain unexecuted |
 | Current paired App PK Query/cancel/recovery/FD/Quit | UNRUN; no native acceptance |
 | Current changed ordinary append/Parquet regression | Pending on the new cohort |
 | Predecessor private Native89 and Worker24 | Historical component results only; not this normal route. Native89 compiled20/30, not Worker6 or leaf4 |

@@ -11,8 +11,10 @@ passes spawned confinement and paired native Query at `ed2a1203`.
 Normal `create()` now implements the finite PK Query route described below.
 Its [current production cohort](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
 now includes the local shared #798/#802 source integration and Paimon caller
-updates, with frontend build/tests and plugin checks passing. Its ordinary Rust
-cohort is **UNCOMPILED/UNRUN and not natively accepted**. The earlier append record
+updates, with frontend checks passing at that checkpoint. Tested source `171b9dab`
+passes native unit/strict in both modes and the full in-process Paimon Worker
+namespace; fresh ordinary Worker, confined-child and paired native gates remain
+pending. The earlier append record
 remains bound to `ed2a1203`, not this changed ordinary route. Preview still has
 no declaration, every local LiveRead profile remains None, and P5/P6 are open.
 
@@ -199,8 +201,8 @@ Job failure; the same retained Session can recover when its source is intact.
 
 ## Finite primary-key Query source
 
-This is implemented normal-entry source, not current production execution or
-native acceptance. The selector uses only the captured selected Schema's PK
+This normal-entry implementation has focused Rust execution at `171b9dab`; fresh
+ordinary Worker and native acceptance remain pending. The selector uses only the captured selected Schema's PK
 presence: no PK keeps the append classifier; PK uses the finite classifier and
 never retries a refusal through append. Unknown profiles remain inspectable
 metadata. Invalid/changed or partly observed sources abort instead of publishing
@@ -277,12 +279,15 @@ final verification, completion and actual account-zero remain separate gates.
 Source-derived quotes and source code are not allocator/backend/native proof.
 
 Frontend build/tests and plugin checks pass on the current shared-source
-integration. Ordinary Rust builds and tests for this changed cohort have not run.
+integration checkpoint. At `171b9dab`, standalone native units pass88 default/89
+test-support, both all-target strict modes pass, and the complete in-process
+Paimon Worker namespace passes42 with2 ignored/138 filtered. These remain separate
+from a fresh ordinary no-test-support Worker binary and native qualification.
 Native89 and Worker24 are predecessor private-frozen component results. The predecessor's frozen PK validation tree passed 163 no-default and 183
 metadata-zstd leaf units plus both all-target Clippy modes with warnings denied.
 Those current leaf-source results qualify its leaf component, not this changed
 normal entry; the pure #806 cohort keeps its independent binding.
-Normal unit/strict/Worker, actual confined Worker and paired App Query/FD/cancel/
+Fresh ordinary Worker, actual confined Worker and paired App Query/FD/cancel/
 recovery/Quit plus append/Parquet regressions remain required. The
 [source-bound record](../../../../docs/research/paimon-production-pk-query-verification-20261027.md)
 keeps those statuses separate. The current local merge integrates shared
