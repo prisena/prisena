@@ -2300,7 +2300,9 @@ qualification and the remaining local CDF/physical-child work are separate.
 
 The source-only canonical Query value-owner integration follows accepted
 [ADR-0222](https://github.com/prisena/prisena/blob/15c40d08269d2a141cb38794db149a01b486b794/docs/decisions/0222-retain-original-query-value-owners-through-result-encoding.md)
-and the shared implementation in draft #772. One optional
+and the shared implementation incorporated by main `af712b46` (#738). Its
+[historical verification](research/query-retained-value-native-verification-20261027.md)
+keeps the original7393 existing-None source/artifact scope. One optional
 `QueryTableGuard::retained_value_owner` hold is acquired before SQL/planning and
 kept by the original RowRetainer/RetainedRows through IPC consumption, including
 unpolled preparation, zero rows, trimming, writer error and unwind. Delta’s
