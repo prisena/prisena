@@ -1221,12 +1221,21 @@ fn delta_held_footer(
             .unwrap();
     let open: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     open.validate().unwrap();
-    assert!(open.document.pages.iter().flat_map(|page| &page.blocks).any(|block| {
-        matches!(block, Block::Warnings { items, scope, .. }
-            if scope.as_deref() == Some("Replay coverage")
-                && items.iter().any(|item| item.contains("Historical CDF rows are unavailable")
-                    && item.contains("Table-member Page detail, Bytes and physical Preview are unavailable")))
-    }));
+    // Admitted rows are the landing page's first read and its Rows block.
+    let landing = &open.document.pages[0];
+    assert!(
+        landing
+            .actions
+            .first()
+            .is_some_and(|action| matches!(action,
+        Value::Link { label, .. } if label == "Preview data"))
+    );
+    assert!(
+        landing
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Rows { .. }))
+    );
     let result = page(
         hosted,
         &session,
@@ -1341,7 +1350,7 @@ fn delta_files(
     assert!(
         matches!(&inventory.blocks[0], Block::Table { total: Some(1), rows, .. }
         if rows[0][1] == Value::text("region=west/part-00001.parquet")
-        && rows[0][4] == Value::text("3"))
+        && rows[0][4] == Value::count(3))
     );
     let file = page(hosted, session, operation, json!({"file":0}), "file-0");
     assert!(file.detail.is_none()); // Retained detail needs no live read.

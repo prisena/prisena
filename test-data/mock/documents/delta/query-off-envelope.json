@@ -1,0 +1,171 @@
+{
+  "workerJobId": "job-14",
+  "payloadKind": "binary",
+  "payloadBytes": 51610,
+  "publishesSession": false,
+  "queryRun": {
+    "schemaVersion": "prisena-query-run-envelope-v3",
+    "runId": "job-14",
+    "functionId": "delta.query",
+    "worker": {
+      "workerGroupId": "prisena.plugin.delta.v1",
+      "processEpoch": "epoch-e2e-delta",
+      "operationKey": "delta.query.v1"
+    },
+    "target": {
+      "targetKind": "deltaTable",
+      "privateBindingSchema": {
+        "profileId": "target.delta.session.v1",
+        "sha256": "ab5f04be5876d679065c5b3a25a19b056ff83d6788ceb7970b2e20a2b0960718"
+      },
+      "revision": "revision-b516c408560fd0f4cb2fd94a"
+    },
+    "engine": {
+      "engineId": "datafusion",
+      "version": {
+        "availability": "available",
+        "version": "55.1.0"
+      },
+      "executionLocus": "workerProcess"
+    },
+    "jobPolicyRevision": "settings-0",
+    "jobPolicy": {
+      "credentialWaitSeconds": 15,
+      "cancelDrainSeconds": 30,
+      "queryExecutionSeconds": null,
+      "generateExecutionSeconds": null,
+      "resultRows": 500,
+      "resultBatchSummaries": 64,
+      "resultCellCharacters": 4096,
+      "resultPayloadMib": 8,
+      "unclaimedResultSeconds": 600,
+      "runMetricsMib": 64,
+      "openRead": {
+        "sessionRetainedMib": 256,
+        "processRetainedMib": 1024,
+        "processSessions": 32,
+        "openDeadlineSeconds": 60,
+        "evidenceWindowRows": 50
+      }
+    },
+    "admissionPolicyRevision": "settings-0",
+    "resources": {
+      "cohortId": "query-cohort-0",
+      "policyRevision": "settings-0",
+      "queryMemoryMib": null,
+      "queryExecutionUnits": null,
+      "executionWeight": 1
+    },
+    "settings": {
+      "schema": {
+        "profileId": "settings.datafusion.delta.v2",
+        "sha256": "4cccfc1a9dd2bc4f1d1ee729cec623fd8122c894114177606d2f6138d06cf716"
+      },
+      "values": [
+        {
+          "valueKind": "nullableInteger",
+          "key": "queryEngine.memoryLimitMib",
+          "value": null
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.diskSpill",
+          "value": true
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.targetPartitions",
+          "value": 0
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.executorThreads",
+          "value": 1
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.batchSize",
+          "value": 8192
+        }
+      ]
+    },
+    "resultCoverage": {
+      "totalRows": 2,
+      "retainedRows": 2,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 6,
+      "retainedCells": 6,
+      "totalPlanArtifacts": 4,
+      "retainedPlanArtifacts": 4,
+      "cellCharacterLimit": 4096,
+      "resultPayloadBytes": 51610,
+      "resultPayloadLimitBytes": 8388608,
+      "completeExecution": true
+    },
+    "capture": {
+      "outcome": "notCollected"
+    },
+    "evidenceSegment": {
+      "bytes": 20991,
+      "chunkBytes": 1048576,
+      "chunks": 1,
+      "planPhases": 4,
+      "operatorInstances": 0,
+      "observations": 0,
+      "summaries": 0
+    },
+    "evidence": [
+      {
+        "kind": "raw",
+        "profile": {
+          "profileId": "evidence.datafusion.raw.delta.v1",
+          "sha256": "b4455661b6b1f8f199b05f8007615622b4c7a06d75d2150666cd798f718d1989"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "map",
+        "profile": {
+          "profileId": "evidence.datafusion.map.delta.v1",
+          "sha256": "85668a97266311d6e0008a4565988bf9ec515bf5393db184ff4fd943f302c715"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "profile",
+        "profile": {
+          "profileId": "evidence.datafusion.profile.delta.v1",
+          "sha256": "ec336bdfb48e463c1988e963c4d7841a249c8a36c503df163de34ecb48b73694"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "metrics",
+        "profile": {
+          "profileId": "evidence.datafusion.metrics.delta.v1",
+          "sha256": "fad303b687824cf429769b42304cbccbd40b500275cd32cb1eff729b102d1f41"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "planOnly",
+        "profile": {
+          "profileId": "evidence.datafusion.plan-only.delta.v1",
+          "sha256": "f54182a2471e3498089790b1cc6d8705d4743e5fbe949705beacae15ce0f16dc"
+        },
+        "executionBinding": "planOnly",
+        "availability": "available",
+        "reason": null
+      }
+    ]
+  }
+}

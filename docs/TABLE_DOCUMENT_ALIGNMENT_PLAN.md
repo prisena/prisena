@@ -78,7 +78,7 @@ Mock beside Parquet.
 | Stage | Deliverable | PRs | State |
 | --- | --- | --- | --- |
 | S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Merged ([#851](https://github.com/prisena/prisena/pull/851)) |
-| S1 | Page grammar on existing icons (Paimon implemented; Delta and Hudi pending):<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
+| S1 | Page grammar on existing icons (Paimon merged as [#852](https://github.com/prisena/prisena/pull/852); Delta's landing and retained pages implemented, its value, state, checkpoint, action and footer pages and Hudi pending):<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | — |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | — |
 | S4 | Hudi on-demand projections and Outline hierarchy (D8) | 1 | — |
@@ -129,3 +129,11 @@ holds its parts. A declared value keeps its declaration provenance.
     branch-built paimon-development Worker, Bun 2444/0, strict Clippy and
     Browser Mock light/dark.
   - The Overview states no logical row count (D2); the Preview reads rows.
+- 2026-10-28: S1 Paimon merged as #852. S1 Delta part one implemented.
+  - Covers the landing grammar, the pure retained pages and the row-admitted
+    recording fixture.
+  - Checks: plugin 102/0, Worker 307/0 plus default 58/0, the spawned
+    confined rows/footer gate on a branch-built Worker, Bun 2444/0, strict
+    Clippy and Browser Mock light/dark.
+  - The Model-paid value, state, checkpoint, action and footer pages follow
+    in part two.

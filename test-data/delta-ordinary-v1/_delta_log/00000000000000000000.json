@@ -1,0 +1,4 @@
+{"protocol":{"minReaderVersion":1,"minWriterVersion":2}}
+{"metaData":{"id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","format":{"provider":"parquet","options":{}},"schemaString":"{\"type\":\"struct\",\"fields\":[{\"name\":\"id\",\"type\":\"long\",\"nullable\":false,\"metadata\":{}},{\"name\":\"label\",\"type\":\"string\",\"nullable\":true,\"metadata\":{}},{\"name\":\"region\",\"type\":\"string\",\"nullable\":true,\"metadata\":{}}]}","partitionColumns":["region"],"configuration":{}}}
+{"add":{"path":"region=east/part-00000.parquet","size":1504,"partitionValues":{"region":"east"},"modificationTime":1735689600000,"dataChange":true}}
+{"commitInfo":{"timestamp":1735689600000,"operation":"WRITE"}}

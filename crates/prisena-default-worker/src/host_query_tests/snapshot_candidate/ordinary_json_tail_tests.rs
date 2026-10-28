@@ -66,18 +66,12 @@ fn checked_open(
     let document: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     document.validate().unwrap();
     let landing = &document.document.pages[0];
-    assert_eq!(
-        fact(landing, "Selected version"),
-        &DocumentValue::count(version)
-    );
+    assert_eq!(linked_figure(landing, "Version"), version.to_string());
     assert_eq!(
         fact(landing, "JSON commits"),
         &DocumentValue::count(version + 1)
     );
-    assert_eq!(
-        fact(landing, "Active files"),
-        &DocumentValue::count(active as u64)
-    );
+    assert_eq!(linked_figure(landing, "Data files"), active.to_string());
     if version != 0 {
         assert!(
             serde_json::to_string(&document)

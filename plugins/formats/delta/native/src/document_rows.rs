@@ -7,11 +7,16 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterPayload, JobExecutionContext, OpenResultPermit, PayloadMemoryError,
 };
 use prisena_model::document::{
-    Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, OperationRef,
+    Block, BlockProvenance, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
+    LinkTarget, OperationRef, Value,
 };
 use std::{alloc::Layout, mem::size_of, sync::Arc};
 
-const ROW_COVERAGE: &str = "Open captured the bounded metadata recipe and holds the eligible active data and DV descriptors. Preview and read-only SQL decode rows only when requested and revalidate this same source. No snapshot row total is inferred from metadata. Historical CDF rows are unavailable in this local plugin. Table-member Page detail, Bytes and physical Preview are unavailable; this does not remove captured log/checkpoint byte windows or logical table Preview and SQL. The held-file footer action reads declarations only from already held active Add members.";
+const ROWS_TITLE: &str = "Logical table rows";
+const PREVIEW_DATA: &str = "Preview data";
+const PREVIEW_ICON: &str = "preview";
+const PREVIEW_FUNCTION: &str = "delta.preview";
+const REFUSED: &str = "Outside the finite row profile: ";
 fn failure() -> AdapterFailure {
     super::budget_failure(
         "document-rows",
@@ -25,9 +30,10 @@ fn sum(values: impl IntoIterator<Item = usize>) -> Result<u64, AdapterFailure> {
         .and_then(|n| u64::try_from(n).ok())
         .ok_or_else(failure)
 }
-/// New columns, the overview's subsequent clone, actual blocks reallocation,
-/// replacement coverage String and Rows-owned literals each have named storage.
-/// Original metadata Document requests keep their existing original Open bill.
+/// New columns, the overview's subsequent clone, actual blocks and actions
+/// reallocation, the Rows block and its Preview data read, or the refused
+/// rows' reason, each have named storage. Original metadata Document requests
+/// keep their existing original Open bill.
 pub(super) fn install(
     inspection: &DeltaInspection,
     rows: &RowSources,
@@ -61,16 +67,22 @@ pub(super) fn install(
     } else {
         0
     };
-    let new_blocks = if admitted && first.blocks.len() == first.blocks.capacity() {
-        first
-            .blocks
-            .len()
-            .checked_add(1)
-            .and_then(|n| n.checked_mul(size_of::<Block>()))
-            .ok_or_else(failure)?
-    } else {
-        0
-    };
+    let warning = rows.refusal();
+    // Admitted rows add the landing page's Rows block and its Preview data
+    // read; refused rows add their reason to the Properties Tool. Either is
+    // one new block.
+    let refused = if admitted { None } else { warning };
+    let new_blocks =
+        if (admitted || refused.is_some()) && first.blocks.len() == first.blocks.capacity() {
+            first
+                .blocks
+                .len()
+                .checked_add(1)
+                .and_then(|n| n.checked_mul(size_of::<Block>()))
+                .ok_or_else(failure)?
+        } else {
+            0
+        };
     let footer_member = match rows {
         RowSources::Bound(bound) if admitted => bound.adds.first().map(|add| add.active_index),
         _ => None,
@@ -84,7 +96,22 @@ pub(super) fn install(
     } else {
         0
     };
-    let warning = rows.refusal();
+    let new_actions = usize::from(admitted) + usize::from(footer_member.is_some());
+    let actions_vec = if first.actions.len() + new_actions > first.actions.capacity() {
+        (first.actions.len() + new_actions)
+            .checked_mul(size_of::<Value>())
+            .ok_or_else(failure)?
+    } else {
+        0
+    };
+    let refusal_block = refused.map_or(0, |reason| {
+        "Rows".len()
+            + size_of::<KeyValueRow>()
+            + "Preview".len()
+            + REFUSED.len()
+            + reason.len()
+            + "folder".len()
+    });
     let warning_vec =
         if warning.is_some() && overview.warnings.len() == overview.warnings.capacity() {
             overview
@@ -120,8 +147,13 @@ pub(super) fn install(
         } else {
             0
         },
+        actions_vec,
+        refusal_block,
         if admitted {
-            ROW_COVERAGE.len() + "First rows".len() + "delta.preview".len() + "preview".len()
+            ROWS_TITLE.len()
+                + PREVIEW_DATA.len()
+                + 2 * PREVIEW_FUNCTION.len()
+                + 2 * PREVIEW_ICON.len()
         } else {
             0
         },
@@ -146,26 +178,42 @@ pub(super) fn install(
         }
         let first = document.pages.first_mut().ok_or_else(failure)?;
         first.blocks.try_reserve_exact(1).map_err(|_| failure())?;
-        for block in &mut first.blocks {
-            if let Block::Warnings { items, scope, .. } = block
-                && scope.as_deref() == Some("Replay coverage")
-            {
-                // Existing single-element Vec remains; only this actual
-                // replacement String is newly paid, not a guessed delta.
-                if items.len() != 1 {
-                    return Err(failure());
-                }
-                items[0] = ROW_COVERAGE.to_owned();
-            }
-        }
+        first
+            .actions
+            .try_reserve_exact(new_actions)
+            .map_err(|_| failure())?;
+        // The landing page's first read, as Parquet's is.
+        first.actions.insert(
+            0,
+            Value::icon_link(
+                PREVIEW_DATA,
+                LinkTarget::rows(OperationRef::new(PREVIEW_FUNCTION)),
+                PREVIEW_ICON,
+            ),
+        );
         first.blocks.push(Block::Rows {
-            title: Some("First rows".to_owned()),
-            operation: OperationRef::new("delta.preview"),
+            title: Some(ROWS_TITLE.to_owned()),
+            operation: OperationRef::new(PREVIEW_FUNCTION),
             columns_hint: None,
-            tool: Some(BlockTool::Preview),
-            icon: Some("preview".to_owned()),
+            tool: None,
+            icon: Some(PREVIEW_ICON.to_owned()),
             tone: None,
             provenance: None,
+        });
+    } else if let Some(reason) = refused {
+        let first = document.pages.first_mut().ok_or_else(failure)?;
+        first.blocks.try_reserve_exact(1).map_err(|_| failure())?;
+        first.blocks.push(Block::KeyValues {
+            title: Some("Rows".to_owned()),
+            rows: vec![KeyValueRow::new(
+                "Preview",
+                Value::absent(format!("{REFUSED}{reason}")),
+            )],
+            layout: None,
+            tool: Some(BlockTool::Properties),
+            icon: Some("folder".to_owned()),
+            tone: None,
+            provenance: Some(BlockProvenance::DecoderNative),
         });
     }
     if let Some(active) = footer_member {

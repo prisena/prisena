@@ -163,11 +163,8 @@ fn check_open(
         .flatten()
         .collect::<Vec<_>>();
     assert_eq!(
-        rows.iter()
-            .find(|row| row.label == "Selected version")
-            .unwrap()
-            .value,
-        DocumentValue::count(fixture.version)
+        linked_figure(&doc.document.pages[0], "Version"),
+        fixture.version.to_string()
     );
     assert_eq!(
         rows.iter()
@@ -177,11 +174,8 @@ fn check_open(
         DocumentValue::count(8)
     );
     assert_eq!(
-        rows.iter()
-            .find(|row| row.label == "Active files")
-            .unwrap()
-            .value,
-        DocumentValue::count(fixture.selected.len() as u64)
+        linked_figure(&doc.document.pages[0], "Data files"),
+        fixture.selected.len().to_string()
     );
     (session, doc)
 }

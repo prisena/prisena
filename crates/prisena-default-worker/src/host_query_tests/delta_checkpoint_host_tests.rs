@@ -139,13 +139,13 @@ fn delta_checkpoint_host_accepts_actual_classic_multipart_and_all_v2_topologies(
             let (session, result) = open(&source, &hosted, &format!("topology-{ordinal}-{tail}"));
             let landing = &result.document.pages[0];
             assert_eq!(
-                value(landing, "Selected version"),
-                &Value::count(if tail { 9 } else { 8 })
+                linked_figure(landing, "Version"),
+                if tail { "9" } else { "8" }
             );
             assert_eq!(value(landing, "Checkpoint version"), &Value::count(8));
             assert_eq!(
-                value(landing, "Active files"),
-                &Value::count(if tail { 2 } else { 1 })
+                linked_figure(landing, "Data files"),
+                if tail { "2" } else { "1" }
             );
             assert_eq!(
                 value(landing, "JSON commits"),
@@ -420,14 +420,8 @@ fn delta_checkpoint_revision_is_stable_and_binds_selected_sidecars_and_fresh_lat
     )
     .unwrap();
     let (latest_session, latest) = open(&source, &hosted, "checkpoint-revision-latest");
-    assert_eq!(
-        value(&latest.document.pages[0], "Selected version"),
-        &Value::count(10)
-    );
-    assert_eq!(
-        value(&latest.document.pages[0], "Active files"),
-        &Value::count(1)
-    );
+    assert_eq!(linked_figure(&latest.document.pages[0], "Version"), "10");
+    assert_eq!(linked_figure(&latest.document.pages[0], "Data files"), "1");
     assert_ne!(
         latest.overview.source_revision,
         changed_sidecar.overview.source_revision
@@ -480,8 +474,8 @@ fn delta_checkpoint_revision_excludes_discovery_hint_bytes_and_unread_data_paylo
         metadata_only.overview.source_revision
     );
     assert_eq!(
-        value(&metadata_only.document.pages[0], "Active files"),
-        &Value::count(2)
+        linked_figure(&metadata_only.document.pages[0], "Data files"),
+        "2"
     );
     for session in [first_session, hint_session, metadata_session] {
         release(&hosted, &session);
@@ -626,10 +620,7 @@ fn delta_checkpoint_host_admits_a_joint_recipe_beyond_the_old_json_member_ceilin
     )
     .unwrap();
     let (session, opened) = open(&source, &hosted, "joint-checkpoint-members");
-    assert_eq!(
-        value(&opened.document.pages[0], "Selected version"),
-        &Value::count(72)
-    );
+    assert_eq!(linked_figure(&opened.document.pages[0], "Version"), "72");
     assert_eq!(
         value(&opened.document.pages[0], "Checkpoint members"),
         &Value::count(33)
@@ -638,10 +629,7 @@ fn delta_checkpoint_host_admits_a_joint_recipe_beyond_the_old_json_member_ceilin
         value(&opened.document.pages[0], "JSON commits"),
         &Value::count(64)
     );
-    assert_eq!(
-        value(&opened.document.pages[0], "Active files"),
-        &Value::count(33)
-    );
+    assert_eq!(linked_figure(&opened.document.pages[0], "Data files"), "33");
     release(&hosted, &session);
     root.push(json!({"sidecar":{"path":"one-too-many.parquet","sizeInBytes":1,"modificationTime":COMMIT_TIME}}));
     std::fs::write(source.root.join(JSON_ROOT), ndjson(&root)).unwrap();
@@ -718,10 +706,7 @@ fn delta_checkpoint_spawned_worker_captures_sidecars_retains_bytes_and_releases_
     let source = source(Topology::JsonSidecar, true);
     let hosted = HostedPlugin::spawn("delta");
     let (session, result) = open(&source, &hosted, "spawned-checkpoint");
-    assert_eq!(
-        value(&result.document.pages[0], "Selected version"),
-        &Value::count(9)
-    );
+    assert_eq!(linked_figure(&result.document.pages[0], "Version"), "9");
     let before = byte_window(&hosted, &session, 1, 0);
     std::fs::remove_dir_all(source.root.join("_delta_log")).unwrap();
     assert_eq!(byte_window(&hosted, &session, 1, 0), before);

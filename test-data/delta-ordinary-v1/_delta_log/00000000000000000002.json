@@ -1,0 +1,3 @@
+{"remove":{"path":"region=east/part-00000.parquet","deletionTimestamp":1735689602000,"dataChange":true}}
+{"add":{"path":"region=east/part-00002.parquet","size":1518,"partitionValues":{"region":"east"},"modificationTime":1735689602000,"dataChange":true}}
+{"commitInfo":{"timestamp":1735689602000,"operation":"WRITE"}}

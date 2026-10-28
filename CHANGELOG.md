@@ -6,6 +6,22 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Bring Delta's landing and retained pages onto the page grammar (table-format
+  alignment S1, first Delta part):
+  - The landing page reads "Delta Lake table". Its subject bar offers Preview
+    data first, then the held data file's "Parquet footer" (a shorter name).
+  - It opens with four captioned figures. Version, Data files and Schema
+    fields link to their pages, and the fourth states the active Adds'
+    declared bytes. Declared table, Open account, Measured reads and
+    Checkpoint base move to the Properties Tool.
+  - Refused rows state their reason there instead of a page paragraph.
+  - Data files and captured-source windows name their kind and trail under
+    Files, History or Schema. Schema types are typed values, and declared
+    record counts and mapping IDs are numbers.
+  - The History page states its coverage after a checkpoint as a fact.
+  - The Browser Mock records `test-data/delta-ordinary-v1`, a generated
+    three-commit partitioned table with a tombstone, with Preview and Query.
+
 - Bring Paimon's Inspection Document onto the page grammar (table-format
   alignment S1, [plan](docs/TABLE_DOCUMENT_ALIGNMENT_PLAN.md)):
   - The landing page reads "Paimon table" and offers Preview data. It opens
