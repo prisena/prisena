@@ -1,5 +1,7 @@
 # Pure Rust RFC 4752 mechanism source prototype
 
+> Later evidence, 2026-10-28: the separate [normal Docker integration](../integration-client/VERIFICATION.md) passed pure Rust authentication and native reads. This page retains its original source/compile-only scope.
+
 This standalone ordinary library implements the finite normal initiator path over
 exact `krb5 =1.0.0` with default features disabled. It has no main, tests, examples,
 build script, KDC/transport code, or application integration. This source has not

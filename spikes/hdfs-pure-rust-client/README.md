@@ -1,5 +1,7 @@
 # Pure-Rust GSS API probe — compile only
 
+> Later evidence, 2026-10-28: the separate [normal Docker integration](integration-client/VERIFICATION.md) passed pure Rust authentication and native reads. This page retains its original source/compile-only scope.
+
 This excluded, standalone library checks whether the exact published krb5 1.0.0
 APIs can be named by an external Rust crate. It has no main, tests, examples,
 credential fixture, configuration discovery or automatic runtime operation.

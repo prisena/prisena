@@ -1,0 +1,201 @@
+{
+  "actualDockerElapsedMillis": 16392,
+  "actualRustElapsedMillis": 111,
+  "allOwnedChildrenExitZero": true,
+  "allOwnedChildrenWaited": true,
+  "applicationAcceptance": false,
+  "baseCommit": "d17740773f55b0f4b7866ce8f64cccead114e096",
+  "binary": {
+    "bytes": 2290248,
+    "mode": "0o755",
+    "sha256": "ea39c5bea46dc833723052e3d7b9833c01e11b62f75c7b22f5e06227082e1943"
+  },
+  "classesBeforeAfterEqual": true,
+  "clientElf": {
+    "elfClass": 64,
+    "hasInterpreter": false,
+    "littleEndian": true,
+    "machine": 183,
+    "neededLibraries": 0
+  },
+  "codeAndLockfiles": {
+    "integration-client/Cargo.lock": {
+      "bytes": 15981,
+      "sha256": "c83f009880a6d64870e77dad8123451e50f876486f9c631c33346cbe288f810c"
+    },
+    "integration-client/Cargo.toml": {
+      "bytes": 319,
+      "sha256": "09a530296dcc8c315e1c250f0ffb61cc8b3c5d5a1edd1ae42cabcb17b00ad9e3"
+    },
+    "integration-client/src/auth.rs": {
+      "bytes": 9876,
+      "sha256": "e1af1307b83b56a1a4d3651ad0caa4fdc6c6297432621e769f8047f10ecc9840"
+    },
+    "integration-client/src/dn.rs": {
+      "bytes": 26469,
+      "sha256": "fb26521be0ec62875bc8a8aa861b99b2ddb3e6eb21d5ce102217e0b58b3bcce5"
+    },
+    "integration-client/src/error.rs": {
+      "bytes": 164,
+      "sha256": "32e006e2e9511a01c2964a239b3d6b2a6afbb28a952c2326156eec281ff026ba"
+    },
+    "integration-client/src/main.rs": {
+      "bytes": 8784,
+      "sha256": "1b68cd82ca81f16c91a7bf3551a9f97c5f708fe535cf2eda91deb22a07b1da26"
+    },
+    "integration-client/src/nn.rs": {
+      "bytes": 28056,
+      "sha256": "4c39f57668540065ac78ce1b48b2560cd2c8e0b832b830c70ac621963d1e8959"
+    },
+    "integration-client/src/wire.rs": {
+      "bytes": 8150,
+      "sha256": "bfa250ce56fc140467b8b9264a1a0beea619a5230d7c26ada5f3632ac1ff8f2d"
+    },
+    "mechanism/Cargo.lock": {
+      "bytes": 15811,
+      "sha256": "665c6bbcfa157e7664ff2d4a35c6df7911e6a00588c5acc5598033e9cbd49b72"
+    },
+    "mechanism/Cargo.toml": {
+      "bytes": 193,
+      "sha256": "1c83a94c5752ef2310d6023899c8fdcd1c8879515f30f3c86eea478c472c47c1"
+    },
+    "mechanism/src/lib.rs": {
+      "bytes": 20588,
+      "sha256": "9bd9f2b1fa1a1392bc705699ba3b54b6d94fd4c623fbf00fd8cdc81d97cf2417"
+    }
+  },
+  "contextOrSocketReuseQualified": false,
+  "credentialErasureQualified": false,
+  "date": "2026-10-28",
+  "dockerSources": {
+    "build_client.py": {
+      "bytes": 16313,
+      "sha256": "2ab7ee7225bc267e10db422cd6e1988dda84149488d21e464081c957cad5f70b"
+    },
+    "fixture.py": {
+      "bytes": 40382,
+      "sha256": "c9bdda10c11cc6801b12a7efd228bdca7ee67f4250a41415b4e48882d3ab3f3e"
+    },
+    "run_fixture.py": {
+      "bytes": 11381,
+      "sha256": "f1eb11befa3096cf7c1147feb73a19b35ab134dfff87d89b0c3c8c7ba6469ffd"
+    }
+  },
+  "evidenceFiles": {
+    "hadoop35-wire-crosscheck.json": {
+      "bytes": 40694,
+      "sha256": "21dccc3fb99f925513659ba327d2c743ec9dce124b7e1bf3cd4b15ba2cfbf095"
+    },
+    "linux-resolved-graph.json": {
+      "bytes": 3282,
+      "sha256": "85f14ee2cfc9a93504f6f30afabb8ccd8ff7dcc5eb4feedd681dfd9493727f20"
+    },
+    "pass-parent.json": {
+      "bytes": 11254,
+      "sha256": "26c2a0cc8ed11f6d5fb1fde689ef8ab99d53033457061a5b6f19f287b0e08b94"
+    },
+    "pass-runtime.json": {
+      "bytes": 193465,
+      "sha256": "8e2970c68defe2e9a926bdb54cb5c3178fed877090a6882f5c0c3396eb5dfac4"
+    },
+    "portable-client-build.json": {
+      "bytes": 9217,
+      "sha256": "1994bebdfed747a273db35d8e4c3cd98c1178c4c46b4bf583959f6c48d2f7b3c"
+    },
+    "preflight-failure-parent.json": {
+      "bytes": 11310,
+      "sha256": "d2badcc18f4e7be4522af27a028871002ea7b155250d6300be96d80fbff2fb39"
+    },
+    "preflight-failure-runtime.json": {
+      "bytes": 8203,
+      "sha256": "2a6d0299e9d16e8a369e946fda01f2f3e4ec3d971c02c61bee37f7055e94aca9"
+    },
+    "read-failure-parent.json": {
+      "bytes": 11350,
+      "sha256": "1a592bd3313e05e13a48161b7b38d03e7879756fa4b66a879757dde2414d1c5a"
+    },
+    "read-failure-runtime.json": {
+      "bytes": 192655,
+      "sha256": "d5a365ab641b8112ed8ffc1b7118c4379b81fe990643dde2dc7b21bd2cfa98e4"
+    },
+    "runtime-client-build.json": {
+      "bytes": 4152,
+      "sha256": "69219b688eea5aa17d424e56f96183b9d1e1b1f446f9ea1f85219742b3d735b3"
+    }
+  },
+  "forcedChildTerminationObserved": false,
+  "hostReaderBoundaryAcceptance": false,
+  "macosRuntimeAcceptance": false,
+  "negativeOrFaultValidationExecuted": false,
+  "ownedChildCount": 20,
+  "ownedContainerAbsent": true,
+  "passed": true,
+  "portableBuildMatchesRuntimeBinary": true,
+  "portableBuildPassed": true,
+  "primaryCheckoutPreserved": {
+    "branchHeadStatusEqual": true,
+    "sevenModifiedTrackedFileHashesEqual": true,
+    "untrackedContentsRead": false
+  },
+  "priorNormalFailures": [
+    {
+      "case": "a",
+      "code": "noncheck-exception",
+      "diagnosis": "module and server producer controllers use different success fields; corrected explicit schema checks before case b",
+      "ownedChildren": 0,
+      "stage": "input-admission",
+      "type": "KeyError"
+    },
+    {
+      "case": "b",
+      "code": "wire-unsupported-field",
+      "diagnosis": "official Hadoop 3.5 adds DatanodeInfo softwareVersion tag18; added bounded UTF-8 handling; case c passed",
+      "ownedChildren": 20,
+      "rustExit": 1,
+      "stage": "pure-rust-authentication-read"
+    }
+  ],
+  "privateCodeRemoved": true,
+  "privateConfigurationRemoved": true,
+  "privateStateRemoved": true,
+  "productionSourceAuthority": false,
+  "requestedFlagsArePeerFlagsEvidence": false,
+  "runtimeBeforeAfterEqual": true,
+  "rustPublic": {
+    "clientImplementation": "rust-krb5-1.0.0",
+    "clientTarget": "aarch64-unknown-linux-gnu",
+    "crc32cChunksVerified": 686,
+    "dnDataBytes": 350584,
+    "dnMessageKeyEnctype": 20,
+    "dnPacketCount": 105,
+    "dnPrivacyRecords": 195,
+    "dnReadOps": 13,
+    "dnRequestedFlags": 62,
+    "dnSessionEnctype": 20,
+    "dnTicketEnctype": 20,
+    "eofConnections": 13,
+    "expectedEncryptionKeyBytes": 32,
+    "fileBlocks": 6,
+    "fileBytes": 346300,
+    "fullFileEqual": true,
+    "fullFileSha256": "78c2011293a76f214462d5b1e8d91b0dbcf8af772ce19921f5d8aadcf5c21588",
+    "metadataStable": true,
+    "nativeHdfs": true,
+    "nnMessageKeyEnctype": 20,
+    "nnPrivacyRecords": 4,
+    "nnRequestedFlags": 62,
+    "nnSessionEnctype": 20,
+    "nnTicketEnctype": 20,
+    "passed": true,
+    "rangeBytes": 1133,
+    "rangeCases": 5,
+    "schema": "prisena-pure-rust-hdfs-read-v1",
+    "stockFallbackUsed": false,
+    "tgtSessionEnctype": 20,
+    "tgtTicketEnctype": 20,
+    "ticketIdentitiesVerified": true
+  },
+  "schema": "prisena-pure-rust-hdfs-normal-verification-v1",
+  "scope": "finite-positive-linux-arm64-hadoop-3.5.0",
+  "sourceBeforeAfterEqual": true
+}

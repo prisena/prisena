@@ -16,14 +16,17 @@ RFC4121 message protection and actual selected message-key type access.
 The [excluded external API probe](../../spikes/hdfs-pure-rust-client/README.md)
 now passes Apple Silicon `cargo check` and Clippy with warnings denied; its
 [verification record](../../spikes/hdfs-pure-rust-client/VERIFICATION.md) binds
-the actual inputs and narrow result. No candidate authentication or HDFS read
-has run. The app remains without HDFS activation.
+the actual inputs and narrow result. The later [normal Docker integration](../../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md)
+now passes actual pure Rust keytab AS/TGS, NN/DN GSS privacy and full/range
+reads against the permitted Hadoop server cohort. The app remains without HDFS
+activation.
 
 The [finite Rust RFC4752 mechanism](../../spikes/hdfs-pure-rust-client/mechanism/README.md)
 is now implemented as another excluded library and also passes check/Clippy.
 Its [separate source verification](../../spikes/hdfs-pure-rust-client/mechanism/VERIFICATION.md)
-covers state, limits, directional sequence and fatal-state code only; no protocol
-exchange has run, and secure import/secret-owner changes remain unimplemented.
+covers state, limits, directional sequence and fatal-state code only. The later
+Docker run exercises that unchanged mechanism through actual NN/DN transports;
+secure import/secret-owner changes remain unimplemented.
 
 The existing Hadoop/DataNode/JDK server cohort remains permitted infrastructure
 under the clarification. Removing Java and MIT from the client does not remove
@@ -38,7 +41,7 @@ requirements survive. No gateway, WebHDFS or full-file staging is substituted.
 | --- | --- | --- |
 | Rust Kerberos/GSS candidate | krb5 1.0.0, Git `cfb5cae9561349eb4067015c60421977cfd066de`; registry archive SHA256 `88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09` | Excluded prototype dependency only |
 | HDFS backend source reference | hdfs-native v0.14.7, Git `c4e865b062ec69da9dff882e02f46923f0d0bdad` | Focused production-source research; not added to the app or prototype dependency graph |
-| Hadoop compatibility reference | 3.5.0, Git `dbcc7cd797100e6b32cd84f85b53a5193a5f9af0` | Server protocol source analysis; no new server execution |
+| Hadoop compatibility reference | 3.5.0, Git `dbcc7cd797100e6b32cd84f85b53a5193a5f9af0` | Server protocol source analysis and the separately recorded normal Docker cohort |
 
 The516135-byte krb5 registry archive matches its index checksum and published
 VCS identity. Comparing registry and Git archives found139 byte-identical paths;

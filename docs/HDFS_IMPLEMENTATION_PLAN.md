@@ -4,8 +4,9 @@
 > backend; Docker may retain Hadoop and the existing server patches. Work proceeds
 > in a separate worktree. The [pure-Rust feasibility report](research/hdfs-pure-rust-client-feasibility-20261028.md)
 > and [research ticket](https://github.com/prisena/prisena/issues/850) own this
-> experiment. Its external API typecheck passes; no authentication, HDFS range,
-> root dependency or application adoption follows. Earlier accepted decisions
+> experiment. Its [normal Docker integration](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md)
+> now passes pure Rust keytab AS/TGS, native NN/DN privacy and whole/range reads.
+> This finite Linux cohort supplies no root dependency or application adoption. Earlier accepted decisions
 > and finite evidence below remain historical facts; new client qualification
 > does not inherit them automatically.
 
