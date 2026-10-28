@@ -263,3 +263,8 @@ holds its parts. A declared value keeps its declaration provenance.
   - Seen in the Browser Mock: a page's actions take the widest label's width
     and never wrap, so the Data file page's four actions need about 824px and
     run past a narrower pane. Its third action already did below about 616px.
+- 2026-10-28: Paimon merged as #869. The owner chose to fix the page-action
+  overflow before Hudi: a row of reads wider than its bar now shrinks to the
+  bar, one row of one width, and a label that no longer fits elides. At a
+  510px editor the Data file page's four reads fit at 123px each, with only
+  "Captured original manifest OCF" elided.

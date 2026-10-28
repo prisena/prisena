@@ -157,8 +157,8 @@ const ACTIONS: readonly Specimen[] = [
   {
     id: "page-reads",
     title: "Page reads",
-    note: "A page's reads are one .control-row of separate buttons, each as wide as the widest. Only the icon takes the tone of what it reads; the words stay neutral, and the label is the last child so a Pane under 500px can clip it to the icon. A read that cannot be served now is drawn disabled with its reason as the description, never dispatched.",
-    cite: "DocumentRenderer.tsx:341-381 · documentWorkbenchReads.tsx · panels.css:62-98 · document.css:392-400",
+    note: "A page's reads are one .control-row of separate buttons, each as wide as the widest. Only the icon takes the tone of what it reads; the words stay neutral, and the label is the last child so a Pane under 500px can clip it to the icon. Wrapped under the name, a row wider than its bar shrinks to it and a label that no longer fits elides. A read that cannot be served now is drawn disabled with its reason as the description, never dispatched.",
+    cite: "DocumentRenderer.tsx:341-381 · documentWorkbenchReads.tsx · panels.css:62-100 · document.css:392-409",
     layout: "column",
     html: `${pageReads()}
 <span class="document-page-actions control-row" role="group" aria-label="${t("document.pageActions")}">
