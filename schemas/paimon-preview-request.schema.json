@@ -1,7 +1,16 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "Complete logical table Preview; window fields belong to DocumentRowsRequestV1. No source path, Snapshot, schema projection or execution policy crosses here.",
+  "description": "The logical table's rows, or one append data file's; window fields belong to DocumentRowsRequestV1. No source path, Snapshot, schema projection or execution policy crosses here.",
+  "properties": {
+    "entry": {
+      "description": "The append data file whose rows the window reads, by its manifest entry ordinal as the Data files page lists it; absent for the whole table.",
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
   "title": "PaimonPreviewRequest",
   "type": "object",
   "x-prisena-direction": "input"

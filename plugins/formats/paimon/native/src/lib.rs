@@ -725,6 +725,7 @@ impl PaimonFunctions for PaimonAdapter {
                 &own,
                 append_preview::availability(&session.rows, &session.inspection),
                 &|entry| footer::navigation(&session, entry),
+                append_preview::file_rows(&session.rows, &session.inspection),
             )?)?
         };
         Ok(result(bytes))

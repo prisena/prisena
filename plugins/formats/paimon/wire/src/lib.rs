@@ -40,11 +40,18 @@ pub struct PaimonPageRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PaimonOpenRequest {}
 
-/// Complete logical table Preview; window fields belong to DocumentRowsRequestV1.
-/// No source path, Snapshot, schema projection or execution policy crosses here.
+/// The logical table's rows, or one append data file's; window fields belong
+/// to DocumentRowsRequestV1. No source path, Snapshot, schema projection or
+/// execution policy crosses here.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PaimonPreviewRequest {}
+pub struct PaimonPreviewRequest {
+    /// The append data file whose rows the window reads, by its manifest
+    /// entry ordinal as the Data files page lists it; absent for the whole
+    /// table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<u32>,
+}
 
 pub type PageRequest = PaimonPageRequest;
 pub type Section = PaimonPageSection;

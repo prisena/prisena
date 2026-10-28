@@ -193,6 +193,7 @@ fn checked(i: &Inspection, request: PageRequest) -> Page {
         &request,
         Err("No admitted source in this pure metadata fixture."),
         &|_| None,
+        false,
     )
     .unwrap();
     result.validate().unwrap();
@@ -572,6 +573,7 @@ fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
                 &r,
                 Err("No admitted source in this pure metadata fixture."),
                 &|_| None,
+                false,
             )
             .is_err()
         );

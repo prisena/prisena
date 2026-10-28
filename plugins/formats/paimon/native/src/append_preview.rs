@@ -20,7 +20,10 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterLocalSourceForm, AdapterResult, JobExecutionContext,
     LiveReadResultWriter, LocalExecutionResourceProfile, PayloadMemoryError,
 };
-use prisena_model::document::MAX_ROWS_WINDOW;
+use prisena_model::document::{
+    Breadcrumb, DocumentRowsAnnotation, DocumentRowsAnnotationTarget, MAX_LABEL_BYTES,
+    MAX_ROWS_WINDOW,
+};
 use prisena_plugin_paimon_wire::PaimonPreviewRequest;
 use prisena_plugin_sdk::adapter::{
     LocalLiveReadContext, QueryTableGuard, QueryTableRequest, RetainedValueOwner,
@@ -36,13 +39,20 @@ use prisena_plugin_sdk::rows_frame_funding::{
     encode_rows_frame_with_source_funding, flat_rows_frame_quote,
 };
 
-use super::{PaimonAdapter, append_read};
+use super::append_sources::{DataBinding, RowAdmission};
+use super::{PaimonAdapter, append_read, document};
 
 const COLUMNS: usize = 16; // Fixed Paimon profile; Query/SDK upgrades grant no widening.
 const ROWS: usize = 100;
 const NAME_BYTES: usize = 255;
 const BATCH_ROWS: usize = 256;
 const JOB_ROW_WARNING: &str = "The frozen Job row ceiling limits this window.";
+/// The bound files of the append row profile; a whole table's annotation
+/// names at most this many pages.
+const FILES: usize = 16;
+const DATA_FILE: &str = "tableDataFile";
+const DATA_FILE_ID: &str = "dataFile";
+const DATA_FILE_LABEL: &str = "Data file";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Error {
@@ -204,6 +214,7 @@ struct PendingEncoding {
 struct Preparation {
     payment: Arc<Payment>,
     planning: QueryPlanningOwner,
+    facts: Option<Facts>,
 }
 pub(super) struct Collector {
     batches: Vec<RecordBatch>,
@@ -211,6 +222,7 @@ pub(super) struct Collector {
     total: u64,
     window: Window,
     payment: Arc<Payment>,
+    facts: Facts,
 }
 pub(super) struct Completed {
     batches: Vec<RecordBatch>,
@@ -218,6 +230,7 @@ pub(super) struct Completed {
     total: u64,
     window: Window,
     payment: Arc<Payment>,
+    facts: Facts,
 }
 /// Source-free projection of genuine retained row admission. Query hints are
 /// presentation only and cannot authorize a Rows action. Native Arrow schema
@@ -260,6 +273,170 @@ pub(super) fn availability(
     }
     Ok(())
 }
+/// Whether each held file's page offers its own rows: an append table whose
+/// Preview is admitted. A primary-key merge's rows stay whole-table.
+pub(super) fn file_rows(
+    rows: &super::append_sources::RowAdmission,
+    inspection: &super::input::Inspection,
+) -> bool {
+    matches!(rows, RowAdmission::Append(_)) && availability(rows, inspection).is_ok()
+}
+
+/// What an append window's rows state beside them (S6e). One file's Preview
+/// names that file as its scope. Every row names its data file, whose page
+/// the annotation's targets open, where the reader proves it: one file's
+/// rows are all that file's, and a whole table's follow each file's declared
+/// row count, which the scan checks against the rows it reads before the
+/// next file. A file that declares none leaves the annotation out.
+///
+/// Built from the bound recipe in the original P before the source runs,
+/// with each kept row's value at the largest entry, so the encoding quoted
+/// before the source covers the values settled after it. The payment is
+/// the last field.
+pub(super) struct Facts {
+    scope: Vec<Breadcrumb>,
+    annotations: Vec<DocumentRowsAnnotation>,
+    /// Each read file's declared row count, in scan order.
+    declared: Vec<Option<u64>>,
+    single: bool,
+    _storage: Option<PlanningLease>,
+}
+impl Facts {
+    /// No scope or annotation: a primary-key merge's rows.
+    pub(super) fn none() -> Self {
+        Self {
+            scope: Vec::new(),
+            annotations: Vec::new(),
+            declared: Vec::new(),
+            single: false,
+            _storage: None,
+        }
+    }
+    /// The original P one window's facts take: a crumb, an annotation with a
+    /// value per kept row, and a target page and a declared count per file.
+    pub(super) fn bytes() -> Result<usize, Error> {
+        sum(&[
+            size_of::<Breadcrumb>(),
+            MAX_LABEL_BYTES,
+            DATA_FILE.len(),
+            size_of::<DocumentRowsAnnotation>(),
+            DATA_FILE_ID.len(),
+            DATA_FILE_LABEL.len(),
+            DATA_FILE.len(),
+            mul(ROWS, size_of::<Option<u64>>())?,
+            mul(
+                FILES,
+                sum(&[
+                    size_of::<DocumentRowsAnnotationTarget>(),
+                    document::FILE_PAGE_BYTES,
+                    size_of::<Option<u64>>(),
+                ])?,
+            )?,
+        ])
+    }
+    /// The facts of the read `files`, in scan order, for a window keeping
+    /// `keep` rows; `single` when they are one file's own Preview.
+    pub(super) fn prepare<'a>(
+        planning: &QueryPlanningOwner,
+        files: impl ExactSizeIterator<Item = ReadFile<'a>> + Clone,
+        single: bool,
+        keep: usize,
+    ) -> Result<Self, Error> {
+        // An empty table's window has no rows to name.
+        if files.len() == 0 && !single {
+            return Ok(Self::none());
+        }
+        if files.len() > FILES || (single && files.len() != 1) {
+            return Err(Error::Window);
+        }
+        let storage = planning.reserve(Self::bytes()?).map_err(Error::Funding)?;
+        let largest = files.clone().map(|file| file.entry as u64).max();
+        Ok(Self {
+            scope: match files.clone().next() {
+                Some(file) if single => {
+                    vec![Breadcrumb::with_icon(file.label(), DATA_FILE)]
+                }
+                _ => Vec::new(),
+            },
+            annotations: vec![DocumentRowsAnnotation {
+                id: DATA_FILE_ID.into(),
+                label: DATA_FILE_LABEL.into(),
+                icon: Some(DATA_FILE.into()),
+                values: vec![largest; keep],
+                targets: files
+                    .clone()
+                    .map(|file| DocumentRowsAnnotationTarget {
+                        value: file.entry as u64,
+                        page: document::file_page(file.entry),
+                    })
+                    .collect(),
+            }],
+            declared: files.map(|file| file.declared).collect(),
+            single,
+            _storage: Some(storage),
+        })
+    }
+    /// After full EOF: the `rows` kept from source row `first` of `total`
+    /// each name their file, or the annotation is left out.
+    fn settle(&mut self, first: u64, rows: usize, total: u64) {
+        if self.annotations.is_empty() {
+            return;
+        }
+        // A whole table's files, in scan order, end at their declared counts,
+        // which together must be every row the source gave.
+        if !self.single {
+            let counted = self
+                .declared
+                .iter()
+                .try_fold(0u64, |sum, declared| sum.checked_add((*declared)?));
+            if counted != Some(total) {
+                self.annotations.clear();
+                return;
+            }
+        }
+        let annotation = &mut self.annotations[0];
+        annotation.values.truncate(rows);
+        let mut file = 0;
+        let mut end = self.declared.first().copied().flatten().unwrap_or(0);
+        for (row, value) in (first..).zip(annotation.values.iter_mut()) {
+            while !self.single && row >= end && file + 1 < self.declared.len() {
+                file += 1;
+                end = end.saturating_add(self.declared[file].unwrap_or(0));
+            }
+            *value = Some(annotation.targets[file].value);
+        }
+    }
+}
+/// One read file, as a window's facts need it: its manifest entry ordinal,
+/// its declared row count and its path.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ReadFile<'a> {
+    pub entry: usize,
+    pub declared: Option<u64>,
+    pub path: &'a str,
+}
+impl<'a> From<&'a DataBinding> for ReadFile<'a> {
+    fn from(file: &'a DataBinding) -> Self {
+        Self {
+            entry: file.entry_index,
+            declared: file.declared_rows,
+            path: &file.relative_path,
+        }
+    }
+}
+impl ReadFile<'_> {
+    /// Its name, the last segment of its path, as a crumb states it.
+    fn label(&self) -> String {
+        let name = self.path.rsplit('/').next().unwrap_or(self.path);
+        if !name.is_empty() && name.len() <= MAX_LABEL_BYTES && !name.chars().any(char::is_control)
+        {
+            name.into()
+        } else {
+            format!("Data file #{}", self.entry)
+        }
+    }
+}
+
 fn admitted_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= NAME_BYTES && !name.chars().any(char::is_control)
 }
@@ -286,6 +463,7 @@ impl Collector {
         window: Window,
         payment: Arc<Payment>,
         values: RetainedValueOwner,
+        facts: Facts,
     ) -> Result<Self, Error> {
         validate_schema(&schema)?;
         payment.values(values)?;
@@ -302,6 +480,7 @@ impl Collector {
             total: 0,
             window,
             payment,
+            facts,
         })
     }
     fn offer(&mut self, batch: RecordBatch) -> Result<(), Error> {
@@ -334,10 +513,10 @@ impl Collector {
                 offset: self.window.offset,
                 limit: self.window.limit,
                 total: None,
-                scope: &[],
+                scope: &self.facts.scope,
                 unavailable: None,
                 total_columns: self.schema.fields().len() as u64,
-                annotations: &[],
+                annotations: &self.facts.annotations,
                 notes: &[],
                 warnings: if self.window.keep < self.window.limit as usize {
                     std::slice::from_ref(&self.payment.warning)
@@ -362,13 +541,17 @@ impl Collector {
             working_bytes: quote.working_bytes(),
         })
     }
-    fn eof(self) -> Completed {
+    fn eof(mut self) -> Completed {
+        let rows = self.batches.iter().map(RecordBatch::num_rows).sum();
+        self.facts
+            .settle(self.window.offset.min(self.total), rows, self.total);
         Completed {
             batches: self.batches,
             schema: self.schema,
             total: self.total,
             window: self.window,
             payment: self.payment,
+            facts: self.facts,
         }
     }
 }
@@ -378,10 +561,10 @@ impl Completed {
             offset: self.window.offset.min(self.total),
             limit: self.window.limit,
             total: Some(self.total),
-            scope: &[],
+            scope: &self.facts.scope,
             unavailable: None,
             total_columns: self.schema.fields().len() as u64,
-            annotations: &[],
+            annotations: &self.facts.annotations,
             notes: &[],
             warnings: if self.window.keep < self.window.limit as usize {
                 std::slice::from_ref(&self.payment.warning)
@@ -464,6 +647,9 @@ pub(super) async fn collect(
     context.check_cancelled()?;
     Ok(collector.eof())
 }
+fn file_unavailable() -> AdapterFailure {
+    AdapterFailure::new("paimonPreviewFileUnavailable", "paimon-preview")
+}
 fn memory(error: PayloadMemoryError) -> AdapterFailure {
     match error {
         PayloadMemoryError::Canceled => AdapterFailure::canceled(),
@@ -489,7 +675,7 @@ pub(super) fn execute_private(
     if job.operation_key != "paimon.preview.v1" {
         return Err(AdapterFailure::new("unsupported", "paimon-preview"));
     }
-    let (_, request) =
+    let (own, request) =
         decode_rows_request::<PaimonPreviewRequest>(&job.private_request, "paimon-preview")?;
     let window = Window::new(request.offset, request.limit, job.result_policy.rows)
         .map_err(Error::adapter)?;
@@ -548,6 +734,31 @@ pub(super) fn execute_private(
         .ok_or_else(|| AdapterFailure::new("localExecutionInvalid", "paimon-preview"))?
         .clone();
     let collector_quote = CollectorQuote::maximum().map_err(Error::adapter)?;
+    // An append table reads all its bound files, or one named file alone, and
+    // its rows name their files; a primary-key merge's rows stay whole-table.
+    let (file, files) = match (&session.rows, own.entry) {
+        (RowAdmission::Append(bindings), entry) => {
+            let file = match entry {
+                Some(entry) => Some(
+                    bindings
+                        .files
+                        .iter()
+                        .position(|file| file.entry_index == entry as usize)
+                        .ok_or_else(file_unavailable)?,
+                ),
+                None => None,
+            };
+            let files = file.map_or(0..bindings.files.len(), |file| file..file + 1);
+            (file, Some(files))
+        }
+        (_, None) => (None, None),
+        (_, Some(_)) => return Err(file_unavailable()),
+    };
+    let facts_bytes = match files {
+        Some(_) => Facts::bytes().map_err(Error::adapter)?,
+        None => 0,
+    };
+    let held = Arc::clone(&session);
     let binding = append_read::bind_with_planning(
         session,
         QueryTableRequest {
@@ -559,7 +770,12 @@ pub(super) fn execute_private(
             task_context: actual.task_context,
             query_runtime: actual.runtime,
         },
-        collector_quote.total().map_err(Error::adapter)?,
+        add(
+            collector_quote.total().map_err(Error::adapter)?,
+            facts_bytes,
+        )
+        .map_err(Error::adapter)?,
+        file,
         |planning| {
             let payment = Payment::prepare(planning, collector_quote, |owner| {
                 handle
@@ -567,13 +783,25 @@ pub(super) fn execute_private(
                     .map_err(|_| Error::ValueOwner)
             })
             .map_err(Error::adapter)?;
+            let facts = match (held.rows.bindings(), files) {
+                (Some(bindings), Some(files)) => Facts::prepare(
+                    planning,
+                    bindings.files[files].iter().map(ReadFile::from),
+                    file.is_some(),
+                    window.keep,
+                )
+                .map_err(Error::adapter)?,
+                _ => Facts::none(),
+            };
             Ok(Preparation {
                 payment,
                 planning: planning.clone(),
+                facts: Some(facts),
             })
         },
     )?;
-    let attempt = Stop(binding);
+    drop(held);
+    let mut attempt = Stop(binding);
     let outcome = (|| {
         let schema = attempt.0.table.provider.schema();
         let values = attempt
@@ -582,11 +810,18 @@ pub(super) fn execute_private(
             .guard
             .retained_value_owner()
             .ok_or_else(|| Error::ValueOwner.adapter())?;
+        let facts = attempt
+            .0
+            .preparation
+            .facts
+            .take()
+            .ok_or_else(|| Error::ValueOwner.adapter())?;
         let collector = Collector::new(
             schema,
             window,
             Arc::clone(&attempt.0.preparation.payment),
             values,
+            facts,
         )
         .map_err(Error::adapter)?;
         let pending =

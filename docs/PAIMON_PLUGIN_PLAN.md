@@ -520,3 +520,32 @@ PK rows:
 - **Checks.** Rust, Host and spawned confined checks pass on a branch-built
   `paimon-development` Worker. Native acceptance is outstanding; the 4719
   record predates the tables.
+
+## Data-file Preview and row annotations — 2026-10-29
+
+S6e of the [table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
+(D16) brings an append table's data files into its rows.
+
+- **Whole table.** Every Preview row of an append table names its data file
+  (`dataFile`), whose page each target opens. The scan reads the bound files
+  in order and refuses a file whose rows differ from its declared count
+  before the next one, and the Preview reads to EOF before encoding. A row's
+  file therefore follows from the declared counts. If a file declares none,
+  or the counts do not add up to the rows read, the annotation is left out.
+- **One file.** Each held append file's page holds "Rows of this data file"
+  and offers "Preview data" first among its actions. The request names the
+  file by its manifest entry ordinal (`{ "entry": n }`). Required
+  verification still covers the whole recipe; the scan then reads that file
+  alone. Its rows state the file as their scope, and every row names it.
+- **Primary keys.** A merge's rows stay whole-table, with no annotation (D16).
+  A file request refuses (`paimonPreviewFileUnavailable`), and no PK file
+  page offers rows.
+- **Funding.** The facts are built in the Preview's original P before the
+  source runs, with each kept row's value at the largest entry. The encoding
+  W quoted before the source therefore covers the values settled after it.
+  The worst-case requested-layout witness counts them and still fits the
+  512 MiB profile.
+- **Checks.** Rust, Host on the four-file partitioned corpus, the spawned
+  confined Query gate (now reading each file's rows) on a branch-built
+  `paimon-development` Worker, Bun and the Browser Mock recording. Native
+  acceptance is outstanding; the 4719 record predates this.
