@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Nest Hudi's Outline and give its file layout pages (table-format alignment
+  S4, revised D8):
+  - Each family of window pages sits under one section row that opens its
+    first window: properties, captured bytes, the active timeline with its
+    instant members, and each evidence catalog. A family of one window stays
+    one row, and each producer's catalogs sit under one evidence row.
+  - A COW recipe's file groups form a Partitions → partition → file group →
+    slice tree. While the document has room, each partition, file group and
+    slice also gets its own page with figures, a listing and its declaration.
+    Otherwise the rows open the evidence windows that list them.
+  - Hudi's pages stay inline; the planned on-demand `hudi.page` projection is
+    withdrawn. MOR's tree waits for its base write statistics to be decoded.
+
 - Give Hudi's pages their pictures (table-format alignment S3, Hudi;
   ADR-0177):
   - The landing page draws each held base file's observed bytes after its

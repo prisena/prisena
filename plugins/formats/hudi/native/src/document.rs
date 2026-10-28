@@ -6,9 +6,9 @@ use prisena_format_worker_runtime::AdapterFailure;
 use prisena_hudi::PropertiesInspection;
 use prisena_model::document::{
     Block, BlockProvenance, BlockTool, Breadcrumb, ByteView, DetailPart, DocumentOverviewV1,
-    InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
-    MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, TableColumn, Value,
-    ValueKind, hex_of,
+    InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES, MAX_ID_BYTES,
+    MAX_LABEL_BYTES, MAX_OUTLINE_NODES, MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OperationRef, OutlineNode,
+    Page, TableColumn, Value, ValueKind, hex_of,
 };
 
 pub(super) const PROPERTY_WINDOW: usize = 16;
@@ -75,6 +75,9 @@ const FILE: &str = "dataFile";
 const DATA_FILE: &str = "tableDataFile";
 const HISTORY: &str = "tableHistory";
 const COMMIT: &str = "tableCommit";
+const PARTITION: &str = "partition";
+const FILE_GROUP: &str = "fileGroup";
+const FILE_SLICE: &str = "fileSlice";
 
 fn page(id: String, title: String, blocks: Vec<Block>) -> Page {
     Page {
@@ -246,6 +249,10 @@ pub(super) fn finish_landing(
             _ => {}
         }
     }
+    nest_outline(document)?;
+    let Some(overview) = document.pages.first_mut() else {
+        return Ok(());
+    };
     // The picture follows the figures (ADR-0177).
     if let Some(picture) = base_file_picture(landing)? {
         let at = overview
@@ -267,6 +274,250 @@ pub(super) fn finish_landing(
             .map_err(|_| quote_failure())?;
         overview.blocks.insert(at, picture);
     }
+    Ok(())
+}
+
+/// The nesting pass's storage: a new row Vec per level, at most one derived
+/// label per row, and the ids and labels of the section rows it adds.
+pub(super) const OUTLINE_WORKING_QUOTE: u64 = (MAX_OUTLINE_NODES
+    * (2 * size_of::<OutlineNode>() + MAX_LABEL_BYTES + MAX_ID_BYTES + 64)
+    + 64 * 1024) as u64;
+
+/// What one flat Outline row lists: a window of a section, an instant
+/// member's window, a window of an evidence catalog, or a row of its own.
+#[derive(Clone, Copy, PartialEq)]
+enum Family {
+    Properties,
+    Raw,
+    Timeline,
+    Member(usize),
+    Catalog(&'static str, Evidence),
+    Own,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Evidence {
+    Cow,
+    Mor,
+}
+fn family(id: &str) -> Family {
+    if let Some(rest) = id.strip_prefix("timeline-raw-") {
+        return rest
+            .split('-')
+            .next()
+            .and_then(|member| member.parse().ok())
+            .map_or(Family::Own, Family::Member);
+    }
+    let windowed = |prefix: &str| {
+        id.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|offset| offset.bytes().all(|b| b.is_ascii_digit()) && !offset.is_empty())
+    };
+    if windowed("properties") {
+        Family::Properties
+    } else if windowed("raw") {
+        Family::Raw
+    } else if windowed("timeline") {
+        Family::Timeline
+    } else if let Some(prefix) = evidence::CATALOG_PREFIXES.into_iter().find(|p| windowed(p)) {
+        Family::Catalog(prefix, Evidence::Cow)
+    } else if let Some(prefix) = mor_evidence::CATALOG_PREFIXES
+        .into_iter()
+        .find(|p| windowed(p))
+    {
+        Family::Catalog(prefix, Evidence::Mor)
+    } else {
+        Family::Own
+    }
+}
+/// A window's row label under its section: what follows its title's ` · `.
+fn window_label(title: &str) -> String {
+    let rest = title.split_once(" · ").map_or(title, |(_, rest)| rest);
+    if rest.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("Entries {rest}")
+    } else {
+        let mut chars = rest.chars();
+        chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
+    }
+}
+/// One section: its windows under a row that opens the first. A single
+/// window stands alone under the section's label.
+fn section(
+    id: String,
+    label: String,
+    mut windows: Vec<OutlineNode>,
+    mut extra: Vec<OutlineNode>,
+) -> Result<Option<OutlineNode>, AdapterFailure> {
+    let Some(first) = windows.first() else {
+        return Ok(None);
+    };
+    let page_id = first.page_id.clone();
+    let icon = first.icon.clone();
+    if windows.len() == 1 && extra.is_empty() {
+        let mut only = windows.remove(0);
+        only.label = label;
+        return Ok(Some(only));
+    }
+    let mut children = Vec::new();
+    children
+        .try_reserve_exact(
+            windows
+                .len()
+                .saturating_sub(usize::from(windows.len() == 1))
+                + extra.len(),
+        )
+        .map_err(|_| quote_failure())?;
+    if windows.len() > 1 {
+        for mut window in windows {
+            window.label = window_label(&window.label);
+            children.push(window);
+        }
+    }
+    children.append(&mut extra);
+    Ok(Some(OutlineNode {
+        id,
+        label,
+        icon,
+        page_id,
+        children,
+        ..Default::default()
+    }))
+}
+/// Nests the flat Outline the stages listed: each window family under one
+/// section row, a timeline's instant members under the timeline, and each
+/// stage's evidence catalogs under one row. Other rows stay as they are, in
+/// the order they were listed.
+fn nest_outline(document: &mut InspectionDocumentV1) -> Result<(), AdapterFailure> {
+    let flat = std::mem::take(&mut document.outline);
+    let mut order: Vec<Family> = Vec::new();
+    let mut groups: Vec<Vec<OutlineNode>> = Vec::new();
+    order
+        .try_reserve_exact(flat.len())
+        .map_err(|_| quote_failure())?;
+    groups
+        .try_reserve_exact(flat.len())
+        .map_err(|_| quote_failure())?;
+    for node in flat {
+        let kind = family(&node.id);
+        let slot = match order
+            .iter()
+            .position(|seen| *seen == kind && kind != Family::Own)
+        {
+            Some(slot) => slot,
+            None => {
+                order.push(kind);
+                groups.push(Vec::new());
+                order.len() - 1
+            }
+        };
+        groups[slot].try_reserve(1).map_err(|_| quote_failure())?;
+        groups[slot].push(node);
+    }
+    // Instant members join the timeline; catalogs join their evidence row.
+    let mut members = Vec::new();
+    members
+        .try_reserve_exact(order.len())
+        .map_err(|_| quote_failure())?;
+    let mut catalogs: [Vec<OutlineNode>; 2] = [Vec::new(), Vec::new()];
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(order.len())
+        .map_err(|_| quote_failure())?;
+    let mut placed: Vec<(usize, Family)> = Vec::new();
+    placed
+        .try_reserve_exact(order.len())
+        .map_err(|_| quote_failure())?;
+    for (kind, nodes) in order.iter().copied().zip(groups) {
+        match kind {
+            Family::Member(member) => {
+                if let Some(row) = section(
+                    format!("timeline-member-{member}"),
+                    format!("Active member #{member}"),
+                    nodes,
+                    Vec::new(),
+                )? {
+                    members.push(row);
+                }
+            }
+            Family::Catalog(prefix, evidence) => {
+                let label = nodes
+                    .first()
+                    .and_then(|node| node.label.split_once(" · "))
+                    .map_or_else(|| prefix.to_owned(), |(title, _)| title.to_owned());
+                if let Some(row) = section(format!("{prefix}-section"), label, nodes, Vec::new())? {
+                    let bucket = &mut catalogs[evidence as usize];
+                    bucket.try_reserve(1).map_err(|_| quote_failure())?;
+                    bucket.push(row);
+                }
+                let marker = Family::Catalog("", evidence);
+                if !placed.iter().any(|(_, seen)| *seen == marker) {
+                    placed.push((rows.len(), marker));
+                    rows.push(OutlineNode::default());
+                }
+            }
+            Family::Timeline => {
+                placed.push((rows.len(), Family::Timeline));
+                rows.push(OutlineNode::default());
+                // The windows wait for the members listed after them.
+                members.push(OutlineNode {
+                    id: String::new(),
+                    children: nodes,
+                    ..Default::default()
+                });
+            }
+            Family::Properties | Family::Raw => {
+                let (id, label) = if kind == Family::Properties {
+                    ("properties", "Properties")
+                } else {
+                    ("raw", "Captured properties")
+                };
+                if let Some(row) = section(id.into(), label.into(), nodes, Vec::new())? {
+                    rows.push(row);
+                }
+            }
+            Family::Own => rows.extend(nodes),
+        }
+    }
+    for (at, kind) in placed {
+        rows[at] = match kind {
+            Family::Timeline => {
+                let windows_at = members
+                    .iter()
+                    .position(|node| node.id.is_empty())
+                    .ok_or_else(quote_failure)?;
+                let windows = members.remove(windows_at).children;
+                let instant_members = std::mem::take(&mut members);
+                section(
+                    "timeline".into(),
+                    "Active timeline".into(),
+                    windows,
+                    instant_members,
+                )?
+                .ok_or_else(quote_failure)?
+            }
+            Family::Catalog(_, evidence) => {
+                let children = std::mem::take(&mut catalogs[evidence as usize]);
+                OutlineNode {
+                    id: match evidence {
+                        Evidence::Cow => "cow-evidence".into(),
+                        Evidence::Mor => "mor-evidence".into(),
+                    },
+                    label: match evidence {
+                        Evidence::Cow => "Captured COW evidence".into(),
+                        Evidence::Mor => "Captured MOR evidence".into(),
+                    },
+                    icon: Some(FILE.into()),
+                    count: Some(children.len() as u64),
+                    children,
+                    ..Default::default()
+                }
+            }
+            _ => return Err(quote_failure()),
+        };
+    }
+    // Members without a listed timeline window still stay reachable.
+    rows.append(&mut members);
+    document.outline = rows;
     Ok(())
 }
 

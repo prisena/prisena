@@ -428,6 +428,7 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(document::schema_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::encoding_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::LANDING_WORKING_QUOTE))
+            .and_then(|bytes| bytes.checked_add(document::OUTLINE_WORKING_QUOTE))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
             // Exact source grant ID (wire<=96) and this revision family's
             // longest prefix plus one SHA256 hex. The original capture pays

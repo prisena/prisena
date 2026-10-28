@@ -138,3 +138,171 @@ fn the_landing_pass_with_its_largest_picture_stays_within_its_quote() {
     assert_eq!(picture.len(), LANDING_BARS);
     assert!(matches!(picture[0].value, Value::Absent { .. }));
 }
+
+/// A document whose pages each have one flat Outline row, as the stages list
+/// them, beside one grouping row that opens no page.
+fn flat(rows: &[(&str, &str)]) -> InspectionDocumentV1 {
+    let mut outline: Vec<OutlineNode> = rows
+        .iter()
+        .map(|(id, title)| OutlineNode {
+            id: (*id).into(),
+            label: (*title).into(),
+            page_id: Some((*id).into()),
+            icon: Some("dataFile".into()),
+            ..Default::default()
+        })
+        .collect();
+    let at = outline
+        .iter()
+        .position(|node| node.id == "cow-partitions-0")
+        .unwrap_or(outline.len());
+    outline.insert(
+        at,
+        OutlineNode {
+            id: "cow-tree".into(),
+            label: "Partitions".into(),
+            ..Default::default()
+        },
+    );
+    let pages = rows
+        .iter()
+        .map(|(id, title)| page((*id).into(), (*title).into(), Vec::new()))
+        .collect();
+    InspectionDocumentV1::new("nest", outline, pages)
+}
+
+fn labels(nodes: &[OutlineNode]) -> Vec<&str> {
+    nodes.iter().map(|node| node.label.as_str()).collect()
+}
+
+#[test]
+fn the_outline_nests_each_window_family_under_one_section_row() {
+    let mut document = flat(&[
+        ("overview", "Overview"),
+        ("properties-0", "Properties · occurrences 0–16"),
+        ("properties-16", "Properties · occurrences 16–18"),
+        ("raw-0", "Captured properties · bytes 0–2722"),
+        ("timeline-0", "Active namespace · entries 0–16"),
+        ("timeline-16", "Active namespace · entries 16–18"),
+        ("timeline-raw-0-0", "Active member #0 · bytes 0–8192"),
+        ("timeline-raw-0-8192", "Active member #0 · bytes 8192–9000"),
+        ("timeline-raw-1-0", "Active member #1 · bytes 0–3829"),
+        ("cow-recipe", "Frozen COW base members"),
+        ("declared-schema", "Declared logical schema"),
+        ("cow-partitions-0", "Selected partition declarations · 0–1"),
+        ("cow-inventory-0", "Observed physical inventory · 0–16"),
+        ("cow-inventory-16", "Observed physical inventory · 16–18"),
+    ]);
+    nest_outline(&mut document).unwrap();
+    document.validate().unwrap();
+    let top = &document.outline;
+    assert_eq!(
+        top.iter().map(|node| node.id.as_str()).collect::<Vec<_>>(),
+        [
+            "overview",
+            "properties",
+            "raw-0",
+            "timeline",
+            "cow-recipe",
+            "declared-schema",
+            "cow-tree",
+            "cow-evidence"
+        ]
+    );
+    assert_eq!(
+        labels(top),
+        [
+            "Overview",
+            "Properties",
+            "Captured properties",
+            "Active timeline",
+            "Frozen COW base members",
+            "Declared logical schema",
+            "Partitions",
+            "Captured COW evidence"
+        ]
+    );
+    // A section row opens its first window and lists every window.
+    assert_eq!(top[1].page_id.as_deref(), Some("properties-0"));
+    assert_eq!(
+        labels(&top[1].children),
+        ["Occurrences 0–16", "Occurrences 16–18"]
+    );
+    // The timeline lists its windows, then its instant members.
+    assert_eq!(top[3].page_id.as_deref(), Some("timeline-0"));
+    assert_eq!(
+        labels(&top[3].children),
+        [
+            "Entries 0–16",
+            "Entries 16–18",
+            "Active member #0",
+            "Active member #1"
+        ]
+    );
+    assert_eq!(
+        labels(&top[3].children[2].children),
+        ["Bytes 0–8192", "Bytes 8192–9000"]
+    );
+    assert_eq!(
+        top[3].children[3].page_id.as_deref(),
+        Some("timeline-raw-1-0")
+    );
+    // The catalogs sit under one evidence row; one window stands alone.
+    assert_eq!(top[7].page_id, None);
+    assert_eq!(
+        labels(&top[7].children),
+        [
+            "Selected partition declarations",
+            "Observed physical inventory"
+        ]
+    );
+    assert_eq!(
+        top[7].children[0].page_id.as_deref(),
+        Some("cow-partitions-0")
+    );
+    assert_eq!(
+        labels(&top[7].children[1].children),
+        ["Entries 0–16", "Entries 16–18"]
+    );
+}
+
+#[test]
+fn nesting_the_largest_flat_outline_stays_within_its_quote() {
+    let mut rows = vec![("overview".to_owned(), "Overview".to_owned())];
+    let mut family = |prefix: &str, title: &str, windows: usize, width: usize| {
+        for n in 0..windows {
+            rows.push((
+                format!("{prefix}-{}", n * width),
+                format!("{title} · {}–{}", n * width, n * width + width),
+            ));
+        }
+    };
+    family("properties", "Properties", 16, 16);
+    family("raw", "Captured properties", 8, 8192);
+    family("timeline", "Active namespace", 8, 16);
+    for member in 0..128 {
+        family(
+            &format!("timeline-raw-{member}"),
+            &format!("Active member #{member}"),
+            1,
+            8192,
+        );
+    }
+    family("cow-partitions", "Selected partition declarations", 8, 16);
+    family("cow-groups", "Selected file groups", 8, 16);
+    family("cow-slices", "Captured COW file slices", 8, 16);
+    family("cow-inventory", "Observed physical inventory", 32, 16);
+    family("cow-transitions", "Captured write transitions", 8, 16);
+    let borrowed: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|(id, title)| (id.as_str(), title.as_str()))
+        .collect();
+    let mut document = flat(&borrowed);
+    let (result, peak, _) = test_alloc::measure(|| nest_outline(&mut document));
+    result.unwrap();
+    assert!(
+        peak as u64 <= OUTLINE_WORKING_QUOTE,
+        "requested {peak} > {OUTLINE_WORKING_QUOTE}"
+    );
+    document.validate().unwrap();
+}
