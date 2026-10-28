@@ -1028,7 +1028,10 @@ pub(super) fn append_mor(
 
 #[path = "document_schema.rs"]
 mod schema;
-pub(super) use schema::{append as append_schema, working_quote as schema_working_quote};
+pub(super) use schema::{
+    append as append_schema, names_working_quote as schema_names_working_quote,
+    top_level_names as schema_top_level_names, working_quote as schema_working_quote,
+};
 
 #[path = "document_encoding.rs"]
 mod encoding;

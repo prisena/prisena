@@ -180,7 +180,7 @@ impl OfficialSource {
                 Value::text(latest),
             ]]
         );
-        assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
+        hudi_query_hints(open, true);
         hudi_preview_links(open, true);
         assert!(matches!(
             fact(page(open, "overview"), "Snapshot"),
@@ -292,7 +292,7 @@ fn raw(open: &OpenDocumentResultV1, reason: &str) {
     assert!(
         matches!(fact(page(open, "overview"), "Frozen COW recipe"), Value::Absent { reason: actual } if actual.contains(reason))
     );
-    assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
+    hudi_query_hints(open, false);
     hudi_preview_links(open, false);
 }
 fn recover(

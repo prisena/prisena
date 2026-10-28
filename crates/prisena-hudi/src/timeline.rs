@@ -478,6 +478,41 @@ pub fn inspect_timeline_names<'a, E>(
     })
 }
 
+/// One name's declaration, read again without allocating: the same per-name
+/// checks and parser [`inspect_timeline_names`] applies to each name of a
+/// listing, under `limits`. It applies no listing-wide check (entry count or
+/// total name bytes), so it re-reads a name a listing already admitted. An
+/// error names source ordinal 0.
+pub fn timeline_name_declaration<'a>(
+    profile: TimelineProfile,
+    name: &'a str,
+    limits: &TimelineLimits,
+) -> Result<TimelineNameDeclaration<'a>, TimelineError<Infallible>> {
+    validate_limits(limits)?;
+    let mut meter = Meter {
+        checkpoint: || Ok::<(), Infallible>(()),
+        work: 0,
+        max_work: limits.max_work_units,
+    };
+    meter.charge(1, 0)?;
+    if name.len() > limits.max_name_bytes {
+        return Err(limit(TimelineLimitAxis::NameBytes, Some(0)));
+    }
+    if name.is_empty() {
+        return Err(name_error(0, 0, TimelineNameFailure::EmptyBasename));
+    }
+    if matches!(name, "." | "..") {
+        return Err(name_error(0, 0, TimelineNameFailure::PathSyntax));
+    }
+    for (offset, byte) in name.bytes().enumerate() {
+        meter.charge(1, 0)?;
+        if matches!(byte, b'/' | b'\\' | 0) {
+            return Err(name_error(0, offset, TimelineNameFailure::PathSyntax));
+        }
+    }
+    parse_name(profile, name, 0, limits, &mut meter)
+}
+
 fn validate_limits<E>(limits: &TimelineLimits) -> Result<(), TimelineError<E>> {
     if limits.valid() {
         Ok(())

@@ -94,7 +94,7 @@ fn driver(plugin: &str) -> Driver {
             // the real provider; commit row declarations are not the result.
             rows: 4,
             open: "hudi.open.v1",
-            query_tables: &[],
+            query_tables: &["timeline", "properties", "files"],
             cases: vec![
                 case("hudi.physical.v1", LiveRead, hudi_held_footer),
                 case("hudi.preview.v1", LiveRead, hudi_rows),
@@ -2536,3 +2536,8 @@ mod hudi_local_callback_tests;
 #[cfg(feature = "plugin-hudi")]
 #[path = "hudi_footer_host_tests.rs"]
 mod hudi_footer_host_tests;
+
+// The retained capture as SQL tables beside `data` (ADR-0234).
+#[cfg(all(feature = "plugin-hudi", feature = "query"))]
+#[path = "hudi_metadata_table_tests.rs"]
+mod hudi_metadata_table_tests;
