@@ -133,3 +133,41 @@ actual bounded directory/check operations, private service-only Reader delivery,
 confinement, range/final fences and Parquet Open/Preview/read-only SQL remain
 subsequent application increments. Existing stopped validation remains stopped;
 this source selection and finite normal run waive none of those gates.
+
+## Concrete caller adoption gap: Kerberos-owner payment
+
+Subsequent concrete Host wiring identified a static quote incompatibility before
+activation. The source guide's selected Kerberos-owner sublimit is **16 MiB in
+total**, also retained for each reading Job by HDFS Reader. The current provider
+reserves all 16 MiB as `HostAcquisition._working_payment` before acquisition and
+retains it throughout `run(&mut self)`. It then separately reserves nonzero
+`ServiceCollection` backing and each checked service's ticket/key/overhead owner.
+Thus those simultaneous payments cannot fit that 16 MiB total; the adapter's
+separate 256 KiB preparation payment requires explicit outer accounting too.
+
+This is a source-proven incompatibility of the current quotes, not evidence that
+the actual peak working set necessarily exceeds 16 MiB. The normal fixture's
+funding does not establish that application sublimit. Native acquisition must
+remain disabled until a reviewed phase/overlap ownership proof and payment
+implementation satisfy the original limit. Do not reinterpret the limit as
+working-only, omit escaped-output payments, or lower the current quote without
+justification. The provider source and numerical policy are unchanged in this
+increment; this recorded gap remains required follow-up work.
+
+## Later main integration
+
+Source `73b046b7f784b6c814cdd1f1e91eb37096104dff` merges main `17e29a53`:
+Hudi held-footer pages and the alignment-plan status. Only CHANGELOG conflicted,
+and both entries were retained. Auth, contract, provider, root manifest and
+selected macOS/Linux auth-only package/feature trees are unchanged. All 831 lock
+identities remain; the only new edge is Hudi → existing shared footer leaf.
+Among the 182 frozen runtime bindings, only the complete root lock changes.
+Use the recorded `e61c0c08` checkout to reconstruct the original exact runtime
+cohort; neither its source index nor its receipt is rewritten for the later lock.
+
+Integrated checks pass: 3,052 ordinary workspace Rust tests (32 ignored), strict
+workspace Clippy, frontend build, the 18 affected Hudi/selection tests (189
+assertions), generated wire/plugins, both Host target graphs, format and diff.
+The actual Linux normal run and source-only assembly above retain their original
+source/artifact bindings. No new native bridge/access or runtime acceptance is
+inferred from this main integration.

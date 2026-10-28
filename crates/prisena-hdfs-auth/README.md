@@ -68,6 +68,14 @@ The module does not grant a no-KDC sandbox, full secret erasure or account-zero
 claim. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md) and
 [HDFS Reader](../../docs/HDFS_READER.md) own those application boundaries.
 
+The current provider's full 16 MiB Working payment overlaps separately paid
+service outputs. It therefore does not yet fit the application's **16 MiB total
+Kerberos-owner sublimit**, even though the separate normal fixture succeeds.
+Concrete native acquisition stays disabled until the original total is satisfied
+by a reviewed phase/overlap payment model. No cap increase or unproved quote
+reduction is authorized by this library increment. The verification record below
+tracks this source-identified adoption gap.
+
 ## Source and compile gates
 
 The independent `checks/` workspace has its own locked graph and controlled
