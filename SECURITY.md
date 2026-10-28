@@ -126,6 +126,17 @@ native profile/FD/process proof is pending; compilation does not verify those OS
 properties. No application HDFS action or Tauri capability is enabled. See the
 [staged verification](docs/research/hdfs-reader-foundation-verification-20261029.md).
 
+The staged service-only capsule has full allocation-free frame/member/identity/
+ticket preflight before any credential import, and concrete original-account
+Host encoding. Receiver owner and one-use slot bind original correlation, nonce
+and local deadline; buffers/credentials retire before their original payments.
+ReaderFunding has no native implementation, so it cannot create a fresh local
+aggregate or claim shared enforcement. This code delivers neither TGT/keytab nor
+a complete source authorization envelope, and is uncalled by startup/app actions.
+The controlled provider source change has no inherited complete Working/caller
+proof. Actual private FD, confinement/current authority, cross-role/native/source
+and application qualification remain open.
+
 Reader confinement is selected, not verified: bounded non-secret endpoint bootstrap, numeric NN/DN TCP-only profile, post-confinement role Hello, then private secret delivery; no DNS/UDP/auth-file/extension/scratch grant or caller library path. The actual ordinary remote Format Worker keeps its broad S3 IP/mDNS permission, so no-KDC OS denial is a required Reader-role proof, not a claim about every app process or delivered-byte egress. A single shared HDFS controller must cover Readers, Host preparation/discovery and Format Worker HDFS aliases within four Readers, 256 MiB, four NN channels, eight DN attempts, 32 queued operations and 64 tasks, preserving smaller per-Job caps/headroom. Final NN/control drain and native retirement must precede actual Host-confirmed Reader exit/reap/copy cleanup and the Host-only publication receipt; value last-Drop and actual account-zero remain separate. EOF/timers/`done` are not reap or erasure proof. Actual Rust provider/source/feature/platform-runtime closure and Reader/Host loss, orphan refusal and all-outcome drain remain activation gates; earlier system Kerberos/MIT helpers are historical only. Existing Format Worker epochs, four lanes, build identity, Sessions and Tauri permissions are unchanged.
 
 The first cohort requires an operator-installed and inventoried controlled Hadoop 3.5.0 DataNode build. The [finite experiment](docs/research/hdfs-service-ticket-gss-verification-20261027.md) used a GSS-only DN receive path; no DIGEST/GSS mixed-client support or ordinary-client-to-patched-DN execution was proved. Its stock control was Rust-client-to-stock-DN. The shared-client/upgrade/rollback matrix is unrun, and one-DN evidence does not certify multiple DNs. This policy authorizes no real-production deployment, cluster administration or data mutation.

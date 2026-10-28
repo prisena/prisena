@@ -1,23 +1,121 @@
 {
-  "schema": "prisena-krb5-host-working-source-verification-v1",
+  "schema": "prisena-krb5-service-capsule-msrv-source-verification-v1",
   "date": "2026-10-29",
-  "parentInventorySha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab",
-  "parentPatchSha256": "7957d8ee29702dadfc64f0ca35ef670c1e0cf9be5fbb27ca37cd85758fac1520",
-  "refreshedFinalBoundSha256": "97bc62ec8994c106fd601f060ab618c323e3dea8e2234ca36726c30545c11b72",
-  "refreshedSourceIndexSha256": "a5edb7c7805bccdd26a930fcaf3ba77519e787b82da0015a5fd2f8ddd5f151c7",
-  "refreshedFinalSourceIndexSha256": "d80c1affaf34310793f44800b30491634c29153c17fca1d9c920ef649d4198c6",
-  "sourceAndCodegenScope": "Exact frozen macOS Apple Silicon numeric Host/KdcIo/v2 ledger source; production shipping and diagnostic emission are distinct.",
-  "workingUpperBytes": 10473545,
-  "workingQuoteBytes": 10485760,
-  "originalTotalBytes": 16777216,
-  "installedSourceAndRuntimeRecord": "docs/research/hdfs-kerberos-owner-budget-verification-20261029.md",
-  "notRun": [
-    "upstream tests/examples",
-    "authentication",
-    "network",
-    "Docker client",
-    "native application",
-    "stopped fault/replay/tamper/stress/sanitizer"
+  "revision": "v8",
+  "status": "reviewed finiteMSRV source correction and proposed complete source refreeze; current full strict/codegen/native cohort still pending",
+  "archive": {
+    "version": "1.0.0",
+    "bytes": 516135,
+    "sha256": "88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09",
+    "publishedFiles": 143
+  },
+  "historicalV6": {
+    "git": "f9f2847197240327ef70702e81594b80adc68772",
+    "inventorySha256": "2e8fcae49b2c8f9de53926e43eb10baa9005f60e22deacecdf481191857594ca",
+    "patchSha256": "5d70c58b3a054f9b5aca31b4027d87396aae489f37b14b2d5d87a088815715e9",
+    "sourceGuideSha256": "5ccd73833a203f48a70ae251a215e6bed29bf500070b8545ae8ee299eb00ab16",
+    "verificationSha256": "460659ecbe7a7478f69632e0708e3174c161a7be496ca0527d6a6e772ae8f99b",
+    "historicalBoundFileSha256": "00435b38c8cffca573b4871da8018e90d3a50cc85817a75dcb97888ea22c017a",
+    "historicalOnly": true,
+    "workingProof": "https://github.com/prisena/prisena/blob/f9f2847197240327ef70702e81594b80adc68772/spikes/hdfs-pure-rust-client/host-working-proof/README.md",
+    "owningRecord": "https://github.com/prisena/prisena/blob/f9f2847197240327ef70702e81594b80adc68772/docs/research/hdfs-kerberos-owner-budget-verification-20261029.md",
+    "newCurrentCallerInheritsProof": false
+  },
+  "parentV7": {
+    "sourceInventorySha256": "186e467d6ffe61478b5829da6e94f8a2a97240161423d3f5f28baf3df6c95086",
+    "completePatchSha256": "96c30b5a770d90d8b7f36749915eb867e666dd2bc47fd8ad337bae624abcebf0",
+    "frozenSourceRefreezeIndexSha256": "f483132e3ad597daa37f59bb26aab38396ee15051033c902adec83f6d8b34f8c",
+    "properMsrvFailedGateIndexSha256": "2813140947de7ac6fda286f35871ba6d7bd312d3269c0d2d14fe7bd4f5ba3c21",
+    "actualRootProductionCheckExit": 0,
+    "actualFullProviderClippyDriverExit": 1,
+    "providerPackageRustVersion": "1.85",
+    "incompatibleMsrvErrors": 10,
+    "failedLogSha256": "e90f426daca205146645ac4196ca5aacdef54b2730833aa3d0885e89e68e64ff",
+    "oldStrictZeroQualifiesThisCurrentMsrvEnvironment": false
+  },
+  "serviceCapsuleSurface": {
+    "productionFile": "src/checked.rs",
+    "borrowedServiceParts": "one immutable checked service owner; no owning secret copy, Credentials, TGT or keytab",
+    "preflight": "allocation-free existing whole-input checked import validation; import reuses it before original copies",
+    "dependencyVersionFeaturesOrMemberChanges": false,
+    "validationBodyEquivalent": true,
+    "ownedCopyBodyEquivalent": true,
+    "bodyEquivalenceRecordSha256": "0ea8a211cc96b0bf0b0f2cea9fa45768bf5cab41f61c49dfce675552d967215a"
+  },
+  "historicalV7ServiceCapsuleProjectCompile": {
+    "rootSnapshotHead": "b861676fe0b57cf6910de51b0fcc10d395aa854f",
+    "compileIndexSha256": "d5efae2c03dafc2344e8504db8244b03f34b608b1e74bdfd8d7feb9eecedf306",
+    "exactReviewedProductionCodeUnchanged": true,
+    "rust": "1.98.1",
+    "offlineLockedLibCheckExit": 0,
+    "strictProjectClippyExit": 0,
+    "selectedPackages": [
+      "prisena-core",
+      "prisena-hdfs-auth",
+      "prisena-format-plugin-contract"
+    ],
+    "providerWasCompiledDependency": true,
+    "providerExplicitStrictDriverQualified": false,
+    "newMetadataRefreezeCompiled": false
+  },
+  "msrvCorrection": {
+    "declaredRustVersionUnchanged": "1.85",
+    "editionUnchanged": "2024",
+    "reportedItems": 10,
+    "productionFiles": [
+      "src/kdf.rs",
+      "src/md5.rs",
+      "src/nfold.rs",
+      "src/pac.rs",
+      "src/profile.rs"
+    ],
+    "changes": [
+      "fixed positive-divisor remainder predicates",
+      "same complete fixed-width chunk iteration via chunks_exact/chunks_exact_mut",
+      "same indexed little-endian octets",
+      "infallible per-exact-chunk TryFrom restores mutable fixed-array reference"
+    ],
+    "algorithmIoFallbackAuthorityOrQuoteChanges": false,
+    "manifestDependencyFeatureMemberChanges": false,
+    "lintSuppression": false,
+    "originalTestsAndAllUnauthorizedProfileBytesUnchanged": true,
+    "newCodegenLayoutInherited": false
+  },
+  "independentV8SourceReview": {
+    "recordSha256": "67f949b36b0f24126f31682ac03693d2cb009dfd74772a7a0bcb17b5137020e9",
+    "sourceIndexSha256": "0b15b85f150a05645388bc6cdeeff3e254874ec394c0f39b61568b72cd6ce5b2",
+    "eightIndexSha256": "df3d5b464f54c0d72c8c5c03dc669eaf8df646aa46557d16b1c4e762f70287f0",
+    "profileIndexSha256": "3cb140226db939078586d4e122dce296091d5f3db19ce87a71035bd249028de1",
+    "result": "no P1/P2 in all10 authorized edits; finite source-only review; no compile/full qualification"
+  },
+  "unchangedCeilings": {
+    "maintainedSourceCohortBytes": 8388608,
+    "workingQuoteBytes": 10485760,
+    "kerberosTotalBytes": 16777216,
+    "jobTotalBytes": 134217728,
+    "aggregateTotalBytes": 268435456,
+    "theseValuesAreNotNewQualification": true
+  },
+  "currentV8CompileAndStrict": {
+    "cargoOrCompilerRun": false,
+    "fullRust185BuildRun": false,
+    "properMsrvFullProviderStrictPending": true,
+    "newCompleteWorkingLayoutArtifactCohortQualified": false
+  },
+  "sourceVerifier": "unchanged verify-source.py checks complete archive bytes/modes/path inventory and exact full patch; actual result belongs to external frozen handoff",
+  "pending": [
+    "actual current production Core/Auth/provider check",
+    "actual full-provider strict clippy-driver with true package MSRV/no cap-lints",
+    "new complete source/layout/features/artifact codegen cohort",
+    "actual Host-controlled cross-role Reader funding and privateFD/confinement/current native authority/source/final fences",
+    "native Parquet/Preview/SQL/application acceptance"
   ],
-  "sourceVerifier": "Run verify-source.py against the exact original archive; actual result is recorded by the owning application gate."
+  "notRun": [
+    "Cargo/Rust compilation or strict replay in v8refreeze",
+    "fullRust1.85 build",
+    "upstream tests/examples",
+    "legacy algorithm execution",
+    "authentication/runtime/network/Docker/native application",
+    "stopped fault/replay/tamper/stress/sanitizer workloads"
+  ]
 }

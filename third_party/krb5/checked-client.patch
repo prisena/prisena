@@ -312,75 +312,82 @@
 +}
 --- /dev/null
 +++ b/README.prisena.md
-@@ -0,0 +1,68 @@
-+# Controlled pure Rust provider — bounded Host acquisition v6
+@@ -0,0 +1,75 @@
++# Controlled pure Rust provider — service capsule and MSRV correction v8
 +
-+This maintained source retains the complete published krb5 1.0.0 archive,
-+original manifests/licenses and opaque upstream tests/testdata. The prior v5
-+guide, verification, inventory and exact patch remain under `history/v5/`.
-+The root dependency version/features and existing checked cryptographic policy
-+are unchanged; this is a controlled implementation correction under ADR-0232.
++The complete published krb5 1.0.0 archive of 143 files, original manifests/licenses,
++opaque tests/testdata and existing histories remain intact. The maintained
++manifest still declares Rust 1.85/edition 2024; versions, dependencies, features,
++members and security policy are unchanged. No recursive v6/v7 history patch copy
++is added.
 +
-+## Correct the internal workspace quote without changing the total
++## Service-only surface and finite MSRV correction
 +
-+The previous full 16 MiB Working payment left no room for independently paid
-+service output inside the selected 16 MiB Kerberos-owner total. v6 reserves
-+10 MiB Working, based on the complete frozen source/layout calculation in
-+`HOST_WORKING_BOUND.prisena.json`: 10,473,545 bytes, with 12,215 bytes rounding
-+headroom. The internal 4 MiB draft was never adopted and is superseded by this
-+complete calculation. The original total stays 16 MiB.
++The v7 service-only surface remains: checked preflight reuses the original whole
++borrowed validation without allocation, and service_parts borrows only one
++immutable checked service owner's fields. Import still copies only after full
++validation. Neither method exposes raw Credentials, TGT, keytab, profile/cache,
++KDC, resolver or an owning secret copy. Every delivery/import/context owner still
++needs its original payment through actual retirement.
 +
-+The refreshed actual numeric Host/KdcIo/v2 ledger source was compiled with the
-+ordinary Rust 1.98.1 production path. The complete returned run future is 3,584
-+bytes. Separate diagnostic LLVM emission disabled shared generics to expose
-+helper bodies; it is analysis, not a shipping compiler setting. The mechanical
-+fixed-value over-sum covers 11,413 actual production definitions, including
-+inline/shared helpers, the exact shipping core/alloc/std modules, bounded wire
-+recursion and selected formatting reentry. All retained heap/wrapper rows,
-+external crypto/chrono and the final callback/zeroize supplement remain added.
-+It deliberately overcounts unused functions/objects. It is not machine stack,
-+allocator usable-size, actual measured live heap or RSS evidence.
++The actual v7 full-provider strict-driver replay preserved the true provider
++package MSRV 1.85 and failed ten incompatible_msrv items: is_multiple_of required
++1.87 and array as_chunks/as_chunks_mut required 1.88. Old strict zero results did
++not establish qualification under this current MSRV-preserving environment;
++they are not reinterpreted as passing it. v7 actual Core/Auth/provider production
++check0 remains a separate fact.
 +
-+Compile-time gates reject incompatible 64-bit container, private owner, permit,
-+reply/member and complete future layouts. They do not qualify arbitrary custom
-+HostIo/HostFunding implementations. Actual caller/controller/IO buffers retain
-+their original payments. Service members and collection backing stay separately
-+paid through final release. Even permitted field maxima can be refused by the
-+original aggregate, total, deadline or remaining headroom. GSS context creation
-+needs its own original payment after genuine acquisition/IO retirement.
++v8 changes only those ten reported production items. Fixed positive divisor
++predicates use equivalent remainder checks. Complete chunk iteration uses
++chunks_exact/chunks_exact_mut, preserving width, order and discarded remainder;
++SID decoding spells the same four indexed octets. Two actual active production
++profile spans use an infallible conversion from each exact mutable chunk to the
++original mutable fixed-array reference before existing crypto operations.
++Conversion uses a fixed invariant message; exact chunk size makes failure
++unreachable. Existing crypto call order, byte access, mutable array type and all
++other profile bytes are unchanged. No algorithm, IO, fallback, accepted input,
++allocation quote, lint suppression or manifest floor was changed.
 +
-+Two selected AS tracing calls are disabled only for the Host-acquisition feature,
-+preventing an arbitrary subscriber from allocating/retaining outside the quote.
-+Fixed diagnostics are retained. A nested INTEGER guard is equivalently collapsed
-+for actual strict Clippy. The full production-only provider lint additionally normalizes 20 existing
-+warnings: equivalent let chains, divisibility checks and fixed chunk iterators.
-+Two mutable iterators retain iter_mut; typed four-byte copies and the redundant
-+whole-block conversion preserve exactly the prior bytes and call order. This
-+changes no algorithm or selected authority, including unused legacy modules.
-+No protocol admission, identity, encryption/key role,
-+nonce, validity, source, cancel or fallback rule is loosened.
++The finite independent source review and full archive/inventory/exact-patch
++refreeze are source evidence. A fresh actual provider strict-driver replay with
++correct package metadata, current production checks and new complete
++source/layout/features/artifact qualification remain required. Whole-file
++formatting/tests were not used; production prefix and narrowly authorized active
++production fragment projections avoid original test semantics. No source-level
++equivalence or old field quote establishes unchanged codegen/layout.
 +
-+## Caller retirement and gates
++## Historical evidence and unchanged ceilings
 +
-+The frozen concrete caller fixes Darwin lazy Mutex backing: it prepays and warms
-+the backend before alias publication. Its private AccountArc releases actual
-+Arc backing and Mutex backend before returning control credits; a persistent
-+global 71-byte baseline is explicitly distinct from operation zero. That caller
-+source and its actual producer/native acceptance must still be integrated and
-+qualified independently. This provider does not implement actual stop/join by
-+dropping a future or issuing a timer receipt.
++Immutable v6 is
++[f9f2847197240327ef70702e81594b80adc68772](https://github.com/prisena/prisena/tree/f9f2847197240327ef70702e81594b80adc68772/third_party/krb5),
++with its published
++[Host Working proof](https://github.com/prisena/prisena/blob/f9f2847197240327ef70702e81594b80adc68772/spikes/hdfs-pure-rust-client/host-working-proof/README.md)
++and
++[owning verification record](https://github.com/prisena/prisena/blob/f9f2847197240327ef70702e81594b80adc68772/docs/research/hdfs-kerberos-owner-budget-verification-20261029.md).
++Existing histories and HOST_WORKING_BOUND.prisena.json remain byte-for-byte
++unchanged and historical. Neither v3/v6 Mac proof nor old Linux normal results
++qualify the new service APIs, changed import/iterator/conversion codegen, current
++caller/account or new export/import/error/drop/root-future cohort.
 +
-+`VERIFICATION.prisena.json` binds the source-study identities. The owning
-+application record `docs/research/hdfs-kerberos-owner-budget-verification-20261029.md`
-+records actual installed-source gates and any later normal runtime. A Cargo
-+dependency reporting Fresh is not provider lint proof: record an actual strict
-+Clippy-driver dispatch. Production checks never execute original upstream
-+tests/examples or the stopped authentication/fault workloads.
++Working remains 10 MiB within the unchanged 16 MiB Kerberos-owner total;
++Job/aggregate remain 128/256 MiB, and the complete maintained source ceiling stays
++8 MiB. Retaining a quote does not prove v8 coverage. Original caller config,
++keytab/reply/crypto IO/task/control/native owners and all simultaneous copies and
++aliases remain in their original dimensions, paid before ownership and retained
++through actual release. Requested layouts are not allocator usable size,
++machine stack, kernel memory or RSS. Field maxima may refuse earlier.
 +
-+No application HDFS action, credential delivery, Reader confinement, negotiated
-+security/source matrix, native import/Parquet/SQL or release support is enabled
-+by this source correction. Linux/Docker results retain their own cohort and do
-+not inherit this macOS caller-layout proof.
++VERIFICATION.prisena.json binds current source/refreeze/review facts and the
++preserved failed v7 invocation. The unchanged verify-source.py checks the exact
++archive, complete file/mode inventory and full patch; its pass is not adoption.
++Actual Host-controlled cross-process Reader debit, current native authority,
++private-FD/SCM_RIGHTS delivery, confinement, original witness/access-vector source
++and final fences, IO stop/join/reap and last-alias/account retirement remain
++separately unimplemented/unqualified. ReaderFunding has no implementation;
++a Reader-local account or successful callback cannot replace the original
++partition. No native browse/Parquet/Preview/SQL, auth/network/Docker, application
++activation or distribution acceptance follows. Original tests/examples and
++stopped fault/replay/tamper/stress/sanitizer workloads remain unrun.
 --- /dev/null
 +++ b/RNG_SOURCE.prisena.json
 @@ -0,0 +1,64 @@
@@ -450,29 +457,127 @@
 +}
 --- /dev/null
 +++ b/VERIFICATION.prisena.json
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,121 @@
 +{
-+  "schema": "prisena-krb5-host-working-source-verification-v1",
++  "schema": "prisena-krb5-service-capsule-msrv-source-verification-v1",
 +  "date": "2026-10-29",
-+  "parentInventorySha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab",
-+  "parentPatchSha256": "7957d8ee29702dadfc64f0ca35ef670c1e0cf9be5fbb27ca37cd85758fac1520",
-+  "refreshedFinalBoundSha256": "97bc62ec8994c106fd601f060ab618c323e3dea8e2234ca36726c30545c11b72",
-+  "refreshedSourceIndexSha256": "a5edb7c7805bccdd26a930fcaf3ba77519e787b82da0015a5fd2f8ddd5f151c7",
-+  "refreshedFinalSourceIndexSha256": "d80c1affaf34310793f44800b30491634c29153c17fca1d9c920ef649d4198c6",
-+  "sourceAndCodegenScope": "Exact frozen macOS Apple Silicon numeric Host/KdcIo/v2 ledger source; production shipping and diagnostic emission are distinct.",
-+  "workingUpperBytes": 10473545,
-+  "workingQuoteBytes": 10485760,
-+  "originalTotalBytes": 16777216,
-+  "installedSourceAndRuntimeRecord": "docs/research/hdfs-kerberos-owner-budget-verification-20261029.md",
-+  "notRun": [
-+    "upstream tests/examples",
-+    "authentication",
-+    "network",
-+    "Docker client",
-+    "native application",
-+    "stopped fault/replay/tamper/stress/sanitizer"
++  "revision": "v8",
++  "status": "reviewed finiteMSRV source correction and proposed complete source refreeze; current full strict/codegen/native cohort still pending",
++  "archive": {
++    "version": "1.0.0",
++    "bytes": 516135,
++    "sha256": "88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09",
++    "publishedFiles": 143
++  },
++  "historicalV6": {
++    "git": "f9f2847197240327ef70702e81594b80adc68772",
++    "inventorySha256": "2e8fcae49b2c8f9de53926e43eb10baa9005f60e22deacecdf481191857594ca",
++    "patchSha256": "5d70c58b3a054f9b5aca31b4027d87396aae489f37b14b2d5d87a088815715e9",
++    "sourceGuideSha256": "5ccd73833a203f48a70ae251a215e6bed29bf500070b8545ae8ee299eb00ab16",
++    "verificationSha256": "460659ecbe7a7478f69632e0708e3174c161a7be496ca0527d6a6e772ae8f99b",
++    "historicalBoundFileSha256": "00435b38c8cffca573b4871da8018e90d3a50cc85817a75dcb97888ea22c017a",
++    "historicalOnly": true,
++    "workingProof": "https://github.com/prisena/prisena/blob/f9f2847197240327ef70702e81594b80adc68772/spikes/hdfs-pure-rust-client/host-working-proof/README.md",
++    "owningRecord": "https://github.com/prisena/prisena/blob/f9f2847197240327ef70702e81594b80adc68772/docs/research/hdfs-kerberos-owner-budget-verification-20261029.md",
++    "newCurrentCallerInheritsProof": false
++  },
++  "parentV7": {
++    "sourceInventorySha256": "186e467d6ffe61478b5829da6e94f8a2a97240161423d3f5f28baf3df6c95086",
++    "completePatchSha256": "96c30b5a770d90d8b7f36749915eb867e666dd2bc47fd8ad337bae624abcebf0",
++    "frozenSourceRefreezeIndexSha256": "f483132e3ad597daa37f59bb26aab38396ee15051033c902adec83f6d8b34f8c",
++    "properMsrvFailedGateIndexSha256": "2813140947de7ac6fda286f35871ba6d7bd312d3269c0d2d14fe7bd4f5ba3c21",
++    "actualRootProductionCheckExit": 0,
++    "actualFullProviderClippyDriverExit": 1,
++    "providerPackageRustVersion": "1.85",
++    "incompatibleMsrvErrors": 10,
++    "failedLogSha256": "e90f426daca205146645ac4196ca5aacdef54b2730833aa3d0885e89e68e64ff",
++    "oldStrictZeroQualifiesThisCurrentMsrvEnvironment": false
++  },
++  "serviceCapsuleSurface": {
++    "productionFile": "src/checked.rs",
++    "borrowedServiceParts": "one immutable checked service owner; no owning secret copy, Credentials, TGT or keytab",
++    "preflight": "allocation-free existing whole-input checked import validation; import reuses it before original copies",
++    "dependencyVersionFeaturesOrMemberChanges": false,
++    "validationBodyEquivalent": true,
++    "ownedCopyBodyEquivalent": true,
++    "bodyEquivalenceRecordSha256": "0ea8a211cc96b0bf0b0f2cea9fa45768bf5cab41f61c49dfce675552d967215a"
++  },
++  "historicalV7ServiceCapsuleProjectCompile": {
++    "rootSnapshotHead": "b861676fe0b57cf6910de51b0fcc10d395aa854f",
++    "compileIndexSha256": "d5efae2c03dafc2344e8504db8244b03f34b608b1e74bdfd8d7feb9eecedf306",
++    "exactReviewedProductionCodeUnchanged": true,
++    "rust": "1.98.1",
++    "offlineLockedLibCheckExit": 0,
++    "strictProjectClippyExit": 0,
++    "selectedPackages": [
++      "prisena-core",
++      "prisena-hdfs-auth",
++      "prisena-format-plugin-contract"
++    ],
++    "providerWasCompiledDependency": true,
++    "providerExplicitStrictDriverQualified": false,
++    "newMetadataRefreezeCompiled": false
++  },
++  "msrvCorrection": {
++    "declaredRustVersionUnchanged": "1.85",
++    "editionUnchanged": "2024",
++    "reportedItems": 10,
++    "productionFiles": [
++      "src/kdf.rs",
++      "src/md5.rs",
++      "src/nfold.rs",
++      "src/pac.rs",
++      "src/profile.rs"
++    ],
++    "changes": [
++      "fixed positive-divisor remainder predicates",
++      "same complete fixed-width chunk iteration via chunks_exact/chunks_exact_mut",
++      "same indexed little-endian octets",
++      "infallible per-exact-chunk TryFrom restores mutable fixed-array reference"
++    ],
++    "algorithmIoFallbackAuthorityOrQuoteChanges": false,
++    "manifestDependencyFeatureMemberChanges": false,
++    "lintSuppression": false,
++    "originalTestsAndAllUnauthorizedProfileBytesUnchanged": true,
++    "newCodegenLayoutInherited": false
++  },
++  "independentV8SourceReview": {
++    "recordSha256": "67f949b36b0f24126f31682ac03693d2cb009dfd74772a7a0bcb17b5137020e9",
++    "sourceIndexSha256": "0b15b85f150a05645388bc6cdeeff3e254874ec394c0f39b61568b72cd6ce5b2",
++    "eightIndexSha256": "df3d5b464f54c0d72c8c5c03dc669eaf8df646aa46557d16b1c4e762f70287f0",
++    "profileIndexSha256": "3cb140226db939078586d4e122dce296091d5f3db19ce87a71035bd249028de1",
++    "result": "no P1/P2 in all10 authorized edits; finite source-only review; no compile/full qualification"
++  },
++  "unchangedCeilings": {
++    "maintainedSourceCohortBytes": 8388608,
++    "workingQuoteBytes": 10485760,
++    "kerberosTotalBytes": 16777216,
++    "jobTotalBytes": 134217728,
++    "aggregateTotalBytes": 268435456,
++    "theseValuesAreNotNewQualification": true
++  },
++  "currentV8CompileAndStrict": {
++    "cargoOrCompilerRun": false,
++    "fullRust185BuildRun": false,
++    "properMsrvFullProviderStrictPending": true,
++    "newCompleteWorkingLayoutArtifactCohortQualified": false
++  },
++  "sourceVerifier": "unchanged verify-source.py checks complete archive bytes/modes/path inventory and exact full patch; actual result belongs to external frozen handoff",
++  "pending": [
++    "actual current production Core/Auth/provider check",
++    "actual full-provider strict clippy-driver with true package MSRV/no cap-lints",
++    "new complete source/layout/features/artifact codegen cohort",
++    "actual Host-controlled cross-role Reader funding and privateFD/confinement/current native authority/source/final fences",
++    "native Parquet/Preview/SQL/application acceptance"
 +  ],
-+  "sourceVerifier": "Run verify-source.py against the exact original archive; actual result is recorded by the owning application gate."
++  "notRun": [
++    "Cargo/Rust compilation or strict replay in v8refreeze",
++    "fullRust1.85 build",
++    "upstream tests/examples",
++    "legacy algorithm execution",
++    "authentication/runtime/network/Docker/native application",
++    "stopped fault/replay/tamper/stress/sanitizer workloads"
++  ]
 +}
 --- /dev/null
 +++ b/checks/Cargo.lock
@@ -39131,7 +39236,7 @@
              principal,
 --- /dev/null
 +++ b/src/checked.rs
-@@ -0,0 +1,472 @@
+@@ -0,0 +1,505 @@
 +//! Prisena's finite, service-only credential import and initiator boundary.
 +//!
 +//! The caller must authenticate and authorize the supplied Host/KDC metadata.
@@ -39282,6 +39387,34 @@
 +        expected_service: &Principal,
 +        now: CheckedTime,
 +    ) -> Result<Self> {
++        Self::preflight(&parts, expected_client, expected_service, now)?;
++        // No secret copy occurs before all complete-input and policy checks.
++        let session_key =
++            Key::new(ENCTYPE, parts.session_key.to_vec()).map_err(|_| CheckedError::Algorithm)?;
++        let mut ticket = Zeroizing::new(parts.ticket.to_vec());
++        let credentials = Credentials {
++            client: parts.client.clone(),
++            server: parts.service.clone(),
++            session_key,
++            ticket: core::mem::take(&mut *ticket),
++            ticket_enctype: ENCTYPE,
++            flags: parts.flags,
++            authtime: parts.authtime,
++            starttime: parts.starttime,
++            endtime: parts.endtime,
++            renew_till: None,
++        };
++        Ok(Self { credentials })
++    }
++    /// Allocation-free complete validation for a finite service-only supply.
++    /// Native callers preflight every member before any import materialization.
++    /// This authenticates neither caller authority nor supplied issuer metadata.
++    pub fn preflight(
++        parts: &ServiceCredentialParts<'_>,
++        expected_client: &Principal,
++        expected_service: &Principal,
++        now: CheckedTime,
++    ) -> Result<()> {
 +        principal_shape(parts.client)?;
 +        principal_shape(parts.service)?;
 +        principal_shape(expected_client)?;
@@ -39318,24 +39451,29 @@
 +        }
 +        validity(parts.authtime, parts.starttime, parts.endtime, now)?;
 +        preflight_ticket(parts.ticket, expected_service)?;
-+        // No secret copy occurs before all complete-input and policy checks.
-+        let session_key =
-+            Key::new(ENCTYPE, parts.session_key.to_vec()).map_err(|_| CheckedError::Algorithm)?;
-+        let mut ticket = Zeroizing::new(parts.ticket.to_vec());
-+        let credentials = Credentials {
-+            client: parts.client.clone(),
-+            server: parts.service.clone(),
-+            session_key,
-+            ticket: core::mem::take(&mut *ticket),
-+            ticket_enctype: ENCTYPE,
-+            flags: parts.flags,
-+            authtime: parts.authtime,
-+            starttime: parts.starttime,
-+            endtime: parts.endtime,
-+            renew_till: None,
-+        };
-+        Ok(Self { credentials })
++        Ok(())
 +    }
++
++    /// Borrow only this already checked service's fields for private native
++    /// encoding. The immutable original service owner outlives every span.
++    /// No TGT, raw Credentials, keytab, serialization or ambient acquisition API
++    /// escapes. Consumers separately fund every retained delivery copy.
++    pub fn service_parts(&self) -> ServiceCredentialParts<'_> {
++        ServiceCredentialParts {
++            client: &self.credentials.client,
++            service: &self.credentials.server,
++            ticket: &self.credentials.ticket,
++            ticket_enctype: self.credentials.ticket_enctype,
++            session_key_enctype: self.credentials.session_key.enctype(),
++            session_key: self.credentials.session_key.bytes(),
++            flags: self.credentials.flags,
++            authtime: self.credentials.authtime,
++            starttime: self.credentials.starttime,
++            endtime: self.credentials.endtime,
++            renew_till: self.credentials.renew_till,
++        }
++    }
++
 +    /// Recheck issuer validity before context creation, without refreshing it.
 +    pub fn validate_at(&self, now: CheckedTime) -> Result<()> {
 +        validity(
@@ -41673,17 +41811,6 @@
          let ck = ContextKey::new(key.enctype(), key.bytes())
              .map_err(|e| ClientError::Protocol(e.to_string()))?;
          Ok(PerMessageTokens::new(ck, Role::Initiator, acceptor_subkey))
---- a/src/kdf.rs
-+++ b/src/kdf.rs
-@@ -403,7 +403,7 @@
-     if k_bits == 0 {
-         return Err(KdfError::KLengthZero);
-     }
--    if k_bits % 8 != 0 {
-+    if !k_bits.is_multiple_of(8) {
-         return Err(KdfError::NotWholeOctets(k_bits));
-     }
-     let msg = kdf_message(label, context, k_bits);
 --- a/src/key.rs
 +++ b/src/key.rs
 @@ -9,12 +9,13 @@
@@ -41753,31 +41880,6 @@
  pub mod kadmin; // kadmind's kadm5 RPC protocol: what kadmin does
  mod kdf; // RFC 3961 §5.1 DR/DK, RFC 3962 §4, RFC 8009 §3
  pub mod key;
---- a/src/md5.rs
-+++ b/src/md5.rs
-@@ -30,9 +30,11 @@
-     }
-     msg.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_le_bytes());
- 
--    for block in msg.chunks_exact(64) {
-+    for block in msg.as_chunks::<64>().0 {
-         let m: Vec<u32> = block
--            .chunks_exact(4)
-+            .as_chunks::<4>()
-+            .0
-+            .iter()
-             .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-             .collect();
-         let [mut a, mut b, mut c, mut d] = h;
-@@ -55,7 +57,7 @@
-         h[3] = h[3].wrapping_add(d);
-     }
-     let mut out = [0u8; 16];
--    for (o, w) in out.chunks_exact_mut(4).zip(h) {
-+    for (o, w) in out.as_chunks_mut::<4>().0.iter_mut().zip(h) {
-         o.copy_from_slice(&w.to_le_bytes());
-     }
-     out
 --- a/src/net.rs
 +++ b/src/net.rs
 @@ -15,6 +15,45 @@
@@ -41826,48 +41928,17 @@
      type Udp: Send + Sync;
      type Tcp: Send;
  
---- a/src/nfold.rs
-+++ b/src/nfold.rs
-@@ -66,7 +66,7 @@
- /// nothing.
- pub fn n_fold(input: &[u8], out_bits: usize) -> Vec<u8> {
-     assert!(
--        out_bits > 0 && out_bits % 8 == 0,
-+        out_bits > 0 && out_bits.is_multiple_of(8),
-         "n-fold output length must be a positive multiple of 8 bits, got {out_bits}"
-     );
-     assert!(
 --- a/src/pac.rs
 +++ b/src/pac.rs
-@@ -509,8 +509,10 @@
-         }
+@@ -510,7 +510,7 @@
          let authority = b[2..8].iter().fold(0u64, |a, &x| (a << 8) | x as u64);
          let subs = b[8..len]
--            .chunks_exact(4)
+             .chunks_exact(4)
 -            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
-+            .as_chunks::<4>()
-+            .0
-+            .iter()
-+            .map(|c| u32::from_le_bytes(*c))
++            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
              .collect();
          Ok((
              Sid {
-@@ -820,11 +822,13 @@
- }
- 
- fn utf16(b: &[u8]) -> Result<String> {
--    if b.len() % 2 != 0 {
-+    if !b.len().is_multiple_of(2) {
-         return malformed("UTF-16 string of odd length");
-     }
-     let units: Vec<u16> = b
--        .chunks_exact(2)
-+        .as_chunks::<2>()
-+        .0
-+        .iter()
-         .map(|c| u16::from_le_bytes([c[0], c[1]]))
-         .collect();
-     String::from_utf16(&units).map_err(|_| PacError::Malformed("bad UTF-16".into()))
 --- a/src/profile.rs
 +++ b/src/profile.rs
 @@ -70,6 +70,7 @@
@@ -41889,25 +41960,23 @@
      #[error("unsupported enctype {0} (only AES is supported: 17, 18, 19, 20)")]
      UnsupportedEnctype(i32),
  
-@@ -385,8 +390,7 @@
- 
+@@ -386,7 +391,7 @@
      // Ordinary CBC over every block but the last.
      let mut prev = *iv;
--    for b in buf[..(nb - 1) * BLOCK_SIZE].chunks_exact_mut(BLOCK_SIZE) {
+     for b in buf[..(nb - 1) * BLOCK_SIZE].chunks_exact_mut(BLOCK_SIZE) {
 -        let b: &mut [u8; BLOCK_SIZE] = b.try_into().expect("whole block");
-+    for b in buf[..(nb - 1) * BLOCK_SIZE].as_chunks_mut::<BLOCK_SIZE>().0 {
++        let b: &mut [u8; BLOCK_SIZE] = b.try_into().expect("exact block chunk");
          xor_into(b, &prev);
          cipher.encrypt_block(b);
          prev = *b;
-@@ -446,7 +450,12 @@
+@@ -446,7 +451,11 @@
      // which `ciphertext` still holds.
      let body = (nb - 2) * BLOCK_SIZE;
      cipher.decrypt_blocks(&mut out[..body]);
 -    for (i, b) in out[..body].chunks_exact_mut(BLOCK_SIZE).enumerate() {
 +    for (i, b) in out[..body]
-+        .as_chunks_mut::<BLOCK_SIZE>()
-+        .0
-+        .iter_mut()
++        .chunks_exact_mut(BLOCK_SIZE)
++        .map(|chunk| <&mut [u8; BLOCK_SIZE]>::try_from(chunk).expect("exact block chunk"))
 +        .enumerate()
 +    {
          let prev = match i {

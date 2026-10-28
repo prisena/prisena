@@ -509,10 +509,8 @@ impl Sid {
         }
         let authority = b[2..8].iter().fold(0u64, |a, &x| (a << 8) | x as u64);
         let subs = b[8..len]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| u32::from_le_bytes(*c))
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         Ok((
             Sid {
@@ -822,13 +820,11 @@ impl DelegationInfo {
 }
 
 fn utf16(b: &[u8]) -> Result<String> {
-    if !b.len().is_multiple_of(2) {
+    if b.len() % 2 != 0 {
         return malformed("UTF-16 string of odd length");
     }
     let units: Vec<u16> = b
-        .as_chunks::<2>()
-        .0
-        .iter()
+        .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     String::from_utf16(&units).map_err(|_| PacError::Malformed("bad UTF-16".into()))

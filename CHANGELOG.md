@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an internal bounded service-only Host-to-Reader capsule with full
+  preflight, original Host payment and pure Rust checked import. Its controlled
+  provider borrowed-view/preflight surface is source-refrozen; native Reader
+  funding, private delivery and application activation remain unqualified.
+
 - Add internal same-binary HDFS Reader startup and source-neutral range
   foundations with exact correlation, bounded framing and retained native/process
   ownership. They remain unconnected to app actions, credentials and Parquet;
