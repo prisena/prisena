@@ -69,6 +69,8 @@ enum Catalog {
     Inventory,
     Associations,
 }
+/// The id prefixes of the catalogs' windows, which the Outline nests.
+pub(super) const CATALOG_PREFIXES: [&str; 2] = ["mor-observed", "mor-associated"];
 impl Catalog {
     fn prefix(self) -> &'static str {
         match self {

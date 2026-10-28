@@ -153,6 +153,124 @@ fn original_seven_selections_project_declared_groups_slices_and_observed_invento
     }
 }
 #[test]
+fn the_selected_groups_form_a_partition_group_slice_tree_with_their_own_pages() {
+    for fixture in crate::cow_original_fixtures::ALL {
+        let scope = fixture_scope(fixture.input);
+        let mut document = initial(fixture.input);
+        let (result, peak, _) = crate::test_alloc::measure(|| {
+            append(
+                &mut document,
+                &scope,
+                fixture.input.active.members.len(),
+                |n| original_payload(fixture.input, n),
+                || Ok(()),
+            )
+        });
+        result.unwrap();
+        assert!(peak as u64 <= working_quote().unwrap());
+        let tree = document
+            .outline
+            .iter()
+            .find(|node| node.id == TREE)
+            .unwrap();
+        let partitions = rows(&document, "cow-partitions-").len();
+        assert_eq!(tree.label, "Partitions");
+        assert_eq!(tree.page_id, None);
+        assert_eq!(tree.children.len(), partitions);
+        assert_eq!(tree.count, Some(partitions as u64));
+        let page = |id: &Option<String>| {
+            document
+                .pages
+                .iter()
+                .find(|page| Some(page.id.as_str()) == id.as_deref())
+                .unwrap()
+        };
+        let mut groups = 0;
+        for (ordinal, partition) in tree.children.iter().enumerate() {
+            assert_eq!(partition.count, Some(partition.children.len() as u64));
+            assert_eq!(
+                page(&partition.page_id).id,
+                format!("cow-partition-{ordinal}")
+            );
+            assert_eq!(page(&partition.page_id).kind.as_deref(), Some("Partition"));
+            for group in &partition.children {
+                groups += 1;
+                assert_eq!(page(&group.page_id).kind.as_deref(), Some("File group"));
+                assert_eq!(group.children.len(), 1);
+                // A slice trails under its partition and its file group.
+                let slice = page(&group.children[0].page_id);
+                assert_eq!(slice.kind.as_deref(), Some("File slice"));
+                assert_eq!(
+                    slice
+                        .breadcrumbs
+                        .iter()
+                        .map(|crumb| crumb.label.as_str())
+                        .collect::<Vec<_>>(),
+                    [
+                        "Partitions",
+                        partition.label.as_str(),
+                        group.label.as_str(),
+                        slice.title.as_str()
+                    ]
+                );
+            }
+        }
+        assert_eq!(groups, fixture.expected.len());
+        OpenDocumentResultV1::new(overview(), document)
+            .validate()
+            .unwrap();
+    }
+}
+#[test]
+fn without_room_for_their_pages_the_tree_rows_open_the_evidence_windows() {
+    let fixture = &crate::cow_original_fixtures::ALL[0];
+    let scope = fixture_scope(fixture.input);
+    let CowScope::Frozen(recipe) = &scope else {
+        panic!("the fixture freezes a recipe")
+    };
+    let mut document = initial(fixture.input);
+    // Room for the catalogs, none for a page per partition, group and slice.
+    let catalogs = counts(recipe, fixture.input.active.members.len()).unwrap();
+    while document.pages.len() + catalogs < MAX_DOCUMENT_PAGES {
+        let n = document.pages.len();
+        document
+            .pages
+            .push(page(format!("filler-{n}"), "Filler".into(), Vec::new()));
+    }
+    append(
+        &mut document,
+        &scope,
+        fixture.input.active.members.len(),
+        |n| original_payload(fixture.input, n),
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(
+        !document
+            .pages
+            .iter()
+            .any(|page| page.id.starts_with("cow-partition-"))
+    );
+    let tree = document
+        .outline
+        .iter()
+        .find(|node| node.id == TREE)
+        .unwrap();
+    let partition = &tree.children[0];
+    assert_eq!(partition.page_id.as_deref(), Some("cow-partitions-0"));
+    assert_eq!(
+        partition.children[0].page_id.as_deref(),
+        Some("cow-groups-0")
+    );
+    assert_eq!(
+        partition.children[0].children[0].page_id.as_deref(),
+        Some("cow-slices-0")
+    );
+    OpenDocumentResultV1::new(overview(), document)
+        .validate()
+        .unwrap();
+}
+#[test]
 fn only_declared_partition_tokens_are_used_and_no_directory_partition_types_are_inferred() {
     let fixture = crate::cow_original_fixtures::ALL
         .iter()

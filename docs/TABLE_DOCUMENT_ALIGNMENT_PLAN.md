@@ -68,7 +68,7 @@ Mock beside Parquet.
 | D5 | Structure glyphs | One glyph per concept, shared across formats (ADR-0099, ADR-0103): version or snapshot or instant, manifest list, manifest, data file, partition, file group, file slice, log block, deletion vector, tombstone, history, changelog |
 | D6 | Target marks | Pictorial marks under fresh ids (ADR-0106). Paimon may redraw its V1 LSM-step silhouette under a new id; Delta and Iceberg avoid a filled stepped triangle. Specimens go to the owner as an artifact before merge |
 | D7 | Data-file drill-down | A shared footer-level builder in a new leaf crate. It turns `FooterEvidence` into data file → Row Groups → Row Group → Column Chunk pages in the Parquet grammar. The Page level and byte browsing are deferred. A short ADR covers the crate and its contract |
-| D8 | Hudi metadata reads | Move to on-demand retained projections (`hudi.page`, `metadataPreview`) with a partition → file group → slice Outline, replacing the 16-row inline windows |
+| D8 | Hudi metadata reads | **Revised by the owner on 2026-10-28.** Keep Hudi's pages inline. Nest each window family under one section row, and add a partition → file group → slice Outline over the COW evidence, with a page per partition, file group and slice while the document has room. The original choice, on-demand retained projections (`hudi.page`, `metadataPreview`), is withdrawn: Hudi's worst-case document quotes are far beyond the shared 64 MiB projection ledger, the 16-row windows also follow the 64-block page limit, and Hudi's metadata is small and bounded |
 | D9 | SQL metadata tables, scoped Preview | Deferred until S5 lands. Each metadata table first needs its retained-bytes audit |
 | D10 | Hudi recording source | Assemble the real v6 non-partitioned COW table from tracked inputs inside the recorder; add no new binary fixture |
 | D11 | Delivery | One PR per stage, or per format where the stage says so. Squash-merged after checks; native click-through by the owner |
@@ -80,8 +80,8 @@ Mock beside Parquet.
 | S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Merged ([#851](https://github.com/prisena/prisena/pull/851)) |
 | S1 | Page grammar on existing icons. Paimon: merged as [#852](https://github.com/prisena/prisena/pull/852). Delta part one: merged as [#853](https://github.com/prisena/prisena/pull/853). Hudi: merged as [#854](https://github.com/prisena/prisena/pull/854). Delta part two (its value, state, checkpoint, action and footer pages): merged as [#855](https://github.com/prisena/prisena/pull/855). Together they bring:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | Merged |
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
-| S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: implemented |
-| S4 | Hudi on-demand projections and Outline hierarchy (D8) | 1 | — |
+| S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
+| S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 2–3 | — |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
@@ -190,3 +190,39 @@ holds its parts. A declared value keeps its declaration provenance.
   - The landing pass is now fallible. Both working quotes grow by their
     picture's bound, and tests measure the largest picture against them.
   - Checks: plugin 215/0 and the `plugin-hudi,query` Worker selection 73/0.
+- 2026-10-28: S3 Hudi merged as #862, which completes S3. The S4 survey
+  found D8's on-demand design too costly for its benefit:
+  - Hudi's document quotes are worst-case bounds of about 340 MiB in all
+    (the timeline's alone is 286 MiB at its limits). Every projection must
+    reserve from a shared 64 MiB ledger, so each page would need a new,
+    tightly quoted builder.
+  - The 16-row windows also follow the 64-block page limit, since each
+    timeline entry adds a hex block.
+  - Hudi's metadata is small and bounded: at most 256 property entries, 128
+    timeline entries and 128 selected base files.
+- 2026-10-28: the owner revised D8 (inline pages, nested Outline,
+  partition → file group → slice tree). S4 implemented:
+  - A final pass gathers each window family under one section row that
+    opens its first window; a family of one window stays one row. The
+    timeline lists its instant members, and each producer's catalogs sit
+    under one evidence row.
+  - The COW evidence producer adds the Partitions tree. A recipe of at most
+    32 file groups also gets a page per partition, file group and slice,
+    while the 256-page budget has room. Past that, the tree's rows open the
+    evidence windows that list them.
+  - MOR evidence deliberately types no partition, so its tree is a
+    follow-up that needs the base write statistics decoded as COW does.
+  - The COW evidence quote grows by the tree and the pages, and the Open's
+    high water by the nesting pass. Tests measure the nesting of the
+    largest flat Outline and all seven real COW fixtures against them. The
+    32-group page bound is priced, not measured: no synthetic recipe of
+    that size exists.
+  - Checks: plugin 219/0, the `plugin-hudi,query` Worker selection 73/0,
+    the spawned active-metadata gate on a hudi-development Worker built
+    from this branch, and Browser Mock light and dark.
+- 2026-10-28: S4 merged as #863. Its review found that a one-row Document
+  table opened with its row hidden in a narrow pane. The cause predates the
+  plan: since #514 a wrapper sat between the card body and its collection,
+  so ADR-0079's narrow-pane rule made the body a scroller. S4's one-row
+  partition, file group and slice pages made it common. The owner chose to
+  fix it before S5: [#864](https://github.com/prisena/prisena/pull/864).
