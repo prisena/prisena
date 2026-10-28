@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Give Delta's pages their pictures (table-format alignment S3, Delta;
+  ADR-0177):
+  - The landing page draws each active data file's declared bytes after its
+    figures, each bar opening its file. Up to 16 files are bars; a longer run
+    is a series.
+  - History opens with each JSON commit's actions as a series, each column
+    opening the commit's JSON.
+  - Past 256 parts, either picture folds consecutive runs into their mean, as
+    Parquet's Row Group series does.
+
 - Give the table formats their marks (table-format alignment S2, plan D4–D6):
   - Fresh pictorial target marks, each with a Prisena-authored seed, bound as
     each plugin's `open.icon`:

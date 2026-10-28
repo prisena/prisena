@@ -8,10 +8,10 @@ use prisena_delta::{DeltaFile, DeltaInspection};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    Block, BlockProvenance, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
-    KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES, MAX_EXACT_INTEGER, MAX_TEXT_BYTES,
-    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow,
-    TypeLayer, Value, ValueKind,
+    Block, BlockProvenance, BlockTool, Breadcrumb, DetailPart, DocumentOverviewV1,
+    InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
+    MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page,
+    PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value, ValueKind,
 };
 use serde_json::{Value as Json, json};
 
@@ -315,6 +315,135 @@ fn table(
         provenance: Some(BlockProvenance::SourceArtifact),
     }
 }
+/// A page's picture (ADR-0177): one reading across its subject's parts, as
+/// bars, or as a series for a long run of like parts.
+fn picture(title: &str, icon: &str, layout: KeyValuesLayout, rows: Vec<KeyValueRow>) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: Some(layout),
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
+    }
+}
+/// The parts the model admits as bars: each part its own bar while they fit,
+/// else consecutive runs of parts, each bar the run's mean, so a long table
+/// keeps one bounded picture of all of it.
+fn bars<T>(
+    parts: &[T],
+    one: impl Fn(usize, &T) -> KeyValueRow,
+    reading: impl Fn(&T) -> u64,
+    run: impl Fn(usize, usize, u64) -> KeyValueRow,
+) -> Vec<KeyValueRow> {
+    if parts.len() <= MAX_KEY_VALUE_ROWS {
+        return parts
+            .iter()
+            .enumerate()
+            .map(|(n, part)| one(n, part))
+            .collect();
+    }
+    let size = parts.len().div_ceil(MAX_KEY_VALUE_ROWS);
+    parts
+        .chunks(size)
+        .enumerate()
+        .map(|(chunk, members)| {
+            let count = members.len() as u128;
+            let sum = members
+                .iter()
+                .map(|part| u128::from(reading(part)))
+                .sum::<u128>();
+            let mean = u64::try_from((sum + count / 2) / count).unwrap_or(u64::MAX);
+            let first = chunk * size;
+            run(first, first + members.len() - 1, mean)
+        })
+        .collect()
+}
+/// A run's caption: how many parts its mean is taken over.
+fn mean_of(count: usize, noun: &str) -> Vec<DetailPart> {
+    vec![
+        DetailPart::text("mean of "),
+        DetailPart::number(count as f64),
+        DetailPart::text(format!(" {noun}")),
+    ]
+}
+/// The landing page's picture: each active Add's declared size, opening its
+/// file. A few files are bars; a long run of them is a series.
+fn file_sizes(i: &DeltaInspection) -> Block {
+    const TITLE: &str = "Declared bytes per data file";
+    if i.active_files.is_empty() {
+        return facts(
+            TITLE,
+            vec![key(
+                "Data files",
+                Value::absent("The table version has no active data files"),
+            )],
+            false,
+            BlockProvenance::DecoderNative,
+        );
+    }
+    let layout = if i.active_files.len() <= 16 {
+        KeyValuesLayout::Bars
+    } else {
+        KeyValuesLayout::Series
+    };
+    let rows = bars(
+        &i.active_files,
+        |n, f| {
+            let row = KeyValueRow::new(format!("File #{n}"), byte_cell(f.size))
+                .with_icon(DATA_FILE)
+                .with_link(LinkTarget::deferred(file_descriptor(n as u32)));
+            match f.relative_path.rsplit('/').next() {
+                Some(name) if name.len() <= 128 => row.with_detail(name),
+                _ => row,
+            }
+        },
+        |f| f.size,
+        |first, last, mean| {
+            KeyValueRow::new(format!("Files #{first}–#{last}"), byte_cell(mean))
+                .with_icon(DATA_FILE)
+                .with_detail_parts(mean_of(last - first + 1, "files"))
+        },
+    );
+    picture(TITLE, DATA_FILE, layout, rows)
+}
+/// The History page's picture: the actions each captured JSON commit
+/// declares, in version order, each opening that commit's JSON.
+fn commit_actions(i: &DeltaInspection) -> Option<Block> {
+    (!i.history.is_empty()).then(|| {
+        let rows = bars(
+            &i.history,
+            |_, c| {
+                KeyValueRow::new(
+                    format!("Version {}", c.version),
+                    Value::count(c.actions.len() as u64),
+                )
+                .with_icon(COMMIT)
+                .with_detail_parts(vec![
+                    DetailPart::number(c.counts.add as f64),
+                    DetailPart::text(" add · "),
+                    DetailPart::number(c.counts.remove as f64),
+                    DetailPart::text(" remove"),
+                ])
+                .with_link(LinkTarget::deferred(raw_descriptor(
+                    "log",
+                    0,
+                    None,
+                    Some(c.version),
+                )))
+            },
+            |c| c.actions.len() as u64,
+            |first, last, mean| {
+                let (from, to) = (i.history[first].version, i.history[last].version);
+                KeyValueRow::new(format!("Versions {from}–{to}"), Value::count(mean))
+                    .with_icon(COMMIT)
+                    .with_detail_parts(mean_of(last - first + 1, "commits"))
+            },
+        );
+        picture("Actions per version", COMMIT, KeyValuesLayout::Series, rows)
+    })
+}
 fn latest_action(i: &DeltaInspection, metadata: bool) -> Option<u64> {
     i.history
         .iter()
@@ -396,6 +525,7 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
                 true,
                 BlockProvenance::DecoderNative,
             ),
+            file_sizes(i),
             properties(
                 "Source",
                 vec![
@@ -650,30 +780,28 @@ pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterF
             ]
         })
         .collect();
-    let mut p = page(
-        "history",
-        "History",
+    let mut blocks = Vec::new();
+    blocks.extend(commit_actions(i));
+    blocks.push(table(
+        "Captured commit declarations",
         HISTORY,
-        vec![table(
-            "Captured commit declarations",
-            HISTORY,
-            vec![
-                column("log", "Source JSON", ValueKind::Link),
-                column("version", "Version", ValueKind::Number),
-                column("timestamp", "commitInfo timestamp", ValueKind::Timestamp),
-                column("operation", "Operation", ValueKind::Text),
-                column("add", "Add", ValueKind::Number),
-                column("remove", "Remove", ValueKind::Number),
-                column("metadata", "Metadata", ValueKind::Number),
-                column("protocol", "Protocol", ValueKind::Number),
-                column("cdc", "CDF actions", ValueKind::Number),
-            ],
-            rows,
-            offset,
-            i.history.len(),
-            "history",
-        )],
-    );
+        vec![
+            column("log", "Source JSON", ValueKind::Link),
+            column("version", "Version", ValueKind::Number),
+            column("timestamp", "commitInfo timestamp", ValueKind::Timestamp),
+            column("operation", "Operation", ValueKind::Text),
+            column("add", "Add", ValueKind::Number),
+            column("remove", "Remove", ValueKind::Number),
+            column("metadata", "Metadata", ValueKind::Number),
+            column("protocol", "Protocol", ValueKind::Number),
+            column("cdc", "CDF actions", ValueKind::Number),
+        ],
+        rows,
+        offset,
+        i.history.len(),
+        "history",
+    ));
+    let mut p = page("history", "History", HISTORY, blocks);
     // A checkpoint base leaves the earlier commits out of this listing.
     if let Some(base) = &i.recipe.base {
         p.blocks.push(properties(

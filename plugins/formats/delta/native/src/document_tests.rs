@@ -184,6 +184,30 @@ fn figure(p: &Page, label: &str) -> String {
         other => panic!("{label} is a linked figure, not {other:?}"),
     }
 }
+/// A page's one picture: its layout and bars (ADR-0177).
+fn picture_of(p: &Page) -> Option<(KeyValuesLayout, &[KeyValueRow])> {
+    let mut pictures = p.blocks.iter().filter_map(|b| match b {
+        Block::KeyValues {
+            layout: Some(layout),
+            rows,
+            ..
+        } if layout.draws_bars() => Some((*layout, rows.as_slice())),
+        _ => None,
+    });
+    let picture = pictures.next();
+    assert!(pictures.next().is_none(), "{} draws one picture", p.id);
+    picture
+}
+/// A page's first listing.
+fn first_table(p: &Page) -> &Vec<Vec<Value>> {
+    p.blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Table { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .unwrap()
+}
 fn row_value<'a>(p: &'a Page, label: &str) -> &'a Value {
     p.blocks
         .iter()
@@ -267,17 +291,13 @@ fn every_retained_page_and_file_outline_obeys_the_generic_document_contract() {
 fn history_uses_only_declared_commit_info_and_distinguishes_real_epoch_zero() {
     let mut i = fixture();
     let p = history(&i, 0).unwrap();
-    let Block::Table { rows, .. } = &p.blocks[0] else {
-        panic!()
-    };
+    let rows = first_table(&p);
     assert_eq!(rows[0][2], Value::absent("not declared"));
     assert_eq!(rows[0][3], Value::absent("not declared"));
     i.history[0].timestamp = Some(0);
     i.history[0].operation = Some(String::new());
     let p = history(&i, 0).unwrap();
-    let Block::Table { rows, .. } = &p.blocks[0] else {
-        panic!()
-    };
+    let rows = first_table(&p);
     assert_eq!(rows[0][2], Value::timestamp("1970-01-01T00:00:00.000Z"));
     assert_eq!(rows[0][3], Value::text(""));
 }
@@ -475,6 +495,82 @@ fn file_and_metadata_windows_keep_exact_totals_and_lazy_outline_limits() {
     assert!(metadata(&i, 153).is_err());
 }
 
+#[test]
+fn landing_and_history_each_draw_one_bounded_picture_of_every_part() {
+    // A few active files are bars on the landing page, each opening its file.
+    let mut i = fixture();
+    let d = open(&i, &overview());
+    d.validate().unwrap();
+    let landing = &d.pages[0];
+    let (layout, rows) = picture_of(landing).expect("the landing page draws its picture");
+    assert_eq!(layout, KeyValuesLayout::Bars);
+    assert_eq!(rows.len(), i.active_files.len());
+    assert_eq!(rows[0].label, "File #0");
+    assert_eq!(rows[0].value, Value::bytes(i.active_files[0].size));
+    assert!(matches!(
+        &rows[0].link,
+        Some(LinkTarget::DeferredPage { page }) if page.id == "file-0"
+    ));
+    // Figures, then the picture, then the details (ADR-0177).
+    let at = |metrics: bool| {
+        landing
+            .blocks
+            .iter()
+            .position(|b| match b {
+                Block::KeyValues { layout, .. } => {
+                    (*layout == Some(KeyValuesLayout::Metrics)) == metrics
+                        && (metrics || layout.is_some_and(KeyValuesLayout::draws_bars))
+                }
+                _ => false,
+            })
+            .unwrap()
+    };
+    assert_eq!((at(true), at(false)), (0, 1));
+    // The History page draws each commit's actions, opening its JSON.
+    let h = history(&i, 0).unwrap();
+    h.validate().unwrap();
+    let (layout, rows) = picture_of(&h).expect("History draws its picture");
+    assert_eq!(layout, KeyValuesLayout::Series);
+    assert_eq!(rows.len(), i.history.len());
+    assert_eq!(
+        rows[0].value,
+        Value::count(i.history[0].actions.len() as u64)
+    );
+    assert!(rows[0].link.is_some());
+    // A long run of files is a series of bounded runs, each its mean.
+    let original = i.active_files[0].clone();
+    i.active_files = (0..600u64)
+        .map(|n| {
+            let mut f = original.clone();
+            f.size = n;
+            f.identity.path = format!("data/file-{n}.parquet");
+            f.relative_path = f.identity.path.clone();
+            f
+        })
+        .collect();
+    refresh_log(&mut i);
+    let d = open(&i, &overview());
+    d.validate().unwrap();
+    let (layout, rows) = picture_of(&d.pages[0]).unwrap();
+    assert_eq!(layout, KeyValuesLayout::Series);
+    assert_eq!(rows.len(), 200);
+    assert!(rows.len() <= MAX_KEY_VALUE_ROWS);
+    assert_eq!(rows[0].label, "Files #0–#2");
+    assert_eq!(rows[0].value, Value::bytes(1));
+    assert!(rows[0].link.is_none());
+    assert_eq!(rows[199].label, "Files #597–#599");
+    // With no active file, the landing page states that instead of a picture.
+    i.active_files.clear();
+    refresh_log(&mut i);
+    let d = open(&i, &overview());
+    d.validate().unwrap();
+    assert!(picture_of(&d.pages[0]).is_none());
+    assert!(matches!(
+        row_value(&d.pages[0], "Data files"),
+        Value::Link { .. }
+    ));
+}
+
 // Synthetic retained DTOs test presentation only. Real checked checkpoint bytes
 // and complete native source closure are independently covered by Host tests.
 fn checkpoint_fixture() -> DeltaInspection {
@@ -605,9 +701,7 @@ fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_ve
     assert!(doc.pages.iter().any(|p| p.id == "checkpoint"));
     let history = history(&i, 0).unwrap();
     history.validate().unwrap();
-    let Block::Table { rows, .. } = &history.blocks[0] else {
-        panic!()
-    };
+    let rows = first_table(&history);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][1], Value::count(9));
     assert_eq!(

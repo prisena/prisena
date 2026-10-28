@@ -485,7 +485,17 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
         matches!(&schema.blocks[0],Block::TreeTable { total:Some(5),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")))
     );
     let history = projected(&hosted, &session, "delta.history.v1", json!({}));
-    let Block::Table { rows, .. } = &history.blocks[0] else {
+    // The page's picture draws each real commit's actions; its listing follows.
+    assert!(matches!(
+        &history.blocks[0],
+        Block::KeyValues { layout: Some(layout), rows, .. }
+            if *layout == prisena_model::document::KeyValuesLayout::Series && rows.len() == 2
+    ));
+    let Some(Block::Table { rows, .. }) = history
+        .blocks
+        .iter()
+        .find(|block| matches!(block, Block::Table { .. }))
+    else {
         panic!()
     };
     assert_eq!(rows.len(), 2);

@@ -1331,7 +1331,11 @@ fn delta_history(
     _: &Driver,
 ) {
     let history = page(hosted, session, operation, json!({}), "history");
-    let Block::Table { total, rows, .. } = &history.blocks[0] else {
+    let Some(Block::Table { total, rows, .. }) = history
+        .blocks
+        .iter()
+        .find(|block| matches!(block, Block::Table { .. }))
+    else {
         panic!()
     };
     assert_eq!(*total, Some(2));
