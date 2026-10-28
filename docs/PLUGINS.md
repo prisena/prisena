@@ -1645,6 +1645,37 @@ SQL-parser and schema planning errors may include the bounded public detail
 described below; other engine failures retain their fixed code. Plugins never
 see SQL and define no Run type.
 
+A table plugin whose Query is funded from original P/W (ADR-0198,
+ADR-0200–0203) never registers a `RetainedTable`: its batch would be the one
+unpaid payload in the Query. It uses `prisena_plugin_sdk::metadata_table`
+instead (ADR-0234):
+- The plugin lends its retained rows through `RetainedRows`: fixed
+  `MetadataColumn`s (a SQL name; `Utf8`, `UInt64`, `Int64`, `Boolean` or
+  `TimestampMillis` in UTC; nullability) and `MetadataCell`s borrowed in
+  place. A cell of another type, or `NULL` in a column that is not nullable,
+  refuses the scan.
+- `funded_metadata_table(name, rows, &planning)` makes the provider on the
+  Query's original P after the binder admits it, paying the provider and its
+  schema first (`funded_metadata_table_bytes`). The schema's hold,
+  `FundedMetadataTable::values`, joins `data`'s through `combined_value_owner`,
+  and the guard returns that one owner from `retained_value_owner`, so a result
+  can keep the schema through Results encoding (ADR-0222).
+- A scan prices its whole batch exactly before it builds anything: every
+  buffer's storage, its custom owner and Arrow's buffer control, the arrays,
+  the column and slice vectors, and the copied projection. It reserves that
+  from the same P, then builds every column. Each buffer owns the payment, so
+  the batch stays paid until its last alias drops, wherever that alias lives.
+  A scan that P cannot cover fails with the funding refusal and builds
+  nothing. DataFusion applies the projection; its plan bookkeeping stays its
+  own framework boundary.
+- Open states the same tables with `metadata_table::describe`, at the price
+  `describe_bytes` names.
+
+Delta registers `files`, `tombstones` and `history` this way beside an
+admitted `data`: one row per active Add, Remove tombstone and captured JSON
+commit, with the readings the Files, Tombstones and History pages state. A
+Session with refused rows has no Query and states none.
+
 Database producers opt into `queryTableLayout: "schemaQualified"`. The generated
 Query callback then returns `QueryBinding::Schemas(QueryCatalog)` through
 `DefaultFormatAdapter::query_binding`; the default hook wraps existing

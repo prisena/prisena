@@ -62,6 +62,10 @@ pub(super) fn fixture(root: &Path, case: &str) {
         json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
         json!({"metaData":{"id":"11111111-2222-4333-8444-555555555555","format":{"provider":"parquet","options":{}},"schemaString":schema,"partitionColumns":["region"],"configuration":configuration}}),
     ];
+    if case == "metadata" {
+        metadata_history(root, &bytes, actions);
+        return;
+    }
     let count = if case == "over-add-cap" { 17 } else { 1 };
     for n in 0..count {
         let path = if n == 0 {
@@ -81,4 +85,28 @@ pub(super) fn fixture(root: &Path, case: &str) {
     if case == "unsupported" {
         fixture(&root.join("over-add-cap"), "over-add-cap");
     }
+}
+
+/// Two commits for the metadata tables: Version 0 writes `part-0.parquet`,
+/// and Version 1 removes it and adds `part.parquet`, each with commitInfo.
+/// The table's rows are the one active Add's, as in the normal case.
+fn metadata_history(root: &Path, bytes: &[u8], mut first: Vec<Json>) {
+    std::fs::write(root.join("part-0.parquet"), bytes).unwrap();
+    first.push(json!({"add":{"path":"part-0.parquet","size":bytes.len(),"modificationTime":COMMIT_TIME,"dataChange":true,"partitionValues":{"region":"east"}}}));
+    first.push(json!({"commitInfo":{"timestamp":COMMIT_TIME,"operation":"WRITE"}}));
+    std::fs::write(
+        root.join("_delta_log/00000000000000000000.json"),
+        ndjson(&first),
+    )
+    .unwrap();
+    let second = [
+        json!({"commitInfo":{"timestamp":COMMIT_TIME + 1000,"operation":"DELETE"}}),
+        json!({"remove":{"path":"part-0.parquet","deletionTimestamp":COMMIT_TIME + 1000,"dataChange":true,"size":bytes.len(),"partitionValues":{"region":"east"}}}),
+        json!({"add":{"path":"part.parquet","size":bytes.len(),"modificationTime":COMMIT_TIME + 1000,"dataChange":true,"partitionValues":{"region":"east"}}}),
+    ];
+    std::fs::write(
+        root.join("_delta_log/00000000000000000001.json"),
+        ndjson(&second),
+    )
+    .unwrap();
 }

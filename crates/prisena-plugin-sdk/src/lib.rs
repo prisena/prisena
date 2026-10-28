@@ -20,6 +20,8 @@
 //!   checked against the revision its descriptor stated (ADR-0165);
 //! - [`blocking_source`]: a bounded synchronous reader as a fresh DataFusion
 //!   scan, with producer drain before the final source Revision fence;
+//! - [`metadata_table`]: a table plugin's SQL metadata tables, built from
+//!   retained Session rows and paid from the Query's planning P (ADR-0234);
 //! - `remote_store` (feature `remote`): the S3-compatible transport a plugin
 //!   that reads remote sources uses.
 
@@ -33,6 +35,7 @@ mod funding_test_alloc;
 pub mod local_context;
 pub mod local_source;
 pub mod local_table;
+pub mod metadata_table;
 pub mod plugin;
 pub mod plugin_support;
 pub mod query_funding;

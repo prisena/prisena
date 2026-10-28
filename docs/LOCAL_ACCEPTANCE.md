@@ -175,6 +175,23 @@ then quit. The [table ledger](TABLE_FORMAT_PLUGIN_PLAN.md) records exact
 tested sources/hashes and completed observations; this checklist performs no
 acceptance and does not complete the later row/Iceberg stages.
 
+### Delta SQL metadata tables (2026-10-28, not yet accepted)
+
+`files`, `tombstones` and `history` (ADR-0234) came after f985. Rust, Host and
+Browser Mock checks cover them, and the spawned confined rows gate queries
+them on a branch-built Worker. A native run would, on a source-bound
+App/Worker pair and a disposable row-admitted Delta table:
+- check that SQL completion offers the three tables and their columns beside
+  `data`;
+- run `SELECT * FROM files`, `SELECT * FROM tombstones` and
+  `SELECT * FROM history ORDER BY version`, and compare them with the Files,
+  Tombstones and History pages;
+- join `data` with `files`, check that the Run names both tables, and that
+  closing the Run leaves the Workers idle;
+- touch a data file, see the next statement over `files` fail as
+  `sourceChanged`, and recover with a new Open;
+- open a Delta table whose rows are refused and see no tables offered.
+
 ## Hudi active-metadata native workflow
 
 Use `build-configs/hudi-development.json` with a fresh matched app/Worker pair.

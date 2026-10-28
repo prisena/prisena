@@ -1346,6 +1346,14 @@ fn ordinary_rows_document_additions_are_prior_paid_and_q_minus_one_keeps_origina
     let q = funding.progress().working_bytes;
     assert!(q > 0);
     assert_eq!(described.query_columns, ["id"]);
+    assert_eq!(
+        described
+            .query_tables
+            .iter()
+            .map(|table| table.name.as_str())
+            .collect::<Vec<_>>(),
+        ["files", "tombstones", "history"]
+    );
     assert!(
         document.pages[0].blocks.iter().any(
             |b| matches!(b,Block::Rows{operation,..}if operation.function_id=="delta.preview")
@@ -1365,5 +1373,6 @@ fn ordinary_rows_document_additions_are_prior_paid_and_q_minus_one_keeps_origina
     );
     assert_eq!(document, unchanged);
     assert!(original.query_columns.is_empty());
+    assert!(original.query_tables.is_empty());
     assert_eq!(short.progress().working_bytes, 0);
 }

@@ -902,10 +902,13 @@ request is the Run Input: the SQL and its Capture Profile
 (`captureProfile.runtimeMetrics`, `collect` or `off`); with `off` the executor
 draws the Executed phase without runtime metrics and reads none.
 In the legacy layout, beside `data` a plugin may register metadata tables its Session retained,
-built only when a plan scans them, in the columns it projects, and read with
-no source I/O (Parquet's `row_groups`, `column_chunks` and `pages`); the Open
-names them with their
-columns for completion, and the Run header names the tables a statement read.
+built only when a plan scans them and read with no source I/O. Parquet's
+`row_groups`, `column_chunks` and `pages` build the columns a scan projects.
+A row-admitted Delta Session's `files`, `tombstones` and `history` pay each
+scan's batch from the Query's original planning P before building it, and
+their schemas stay paid through Results encoding (ADR-0234). The Open names
+the tables with their columns for completion, and the Run header names the
+tables a statement read.
 Since phase P4 of `docs/SIMPLIFICATION_PLAN.md` (2026-09-27) Query is a runtime
 service: a plugin supplies its Session's `QueryBinding`
 (the default hook preserves `table_provider`) and the Worker's shared executor owns

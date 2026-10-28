@@ -25,17 +25,21 @@ fn parent(test: &str, case: &str) -> Option<PathBuf> {
     let source = Source::new();
     let root = source.root.join(case);
     fixture(&root, case);
+    // A test's name in the harness has no crate prefix; `module_path!` does.
+    let exact = test.split_once("::").expect("crate and module").1;
     let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([test, "--exact", "--nocapture"])
+        .args([exact, "--exact", "--nocapture"])
         .env(KEY, &root)
         .output()
         .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
+        "{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // The child must run this very test, not match nothing and pass.
+    assert!(stdout.contains("test result: ok. 1 passed"), "{stdout}");
     None
 }
 fn fixture(root: &Path, case: &str) {
@@ -232,7 +236,15 @@ fn delta_normal_generated_document_preview_sql_default_bounds_and_retained_run()
         document.overview.query_columns,
         ["id", "label", "payload", "enabled", "narrow", "region"]
     );
-    assert!(document.overview.query_tables.is_empty());
+    assert_eq!(
+        document
+            .overview
+            .query_tables
+            .iter()
+            .map(|table| table.name.as_str())
+            .collect::<Vec<_>>(),
+        ["files", "tombstones", "history"]
+    );
     assert!(
         document.document.pages[0].blocks.iter().any(
             |b| matches!(b,Block::Rows{operation,..}if operation.function_id=="delta.preview")
@@ -427,6 +439,8 @@ fn delta_normal_unsupported_and_over_add_cap_keep_metadata_without_data_authorit
     let (h, o) = hosted();
     let (session, document) = open_normal(&h, &root, "unsupported-open");
     assert!(document.overview.query_columns.is_empty());
+    // Refused rows keep no Query, so no metadata table either (ADR-0234).
+    assert!(document.overview.query_tables.is_empty());
     assert!(
         !document
             .document
@@ -449,10 +463,16 @@ fn delta_normal_unsupported_and_over_add_cap_keep_metadata_without_data_authorit
         .is_err()
     );
     zero(&o);
+    let query = h.submit_function_query("delta.query", &session, "SELECT COUNT(*) FROM files");
+    let failed = h.wait_terminal(&query);
+    assert_eq!(state(&failed), JobState::Failed);
+    assert!(failed.result.is_none());
+    zero(&o);
     release(&h, &session, &root);
     let over = root.join("over-add-cap");
     let (session, document) = open_normal(&h, &over, "over-add-cap-open");
     assert!(document.overview.query_columns.is_empty());
+    assert!(document.overview.query_tables.is_empty());
     for n in 0..17 {
         let path = if n == 0 {
             "part.parquet".into()
@@ -563,3 +583,5 @@ fn delta_normal_real_decoder_error_and_missing_active_member_never_fallback_then
     zero(&o);
     release(&h, &session, &root);
 }
+#[path = "delta_metadata_table_tests.rs"]
+mod metadata_table_tests;

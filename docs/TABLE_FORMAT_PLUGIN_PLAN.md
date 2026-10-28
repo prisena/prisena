@@ -88,6 +88,16 @@ The closed Preview Rows encoder accepts at most 16 flat output columns and
 100 rows. Footer facts are declarations with uncaptured statistics labelled
 NotCaptured, not inferred applied deletes or Page/index evidence.
 
+After f985, S6a of the [table-format Document alignment plan](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
+adds Delta's SQL metadata tables (ADR-0234). A row-admitted Query also
+registers `files`, `tombstones` and `history`: one row per active Add, Remove
+tombstone and captured JSON commit. Each is built from the retained
+inspection when a plan scans it and paid from the Query's original planning
+P. The tables read no source and add no Session retention. Rust, Host and
+Browser Mock checks cover them, and the spawned confined rows gate queries
+them on a branch-built `delta-development` Worker. The f985 native workflow
+predates them, so their native acceptance is outstanding.
+
 Dependency #731 is merged as `f81011db4e957737f9d9717cf32871470b77b40f`;
 its exact 23d9 compiler/release/backend/App/11-confined/native compatibility
 remains in the [dependency record](research/iceberg-application-dependency-selection-20261025.md#mainca-synchronization-verification--2026-10-27).
