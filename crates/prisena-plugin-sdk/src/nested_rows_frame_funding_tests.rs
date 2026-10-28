@@ -444,3 +444,104 @@ fn final_writer_error_returns_original_encoder_failure_and_releases_scratch() {
     drop(ctx);
     assert_eq!(pool.reserved(), 0);
 }
+
+use crate::rows_annotation_funding::tests::{annotations, past_the_caps, scope};
+
+#[test]
+fn scope_and_annotations_are_priced_within_the_invoice_and_frame_as_the_unfunded_encoder() {
+    let batches = [complex()];
+    let schema = batches[0].schema();
+    let columns = schema.fields().len();
+    let crumbs = scope();
+    let notes = annotations(3);
+    let scoped = || {
+        let mut window = window(columns, 3);
+        window.scope = &crumbs;
+        window.annotations = &notes;
+        window
+    };
+    // The invoice, the funded encoder's measured requests and its frame.
+    let funded = |window: RowsWindow<'_>| {
+        let (q, stats) = crate::funding_test_alloc::measure(|| {
+            staged_rows_frame_quote(&schema, &batches, &window, RowsArrayBounds::default())
+        });
+        let q = q.unwrap();
+        assert_eq!(stats.calls, 0);
+        let (pool, ctx) = context();
+        let task = ctx.task_ctx();
+        let p = QueryPlanningOwner::admit(&task, 16 * 1024).unwrap();
+        let mut scope = QueryEncodingScope::bind(&p, &task, q.working_bytes()).unwrap();
+        let work = scope.enter(&p, &task).unwrap();
+        let mut out = Fixed::new(128 * 1024);
+        let (r, stats) = crate::funding_test_alloc::measure(|| {
+            encode_staged_rows_frame_with_source_funding(
+                &work,
+                schema.clone(),
+                &batches,
+                window,
+                RowsArrayBounds::default(),
+                128 * 1024,
+                &mut out,
+            )
+        });
+        r.unwrap();
+        assert!(!stats.overflow);
+        assert!(
+            stats.requested <= q.scratch_bytes(),
+            "requested {} invoice {}",
+            stats.requested,
+            q.scratch_bytes()
+        );
+        drop(work);
+        drop(scope);
+        drop(p);
+        drop(task);
+        drop(ctx);
+        assert_eq!(pool.reserved(), 0);
+        (q.scratch_bytes(), stats.requested, out.bytes)
+    };
+    let (invoice, requested, frame) = funded(scoped());
+    // What the scope and annotations add is within what their price adds.
+    let (bare_invoice, bare_requested, _) = funded(window(columns, 3));
+    assert!(
+        requested - bare_requested <= invoice - bare_invoice,
+        "{} > {}",
+        requested - bare_requested,
+        invoice - bare_invoice
+    );
+    let expected = crate::document_support::encode_rows_frame_from_iter(
+        schema.clone(),
+        batches.iter().cloned().map(Ok),
+        scoped(),
+        128 * 1024,
+    )
+    .unwrap();
+    assert_eq!(frame, expected);
+    let (header, _, _) = crate::tabular_frame::decode_frame(&frame);
+    assert_eq!(header["scope"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        header["annotations"][0]["values"],
+        serde_json::json!([0, 1, 2])
+    );
+    assert_eq!(
+        header["annotations"][0]["targets"][2]["page"]["load"]["request"],
+        serde_json::json!({ "file": 2 })
+    );
+}
+
+#[test]
+fn admission_refuses_scope_and_annotations_past_the_models_caps_without_allocating() {
+    let batches = [complex()];
+    let schema = batches[0].schema();
+    let columns = schema.fields().len();
+    past_the_caps(
+        || window(columns, 3),
+        |faulted| {
+            let (q, stats) = crate::funding_test_alloc::measure(|| {
+                staged_rows_frame_quote(&schema, &batches, faulted, RowsArrayBounds::default())
+            });
+            assert_eq!(q, Err(FundingError::ControlStorage));
+            assert_eq!(stats.calls, 0);
+        },
+    );
+}

@@ -42,6 +42,7 @@ pub mod query_funding;
 mod query_funding_driver;
 #[cfg(feature = "remote")]
 pub mod remote_store;
+mod rows_annotation_funding;
 pub mod rows_frame_funding;
 pub mod session_admission;
 pub mod session_store;

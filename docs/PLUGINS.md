@@ -1396,7 +1396,12 @@ The companion `rows_frame_funding::flat_rows_frame_quote(&schema, &RowsWindow)`
 borrows the actual flat schema/metadata and <=100-row window; its derived W
 includes SDK controls and the named existing retainer, UTF8/Binary truncation,
 header, IPC/FlatBuffers and temporary error requests. UTF8 uses up to four bytes
-per character; Binary retains the original byte rule. The funded direct encoder
+per character; Binary retains the original byte rule. A window's scope and
+annotations, with their targets, are priced by their actual lengths and counts
+within the model's caps, in a shared `rows_annotation_funding` module that the
+nested quote uses too. The header rebuilds each kept target's request entry by
+entry, so it never copies spare map capacity no quote can see. An unavailable
+record still refuses. The funded direct encoder
 reserves that source sum before asking its iterator for a batch, and drops its
 temporary Arrow/model/encoding values before refund on return or unwind. Final
 bytes require the independent actual LiveRead result receiver; they carry no
@@ -4355,7 +4360,8 @@ separate fixed-result writer permit. Main's query_catalog helper remains.
 The first source profile is macOS64, concrete Bool/I32/I64/F64/Utf8/Binary, at most
 16 columns/100 rows, with metadata strings/counts priced from the actual schema.
 Utf8 uses the real character truncation byte upper and Binary the existing4096
-byte rule. Scope/annotations/unavailable/unsupported types refuse. The same old
+byte rule. Scope and annotations are priced within the model's caps (S6d);
+unavailable records and unsupported types refuse. The same old
 retainer/trimming and canonical RetainedRows.encode_to write directly; old Vec
 APIs remain. General allocating writers/compression/dictionaries are not a
 qualified profile. See the [source invoice](research/live-read-rows-encoding-source-invoice.md).

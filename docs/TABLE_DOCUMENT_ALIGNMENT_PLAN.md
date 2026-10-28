@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b merged ([#878](https://github.com/prisena/prisena/pull/878)), S6c implemented, S6d–S6e open |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b merged ([#878](https://github.com/prisena/prisena/pull/878)), S6c merged ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 implemented, S6d2–S6e open |
 
 ## Per-format targets (S1 and S3)
 
@@ -451,3 +451,24 @@ Open states no `query_columns` for Hudi.
     confined gates (the footer gate now also queries the tables), Bun
     2456/0, and the Browser Mock completing the tables and `_hoodie_`
     columns.
+- 2026-10-28: S6c merged as #880. S6d is split into two PRs: S6d1, the
+  funded encoders' scope and annotations, and S6d2, Hudi's slice Preview.
+- 2026-10-28: S6d1 implemented.
+  - Blocker 4 named only `rows_frame_funding`, but Hudi's Preview uses the
+    nested quote (`nested_rows_frame_funding`), which refused them too.
+  - Both quotes now admit a window's scope and annotations within the
+    model's caps. One shared module checks them without allocating and
+    prices them by their actual lengths and counts. An unavailable record
+    still refuses.
+  - The shared header now rebuilds each kept annotation target's request
+    entry by entry instead of cloning it. A clone keeps whatever spare
+    capacity the plugin's map holds, which no quote can see. The frames are
+    byte-identical.
+  - Each quote now prices a failed header validation's subject at 64 bytes,
+    so existing quotes grow slightly. The nested quote had priced
+    "rows window", one byte short of the "rows warning" an empty warning
+    reaches.
+  - Checks: SDK 183/0, and 185/0 with all features; the Delta, Iceberg,
+    Paimon, Hudi and Parquet plugins in both feature modes; the Worker's
+    all-plugin selections 424/0 and 425/0; strict Clippy; and the spawned
+    Delta ordinary rows gate on a branch-built Worker.

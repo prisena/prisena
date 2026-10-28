@@ -326,7 +326,7 @@ fn original_source_failure_fixed_writer_failure_and_unwind_drop_temporaries_befo
     assert_eq!(pool.reserved(), 0);
 }
 #[test]
-fn admission_rejects_wider_rows_nested_types_and_nonempty_model_families_without_allocating() {
+fn admission_rejects_wider_rows_nested_types_and_bad_names_without_allocating() {
     let schema = schema();
     let nested = Schema::new(vec![Field::new(
         "nested",
@@ -504,4 +504,129 @@ fn repeated_one_row_utf8_and_binary_truncation_executes_each_paid_finish_family(
             assert!(24 * rows <= old_offset_family);
         }
     }
+}
+
+use crate::rows_annotation_funding::tests::{annotations, past_the_caps, scope};
+
+#[test]
+fn scope_and_annotations_are_priced_within_the_quote_and_frame_as_the_unfunded_encoder() {
+    let schema = schema();
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(Int64Array::from(vec![0, 1, 2, 3])),
+            Arc::new(StringArray::from(vec![
+                Some("a"),
+                None,
+                Some("c"),
+                Some("d"),
+            ])),
+        ],
+    )
+    .unwrap();
+    let crumbs = scope();
+    let notes = annotations(4);
+    let request = || {
+        let mut request = window(4);
+        request.scope = &crumbs;
+        request.annotations = &notes;
+        request
+    };
+    // The quote prices the new families without allocating.
+    let (quote, stats) =
+        crate::funding_test_alloc::measure(|| flat_rows_frame_quote(&schema, &request()));
+    let quote = quote.unwrap();
+    assert_eq!(stats.calls, 0);
+    assert!(
+        quote.scratch_bytes()
+            > flat_rows_frame_quote(&schema, &window(4))
+                .unwrap()
+                .scratch_bytes()
+    );
+    // The funded encoder's measured requests and frame for one window.
+    let funded = |request: RowsWindow<'_>, quote: &FlatRowsFrameQuote| {
+        let (pool, ctx) = context();
+        let task = ctx.task_ctx();
+        let p = QueryPlanningOwner::admit(&task, 16 * 1024).unwrap();
+        let mut encoding = QueryEncodingScope::bind(&p, &task, quote.working_bytes()).unwrap();
+        let work = encoding.enter(&p, &task).unwrap();
+        let mut writer = Fixed::new(128 * 1024);
+        let (result, stats) = crate::funding_test_alloc::measure(|| {
+            encode_rows_frame_with_source_funding(
+                &work,
+                schema.clone(),
+                std::iter::once(Ok(batch.clone())),
+                request,
+                128 * 1024,
+                &mut writer,
+            )
+        });
+        result.unwrap();
+        drop(work);
+        drop(encoding);
+        drop(p);
+        drop(task);
+        drop(ctx);
+        assert_eq!(pool.reserved(), 0);
+        (stats.requested, writer.bytes)
+    };
+    let (requested, frame) = funded(request(), &quote);
+    assert!(
+        requested <= quote.scratch_bytes(),
+        "{requested} > {}",
+        quote.scratch_bytes()
+    );
+    // What the scope and annotations add is within what their price adds, so
+    // the rest of the quote's margin hides no shortfall of theirs.
+    let bare = flat_rows_frame_quote(&schema, &window(4)).unwrap();
+    let (bare_requested, _) = funded(window(4), &bare);
+    assert!(
+        requested - bare_requested <= quote.scratch_bytes() - bare.scratch_bytes(),
+        "{} > {}",
+        requested - bare_requested,
+        quote.scratch_bytes() - bare.scratch_bytes()
+    );
+    let legacy = crate::document_support::encode_rows_frame_from_iter(
+        schema.clone(),
+        std::iter::once(Ok(batch.clone())),
+        request(),
+        128 * 1024,
+    )
+    .unwrap();
+    assert_eq!(frame, legacy);
+    let (header, _, _) = crate::tabular_frame::decode_frame(&frame);
+    assert_eq!(header["scope"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        header["annotations"][0]["values"],
+        serde_json::json!([0, 1, 2, 0])
+    );
+    assert_eq!(
+        header["annotations"][0]["targets"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        header["annotations"][1]["values"],
+        serde_json::json!([7, null, 7, null])
+    );
+    assert_eq!(
+        header["annotations"][0]["targets"][2]["page"]["load"]["request"],
+        serde_json::json!({ "file": 2 })
+    );
+}
+
+#[test]
+fn admission_refuses_scope_and_annotations_past_the_models_caps_without_allocating() {
+    let schema = schema();
+    past_the_caps(
+        || window(2),
+        |faulted| {
+            let (quote, stats) =
+                crate::funding_test_alloc::measure(|| flat_rows_frame_quote(&schema, faulted));
+            assert_eq!(quote, Err(FundingError::ControlStorage));
+            assert_eq!(stats.calls, 0);
+        },
+    );
 }
