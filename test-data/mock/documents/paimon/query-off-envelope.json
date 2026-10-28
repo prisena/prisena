@@ -1,0 +1,171 @@
+{
+  "workerJobId": "job-4",
+  "payloadKind": "binary",
+  "payloadBytes": 51311,
+  "publishesSession": false,
+  "queryRun": {
+    "schemaVersion": "prisena-query-run-envelope-v3",
+    "runId": "job-4",
+    "functionId": "paimon.query",
+    "worker": {
+      "workerGroupId": "prisena.plugin.paimon.v1",
+      "processEpoch": "epoch-e2e-paimon",
+      "operationKey": "paimon.query.v1"
+    },
+    "target": {
+      "targetKind": "paimonTable",
+      "privateBindingSchema": {
+        "profileId": "target.paimon.append-held.v1",
+        "sha256": "3603fc420910cce04529fd64ca20d3443804703383e0dadc91f5de63b3c79308"
+      },
+      "revision": "revision-35cf1bcf0491307d6e1b95bd"
+    },
+    "engine": {
+      "engineId": "datafusion",
+      "version": {
+        "availability": "available",
+        "version": "55.1.0"
+      },
+      "executionLocus": "workerProcess"
+    },
+    "jobPolicyRevision": "settings-0",
+    "jobPolicy": {
+      "credentialWaitSeconds": 15,
+      "cancelDrainSeconds": 30,
+      "queryExecutionSeconds": null,
+      "generateExecutionSeconds": null,
+      "resultRows": 500,
+      "resultBatchSummaries": 64,
+      "resultCellCharacters": 4096,
+      "resultPayloadMib": 8,
+      "unclaimedResultSeconds": 600,
+      "runMetricsMib": 64,
+      "openRead": {
+        "sessionRetainedMib": 256,
+        "processRetainedMib": 1024,
+        "processSessions": 32,
+        "openDeadlineSeconds": 60,
+        "evidenceWindowRows": 50
+      }
+    },
+    "admissionPolicyRevision": "settings-0",
+    "resources": {
+      "cohortId": "query-cohort-0",
+      "policyRevision": "settings-0",
+      "queryMemoryMib": null,
+      "queryExecutionUnits": null,
+      "executionWeight": 1
+    },
+    "settings": {
+      "schema": {
+        "profileId": "settings.datafusion.paimon.v2",
+        "sha256": "76b4e90320c6c74e9e1899c0897e6ce4d28dca7b07e9f4d854a57c4b0d3f9057"
+      },
+      "values": [
+        {
+          "valueKind": "nullableInteger",
+          "key": "queryEngine.memoryLimitMib",
+          "value": null
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.diskSpill",
+          "value": true
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.targetPartitions",
+          "value": 0
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.executorThreads",
+          "value": 1
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.batchSize",
+          "value": 8192
+        }
+      ]
+    },
+    "resultCoverage": {
+      "totalRows": 4,
+      "retainedRows": 4,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 8,
+      "retainedCells": 8,
+      "totalPlanArtifacts": 4,
+      "retainedPlanArtifacts": 4,
+      "cellCharacterLimit": 4096,
+      "resultPayloadBytes": 51311,
+      "resultPayloadLimitBytes": 8388608,
+      "completeExecution": true
+    },
+    "capture": {
+      "outcome": "notCollected"
+    },
+    "evidenceSegment": {
+      "bytes": 7661,
+      "chunkBytes": 1048576,
+      "chunks": 1,
+      "planPhases": 4,
+      "operatorInstances": 0,
+      "observations": 0,
+      "summaries": 0
+    },
+    "evidence": [
+      {
+        "kind": "raw",
+        "profile": {
+          "profileId": "evidence.datafusion.raw.paimon.v1",
+          "sha256": "09bb1d8413d12cd3a0a64a349c4f337bce36f4ee9bf61824b05434225618c1db"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "map",
+        "profile": {
+          "profileId": "evidence.datafusion.map.paimon.v1",
+          "sha256": "d4c4cef24ebdf1e9079bec95708181b48ba80eaf5ec1d63962b7a5e3fd9a5375"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "profile",
+        "profile": {
+          "profileId": "evidence.datafusion.profile.paimon.v1",
+          "sha256": "cb8c32a263132401fc1e164f74a3b46ee0f27e782a9175f9ea3579fde6031bc3"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "metrics",
+        "profile": {
+          "profileId": "evidence.datafusion.metrics.paimon.v1",
+          "sha256": "04eabf95ac06388c8f911f6c0af0b1bd23a95c3375577ec24a6d24d5645ee278"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "planOnly",
+        "profile": {
+          "profileId": "evidence.datafusion.plan-only.paimon.v1",
+          "sha256": "3f16405414551a2380123f400b4f0c8c202c257a2b7bddf0fb67f4fc474fc228"
+        },
+        "executionBinding": "planOnly",
+        "availability": "available",
+        "reason": null
+      }
+    ]
+  }
+}

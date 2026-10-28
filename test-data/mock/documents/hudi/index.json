@@ -1,10 +1,32 @@
 {
   "schemaVersion": "prisena-browser-mock-documents-v1",
   "pluginId": "hudi",
-  "source": "test-data/hudi-properties-only",
+  "source": "test-data/hudi-v6-cow",
   "open": "open.json",
-  "classes": {},
+  "classes": {
+    "hudi.preview": "liveRead"
+  },
   "projections": [],
-  "rows": [],
-  "query": null
+  "rows": [
+    {
+      "functionId": "hudi.preview",
+      "request": {},
+      "offset": 0,
+      "limit": 50,
+      "file": "rows-000.bin"
+    }
+  ],
+  "query": {
+    "sql": "SELECT id, name, \"isActive\", \"longField\", \"doubleField\" FROM data ORDER BY id",
+    "collect": {
+      "file": "query-run.bin",
+      "envelope": "query-envelope.json",
+      "evidence": "query-evidence.bin"
+    },
+    "off": {
+      "file": "query-off-run.bin",
+      "envelope": "query-off-envelope.json",
+      "evidence": "query-off-evidence.bin"
+    }
+  }
 }

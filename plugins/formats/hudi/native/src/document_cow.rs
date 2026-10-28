@@ -52,13 +52,15 @@ pub(crate) fn append(
         }
         CowScope::Frozen(recipe) => recipe,
     };
+    // Only a nonempty recipe has snapshot rows to read; an empty one refuses.
+    let offers_rows = !recipe.selected_members.is_empty();
     if let Some(overview) = document.pages.first_mut() {
         for block in &mut overview.blocks {
             match block {
                 Block::KeyValues { rows, .. } => {
                     for row in rows {
                         if row.label == "Evidence scope" {
-                            row.value = Value::text("Frozen COW base-member recipe");
+                            set_evidence_scope(row, "Frozen COW base-member recipe", offers_rows);
                         }
                         if row.label == "Snapshot" {
                             row.value = Value::absent(
@@ -79,6 +81,10 @@ pub(crate) fn append(
             )],
             BlockProvenance::DecoderNative,
         ));
+        if offers_rows {
+            overview.blocks.push(snapshot_rows());
+            overview.actions = vec![preview_action()];
+        }
     }
     let mut rows = Vec::new();
     rows.try_reserve_exact(recipe.selection.selected().len())
@@ -157,16 +163,9 @@ pub(crate) fn append(
             },
         ],
     );
-    if !recipe.selected_members.is_empty() {
-        result.blocks.push(Block::Rows {
-            title: Some("First rows".into()),
-            operation: prisena_model::document::OperationRef::new("hudi.preview"),
-            columns_hint: None,
-            tool: Some(BlockTool::None),
-            icon: Some("preview".into()),
-            tone: None,
-            provenance: None,
-        });
+    // The landing page holds the snapshot's rows; the recipe offers the same read.
+    if offers_rows {
+        result.actions = vec![preview_action()];
     }
     result.kind = Some("Hudi COW recipe".into());
     document.outline.push(OutlineNode {

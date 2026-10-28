@@ -7,7 +7,8 @@ use prisena_hudi::PropertiesInspection;
 use prisena_model::document::{
     Block, BlockProvenance, BlockTool, Breadcrumb, ByteView, DocumentOverviewV1,
     InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
-    MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OutlineNode, Page, TableColumn, Value, ValueKind, hex_of,
+    MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, TableColumn, Value,
+    ValueKind, hex_of,
 };
 
 pub(super) const PROPERTY_WINDOW: usize = 16;
@@ -111,6 +112,45 @@ fn metrics(rows: Vec<KeyValueRow>) -> Block {
 
 fn link(id: String, label: String) -> Value {
     Value::icon_link(label, LinkTarget::Page { page_id: id }, "dataFile")
+}
+
+/// The Evidence scope caption once a frozen recipe offers its snapshot rows.
+const ROWS_ON_REQUEST: &str = "Snapshot rows read on Preview or Query";
+
+fn preview_operation() -> OperationRef {
+    OperationRef::new("hudi.preview")
+}
+
+/// The data action a page offers from its subject bar: the snapshot's rows,
+/// read into the Preview Tool.
+fn preview_action() -> Value {
+    Value::icon_link(
+        "Preview data",
+        LinkTarget::rows(preview_operation()),
+        "preview",
+    )
+}
+
+/// The landing page's snapshot rows, read by the Preview Tool.
+fn snapshot_rows() -> Block {
+    Block::Rows {
+        title: Some("Snapshot rows".into()),
+        operation: preview_operation(),
+        columns_hint: None,
+        tool: None,
+        icon: Some("preview".into()),
+        tone: None,
+        provenance: None,
+    }
+}
+
+/// The landing page's Evidence scope figure, and the rows it reads when the
+/// captured recipe offers them.
+fn set_evidence_scope(row: &mut KeyValueRow, scope: &str, offers_rows: bool) {
+    row.value = Value::text(scope);
+    if offers_rows {
+        row.detail = Some(ROWS_ON_REQUEST.into());
+    }
 }
 
 fn representable(text: &str) -> bool {
@@ -436,7 +476,8 @@ pub(super) use cow::{append as append_cow, working_quote as cow_working_quote};
 
 /// Open candidate evidence plus a separate bounded row operation. The already
 /// reserved disjoint COW document upper includes eight Block shells and bounded
-/// copy, exceeding these replacements plus one fixed Rows shell. No additional
+/// copy, exceeding these replacements plus one fixed Rows shell and its Preview
+/// data action. No additional
 /// page, source read, row count, physical/schema value or Snapshot is invented.
 pub(super) fn append_mor(
     document: &mut InspectionDocumentV1,
@@ -451,7 +492,11 @@ pub(super) fn append_mor(
                     for row in rows {
                         check()?;
                         if row.label == "Evidence scope" {
-                            row.value = Value::text("Frozen MOR candidate members only");
+                            set_evidence_scope(
+                                row,
+                                "Frozen MOR candidate members only",
+                                has_base_origins,
+                            );
                         }
                         if row.label == "Snapshot" {
                             row.value = Value::absent(
@@ -465,15 +510,8 @@ pub(super) fn append_mor(
             }
         }
         if has_base_origins {
-            overview.blocks.push(Block::Rows {
-                title: Some("First snapshot rows".into()),
-                operation: prisena_model::document::OperationRef::new("hudi.preview"),
-                columns_hint: None,
-                tool: Some(BlockTool::None),
-                icon: Some("preview".into()),
-                tone: None,
-                provenance: None,
-            });
+            overview.blocks.push(snapshot_rows());
+            overview.actions = vec![preview_action()];
         }
     }
     check()

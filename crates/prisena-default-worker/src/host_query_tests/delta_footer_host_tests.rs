@@ -503,3 +503,71 @@ fn delta_real_held_footer_mutation_after_actual_metadata_read_fails_final_requir
     release(&h, &session, &root);
     assert!(h.connection.is_live());
 }
+
+#[test]
+fn delta_held_footer_pages_keep_their_reads_within_the_page_action_bound() {
+    let source = Source::new();
+    let root = source.root.join("three-held-adds");
+    super::ordinary_fixture::fixture(&root, "normal");
+    // Two more Adds of the same bytes: three held data files of ten Row Groups.
+    let log = root.join("_delta_log/00000000000000000000.json");
+    let mut text = std::fs::read_to_string(&log).unwrap();
+    let add = text
+        .lines()
+        .find(|line| line.contains("\"add\""))
+        .unwrap()
+        .to_owned();
+    for n in 1..3 {
+        std::fs::copy(
+            root.join("part.parquet"),
+            root.join(format!("part-{n}.parquet")),
+        )
+        .unwrap();
+        text.push_str(&add.replace("part.parquet", &format!("part-{n}.parquet")));
+        text.push('\n');
+    }
+    std::fs::write(&log, text).unwrap();
+    let (h, _o) = hosted();
+    let (session, bytes) = open_table(&h, &root, "footer-actions", b"{}").unwrap();
+    let opened: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
+    let revision = &opened.overview.source_revision;
+    let read = |file: u32, section: &str, group: Option<u32>, offset: u32| {
+        let bytes = h
+            .live_read(
+                "delta.physical.v1",
+                &session,
+                json!({"activeFile":file,"section":section,"rowGroup":group,"offset":offset,"revision":revision}),
+            )
+            .unwrap_or_else(|snapshot| panic!("{file} {section} {offset}: {:?}", snapshot.failure));
+        let page: DocumentPageResultV1 = serde_json::from_slice(&bytes).unwrap();
+        page.validate().unwrap();
+        page.page
+            .actions
+            .iter()
+            .map(|value| match value {
+                Value::Link { label, .. } => label.clone(),
+                _ => panic!("a page action is a link"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(0, "overview", None, 0), ["Next held Add"]);
+    assert_eq!(
+        read(1, "overview", None, 0),
+        ["Previous held Add", "Next held Add"]
+    );
+    assert_eq!(read(2, "overview", None, 0), ["Previous held Add"]);
+    assert_eq!(
+        read(1, "rowGroups", None, 0),
+        ["Physical footer", "Next window"]
+    );
+    assert_eq!(
+        read(1, "rowGroups", None, 8),
+        ["Physical footer", "Previous window"]
+    );
+    assert_eq!(read(1, "schema", None, 0), ["Physical footer"]);
+    assert_eq!(
+        read(1, "columns", Some(9), 0),
+        ["Physical footer", "Row Groups"]
+    );
+    release(&h, &session, &root);
+}
