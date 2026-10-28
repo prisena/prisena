@@ -1,0 +1,9 @@
+[package]
+name = "prisena-hdfs-contract"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+description = "Bounded non-secret native HDFS connection and literal namespace contracts"
+
+publish = false
+authors = ["Prisena contributors"]

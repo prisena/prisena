@@ -191,6 +191,29 @@ Normal restart/rollout, actual NN20, full authentication/source/native closure,
 Host/Reader and application gates remain open. No shipping Java release or
 application activation is selected; stopped validation remains untouched.
 
+## Current pure Rust application increments — 2026-10-28
+
+The owner directly requested application HDFS directory browsing, one-Parquet
+inspection/Preview/read-only SQL, pure Rust client/authentication, the same
+independent worktree, and incremental verified PR creation/merge. [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
+records that current client direction while retaining credential, protection,
+source/Reader and native gates. It replaces the earlier client/MIT selection.
+
+| Increment | State and concrete exit |
+| --- | --- |
+| Rust normal protocol proof | [Merged PR](https://github.com/prisena/prisena/pull/856), `fbc9bf7f`: exact normal Linux keytab AS/TGS, NN/DN privacy, complete/range oracle reads, CRC/EOF and actual cleanup. [Evidence](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md). Not application/macOS acceptance. |
+| Shared identity/configuration/path contracts | [Claimed task](https://github.com/prisena/prisena/issues/857): dependency-free `prisena-hdfs-contract`, strict public constructors and contained literal paths; no network or activation. Its root locked/strict checks and independent review precede merge. |
+| Controlled Rust provider and Host authentication | Full source/archive/license/patch cohort, bounded service-only import, strict key roles and exact Host AS/TGS transport with original funding/deadline/cancellation. No ambient identity, permissive cache or blocking-timeout substitution. |
+| Native keytab/vault and protocol-qualified Connections | Local/portable S3-compatible migration, native-only bounded keytab copy, original Binding/OCC/cleanup and genuine HDFS auth/root checks. |
+| Host directory discovery and activation | Bounded getListing with owned cursors/coverage, explicit mount/Entry/Open As and fresh complete observation before Session reuse. |
+| Same-binary Reader and range transport | Post-confinement Hello/private exact-service supply, numeric endpoint policy, shared ledger, actual stop/join/reap and Host publication receipt. |
+| Existing Parquet reader integration | Source-neutral Reader backing, getLocatedFileInfo witness, per-range/final fences; actual native Open then Preview/detail then read-only SQL, retaining existing capture and result evidence. |
+| Application activation | Coherent selected macOS Host/Worker/server native workflow and all required source/security/lifecycle gates; separate distribution limits remain explicit. |
+
+These increments refine the review granularity of stages A–I below; they do not
+waive any stage exit or convert a passing component into source authority.
+Previously stopped validation remains stopped and unqualified.
+
 ## Staged implementation
 
 Each stage ends with a focused, reviewable PR. A checked library API or fixture pass does not by itself qualify its application caller. Implement only a selected route, preserve unrelated user changes, and run the smallest complete affected verification matrix before merge.
@@ -198,7 +221,7 @@ Each stage ends with a focused, reviewable PR. A checked library API or fixture 
 | Stage | Work and public boundary | Exit evidence |
 | --- | --- | --- |
 | A: Freeze design and proof seams | Resolve the named policies; record the relevant ADRs and exact native public interfaces to test. Freeze scope, all finite numerical limits and lifecycle/error semantics in their owning contracts. | Human decisions linked from map, source-backed scope, approved seams and a requirement-to-evidence matrix. No application feature is claimed. |
-| B: Prepare checked dependency cohort | Complete original source/mode/license inventories and exact patches for chosen Rust client/MIT and any required server changes in excluded harnesses. Freeze harness locks and define exact macOS dynamic-library closure and loading. Root dependency adoption still waits for credential/protection/source qualification. | Archive/inventory/patch gates, isolated locked checks, explicit feature/artifact cohort and a native library-loading proof. This is not application adoption; distribution/signing remains separate. |
+| B: Prepare checked dependency cohort | Complete original source/mode/license inventories and exact patches for chosen pure Rust client/provider and any required server changes in excluded harnesses. Freeze harness locks and define exact Rust feature/platform runtime closure and loading. Root dependency adoption still waits for credential/protection/source qualification. | Archive/inventory/patch gates, isolated locked checks, explicit feature/artifact cohort and a native library-loading proof. This is not application adoption; distribution/signing remains separate. |
 | C: Own credentials and protection | Native keytab import/vault typed payload; exact principal and immutable per-owner configuration. Host explicit KDC/MEMORY-keytab/TGT acquisition freezes a finite exact NN/DN service-credential set per Generation. Private supply to the confined Reader correlates original Binding/Revision/source/Job/both Worker and Reader epochs/readiness nonce/Generation/client/service/validity. Close all ambient acquire/name/use/display/release paths and isolate failures across Jobs. | Positive and wrong/missing/stale/expired principal/service/endpoint, time anomalies, downgrade, tamper/replay/order, concurrent identities, lock/revocation/late supply and actual cancellation/stop/join/release proofs. No keytab/TGT/KDC/default identity grant to Reader, and no HDFS service credential/block token to Format Worker; new sets require new Generations. Qualify Reader bootstrap, confinement, private socket grant, final receipt, actual reap/orphan exit and application-wide shared funding. Local retirement/expiry promises no per-ticket server cancel or byte erasure. |
 | D: Build bounded native source kernel | Implement selected identity/revision protocol, copied block metadata and authorized endpoint reads beneath a source-neutral random-read boundary. Validate every retry/refill and terminal outcome, not only outer metadata bookends. | Immutable binding, independently observed mutation matrix, complete source/allocation/request accounting and all-outcome drain/expiry evidence before any successful publication. |
 | E: Add Connection and Root discovery | Add typed HDFS configuration and credential readiness, saved mounted paths and exact-revision Access Leases. Use bounded native listing and opaque one-consumption cursors; admit NameNode-returned DNs only under explicit endpoint/service authority. | Native checks for list paging, cancellation, traversal/symlink refusal, permission failures, source/credential edits, independent Windows and retained-evidence behavior. S3 settings/migration remain compatible. |

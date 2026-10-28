@@ -20,7 +20,7 @@ Numbered navigation notices are not decision bodies.
 | HDFS Connection, mount and activation (selected; implementation pending) | [HDFS Connections](docs/HDFS_CONNECTIONS.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0227](docs/decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md); protocol-qualified native configuration, keytab input, scoped checks, explicit Open As and fresh witness before focus reuse |
 | HDFS source authority and revision validation (selected; qualification pending) | [HDFS remote reading](docs/HDFS_REMOTE_READING.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0226](docs/decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md); ordinary closed-file observed witness, private range validation, finite funding and actual drain/final publication fences; no atomic-read claim |
 | HDFS cipher admission (selected; qualification pending) | [Security](SECURITY.md#planned-hdfs-keytab-and-service-credential-boundary), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0225](docs/decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md); 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256 block-token policy; coherent native qualification remains required |
-| HDFS client route and controlled server cohort (policy only) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0220](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md); handoff decision, Connection/source/cipher qualification, dependencies, shared-client compatibility and native acceptance remain gated |
+| HDFS pure Rust client and controlled server cohort (staged implementation) | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md), [HDFS decision map](https://github.com/prisena/prisena/issues/752) | [ADR-0232](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md), [ADR-0224](docs/decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md); handoff decision, Connection/source/cipher qualification, dependencies, shared-client compatibility and native acceptance remain gated |
 | HDFS ordinary/GSS DataNode coexistence (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0230](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md); separate listeners, server-only ordinary legacy permission, GSS READ_BLOCK-only, explicit mapping and shared lifecycle; no Prisena downgrade |
 | HDFS controlled Java maintenance (policy accepted; implementation pending) | [Controlled DataNode](docs/HDFS_CONTROLLED_DATANODE.md), [Build](docs/BUILD.md), [HDFS implementation plan](docs/HDFS_IMPLEMENTATION_PLAN.md) | [ADR-0231](docs/decisions/0231-maintain-controlled-java-cohorts-for-hdfs.md); immutable Java base/paired module overlays/Hadoop unit, non-exporting metadata, operator updates/requalification and qualified whole-unit rollback; no shipping baseline or application activation |
 | Product, build selection and dependencies | [Product Map](docs/PRODUCT_MAP.md), [Build](docs/BUILD.md) | [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md), [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md), [ADR-0161](docs/decisions/0161-upgrade-the-published-engine-and-toolchains.md), [ADR-0184](docs/decisions/0184-reintroduce-orc-and-avro-through-generic-plugins.md), [ADR-0188](docs/decisions/0188-reintroduce-local-delta-and-iceberg-generic-plugins.md), [ADR-0194](docs/decisions/0194-inventory-delta-provider-read-context-source.md) |
@@ -188,6 +188,11 @@ successor notes above and the owning contract before applying an older clause.
 
 ### Foundation, scope, dependencies and build
 
+- [ADR-0232: Implement native HDFS with a controlled pure Rust client](docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
+  — owner-directed pure Rust client/authentication and staged application delivery;
+  replaces the hdfs-native/MIT dependency direction while preserving scope,
+  vault/Host/Reader/protection/source/funding/native gates.
+
 - [ADR-0230: Separate ordinary and GSS HDFS DataNode listeners](docs/decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md)
   — owner accepted independent ports and legacy algorithms only for ordinary
   Hadoop participants. Prisena keeps20-only dual privacy and no fallback; the
@@ -236,7 +241,7 @@ successor notes above and the owning contract before applying an older clause.
   verbatim below the later status preface.
 
 - [ADR-0220: Choose a checked native HDFS client and bundled Kerberos route](docs/decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
-  — owner-accepted on 2026-10-26 for controlled Rust source/MIT delivery,
+  — historical client/MIT direction partially superseded by ADR-0232; preserves
   arm64/Hadoop 3.5.0/single-NameNode/replicated-file first acceptance and
   dual privacy policy. Dependencies, credential sources, sandbox grants,
   cipher qualification and native support remain unadopted; ADR-0225 now selects
@@ -494,7 +499,7 @@ ADR-0228 selects the same-binary per-Job HDFS Reader and final-receipt boundary.
 ADR-0229 is reserved by the active [Integrate ordinary checked Delta and Iceberg query sources](https://github.com/prisena/prisena/pull/738) proposal.
 ADR-0230 records the owner-approved separate ordinary/GSS DataNode listeners.
 ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
-route for HDFS. The next provisional unreserved record is **ADR-0232**; coordinate against current
+route for HDFS. ADR-0232 selects the current pure Rust HDFS client direction. The next provisional unreserved record is **ADR-0233**; coordinate against current
 main and active work before allocation. Archived numbers remain reserved.
 ADR-0216/0217 are existing Worker/source contracts; ADR-0218 accepts the local-development DuckDB native C++ funding boundary, and ADR-0219 accepts neutral database Query bindings
 (merged in [#777](https://github.com/prisena/prisena/pull/777)).

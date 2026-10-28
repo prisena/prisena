@@ -145,7 +145,7 @@ ADR-0229 is reserved by the active [Integrate ordinary checked Delta and Iceberg
 ADR-0230 records the owner-approved independent stock/GSS DataNode listener
 boundary; ordinary-server legacy permission never authorizes Prisena downgrade.
 ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
-route for HDFS. The next provisional unreserved ID is ADR-0232; coordinate against current main
+route for HDFS. ADR-0232 selects the owner-directed pure Rust HDFS client/authentication route. The next provisional unreserved ID is ADR-0233; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
 
 [Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)
@@ -154,10 +154,10 @@ encoding companion. Its former Proposed ID0224 was renumbered to0229 after
 main allocated0224 to the Accepted HDFS policy. The accepted bodies and the
 historical proposal body are preserved; this numbering update enables no profile.
 [ADR-0220](../decisions/0220-choose-checked-native-hdfs-and-bundled-kerberos.md)
-owns the accepted HDFS Rust/MIT route, initial cohort and dual-privacy policy.
-Consult it before changing HDFS client selection, library delivery or protection
-requirements; dependency adoption, algorithm/source contracts and native support
-remain gated.
+preserves the historical Rust/MIT route and surviving initial-cohort/dual-privacy policy.
+Before changing HDFS client/provider selection, source delivery or protection, read
+[ADR-0232](../decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md), the current pure Rust route, and the owning HDFS guides.
+Exact dependency, algorithm/source and native qualification remain gated.
 [ADR-0221](../decisions/0221-own-hdfs-keytabs-and-delegate-job-tokens.md) retains
 the native keytab/vault and explicit-principal policy, original Binding,
 non-refreshing Generation, lock/revocation and retained-evidence constraints.

@@ -31,6 +31,8 @@ below retain their original uncompiled/metadata-only status as history.
 
 ## Planned HDFS source and Reader role
 
+[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source.
+
 [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
 and [HDFS remote reading](HDFS_REMOTE_READING.md) retain ordinary closed-file
 observed-witness validation and finite source authority, not an atomic read or
@@ -49,8 +51,8 @@ precedes endpoint-specific confinement; post-confinement role Hello precedes
 private secret delivery. Frozen numeric NN/DN TCP access grants no KDC, DNS,
 UDP, auth-file, extension or scratch authority. The ordinary S3 Format Worker
 keeps its broad network permission; the historical helper proves no actual
-Reader-role confinement. Exact native ABI/loading and the prototype's system
-Kerberos framework linkage remain unqualified.
+Reader-role confinement. Exact Rust provider/source/feature and platform runtime loading remain
+unqualified; earlier system Kerberos/MIT helpers are historical evidence.
 
 The selected shared HDFS controller covers Readers, Host preparation/discovery
 and Format Worker HDFS aliases: at most four Readers, 256 MiB live ownership,
