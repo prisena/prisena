@@ -1,0 +1,56 @@
+{
+  "applicationActivation": false,
+  "checks": {
+    "cargoCheckOffline": true,
+    "cargoClippyAllTargetsLockedOfflineWarningsDenied": true,
+    "cargoFmtAllCheck": true,
+    "cargoTestLockedOffline": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 12
+    }
+  },
+  "date": "2026-10-28",
+  "files": {
+    "Cargo.toml": {
+      "bytes": 240,
+      "sha256": "d85b037cdf3d35526826338835a6c99c85869d7346dd151eab05a36ee9d39662"
+    },
+    "README.md": {
+      "bytes": 4557,
+      "sha256": "948282fe29885a1ba6fc52b7f6e14b93db6317bb70ae5cb152ca41d1e8ebbe17"
+    },
+    "src/connection.rs": {
+      "bytes": 5590,
+      "sha256": "2fb3ade8361b08742a1a3782f5b4d30c4cc43f711dcc01e684874533e8479afa"
+    },
+    "src/endpoint.rs": {
+      "bytes": 3183,
+      "sha256": "28c61fcd9ba5b57c83848b97dd564b477943986cb0f989d5814e1fdab8001331"
+    },
+    "src/lib.rs": {
+      "bytes": 19605,
+      "sha256": "08d435b89a8972b43d4de764eaa326fd6fe3fe114f10d5a4d3d570836b748270"
+    },
+    "src/path.rs": {
+      "bytes": 3551,
+      "sha256": "745a117f675c7e495ff7249ab1070354af7a27998afa5a80d9daf1dee09b7426"
+    },
+    "src/principal.rs": {
+      "bytes": 5983,
+      "sha256": "07b9ad9bc92aadfbe8b8b8d9e4cacdb5c39fe87f17861d6373bbbe3781380256"
+    }
+  },
+  "networkOrCredentialOperationExecuted": false,
+  "passed": true,
+  "rootLock": {
+    "addedLocalPackage": "prisena-hdfs-contract 0.1.0",
+    "allExistingPackageRecordsUnchanged": true,
+    "externalPackagesAdded": 0
+  },
+  "schema": "prisena-hdfs-contract-verification-v1",
+  "scope": "non-secret-configuration-and-literal-path-contracts",
+  "stableMsrvExecutionVerified": false,
+  "target": "aarch64-apple-darwin",
+  "toolchain": "1.98.1"
+}

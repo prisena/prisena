@@ -5472,6 +5472,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-hdfs-contract"
+version = "0.1.0"
+
+[[package]]
 name = "prisena-hudi"
 version = "0.1.0"
 dependencies = [

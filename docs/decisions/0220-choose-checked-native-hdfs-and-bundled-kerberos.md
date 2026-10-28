@@ -1,3 +1,5 @@
+> **Pure Rust client successor, 2026-10-28:** [ADR-0232](0232-implement-native-hdfs-with-controlled-pure-rust.md) replaces the client/provider and MIT-specific delivery/loading direction under the owner's direct pure Rust application instruction. First-cohort scope, native keytab/vault, Host-only acquisition, exact service-only Reader, protection, source/funding and actual publication gates survive. The original record below is preserved byte for byte; application dependency selection and native acceptance remain separate.
+
 **ADR-0220: Canonical HDFS record identity**
 
 > **Identity correction — 2026-10-26.** This accepted HDFS record was first
