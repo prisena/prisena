@@ -13,6 +13,15 @@ interfaces are still experimental.
   Existing package versions remain pinned; native callers and HDFS access are
   still disabled.
 
+- Draw a held Hudi base file's Parquet footer (table-format alignment S5,
+  ADR-0233). The COW recipe's base members and the MOR association windows
+  gain a Footer column, and each COW file slice page a "Parquet footer"
+  action. The new `hudi.physical` read, Hudi's first metadata Function, opens
+  the same data file, physical schema, Row Groups, Row Group and Column Chunk
+  pages as the other table formats. It reads only that file's footer under
+  Hudi's larger footer profile, pays every request from its own original P,
+  and refuses a changed file or Required member as `sourceChanged`.
+
 - Store protocol-qualified Connection access and mounted roots in local V6 /
   portable V5 settings. Legacy S3 migration preserves IDs, vault Bindings,
   preferences and cleanup obligations without rewriting settings at startup;

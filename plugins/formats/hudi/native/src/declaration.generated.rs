@@ -37,6 +37,10 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::Open,
         },
         DeclaredFunction {
+            id: "hudi.physical",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
             id: "hudi.preview",
             class: OperationClassV1::LiveRead,
         },
@@ -91,6 +95,13 @@ pub(crate) trait HudiFunctions: PluginSessions {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `hudi.physical`: a live read of one owned Session's source.
+    fn physical(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
     /// `hudi.preview`: a live read of one owned Session's source.
     fn preview(
         &self,
@@ -140,6 +151,7 @@ impl<T: HudiFunctions> DefaultFormatAdapter for HudiPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "hudi.open.v1" => self.0.open(job, context),
+            "hudi.physical.v1" => self.0.physical(job, context),
             "hudi.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }

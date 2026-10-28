@@ -219,6 +219,20 @@ Parquet regression, same-live-process source-FD retirement and normal Quit/reap
 with scratch removal. The later documentation-only merge preserves every
 compiled input. No frozen COW recipe, Hudi Preview/SQL or MOR acceptance follows.
 
+### Held Hudi footer pages (2026-10-28, not yet accepted)
+
+`hudi.physical` came after the c0/f7 qualification. Its
+[footer ledger](../plugins/formats/hudi/native/FOOTER_INSPECTION.md) records
+the Rust, Host and confined checks. A native run would, on a source-bound
+App/Worker pair and disposable COW and MOR tables:
+- open the COW recipe's Footer link and a file slice's "Parquet footer" action,
+  and a MOR association window's Base row link;
+- walk the physical schema, Row Groups, one Row Group and one Column Chunk,
+  each back to its file, metadata only;
+- grow the base file or rewrite a Required commit, see `sourceChanged`, and
+  recover with a new Open;
+- check System/Light/Dark and the 400×270 window.
+
 ## Historical Hudi properties-only native workflow
 
 The intermediate selection is `build-configs/hudi-development.json`. Run the

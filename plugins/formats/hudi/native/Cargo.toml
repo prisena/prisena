@@ -18,6 +18,7 @@ arrow-schema.workspace = true
 bytes = "1"
 datafusion.workspace = true
 prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission", features = ["physical"] }
+prisena-parquet-footer-document = { path = "../../../../crates/prisena-parquet-footer-document" }
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../../../../crates/prisena-format-worker-runtime" }

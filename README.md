@@ -31,7 +31,9 @@ distribution are not qualified; Parquet remains the default product. The [adapte
 states the exact supported profiles, refusals and qualification limits.
 
 The local Hudi development source now declares Open, Data Preview and read-only
-Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md)).
+Query through that same plugin path ([execution plan](docs/HUDI_PLUGIN_PLAN.md)),
+and draws each held base file's Parquet footer pages (`hudi.physical`; Rust,
+Host and confined checks, no native acceptance yet).
 Open retains bounded properties/raw metadata and, for a narrow v6 COW profile,
 a frozen held-member recipe; it reads no Parquet rows. Candidate Preview and SQL
 validate the latest captured schema and checked physical subset per operation.

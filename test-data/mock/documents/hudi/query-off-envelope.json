@@ -1,11 +1,11 @@
 {
-  "workerJobId": "job-4",
+  "workerJobId": "job-11",
   "payloadKind": "binary",
-  "payloadBytes": 52235,
+  "payloadBytes": 52237,
   "publishesSession": false,
   "queryRun": {
     "schemaVersion": "prisena-query-run-envelope-v3",
-    "runId": "job-4",
+    "runId": "job-11",
     "functionId": "hudi.query",
     "worker": {
       "workerGroupId": "prisena.plugin.hudi.v1",
@@ -18,7 +18,7 @@
         "profileId": "target.hudi.cow-held-v6.v1",
         "sha256": "ddce77df6601eba91fb1e96149d2be77604960c26175d95db7526a195fa5f20f"
       },
-      "revision": "revision-3a5bbcd66d2e7507b97117e8"
+      "revision": "revision-51f9fc2680315d0eb08bd5f5"
     },
     "engine": {
       "engineId": "datafusion",
@@ -99,7 +99,7 @@
       "totalPlanArtifacts": 4,
       "retainedPlanArtifacts": 4,
       "cellCharacterLimit": 4096,
-      "resultPayloadBytes": 52235,
+      "resultPayloadBytes": 52237,
       "resultPayloadLimitBytes": 8388608,
       "completeExecution": true
     },
@@ -107,7 +107,7 @@
       "outcome": "notCollected"
     },
     "evidenceSegment": {
-      "bytes": 11975,
+      "bytes": 12007,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,

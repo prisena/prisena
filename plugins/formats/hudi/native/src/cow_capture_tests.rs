@@ -178,7 +178,13 @@ fn inline_empty_recipe_projection_is_valid_paid_and_keeps_rows_unqualified() {
     };
     let mut document = crate::document::open(&inspection, f.input.properties, &overview);
     let (_, peak, _) = crate::test_alloc::measure(|| {
-        crate::document::append_cow(&mut document, &scope, || Ok(())).unwrap()
+        crate::document::append_cow(
+            &mut document,
+            &scope,
+            "hudi-cow-recipe-sha256:unit-projection",
+            || Ok(()),
+        )
+        .unwrap()
     });
     assert!(peak as u64 <= crate::document::cow_working_quote().unwrap());
     let encoded =

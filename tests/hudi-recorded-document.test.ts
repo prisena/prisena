@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decodeQueryRunPayload } from "../src/api/tabularPayload";
-import { hexBytes } from "../src/formats/frontend/documentModel";
-import type { DocumentPage, DocumentValue } from "../src/types";
+import { validateWire } from "../src/api/wire";
+import { decodeDocumentPage, hexBytes } from "../src/formats/frontend/documentModel";
+import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
+import type { DocumentOperationRef, DocumentPage, DocumentPageDescriptor, DocumentValue } from "../src/types";
 import { recordedDocument, recordedOverview, recordedRows } from "./documentFixtures";
 
 const recording = recordedDocument("hudi");
@@ -16,6 +18,35 @@ function page(id: string): DocumentPage {
   const found = overview.document.pages.find((entry) => entry.id === id);
   if (!found) throw new Error(`The real Hudi recording contains ${id}`);
   return found;
+}
+
+/** A held footer page, read on demand rather than carried inline. */
+function projected(operation: DocumentOperationRef): DocumentPage {
+  const raw = recording.projection(operation);
+  const result = validateWire(raw, validateDocumentPageResultV1, "Recorded Hudi footer page");
+  return decodeDocumentPage(raw, result.page.id, overview.document);
+}
+
+function target(value: DocumentValue | undefined): DocumentPageDescriptor {
+  if (value?.kind !== "link" || value.target.kind !== "deferredPage") {
+    throw new Error("The recorded Hudi value links to a deferred page");
+  }
+  return value.target.page;
+}
+
+function table(entry: DocumentPage) {
+  const block = entry.blocks.find((candidate) => candidate.type === "table");
+  if (block?.type !== "table") throw new Error(`The real Hudi page ${entry.id} has its table`);
+  return block;
+}
+
+function fact(entry: DocumentPage, label: string): DocumentValue {
+  for (const block of entry.blocks) {
+    if (block.type !== "keyValues") continue;
+    const row = block.rows.find((candidate) => candidate.label === label);
+    if (row) return row.value;
+  }
+  throw new Error(`The real Hudi page states ${label}`);
 }
 
 function text(value: DocumentValue | undefined): string {
@@ -39,7 +70,10 @@ function previewActions(entry: DocumentPage) {
 
 test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows from the landing page", () => {
   expect(recording.index.source).toBe("test-data/hudi-v6-cow");
-  expect(recording.index.projections).toEqual([]);
+  // Metadata stays inline: the only pages read on demand are the held base
+  // file's footer pages.
+  expect(recording.index.classes).toEqual({ "hudi.physical": "liveRead", "hudi.preview": "liveRead" });
+  expect(new Set(recording.index.projections.map((read) => read.functionId))).toEqual(new Set(["hudi.physical"]));
   expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["hudi.preview", {}]]);
   expect(recording.index.query?.sql).toContain("FROM data ORDER BY id");
   expect(overview.queryTables ?? []).toEqual([]);
@@ -186,4 +220,45 @@ test("the recorded Hudi Outline nests its sections and walks partitions to file 
     kind: "bytes",
     value: readFileSync(new URL("../crates/prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet", import.meta.url)).length,
   });
+});
+
+test("the held base file reads like a Parquet footer from its recipe row and its slice page", () => {
+  // The recipe lists the held base file with a link to its footer
+  // (ADR-0233), and the file's slice page offers the same read.
+  const members = table(page("cow-recipe"));
+  expect(members.columns.map((column) => column.label)).toEqual([
+    "Captured relative path", "Observed bytes", "Completed requested instant", "Footer",
+  ]);
+  const [row] = members.rows;
+  const footer = target(row?.[3]);
+  expect((page("cow-slice-0").actions ?? []).map((action) => action.kind === "link"
+    ? [action.label, target(action).id] : [])).toEqual([["Parquet footer", footer.id]]);
+  const file = projected(footer.load);
+  const path = text(row?.[0]);
+  expect(file.kind).toBe("Data file");
+  expect(file.title).toBe(path.slice(path.lastIndexOf("/") + 1));
+  const figures = file.blocks[0];
+  if (figures?.type !== "keyValues" || figures.layout !== "metrics") throw new Error("Figures lead the data file");
+  expect(figures.rows.map((figure) => figure.label)).toEqual(["Rows", "Row Groups", "Leaf columns", "Compressed"]);
+  // The snapshot's four rows are its one base file's.
+  expect(fact(file, "Rows")).toEqual({ kind: "number", value: 4 });
+  expect(fact(file, "Data bytes read")).toEqual({ kind: "bytes", value: 0 });
+  // The physical schema keeps Hudi's own record columns.
+  expect(JSON.stringify(projected(target(fact(file, "Leaf columns")).load))).toContain("_hoodie_commit_time");
+
+  // Row Groups → Row Group → Column Chunk, each with the trail above it.
+  const groups = projected(target(fact(file, "Row Groups")).load);
+  expect(groups.kind).toBe("Row Groups");
+  const listing = table(groups);
+  expect(listing.columns[0]?.level).toBe("rowGroup");
+  const group = projected(target(listing.rows[0]?.[0]).load);
+  expect(group.breadcrumbs.map((crumb) => crumb.label)).toEqual([file.title, "Row Groups", "Row Group #0"]);
+  const chunks = table(group);
+  expect(chunks.columns[0]?.level).toBe("columnChunk");
+  const chunk = projected(target(chunks.rows[0]?.[0]).load);
+  expect(chunk.kind).toBe("Column Chunk");
+  expect(chunk.breadcrumbs.map((crumb) => crumb.label)).toEqual([
+    file.title, "Row Groups", "Row Group #0", chunk.title,
+  ]);
+  expect(fact(chunk, "Statistics")).toEqual({ kind: "absent", reason: "Statistics are not captured" });
 });

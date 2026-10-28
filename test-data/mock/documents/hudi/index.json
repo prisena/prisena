@@ -4,9 +4,86 @@
   "source": "test-data/hudi-v6-cow",
   "open": "open.json",
   "classes": {
+    "hudi.physical": "liveRead",
     "hudi.preview": "liveRead"
   },
-  "projections": [],
+  "projections": [
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "file",
+        "offset": 0,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-001.json"
+    },
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "rowGroups",
+        "offset": 0,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 0,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 0,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 1,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "schema",
+        "offset": 0,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "hudi.physical",
+      "request": {
+        "file": 2,
+        "section": "schema",
+        "offset": 32,
+        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+      },
+      "file": "projection-007.json"
+    }
+  ],
   "rows": [
     {
       "functionId": "hudi.preview",

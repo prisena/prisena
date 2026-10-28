@@ -16,7 +16,8 @@ use prisena_plugin_sdk::local_table::TableMemberId;
 use std::{alloc::Layout, ops::Range};
 
 const WINDOW: usize = 16;
-const COLUMNS: usize = 7;
+/// The widest catalog's columns: the associations' eight.
+const COLUMNS: usize = 8;
 const PAGE_BLOCKS: usize = 4 + WINDOW;
 const PATH_BYTES: usize = 4096;
 const WORK: usize = 4 * 1024 * 1024;
@@ -30,6 +31,7 @@ const ROOT_PARENT: &str = "table-root member; no relative parent component";
 const ORIGINAL_PATH: &str =
     "original observed relative-path UTF-8 bytes are in this page's labelled hex Code";
 const HEX_TITLE: &str = "Observed relative path UTF-8 bytes (hex) · inventory ordinal ";
+const NO_FOOTER: &str = "a log file has no Parquet footer";
 const SIZE_NOTE: usize =
     "Observed native length ".len() + 20 + " bytes is outside exact numeric display range".len();
 
@@ -90,21 +92,21 @@ impl Catalog {
             Self::Associations => "Required-held MOR base/log associations",
         }
     }
-    fn definitions(self) -> &'static [(&'static str, &'static str, ValueKind); COLUMNS] {
+    fn definitions(self) -> &'static [(&'static str, &'static str, ValueKind)] {
         match self {
             Self::Inventory => &INVENTORY_COLUMNS,
             Self::Associations => &ASSOCIATION_COLUMNS,
         }
     }
     fn columns(self) -> Result<Vec<TableColumn>, AdapterFailure> {
-        let mut out = reserve(COLUMNS)?;
+        let mut out = reserve(self.definitions().len())?;
         for &(id, label, kind) in self.definitions() {
             out.push(column(id, label, kind));
         }
         Ok(out)
     }
 }
-const INVENTORY_COLUMNS: [(&str, &str, ValueKind); COLUMNS] = [
+const INVENTORY_COLUMNS: [(&str, &str, ValueKind); 7] = [
     ("ordinal", "Inventory ordinal", ValueKind::Number),
     ("path", "Observed relative path", ValueKind::Text),
     ("parent", "Observed relative parent", ValueKind::Text),
@@ -125,6 +127,7 @@ const ASSOCIATION_COLUMNS: [(&str, &str, ValueKind); COLUMNS] = [
     ("required", "Required-held association", ValueKind::Text),
     ("bytes", "Observed native file bytes", ValueKind::Bytes),
     ("origin", "Associated BASE declaration", ValueKind::Link),
+    ("footer", "Footer", ValueKind::Link),
 ];
 /// Ordinary source locators, not opaque SDK IDs or an authority/payment token.
 struct Origin {
@@ -145,6 +148,8 @@ struct Projection {
 }
 struct Model<'a> {
     latest: &'a str,
+    /// The Open's Revision, which a base file's footer link echoes.
+    revision: &'a str,
     physical: &'a [PhysicalEvidence],
     origins: &'a [Origin],
     held: &'a [Held],
@@ -200,6 +205,11 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         mor::MAX_HELD,
         HELD_FACT.len() + SIZE_NOTE + "BaseLog".len() + 3 * link_text,
     )?;
+    // A base file's footer link, or a log file's absent reason, made once.
+    let footers = mul(
+        mor::MAX_HELD,
+        crate::footer::link_bytes().max(NO_FOOTER.len()),
+    )?;
     // Page ids/titles are copied into Page/Breadcrumb/Outline and navigation.
     // The fixed allowance states each bounded family, not an unbounded cell cap.
     let column_text = [Catalog::Inventory, Catalog::Associations]
@@ -253,6 +263,7 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         path_text,
         inventory_fixed,
         held_fixed,
+        footers,
         page_fixed,
         append,
         validator,
@@ -595,6 +606,10 @@ fn row<C: FnMut() -> Result<(), AdapterFailure>>(
                 Value::text(HELD_FACT),
                 super::cow::observed_bytes(h.observed.length),
                 origin_link(source.ok_or_else(|| mismatch("mor-held-base-origin"))?),
+                match h.kind {
+                    WrittenMemberKind::Base => crate::footer::link(h.physical, model.revision)?,
+                    WrittenMemberKind::Log => Value::absent(NO_FOOTER),
+                },
             ]
         }
     })
@@ -729,10 +744,12 @@ fn append_model<C: FnMut() -> Result<(), AdapterFailure>>(
     ));
     Ok(())
 }
+/// `revision` is the Open's, which each base file's footer link echoes.
 pub(crate) fn append<'a>(
     document: &mut InspectionDocumentV1,
     candidate: &FrozenMorCandidate,
     timeline: &ActiveTimeline,
+    revision: &str,
     metadata: impl FnMut(TableMemberId) -> Result<&'a [u8], AdapterFailure>,
     check: impl FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<(), AdapterFailure> {
@@ -743,6 +760,7 @@ pub(crate) fn append<'a>(
         document,
         Model {
             latest: &candidate.latest_completed,
+            revision,
             physical: &candidate.physical,
             origins: &projected.origins,
             held: &projected.held,
