@@ -11,12 +11,147 @@
     {
       "functionId": "paimon.page",
       "request": {
-        "section": "schema",
+        "section": "snapshot",
         "offset": 0,
         "rawOffset": 0,
         "outline": false
       },
       "file": "projection-001.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "raw",
+        "offset": 0,
+        "member": 1,
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-002.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "snapshot",
+        "offset": 0,
+        "field": "commitUser",
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-003.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "snapshot",
+        "offset": 0,
+        "field": "commitKind",
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-004.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-005.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "item": 1,
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-006.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "raw",
+        "offset": 0,
+        "member": 6,
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-007.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "item": 1,
+        "field": "partition",
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "item": 1,
+        "field": "fileName",
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-009.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "item": 0,
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "raw",
+        "offset": 0,
+        "member": 5,
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "item": 0,
+        "field": "partition",
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-012.json"
+    },
+    {
+      "functionId": "paimon.page",
+      "request": {
+        "section": "files",
+        "offset": 0,
+        "item": 0,
+        "field": "fileName",
+        "rawOffset": 0,
+        "outline": false
+      },
+      "file": "projection-013.json"
     },
     {
       "functionId": "paimon.page",
@@ -27,7 +162,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-002.json"
+      "file": "projection-014.json"
     },
     {
       "functionId": "paimon.page",
@@ -38,7 +173,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-003.json"
+      "file": "projection-015.json"
     },
     {
       "functionId": "paimon.page",
@@ -50,7 +185,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-004.json"
+      "file": "projection-016.json"
     },
     {
       "functionId": "paimon.page",
@@ -63,7 +198,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-005.json"
+      "file": "projection-017.json"
     },
     {
       "functionId": "paimon.page",
@@ -75,7 +210,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-006.json"
+      "file": "projection-018.json"
     },
     {
       "functionId": "paimon.page",
@@ -88,7 +223,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-007.json"
+      "file": "projection-019.json"
     },
     {
       "functionId": "paimon.page",
@@ -100,7 +235,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-008.json"
+      "file": "projection-020.json"
     },
     {
       "functionId": "paimon.page",
@@ -112,7 +247,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-009.json"
+      "file": "projection-021.json"
     },
     {
       "functionId": "paimon.page",
@@ -124,7 +259,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-010.json"
+      "file": "projection-022.json"
     },
     {
       "functionId": "paimon.page",
@@ -137,7 +272,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-011.json"
+      "file": "projection-023.json"
     },
     {
       "functionId": "paimon.page",
@@ -150,50 +285,17 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-012.json"
+      "file": "projection-024.json"
     },
     {
       "functionId": "paimon.page",
       "request": {
-        "section": "snapshot",
+        "section": "schema",
         "offset": 0,
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-013.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "raw",
-        "offset": 0,
-        "member": 1,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-014.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "snapshot",
-        "offset": 0,
-        "field": "commitUser",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-015.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "snapshot",
-        "offset": 0,
-        "field": "commitKind",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-016.json"
+      "file": "projection-025.json"
     },
     {
       "functionId": "paimon.page",
@@ -203,7 +305,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-017.json"
+      "file": "projection-026.json"
     },
     {
       "functionId": "paimon.page",
@@ -215,7 +317,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-018.json"
+      "file": "projection-027.json"
     },
     {
       "functionId": "paimon.page",
@@ -226,7 +328,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-019.json"
+      "file": "projection-028.json"
     },
     {
       "functionId": "paimon.page",
@@ -237,18 +339,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-020.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "raw",
-        "offset": 0,
-        "member": 5,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-021.json"
+      "file": "projection-029.json"
     },
     {
       "functionId": "paimon.page",
@@ -260,7 +351,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-022.json"
+      "file": "projection-030.json"
     },
     {
       "functionId": "paimon.page",
@@ -273,7 +364,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-023.json"
+      "file": "projection-031.json"
     },
     {
       "functionId": "paimon.page",
@@ -286,7 +377,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-024.json"
+      "file": "projection-032.json"
     },
     {
       "functionId": "paimon.page",
@@ -299,7 +390,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-025.json"
+      "file": "projection-033.json"
     },
     {
       "functionId": "paimon.page",
@@ -309,97 +400,6 @@
         "member": 3,
         "item": 0,
         "field": "listStatsMin",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-026.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-027.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "item": 1,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-028.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "raw",
-        "offset": 0,
-        "member": 6,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-029.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "item": 1,
-        "field": "partition",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-030.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "item": 1,
-        "field": "fileName",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-031.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "item": 0,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-032.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "item": 0,
-        "field": "partition",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-033.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "files",
-        "offset": 0,
-        "item": 0,
-        "field": "fileName",
         "rawOffset": 0,
         "outline": false
       },

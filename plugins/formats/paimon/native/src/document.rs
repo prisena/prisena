@@ -2,10 +2,11 @@
 
 use super::input::{Inspection, ListRole, MemberKind};
 use prisena_format_worker_runtime::AdapterFailure;
+use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Block, BlockProvenance, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
     KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES, MAX_EXACT_INTEGER, OperationRef,
-    OutlineNode, Page, PageDescriptor, TableColumn, Value, ValueKind, hex_of,
+    OutlineNode, Page, PageDescriptor, TableColumn, TypeLayer, Value, ValueKind, hex_of,
 };
 use prisena_paimon::json::{LogicalType, Schema};
 use prisena_paimon::manifest::{BinaryTableStats, FileKind, ManifestEntry};
@@ -19,7 +20,7 @@ pub(super) const WINDOW: usize = 100;
 const CELL_BYTES: usize = 256;
 const RAW_BYTES: usize = 8 * 1024;
 const _: () = assert!(RAW_BYTES * 2 <= MAX_CODE_BYTES);
-pub(super) const LIMITATION: &str = "Open captures metadata without reading data or deletion-vector payloads. Declared physical counts are not logical row totals. Row availability is reported separately.";
+const PREVIEW: &str = "preview";
 const FOLDER: &str = "folder";
 const FILE: &str = "dataFile";
 const SCHEMA: &str = "schema";
@@ -44,18 +45,75 @@ fn cell(text: &str) -> Value {
         )
     }
 }
+/// A declared integer as a number; past the exact range its digits stay in
+/// the reason, never a rounded reading.
 fn exact(value: i64) -> Value {
-    Value::text(value.to_string())
+    if value.unsigned_abs() <= MAX_EXACT_INTEGER {
+        Value::number(value as f64)
+    } else {
+        Value::absent(format!("{value} is outside the exact numeric range"))
+    }
 }
 fn optional(value: Option<i64>) -> Value {
     value.map_or_else(|| Value::absent("not declared"), exact)
+}
+/// Declared Unix milliseconds as a UTC timestamp, as Delta states its own.
+fn timestamp(millis: i64) -> Value {
+    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(millis).map_or_else(
+        || Value::absent(format!("{millis} ms is outside the timestamp range")),
+        |time| Value::timestamp(time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+    )
 }
 fn bytes(value: u64) -> Value {
     if value <= MAX_EXACT_INTEGER {
         Value::bytes(value)
     } else {
-        Value::text(format!("{value} bytes"))
+        Value::absent(format!("{value} bytes is outside the exact numeric range"))
     }
+}
+/// A declared byte count; a negative declaration is stated, not drawn as bytes.
+fn declared_bytes(value: i64) -> Value {
+    u64::try_from(value).map_or_else(|_| Value::absent(format!("declared {value}")), bytes)
+}
+fn optional_bytes(value: Option<i64>) -> Value {
+    value.map_or_else(|| Value::absent("not declared"), declared_bytes)
+}
+/// The Data Type family of a declared logical type, by its type root.
+fn family(logical: &LogicalType, label: &str) -> DataTypeFamily {
+    if matches!(logical, LogicalType::Constructed(_)) {
+        return DataTypeFamily::Nested;
+    }
+    let root = label
+        .trim_start()
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    match root.as_str() {
+        "TINYINT" | "SMALLINT" | "INT" | "INTEGER" | "BIGINT" | "FLOAT" | "DOUBLE" | "DECIMAL"
+        | "NUMERIC" | "DEC" => DataTypeFamily::Number,
+        "CHAR" | "VARCHAR" | "STRING" => DataTypeFamily::Text,
+        "BOOLEAN" => DataTypeFamily::Boolean,
+        "DATE" | "TIME" | "TIMESTAMP" | "TIMESTAMP_LTZ" => DataTypeFamily::Temporal,
+        "BINARY" | "VARBINARY" | "BYTES" => DataTypeFamily::Binary,
+        "ARRAY" | "MAP" | "MULTISET" | "ROW" => DataTypeFamily::Nested,
+        _ => DataTypeFamily::Other,
+    }
+}
+/// A declared logical type beside its Data Type family mark: a scalar as
+/// declared, a constructed type by its root (`ARRAY`, `MAP`, `ROW`).
+fn type_value(logical: &LogicalType) -> Value {
+    let label = match logical {
+        LogicalType::Scalar(text) => text.as_str(),
+        LogicalType::Constructed(value) => value
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("CONSTRUCTED"),
+    };
+    if label.len() > CELL_BYTES || !representable(label) {
+        return Value::absent("Complete declaration is in its field window");
+    }
+    Value::data_type(label, family(logical, label), TypeLayer::Logical)
 }
 fn role(role: ListRole) -> &'static str {
     match role {
@@ -73,11 +131,11 @@ fn kind(kind: FileKind) -> &'static str {
 fn section(section: Section) -> (&'static str, &'static str, &'static str) {
     match section {
         Section::Overview => ("overview", "Overview", FOLDER),
-        Section::Schema => ("schema", "Declared schemas", SCHEMA),
-        Section::Snapshot => ("snapshot", "Selected Snapshot", FOLDER),
-        Section::Manifests => ("manifests", "Manifest lists and records", FILE),
-        Section::Files => ("files", "Active file declarations", FILE),
-        Section::Index => ("index", "Index declarations", FILE),
+        Section::Schema => ("schema", "Schemas", SCHEMA),
+        Section::Snapshot => ("snapshot", "Snapshot", FOLDER),
+        Section::Manifests => ("manifests", "Manifests", FILE),
+        Section::Files => ("files", "Data files", FILE),
+        Section::Index => ("index", "Index manifests", FILE),
         Section::Raw => ("raw", "Captured metadata", BYTES),
     }
 }
@@ -123,19 +181,60 @@ fn title(request: &PageRequest) -> String {
         _ => title.into(),
     }
 }
-fn descriptor(request: &PageRequest) -> PageDescriptor {
-    let (_, parent, icon) = section(request.section);
-    let title = title(request);
-    let mut breadcrumbs = vec![Breadcrumb::with_icon(parent, icon)];
-    if request.member.is_some() || request.item.is_some() || request.field.is_some() {
-        breadcrumbs.push(Breadcrumb::with_icon(&title, icon));
+/// What a page is about, its subject bar's eyebrow, by section and depth.
+fn page_kind(request: &PageRequest) -> &'static str {
+    if request.field.is_some() {
+        return "Declared value";
     }
+    match (
+        request.section,
+        request.member.is_some(),
+        request.item.is_some(),
+    ) {
+        (Section::Overview, ..) => "Paimon table",
+        (Section::Schema, false, _) => "Schemas",
+        (Section::Schema, true, false) => "Schema",
+        (Section::Schema, true, true) => "Schema field",
+        (Section::Snapshot, ..) => "Snapshot",
+        (Section::Manifests, false, false) => "Manifests",
+        (Section::Manifests, true, false) => "Manifest",
+        (Section::Manifests, _, true) => "Manifest record",
+        (Section::Files, _, false) => "Data files",
+        (Section::Files, _, true) => "Data file",
+        (Section::Index, false, _) => "Index manifests",
+        (Section::Index, true, false) => "Index manifest",
+        (Section::Index, true, true) => "Index record",
+        (Section::Raw, false, _) => "Captured metadata",
+        (Section::Raw, true, _) => "Captured member",
+    }
+}
+/// The page's trail, outermost first: its section, then each level the
+/// request descends through, ending with its own crumb.
+fn trail(request: &PageRequest) -> Vec<Breadcrumb> {
+    let (_, parent, icon) = section(request.section);
+    let mut crumbs = vec![Breadcrumb::with_icon(parent, icon)];
+    let mut level = self::request(request.section);
+    if request.member.is_some() {
+        level.member = request.member;
+        crumbs.push(Breadcrumb::with_icon(title(&level), icon));
+    }
+    if request.item.is_some() {
+        level.item = request.item;
+        crumbs.push(Breadcrumb::with_icon(title(&level), icon));
+    }
+    if request.field.is_some() {
+        crumbs.push(Breadcrumb::with_icon(title(request), icon));
+    }
+    crumbs
+}
+fn descriptor(request: &PageRequest) -> PageDescriptor {
+    let icon = section(request.section).2;
     PageDescriptor {
         id: identity(request),
-        title,
+        title: title(request),
         icon: Some(icon.into()),
-        kind: Some("Paimon metadata".into()),
-        breadcrumbs,
+        kind: Some(page_kind(request).into()),
+        breadcrumbs: trail(request),
         load: operation(request),
     }
 }
@@ -200,16 +299,6 @@ fn properties(title: &str, rows: Vec<KeyValueRow>) -> Block {
         *provenance = Some(BlockProvenance::ObservedRead);
     }
     block
-}
-fn warning(text: &str) -> Block {
-    Block::Warnings {
-        items: vec![text.into()],
-        scope: Some("Paimon metadata capture".into()),
-        tool: None,
-        icon: None,
-        tone: None,
-        provenance: None,
-    }
 }
 fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
     TableColumn {
@@ -364,10 +453,12 @@ fn code_window(
         facts(
             "Window",
             vec![
-                key("Byte offset", Value::count(offset as u64)),
-                key("Returned bytes", bytes(selected.len() as u64)),
-                key("Complete value bytes", bytes(original.len() as u64)),
-                key("Representation", Value::text(representation)),
+                key("Byte offset", Value::count(offset as u64)).with_detail("Window start"),
+                key("Returned bytes", bytes(selected.len() as u64)).with_detail("Window length"),
+                key("Complete value bytes", bytes(original.len() as u64))
+                    .with_detail("Whole value"),
+                key("Representation", Value::text(representation))
+                    .with_detail("As this window draws it"),
             ],
             true,
             BlockProvenance::DecoderNative,
@@ -424,80 +515,119 @@ pub(super) fn overview(
         .iter()
         .map(|member| member.bytes.len() as u64)
         .sum();
+    let schema = i.schema();
+    let active = &i.files.active_indices;
+    // The active files' declared sizes; one no entry states exactly leaves
+    // the whole unstated rather than undercounted.
+    let declared = active.iter().try_fold(0u64, |sum, &index| {
+        sum.checked_add(u64::try_from(i.entries.get(index)?.file.file_size).ok()?)
+    });
+    let snapshot = match &i.snapshot {
+        Some(snapshot) => key(
+            "Snapshot",
+            Value::link(
+                snapshot.id.to_string(),
+                LinkTarget::DeferredPage {
+                    page: Box::new(descriptor(&request(Section::Snapshot))),
+                },
+            ),
+        )
+        .with_detail(format!("{} commit", snapshot.commit_kind)),
+        None => key(
+            "Snapshot",
+            Value::absent("No Snapshot was present at capture"),
+        )
+        .with_detail("Selected at capture"),
+    };
+    let mut fields = request(Section::Schema);
+    fields.member = Some(i.schemas[0].member as u32);
     let mut result = page(
         &r,
         vec![
             facts(
-                "Captured metadata",
+                "Table",
                 vec![
+                    snapshot.with_icon(FOLDER),
                     key(
-                        "Selected Snapshot",
-                        i.snapshot.as_ref().map_or_else(
-                            || Value::absent("No Snapshot was present at capture"),
-                            |snapshot| exact(snapshot.id),
+                        "Data files",
+                        Value::link(
+                            active.len().to_string(),
+                            LinkTarget::DeferredPage {
+                                page: Box::new(descriptor(&request(Section::Files))),
+                            },
                         ),
-                    ),
-                    key("Selected Schema", exact(i.schema().id)),
-                    key("Captured members", Value::count(i.members.len() as u64)),
+                    )
+                    .with_icon(FILE)
+                    .with_detail(format!(
+                        "{} ADD · {} DELETE declared",
+                        i.files.observed_adds, i.files.observed_deletes
+                    )),
                     key(
-                        "Active file identities",
-                        Value::count(i.files.active_indices.len() as u64),
-                    ),
-                    key("Original metadata bytes", bytes(metadata_bytes)),
+                        "Declared data bytes",
+                        declared.map_or_else(
+                            || Value::absent("An active entry declares no exact size"),
+                            bytes,
+                        ),
+                    )
+                    .with_icon(FILE)
+                    .with_detail("Declared by the active files"),
+                    key(
+                        "Schema fields",
+                        Value::link(
+                            schema.fields.len().to_string(),
+                            LinkTarget::DeferredPage {
+                                page: Box::new(descriptor(&fields)),
+                            },
+                        ),
+                    )
+                    .with_icon(SCHEMA)
+                    .with_detail(format!("Schema {}", schema.id)),
                 ],
                 true,
-                BlockProvenance::DecoderNative,
-            ),
-            facts(
-                "Observed manifest records",
-                vec![
-                    key(
-                        "ADD declarations",
-                        Value::count(i.files.observed_adds as u64),
-                    ),
-                    key(
-                        "DELETE declarations",
-                        Value::count(i.files.observed_deletes as u64),
-                    ),
-                    key(
-                        "Decoded metadata block bytes",
-                        bytes(i.decoded_bytes as u64),
-                    ),
-                    key(
-                        "Logical table rows",
-                        Value::absent(
-                            "Not measured; data and deletion-vector bodies were not read",
-                        ),
-                    ),
-                ],
-                false,
                 BlockProvenance::DecoderNative,
             ),
             properties(
                 "Source",
                 vec![
-                    key("Table root", Value::path(&overview.source_path)),
-                    key("Revision", Value::revision(&overview.source_revision)),
+                    key("Table root", Value::path(&overview.source_path)).trace(),
+                    key("Revision", Value::revision(&overview.source_revision)).trace(),
                 ],
             ),
-            warning(LIMITATION),
+            properties(
+                "Open account",
+                vec![
+                    key("Captured members", Value::count(i.members.len() as u64)),
+                    key("Original metadata bytes", bytes(metadata_bytes)),
+                    key(
+                        "Decoded metadata block bytes",
+                        bytes(i.decoded_bytes as u64),
+                    ),
+                ],
+            ),
         ],
     );
+    result.breadcrumbs = Vec::new();
     match preview {
-        Ok(()) => result.blocks.push(Block::Rows {
-            title: Some("Logical table rows".into()),
-            operation: OperationRef::with_request("paimon.preview", json!({})),
-            columns_hint: None,
-            tool: None,
-            icon: Some("preview".into()),
-            tone: None,
-            provenance: None,
-        }),
-        Err(reason) => result.blocks.push(facts(
-            "Rows availability",
+        Ok(()) => {
+            let operation = OperationRef::with_request("paimon.preview", json!({}));
+            result.actions.push(Value::icon_link(
+                "Preview data",
+                LinkTarget::rows(operation.clone()),
+                PREVIEW,
+            ));
+            result.blocks.push(Block::Rows {
+                title: Some("Logical table rows".into()),
+                operation,
+                columns_hint: None,
+                tool: None,
+                icon: Some(PREVIEW.into()),
+                tone: None,
+                provenance: None,
+            });
+        }
+        Err(reason) => result.blocks.push(properties(
+            "Rows",
             vec![key("Preview", Value::absent(reason))],
-            false,
-            BlockProvenance::DecoderNative,
         )),
     }
     result
@@ -717,8 +847,8 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 "Captured schema declarations",
                 vec![
                     column("schema", "Schema", ValueKind::Link),
-                    column("id", "Schema ID", ValueKind::Text),
-                    column("version", "JSON version", ValueKind::Text),
+                    column("id", "Schema ID", ValueKind::Number),
+                    column("version", "JSON version", ValueKind::Number),
                     column("fields", "Top-level fields", ValueKind::Number),
                     column("raw", "Source", ValueKind::Link),
                 ],
@@ -794,12 +924,10 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             key("Schema ID", exact(schema.id)),
             key("Field ID", exact(i64::from(field.id))),
             key("Name", cell(&field.name)),
+            key("Type", type_value(&field.logical_type)).lead(),
             key(
-                "Declared type",
-                link(
-                    &field_request(request, "fieldType"),
-                    "Complete type declaration",
-                ),
+                "Complete type declaration",
+                link(&field_request(request, "fieldType"), "Declared JSON"),
             ),
         ];
         rows.push(key(
@@ -838,17 +966,11 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             let mut detail = request.clone();
             detail.offset = 0;
             detail.item = Some(ordinal as u32);
-            let ty = match &field.logical_type {
-                LogicalType::Scalar(value) => cell(value.as_str()),
-                LogicalType::Constructed(_) => {
-                    Value::text("Constructed declaration; read complete field")
-                }
-            };
             vec![
                 link(&detail, format!("Field #{ordinal}")),
                 exact(i64::from(field.id)),
                 cell(&field.name),
-                ty,
+                type_value(&field.logical_type),
             ]
         })
         .collect();
@@ -861,17 +983,16 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             facts(
                 "Schema",
                 vec![
-                    key("Schema ID", exact(schema.id)),
-                    key("JSON version", exact(i64::from(schema.version))),
-                    key(
-                        "Declared schema timestamp (Unix milliseconds)",
-                        exact(schema.time_millis),
-                    ),
+                    key("Schema ID", exact(schema.id))
+                        .with_detail(format!("JSON version {}", schema.version)),
+                    key("Top-level fields", Value::count(schema.fields.len() as u64))
+                        .with_detail("Declared in order"),
                     key(
                         "Highest field ID",
                         exact(i64::from(schema.highest_field_id)),
-                    ),
-                    key("Top-level fields", Value::count(schema.fields.len() as u64)),
+                    )
+                    .with_detail("Across every declared field"),
+                    key("Declared timestamp", timestamp(schema.time_millis)).with_detail("UTC"),
                 ],
                 true,
                 BlockProvenance::DecoderNative,
@@ -880,9 +1001,9 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 "Field declarations",
                 vec![
                     column("field", "Field", ValueKind::Link),
-                    column("id", "Field ID", ValueKind::Text),
+                    column("id", "Field ID", ValueKind::Number),
                     column("name", "Name", ValueKind::Text),
-                    column("type", "Declared type", ValueKind::Text),
+                    column("type", "Declared type", ValueKind::Type),
                 ],
                 rows,
                 schema.fields.len(),
@@ -918,9 +1039,6 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 false,
                 BlockProvenance::DecoderNative,
             ),
-            warning(
-                "Schema declarations are metadata. Partition BinaryRow values, data layouts, merge engines and row support are not admitted by this page.",
-            ),
         ],
     );
     result
@@ -953,22 +1071,17 @@ fn schema_options(schema: &Schema, request: &PageRequest) -> Result<Page, Adapte
         .collect();
     Ok(page(
         request,
-        vec![
-            table(
-                "Declared schema options",
-                vec![
-                    column("option", "Option", ValueKind::Text),
-                    column("value", "Declared value", ValueKind::Text),
-                    column("full", "Read", ValueKind::Link),
-                ],
-                rows,
-                schema.options.len(),
-                request,
-            ),
-            warning(
-                "Options are retained declarations. Unsupported or unknown options do not grant row reading or access to their paths.",
-            ),
-        ],
+        vec![table(
+            "Declared schema options",
+            vec![
+                column("option", "Option", ValueKind::Text),
+                column("value", "Declared value", ValueKind::Text),
+                column("full", "Read", ValueKind::Link),
+            ],
+            rows,
+            schema.options.len(),
+            request,
+        )],
     ))
 }
 
@@ -982,21 +1095,18 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
         }
         return Ok(page(
             request,
-            vec![
-                facts(
-                    "Snapshot selection",
-                    vec![
-                        key(
-                            "Snapshot",
-                            Value::absent("No Snapshot was present at capture"),
-                        ),
-                        key("Selected Schema", exact(i.schema().id)),
-                    ],
-                    false,
-                    BlockProvenance::ObservedRead,
-                ),
-                warning(LIMITATION),
-            ],
+            vec![facts(
+                "Snapshot selection",
+                vec![
+                    key(
+                        "Snapshot",
+                        Value::absent("No Snapshot was present at capture"),
+                    ),
+                    key("Selected Schema", exact(i.schema().id)),
+                ],
+                false,
+                BlockProvenance::ObservedRead,
+            )],
         ));
     };
     if let Some(field) = request.field.as_deref() {
@@ -1038,10 +1148,7 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
         key("Commit kind", cell(&snapshot.commit_kind)),
         key("Commit user", cell(&snapshot.commit_user)),
         key("Commit identifier", exact(snapshot.commit_identifier)),
-        key(
-            "Declared timestamp (Unix milliseconds)",
-            exact(snapshot.time_millis),
-        ),
+        key("Declared timestamp", timestamp(snapshot.time_millis)),
         key(
             "Declared physical total records",
             optional(snapshot.total_record_count),
@@ -1066,7 +1173,7 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
         ),
         key(
             "Declared base-list bytes",
-            optional(snapshot.base_manifest_list.declared_size),
+            optional_bytes(snapshot.base_manifest_list.declared_size),
         ),
         key(
             "Delta manifest list",
@@ -1074,7 +1181,7 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
         ),
         key(
             "Declared delta-list bytes",
-            optional(snapshot.delta_manifest_list.declared_size),
+            optional_bytes(snapshot.delta_manifest_list.declared_size),
         ),
         key(
             "Changelog manifest list",
@@ -1109,7 +1216,7 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
         "Declared changelog-list bytes",
         snapshot.changelog_manifest_list.as_ref().map_or_else(
             || Value::absent("not declared"),
-            |reference| optional(reference.declared_size),
+            |reference| optional_bytes(reference.declared_size),
         ),
     ));
     rows.push(key(
@@ -1136,9 +1243,6 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
                     ("properties", "Properties"),
                     ("logOffsets", "Log offsets"),
                 ],
-            ),
-            warning(
-                "These are the selected Snapshot's declarations. Signed physical deltas can be negative; they do not state a logical row count or a history of uncaptured Snapshots.",
             ),
         ],
     );
@@ -1184,11 +1288,11 @@ fn entry_columns() -> Vec<TableColumn> {
         column("entry", "Record", ValueKind::Link),
         column("kind", "Kind", ValueKind::Text),
         column("file", "Declared file", ValueKind::Text),
-        column("schema", "File Schema ID", ValueKind::Text),
-        column("level", "Level", ValueKind::Text),
-        column("rows", "Declared physical records", ValueKind::Text),
-        column("minSeq", "Min sequence", ValueKind::Text),
-        column("maxSeq", "Max sequence", ValueKind::Text),
+        column("schema", "File Schema ID", ValueKind::Number),
+        column("level", "Level", ValueKind::Number),
+        column("rows", "Declared physical records", ValueKind::Number),
+        column("minSeq", "Min sequence", ValueKind::Number),
+        column("maxSeq", "Max sequence", ValueKind::Number),
     ]
 }
 fn entry_row(entry: &ManifestEntry, detail: &PageRequest, ordinal: usize) -> Vec<Value> {
@@ -1245,7 +1349,7 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
                     ),
                     Value::text(role(list.role)),
                     cell(&entry.file_name),
-                    exact(entry.file_size),
+                    declared_bytes(entry.file_size),
                     exact(entry.num_added_files),
                     exact(entry.num_deleted_files),
                     exact(entry.schema_id),
@@ -1255,28 +1359,23 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             .collect();
         return Ok(page(
             request,
-            vec![
-                table(
-                    "Manifest-list declarations",
-                    vec![
-                        column("declaration", "Declaration", ValueKind::Link),
-                        column("records", "Body", ValueKind::Link),
-                        column("role", "List role", ValueKind::Text),
-                        column("name", "Declared manifest", ValueKind::Text),
-                        column("size", "Declared bytes", ValueKind::Text),
-                        column("adds", "Declared ADDs", ValueKind::Text),
-                        column("deletes", "Declared DELETEs", ValueKind::Text),
-                        column("schema", "Schema ID", ValueKind::Text),
-                        column("source", "Source", ValueKind::Link),
-                    ],
-                    rows,
-                    total,
-                    request,
-                ),
-                warning(
-                    "Base and delta manifest records determine the captured active-file identities together. Changelog declarations remain a separate collection; no physical file union is a logical table scan.",
-                ),
-            ],
+            vec![table(
+                "Manifest-list declarations",
+                vec![
+                    column("declaration", "Declaration", ValueKind::Link),
+                    column("records", "Body", ValueKind::Link),
+                    column("role", "List role", ValueKind::Text),
+                    column("name", "Declared manifest", ValueKind::Text),
+                    column("size", "Declared bytes", ValueKind::Bytes),
+                    column("adds", "Declared ADDs", ValueKind::Number),
+                    column("deletes", "Declared DELETEs", ValueKind::Number),
+                    column("schema", "Schema ID", ValueKind::Number),
+                    column("source", "Source", ValueKind::Link),
+                ],
+                rows,
+                total,
+                request,
+            )],
         ));
     };
     if let Some((ordinal, list)) = i
@@ -1322,8 +1421,9 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             facts(
                 "Captured manifest",
                 vec![
-                    key("Role", Value::text(role(capture.role))),
-                    key("Retained records", Value::count(records.len() as u64)),
+                    key("Role", Value::text(role(capture.role))).with_detail("Manifest list role"),
+                    key("Retained records", Value::count(records.len() as u64))
+                        .with_detail("Records this manifest declares"),
                 ],
                 true,
                 BlockProvenance::DecoderNative,
@@ -1335,7 +1435,6 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
                 records.len(),
                 request,
             ),
-            warning(LIMITATION),
         ],
     );
     result
@@ -1383,18 +1482,20 @@ fn files_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
         request,
         vec![
             facts(
-                "Metadata reconciliation",
+                "Data files",
                 vec![
                     key(
-                        "Active identities",
+                        "Active files",
                         Value::count(i.files.active_indices.len() as u64),
-                    ),
-                    key("Observed ADDs", Value::count(i.files.observed_adds as u64)),
+                    )
+                    .with_detail("ADDs no DELETE retires"),
+                    key("Observed ADDs", Value::count(i.files.observed_adds as u64))
+                        .with_detail("Declared by the captured manifests"),
                     key(
                         "Observed DELETEs",
                         Value::count(i.files.observed_deletes as u64),
-                    ),
-                    key("Logical rows", Value::absent("Not measured")),
+                    )
+                    .with_detail("Declared by the captured manifests"),
                 ],
                 true,
                 BlockProvenance::DecoderNative,
@@ -1406,7 +1507,6 @@ fn files_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                 i.files.active_indices.len(),
                 request,
             ),
-            warning(LIMITATION),
         ],
     ))
 }
@@ -1547,14 +1647,15 @@ fn entry_page(
                     ),
                     key("File Schema ID", exact(file.schema_id)),
                     key("Level", exact(i64::from(file.level))),
-                    key("Declared bytes", exact(file.file_size)),
+                    key("Declared bytes", declared_bytes(file.file_size)),
                     key("Raw physical-record declaration", exact(file.row_count)),
                     key("Declared delete records", optional(file.delete_row_count)),
                     key("Minimum sequence", exact(file.min_sequence_number)),
                     key("Maximum sequence", exact(file.max_sequence_number)),
                     key(
-                        "Creation time (Unix milliseconds)",
-                        optional(file.creation_time_millis),
+                        "Creation time",
+                        file.creation_time_millis
+                            .map_or_else(|| Value::absent("not declared"), timestamp),
                     ),
                     key(
                         "File source code",
@@ -1570,9 +1671,6 @@ fn entry_page(
                 BlockProvenance::DecoderNative,
             ),
             field_table(request, &fields),
-            warning(
-                "The full seven-part identity includes original partition bytes, bucket, level, filename, ordered extra files, optional embedded index and optional external path. A row-count sentinel of -1 means unknown. No data file, deletion-vector body, key or statistics BinaryRow value was decoded by this page.",
-            ),
         ],
     );
     if let Some(member) = member {
@@ -1662,22 +1760,17 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
             .collect();
         return Ok(page(
             request,
-            vec![
-                table(
-                    "Captured index manifests",
-                    vec![
-                        column("index", "Index manifest", ValueKind::Link),
-                        column("records", "Retained records", ValueKind::Number),
-                        column("source", "Source", ValueKind::Link),
-                    ],
-                    rows,
-                    i.indexes.len(),
-                    request,
-                ),
-                warning(
-                    "Index declarations are metadata. Index and deletion-vector payload files were not read or applied.",
-                ),
-            ],
+            vec![table(
+                "Captured index manifests",
+                vec![
+                    column("index", "Index manifest", ValueKind::Link),
+                    column("records", "Retained records", ValueKind::Number),
+                    column("source", "Source", ValueKind::Link),
+                ],
+                rows,
+                i.indexes.len(),
+                request,
+            )],
         ));
     };
     let capture = index_capture(i, member)?;
@@ -1701,7 +1794,7 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                     Value::text(kind(entry.kind)),
                     cell(&entry.index_type),
                     cell(&entry.file_name),
-                    exact(entry.file_size),
+                    declared_bytes(entry.file_size),
                     exact(entry.row_count),
                 ]
             })
@@ -1715,8 +1808,8 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                     column("kind", "Kind", ValueKind::Text),
                     column("type", "Declared index type", ValueKind::Text),
                     column("name", "Declared file", ValueKind::Text),
-                    column("bytes", "Declared bytes", ValueKind::Text),
-                    column("rows", "Declared records", ValueKind::Text),
+                    column("bytes", "Declared bytes", ValueKind::Bytes),
+                    column("rows", "Declared records", ValueKind::Number),
                 ],
                 rows,
                 capture.entries.len(),
@@ -1753,7 +1846,7 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
         key("Kind", Value::text(kind(entry.kind))),
         key("Bucket", exact(i64::from(entry.bucket))),
         key("Index type", cell(&entry.index_type)),
-        key("Declared file bytes", exact(entry.file_size)),
+        key("Declared file bytes", declared_bytes(entry.file_size)),
         key("Declared record count", exact(entry.row_count)),
         key(
             "DV range slots",
@@ -1828,7 +1921,11 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                 column("file", "Declared data file", ValueKind::Text),
                 column("offset", "Declared byte offset", ValueKind::Number),
                 column("length", "Declared bytes", ValueKind::Number),
-                column("cardinality", "Declared deleted positions", ValueKind::Text),
+                column(
+                    "cardinality",
+                    "Declared deleted positions",
+                    ValueKind::Number,
+                ),
             ],
             rows,
             ranges.len(),
@@ -1838,7 +1935,6 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
         return Err(failure("paimon-index-range-window"));
     }
     blocks.push(field_table(request, &fields));
-    blocks.push(warning("DV offsets, extents and cardinalities are declarations from the index manifest. No index payload was opened, range-checked against its file, decoded or applied to data rows."));
     let mut result = page(request, blocks);
     result.actions.push(link(
         &raw_request(capture.member),
@@ -1883,23 +1979,18 @@ fn raw_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailur
             .collect();
         return Ok(page(
             request,
-            vec![
-                table(
-                    "Original captured metadata members",
-                    vec![
-                        column("member", "Read", ValueKind::Link),
-                        column("relative", "Relative source member", ValueKind::Text),
-                        column("role", "Captured role", ValueKind::Text),
-                        column("bytes", "Captured bytes", ValueKind::Bytes),
-                    ],
-                    rows,
-                    i.members.len(),
-                    request,
-                ),
-                warning(
-                    "Only captured metadata bytes are exposed here. Data files and deletion-vector bodies have no fabricated raw view.",
-                ),
-            ],
+            vec![table(
+                "Original captured metadata members",
+                vec![
+                    column("member", "Read", ValueKind::Link),
+                    column("relative", "Relative source member", ValueKind::Text),
+                    column("role", "Captured role", ValueKind::Text),
+                    column("bytes", "Captured bytes", ValueKind::Bytes),
+                ],
+                rows,
+                i.members.len(),
+                request,
+            )],
         ));
     };
     if request.offset != 0 {
@@ -1988,7 +2079,7 @@ fn list_capture_page(
                 vec![
                     link(&detail, format!("List record #{item}")),
                     cell(&entry.file_name),
-                    exact(entry.file_size),
+                    declared_bytes(entry.file_size),
                     exact(entry.num_added_files),
                     exact(entry.num_deleted_files),
                     exact(entry.schema_id),
@@ -2002,10 +2093,10 @@ fn list_capture_page(
                 vec![
                     column("record", "Record", ValueKind::Link),
                     column("name", "Declared manifest", ValueKind::Text),
-                    column("bytes", "Declared bytes", ValueKind::Text),
-                    column("adds", "Declared ADDs", ValueKind::Text),
-                    column("deletes", "Declared DELETEs", ValueKind::Text),
-                    column("schema", "Schema ID", ValueKind::Text),
+                    column("bytes", "Declared bytes", ValueKind::Bytes),
+                    column("adds", "Declared ADDs", ValueKind::Number),
+                    column("deletes", "Declared DELETEs", ValueKind::Number),
+                    column("schema", "Schema ID", ValueKind::Number),
                 ],
                 rows,
                 list.entries.len(),
@@ -2065,7 +2156,7 @@ fn list_capture_page(
     let rows = vec![
         key("Record version", exact(i64::from(entry.version))),
         key("List role", Value::text(role(list.role))),
-        key("Declared manifest bytes", exact(entry.file_size)),
+        key("Declared manifest bytes", declared_bytes(entry.file_size)),
         key("Declared added files", exact(entry.num_added_files)),
         key("Declared deleted files", exact(entry.num_deleted_files)),
         key("Manifest Schema ID", exact(entry.schema_id)),

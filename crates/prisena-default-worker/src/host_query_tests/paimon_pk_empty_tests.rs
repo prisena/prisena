@@ -39,19 +39,11 @@ fn schema_only(profile: &str, stale_hint: bool) -> Source {
 
 fn no_snapshot_metadata(hosted: &HostedPlugin, session: &str) {
     let overview = projected(hosted, session, json!({}));
-    assert!(matches!(
-        value(&overview, "Selected Snapshot"),
-        Value::Absent { .. }
-    ));
-    assert_eq!(value(&overview, "Active file identities"), &Value::count(0));
-    // Metadata does not substitute a fabricated logical count for a Query.
-    assert!(matches!(
-        value(&overview, "Logical table rows"),
-        Value::Absent { .. }
-    ));
+    assert!(matches!(value(&overview, "Snapshot"), Value::Absent { .. }));
+    assert_eq!(figure(&overview, "Data files"), "0");
     let selected = projected(hosted, session, json!({"section":"snapshot"}));
     assert!(matches!(value(&selected, "Snapshot"), Value::Absent { .. }));
-    assert_eq!(value(&selected, "Selected Schema"), &Value::text("0"));
+    assert_eq!(value(&selected, "Selected Schema"), &Value::count(0));
 }
 
 fn release_refs(hosted: &HostedPlugin, session: &str) {
@@ -232,7 +224,7 @@ fn private_pk_frozen_no_snapshot_stays_empty_after_new_commit_while_fresh_open_s
         fresh.overview.source_revision
     );
     let current = projected(&hosted, &fresh_session, json!({}));
-    assert_eq!(value(&current, "Selected Snapshot"), &Value::text("4"));
+    assert_eq!(figure(&current, "Snapshot"), "4");
     assert_eq!(
         result_rows(&claimed(
             &hosted,

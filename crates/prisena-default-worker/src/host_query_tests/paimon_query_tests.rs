@@ -701,10 +701,7 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
         if expected.is_empty() {
             assert!(schema.fields().iter().all(|field| field.is_nullable()));
             assert!(matches!(
-                value(
-                    &projected(&hosted, &session, json!({})),
-                    "Selected Snapshot"
-                ),
+                value(&projected(&hosted, &session, json!({})), "Snapshot"),
                 Value::Absent { .. }
             ));
         }

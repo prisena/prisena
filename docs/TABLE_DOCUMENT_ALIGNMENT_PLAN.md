@@ -77,8 +77,8 @@ Mock beside Parquet.
 
 | Stage | Deliverable | PRs | State |
 | --- | --- | --- | --- |
-| S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Implemented, PR pending |
-| S1 | Page grammar on existing icons:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
+| S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Merged ([#851](https://github.com/prisena/prisena/pull/851)) |
+| S1 | Page grammar on existing icons (Paimon implemented; Delta and Hudi pending):<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | — |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | — |
 | S4 | Hudi on-demand projections and Outline hierarchy (D8) | 1 | — |
@@ -124,3 +124,8 @@ holds its parts. A declared value keeps its declaration provenance.
   - Paimon and Hudi recordings were added. Delta was re-recorded: its
     tracked checkpoint fixture refuses rows (`deltaRowsUnsupported`), so the
     Delta rows and Query recording moves to S1.
+- 2026-10-28: S0 merged as #851. S1 Paimon implemented.
+  - Checks: plugin 104/0, Paimon host 46/0, both spawned confined gates on a
+    branch-built paimon-development Worker, Bun 2444/0, strict Clippy and
+    Browser Mock light/dark.
+  - The Overview states no logical row count (D2); the Preview reads rows.

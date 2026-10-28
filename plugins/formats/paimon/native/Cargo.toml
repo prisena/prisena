@@ -16,6 +16,7 @@ async-trait = "0.1"
 parquet.workspace = true
 prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission", features = ["physical"] }
 bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion.workspace = true
 prisena-capture = { path = "../../../../crates/prisena-capture" }
 prisena-format-plugin-contract = { path = "../../../../crates/prisena-format-plugin-contract" }

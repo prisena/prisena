@@ -178,7 +178,9 @@ fn overview_value() -> DocumentOverviewV1 {
         source_revision: "paimon-metadata-test".into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![LIMITATION.into()],
+        warnings: vec![
+            "Open captures metadata without reading data or deletion-vector payloads.".into(),
+        ],
         query_columns: vec![],
         query_tables: vec![],
         query_catalog: None,
@@ -582,11 +584,6 @@ fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
             .unwrap()
             .contains("No Snapshot")
     );
-    assert!(
-        serde_json::to_string(&page)
-            .unwrap()
-            .contains("Row availability is reported separately.")
-    );
 }
 
 fn fact_account<'a>(page: &'a Page, label: &str) -> (&'a Value, Option<BlockProvenance>) {
@@ -630,12 +627,12 @@ fn typed_declarations_keep_exact_semantics_and_are_decoder_accounts() {
                 ..Default::default()
             },
             "Field ID",
-            "0".to_owned(),
+            Value::number(0),
         ),
         (
             request(Section::Snapshot),
             "Declared physical delta records (signed)",
-            "-2".to_owned(),
+            Value::number(-2),
         ),
         (
             PageRequest {
@@ -645,7 +642,7 @@ fn typed_declarations_keep_exact_semantics_and_are_decoder_accounts() {
                 ..Default::default()
             },
             "Declared added files",
-            "205".to_owned(),
+            Value::number(205),
         ),
         (
             PageRequest {
@@ -654,7 +651,10 @@ fn typed_declarations_keep_exact_semantics_and_are_decoder_accounts() {
                 ..Default::default()
             },
             "Declared bytes",
-            i64::MAX.to_string(),
+            Value::absent(format!(
+                "{} bytes is outside the exact numeric range",
+                i64::MAX
+            )),
         ),
         (
             PageRequest {
@@ -664,13 +664,13 @@ fn typed_declarations_keep_exact_semantics_and_are_decoder_accounts() {
                 ..Default::default()
             },
             "Declared file bytes",
-            "33".to_owned(),
+            Value::bytes(33),
         ),
     ];
     for (request, label, expected) in cases {
         let page = checked(&i, request);
         let (value, origin) = fact_account(&page, label);
-        assert_eq!(value, &Value::text(expected), "{label}");
+        assert_eq!(value, &expected, "{label}");
         assert_eq!(
             origin,
             Some(BlockProvenance::DecoderNative),
@@ -839,12 +839,17 @@ fn rows_action_follows_explicit_admission_projection_and_preserves_unmeasured_op
             .iter()
             .any(|block| matches!(block, Block::Rows { .. }))
     );
+    // The landing page names its read on its subject bar only while rows are
+    // admitted; otherwise the Properties Tool states why.
+    assert!(available.actions.iter().any(|action| matches!(action,
+        Value::Link { label, target: LinkTarget::Rows { operation }, .. }
+            if label == "Preview data" && operation.function_id == "paimon.preview")));
+    assert!(unavailable.actions.is_empty());
     assert!(
-        serde_json::to_string(&available)
+        serde_json::to_string(&unavailable)
             .unwrap()
-            .contains("Not measured")
+            .contains("Unsupported row profile.")
     );
-    assert!(!LIMITATION.contains("Query are not admitted"));
     available.validate().unwrap();
     unavailable.validate().unwrap();
 }
