@@ -563,3 +563,25 @@ source labels; no old cohort is relabelled as a new execution. This accepts the
 implemented finite local v6 COW/MOR scope only. Deferred/refused historical
 families, remote/write/Generate and broader schema/history semantics stay
 outside this acceptance.
+
+## Held base-file footer pages — 2026-10-28
+
+`hudi.physical` ([ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md);
+[table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md) S5) draws a held
+Parquet base file's footer through the shared footer leaf: the data file, its
+physical schema, its Row Groups, each Row Group with its Column Chunks, and
+each Column Chunk. It is Hudi's first metadata Function, so the declaration
+gains `metadataPreview`. The Open links each held base file from the COW
+recipe, each COW file slice page and each MOR association window's Base rows,
+and pays for those links in its existing Document quotes.
+
+The LiveRead shares the Preview's local profile, admits its own P on the
+actual Task and reads only footer Metadata of the selected member, under the
+helper's Hudi v6 footer profile. It grants no row, merge, log or profile
+authority, and the c0/f7 qualification does not cover it. The
+[footer ledger](../plugins/formats/hudi/native/FOOTER_INSPECTION.md) owns its
+request, funding, refusals and checks. COW has Rust, Host, conformance and
+confined checks on a branch-built `hudi-development` Worker. The MOR rows gate
+reads each held base file's footer too, but needs the inventoried hudi-rs
+archive and has not been run with this change. Native acceptance is
+outstanding.

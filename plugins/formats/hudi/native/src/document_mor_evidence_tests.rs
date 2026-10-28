@@ -101,6 +101,7 @@ fn project_model(
         document,
         Model {
             latest: "100",
+            revision: "hudi-mor-candidate-sha256:unit",
             physical: p,
             origins: o,
             held: h,
@@ -385,6 +386,7 @@ fn maximum_32_origins_64_logs_96_held_512_observations_are_paged_and_fit_named_q
     );
     let decoded: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     decoded.validate().unwrap();
+    let mut footers = 0;
     for p in decoded
         .document
         .pages
@@ -392,12 +394,46 @@ fn maximum_32_origins_64_logs_96_held_512_observations_are_paged_and_fit_named_q
         .filter(|p| p.id.starts_with("mor-"))
     {
         assert!(p.blocks.len() <= PAGE_BLOCKS);
+        let associations = p.id.starts_with("mor-associated-");
         for b in &p.blocks {
             if let Block::Table { rows, columns, .. } = b {
-                assert!(rows.len() <= WINDOW && columns.len() == COLUMNS);
+                let expected = if associations {
+                    COLUMNS
+                } else {
+                    INVENTORY_COLUMNS.len()
+                };
+                assert!(rows.len() <= WINDOW && columns.len() == expected);
+                if !associations {
+                    continue;
+                }
+                // A base row opens its file's footer; a log row says why not.
+                for row in rows {
+                    match (&row[1], &row[COLUMNS - 1]) {
+                        (Value::Text { value, .. }, Value::Link { target, .. })
+                            if value == "Base" =>
+                        {
+                            let prisena_model::document::LinkTarget::DeferredPage { page } = target
+                            else {
+                                panic!("a footer link opens a deferred page");
+                            };
+                            assert_eq!(page.load.function_id, "hudi.physical");
+                            footers += 1;
+                        }
+                        (Value::Text { value, .. }, Value::Absent { reason }) if value == "Log" => {
+                            assert_eq!(reason, NO_FOOTER);
+                        }
+                        other => panic!("unexpected association footer cell {other:?}"),
+                    }
+                }
             }
         }
     }
+    assert_eq!(
+        footers,
+        h.iter()
+            .filter(|held| matches!(held.kind, WrittenMemberKind::Base))
+            .count()
+    );
 }
 #[test]
 fn branch_page_formula_is_max243_cow216_mor_not_their_sum_and_shared_caps_refuse() {

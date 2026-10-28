@@ -38,6 +38,7 @@ mod declaration;
 mod document;
 #[cfg(test)]
 mod drop_observers;
+mod footer;
 mod preview;
 mod row_source;
 mod source_capture;
@@ -329,6 +330,10 @@ impl HudiFunctions for HudiAdapter {
         &self,
         operation: &str,
     ) -> Option<prisena_plugin_sdk::adapter::LocalLiveReadProfile> {
+        // A held footer read uses the same compiled local resource core.
+        if operation == footer::OPERATION {
+            return preview::profile(preview::OPERATION);
+        }
         preview::profile(operation)
     }
     fn execute_local_live_read(
@@ -337,7 +342,21 @@ impl HudiFunctions for HudiAdapter {
         context: JobExecutionContext,
         actual: prisena_plugin_sdk::adapter::LocalLiveReadContext<'_>,
     ) -> Result<AdapterResult, AdapterFailure> {
+        if job.operation_key == footer::OPERATION {
+            return footer::execute(self, job, context, actual);
+        }
         preview::execute(self, job, context, actual)
+    }
+    fn physical(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        // As Preview: only the actual local callback reads a footer.
+        Err(AdapterFailure::new(
+            "localExecutionUnavailable",
+            "hudi-physical-footer",
+        ))
     }
     fn preview(
         &self,
@@ -621,10 +640,15 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             })?;
         } else {
-            document::append_cow(&mut document, &captured_sources.cow, || {
-                runtime.check_live().map_err(capture_failure)?;
-                context.authorize_read_attempt()
-            })?;
+            document::append_cow(
+                &mut document,
+                &captured_sources.cow,
+                &overview.source_revision,
+                || {
+                    runtime.check_live().map_err(capture_failure)?;
+                    context.authorize_read_attempt()
+                },
+            )?;
         }
         document::append_schema(
             &mut document,
@@ -642,6 +666,7 @@ impl HudiFunctions for HudiAdapter {
                 &mut document,
                 candidate,
                 &timeline,
+                &overview.source_revision,
                 |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
                 || {
                     runtime.check_live().map_err(capture_failure)?;
@@ -652,6 +677,7 @@ impl HudiFunctions for HudiAdapter {
             document::append_cow_evidence(
                 &mut document,
                 &captured_sources.cow,
+                &overview.source_revision,
                 timeline.entries.len(),
                 |ordinal| {
                     let member = timeline

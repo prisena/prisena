@@ -82,7 +82,7 @@ Mock beside Parquet.
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
-| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: implemented |
+| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: implemented |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
 ## Per-format targets (S1 and S3)
@@ -268,3 +268,16 @@ holds its parts. A declared value keeps its declaration provenance.
   bar, one row of one width, and a label that no longer fits elides. At a
   510px editor the Data file page's four reads fit at 123px each, with only
   "Captured original manifest OCF" elided.
+- 2026-10-28: the page-action fit merged as #870. Hudi gains held base-file
+  footer reads, S5's last step:
+  - `hudi.physical`, Hudi's first metadata Function, so the declaration gains
+    `metadataPreview`. It is a LiveRead on the Preview's local profile.
+  - The Open links each held base file: a Footer column on the COW recipe, the
+    action of each COW file slice page, and a Footer column on the MOR
+    association windows (a link on Base rows, a reason on Log rows). Each
+    link is priced in the Document quote that draws it.
+  - Hudi writes larger footers, so the read uses the helper's Hudi v6 footer
+    profile (512 KiB) and `PhysicalOptions::hudi_v6_cow()`.
+  - The [footer ledger](../plugins/formats/hudi/native/FOOTER_INSPECTION.md)
+    has the numbers. COW has Host and confined checks; the MOR rows gate reads
+    footers too but needs the hudi-rs archive and was not run.

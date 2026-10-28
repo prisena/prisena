@@ -220,7 +220,18 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         size_of::<Vec<Value>>() + 4 * size_of::<Value>() + 2 * MAX_LABEL_BYTES + 128,
     )?;
     let entity_text = mul(ENTITY_GROUPS, 2 * PATH_BYTES + 2 * ID_BYTES + 512)?;
-    let entities = add(tree, add(entity_shells, add(entity_rows, entity_text)?)?)?;
+    // Each slice page's footer action, made once: its action Vec and link.
+    let entity_links = mul(
+        ENTITY_GROUPS,
+        add(size_of::<Value>(), crate::footer::link_bytes())?,
+    )?;
+    let entities = add(
+        tree,
+        add(
+            entity_shells,
+            add(entity_rows, add(entity_text, entity_links)?)?,
+        )?,
+    )?;
     let bytes = add(
         add(decoded, indices)?,
         add(
@@ -477,6 +488,7 @@ fn entity_page(
 fn entity_pages<C: FnMut() -> Result<(), AdapterFailure>>(
     document: &mut InspectionDocumentV1,
     recipe: &FrozenCowRecipe,
+    revision: &str,
     declared: &[Declared],
     partitions: &[usize],
     group_partition: &[usize],
@@ -685,7 +697,7 @@ fn entity_pages<C: FnMut() -> Result<(), AdapterFailure>>(
                 ],
             ),
         ];
-        document.pages.push(entity_page(
+        let mut slice_page = entity_page(
             entity_id("slice", n),
             slice.clone(),
             "File slice",
@@ -697,7 +709,10 @@ fn entity_pages<C: FnMut() -> Result<(), AdapterFailure>>(
                 crumb(slice, FILE_SLICE),
             ],
             slice_blocks,
-        ));
+        );
+        // The slice's base file opens its Parquet footer.
+        slice_page.actions = vec![crate::footer::link(chosen.physical_ordinal, revision)?];
+        document.pages.push(slice_page);
     }
     Ok(())
 }
@@ -819,9 +834,11 @@ fn validate_paths<C: FnMut() -> Result<(), AdapterFailure>>(
 }
 /// Source accessor is the original capture's metadata-only ordinal bridge.
 /// It grants no path/member read and is not retained by the Document or Session.
+/// `revision` is the Open's, which each slice's footer link echoes.
 pub(crate) fn append<'a>(
     document: &mut InspectionDocumentV1,
     scope: &CowScope,
+    revision: &str,
     active_entries: usize,
     mut payload: impl FnMut(usize) -> Result<&'a [u8], AdapterFailure>,
     check: impl FnMut() -> Result<(), AdapterFailure>,
@@ -945,6 +962,7 @@ pub(crate) fn append<'a>(
         entity_pages(
             document,
             recipe,
+            revision,
             &declared,
             &partitions,
             &group_partition,

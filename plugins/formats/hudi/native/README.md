@@ -224,8 +224,9 @@ an all-engine allocation proof or an RSS bound. Refusal can occur before a
 population/window ceiling is reached.
 
 Query uses the ordinary read-only SQL/Run path and one `data` binding. Preview's
-closed private request is `{}` inside the standard offset/limit envelope. Only
-`hudi.preview.v1` selects Some; it authenticates the actual local context and
+closed private request is `{}` inside the standard offset/limit envelope.
+`hudi.preview.v1` selects Some (the later held footer read `hudi.physical.v1`
+shares it; see [its ledger](FOOTER_INSPECTION.md)); it authenticates the actual local context and
 ordinary read_table Snapshot, then executes with the original Task Arc/runtime.
 Windows return total None, including typed empty after a skip. The pre-existing
 P-only ProviderPayment Arc is installed in the real local unwind slot before

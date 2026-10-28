@@ -8,12 +8,14 @@ use prisena_hudi::cow_selection as cow;
 use prisena_model::document::OpenDocumentResultV1;
 use std::cell::Cell;
 
+/// The Open's Revision, which each slice's footer link echoes.
+const REVISION: &str = "hudi-cow-recipe-sha256:projection-only";
 fn overview() -> DocumentOverviewV1 {
     DocumentOverviewV1 {
         session_id: "s".into(),
         source_name: "h5-projection".into(),
         source_path: "/h5-test".into(),
-        source_revision: "hudi-cow-recipe-sha256:projection-only".into(),
+        source_revision: REVISION.into(),
         file_size: None,
         modified_at: None,
         warnings: vec![crate::COW_WARNING.into()],
@@ -120,6 +122,7 @@ fn original_seven_selections_project_declared_groups_slices_and_observed_invento
         append(
             &mut document,
             &scope,
+            REVISION,
             fixture.input.active.members.len(),
             |n| original_payload(fixture.input, n),
             || Ok(()),
@@ -161,6 +164,7 @@ fn the_selected_groups_form_a_partition_group_slice_tree_with_their_own_pages() 
             append(
                 &mut document,
                 &scope,
+                REVISION,
                 fixture.input.active.members.len(),
                 |n| original_payload(fixture.input, n),
                 || Ok(()),
@@ -213,12 +217,92 @@ fn the_selected_groups_form_a_partition_group_slice_tree_with_their_own_pages() 
                         slice.title.as_str()
                     ]
                 );
+                // Its base file opens its Parquet footer, which the request
+                // names by the file's inventory ordinal.
+                let [
+                    Value::Link {
+                        label,
+                        target: LinkTarget::DeferredPage { page: footer },
+                        ..
+                    },
+                ] = slice.actions.as_slice()
+                else {
+                    panic!("a slice page's one action opens its base file's footer");
+                };
+                assert_eq!(label, "Parquet footer");
+                assert_eq!(footer.load.function_id, "hudi.physical");
+                assert_eq!(footer.load.request["revision"], REVISION);
+                let member = slice.blocks.iter().find_map(|block| match block {
+                    Block::Table { rows, .. } => rows.first().and_then(|row| row.get(3)),
+                    _ => None,
+                });
+                let Some(Value::Link { label: member, .. }) = member else {
+                    panic!("a slice lists its base member");
+                };
+                assert_eq!(
+                    *member,
+                    format!("Observed member #{}", footer.load.request["file"])
+                );
             }
         }
         assert_eq!(groups, fixture.expected.len());
         OpenDocumentResultV1::new(overview(), document)
             .validate()
             .unwrap();
+    }
+}
+#[test]
+fn every_selected_base_file_of_the_recipe_links_its_footer_within_the_recipe_quote() {
+    for fixture in crate::cow_original_fixtures::ALL {
+        let scope = fixture_scope(fixture.input);
+        let CowScope::Frozen(recipe) = &scope else {
+            panic!("the fixture freezes a recipe")
+        };
+        let inspection =
+            prisena_hudi::inspect_properties(fixture.input.properties, &Default::default(), || {
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        let mut document =
+            crate::document::open(&inspection, fixture.input.properties, &overview());
+        let (result, peak, _) = crate::test_alloc::measure(|| {
+            crate::document::append_cow(&mut document, &scope, REVISION, || Ok(()))
+        });
+        result.unwrap();
+        assert!(peak as u64 <= crate::document::cow_working_quote().unwrap());
+        let page = document
+            .pages
+            .iter()
+            .find(|page| page.id == "cow-recipe")
+            .unwrap();
+        let Some(Block::Table { columns, rows, .. }) = page
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("the recipe lists its selected base members");
+        };
+        assert_eq!(
+            columns.last().map(|column| column.label.as_str()),
+            Some("Footer")
+        );
+        assert_eq!(rows.len(), recipe.selection.selected().len());
+        for (row, selected) in rows.iter().zip(recipe.selection.selected()) {
+            let Some(Value::Link {
+                label,
+                target: LinkTarget::DeferredPage { page },
+                ..
+            }) = row.last()
+            else {
+                panic!("each selected base file links its footer");
+            };
+            assert_eq!(label, "Parquet footer");
+            assert_eq!(page.load.request["file"], selected.physical_ordinal);
+            assert_eq!(page.load.request["revision"], REVISION);
+        }
+        // This projection fixture holds no member ids, so the table's held
+        // total is not its listed rows; real Opens are validated by the
+        // Worker's Host tests.
     }
 }
 #[test]
@@ -240,6 +324,7 @@ fn without_room_for_their_pages_the_tree_rows_open_the_evidence_windows() {
     append(
         &mut document,
         &scope,
+        REVISION,
         fixture.input.active.members.len(),
         |n| original_payload(fixture.input, n),
         || Ok(()),
@@ -281,6 +366,7 @@ fn only_declared_partition_tokens_are_used_and_no_directory_partition_types_are_
     append(
         &mut document,
         &scope,
+        REVISION,
         fixture.input.active.members.len(),
         |n| original_payload(fixture.input, n),
         || Ok(()),
@@ -311,6 +397,7 @@ fn metadata_only_offers_explicit_absence_without_requesting_any_payload_or_inven
             reason: "unsupported",
             observed_digest: None,
         },
+        REVISION,
         0,
         |_| panic!("metadata-only source callback"),
         || Ok(()),
@@ -331,6 +418,7 @@ fn foreign_payload_span_or_changed_observed_member_refuses_before_any_new_catalo
     let error = append(
         &mut document,
         &scope,
+        REVISION,
         fixture.input.active.members.len(),
         |_| Ok(b"{}"),
         || Ok(()),
@@ -347,6 +435,7 @@ fn foreign_payload_span_or_changed_observed_member_refuses_before_any_new_catalo
     let error = append(
         &mut document,
         &changed,
+        REVISION,
         fixture.input.active.members.len(),
         |n| original_payload(fixture.input, n),
         || Ok(()),
@@ -504,6 +593,7 @@ fn exact_combined_json_size_and_one_less_are_checked_before_result_vec_construct
     append(
         &mut document,
         &scope,
+        REVISION,
         fixture.input.active.members.len(),
         |n| original_payload(fixture.input, n),
         || Ok(()),
@@ -588,6 +678,7 @@ fn every_reached_catalog_checkpoint_prefix_preserves_original_error_and_stays_in
     append(
         &mut document,
         &scope,
+        REVISION,
         fixture.input.active.members.len(),
         |n| original_payload(fixture.input, n),
         || {
@@ -603,6 +694,7 @@ fn every_reached_catalog_checkpoint_prefix_preserves_original_error_and_stays_in
             append(
                 &mut document,
                 &scope,
+                REVISION,
                 fixture.input.active.members.len(),
                 |n| original_payload(fixture.input, n),
                 || {
@@ -678,6 +770,7 @@ fn first_actual_fallible_catalog_reservation_refuses_without_publishing_a_prefix
         append(
             &mut document,
             &scope,
+            REVISION,
             fixture.input.active.members.len(),
             |n| original_payload(fixture.input, n),
             || Ok(()),
@@ -703,6 +796,7 @@ fn mor_capture_metadata_scope_does_not_offer_cow_catalog_facts_or_request_payloa
             reason: "MOR candidate capture does not admit a COW base-member recipe",
             observed_digest: None,
         },
+        REVISION,
         fixture.input.active.members.len(),
         |_| panic!("unavailable COW catalogs must not request MOR payloads"),
         || Ok(()),

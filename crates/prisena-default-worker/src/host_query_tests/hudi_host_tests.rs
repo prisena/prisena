@@ -422,13 +422,18 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
 fn hudi_row_operation_catalog(hosted: &HostedPlugin) {
     let mut functions = hosted.functions.clone();
     functions.sort();
-    let mut expected = vec!["hudi.open", "hudi.preview", "hudi.recognize"];
+    let mut expected = vec![
+        "hudi.open",
+        "hudi.physical",
+        "hudi.preview",
+        "hudi.recognize",
+    ];
     if cfg!(feature = "query") {
         expected.push("hudi.query");
         expected.sort();
     }
     assert_eq!(functions, expected);
-    assert_eq!(hosted.live_reads, ["hudi.preview"]);
+    assert_eq!(hosted.live_reads, ["hudi.physical", "hudi.preview"]);
     assert!(hosted.describes_function("hudi.preview"));
     assert_eq!(
         hosted.describes_function("hudi.query"),
@@ -442,6 +447,11 @@ fn hudi_row_operation_catalog(hosted: &HostedPlugin) {
         prisena_plugin_sdk::session_admission::SessionAdmission::default(),
     ));
     assert!(adapter.local_live_read_profile("hudi.preview.v1").is_some());
+    // The held footer read uses the same compiled local resource core.
+    assert_eq!(
+        adapter.local_live_read_profile("hudi.physical.v1"),
+        adapter.local_live_read_profile("hudi.preview.v1")
+    );
     for operation in ["hudi.open.v1", "hudi.query.v1", "parquet.preview.v1"] {
         assert!(adapter.local_live_read_profile(operation).is_none());
     }
