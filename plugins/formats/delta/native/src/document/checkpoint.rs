@@ -33,22 +33,35 @@ pub(super) fn member(
         .ok_or_else(|| failure("delta-checkpoint-member"))
 }
 pub(super) fn descriptor(ordinal: u32) -> PageDescriptor {
-    super::descriptor(
+    let mut d = super::descriptor(
         format!("checkpoint-member-{ordinal}"),
         format!("Checkpoint member #{ordinal}"),
         FILE,
         "checkpoint",
         json!({"member":ordinal}),
-    )
+    );
+    d.kind = Some("Checkpoint member".into());
+    d.breadcrumbs = vec![
+        Breadcrumb::with_icon("Checkpoint base", FILE),
+        Breadcrumb::with_icon(d.title.clone(), FILE),
+    ];
+    d
 }
 fn json_descriptor(member: u32, offset: usize) -> PageDescriptor {
-    super::descriptor(
+    let mut d = super::descriptor(
         format!("checkpoint-json-{member}-{offset}"),
         format!("Checkpoint member #{member} JSON · byte {offset}"),
         FILE,
         "checkpoint",
         json!({"member":member,"json":true,"offset":offset}),
-    )
+    );
+    d.kind = Some("Captured source".into());
+    d.breadcrumbs = vec![
+        Breadcrumb::with_icon("Checkpoint base", FILE),
+        Breadcrumb::with_icon(format!("Checkpoint member #{member}"), FILE),
+        Breadcrumb::with_icon(d.title.clone(), FILE),
+    ];
+    d
 }
 pub(super) fn base_link() -> Value {
     link(super::descriptor(
@@ -94,8 +107,22 @@ pub(crate) fn checkpoint(
 ) -> Result<Page, AdapterFailure> {
     match (request.member, request.json) {
         (None, false) => overview(i, request.offset),
-        (Some(ordinal), false) => detail(i, ordinal, request.offset),
-        (Some(ordinal), true) => original_json(i, ordinal, request.offset),
+        (Some(ordinal), false) => {
+            let mut page = detail(i, ordinal, request.offset)?;
+            super::adopt(&mut page, descriptor(ordinal));
+            Ok(page)
+        }
+        (Some(ordinal), true) => {
+            let mut page = original_json(i, ordinal, request.offset)?;
+            // The window this page reads, whose offset the page title states.
+            let trail = json_descriptor(ordinal, 0).breadcrumbs;
+            page.kind = Some("Captured source".into());
+            page.breadcrumbs = trail;
+            if let Some(own) = page.breadcrumbs.last_mut() {
+                own.label = page.title.clone();
+            }
+            Ok(page)
+        }
         (None, true) => Err(failure("delta-checkpoint-request")),
     }
 }
@@ -189,10 +216,6 @@ fn overview(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
                 offset,
                 total,
                 "checkpoint",
-            ),
-            warning(
-                "Checkpoint action records describe an unordered state base, not historical commits. Member and row ordinals are zero-based; multipart part ordinals are one-based. Only the actual JSON tail supplies commit history and original Add versions.",
-                "Checkpoint scope",
             ),
         ],
     );
@@ -367,14 +390,12 @@ fn detail(i: &DeltaInspection, ordinal: u32, offset: u32) -> Result<Page, Adapte
             false,
             BlockProvenance::SourceArtifact,
         ));
-        blocks.push(warning("Sidecar tags are available in the Metadata catalog with complete name/value access. The declared modification timestamp is evidence from the selected manifest, not the filesystem witness used for source identity.", "Sidecar declaration"));
     }
     blocks.push(source_bytes::block(
         i,
         &BytesRequest::Checkpoint { member: ordinal },
         "Captured member bytes",
     )?);
-    blocks.push(warning("Bytes are the complete immutable member captured at Open, with no new source read. Parquet rows are decoded declarations, not original JSON. Unprojected paths were structurally admitted but their values were not read. Physical working allowance is a component bound, not RSS and not the joint Delta peak.", "Member coverage"));
     let mut p = page(
         format!("checkpoint-member-{ordinal}"),
         format!("Checkpoint member #{ordinal}"),
@@ -428,10 +449,6 @@ fn original_json(i: &DeltaInspection, ordinal: u32, offset: u32) -> Result<Page,
                 BlockProvenance::DecoderNative,
             ),
             representation,
-            warning(
-                "This is the original captured JSON checkpoint member. Windows can start or end inside JSON syntax; this is state-base evidence rather than a historical JSON commit.",
-                "Source representation",
-            ),
         ],
     );
     if !displayable {

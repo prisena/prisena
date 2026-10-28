@@ -591,7 +591,7 @@ pub(super) fn page(
             request.section.name(),
             request.offset
         ),
-        kind: Some("Physical footer declarations".to_owned()),
+        kind: Some("Parquet footer".to_owned()),
         icon: Some("dataFile".to_owned()),
         breadcrumbs: Vec::new(),
         tags: Vec::new(),

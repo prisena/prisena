@@ -678,7 +678,15 @@ fn checkpoint_member_bytes_and_json_windows_preserve_retained_sources_without_fa
     assert_eq!(row_value(&p, "Rows"), &Value::count(2));
     let encoded = serde_json::to_string(&p).unwrap();
     assert!(encoded.contains("add.stats_parsed.createdAt"));
-    assert!(encoded.contains("their values were not read"));
+    // Unprojected paths are their own listing; their values are a read away.
+    assert_eq!(p.kind.as_deref(), Some("Checkpoint member"));
+    assert_eq!(
+        p.breadcrumbs
+            .iter()
+            .map(|crumb| crumb.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Checkpoint base", "Checkpoint member #1"]
+    );
     assert!(!encoded.contains("\"language\":\"json\""));
     let first_json = checkpoint(&i, own(json!({"member":0,"json":true}))).unwrap();
     let Value::Link {
