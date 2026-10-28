@@ -61,8 +61,8 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ('case', 'binary', 'build-receipt', 'module-build', 'server-build', 'docker-config'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--docker-cli', default='/Applications/Docker.app/Contents/Resources/bin/docker')
-    parser.add_argument('--docker-socket', default='unix:///Users/xunixhuang/.docker/run/docker.sock')
+    parser.add_argument('--docker-cli', type=Path, required=True)
+    parser.add_argument('--docker-socket', type=Path, required=True)
     args = parser.parse_args()
     os.umask(0o077)
     repo = Path(__file__).resolve().parents[4]
@@ -116,7 +116,8 @@ def main():
         'actualDockerWaitExit': None, 'fixturePassed': False, 'applicationAcceptance': False}
     name = case.name
     label = 'prisena.hdfs.pure-rust.case=' + case.name
-    base = [args.docker_cli, '--config', str(args.docker_config), '--host', args.docker_socket]
+    base = [str(args.docker_cli), '--config', str(args.docker_config),
+            '--host', 'unix://' + str(args.docker_socket)]
     cid = None
     def docker(arguments, timeout=30):
         result = subprocess.run(base + arguments, env=DOCKER_ENV, stdin=subprocess.DEVNULL,

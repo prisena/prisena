@@ -2,9 +2,9 @@
   "actualDockerWaitExit": 0,
   "applicationAcceptance": false,
   "buildReceipt": {
-    "bytes": 4152,
+    "bytes": 9217,
     "mode": "0o600",
-    "sha256": "69219b688eea5aa17d424e56f96183b9d1e1b1f446f9ea1f85219742b3d735b3"
+    "sha256": "1994bebdfed747a273db35d8e4c3cd98c1178c4c46b4bf583959f6c48d2f7b3c"
   },
   "cleanupDockerWaitExit": 0,
   "cleanupFailures": [],
@@ -15,7 +15,7 @@
     "machine": 183,
     "neededLibraries": 0
   },
-  "containerId": "33b09dd58ed249b9fea8908a63dcbbe7dc06408cbe438f1143d8357d58b31b55",
+  "containerId": "ada5614e11b3d50ee9d854b0a7e15e4beea3f47d0408a60fe87f02c946b594a4",
   "dockerBefore": {
     "image": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
     "memory": 3221225472,
@@ -25,7 +25,7 @@
         "Mode": "",
         "Propagation": "rprivate",
         "RW": false,
-        "Source": "/private/tmp/prisena-pure-rust-hdfs-case-20261028-c/input",
+        "Source": "/private/tmp/prisena-pure-rust-hdfs-case-20261028-d/input",
         "Type": "bind"
       },
       {
@@ -33,11 +33,11 @@
         "Mode": "",
         "Propagation": "rprivate",
         "RW": true,
-        "Source": "/private/tmp/prisena-pure-rust-hdfs-case-20261028-c/output",
+        "Source": "/private/tmp/prisena-pure-rust-hdfs-case-20261028-d/output",
         "Type": "bind"
       }
     ],
-    "name": "/prisena-pure-rust-hdfs-case-20261028-c",
+    "name": "/prisena-pure-rust-hdfs-case-20261028-d",
     "nanoCpus": 2000000000,
     "network": "none",
     "pidsLimit": 512,
@@ -50,23 +50,23 @@
     "Dead": false,
     "Error": "",
     "ExitCode": 0,
-    "FinishedAt": "2026-10-28T04:09:12.863007752Z",
+    "FinishedAt": "2026-10-28T04:18:24.810555882Z",
     "OOMKilled": false,
     "Paused": false,
     "Pid": 0,
     "Restarting": false,
     "Running": false,
-    "StartedAt": "2026-10-28T04:08:56.4352943Z",
+    "StartedAt": "2026-10-28T04:18:12.067253543Z",
     "Status": "exited"
   },
-  "elapsedMillis": 16392,
+  "elapsedMillis": 12702,
   "failure": null,
   "fixtureFailure": null,
   "fixturePassed": true,
   "fixtureReceipt": {
-    "bytes": 193465,
+    "bytes": 193459,
     "mode": "0o600",
-    "sha256": "8e2970c68defe2e9a926bdb54cb5c3178fed877090a6882f5c0c3396eb5dfac4"
+    "sha256": "22685e3e037d81faeddae4222cc6fa6bfdcc41dfe2e6abe6ab864db8bce3c760"
   },
   "image": "sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775",
   "inputAfter": {
@@ -334,9 +334,9 @@
     }
   },
   "outerSource": {
-    "bytes": 11381,
+    "bytes": 11341,
     "mode": "0o644",
-    "sha256": "f1eb11befa3096cf7c1147feb73a19b35ab134dfff87d89b0c3c8c7ba6469ffd"
+    "sha256": "836e878a022cd12cce18765b307db21f043361673d5e673929ea2d05277bbc79"
   },
   "ownedContainerAbsent": true,
   "passed": true,

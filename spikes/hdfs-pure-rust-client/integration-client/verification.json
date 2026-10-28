@@ -1,6 +1,6 @@
 {
-  "actualDockerElapsedMillis": 16392,
-  "actualRustElapsedMillis": 111,
+  "actualDockerElapsedMillis": 12702,
+  "actualRustElapsedMillis": 102,
   "allOwnedChildrenExitZero": true,
   "allOwnedChildrenWaited": true,
   "applicationAcceptance": false,
@@ -77,11 +77,19 @@
       "sha256": "c9bdda10c11cc6801b12a7efd228bdca7ee67f4250a41415b4e48882d3ab3f3e"
     },
     "run_fixture.py": {
-      "bytes": 11381,
-      "sha256": "f1eb11befa3096cf7c1147feb73a19b35ab134dfff87d89b0c3c8c7ba6469ffd"
+      "bytes": 11341,
+      "sha256": "836e878a022cd12cce18765b307db21f043361673d5e673929ea2d05277bbc79"
     }
   },
   "evidenceFiles": {
+    "first-pass-parent.json": {
+      "bytes": 11254,
+      "sha256": "26c2a0cc8ed11f6d5fb1fde689ef8ab99d53033457061a5b6f19f287b0e08b94"
+    },
+    "first-pass-runtime.json": {
+      "bytes": 193465,
+      "sha256": "8e2970c68defe2e9a926bdb54cb5c3178fed877090a6882f5c0c3396eb5dfac4"
+    },
     "hadoop35-wire-crosscheck.json": {
       "bytes": 40694,
       "sha256": "21dccc3fb99f925513659ba327d2c743ec9dce124b7e1bf3cd4b15ba2cfbf095"
@@ -91,12 +99,12 @@
       "sha256": "85f14ee2cfc9a93504f6f30afabb8ccd8ff7dcc5eb4feedd681dfd9493727f20"
     },
     "pass-parent.json": {
-      "bytes": 11254,
-      "sha256": "26c2a0cc8ed11f6d5fb1fde689ef8ab99d53033457061a5b6f19f287b0e08b94"
+      "bytes": 11256,
+      "sha256": "23619284e98eeea2ec247271dbc16198759014ee33f2d932f1c53af9f21543a0"
     },
     "pass-runtime.json": {
-      "bytes": 193465,
-      "sha256": "8e2970c68defe2e9a926bdb54cb5c3178fed877090a6882f5c0c3396eb5dfac4"
+      "bytes": 193459,
+      "sha256": "22685e3e037d81faeddae4222cc6fa6bfdcc41dfe2e6abe6ab864db8bce3c760"
     },
     "portable-client-build.json": {
       "bytes": 9217,
@@ -123,6 +131,8 @@
       "sha256": "69219b688eea5aa17d424e56f96183b9d1e1b1f446f9ea1f85219742b3d735b3"
     }
   },
+  "finalCase": "d",
+  "finalRuntimeBuildReceiptMatchesPortableBuild": true,
   "forcedChildTerminationObserved": false,
   "hostReaderBoundaryAcceptance": false,
   "macosRuntimeAcceptance": false,
@@ -132,6 +142,7 @@
   "passed": true,
   "portableBuildMatchesRuntimeBinary": true,
   "portableBuildPassed": true,
+  "portableReplayEntrypointUsesExplicitDockerPaths": true,
   "primaryCheckoutPreserved": {
     "branchHeadStatusEqual": true,
     "sevenModifiedTrackedFileHashesEqual": true,
@@ -197,5 +208,9 @@
   },
   "schema": "prisena-pure-rust-hdfs-normal-verification-v1",
   "scope": "finite-positive-linux-arm64-hadoop-3.5.0",
-  "sourceBeforeAfterEqual": true
+  "sourceBeforeAfterEqual": true,
+  "successfulNormalCases": [
+    "c",
+    "d"
+  ]
 }

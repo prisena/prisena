@@ -30,8 +30,8 @@ not copied, printed or read for diagnosis.
 | CRC32C chunks actually verified | 686 |
 | NN inbound / DN combined application privacy records | 4 / 195 |
 | File metadata after reads | Same fileId, length, replication, block size and ordered block/DN witnesses |
-| Rust child | Actual wait0, 111ms; one public JSON line, empty stderr |
-| Whole Docker fixture | Actual wait0, 16392ms; all20 owned children waited and exited0 |
+| Rust child | Actual wait0, 102ms; one public JSON line, empty stderr |
+| Whole Docker fixture | Actual wait0, 12702ms; all20 owned children waited and exited0 |
 | Retirement | Normal DN shutdown and NN stop/join markers; planned KDC stop; no forced termination |
 | Cleanup | Private state/config/classes removed after waits; exact owned container removed and absence checked |
 | Stability | Input, server runtime and compiled wrapper facts unchanged before/after |
@@ -96,7 +96,14 @@ state/container, fixed source/binary identities and a separately retained result
    tag18, absent from the older reference protobuf. The normal producer supplies
    it. The client now accepts only that extra known field with duplicate/type/
    UTF-8/255-byte checks, and retains unknown-field refusal. Fixed field-set error
-   contexts were added. The next fresh normal run, case c, passed.
+   contexts were added. The next fresh normal run, case c, passed. Its original
+   [runtime](evidence/first-pass-runtime.json) and [parent](evidence/first-pass-parent.json)
+   remain unchanged; their captured outer source is retained in commit
+   `28eb6ed11cd3039a004832258c43b537671e4039`.
+4. Final standards review found host-specific Docker path defaults in the current
+   replay entrypoint. Both paths are now required explicit CLI parameters. The
+   final entrypoint and the portable-build artifact passed fresh normal case d
+   with the same actual read/CRC/privacy counts and complete cleanup.
 
 [The28-message official source comparison](evidence/hadoop35-wire-crosscheck.json)
 retains the correction to the earlier source review. The generic case-b code did
@@ -129,13 +136,15 @@ python3 -I -B spikes/hdfs-pure-rust-client/integration-client/docker/run_fixture
   --build-receipt /private/tmp/prisena-pure-rust-linux-build-reproduce-a/build-receipt.json \
   --module-build /private/tmp/prisena-jdk-metadata-case-build-20261027-b \
   --server-build /private/tmp/prisena-dn-dual-compile-20261028-a \
-  --docker-config /private/tmp/prisena-pure-rust-hdfs-docker-control-20261028
+  --docker-config /private/tmp/prisena-pure-rust-hdfs-docker-control-20261028 \
+  --docker-cli /Applications/Docker.app/Contents/Resources/bin/docker \
+  --docker-socket /Users/xunixhuang/.docker/run/docker.sock
 ```
 
 The final portable build was actually run at
 `/private/tmp/prisena-pure-rust-linux-portable-build-20261028-a`, reusing only the
-explicit task-owned target cache. The successful runtime case was
-`/private/tmp/prisena-pure-rust-hdfs-case-20261028-c`. The independent worktree is
+explicit task-owned target cache. The final successful runtime case was
+`/private/tmp/prisena-pure-rust-hdfs-case-20261028-d` (earlier case c also passed). The independent worktree is
 `/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena` on
 `codex/hdfs-pure-rust-client`. Original repository branch/HEAD/status and all seven
 pre-existing modified tracked-file hashes were rechecked unchanged; untracked
