@@ -427,6 +427,7 @@ impl HudiFunctions for HudiAdapter {
             .and_then(|bytes| bytes.checked_add(document::mor_evidence_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::schema_working_quote().ok()?))
             .and_then(|bytes| bytes.checked_add(document::encoding_working_quote().ok()?))
+            .and_then(|bytes| bytes.checked_add(document::LANDING_WORKING_QUOTE))
             .and_then(|bytes| bytes.checked_add(error_working_quote()))
             // Exact source grant ID (wire<=96) and this revision family's
             // longest prefix plus one SHA256 hex. The original capture pays
@@ -667,6 +668,53 @@ impl HudiFunctions for HudiAdapter {
                 },
             )?;
         }
+        let landing = document::Landing {
+            completed_instants: (!matches!(
+                timeline.scope,
+                timeline_capture::Scope::PropertiesOnly(_)
+            ))
+            .then(|| {
+                timeline
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.canonical && entry.completed)
+                    .count()
+            }),
+            base_files: match (&captured_sources.mor, &captured_sources.cow) {
+                (Some(candidate), _) => Some((
+                    candidate.origins.len(),
+                    candidate
+                        .origins
+                        .iter()
+                        .filter_map(|origin| candidate.physical.get(origin.physical_ordinal))
+                        .map(|physical| physical.witness.length)
+                        .fold(0u64, u64::saturating_add),
+                    "mor-associated-0",
+                )),
+                (None, cow_capture::CowScope::Frozen(recipe)) => Some((
+                    recipe.selection.selected().len(),
+                    recipe
+                        .selection
+                        .selected()
+                        .iter()
+                        .filter_map(|selected| recipe.physical.get(selected.physical_ordinal))
+                        .map(|physical| physical.witness.length)
+                        .fold(0u64, u64::saturating_add),
+                    "cow-recipe",
+                )),
+                _ => None,
+            },
+            caveat: match (&captured_sources.mor, &captured_sources.cow, timeline.scope) {
+                (Some(_), _, _) | (_, cow_capture::CowScope::Frozen(_), _) => {
+                    "Frozen at the captured instant; later commits need a new Open."
+                }
+                (_, _, timeline_capture::Scope::PropertiesOnly(_)) => {
+                    "Only hoodie.properties was read."
+                }
+                _ => "Only the active timeline was read; no snapshot is admitted.",
+            },
+        };
+        document::finish_landing(&mut document, &inspection, &landing);
         let private_result = result_payload(
             document::encode_open_bounded(
                 overview,

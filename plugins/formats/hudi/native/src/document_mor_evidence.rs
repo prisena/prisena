@@ -76,6 +76,12 @@ impl Catalog {
             Self::Associations => "mor-associated",
         }
     }
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Inventory => "Observed members",
+            Self::Associations => "Base and log associations",
+        }
+    }
     fn title(self) -> &'static str {
         match self {
             Self::Inventory => "Observed MOR candidate member inventory",
@@ -639,14 +645,6 @@ fn catalog_pages<C: FnMut() -> Result<(), AdapterFailure>>(
                 Catalog::Associations => BlockProvenance::DecoderNative,
             }),
         });
-        blocks.push(Block::Warnings {
-            scope: Some("Evidence boundary".into()),
-            items: vec![SCOPE.into()],
-            tool: None,
-            icon: None,
-            tone: None,
-            provenance: Some(BlockProvenance::DecoderNative),
-        });
         if matches!(catalog, Catalog::Inventory) {
             for n in offset..end {
                 let path = &model.physical[n].relative;
@@ -669,7 +667,7 @@ fn catalog_pages<C: FnMut() -> Result<(), AdapterFailure>>(
             format!("{} · {offset}–{end}", catalog.title()),
             blocks,
         );
-        page.kind = Some(KIND.into());
+        page.kind = Some(catalog.kind().into());
         outline.push(OutlineNode {
             id: page.id.clone(),
             label: page.title.clone(),

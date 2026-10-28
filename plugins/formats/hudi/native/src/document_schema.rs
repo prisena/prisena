@@ -22,7 +22,6 @@ use std::{alloc::Layout, convert::Infallible, ops::Range};
 
 const PAGE: &str = "declared-schema";
 const TITLE: &str = "Declared logical schema";
-const SCOPE: &str = "Strict interpretation of the latest completed captured JSON schema string only. Not a physical Parquet schema or proof that data files agree; no rows, defaults, casts or evolution are admitted by this page.";
 const MODEL_WORK: usize = 4 * 1024 * 1024;
 const COLUMNS: usize = 4;
 const ID_BYTES: usize = 64;
@@ -323,6 +322,30 @@ fn primitive(kind: PureNodeKind) -> &'static str {
         PureNodeKind::Map => "map (implicit string keys)",
     }
 }
+/// A declared Avro type beside its Data Type family mark.
+fn type_value(kind: PureNodeKind) -> Value {
+    let family = match kind {
+        PureNodeKind::Boolean => prisena_model::DataTypeFamily::Boolean,
+        PureNodeKind::Int
+        | PureNodeKind::Long
+        | PureNodeKind::Float
+        | PureNodeKind::Double
+        | PureNodeKind::Decimal10_5 => prisena_model::DataTypeFamily::Number,
+        PureNodeKind::Bytes => prisena_model::DataTypeFamily::Binary,
+        PureNodeKind::String => prisena_model::DataTypeFamily::Text,
+        PureNodeKind::Date | PureNodeKind::TimestampMicros => {
+            prisena_model::DataTypeFamily::Temporal
+        }
+        PureNodeKind::Record | PureNodeKind::Array | PureNodeKind::Map => {
+            prisena_model::DataTypeFamily::Nested
+        }
+    };
+    Value::data_type(
+        primitive(kind),
+        family,
+        prisena_model::document::TypeLayer::Logical,
+    )
+}
 fn declared_cell(text: &str) -> Value {
     if text.len() <= MAX_TEXT_BYTES && representable(text) {
         Value::text(text)
@@ -380,7 +403,7 @@ fn tree<C: FnMut() -> Result<(), AdapterFailure>>(
             depth: u8::try_from(depth + 1).map_err(|_| limited("schema-depth"))?,
             cells: vec![
                 declared_cell(name),
-                Value::text(primitive(node.kind())),
+                type_value(node.kind()),
                 Value::boolean(node.nullable()),
                 definition.map_or_else(|| Value::absent("not a named record"), declared_cell),
             ],
@@ -401,7 +424,7 @@ fn tree<C: FnMut() -> Result<(), AdapterFailure>>(
         title: Some(TITLE.into()),
         columns: vec![
             column("name", "Declared field / component", ValueKind::Text),
-            column("type", "Declared logical type", ValueKind::Text),
+            column("type", "Declared logical type", ValueKind::Type),
             column("nullable", "Allows null", ValueKind::Boolean),
             column("definition", "Declared record fullname", ValueKind::Text),
         ],
@@ -438,7 +461,6 @@ fn render<C: FnMut() -> Result<(), AdapterFailure>>(
         return Err(limited("schema-overview-blocks"));
     }
     let mut rows = reserve(10)?;
-    rows.push(KeyValueRow::new("Evidence scope", Value::text(SCOPE)));
     let mut raw = None;
     if let Some(e) = &evidence {
         let reference = format!("{}/{}", e.directory, e.entry.name);

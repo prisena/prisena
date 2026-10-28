@@ -78,7 +78,7 @@ Mock beside Parquet.
 | Stage | Deliverable | PRs | State |
 | --- | --- | --- | --- |
 | S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Merged ([#851](https://github.com/prisena/prisena/pull/851)) |
-| S1 | Page grammar on existing icons (Paimon merged as [#852](https://github.com/prisena/prisena/pull/852); Delta's landing and retained pages implemented, its value, state, checkpoint, action and footer pages and Hudi pending):<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
+| S1 | Page grammar on existing icons. Paimon: merged as [#852](https://github.com/prisena/prisena/pull/852). Delta part one: merged as [#853](https://github.com/prisena/prisena/pull/853). Hudi: implemented. Delta part two (its value, state, checkpoint, action and footer pages) is pending:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | — |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | — |
 | S4 | Hudi on-demand projections and Outline hierarchy (D8) | 1 | — |
@@ -137,3 +137,10 @@ holds its parts. A declared value keeps its declaration provenance.
     Clippy and Browser Mock light/dark.
   - The Model-paid value, state, checkpoint, action and footer pages follow
     in part two.
+- 2026-10-28: S1 Delta part one merged as #853. S1 Hudi implemented.
+  - A final landing pass reads the stages' data. The landing figure is Base
+    files rather than File groups: MOR candidates hold base files, not typed
+    groups.
+  - Checks: plugin 212/0, Hudi host 24/0 plus Worker 307/0, the spawned
+    active-metadata gate on a branch-built Worker, Bun and Browser Mock
+    light/dark.

@@ -68,7 +68,15 @@ fn completion(value: CompletionDeclaration<'_>) -> Value {
 
 fn metadata_page(id: String, title: String, blocks: Vec<Block>) -> Page {
     let mut result = page(id, title, blocks);
-    result.kind = Some("Hudi active metadata".into());
+    // An instant's captured member, or a window of the active namespace.
+    result.kind = Some(
+        if result.id.starts_with("timeline-raw-") {
+            "Instant member"
+        } else {
+            "Active timeline"
+        }
+        .into(),
+    );
     result
 }
 

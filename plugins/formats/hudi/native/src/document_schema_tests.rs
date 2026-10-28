@@ -755,10 +755,8 @@ fn available_and_unavailable_schema_facts_follow_the_routed_properties_tool() {
             })
             .expect("declared-schema must supply its own routed Properties facts");
         assert!(!rows.is_empty());
-        assert!(
-            rows.iter()
-                .any(|row| row.label == "Evidence scope" && row.value == Value::text(SCOPE))
-        );
+        // The page states readings; its scope is no paragraph (plan D3).
+        assert!(!rows.iter().any(|row| row.label == "Evidence scope"));
         assert_eq!(
             page.blocks
                 .iter()
