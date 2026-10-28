@@ -60,7 +60,9 @@ test("real Paimon append Open defers every section to one retained projection", 
   expect(recording.index.classes).toEqual({
     "paimon.page": "retainedProjection", "paimon.physical": "liveRead", "paimon.preview": "liveRead",
   });
-  expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["paimon.preview", {}]]);
+  expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([
+    ["paimon.preview", {}], ["paimon.preview", { entry: 1 }], ["paimon.preview", { entry: 0 }],
+  ]);
   expect(overview.queryColumns).toEqual(["id", "value"]);
   // A row-admitted Query also registers the retained recipe as SQL tables
   // (ADR-0234), and completion offers them beside `data`.
@@ -95,6 +97,38 @@ test("real Paimon Preview and shared Query read the append table's four rows", (
     const values = Array.from({ length: table.numRows }, (_, row) => table.get(row)?.toJSON())
       .map((row) => [row?.id, row?.value]);
     expect(values).toEqual([[1, "a"], [2, "b"], [2, "b"], [3, "c"]]);
+  }
+});
+
+test("an append table's rows name their data files, and each file's page reads its own", () => {
+  // Every row of the whole table names its data file, whose page the
+  // annotation's targets open (S6e).
+  const whole = recordedRows(recording, preview);
+  expect(whole.scope).toEqual([]);
+  const [named] = whole.annotations;
+  expect([named?.id, named?.label]).toEqual(["dataFile", "Data file"]);
+  expect(named?.values).toHaveLength(4);
+  const json = (value: unknown) => JSON.stringify(value, (_, inner: unknown) => (typeof inner === "bigint" ? inner.toString() : inner));
+  const rows = Array.from({ length: whole.table.numRows }, (_, row) => json(whole.table.get(row)?.toJSON()));
+  const targets = named?.targets ?? [];
+  expect(targets.map((entry) => entry.value).sort()).toEqual([0, 1]);
+  for (const entry of targets) {
+    // The file's page holds its own rows and offers them from its subject bar.
+    const page = projected(entry.page.load);
+    expect(page.kind).toBe("Data file");
+    const read = { functionId: "paimon.preview", request: { entry: entry.value } };
+    const block = page.blocks.find((candidate) => candidate.type === "rows");
+    if (block?.type !== "rows") throw new Error("A data file's page holds its own rows");
+    expect(block.title).toBe("Rows of this data file");
+    expect(block.operation).toEqual(read);
+    // Its rows are the whole table's rows that name it, in their order; the
+    // scope is the file, and every row names it.
+    const own = recordedRows(recording, read);
+    const expected = rows.filter((_, row) => named?.values[row] === entry.value);
+    expect(Array.from({ length: own.table.numRows }, (_, row) => json(own.table.get(row)?.toJSON())))
+      .toEqual(expected);
+    expect(own.scope.map((crumb) => [crumb.label.endsWith(".parquet"), crumb.icon])).toEqual([[true, "tableDataFile"]]);
+    expect(own.annotations[0]?.values).toEqual(expected.map(() => entry.value));
   }
 });
 
@@ -160,7 +194,7 @@ test("a held Paimon data file reads like a Parquet footer, down to one Column Ch
   const declaration = projected(target(files.rows[0]?.[0]).load);
   expect(declaration.kind).toBe("Data file");
   expect((declaration.actions ?? []).map((action) => action.kind === "link" ? action.label : ""))
-    .toEqual(["Captured original manifest OCF", "Parquet footer"]);
+    .toEqual(["Preview data", "Captured original manifest OCF", "Parquet footer"]);
   const footer = target((declaration.actions ?? []).find((action) => action.kind === "link"
     && action.label === "Parquet footer"));
   const file = projected(footer.load);

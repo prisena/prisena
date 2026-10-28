@@ -245,6 +245,9 @@ struct ScopeLink {
 }
 struct ReadScope {
     session: Arc<CoveredSession<PaimonSession>>,
+    // The bound files an append scan reads, in order: all of them, or one
+    // file's alone for its own Preview. A primary-key merge reads all.
+    files: Range<usize>,
     context: JobExecutionContext,
     reads: QueryTableReads,
     drain: OnceLock<SourceDrain>,
@@ -497,7 +500,7 @@ pub(super) fn bind(
         arc_bytes::<MetadataGuard>()?,
     )?;
     let tables_session = Arc::clone(&session);
-    let binding = bind_with_planning(session, request, metadata_bytes, |planning| {
+    let binding = bind_with_planning(session, request, metadata_bytes, None, |planning| {
         let tables = super::metadata_tables::bind(&tables_session, planning)?;
         Ok((tables, planning.clone()))
     })?;
@@ -566,13 +569,25 @@ pub(super) struct AppendBinding<T> {
 /// source-free unwind payment before any fallible source/schema constructor.
 /// Append and ordinary PK keep the same audit, W quote, factory and ReadScope.
 /// Query uses zero extra bytes and the allocation-free unit initializer.
+/// `file` names one bound append file, by its binding index, for an append
+/// scan to read alone; Required verification still covers the whole recipe.
 pub(super) fn bind_with_planning<T>(
     session: Arc<CoveredSession<PaimonSession>>,
     request: QueryTableRequest<'_>,
     extra_bytes: usize,
+    file: Option<usize>,
     initialize: impl FnOnce(&QueryPlanningOwner) -> Result<T, AdapterFailure>,
 ) -> Result<AppendBinding<T>, AdapterFailure> {
     let bindings = rows(&session)?;
+    let files = match file {
+        None => 0..bindings.files.len(),
+        Some(file)
+            if file < bindings.files.len() && matches!(session.rows, RowAdmission::Append(_)) =>
+        {
+            file..file + 1
+        }
+        Some(_) => return Err(framework("paimonPreviewFileUnavailable")),
+    };
     // The checked helper needs a real nonempty physical projection. An
     // all-partition schema is an explicit initial row-profile shortfall.
     if session.inspection.schema().partition_keys.len() == bindings.columns.len() {
@@ -628,6 +643,7 @@ pub(super) fn bind_with_planning<T>(
     });
     let scope = Arc::new(ReadScope {
         session,
+        files,
         context: request.context,
         reads: reads.clone(),
         drain: OnceLock::new(),
@@ -1195,6 +1211,7 @@ fn make_factory(
         } else {
             None
         };
+        let first = scope.files.start;
         let scan = Scan {
             cursor: None,
             link: link.clone(),
@@ -1204,7 +1221,7 @@ fn make_factory(
             working,
             checkpoint,
             batch_rows: batch_rows.clamp(1, MAX_BATCH_ROWS),
-            file: 0,
+            file: first,
             mapping: Mapping::default(),
             stopped: false,
             pk,
@@ -1277,7 +1294,7 @@ impl Scan {
                     }
                 }
             } else {
-                if self.file == bindings.files.len() {
+                if self.file >= self.scope.files.end {
                     return Ok(None);
                 }
                 let (prepared, control) = self.prepare_file(&bindings.files[self.file])?;

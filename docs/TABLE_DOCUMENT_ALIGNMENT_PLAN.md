@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b merged ([#878](https://github.com/prisena/prisena/pull/878)), S6c merged ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 merged ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 implemented, S6e open |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b merged ([#878](https://github.com/prisena/prisena/pull/878)), S6c merged ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 merged ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 merged ([#882](https://github.com/prisena/prisena/pull/882)), S6e implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -492,3 +492,24 @@ Open states no `query_columns` for Hudi.
     also reading a slice's rows) on a branch-built Worker, Bun and the
     Browser Mock recording. The MOR refusal has no automated coverage: every
     MOR fixture needs the hudi-rs archive.
+- 2026-10-29: S6d2 merged as #882. The owner started S6e. S6e implemented:
+  Paimon's append data-file Preview and row annotations.
+  - Every append Preview row names its data file, whose page the targets
+    open. The scan reads the bound files in order and refuses a file whose
+    rows differ from its declared count before the next one, and the Preview
+    reads to EOF before encoding. So the reader proves each row's file from
+    the declared counts. A file that declares none leaves the annotation out.
+  - Each held append file's page (`paimon.page`, files/item) holds "Rows of
+    this data file" and offers "Preview data". The request names the
+    manifest entry (`{ "entry": n }`); Required verification still covers
+    the whole recipe, then the scan reads that file alone. Its rows state the
+    file as their scope.
+  - Primary-key merges stay whole-table (D16): no annotation, no file rows,
+    and a file request refuses.
+  - The facts are built in the Preview's original P before the source runs,
+    with each value at the largest entry, so the encoding W quoted before the
+    source covers them. The worst-case witness counts them within 512 MiB.
+  - Checks: the Paimon plugin in both feature modes, the Worker's Paimon and
+    all-plugin selections, strict Clippy, the spawned confined Query gate
+    (now reading each file's rows) on a branch-built Worker, Bun and the
+    Browser Mock recording.

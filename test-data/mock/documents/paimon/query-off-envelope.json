@@ -1,11 +1,11 @@
 {
-  "workerJobId": "job-16",
+  "workerJobId": "job-18",
   "payloadKind": "binary",
   "payloadBytes": 51313,
   "publishesSession": false,
   "queryRun": {
     "schemaVersion": "prisena-query-run-envelope-v3",
-    "runId": "job-16",
+    "runId": "job-18",
     "functionId": "paimon.query",
     "worker": {
       "workerGroupId": "prisena.plugin.paimon.v1",
@@ -18,7 +18,7 @@
         "profileId": "target.paimon.append-held.v1",
         "sha256": "3603fc420910cce04529fd64ca20d3443804703383e0dadc91f5de63b3c79308"
       },
-      "revision": "revision-021f0d2a62db950be285ba08"
+      "revision": "revision-cef9c9165ebafe74995aa117"
     },
     "engine": {
       "engineId": "datafusion",

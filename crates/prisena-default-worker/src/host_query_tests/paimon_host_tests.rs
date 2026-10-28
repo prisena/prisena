@@ -512,6 +512,10 @@ fn paimon_empty_without_snapshot_is_a_separate_recipe_and_selected_symlinks_refu
 #[path = "paimon_footer_host_tests.rs"]
 mod footer_host_tests;
 
+// An append data file's own rows, and every append row's file (S6e).
+#[path = "paimon_file_preview_tests.rs"]
+mod file_preview_tests;
+
 #[cfg(feature = "query")]
 #[path = "paimon_query_tests.rs"]
 mod query_tests;

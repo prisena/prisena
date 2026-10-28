@@ -266,6 +266,23 @@ fn page(request: &PageRequest, blocks: Vec<Block>) -> Page {
         detail: None,
     }
 }
+/// A data file's own page, as the Data files page links it by its manifest
+/// entry ordinal and a row annotation names it.
+pub(super) fn file_page(entry: usize) -> PageDescriptor {
+    descriptor(&PageRequest {
+        section: Section::Files,
+        item: u32::try_from(entry).ok(),
+        ..Default::default()
+    })
+}
+/// The requests one [`file_page`] makes: its id and title, kind and icon, a
+/// trail of two crumbs and a request map of five keys. A test measures the
+/// largest entry's within it.
+pub(super) const FILE_PAGE_BYTES: usize = 4096;
+/// An append data file's own rows (S6e), read into the Preview Tool.
+fn file_rows(entry: u32) -> OperationRef {
+    OperationRef::with_request("paimon.preview", json!({ "entry": entry }))
+}
 fn link(request: &PageRequest, label: impl Into<String>) -> Value {
     let icon = level_icon(request);
     Value::icon_link(
@@ -976,12 +993,15 @@ pub(super) fn outline(
 
 /// `footer` gives a held data file's link to its Parquet footer pages, by its
 /// manifest entry ordinal, or `None` when the entry is not a held data file.
+/// `file_rows` says whether each held file's page offers its own rows: an
+/// append table whose Preview is admitted.
 pub(super) fn project(
     i: &Inspection,
     overview: &DocumentOverviewV1,
     request: &PageRequest,
     preview: Result<(), &'static str>,
     footer: &dyn Fn(usize) -> Option<Value>,
+    file_rows: bool,
 ) -> Result<Page, AdapterFailure> {
     if request.outline {
         return Err(failure("paimon-page-request"));
@@ -1001,7 +1021,7 @@ pub(super) fn project(
         Section::Schema => schema_page(i, request),
         Section::Snapshot => snapshot_page(i, request),
         Section::Manifests => manifests_page(i, request),
-        Section::Files => files_page(i, request, footer),
+        Section::Files => files_page(i, request, footer, file_rows),
         Section::Index => index_page(i, request),
         Section::Raw => raw_page(i, request),
     }?;
@@ -1624,6 +1644,7 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             Some(capture.member),
             capture.role == ListRole::Changelog,
             None,
+            None,
         );
     }
     if request.field.is_some() || request.raw_offset != 0 {
@@ -1673,6 +1694,7 @@ fn files_page(
     i: &Inspection,
     request: &PageRequest,
     footer: &dyn Fn(usize) -> Option<Value>,
+    file_rows: bool,
 ) -> Result<Page, AdapterFailure> {
     if request.member.is_some() {
         return Err(failure("paimon-files-request"));
@@ -1692,7 +1714,10 @@ fn files_page(
                 capture.role != ListRole::Changelog && capture.entries.contains(&(item as usize))
             })
             .map(|capture| capture.member);
-        return entry_page(entry, request, member, false, footer(item as usize));
+        let footer = footer(item as usize);
+        // A held append file offers its own rows beside its footer.
+        let rows = (file_rows && footer.is_some()).then(|| self::file_rows(item));
+        return entry_page(entry, request, member, false, footer, rows);
     }
     if request.field.is_some() || request.raw_offset != 0 {
         return Err(failure("paimon-files-window"));
@@ -1792,13 +1817,14 @@ fn entry_field<'a>(entry: &'a ManifestEntry, field: &str) -> Result<Cow<'a, [u8]
     }
 }
 /// A manifest entry's declarations; `footer` links a held data file to its
-/// Parquet footer.
+/// Parquet footer, and `rows` reads its own rows.
 fn entry_page(
     entry: &ManifestEntry,
     request: &PageRequest,
     member: Option<usize>,
     changelog: bool,
     footer: Option<Value>,
+    rows: Option<OperationRef>,
 ) -> Result<Page, AdapterFailure> {
     if request.offset != 0 {
         return Err(failure("paimon-file-detail-window"));
@@ -1907,6 +1933,22 @@ fn entry_page(
             field_table(request, &fields),
         ],
     );
+    if let Some(rows) = rows {
+        result.actions.push(Value::icon_link(
+            "Preview data",
+            LinkTarget::rows(rows.clone()),
+            PREVIEW,
+        ));
+        result.blocks.push(Block::Rows {
+            title: Some("Rows of this data file".into()),
+            operation: rows,
+            columns_hint: None,
+            tool: None,
+            icon: Some(PREVIEW.into()),
+            tone: None,
+            provenance: None,
+        });
+    }
     if let Some(member) = member {
         result
             .actions

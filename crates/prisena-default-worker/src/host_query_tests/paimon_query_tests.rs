@@ -706,6 +706,32 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
                 .collect::<Vec<_>>(),
             expected_types
         );
+        // Every row names its data file, and each file's own Preview reads
+        // its share of the rows, through the confined child (S6e).
+        if expected.is_empty() {
+            assert!(header.annotations.is_empty());
+        } else {
+            let named = &header.annotations[0];
+            assert_eq!(named.id, "dataFile");
+            let whole = rows(&batches);
+            for target in &named.targets {
+                let bytes = hosted
+                    .live_read(
+                        "paimon.preview.v1",
+                        &session,
+                        json!({"request": {"entry": target.value}, "offset": 0, "limit": 100}),
+                    )
+                    .unwrap();
+                let (_, _, own) = decode_frame(&bytes);
+                let share = whole
+                    .iter()
+                    .zip(&named.values)
+                    .filter(|(_, value)| **value == Some(target.value))
+                    .map(|(row, _)| row.clone())
+                    .collect::<Vec<_>>();
+                assert_eq!(rows(&own), share, "{profile} entry {}", target.value);
+            }
+        }
         // Both official empty variants have no Snapshot; Preview still carries
         // their actual four-column nullable schema and measured total zero.
         if expected.is_empty() {

@@ -84,9 +84,16 @@ impl Fixture {
         )])))
     }
     fn with_schema(schema: SchemaRef) -> Self {
+        Self::with_extra(schema, 0)
+    }
+    /// `extra` P beside the collector's, as a window's facts take, with room
+    /// on the pool for an annotated window's encoding.
+    fn with_extra(schema: SchemaRef, extra: usize) -> Self {
         let quote = CollectorQuote::maximum().unwrap();
-        let pbytes =
-            QueryPlanningOwner::control_bytes().unwrap() + SOURCE_FIXTURE + quote.total().unwrap();
+        let pbytes = QueryPlanningOwner::control_bytes().unwrap()
+            + SOURCE_FIXTURE
+            + quote.total().unwrap()
+            + extra;
         let warnings = [JOB_ROW_WARNING.to_owned()];
         let maximum = RowsWindow {
             offset: 0,
@@ -102,7 +109,8 @@ impl Fixture {
         let encoding = flat_rows_frame_quote(&schema, &maximum)
             .unwrap()
             .working_bytes();
-        let pool: Arc<dyn MemoryPool> = Arc::new(GreedyMemoryPool::new(pbytes + encoding));
+        let pool: Arc<dyn MemoryPool> =
+            Arc::new(GreedyMemoryPool::new(pbytes + encoding + 16 * extra));
         let runtime = RuntimeEnvBuilder::new()
             .with_memory_pool(Arc::clone(&pool))
             .build_arc()
@@ -138,6 +146,7 @@ impl Fixture {
             window,
             self.payment(),
             RetainedValueOwner::from_arc(self.values.clone()),
+            Facts::none(),
         )
         .unwrap()
     }
@@ -367,6 +376,7 @@ fn original_value_only_payment_survives_empty_encoding_failure_and_owning_unwind
                 Window::new(0, 100, 100).unwrap(),
                 payment,
                 RetainedValueOwner::from_arc(fixture.values.clone()),
+                Facts::none(),
             )
             .unwrap(),
             [],
@@ -427,6 +437,7 @@ fn original_value_only_payment_survives_empty_encoding_failure_and_owning_unwind
             Window::new(0, 1, 100).unwrap(),
             payment,
             RetainedValueOwner::from_arc(fixture.values.clone()),
+            Facts::none(),
         )
         .unwrap();
         std::panic::panic_any(Payload {
@@ -514,6 +525,7 @@ fn preview_refuses_seventeen_or_query_thirty_two_columns_and_int8_without_projec
                 Window::new(0, 100, 100).unwrap(),
                 payment,
                 RetainedValueOwner::from_arc(fixture.values.clone()),
+                Facts::none(),
             )
         });
         assert!(matches!(result, Err(Error::Schema)));
@@ -529,7 +541,8 @@ fn preview_refuses_seventeen_or_query_thirty_two_columns_and_int8_without_projec
             schema,
             Window::new(0, 100, 100).unwrap(),
             fixture.payment(),
-            RetainedValueOwner::from_arc(fixture.values.clone())
+            RetainedValueOwner::from_arc(fixture.values.clone()),
+            Facts::none()
         ),
         Err(Error::Schema)
     ));
@@ -552,6 +565,7 @@ fn sixteen_column_collector_constructors_fit_only_the_collector_original_p_quote
             Window::new(0, 100, 100).unwrap(),
             payment,
             RetainedValueOwner::from_arc(fixture.values.clone()),
+            Facts::none(),
         )
         .unwrap();
         let c = collect_iter(c, [Ok(batch)], || Ok(())).unwrap();
@@ -680,14 +694,29 @@ fn compiled_worst_preview_geometry_requested_layout_fits_the_ordinary_policy() {
         ))
     });
     let warnings = [JOB_ROW_WARNING.to_owned()];
+    // A file's own window at its largest (S6e): a 255-byte name, a value per
+    // row and sixteen file pages at the largest entries.
+    let scope = [Breadcrumb::with_icon("x".repeat(NAME_BYTES), DATA_FILE)];
+    let annotations = [DocumentRowsAnnotation {
+        id: DATA_FILE_ID.into(),
+        label: DATA_FILE_LABEL.into(),
+        icon: Some(DATA_FILE.into()),
+        values: vec![Some(u64::from(u32::MAX)); ROWS],
+        targets: (0..FILES as u32)
+            .map(|n| DocumentRowsAnnotationTarget {
+                value: u64::from(u32::MAX - n),
+                page: document::file_page((u32::MAX - n) as usize),
+            })
+            .collect(),
+    }];
     let window = RowsWindow {
         offset: u64::MAX - ROWS as u64,
         limit: ROWS as u64,
         total: None,
-        scope: &[],
+        scope: &scope,
         unavailable: None,
         total_columns: COLUMNS as u64,
-        annotations: &[],
+        annotations: &annotations,
         notes: &[],
         warnings: &warnings,
     };
@@ -698,7 +727,7 @@ fn compiled_worst_preview_geometry_requested_layout_fits_the_ordinary_policy() {
             (
                 super::super::append_read::planning_bytes_for_shape(&selected, &columns, revision)
                     .unwrap(),
-                CollectorQuote::maximum().unwrap().total().unwrap(),
+                CollectorQuote::maximum().unwrap().total().unwrap() + Facts::bytes().unwrap(),
                 super::super::append_read::preview_source_working_upper_bytes().unwrap(),
                 schemas.each_ref().map(|schema| {
                     flat_rows_frame_quote(schema, &window)
@@ -732,4 +761,200 @@ fn compiled_worst_preview_geometry_requested_layout_fits_the_ordinary_policy() {
         total <= memory,
         "original P (including collector) + full source W + full encoding W exceeds the compiled policy: {total} > {memory}"
     );
+}
+
+/// A Fixture of one Int32 column whose P also covers a window's facts.
+fn facts_fixture() -> Fixture {
+    Fixture::with_extra(
+        Arc::new(Schema::new(vec![Field::new(
+            "value",
+            DataType::Int32,
+            false,
+        )])),
+        Facts::bytes().unwrap(),
+    )
+}
+fn facts_collector(fixture: &Fixture, window: Window, facts: Facts) -> Collector {
+    Collector::new(
+        Arc::clone(&fixture.schema),
+        window,
+        fixture.payment(),
+        RetainedValueOwner::from_arc(fixture.values.clone()),
+        facts,
+    )
+    .unwrap()
+}
+fn read_file(entry: usize, declared: Option<u64>) -> ReadFile<'static> {
+    ReadFile {
+        entry,
+        declared,
+        path: "bucket-0/data-0.parquet",
+    }
+}
+
+#[test]
+fn whole_table_rows_name_their_files_by_the_counts_the_scan_verifies() {
+    let fixture = facts_fixture();
+    // An empty file sits between the two that hold rows.
+    let files = [
+        read_file(3, Some(2)),
+        read_file(5, Some(0)),
+        read_file(7, Some(4)),
+    ];
+    let window = Window::new(1, 100, 100).unwrap();
+    let facts = Facts::prepare(&fixture.planning, files.into_iter(), false, window.keep).unwrap();
+    let collector = facts_collector(&fixture, window, facts);
+    let before = collector
+        .encoding_quote_before_source()
+        .unwrap()
+        .working_bytes();
+    let completed = collect_iter(
+        collector,
+        [Ok(fixture.batch(0..2)), Ok(fixture.batch(2..6))],
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(completed.facts.scope.is_empty());
+    let [annotation] = completed.facts.annotations.as_slice() else {
+        panic!("one annotation")
+    };
+    assert_eq!(annotation.values, [3, 7, 7, 7, 7].map(Some));
+    assert_eq!(
+        annotation
+            .targets
+            .iter()
+            .map(|target| (target.value, target.page.clone()))
+            .collect::<Vec<_>>(),
+        [3, 5, 7].map(|entry| (entry as u64, document::file_page(entry)))
+    );
+    // The encoding quoted before the source covers the settled window.
+    assert!(completed.encoding_quote().unwrap().working_bytes() <= before);
+    let frame = fixture.encode(completed, MAX_ROWS_RESPONSE_BYTES).unwrap();
+    let (h, _, b) = decode_frame(frame.frame());
+    assert_eq!(integers(&b), [1, 2, 3, 4, 5]);
+    assert_eq!(h["scope"], serde_json::json!([]));
+    assert_eq!(
+        h["annotations"][0]["values"],
+        serde_json::json!([3, 7, 7, 7, 7])
+    );
+    // Only the files the window keeps keep their pages.
+    assert_eq!(
+        h["annotations"][0]["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|target| target["value"].clone())
+            .collect::<Vec<_>>(),
+        [serde_json::json!(3), serde_json::json!(7)]
+    );
+    assert_eq!(fixture.retire().reserved(), 0);
+}
+
+#[test]
+fn a_missing_or_contradicted_count_leaves_the_annotation_out() {
+    for declared in [[Some(2), None], [Some(2), Some(3)]] {
+        let fixture = facts_fixture();
+        let files = [read_file(0, declared[0]), read_file(1, declared[1])];
+        let facts = Facts::prepare(&fixture.planning, files.into_iter(), false, 100).unwrap();
+        let completed = collect_iter(
+            facts_collector(&fixture, Window::new(0, 100, 100).unwrap(), facts),
+            [Ok(fixture.batch(0..2)), Ok(fixture.batch(2..4))],
+            || Ok(()),
+        )
+        .unwrap();
+        assert!(completed.facts.annotations.is_empty(), "{declared:?}");
+        let frame = fixture.encode(completed, MAX_ROWS_RESPONSE_BYTES).unwrap();
+        let (h, _, _) = decode_frame(frame.frame());
+        assert_eq!(h["annotations"], serde_json::json!([]));
+        assert_eq!(fixture.retire().reserved(), 0);
+    }
+}
+
+#[test]
+fn one_files_rows_state_it_as_their_scope_and_name_it_on_every_row() {
+    let fixture = facts_fixture();
+    // One file's rows are all its own, declared or not.
+    let files = [ReadFile {
+        entry: 9,
+        declared: None,
+        path: "bucket-0/data-9-0.parquet",
+    }];
+    let window = Window::new(0, 100, 100).unwrap();
+    let facts = Facts::prepare(&fixture.planning, files.into_iter(), true, window.keep).unwrap();
+    let completed = collect_iter(
+        facts_collector(&fixture, window, facts),
+        [Ok(fixture.batch(0..3))],
+        || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        completed.facts.scope,
+        [Breadcrumb::with_icon("data-9-0.parquet", "tableDataFile")]
+    );
+    assert_eq!(completed.facts.annotations[0].values, [Some(9); 3]);
+    let frame = fixture.encode(completed, MAX_ROWS_RESPONSE_BYTES).unwrap();
+    let (h, _, _) = decode_frame(frame.frame());
+    assert_eq!(h["scope"][0]["label"], "data-9-0.parquet");
+    assert_eq!(h["annotations"][0]["values"], serde_json::json!([9, 9, 9]));
+    assert_eq!(fixture.retire().reserved(), 0);
+    // An empty table's window names no file.
+    let fixture = facts_fixture();
+    let facts = Facts::prepare(&fixture.planning, std::iter::empty(), false, 100).unwrap();
+    assert!(facts.annotations.is_empty() && facts.scope.is_empty());
+    drop(facts);
+    assert_eq!(fixture.retire().reserved(), 0);
+}
+
+#[test]
+fn facts_and_a_data_file_page_fit_their_price() {
+    // The largest page a target names.
+    let (page, trace) =
+        super::super::append_test_alloc::capture(|| document::file_page(u32::MAX as usize));
+    assert!(trace.requested <= document::FILE_PAGE_BYTES, "{trace:?}");
+    drop(page);
+    // Sixteen files at the largest entries, a 255-byte name and 100 rows.
+    let paths = (0..FILES)
+        .map(|n| format!("bucket-{n}/{}", "x".repeat(255)))
+        .collect::<Vec<_>>();
+    let files = || {
+        paths.iter().enumerate().map(|(n, path)| ReadFile {
+            entry: u32::MAX as usize - n,
+            declared: Some(1),
+            path,
+        })
+    };
+    for single in [false, true] {
+        let fixture = facts_fixture();
+        let files = || files().take(if single { 1 } else { FILES });
+        let (facts, trace) = super::super::append_test_alloc::capture(|| {
+            Facts::prepare(&fixture.planning, files(), single, 100)
+        });
+        let facts = facts.unwrap();
+        assert!(
+            trace.requested <= Facts::bytes().unwrap(),
+            "{trace:?} > {}",
+            Facts::bytes().unwrap()
+        );
+        assert_eq!(
+            facts.annotations[0].targets.len(),
+            if single { 1 } else { FILES }
+        );
+        drop(facts);
+        // A P one byte short refuses before anything is built: beside the
+        // source fixture, it holds the collector's quote and the facts'.
+        let blocker = fixture
+            .planning
+            .reserve(fixture.quote.total().unwrap() + 1)
+            .unwrap();
+        let (refused, calls) = super::super::append_test_alloc::measured(|| {
+            Facts::prepare(&fixture.planning, files(), single, 100)
+        });
+        assert!(matches!(
+            refused,
+            Err(Error::Funding(FundingError::Capacity))
+        ));
+        assert_eq!(calls, 0);
+        drop(blocker);
+        assert_eq!(fixture.retire().reserved(), 0);
+    }
 }

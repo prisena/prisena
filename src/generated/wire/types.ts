@@ -3459,12 +3459,16 @@ export interface PaimonPageRequest {
     readonly section: PaimonPageSection;
 }
 /**
- * Complete logical table Preview; window fields belong to DocumentRowsRequestV1. No source path, Snapshot, schema projection or execution policy crosses here.
+ * The logical table's rows, or one append data file's; window fields belong to DocumentRowsRequestV1. No source path, Snapshot, schema projection or execution policy crosses here.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PaimonPreviewRequest".
  */
 export interface PaimonPreviewRequest {
+    /**
+     * The append data file whose rows the window reads, by its manifest entry ordinal as the Data files page lists it; absent for the whole table.
+     */
+    readonly entry?: number;
 }
 export interface PerformanceAppVersionV1 {
     readonly buildMetadata: boolean;
