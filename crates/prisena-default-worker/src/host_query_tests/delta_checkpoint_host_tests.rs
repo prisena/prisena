@@ -152,8 +152,13 @@ fn delta_checkpoint_host_accepts_actual_classic_multipart_and_all_v2_topologies(
                 &Value::count(u64::from(tail))
             );
             let history = projected(&hosted, &session, "delta.history.v1", json!({}));
-            let Block::Table { rows, total, .. } = &history.blocks[0] else {
-                panic!("history is a table")
+            // The History page opens with its picture; its listing follows.
+            let Some(Block::Table { rows, total, .. }) = history
+                .blocks
+                .iter()
+                .find(|block| matches!(block, Block::Table { .. }))
+            else {
+                panic!("history lists its commits")
             };
             assert_eq!(*total, Some(usize::from(tail) as u64));
             assert_eq!(rows.len(), usize::from(tail));
@@ -427,7 +432,11 @@ fn delta_checkpoint_revision_is_stable_and_binds_selected_sidecars_and_fresh_lat
         changed_sidecar.overview.source_revision
     );
     let retained = projected(&hosted, &first_session, "delta.history.v1", json!({}));
-    let Block::Table { rows, .. } = &retained.blocks[0] else {
+    let Some(Block::Table { rows, .. }) = retained
+        .blocks
+        .iter()
+        .find(|block| matches!(block, Block::Table { .. }))
+    else {
         panic!()
     };
     assert_eq!(rows.len(), 1);

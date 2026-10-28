@@ -36,6 +36,15 @@ function table(page: DocumentPage) {
   if (block?.type !== "table") throw new Error(`The real Delta page ${page.id} has its table`);
   return block;
 }
+/** A page's one picture (ADR-0177): its bars or series. */
+function picture(page: DocumentPage) {
+  const pictures = page.blocks.filter((block) => block.type === "keyValues"
+    && (block.layout === "bars" || block.layout === "series"));
+  expect(pictures).toHaveLength(1);
+  const [drawn] = pictures;
+  if (drawn?.type !== "keyValues") throw new Error(`The real Delta page ${page.id} draws its picture`);
+  return drawn;
+}
 function fact(page: DocumentPage, label: string): DocumentValue {
   for (const block of page.blocks) {
     if (block.type !== "keyValues") continue;
@@ -98,12 +107,29 @@ test("the Delta landing page states the table in the page grammar", () => {
   ]);
   for (const row of figures.rows) expect(row.detail?.trim().length ?? 0).toBeGreaterThan(0);
   expect(figures.rows[1]?.detail).toBe("1 tombstoned");
+  // The picture follows the figures: each active file's declared bytes,
+  // opening its file (ADR-0177).
+  const sizes = picture(landing);
+  expect(landing.blocks.indexOf(sizes)).toBe(landing.blocks.indexOf(figures) + 1);
+  expect(sizes.layout).toBe("bars");
+  expect(sizes.rows.map((row) => [row.label, row.value])).toEqual(active.map((path, ordinal) => [
+    `File #${ordinal}`, { kind: "bytes", value: statSync(new URL(path, root)).size },
+  ]));
+  for (const row of sizes.rows) expect(row.link?.kind).toBe("deferredPage");
   expect(landing.blocks.some((block) => block.type === "warnings")).toBe(false);
   expect(landing.blocks.filter((block) => block.type === "rows")).toHaveLength(1);
 });
 
 test("recorded history and its raw windows reconstruct every tracked JSON commit", () => {
   const history = listed("history");
+  // History opens with its picture: the actions each commit declares, one
+  // per non-blank line of its JSON.
+  const actions = picture(history);
+  expect(actions.layout).toBe("series");
+  expect(actions.rows.map((row) => [row.label, row.value])).toEqual(logs.map((log, version) => [
+    `Version ${version}`,
+    { kind: "number", value: readFileSync(new URL(log, root), "utf8").split("\n").filter((line) => line.trim()).length },
+  ]));
   const commits = table(history);
   expect(commits.rows.map((row) => row[1])).toEqual([0, 1, 2].map((value) => ({ kind: "number", value })));
   commits.rows.forEach((row, version) => {

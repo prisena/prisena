@@ -18,7 +18,7 @@
         "profileId": "target.delta.session.v1",
         "sha256": "ab5f04be5876d679065c5b3a25a19b056ff83d6788ceb7970b2e20a2b0960718"
       },
-      "revision": "revision-fb8519a108b95349b3506e18"
+      "revision": "revision-56510720cb91551eb2bbb958"
     },
     "engine": {
       "engineId": "datafusion",
@@ -107,7 +107,7 @@
       "outcome": "complete"
     },
     "evidenceSegment": {
-      "bytes": 311932,
+      "bytes": 311864,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,
