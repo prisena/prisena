@@ -1,0 +1,18 @@
+[package]
+name = "prisena-krb5-source-checks"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+default = []
+strict = ["krb5/prisena-checked", "krb5/prisena-enctype20-kdc"]
+host = ["strict", "krb5/prisena-host-acquisition"]
+
+[dependencies]
+krb5 = { path = "..", default-features = false }
+
+[lib]
+path = "lib.rs"

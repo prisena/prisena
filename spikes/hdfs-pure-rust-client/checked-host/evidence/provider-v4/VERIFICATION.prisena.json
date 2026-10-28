@@ -1,0 +1,161 @@
+{
+  "baseline": {
+    "handoff": "/private/tmp/prisena-krb5-owned-rng-draft-handoff-20261028.json",
+    "previousPatchSha256": "3b4f1845454b3fceaa7d91d991e97f764dd94b5ffc4188f62a4e94fc9c56cc60",
+    "sha256": "7ef3acac4e041c5cbc0c95408141ed7ca439648b8b9245a6cdd77ccb7c77aa41"
+  },
+  "commands": [
+    {
+      "command": "cargo +1.98.1 check --manifest-path checks/Cargo.toml --lib --features host --offline --locked",
+      "exitCode": 0
+    },
+    {
+      "command": "cargo +1.98.1 clippy --manifest-path checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib  --offline --locked -- -D warnings",
+      "exitCode": 0
+    },
+    {
+      "command": "cargo +1.98.1 clippy --manifest-path checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib --features strict --offline --locked -- -D warnings",
+      "exitCode": 0
+    },
+    {
+      "command": "cargo +1.98.1 clippy --manifest-path checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib --features host --offline --locked -- -D warnings",
+      "exitCode": 0
+    },
+    {
+      "command": "rustfmt +1.98.1 --edition 2024 --config skip_children=true --check src/client/host.rs checks/lib.rs",
+      "exitCode": 0
+    },
+    {
+      "command": "python3 verify-source.py --archive /private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028/registry/cache/index.crates.io-1949cf8c6b5b557f/krb5-1.0.0.crate",
+      "exitCode": 0
+    }
+  ],
+  "date": "2026-10-28",
+  "environment": {
+    "CARGO_HOME": "/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028",
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-krb5-diagnostic-target-20261028"
+  },
+  "inputs": {
+    "Cargo.toml": {
+      "bytes": 3516,
+      "mode": "0644",
+      "sha256": "26b76a99e3c8d29be5aef31d663559e6339217713528245a39be805b1d89b066"
+    },
+    "README.prisena.md": {
+      "bytes": 4246,
+      "mode": "0644",
+      "sha256": "533d144c9f2a67fe46df42980a16502be46333fa53aaee30aab352df8f07a3c7"
+    },
+    "RNG_SOURCE.prisena.json": {
+      "bytes": 2634,
+      "mode": "0644",
+      "sha256": "f201a1e8614402d075e554570afc8d8eaedef33c0f13993c9fefd505b68949f0"
+    },
+    "checks/Cargo.lock": {
+      "bytes": 15896,
+      "mode": "0644",
+      "sha256": "cb0f157c40641c5526024c6e4470840e1ece341a17c807b51dbcc634b46450cc"
+    },
+    "checks/Cargo.toml": {
+      "bytes": 338,
+      "mode": "0644",
+      "sha256": "554cc1fbd1b3c7328e871bae6abbb60992c81130a9f5a8bb2e12ea1c6eaa7a40"
+    },
+    "checks/lib.rs": {
+      "bytes": 1743,
+      "mode": "0644",
+      "sha256": "8a2d78286d32776c501d9dc8761d6a177f688b80b29d63b93541c541b7315767"
+    },
+    "src/checked.rs": {
+      "bytes": 17833,
+      "mode": "0644",
+      "sha256": "5b6764ca7f73f8f93b83e8fb2c9aabe33bf450f22fc043ec88bdddb547a3169b"
+    },
+    "src/checked/encoded_size.rs": {
+      "bytes": 5772,
+      "mode": "0644",
+      "sha256": "a2e7b5f93aae9b6d14c988b654fd4baf4017b624c061462467eff8ff4e13db4e"
+    },
+    "src/client.rs": {
+      "bytes": 126187,
+      "mode": "0644",
+      "sha256": "8ef7a24acdb2338eafcc062edb4d611c4164d601ee5e47cc88eed9b7eaab56b6"
+    },
+    "src/client/host.rs": {
+      "bytes": 38611,
+      "mode": "0644",
+      "sha256": "88c22a224b24758e0f9c57cb8da42c6451abf37d40f7479455ca35c110073e5a"
+    },
+    "src/client/host/wire.rs": {
+      "bytes": 12800,
+      "mode": "0644",
+      "sha256": "075080825f3c0a8cff3152f6a698e0425f1ab6b834005251761a58bdbcc7aaa2"
+    },
+    "src/initiator.rs": {
+      "bytes": 35507,
+      "mode": "0644",
+      "sha256": "32c903633ee6798e17740d8e48e260513a43bd92f6abbb87deb2304e0b0716a4"
+    },
+    "src/key.rs": {
+      "bytes": 9884,
+      "mode": "0644",
+      "sha256": "d86edba00be71d19acab5140b58d36fb878c07f56d199e29e49949ca5ea8c93a"
+    },
+    "src/net.rs": {
+      "bytes": 7907,
+      "mode": "0644",
+      "sha256": "a0cd1abcf8cb7456149f7dedc37e37a6b293e8e0490d5afcc6e70710402cbe6b"
+    },
+    "src/profile.rs": {
+      "bytes": 72134,
+      "mode": "0644",
+      "sha256": "52001268a23ddd538cf21d6ead534123f686d40547707ba93e3a0551ea40fe21"
+    },
+    "verify-source.py": {
+      "bytes": 5790,
+      "mode": "0644",
+      "sha256": "e3fdc7d20fc589de3ab14aeed42a697c09564b88520366734c3c40ac3f1aefa4"
+    }
+  },
+  "notRun": [
+    "entropy",
+    "crypto",
+    "authentication",
+    "Docker",
+    "tests",
+    "examples",
+    "fault/replay/tamper/stress/sanitizer",
+    "stopped SASL"
+  ],
+  "remaining": [
+    "actual normal runtime diagnosis",
+    "caller mapping",
+    "complete allocator/account/erasure qualification",
+    "Reader/private source boundary",
+    "native application acceptance"
+  ],
+  "schema": "prisena-krb5-fixed-diagnostic-verification-v4",
+  "scope": "production library source/compile only; no runtime, authentication, crypto or tests",
+  "sourceReview": {
+    "changedV3Production": [
+      "src/client/host.rs",
+      "checks/lib.rs"
+    ],
+    "compatibility": "HostFailure unchanged; repeat run returns AlreadyStarted without overwriting first diagnostic",
+    "constructor": "constructor errors have no owner getter",
+    "diagnostics": "fixed first-failure class/checkpoint/phase/category in single atomic word; no strings/peer values",
+    "unchangedAdmission": true
+  },
+  "sourceVerifier": {
+    "added": 20,
+    "archiveSha256": "88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09",
+    "changedPublished": 9,
+    "passed": true,
+    "published": 143
+  },
+  "toolchain": {
+    "actual": "1.98.1",
+    "declaredMinimumTested": false,
+    "target": "aarch64-apple-darwin"
+  }
+}
