@@ -398,6 +398,15 @@
 .document-page-action.is-level-3 { --page-action-tone: var(--level-3); }
 .document-page-action.is-level-4 { --page-action-tone: var(--level-4); }
 .document-page-action.is-page { --page-action-tone: var(--level-page); }
+/* Under the name, a row wider than the bar shrinks to the bar rather than
+ * running past the pane: still one row of buttons of one width, and a label
+ * that no longer fits elides. Its title still names where it leads, and its
+ * accessible name stays whole. Under a 500px Pane the words give way to the
+ * icons (layout-modes.css). */
+.account-page__actions:has(> .document-page-actions) { flex-shrink: 1; min-width: 0; }
+.document-page-actions { min-width: 0; grid-auto-columns: minmax(0, 1fr); }
+.document-page-action { min-width: 0; }
+.document-page-action__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A read inside a section, a pointer's or a rows account's, is a link on the
  * section's text edge: its words in the colour of what it reads, behind a
  * 2px edge in that colour. */

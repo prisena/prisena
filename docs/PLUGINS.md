@@ -2373,8 +2373,10 @@ Runs, Documents and Arrow tables, never a format's pages:
   reads — the data tone for rows, the level's tone for a page — and its words
   neutral, with no edge of its own, so the reads never pass for a row of
   figures. Where the bar cannot hold the name beside them, they wrap under
-  the name and start on the page's text edge; under a 500px Pane each keeps
-  its icon and clips its words, which stay its accessible name. A read inside
+  the name and start on the page's text edge. A row wider than the bar then
+  shrinks to it, still one row of one width, and a label that no longer fits
+  elides; under a 500px Pane each keeps its icon and clips its words, which
+  stay its accessible name. A read inside
   a section (a pointer's, or a rows account's) stays a link behind a 2px edge
   in the colour of what it reads. The crumbs above
   the bar are the page's address; the bar does not repeat them, and no page
