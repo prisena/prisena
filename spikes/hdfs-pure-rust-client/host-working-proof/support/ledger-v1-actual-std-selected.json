@@ -1,0 +1,1124 @@
+[
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RINvMNtNtNtCs82bWklYMk3w_3std3sys4sync8once_boxINtB3_7OnceBoxNtNtNtNtNtB7_3pal4unix4sync5mutex5MutexE10initializeNCNvMNtNtB5_5mutex7pthreadNtB1S_5Mutex3get0EB9_",
+    "charge": 339,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 64,
+        "align": 8,
+        "charge": 71
+      }
+    ],
+    "SSAValues": 13,
+    "SSACharge": 236,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "llvm.memcpy.p0.p0.i64",
+      "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2",
+      "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc",
+      "_RNvNtCshxvaOLs88l5_5alloc5alloc18handle_alloc_error",
+      "pthread_mutex_destroy",
+      "llvm.memcpy.p0.p0.i64",
+      "llvm.lifetime.end.p0",
+      "_RNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB2_5Mutex4init",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueINtNtB4_3pin3PinINtNtCshxvaOLs88l5_5alloc5boxed3BoxNtNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutex5MutexEEEB1C_",
+      "pthread_mutex_destroy",
+      "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc",
+      "llvm.assume"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::mutex::Mutex>>::initialize::<<std::sys::sync::mutex::pthread::Mutex>::get::{closure#0}>"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RINvMNtNtNtCs82bWklYMk3w_3std3sys4sync8once_boxINtB3_7OnceBoxNtNtNtNtNtB7_3pal4unix4sync7condvar7CondvarE10initializeNCNvMNtNtB5_7condvar7pthreadNtB1W_7Condvar3get0EB9_",
+    "charge": 277,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 48,
+        "align": 8,
+        "charge": 55
+      }
+    ],
+    "SSAValues": 11,
+    "SSACharge": 190,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "llvm.memcpy.p0.p0.i64",
+      "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2",
+      "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc",
+      "_RNvNtCshxvaOLs88l5_5alloc5alloc18handle_alloc_error",
+      "pthread_cond_destroy",
+      "llvm.memcpy.p0.p0.i64",
+      "llvm.lifetime.end.p0",
+      "pthread_cond_destroy",
+      "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc",
+      "llvm.assume"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::condvar::Condvar>>::initialize::<<std::sys::sync::condvar::pthread::Condvar>::get::{closure#0}>"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueINtNtB4_3pin3PinINtNtCshxvaOLs88l5_5alloc5boxed3BoxNtNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutex5MutexEEEB1C_",
+    "charge": 64,
+    "allocas": [],
+    "SSAValues": 2,
+    "SSACharge": 32,
+    "maxSSABytes": 4,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.assume",
+      "pthread_mutex_destroy",
+      "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc"
+    ],
+    "indirectCalls": [],
+    "name": "core::ptr::drop_glue::<core::pin::Pin<alloc::boxed::Box<std::sys::pal::unix::sync::mutex::Mutex>>>"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutex9AttrGuardEBN_",
+    "charge": 103,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 4,
+        "align": 4,
+        "charge": 7
+      }
+    ],
+    "SSAValues": 4,
+    "SSACharge": 64,
+    "maxSSABytes": 8,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "llvm.assume",
+      "pthread_mutexattr_destroy",
+      "_RINvNtCs8Mbv00yxnRz_4core9panicking13assert_failedllECs82bWklYMk3w_3std",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "core::ptr::drop_glue::<std::sys::pal::unix::sync::mutex::AttrGuard>"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant11checked_add",
+    "charge": 387,
+    "allocas": [],
+    "SSAValues": 18,
+    "SSACharge": 316,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.sadd.with.overflow.i64",
+      "llvm.sadd.with.overflow.i64"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::checked_add"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant11checked_sub",
+    "charge": 387,
+    "allocas": [],
+    "SSAValues": 18,
+    "SSACharge": 316,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.ssub.with.overflow.i64",
+      "llvm.sadd.with.overflow.i64"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::checked_sub"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant14duration_since",
+    "charge": 347,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 24,
+        "align": 8,
+        "charge": 31
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 13,
+    "SSACharge": 222,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "llvm.lifetime.start.p0",
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+      "llvm.lifetime.end.p0",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::duration_since"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant22checked_duration_since",
+    "charge": 347,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 24,
+        "align": 8,
+        "charge": 31
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 13,
+    "SSACharge": 222,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::checked_duration_since"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant25saturating_duration_since",
+    "charge": 347,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 24,
+        "align": 8,
+        "charge": 31
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 13,
+    "SSACharge": 222,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "llvm.lifetime.start.p0",
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+      "llvm.lifetime.end.p0",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::saturating_duration_since"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant3now",
+    "charge": 46,
+    "allocas": [],
+    "SSAValues": 1,
+    "SSACharge": 23,
+    "maxSSABytes": 16,
+    "arguments": [],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec3now"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::now"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtCs82bWklYMk3w_3std4timeNtB2_7Instant7elapsed",
+    "charge": 473,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 24,
+        "align": 8,
+        "charge": 31
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 21,
+    "SSACharge": 357,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec3now",
+      "llvm.lifetime.start.p0",
+      "llvm.lifetime.start.p0",
+      "llvm.lifetime.start.p0",
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+      "llvm.lifetime.end.p0",
+      "llvm.lifetime.end.p0",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant>::elapsed"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+    "charge": 655,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 24,
+        "align": 8,
+        "charge": 31
+      }
+    ],
+    "SSAValues": 35,
+    "SSACharge": 560,
+    "maxSSABytes": 8,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+      "llvm.lifetime.end.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core6option13expect_failed"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::time::Timespec>::sub_timespec"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec3now",
+    "charge": 669,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 8,
+        "align": 8,
+        "charge": 15
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "align": 8,
+        "charge": 15
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 33,
+    "SSACharge": 577,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "clock_gettime",
+      "__error",
+      "_RNvNvNtNtNtCs8Mbv00yxnRz_4core2io5error12os_functions13set_functions19set_functions_inner",
+      "llvm.lifetime.start.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core6result13unwrap_failed",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECs82bWklYMk3w_3std",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup",
+      "llvm.lifetime.start.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core6result13unwrap_failed",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECs82bWklYMk3w_3std",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::time::Timespec>::now"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB2_5Mutex4init",
+    "charge": 833,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 4,
+        "align": 4,
+        "charge": 7
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "align": 8,
+        "charge": 15
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "align": 8,
+        "charge": 15
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "align": 8,
+        "charge": 15
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 41,
+    "SSACharge": 726,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "pthread_mutexattr_init",
+      "_RNvNvNtNtNtCs8Mbv00yxnRz_4core2io5error12os_functions13set_functions19set_functions_inner",
+      "llvm.lifetime.start.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core6result13unwrap_failed",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECs82bWklYMk3w_3std",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup",
+      "pthread_mutexattr_settype",
+      "_RNvNvNtNtNtCs8Mbv00yxnRz_4core2io5error12os_functions13set_functions19set_functions_inner",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutex9AttrGuardEBN_",
+      "llvm.lifetime.start.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core6result13unwrap_failed",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECs82bWklYMk3w_3std",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup",
+      "pthread_mutex_init",
+      "_RNvNvNtNtNtCs8Mbv00yxnRz_4core2io5error12os_functions13set_functions19set_functions_inner",
+      "llvm.lifetime.start.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core6result13unwrap_failed",
+      "_RINvNtCs8Mbv00yxnRz_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECs82bWklYMk3w_3std",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup",
+      "llvm.lifetime.start.p0",
+      "pthread_mutexattr_destroy",
+      "_RINvNtCs8Mbv00yxnRz_4core9panicking13assert_failedllECs82bWklYMk3w_3std",
+      "llvm.lifetime.end.p0",
+      "llvm.lifetime.end.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::Mutex>::init"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB2_5Mutex4lock",
+    "charge": 64,
+    "allocas": [],
+    "SSAValues": 2,
+    "SSACharge": 32,
+    "maxSSABytes": 4,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "pthread_mutex_lock",
+      "_RNvNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB4_5Mutex4lock4fail"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::Mutex>::lock"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB2_5Mutex6unlock",
+    "charge": 48,
+    "allocas": [],
+    "SSAValues": 1,
+    "SSACharge": 16,
+    "maxSSABytes": 4,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "pthread_mutex_unlock"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::Mutex>::unlock"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB2_5Mutex8try_lock",
+    "charge": 64,
+    "allocas": [],
+    "SSAValues": 2,
+    "SSACharge": 32,
+    "maxSSABytes": 4,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "pthread_mutex_trylock"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::Mutex>::try_lock"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvNtNtCs82bWklYMk3w_3std9panicking11panic_count17is_zero_slow_path",
+    "charge": 64,
+    "allocas": [],
+    "SSAValues": 3,
+    "SSACharge": 48,
+    "maxSSABytes": 8,
+    "arguments": [],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.threadlocal.address.p0"
+    ],
+    "indirectCalls": [],
+    "name": "std::panicking::panic_count::is_zero_slow_path"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvNvMNtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB4_5Mutex4lock4fail",
+    "charge": 443,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "align": 8,
+        "charge": 15
+      }
+    ],
+    "SSAValues": 21,
+    "SSACharge": 350,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "_RNvNvNtNtNtCs8Mbv00yxnRz_4core2io5error12os_functions13set_functions19set_functions_inner",
+      "llvm.lifetime.start.p0",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking9panic_fmt",
+      "llvm.experimental.noalias.scope.decl",
+      "llvm.lifetime.start.p0",
+      "llvm.assume",
+      "llvm.assume",
+      "llvm.assume",
+      "_RNvXsd_NtNtCs8Mbv00yxnRz_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop",
+      "_RNvNtCs8Mbv00yxnRz_4core9panicking16panic_in_cleanup",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::Mutex>::lock::fail"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs0_NtCs82bWklYMk3w_3std4timeNtB5_7InstantINtNtNtCs8Mbv00yxnRz_4core3ops5arith9AddAssignNtNtBO_4time8DurationE10add_assign",
+    "charge": 334,
+    "allocas": [],
+    "SSAValues": 16,
+    "SSACharge": 270,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.sadd.with.overflow.i64",
+      "llvm.sadd.with.overflow.i64",
+      "_RNvNtCs8Mbv00yxnRz_4core6option13expect_failed"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant as core::ops::arith::AddAssign<core::time::Duration>>::add_assign"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs1_NtCs82bWklYMk3w_3std4timeNtB5_7InstantINtNtNtCs8Mbv00yxnRz_4core3ops5arith3SubNtNtBO_4time8DurationE3sub",
+    "charge": 371,
+    "allocas": [],
+    "SSAValues": 15,
+    "SSACharge": 268,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.ssub.with.overflow.i64",
+      "llvm.sadd.with.overflow.i64",
+      "_RNvNtCs8Mbv00yxnRz_4core6option13expect_failed"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant as core::ops::arith::Sub<core::time::Duration>>::sub"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs2_NtCs82bWklYMk3w_3std4timeNtB5_7InstantINtNtNtCs8Mbv00yxnRz_4core3ops5arith9SubAssignNtNtBO_4time8DurationE10sub_assign",
+    "charge": 334,
+    "allocas": [],
+    "SSAValues": 16,
+    "SSACharge": 270,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.ssub.with.overflow.i64",
+      "llvm.sadd.with.overflow.i64",
+      "_RNvNtCs8Mbv00yxnRz_4core6option13expect_failed"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant as core::ops::arith::SubAssign<core::time::Duration>>::sub_assign"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs2_NtNtNtCs82bWklYMk3w_3std3sys4time4unixNtB5_7InstantNtNtCs8Mbv00yxnRz_4core3fmt5Debug3fmt",
+    "charge": 151,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 5,
+    "SSACharge": 80,
+    "maxSSABytes": 8,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "_RNvMsa_NtCs8Mbv00yxnRz_4core3fmtNtB5_9Formatter12debug_struct",
+      "_RNvMs1_NtNtCs8Mbv00yxnRz_4core3fmt8buildersNtB5_11DebugStruct5field",
+      "_RNvMs1_NtNtCs8Mbv00yxnRz_4core3fmt8buildersNtB5_11DebugStruct5field",
+      "_RNvMs1_NtNtCs8Mbv00yxnRz_4core3fmt8buildersNtB5_11DebugStruct6finish",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::time::unix::Instant as core::fmt::Debug>::fmt"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs2_NtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB5_5MutexNtNtNtCs8Mbv00yxnRz_4core3ops4drop4Drop4drop",
+    "charge": 48,
+    "allocas": [],
+    "SSAValues": 1,
+    "SSACharge": 16,
+    "maxSSABytes": 4,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "pthread_mutex_destroy"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::Mutex as core::ops::drop::Drop>::drop"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs3_NtCs82bWklYMk3w_3std4timeNtB5_7InstantNtNtNtCs8Mbv00yxnRz_4core3ops5arith3Sub3sub",
+    "charge": 418,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 24,
+        "align": 8,
+        "charge": 31
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      },
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 15,
+    "SSACharge": 254,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "llvm.lifetime.start.p0",
+      "_RNvMNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespec",
+      "llvm.lifetime.end.p0",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant as core::ops::arith::Sub>::sub"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs3_NtNtNtNtNtCs82bWklYMk3w_3std3sys3pal4unix4sync5mutexNtB5_9AttrGuardNtNtNtCs8Mbv00yxnRz_4core3ops4drop4Drop4drop",
+    "charge": 103,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 4,
+        "align": 4,
+        "charge": 7
+      }
+    ],
+    "SSAValues": 4,
+    "SSACharge": 64,
+    "maxSSABytes": 8,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "pthread_mutexattr_destroy",
+      "llvm.lifetime.end.p0",
+      "_RINvNtCs8Mbv00yxnRz_4core9panicking13assert_failedllECs82bWklYMk3w_3std"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::pal::unix::sync::mutex::AttrGuard as core::ops::drop::Drop>::drop"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs4_NtCs82bWklYMk3w_3std4timeNtB5_7InstantNtNtCs8Mbv00yxnRz_4core3fmt5Debug3fmt",
+    "charge": 151,
+    "allocas": [
+      {
+        "name": "",
+        "bytes": 16,
+        "align": 8,
+        "charge": 23
+      }
+    ],
+    "SSAValues": 5,
+    "SSACharge": 80,
+    "maxSSABytes": 8,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "llvm.lifetime.start.p0",
+      "_RNvMsa_NtCs8Mbv00yxnRz_4core3fmtNtB5_9Formatter12debug_struct",
+      "_RNvMs1_NtNtCs8Mbv00yxnRz_4core3fmt8buildersNtB5_11DebugStruct5field",
+      "_RNvMs1_NtNtCs8Mbv00yxnRz_4core3fmt8buildersNtB5_11DebugStruct5field",
+      "_RNvMs1_NtNtCs8Mbv00yxnRz_4core3fmt8buildersNtB5_11DebugStruct6finish",
+      "llvm.lifetime.end.p0"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant as core::fmt::Debug>::fmt"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs_NtCs82bWklYMk3w_3std4timeNtB4_7InstantINtNtNtCs8Mbv00yxnRz_4core3ops5arith3AddNtNtBN_4time8DurationE3add",
+    "charge": 371,
+    "allocas": [],
+    "SSAValues": 15,
+    "SSACharge": 268,
+    "maxSSABytes": 16,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 4,
+        "charge": 16
+      },
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 23,
+    "directCalls": [
+      "llvm.sadd.with.overflow.i64",
+      "llvm.sadd.with.overflow.i64",
+      "_RNvNtCs8Mbv00yxnRz_4core6option13expect_failed"
+    ],
+    "indirectCalls": [],
+    "name": "<std::time::Instant as core::ops::arith::Add<core::time::Duration>>::add"
+  },
+  {
+    "module": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-std-0.bc",
+    "symbol": "_RNvXs_NtNtNtNtCs82bWklYMk3w_3std3sys4sync5mutex7pthreadNtB4_5MutexNtNtNtCs8Mbv00yxnRz_4core3ops4drop4Drop4drop",
+    "charge": 128,
+    "allocas": [],
+    "SSAValues": 6,
+    "SSACharge": 96,
+    "maxSSABytes": 8,
+    "arguments": [
+      {
+        "name": "",
+        "bytes": 8,
+        "charge": 16
+      }
+    ],
+    "pointees": [],
+    "returnCharge": 16,
+    "directCalls": [
+      "pthread_mutex_trylock",
+      "pthread_mutex_unlock",
+      "pthread_mutex_destroy",
+      "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc"
+    ],
+    "indirectCalls": [],
+    "name": "<std::sys::sync::mutex::pthread::Mutex as core::ops::drop::Drop>::drop"
+  }
+]

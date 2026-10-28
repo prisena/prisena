@@ -1,0 +1,347 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -100,15 +100,30 @@
+     pub config: &'a HdfsConnectionConfigV1,
+     pub numeric: SocketAddr,
+ }
+-/// Original operation ceilings; queueing/authentication do not reset the deadline.
++/// A disjoint, preassigned share of the original operation's remaining network
++/// and call budgets. A replacement connection receives a new remaining share;
++/// this share is never recreated from an unobserved dropped future's counters.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct ConnectionAllowance {
++    pub max_calls: u32,
++    pub max_stream_bytes: u64,
++    pub max_admitted_logical_bytes: u64,
++}
++/// Immutable original traversal ceilings, never remaining entry allowances.
++/// Directory/cursors retain these exact values across replacement connections.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct TraversalEntryCeilings {
++    pub max_inspected_entries: u32,
++    pub max_directory_entries: u32,
++}
++/// The original native operation deadline includes queueing/KDC/authentication
++/// and is initially clamped by the caller to15s for discovery. The leaf's15s
++/// connection/NN-attempt clamp cannot substitute for that original deadline.
+ #[derive(Clone, Copy, Debug)]
+ pub struct Limits {
+     pub deadline: Instant,
+-    pub max_calls: u32,
+-    pub max_stream_bytes: u64,
+-    pub max_logical_response_bytes: u64,
+-    pub max_inspected_entries: u32,
+-    pub max_directory_entries: u32,
++    pub connection: ConnectionAllowance,
++    pub traversal_entries: TraversalEntryCeilings,
+ }
+ /// Native original-authority gate. `changed` must be level-triggered: it is
+ /// immediately ready if canceled/revoked/expired, including registration races.
+@@ -151,11 +166,38 @@
+         }
+     }
+ }
+-/// Caller implements actual original Job/aggregate payments; callback success alone
+-/// is not ledger/allocator/account-zero qualification.
++/// Monotonic consumption events sent synchronously to an externally retained
++/// original-operation account. Admission and actual delivery are distinct.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum Spending {
++    StreamSent(u64),
++    StreamReceived(u64),
++    RpcAdmitted,
++    LogicalResponseAdmitted(u64),
++    LogicalResponseDelivered(u64),
++    InspectedEntry,
++}
++/// Native attempt-scoped original Job/aggregate payments and accounting. The
++/// account must outlive connect/operation futures and all their owners, including
++/// Err, future Drop and retained aliases. These are mandatory, no-default seams;
++/// callback success alone is not ledger/allocator/account-zero qualification.
+ pub trait Funding: Sync {
+     type Permit: Send;
++    /// Before constructing the actual socket, reserve real resource ownership
++    /// and a disjoint original-network/call share. Permit Drop retires resources;
++    /// it must never refund already recorded spending. Native reconciliation of
++    /// unused allowance requires actual owner retirement, not a timer/task drop.
++    fn reserve_connection(
++        &self,
++        resources: Claim,
++        allowance: ConnectionAllowance,
++    ) -> Result<Self::Permit>;
+     fn reserve(&self, claim: Claim) -> Result<Self::Permit>;
++    /// Infallible synchronous commit: retain each event before returning, without
++    /// yielding, allocation, panic or refund. A native controller uses the prior
++    /// disjoint allowance to guarantee room; this is no post-IO permission check.
++    /// No event may disappear when this attempt/future is dropped.
++    fn record(&self, spending: Spending);
+ }
+ /// Actual counters; no link/TCP header/kernel retransmission or RSS interpretation.
+ #[derive(Clone, Copy, Debug, Default)]
+@@ -163,6 +205,8 @@
+     pub sent_stream_bytes: u64,
+     pub received_stream_bytes: u64,
+     pub logical_response_bytes: u64,
++    /// Admitted logical response backing, nonrefundable even if delivery fails.
++    pub admitted_logical_response_bytes: u64,
+     /// Logical call admissions, including refusal before socket dispatch.
+     pub admitted_calls: u32,
+     pub received_private_records: u64,
+--- a/src/listing.rs
++++ b/src/listing.rs
+@@ -1,6 +1,6 @@
+ //! Literal, paid native discovery projections; never file revision authority.
+ use crate::proto::{Budget, Message, Value, text};
+-use crate::{Claim, Failure, Funding, ResourceKind, Result, ScopeId};
++use crate::{Claim, Failure, Funding, ResourceKind, Result, ScopeId, TraversalEntryCeilings};
+ use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsMountedRootV1};
+ use std::sync::Arc;
+ use std::time::Instant;
+@@ -38,6 +38,7 @@
+     pub modified: u64,
+     pub origin_client: [u8; 16],
+     pub original_deadline: Instant,
++    pub entry_ceilings: TraversalEntryCeilings,
+     pub _payment: P,
+ }
+ pub struct Directory<P> {
+--- a/src/transport.rs
++++ b/src/transport.rs
+@@ -4,7 +4,7 @@
+ use crate::proto::{self, Budget, Builder, Message, Value};
+ use crate::{
+     CheckProof, Claim, CloseReport, Control, DiscoveryScope, Failure, Funding, Limits,
+-    NameNodeBinding, Progress, ResourceKind, Result,
++    NameNodeBinding, Progress, ResourceKind, Result, Spending,
+ };
+ use krb5::checked::{CheckedServiceCredential, CheckedTime};
+ use prisena_hdfs_contract::HdfsAbsolutePath;
+@@ -52,7 +52,6 @@
+     client_id: [u8; 16],
+     next_call: i32,
+     progress: Progress,
+-    admitted_logical: u64,
+     failed: bool,
+     busy: bool,
+     directory_started: bool,
+@@ -76,13 +75,13 @@
+         limits: Limits,
+     ) -> Result<Self> {
+         validate_binding(binding, credential)?;
+-        if limits.max_calls > 64
+-            || limits.max_stream_bytes == 0
+-            || limits.max_stream_bytes > 64 * 1024 * 1024
+-            || limits.max_logical_response_bytes == 0
+-            || limits.max_logical_response_bytes > 64 * 1024 * 1024
+-            || limits.max_inspected_entries > 10_000
+-            || limits.max_directory_entries > 5_000
++        if limits.connection.max_calls > 64
++            || limits.connection.max_stream_bytes == 0
++            || limits.connection.max_stream_bytes > 64 * 1024 * 1024
++            || limits.connection.max_admitted_logical_bytes == 0
++            || limits.connection.max_admitted_logical_bytes > 64 * 1024 * 1024
++            || limits.traversal_entries.max_inspected_entries > 10_000
++            || limits.traversal_entries.max_directory_entries > 5_000
+         {
+             return Err(Failure::Limit);
+         }
+@@ -100,7 +99,7 @@
+         }
+         let mut claim = Claim::bytes(ResourceKind::Connection, CONNECTION_BYTES);
+         claim.channels = 1;
+-        let connection_payment = funding.reserve(claim)?;
++        let connection_payment = funding.reserve_connection(claim, limits.connection)?;
+         let socket = if binding.numeric.is_ipv4() {
+             TcpSocket::new_v4()
+         } else {
+@@ -168,7 +167,6 @@
+             client_id,
+             next_call: 0,
+             progress: Progress::default(),
+-            admitted_logical: 0,
+             failed: false,
+             busy: true,
+             directory_started: false,
+@@ -308,6 +306,7 @@
+             .ok_or(Failure::Limit)?;
+         let remaining = self
+             .limits
++            .connection
+             .max_stream_bytes
+             .checked_sub(spent)
+             .ok_or(Failure::Limit)?;
+@@ -329,6 +328,7 @@
+             {
+                 Ok(0) => return Err(Failure::Eof),
+                 Ok(n) => {
++                    self.funding.record(Spending::StreamSent(n as u64));
+                     offset += n;
+                     self.progress.sent_stream_bytes = self
+                         .progress
+@@ -356,6 +356,7 @@
+             {
+                 Ok(0) => return Err(Failure::Eof),
+                 Ok(n) => {
++                    self.funding.record(Spending::StreamReceived(n as u64));
+                     offset += n;
+                     self.progress.received_stream_bytes = self
+                         .progress
+@@ -589,6 +590,9 @@
+                 if fields.need_uint(2)? != 5 {
+                     return Err(Failure::Protection);
+                 }
++                if self.progress.received_private_records >= 8192 {
++                    return Err(Failure::Limit);
++                }
+                 let payment = self
+                     .funding
+                     .reserve(Claim::bytes(ResourceKind::DecodedRecord, 64 * 1024))?;
+@@ -619,6 +623,8 @@
+             pending.position += count;
+             used += count;
+             if logical {
++                self.funding
++                    .record(Spending::LogicalResponseDelivered(count as u64));
+                 self.progress.logical_response_bytes = self
+                     .progress
+                     .logical_response_bytes
+@@ -630,11 +636,12 @@
+         Ok(())
+     }
+     async fn call(&mut self, method: &str, request: &[u8]) -> Result<PaidFrame<F::Permit>> {
+-        if self.progress.admitted_calls >= self.limits.max_calls {
++        if self.progress.admitted_calls >= self.limits.connection.max_calls {
+             return Err(Failure::Limit);
+         }
+         let call = self.next_call;
+         self.next_call = self.next_call.checked_add(1).ok_or(Failure::Limit)?;
++        self.funding.record(Spending::RpcAdmitted);
+         self.progress.admitted_calls += 1;
+         let _control = self
+             .funding
+@@ -654,11 +661,15 @@
+         if length == 0 || length > proto::MAX_LOGICAL {
+             return Err(Failure::Limit);
+         }
+-        self.admitted_logical = self
+-            .admitted_logical
++        let admitted = self
++            .progress
++            .admitted_logical_response_bytes
+             .checked_add(length as u64)
+-            .filter(|n| *n <= self.limits.max_logical_response_bytes)
++            .filter(|n| *n <= self.limits.connection.max_admitted_logical_bytes)
+             .ok_or(Failure::Limit)?;
++        self.funding
++            .record(Spending::LogicalResponseAdmitted(length as u64));
++        self.progress.admitted_logical_response_bytes = admitted;
+         let payment = self
+             .funding
+             .reserve(Claim::bytes(ResourceKind::LogicalResponse, length))?;
+@@ -728,8 +739,7 @@
+             .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+         let mut request = Builder::new();
+         request.text(1, path.as_str())?;
+-        request.uint(2, 0)?;
+-        let response = self.call("getLocatedFileInfo", &request.finish()).await?;
++        let response = self.call("getFileInfo", &request.finish()).await?;
+         let (file_id, modified) = listing::directory_status(response.body())?;
+         self.check()?;
+         let mut claim = Claim::bytes(
+@@ -747,6 +757,7 @@
+                 modified,
+                 origin_client: self.client_id,
+                 original_deadline: self.limits.deadline,
++                entry_ceilings: self.limits.traversal_entries,
+                 _payment: payment,
+             }),
+         })
+@@ -816,11 +827,14 @@
+         }
+         let next_batch = batches.checked_add(1).ok_or(Failure::Limit)?;
+         let scope = self.scope.ok_or(Failure::WrongOperation)?;
+-        if scope.id != directory.scope || scope.mounted_root != &directory.root {
++        if scope.id != directory.scope
++            || scope.mounted_root != &directory.root
++            || self.limits.traversal_entries != directory.entry_ceilings
++        {
+             return Err(Failure::InvalidScope);
+         }
+-        if inspected >= self.limits.max_inspected_entries
+-            || visible >= self.limits.max_directory_entries
++        if inspected >= directory.entry_ceilings.max_inspected_entries
++            || visible >= directory.entry_ceilings.max_directory_entries
+         {
+             return Err(Failure::Limit);
+         }
+@@ -832,22 +846,28 @@
+         request.bytes(2, marker)?;
+         request.uint(3, 0)?;
+         let response = self.call("getListing", &request.finish()).await?;
++        let mut batch_inspected = 0u32;
+         let proof = listing::listing_preflight(response.body(), &directory.path, marker, || {
+-            self.check().map(|_| ())
++            self.check()?;
++            if self.progress.inspected_entries >= directory.entry_ceilings.max_inspected_entries
++                || inspected
++                    .checked_add(batch_inspected)
++                    .is_none_or(|n| n >= directory.entry_ceilings.max_inspected_entries)
++            {
++                return Err(Failure::Limit);
++            }
++            self.funding.record(Spending::InspectedEntry);
++            self.progress.inspected_entries += 1;
++            batch_inspected += 1;
++            Ok(())
+         })?;
+-        self.progress.inspected_entries = self
+-            .progress
+-            .inspected_entries
+-            .checked_add(proof.count as u32)
+-            .filter(|value| *value <= self.limits.max_inspected_entries)
+-            .ok_or(Failure::Limit)?;
+         let total_inspected = inspected
+             .checked_add(proof.count as u32)
+-            .filter(|n| *n <= self.limits.max_inspected_entries)
++            .filter(|n| *n <= directory.entry_ceilings.max_inspected_entries)
+             .ok_or(Failure::Limit)?;
+         let total_visible = visible
+             .checked_add(proof.count as u32)
+-            .filter(|n| *n <= self.limits.max_directory_entries)
++            .filter(|n| *n <= directory.entry_ceilings.max_directory_entries)
+             .ok_or(Failure::Limit)?;
+         let quote = proof
+             .retained_quote
+--- a/checks/src/lib.rs
++++ b/checks/src/lib.rs
+@@ -3,8 +3,8 @@
+ use krb5::checked::CheckedServiceCredential;
+ use prisena_hdfs_contract::HdfsAbsolutePath;
+ use prisena_hdfs_nn::{
+-    CheckProof, CloseReport, Control, DiscoveryScope, Funding, Limits, ListingPages,
+-    NameNodeBinding, NnClient, Result, ServerCursor,
++    CheckProof, CloseReport, ConnectionAllowance, Control, DiscoveryScope, Funding, Limits,
++    ListingPages, NameNodeBinding, NnClient, Result, ServerCursor, TraversalEntryCeilings,
+ };
+ 
+ /// The caller drives this actual socket-owned connection future directly. It
+@@ -89,3 +89,19 @@
+     fn require_send<T: Send>(_: T) {}
+     require_send(first_directory_page(client, path, funding));
+ }
++
++/// Source-only construction example: replacement connection budgets are a new
++/// disjoint remaining share, while entry ceilings are the unchanged originals.
++/// The native owner clamps original_deadline to15s at operation creation, before
++/// queueing/KDC work; passing now+15s on every reconnect would extend authority.
++pub fn original_limits(
++    original_deadline: std::time::Instant,
++    remaining_connection_share: ConnectionAllowance,
++    unchanged_original_entries: TraversalEntryCeilings,
++) -> Limits {
++    Limits {
++        deadline: original_deadline,
++        connection: remaining_connection_share,
++        traversal_entries: unchanged_original_entries,
++    }
++}

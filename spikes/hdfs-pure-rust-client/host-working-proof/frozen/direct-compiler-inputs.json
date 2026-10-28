@@ -1,0 +1,72 @@
+[
+  {
+    "crate": "krb5",
+    "dependency": "aes",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libaes-cfb98760edccd43c.rmeta",
+    "bytes": 1116680,
+    "sha256": "331ace1fb1168783bb9a520e33bd3c0a10d521a7ce16a3c331c133232aeada94"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "chrono",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libchrono-a8afa2ecbe479ef9.rmeta",
+    "bytes": 2034971,
+    "sha256": "f064d7e5698c7d1777cbb8683e494300dae517560005d16b4ebc00dbc70c6763"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "hmac",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libhmac-880bee772e61b95c.rmeta",
+    "bytes": 95572,
+    "sha256": "1042c62e93cf7bbaa8577579ffd8cdff194b66e1f2a2e5511b1d24beade19fa5"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "rand",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/librand-e14fb55f6edf7190.rmeta",
+    "bytes": 1282958,
+    "sha256": "2c02d8a66402225e76182975bc21aaff3f850d5e75c1aabe309772c6201cf86e"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "sha1",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libsha1-44d9741767e293a5.rmeta",
+    "bytes": 66753,
+    "sha256": "d702f3816c4c7d18da3f31bf27086af1be42980d3e1d18c54c3c6ee1f25a8acb"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "sha2",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libsha2-2fb2f71f3767bd54.rmeta",
+    "bytes": 813343,
+    "sha256": "f8bf929997b9a3eae2890ecdf03ff75c3996b97432af2bae3a3c347037e4a7c8"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "thiserror",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libthiserror-c0faf4ea762d8434.rmeta",
+    "bytes": 25556,
+    "sha256": "82d9a27717af31db9d8ee084f425c1e410c1408eceb738a39dba4fa41b4c069a"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "tracing",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libtracing-a1171fb4dd1ceeb5.rmeta",
+    "bytes": 582964,
+    "sha256": "20272e52354a4d8b59467fe48cc5d86a94650c1e8310ef22936a39e44cc07efa"
+  },
+  {
+    "crate": "krb5",
+    "dependency": "zeroize",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libzeroize-e7f442f5c8280efb.rmeta",
+    "bytes": 504084,
+    "sha256": "747767b32f8980b3cb79e49184eb0bc53fd61bbba61b323fc404e5007f974146"
+  },
+  {
+    "crate": "hdfs_concrete_poll_codegen_check",
+    "dependency": "prisena_core",
+    "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_core-d354ef946369b547.rmeta",
+    "bytes": 10934852,
+    "sha256": "0f543e22865aa1be6c114071490a371f5673afb7b3f75647f06cc12732f1a346"
+  }
+]

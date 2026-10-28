@@ -1,0 +1,2858 @@
+{
+  "method": "all MIR locals+arguments summed in every selected synchronous provider frame; max nested provider callees; 18 complete walk frames overcount depth17 refusal",
+  "weights": {
+    "encoded_size::sum": 56,
+    "encoded_size::sum::closure0": 65,
+    "encoded_size::tlv": 190,
+    "encoded_size::tlv::closure0": 2,
+    "encoded_size::integer": 129,
+    "encoded_size::integer::closure0": 2,
+    "encoded_size::field": 24,
+    "application_sequence": 130,
+    "encoded_size::principal": 486,
+    "encoded_size::principal::closure0": 114,
+    "encoded_size::principal::closure1": 2,
+    "encoded_size::encrypted_data": 309,
+    "authenticator": 1392,
+    "ap_req": 637,
+    "fit": 27,
+    "request_body": 1033,
+    "pa_entry": 378,
+    "pa_entry::closure0": 2,
+    "kdc_request": 667,
+    "as_request": 341,
+    "as_request::closure0": 134,
+    "tgs_request": 312,
+    "same_identity": 50,
+    "text_shape": 54,
+    "principal_shape": 605,
+    "validity": 96,
+    "checked::Cursor::next": 701,
+    "checked::Cursor::next::closure0": 49,
+    "unwrap": 174,
+    "fields": 899,
+    "fields::closure0": 33,
+    "required": 73,
+    "required::closure0": 24,
+    "checked::integer": 346,
+    "checked::integer::closure0": 49,
+    "text": 181,
+    "text::closure0": 17,
+    "checked::encrypted_data": 667,
+    "checked::encrypted_data::closure0": 2,
+    "preflight_ticket": 1622,
+    "preflight_ticket::closure0": 17,
+    "wire::walk": 403,
+    "complete": 44,
+    "wire::principal": 744,
+    "encrypted": 667,
+    "encrypted::closure0": 2,
+    "enctype_info": 816,
+    "enctype_info::closure0": 2,
+    "padata": 2656,
+    "flags": 166,
+    "flags::closure0": 1,
+    "wire::time": 152,
+    "wire::request": 3942,
+    "wire::request::closure0": 2,
+    "reply": 3463,
+    "reply::closure0": 2,
+    "plain": 2980,
+    "plain::closure0": 2,
+    "client::Principal::krbtgt": 104,
+    "client::Principal::name": 72,
+    "client::Principal::encode_name": 316,
+    "client::Principal::encode_name::closure0": 56,
+    "client::Principal::decode_name": 3085,
+    "verify_enc_pa_rep": 5767,
+    "verify_enc_pa_rep::closure0": 37,
+    "verify_enc_pa_rep::closure1": 29,
+    "client::KdcClient::keytab_enctypes": 465,
+    "client::KdcClient::keytab_enctypes::closure0": 77,
+    "client::KdcClient::as_times": 264,
+    "client::KdcClient::as_times::closure0": 40,
+    "client::KdcClient::as_times::closure1": 40,
+    "client::KdcClient::as_times::closure2": 120,
+    "client::KdcClient::tgs_times": 136,
+    "client::KdcClient::req_body_with": 1037,
+    "client::KdcClient::req_body_with::closure0": 52,
+    "keytab_key": 212,
+    "keytab_key::closure0": 107,
+    "keytab_key::closure1": 28,
+    "keytab_key::closure2": 124,
+    "choose_salt": 970,
+    "choose_salt::closure0": 41,
+    "choose_salt::closure1": 37,
+    "choose_salt::closure2": 40,
+    "parse_etype_info": 3610,
+    "parse_etype_info::closure0": 248,
+    "random_nonce": 360,
+    "random_nonce::closure0": 128,
+    "encode_pa_data": 120,
+    "encode_pa_data::closure0": 252,
+    "encode_kdc_req": 481,
+    "encode_enc_timestamp": 512,
+    "encode_authenticator": 1132,
+    "encode_ap_req": 521,
+    "decode_key": 2924,
+    "decode_encrypted_data": 2828,
+    "client::KrbError::parse": 3313,
+    "client::KrbError::parse::closure0": 56,
+    "client::KrbError::parse::closure1": 80,
+    "client::KrbError::into_error": 164,
+    "client::KrbError::method_data": 264,
+    "parse_pa_data": 2893,
+    "client::parse_reply": 8951,
+    "client::KdcRep::into_credentials": 5203,
+    "client::KdcRep::into_credentials::closure0": 48,
+    "client::KdcRep::into_credentials::closure1": 48,
+    "err": 600,
+    "der::app": 3,
+    "ctx": 3,
+    "encode_len": 188,
+    "encode_len::closure0": 26,
+    "der::tlv": 129,
+    "cons": 89,
+    "seq": 40,
+    "der::field": 74,
+    "int": 167,
+    "octets": 40,
+    "general_string": 56,
+    "der::time": 224,
+    "flags32": 181,
+    "der::Reader::new": 32,
+    "der::Reader::is_empty": 25,
+    "der::Reader::next": 878,
+    "der::Reader::next::closure0": 54,
+    "der::Reader::expect": 405,
+    "der::Reader::int": 412,
+    "der::Reader::i32": 152,
+    "der::Reader::i32::closure0": 169,
+    "der::Reader::u32": 285,
+    "der::Reader::octets": 32,
+    "der::Reader::string": 200,
+    "der::Reader::string::closure0": 104,
+    "der::Reader::time": 324,
+    "der::Reader::time::closure0": 80,
+    "der::Reader::time::closure1": 48,
+    "der::Reader::time::closure2": 225,
+    "der::Reader::flags32": 351,
+    "der::Reader::seq": 144,
+    "der::Fields::parse": 2518,
+    "der::Fields::parse_tagged": 843,
+    "der::Fields::parse_tagged::closure0": 248,
+    "der::Fields::get": 98,
+    "der::Fields::get::closure0": 240,
+    "der::Fields::opt": 50,
+    "der::Fields::raw": 82,
+    "der::Fields::raw::closure0": 240,
+    "client::ReqTimes::check_as_reply": 426,
+    "client::ReqTimes::check_as_reply::closure0": 232,
+    "client::derive_key": 541,
+    "client::derive_key::closure0": 40,
+    "client::derive_key::closure1": 288,
+    "client::encode_encrypted_data": 220,
+    "client::FromDerError::from": 120,
+    "client::protocol": 344,
+    "client::PrincipalDisplay::fmt": 185,
+    "client::Principal::new": 285,
+    "acceptor::Keytab::keys": 32,
+    "acceptor::EncType::etype": 16
+  },
+  "graph": {
+    "encoded_size::sum": [
+      "encoded_size::sum::closure0"
+    ],
+    "encoded_size::sum::closure0": [],
+    "encoded_size::tlv": [
+      "encoded_size::sum",
+      "encoded_size::tlv::closure0"
+    ],
+    "encoded_size::tlv::closure0": [],
+    "encoded_size::integer": [
+      "encoded_size::integer::closure0",
+      "encoded_size::tlv"
+    ],
+    "encoded_size::integer::closure0": [],
+    "encoded_size::field": [
+      "encoded_size::tlv"
+    ],
+    "application_sequence": [
+      "encoded_size::sum",
+      "encoded_size::tlv"
+    ],
+    "encoded_size::principal": [
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::principal::closure0",
+      "encoded_size::principal::closure1",
+      "encoded_size::sum",
+      "encoded_size::tlv",
+      "principal_shape"
+    ],
+    "encoded_size::principal::closure0": [
+      "encoded_size::tlv"
+    ],
+    "encoded_size::principal::closure1": [],
+    "encoded_size::encrypted_data": [
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::sum",
+      "encoded_size::tlv"
+    ],
+    "authenticator": [
+      "application_sequence",
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::principal",
+      "encoded_size::sum",
+      "encoded_size::tlv"
+    ],
+    "ap_req": [
+      "application_sequence",
+      "encoded_size::encrypted_data",
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::sum",
+      "encoded_size::tlv"
+    ],
+    "fit": [],
+    "request_body": [
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::principal",
+      "encoded_size::sum",
+      "encoded_size::tlv"
+    ],
+    "pa_entry": [
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::sum",
+      "encoded_size::tlv",
+      "pa_entry::closure0"
+    ],
+    "pa_entry::closure0": [],
+    "kdc_request": [
+      "application_sequence",
+      "encoded_size::field",
+      "encoded_size::integer",
+      "encoded_size::sum",
+      "encoded_size::tlv",
+      "fit"
+    ],
+    "as_request": [
+      "as_request::closure0",
+      "encoded_size::sum",
+      "kdc_request",
+      "pa_entry",
+      "request_body"
+    ],
+    "as_request::closure0": [
+      "pa_entry"
+    ],
+    "tgs_request": [
+      "ap_req",
+      "authenticator",
+      "kdc_request",
+      "pa_entry",
+      "request_body"
+    ],
+    "same_identity": [],
+    "text_shape": [],
+    "principal_shape": [
+      "text_shape"
+    ],
+    "validity": [],
+    "checked::Cursor::next": [
+      "checked::Cursor::next::closure0"
+    ],
+    "checked::Cursor::next::closure0": [],
+    "unwrap": [
+      "checked::Cursor::next"
+    ],
+    "fields": [
+      "checked::Cursor::next",
+      "fields::closure0"
+    ],
+    "fields::closure0": [],
+    "required": [
+      "required::closure0"
+    ],
+    "required::closure0": [],
+    "checked::integer": [
+      "checked::integer::closure0",
+      "unwrap"
+    ],
+    "checked::integer::closure0": [],
+    "text": [
+      "text::closure0",
+      "text_shape",
+      "unwrap"
+    ],
+    "text::closure0": [],
+    "checked::encrypted_data": [
+      "checked::encrypted_data::closure0",
+      "checked::integer",
+      "fields",
+      "required",
+      "unwrap"
+    ],
+    "checked::encrypted_data::closure0": [],
+    "preflight_ticket": [
+      "checked::Cursor::next",
+      "checked::encrypted_data",
+      "checked::integer",
+      "fields",
+      "preflight_ticket::closure0",
+      "required",
+      "text",
+      "unwrap"
+    ],
+    "preflight_ticket::closure0": [],
+    "wire::walk": [
+      "checked::Cursor::next",
+      "wire::walk"
+    ],
+    "complete": [
+      "wire::walk"
+    ],
+    "wire::principal": [
+      "checked::Cursor::next",
+      "checked::integer",
+      "fields",
+      "required",
+      "unwrap"
+    ],
+    "encrypted": [
+      "checked::integer",
+      "encrypted::closure0",
+      "fields",
+      "required",
+      "unwrap"
+    ],
+    "encrypted::closure0": [],
+    "enctype_info": [
+      "checked::Cursor::next",
+      "checked::integer",
+      "complete",
+      "enctype_info::closure0",
+      "fields",
+      "required",
+      "unwrap"
+    ],
+    "enctype_info::closure0": [],
+    "padata": [
+      "checked::Cursor::next",
+      "checked::integer",
+      "complete",
+      "encrypted",
+      "enctype_info",
+      "fields",
+      "flags",
+      "required",
+      "unwrap"
+    ],
+    "flags": [
+      "flags::closure0",
+      "unwrap"
+    ],
+    "flags::closure0": [],
+    "wire::time": [
+      "unwrap"
+    ],
+    "wire::request": [
+      "checked::Cursor::next",
+      "checked::integer",
+      "complete",
+      "fields",
+      "flags",
+      "padata",
+      "preflight_ticket",
+      "required",
+      "text",
+      "unwrap",
+      "wire::principal",
+      "wire::request::closure0",
+      "wire::time"
+    ],
+    "wire::request::closure0": [],
+    "reply": [
+      "checked::integer",
+      "complete",
+      "encrypted",
+      "fields",
+      "padata",
+      "preflight_ticket",
+      "reply::closure0",
+      "required",
+      "text",
+      "unwrap",
+      "wire::principal",
+      "wire::time"
+    ],
+    "reply::closure0": [],
+    "plain": [
+      "checked::Cursor::next",
+      "checked::integer",
+      "complete",
+      "fields",
+      "flags",
+      "padata",
+      "plain::closure0",
+      "required",
+      "text",
+      "unwrap",
+      "wire::principal",
+      "wire::time"
+    ],
+    "plain::closure0": [],
+    "client::Principal::krbtgt": [
+      "client::Principal::new"
+    ],
+    "client::Principal::name": [],
+    "client::Principal::encode_name": [
+      "client::Principal::encode_name::closure0",
+      "der::field",
+      "int",
+      "seq"
+    ],
+    "client::Principal::encode_name::closure0": [
+      "general_string"
+    ],
+    "client::Principal::decode_name": [
+      "der::Fields::get",
+      "der::Fields::parse",
+      "der::Reader::expect",
+      "der::Reader::i32",
+      "der::Reader::is_empty",
+      "der::Reader::seq",
+      "der::Reader::string"
+    ],
+    "verify_enc_pa_rep": [
+      "client::FromDerError::from",
+      "client::protocol",
+      "der::Fields::get",
+      "der::Fields::opt",
+      "der::Fields::parse_tagged",
+      "der::Reader::flags32",
+      "der::Reader::i32",
+      "der::Reader::octets",
+      "der::Reader::seq",
+      "parse_pa_data",
+      "verify_enc_pa_rep::closure0",
+      "verify_enc_pa_rep::closure1"
+    ],
+    "verify_enc_pa_rep::closure0": [],
+    "verify_enc_pa_rep::closure1": [],
+    "client::KdcClient::keytab_enctypes": [
+      "client::KdcClient::keytab_enctypes::closure0"
+    ],
+    "client::KdcClient::keytab_enctypes::closure0": [
+      "keytab_key"
+    ],
+    "client::KdcClient::as_times": [
+      "client::KdcClient::as_times::closure0",
+      "client::KdcClient::as_times::closure1",
+      "client::KdcClient::as_times::closure2"
+    ],
+    "client::KdcClient::as_times::closure0": [],
+    "client::KdcClient::as_times::closure1": [],
+    "client::KdcClient::as_times::closure2": [],
+    "client::KdcClient::tgs_times": [],
+    "client::KdcClient::req_body_with": [
+      "client::KdcClient::req_body_with::closure0",
+      "client::Principal::encode_name",
+      "der::field",
+      "der::time",
+      "flags32",
+      "general_string",
+      "int",
+      "seq"
+    ],
+    "client::KdcClient::req_body_with::closure0": [
+      "int"
+    ],
+    "keytab_key": [
+      "acceptor::Keytab::keys",
+      "client::Principal::name",
+      "keytab_key::closure0",
+      "keytab_key::closure1",
+      "keytab_key::closure2"
+    ],
+    "keytab_key::closure0": [
+      "acceptor::EncType::etype"
+    ],
+    "keytab_key::closure1": [],
+    "keytab_key::closure2": [],
+    "choose_salt": [
+      "choose_salt::closure0",
+      "choose_salt::closure1",
+      "choose_salt::closure2",
+      "parse_etype_info"
+    ],
+    "choose_salt::closure0": [],
+    "choose_salt::closure1": [],
+    "choose_salt::closure2": [],
+    "parse_etype_info": [
+      "client::FromDerError::from",
+      "der::Fields::get",
+      "der::Fields::opt",
+      "der::Fields::parse",
+      "der::Reader::expect",
+      "der::Reader::i32",
+      "der::Reader::is_empty",
+      "der::Reader::new",
+      "der::Reader::octets",
+      "der::Reader::seq",
+      "der::Reader::string",
+      "parse_etype_info::closure0"
+    ],
+    "parse_etype_info::closure0": [],
+    "random_nonce": [
+      "random_nonce::closure0"
+    ],
+    "random_nonce::closure0": [],
+    "encode_pa_data": [
+      "encode_pa_data::closure0",
+      "seq"
+    ],
+    "encode_pa_data::closure0": [
+      "der::field",
+      "int",
+      "octets",
+      "seq"
+    ],
+    "encode_kdc_req": [
+      "cons",
+      "der::app",
+      "der::field",
+      "encode_pa_data",
+      "int",
+      "seq"
+    ],
+    "encode_enc_timestamp": [
+      "client::encode_encrypted_data",
+      "der::field",
+      "der::time",
+      "int",
+      "seq"
+    ],
+    "encode_authenticator": [
+      "client::Principal::encode_name",
+      "cons",
+      "der::app",
+      "der::field",
+      "der::time",
+      "general_string",
+      "int",
+      "octets",
+      "seq"
+    ],
+    "encode_ap_req": [
+      "client::encode_encrypted_data",
+      "cons",
+      "der::app",
+      "der::field",
+      "flags32",
+      "int",
+      "seq"
+    ],
+    "decode_key": [
+      "client::FromDerError::from",
+      "der::Fields::get",
+      "der::Fields::parse",
+      "der::Reader::expect",
+      "der::Reader::i32",
+      "der::Reader::octets"
+    ],
+    "decode_encrypted_data": [
+      "client::FromDerError::from",
+      "der::Fields::get",
+      "der::Fields::parse",
+      "der::Reader::expect",
+      "der::Reader::i32",
+      "der::Reader::octets"
+    ],
+    "client::KrbError::parse": [
+      "client::KrbError::parse::closure0",
+      "client::KrbError::parse::closure1",
+      "der::Fields::get",
+      "der::Fields::opt",
+      "der::Fields::parse_tagged",
+      "der::Reader::i32",
+      "der::Reader::time",
+      "der::Reader::u32",
+      "der::app"
+    ],
+    "client::KrbError::parse::closure0": [
+      "der::Reader::string"
+    ],
+    "client::KrbError::parse::closure1": [
+      "der::Reader::octets"
+    ],
+    "client::KrbError::into_error": [],
+    "client::KrbError::method_data": [
+      "der::Reader::new",
+      "der::Reader::seq",
+      "parse_pa_data"
+    ],
+    "parse_pa_data": [
+      "client::FromDerError::from",
+      "der::Fields::get",
+      "der::Fields::parse",
+      "der::Reader::expect",
+      "der::Reader::i32",
+      "der::Reader::is_empty",
+      "der::Reader::octets"
+    ],
+    "client::parse_reply": [
+      "client::FromDerError::from",
+      "client::KrbError::parse",
+      "client::Principal::decode_name",
+      "client::protocol",
+      "decode_encrypted_data",
+      "der::Fields::get",
+      "der::Fields::opt",
+      "der::Fields::parse_tagged",
+      "der::Fields::raw",
+      "der::Reader::int",
+      "der::Reader::seq",
+      "der::Reader::string",
+      "der::app",
+      "parse_pa_data"
+    ],
+    "client::KdcRep::into_credentials": [
+      "client::KdcRep::into_credentials::closure0",
+      "client::KdcRep::into_credentials::closure1",
+      "client::Principal::decode_name",
+      "client::protocol",
+      "decode_key",
+      "der::Fields::get",
+      "der::Fields::opt",
+      "der::Fields::parse_tagged",
+      "der::Reader::flags32",
+      "der::Reader::string",
+      "der::Reader::time",
+      "der::Reader::u32",
+      "der::app"
+    ],
+    "client::KdcRep::into_credentials::closure0": [
+      "der::Reader::time"
+    ],
+    "client::KdcRep::into_credentials::closure1": [
+      "der::Reader::time"
+    ],
+    "err": [],
+    "der::app": [
+      "client::FromDerError::from"
+    ],
+    "ctx": [],
+    "encode_len": [
+      "encode_len::closure0"
+    ],
+    "encode_len::closure0": [],
+    "der::tlv": [
+      "client::FromDerError::from",
+      "encode_len"
+    ],
+    "cons": [
+      "der::tlv"
+    ],
+    "seq": [
+      "cons"
+    ],
+    "der::field": [
+      "client::FromDerError::from",
+      "ctx",
+      "der::tlv"
+    ],
+    "int": [
+      "der::tlv"
+    ],
+    "octets": [
+      "der::tlv"
+    ],
+    "general_string": [
+      "der::tlv"
+    ],
+    "der::time": [
+      "client::FromDerError::from",
+      "der::tlv"
+    ],
+    "flags32": [
+      "der::tlv"
+    ],
+    "der::Reader::new": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::is_empty": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::next": [
+      "client::FromDerError::from",
+      "der::Reader::next::closure0",
+      "err"
+    ],
+    "der::Reader::next::closure0": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::expect": [
+      "client::FromDerError::from",
+      "der::Reader::next",
+      "err"
+    ],
+    "der::Reader::int": [
+      "client::FromDerError::from",
+      "der::Reader::expect",
+      "err"
+    ],
+    "der::Reader::i32": [
+      "client::FromDerError::from",
+      "der::Reader::i32::closure0",
+      "der::Reader::int"
+    ],
+    "der::Reader::i32::closure0": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::u32": [
+      "client::FromDerError::from",
+      "der::Reader::int",
+      "err"
+    ],
+    "der::Reader::octets": [
+      "client::FromDerError::from",
+      "der::Reader::expect"
+    ],
+    "der::Reader::string": [
+      "client::FromDerError::from",
+      "der::Reader::expect",
+      "der::Reader::string::closure0"
+    ],
+    "der::Reader::string::closure0": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::time": [
+      "client::FromDerError::from",
+      "der::Reader::expect",
+      "der::Reader::time::closure0",
+      "der::Reader::time::closure1",
+      "der::Reader::time::closure2"
+    ],
+    "der::Reader::time::closure0": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::time::closure1": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::time::closure2": [
+      "client::FromDerError::from"
+    ],
+    "der::Reader::flags32": [
+      "client::FromDerError::from",
+      "der::Reader::expect",
+      "err"
+    ],
+    "der::Reader::seq": [
+      "client::FromDerError::from",
+      "der::Reader::expect",
+      "der::Reader::new"
+    ],
+    "der::Fields::parse": [
+      "client::FromDerError::from",
+      "der::Reader::is_empty",
+      "der::Reader::new",
+      "der::Reader::next",
+      "err"
+    ],
+    "der::Fields::parse_tagged": [
+      "client::FromDerError::from",
+      "der::Fields::parse",
+      "der::Fields::parse_tagged::closure0",
+      "der::Reader::expect",
+      "der::Reader::new"
+    ],
+    "der::Fields::parse_tagged::closure0": [
+      "client::FromDerError::from"
+    ],
+    "der::Fields::get": [
+      "client::FromDerError::from",
+      "der::Fields::get::closure0"
+    ],
+    "der::Fields::get::closure0": [
+      "client::FromDerError::from"
+    ],
+    "der::Fields::opt": [
+      "client::FromDerError::from"
+    ],
+    "der::Fields::raw": [
+      "client::FromDerError::from",
+      "der::Fields::raw::closure0"
+    ],
+    "der::Fields::raw::closure0": [
+      "client::FromDerError::from"
+    ],
+    "client::ReqTimes::check_as_reply": [
+      "client::ReqTimes::check_as_reply::closure0"
+    ],
+    "client::ReqTimes::check_as_reply::closure0": [
+      "client::protocol"
+    ],
+    "client::derive_key": [
+      "client::derive_key::closure0",
+      "client::derive_key::closure1",
+      "keytab_key"
+    ],
+    "client::derive_key::closure0": [],
+    "client::derive_key::closure1": [],
+    "client::encode_encrypted_data": [
+      "der::field",
+      "int",
+      "octets",
+      "seq"
+    ],
+    "client::FromDerError::from": [],
+    "client::protocol": [],
+    "client::PrincipalDisplay::fmt": [
+      "client::Principal::name"
+    ],
+    "client::Principal::new": [],
+    "acceptor::Keytab::keys": [],
+    "acceptor::EncType::etype": []
+  },
+  "peaks": {
+    "encoded_size::sum": [
+      121,
+      [
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "encoded_size::sum::closure0": [
+      65,
+      [
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "encoded_size::tlv": [
+      311,
+      [
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "encoded_size::tlv::closure0": [
+      2,
+      [
+        "encoded_size::tlv::closure0"
+      ]
+    ],
+    "encoded_size::integer": [
+      440,
+      [
+        "encoded_size::integer",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "encoded_size::integer::closure0": [
+      2,
+      [
+        "encoded_size::integer::closure0"
+      ]
+    ],
+    "encoded_size::field": [
+      335,
+      [
+        "encoded_size::field",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "application_sequence": [
+      441,
+      [
+        "application_sequence",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "encoded_size::principal": [
+      1145,
+      [
+        "encoded_size::principal",
+        "principal_shape",
+        "text_shape"
+      ]
+    ],
+    "encoded_size::principal::closure0": [
+      425,
+      [
+        "encoded_size::principal::closure0",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "encoded_size::principal::closure1": [
+      2,
+      [
+        "encoded_size::principal::closure1"
+      ]
+    ],
+    "encoded_size::encrypted_data": [
+      749,
+      [
+        "encoded_size::encrypted_data",
+        "encoded_size::integer",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "authenticator": [
+      2537,
+      [
+        "authenticator",
+        "encoded_size::principal",
+        "principal_shape",
+        "text_shape"
+      ]
+    ],
+    "ap_req": [
+      1386,
+      [
+        "ap_req",
+        "encoded_size::encrypted_data",
+        "encoded_size::integer",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "fit": [
+      27,
+      [
+        "fit"
+      ]
+    ],
+    "request_body": [
+      2178,
+      [
+        "request_body",
+        "encoded_size::principal",
+        "principal_shape",
+        "text_shape"
+      ]
+    ],
+    "pa_entry": [
+      818,
+      [
+        "pa_entry",
+        "encoded_size::integer",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "pa_entry::closure0": [
+      2,
+      [
+        "pa_entry::closure0"
+      ]
+    ],
+    "kdc_request": [
+      1108,
+      [
+        "kdc_request",
+        "application_sequence",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "as_request": [
+      2519,
+      [
+        "as_request",
+        "request_body",
+        "encoded_size::principal",
+        "principal_shape",
+        "text_shape"
+      ]
+    ],
+    "as_request::closure0": [
+      952,
+      [
+        "as_request::closure0",
+        "pa_entry",
+        "encoded_size::integer",
+        "encoded_size::tlv",
+        "encoded_size::sum",
+        "encoded_size::sum::closure0"
+      ]
+    ],
+    "tgs_request": [
+      2849,
+      [
+        "tgs_request",
+        "authenticator",
+        "encoded_size::principal",
+        "principal_shape",
+        "text_shape"
+      ]
+    ],
+    "same_identity": [
+      50,
+      [
+        "same_identity"
+      ]
+    ],
+    "text_shape": [
+      54,
+      [
+        "text_shape"
+      ]
+    ],
+    "principal_shape": [
+      659,
+      [
+        "principal_shape",
+        "text_shape"
+      ]
+    ],
+    "validity": [
+      96,
+      [
+        "validity"
+      ]
+    ],
+    "checked::Cursor::next": [
+      750,
+      [
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "checked::Cursor::next::closure0": [
+      49,
+      [
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "unwrap": [
+      924,
+      [
+        "unwrap",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "fields": [
+      1649,
+      [
+        "fields",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "fields::closure0": [
+      33,
+      [
+        "fields::closure0"
+      ]
+    ],
+    "required": [
+      97,
+      [
+        "required",
+        "required::closure0"
+      ]
+    ],
+    "required::closure0": [
+      24,
+      [
+        "required::closure0"
+      ]
+    ],
+    "checked::integer": [
+      1270,
+      [
+        "checked::integer",
+        "unwrap",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "checked::integer::closure0": [
+      49,
+      [
+        "checked::integer::closure0"
+      ]
+    ],
+    "text": [
+      1105,
+      [
+        "text",
+        "unwrap",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "text::closure0": [
+      17,
+      [
+        "text::closure0"
+      ]
+    ],
+    "checked::encrypted_data": [
+      2316,
+      [
+        "checked::encrypted_data",
+        "fields",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "checked::encrypted_data::closure0": [
+      2,
+      [
+        "checked::encrypted_data::closure0"
+      ]
+    ],
+    "preflight_ticket": [
+      3938,
+      [
+        "preflight_ticket",
+        "checked::encrypted_data",
+        "fields",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "preflight_ticket::closure0": [
+      17,
+      [
+        "preflight_ticket::closure0"
+      ]
+    ],
+    "wire::walk": [
+      8004,
+      [
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "complete": [
+      8048,
+      [
+        "complete",
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "wire::principal": [
+      2393,
+      [
+        "wire::principal",
+        "fields",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "encrypted": [
+      2316,
+      [
+        "encrypted",
+        "fields",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "encrypted::closure0": [
+      2,
+      [
+        "encrypted::closure0"
+      ]
+    ],
+    "enctype_info": [
+      8864,
+      [
+        "enctype_info",
+        "complete",
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "enctype_info::closure0": [
+      2,
+      [
+        "enctype_info::closure0"
+      ]
+    ],
+    "padata": [
+      11520,
+      [
+        "padata",
+        "enctype_info",
+        "complete",
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "flags": [
+      1090,
+      [
+        "flags",
+        "unwrap",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "flags::closure0": [
+      1,
+      [
+        "flags::closure0"
+      ]
+    ],
+    "wire::time": [
+      1076,
+      [
+        "wire::time",
+        "unwrap",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "wire::request": [
+      15462,
+      [
+        "wire::request",
+        "padata",
+        "enctype_info",
+        "complete",
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "wire::request::closure0": [
+      2,
+      [
+        "wire::request::closure0"
+      ]
+    ],
+    "reply": [
+      14983,
+      [
+        "reply",
+        "padata",
+        "enctype_info",
+        "complete",
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "reply::closure0": [
+      2,
+      [
+        "reply::closure0"
+      ]
+    ],
+    "plain": [
+      14500,
+      [
+        "plain",
+        "padata",
+        "enctype_info",
+        "complete",
+        "wire::walk x18 full MIR over-sum",
+        "checked::Cursor::next",
+        "checked::Cursor::next::closure0"
+      ]
+    ],
+    "plain::closure0": [
+      2,
+      [
+        "plain::closure0"
+      ]
+    ],
+    "client::Principal::krbtgt": [
+      389,
+      [
+        "client::Principal::krbtgt",
+        "client::Principal::new"
+      ]
+    ],
+    "client::Principal::name": [
+      72,
+      [
+        "client::Principal::name"
+      ]
+    ],
+    "client::Principal::encode_name": [
+      826,
+      [
+        "client::Principal::encode_name",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "client::Principal::encode_name::closure0": [
+      455,
+      [
+        "client::Principal::encode_name::closure0",
+        "general_string",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "client::Principal::decode_name": [
+      7081,
+      [
+        "client::Principal::decode_name",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "verify_enc_pa_rep": [
+      12656,
+      [
+        "verify_enc_pa_rep",
+        "parse_pa_data",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "verify_enc_pa_rep::closure0": [
+      37,
+      [
+        "verify_enc_pa_rep::closure0"
+      ]
+    ],
+    "verify_enc_pa_rep::closure1": [
+      29,
+      [
+        "verify_enc_pa_rep::closure1"
+      ]
+    ],
+    "client::KdcClient::keytab_enctypes": [
+      878,
+      [
+        "client::KdcClient::keytab_enctypes",
+        "client::KdcClient::keytab_enctypes::closure0",
+        "keytab_key",
+        "keytab_key::closure2"
+      ]
+    ],
+    "client::KdcClient::keytab_enctypes::closure0": [
+      413,
+      [
+        "client::KdcClient::keytab_enctypes::closure0",
+        "keytab_key",
+        "keytab_key::closure2"
+      ]
+    ],
+    "client::KdcClient::as_times": [
+      384,
+      [
+        "client::KdcClient::as_times",
+        "client::KdcClient::as_times::closure2"
+      ]
+    ],
+    "client::KdcClient::as_times::closure0": [
+      40,
+      [
+        "client::KdcClient::as_times::closure0"
+      ]
+    ],
+    "client::KdcClient::as_times::closure1": [
+      40,
+      [
+        "client::KdcClient::as_times::closure1"
+      ]
+    ],
+    "client::KdcClient::as_times::closure2": [
+      120,
+      [
+        "client::KdcClient::as_times::closure2"
+      ]
+    ],
+    "client::KdcClient::tgs_times": [
+      136,
+      [
+        "client::KdcClient::tgs_times"
+      ]
+    ],
+    "client::KdcClient::req_body_with": [
+      1863,
+      [
+        "client::KdcClient::req_body_with",
+        "client::Principal::encode_name",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "client::KdcClient::req_body_with::closure0": [
+      562,
+      [
+        "client::KdcClient::req_body_with::closure0",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "keytab_key": [
+      336,
+      [
+        "keytab_key",
+        "keytab_key::closure2"
+      ]
+    ],
+    "keytab_key::closure0": [
+      123,
+      [
+        "keytab_key::closure0",
+        "acceptor::EncType::etype"
+      ]
+    ],
+    "keytab_key::closure1": [
+      28,
+      [
+        "keytab_key::closure1"
+      ]
+    ],
+    "keytab_key::closure2": [
+      124,
+      [
+        "keytab_key::closure2"
+      ]
+    ],
+    "choose_salt": [
+      8576,
+      [
+        "choose_salt",
+        "parse_etype_info",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "choose_salt::closure0": [
+      41,
+      [
+        "choose_salt::closure0"
+      ]
+    ],
+    "choose_salt::closure1": [
+      37,
+      [
+        "choose_salt::closure1"
+      ]
+    ],
+    "choose_salt::closure2": [
+      40,
+      [
+        "choose_salt::closure2"
+      ]
+    ],
+    "parse_etype_info": [
+      7606,
+      [
+        "parse_etype_info",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "parse_etype_info::closure0": [
+      248,
+      [
+        "parse_etype_info::closure0"
+      ]
+    ],
+    "random_nonce": [
+      488,
+      [
+        "random_nonce",
+        "random_nonce::closure0"
+      ]
+    ],
+    "random_nonce::closure0": [
+      128,
+      [
+        "random_nonce::closure0"
+      ]
+    ],
+    "encode_pa_data": [
+      882,
+      [
+        "encode_pa_data",
+        "encode_pa_data::closure0",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "encode_pa_data::closure0": [
+      762,
+      [
+        "encode_pa_data::closure0",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "encode_kdc_req": [
+      1363,
+      [
+        "encode_kdc_req",
+        "encode_pa_data",
+        "encode_pa_data::closure0",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "encode_enc_timestamp": [
+      1242,
+      [
+        "encode_enc_timestamp",
+        "client::encode_encrypted_data",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "encode_authenticator": [
+      1958,
+      [
+        "encode_authenticator",
+        "client::Principal::encode_name",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "encode_ap_req": [
+      1251,
+      [
+        "encode_ap_req",
+        "client::encode_encrypted_data",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "decode_key": [
+      6920,
+      [
+        "decode_key",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "decode_encrypted_data": [
+      6824,
+      [
+        "decode_encrypted_data",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KrbError::parse": [
+      8152,
+      [
+        "client::KrbError::parse",
+        "der::Fields::parse_tagged",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KrbError::parse::closure0": [
+      2139,
+      [
+        "client::KrbError::parse::closure0",
+        "der::Reader::string",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KrbError::parse::closure1": [
+      1995,
+      [
+        "client::KrbError::parse::closure1",
+        "der::Reader::octets",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KrbError::into_error": [
+      164,
+      [
+        "client::KrbError::into_error"
+      ]
+    ],
+    "client::KrbError::method_data": [
+      7153,
+      [
+        "client::KrbError::method_data",
+        "parse_pa_data",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "parse_pa_data": [
+      6889,
+      [
+        "parse_pa_data",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::parse_reply": [
+      17103,
+      [
+        "client::parse_reply",
+        "client::KrbError::parse",
+        "der::Fields::parse_tagged",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KdcRep::into_credentials": [
+      12284,
+      [
+        "client::KdcRep::into_credentials",
+        "client::Principal::decode_name",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KdcRep::into_credentials::closure0": [
+      2255,
+      [
+        "client::KdcRep::into_credentials::closure0",
+        "der::Reader::time",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "client::KdcRep::into_credentials::closure1": [
+      2255,
+      [
+        "client::KdcRep::into_credentials::closure1",
+        "der::Reader::time",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "err": [
+      600,
+      [
+        "err"
+      ]
+    ],
+    "der::app": [
+      123,
+      [
+        "der::app",
+        "client::FromDerError::from"
+      ]
+    ],
+    "ctx": [
+      3,
+      [
+        "ctx"
+      ]
+    ],
+    "encode_len": [
+      214,
+      [
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "encode_len::closure0": [
+      26,
+      [
+        "encode_len::closure0"
+      ]
+    ],
+    "der::tlv": [
+      343,
+      [
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "cons": [
+      432,
+      [
+        "cons",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "seq": [
+      472,
+      [
+        "seq",
+        "cons",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "der::field": [
+      417,
+      [
+        "der::field",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "int": [
+      510,
+      [
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "octets": [
+      383,
+      [
+        "octets",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "general_string": [
+      399,
+      [
+        "general_string",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "der::time": [
+      567,
+      [
+        "der::time",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "flags32": [
+      524,
+      [
+        "flags32",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "der::Reader::new": [
+      152,
+      [
+        "der::Reader::new",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::is_empty": [
+      145,
+      [
+        "der::Reader::is_empty",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::next": [
+      1478,
+      [
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::next::closure0": [
+      174,
+      [
+        "der::Reader::next::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::expect": [
+      1883,
+      [
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::int": [
+      2295,
+      [
+        "der::Reader::int",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::i32": [
+      2447,
+      [
+        "der::Reader::i32",
+        "der::Reader::int",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::i32::closure0": [
+      289,
+      [
+        "der::Reader::i32::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::u32": [
+      2580,
+      [
+        "der::Reader::u32",
+        "der::Reader::int",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::octets": [
+      1915,
+      [
+        "der::Reader::octets",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::string": [
+      2083,
+      [
+        "der::Reader::string",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::string::closure0": [
+      224,
+      [
+        "der::Reader::string::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::time": [
+      2207,
+      [
+        "der::Reader::time",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::time::closure0": [
+      200,
+      [
+        "der::Reader::time::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::time::closure1": [
+      168,
+      [
+        "der::Reader::time::closure1",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::time::closure2": [
+      345,
+      [
+        "der::Reader::time::closure2",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Reader::flags32": [
+      2234,
+      [
+        "der::Reader::flags32",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Reader::seq": [
+      2027,
+      [
+        "der::Reader::seq",
+        "der::Reader::expect",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Fields::parse": [
+      3996,
+      [
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Fields::parse_tagged": [
+      4839,
+      [
+        "der::Fields::parse_tagged",
+        "der::Fields::parse",
+        "der::Reader::next",
+        "err"
+      ]
+    ],
+    "der::Fields::parse_tagged::closure0": [
+      368,
+      [
+        "der::Fields::parse_tagged::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Fields::get": [
+      458,
+      [
+        "der::Fields::get",
+        "der::Fields::get::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Fields::get::closure0": [
+      360,
+      [
+        "der::Fields::get::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Fields::opt": [
+      170,
+      [
+        "der::Fields::opt",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Fields::raw": [
+      442,
+      [
+        "der::Fields::raw",
+        "der::Fields::raw::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "der::Fields::raw::closure0": [
+      360,
+      [
+        "der::Fields::raw::closure0",
+        "client::FromDerError::from"
+      ]
+    ],
+    "client::ReqTimes::check_as_reply": [
+      1002,
+      [
+        "client::ReqTimes::check_as_reply",
+        "client::ReqTimes::check_as_reply::closure0",
+        "client::protocol"
+      ]
+    ],
+    "client::ReqTimes::check_as_reply::closure0": [
+      576,
+      [
+        "client::ReqTimes::check_as_reply::closure0",
+        "client::protocol"
+      ]
+    ],
+    "client::derive_key": [
+      877,
+      [
+        "client::derive_key",
+        "keytab_key",
+        "keytab_key::closure2"
+      ]
+    ],
+    "client::derive_key::closure0": [
+      40,
+      [
+        "client::derive_key::closure0"
+      ]
+    ],
+    "client::derive_key::closure1": [
+      288,
+      [
+        "client::derive_key::closure1"
+      ]
+    ],
+    "client::encode_encrypted_data": [
+      730,
+      [
+        "client::encode_encrypted_data",
+        "int",
+        "der::tlv",
+        "encode_len",
+        "encode_len::closure0"
+      ]
+    ],
+    "client::FromDerError::from": [
+      120,
+      [
+        "client::FromDerError::from"
+      ]
+    ],
+    "client::protocol": [
+      344,
+      [
+        "client::protocol"
+      ]
+    ],
+    "client::PrincipalDisplay::fmt": [
+      257,
+      [
+        "client::PrincipalDisplay::fmt",
+        "client::Principal::name"
+      ]
+    ],
+    "client::Principal::new": [
+      285,
+      [
+        "client::Principal::new"
+      ]
+    ],
+    "acceptor::Keytab::keys": [
+      32,
+      [
+        "acceptor::Keytab::keys"
+      ]
+    ],
+    "acceptor::EncType::etype": [
+      16,
+      [
+        "acceptor::EncType::etype"
+      ]
+    ]
+  },
+  "externalCallees": {
+    "encoded_size::sum": [
+      "::try_fold",
+      "core::slice::iter"
+    ],
+    "encoded_size::sum::closure0": [
+      "Option::ok_or",
+      "core::num::checked_add"
+    ],
+    "encoded_size::tlv": [
+      "::branch",
+      "::from_residual",
+      "::try_from",
+      "core::num::div_ceil",
+      "core::num::leading_zeros",
+      "std::result::Result::map_err"
+    ],
+    "encoded_size::tlv::closure0": [],
+    "encoded_size::integer": [
+      "::branch",
+      "::from_residual",
+      "::max",
+      "::try_from",
+      "core::num::div_ceil",
+      "core::num::leading_zeros",
+      "std::result::Result::map_err"
+    ],
+    "encoded_size::integer::closure0": [],
+    "encoded_size::field": [],
+    "application_sequence": [
+      "::branch",
+      "::from_residual"
+    ],
+    "encoded_size::principal": [
+      "",
+      "::branch",
+      "::deref",
+      "::from_residual",
+      "::try_fold",
+      "::try_from",
+      "core::slice::iter",
+      "std::result::Result::map_err"
+    ],
+    "encoded_size::principal::closure0": [
+      "::branch",
+      "::from_residual",
+      "Option::ok_or",
+      "String::len",
+      "core::num::checked_add"
+    ],
+    "encoded_size::principal::closure1": [],
+    "encoded_size::encrypted_data": [
+      "::branch",
+      "::from_residual"
+    ],
+    "authenticator": [
+      "::branch",
+      "::from_residual",
+      "String::len",
+      "encryption_key"
+    ],
+    "ap_req": [
+      "::branch",
+      "::from_residual"
+    ],
+    "fit": [],
+    "request_body": [
+      "::branch",
+      "::from_residual",
+      "String::len"
+    ],
+    "pa_entry": [
+      "::branch",
+      "::from_residual",
+      "::try_from",
+      "std::result::Result::map_err"
+    ],
+    "pa_entry::closure0": [],
+    "kdc_request": [
+      "::branch",
+      "::from_residual"
+    ],
+    "as_request": [
+      "",
+      "::branch",
+      "::from_residual",
+      "core::slice"
+    ],
+    "as_request::closure0": [
+      "::branch",
+      "::from_residual",
+      "Option::ok_or",
+      "Vec::len",
+      "core::num::checked_add"
+    ],
+    "tgs_request": [
+      "::branch",
+      "::from_residual",
+      "Vec::len",
+      "key::Key::bytes",
+      "key::Key::enctype"
+    ],
+    "same_identity": [
+      "::eq"
+    ],
+    "text_shape": [
+      "::any",
+      "core::str::chars",
+      "core::str::is_empty",
+      "core::str::len"
+    ],
+    "principal_shape": [
+      "",
+      "::branch",
+      "::chain",
+      "::deref",
+      "::into_iter",
+      "::next",
+      "Option::ok_or",
+      "Vec::is_empty",
+      "Vec::len",
+      "core::num::checked_add",
+      "core::slice::iter",
+      "core::str::bytes",
+      "core::str::is_ascii",
+      "once"
+    ],
+    "validity": [
+      "Option::unwrap_or",
+      "std::ops::RangeInclusive::contains"
+    ],
+    "checked::Cursor::next": [
+      "",
+      "::branch",
+      "::from",
+      "::index",
+      "::into_iter",
+      "::next",
+      "Option::and_then",
+      "Option::ok_or",
+      "core::num::checked_add",
+      "core::num::checked_mul",
+      "core::slice::get"
+    ],
+    "checked::Cursor::next::closure0": [
+      "::from",
+      "core::num::checked_add"
+    ],
+    "unwrap": [
+      "",
+      "::from_residual",
+      "core::slice::is_empty"
+    ],
+    "fields": [
+      "",
+      "::from",
+      "::from_residual",
+      "Option::is_some_and",
+      "core::slice::is_empty"
+    ],
+    "fields::closure0": [],
+    "required": [
+      "Option::and_then",
+      "Option::ok_or",
+      "core::slice::get"
+    ],
+    "required::closure0": [],
+    "checked::integer": [
+      "::branch",
+      "::from_residual",
+      "::into_iter",
+      "::next",
+      "Option::and_then",
+      "Option::ok_or",
+      "core::num::checked_mul",
+      "core::slice::is_empty"
+    ],
+    "checked::integer::closure0": [
+      "::from",
+      "core::num::checked_add"
+    ],
+    "text": [
+      "",
+      "::branch",
+      "::from_residual",
+      "from_utf8",
+      "std::result::Result::map_err"
+    ],
+    "text::closure0": [],
+    "checked::encrypted_data": [
+      "",
+      "::branch",
+      "::try_from",
+      "std::result::Result::map_err"
+    ],
+    "checked::encrypted_data::closure0": [],
+    "preflight_ticket": [
+      "",
+      "::branch",
+      "::into_iter",
+      "::ne",
+      "::next",
+      "core::slice::is_empty",
+      "from_utf8",
+      "std::ops::RangeInclusive::contains",
+      "std::result::Result::map_err"
+    ],
+    "preflight_ticket::closure0": [],
+    "wire::walk": [
+      "",
+      "::branch",
+      "Option::ok_or",
+      "core::num::checked_add",
+      "core::slice::is_empty"
+    ],
+    "complete": [
+      "core::slice::is_empty"
+    ],
+    "wire::principal": [
+      "",
+      "::branch",
+      "::into_iter",
+      "::ne",
+      "::next",
+      "String::as_bytes",
+      "core::slice::is_empty",
+      "std::ops::RangeInclusive::contains"
+    ],
+    "encrypted": [
+      "",
+      "::branch",
+      "::try_from",
+      "std::result::Result::map_err"
+    ],
+    "encrypted::closure0": [],
+    "enctype_info": [
+      "",
+      "::branch",
+      "::try_from",
+      "core::slice::is_empty",
+      "std::result::Result::map_err"
+    ],
+    "enctype_info::closure0": [],
+    "padata": [
+      "",
+      "::branch",
+      "::index",
+      "Option::is_some",
+      "Option::ok_or",
+      "core::num::checked_add",
+      "core::slice::contains",
+      "core::slice::is_empty"
+    ],
+    "flags": [
+      "::branch",
+      "::from_residual",
+      "::index",
+      "::try_into",
+      "core::num::from_be_bytes",
+      "std::result::Result::map_err"
+    ],
+    "flags::closure0": [],
+    "wire::time": [
+      "",
+      "::all",
+      "::branch",
+      "::index",
+      "core::slice::iter"
+    ],
+    "wire::request": [
+      "",
+      "::branch",
+      "::from",
+      "::ne",
+      "::try_from",
+      "Option::is_some",
+      "core::slice::is_empty",
+      "std::result::Result::map_err"
+    ],
+    "wire::request::closure0": [],
+    "reply": [
+      "",
+      "::branch",
+      "::eq",
+      "::from",
+      "::ne",
+      "::try_from",
+      "core::slice::first",
+      "std::result::Result::map_err"
+    ],
+    "reply::closure0": [],
+    "plain": [
+      "",
+      "::branch",
+      "::into_iter",
+      "::ne",
+      "::next",
+      "::try_from",
+      "Option::is_some",
+      "core::slice::first",
+      "core::slice::is_empty",
+      "std::result::Result::map_err"
+    ],
+    "plain::closure0": [],
+    "client::Principal::krbtgt": [],
+    "client::Principal::name": [
+      "::deref",
+      "std::slice::join"
+    ],
+    "client::Principal::encode_name": [
+      "::collect",
+      "::deref",
+      "::map",
+      "core::slice::iter"
+    ],
+    "client::Principal::encode_name::closure0": [
+      "::deref"
+    ],
+    "client::Principal::decode_name": [
+      "::branch",
+      "::from_residual",
+      "Vec::new",
+      "Vec::push"
+    ],
+    "verify_enc_pa_rep": [
+      "",
+      "::branch",
+      "::deref",
+      "::from_residual",
+      "Option::copied",
+      "Option::unwrap_or",
+      "Vec",
+      "core::slice",
+      "core::slice::first",
+      "key::Key::checksum_type",
+      "key::Key::verify_checksum",
+      "std::slice::to_vec"
+    ],
+    "verify_enc_pa_rep::closure0": [],
+    "verify_enc_pa_rep::closure1": [],
+    "client::KdcClient::keytab_enctypes": [
+      "::collect",
+      "::copied",
+      "::deref",
+      "::filter",
+      "Arguments::new",
+      "Vec::is_empty",
+      "core::fmt::rt::Argument::new_display",
+      "core::slice::iter",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "client::KdcClient::keytab_enctypes::closure0": [
+      "Option::is_some"
+    ],
+    "client::KdcClient::as_times": [
+      "Duration::as_secs",
+      "Option::map",
+      "Option::map_or"
+    ],
+    "client::KdcClient::as_times::closure0": [
+      "Duration::as_secs"
+    ],
+    "client::KdcClient::as_times::closure1": [],
+    "client::KdcClient::as_times::closure2": [
+      "::max",
+      "Duration::as_secs"
+    ],
+    "client::KdcClient::tgs_times": [
+      "Duration::as_secs"
+    ],
+    "client::KdcClient::req_body_with": [
+      "::collect",
+      "::deref",
+      "::map",
+      "Box::new_uninit",
+      "Vec::push",
+      "core::slice::iter",
+      "std::boxed::box_assume_init_into_vec_unsafe",
+      "std::slice::to_vec"
+    ],
+    "client::KdcClient::req_body_with::closure0": [],
+    "keytab_key": [
+      "::filter",
+      "::max_by_key",
+      "Option::and_then",
+      "core::slice::iter"
+    ],
+    "keytab_key::closure0": [
+      "::eq"
+    ],
+    "keytab_key::closure1": [],
+    "keytab_key::closure2": [
+      "::clone",
+      "key::Key::new",
+      "std::result::Result::ok"
+    ],
+    "choose_salt": [
+      "",
+      "::branch",
+      "::deref",
+      "::extend",
+      "::find",
+      "::from_residual",
+      "::into_iter",
+      "Option",
+      "Vec::new",
+      "core::slice",
+      "core::slice::first",
+      "std::result::Result::ok"
+    ],
+    "choose_salt::closure0": [
+      "core::slice::contains"
+    ],
+    "choose_salt::closure1": [],
+    "choose_salt::closure2": [
+      "::clone"
+    ],
+    "parse_etype_info": [
+      "::branch",
+      "::from_residual",
+      "::try_into",
+      "String::into_bytes",
+      "Vec::new",
+      "Vec::push",
+      "std::result::Result::map_err",
+      "std::slice::to_vec"
+    ],
+    "parse_etype_info::closure0": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "random_nonce": [
+      "",
+      "::from_residual",
+      "::try_fill_bytes",
+      "core::num::from_ne_bytes",
+      "std::result::Result"
+    ],
+    "random_nonce::closure0": [
+      "::into"
+    ],
+    "encode_pa_data": [
+      "",
+      "::deref",
+      "core::slice"
+    ],
+    "encode_pa_data::closure0": [
+      "::deref"
+    ],
+    "encode_kdc_req": [
+      "::deref",
+      "Box::new_uninit",
+      "Vec::push",
+      "core::slice",
+      "std::boxed::box_assume_init_into_vec_unsafe"
+    ],
+    "encode_enc_timestamp": [
+      "::branch",
+      "::deref",
+      "::from_residual",
+      "key::Key::encrypt",
+      "key::Key::enctype"
+    ],
+    "encode_authenticator": [
+      "::deref",
+      "Box::new_uninit",
+      "Vec::push",
+      "encode_key",
+      "std::boxed::box_assume_init_into_vec_unsafe"
+    ],
+    "encode_ap_req": [
+      "std::slice::to_vec"
+    ],
+    "decode_key": [
+      "::branch",
+      "::from_residual",
+      "key::Key::new",
+      "std::slice::to_vec"
+    ],
+    "decode_encrypted_data": [
+      "",
+      "::branch",
+      "std::slice::to_vec"
+    ],
+    "client::KrbError::parse": [
+      "::branch",
+      "::from_residual",
+      "Option::map",
+      "Option::transpose"
+    ],
+    "client::KrbError::parse::closure0": [],
+    "client::KrbError::parse::closure1": [
+      "std::result::Result::map"
+    ],
+    "client::KrbError::into_error": [],
+    "client::KrbError::method_data": [
+      "",
+      "::branch",
+      "::deref",
+      "Vec"
+    ],
+    "parse_pa_data": [
+      "",
+      "::branch",
+      "Vec",
+      "std::slice::to_vec"
+    ],
+    "client::parse_reply": [
+      "",
+      "::branch",
+      "::deref",
+      "::from_residual",
+      "Arguments::new",
+      "Vec",
+      "core::fmt::rt::Argument::new_lower_hex",
+      "core::slice::first",
+      "must_use",
+      "std::fmt::format",
+      "std::slice::to_vec"
+    ],
+    "client::KdcRep::into_credentials": [
+      "::branch",
+      "::from_residual",
+      "Option::map",
+      "Option::transpose",
+      "core::slice::first"
+    ],
+    "client::KdcRep::into_credentials::closure0": [],
+    "client::KdcRep::into_credentials::closure1": [],
+    "err": [
+      "::into"
+    ],
+    "der::app": [],
+    "ctx": [],
+    "encode_len": [
+      "::count",
+      "::index",
+      "::take_while",
+      "Vec::extend_from_slice",
+      "Vec::push",
+      "core::num::to_be_bytes",
+      "core::slice::iter"
+    ],
+    "encode_len::closure0": [],
+    "der::tlv": [
+      "Vec::extend_from_slice",
+      "Vec::push",
+      "Vec::with_capacity"
+    ],
+    "cons": [
+      "::deref",
+      "std::slice::concat"
+    ],
+    "seq": [],
+    "der::field": [
+      "::deref"
+    ],
+    "int": [
+      "::index",
+      "core::num::to_be_bytes"
+    ],
+    "octets": [],
+    "general_string": [
+      "core::str::as_bytes"
+    ],
+    "der::time": [
+      "::to_string",
+      "DateTime::format",
+      "DateTime::from_timestamp",
+      "Option::unwrap_or_default",
+      "String::as_bytes"
+    ],
+    "flags32": [
+      "::deref",
+      "Box::new_uninit",
+      "Vec::extend_from_slice",
+      "core::num::to_be_bytes",
+      "std::boxed::box_assume_init_into_vec_unsafe"
+    ],
+    "der::Reader::new": [],
+    "der::Reader::is_empty": [
+      "core::slice::is_empty"
+    ],
+    "der::Reader::next": [
+      "::fold",
+      "::index",
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "core::fmt::rt::Argument::new_lower_hex",
+      "core::slice::iter",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Reader::next::closure0": [],
+    "der::Reader::expect": [
+      "",
+      "::from_residual",
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_lower_hex",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Reader::int": [
+      "::branch",
+      "::from_residual",
+      "::into_iter",
+      "::next",
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "core::slice::is_empty",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Reader::i32": [
+      "::branch",
+      "::from_residual",
+      "::try_from",
+      "std::result::Result::map_err"
+    ],
+    "der::Reader::i32::closure0": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Reader::u32": [
+      "::branch",
+      "::from_residual",
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format",
+      "std::ops::RangeInclusive::contains"
+    ],
+    "der::Reader::octets": [],
+    "der::Reader::string": [
+      "::branch",
+      "::from_residual",
+      "String::from_utf8",
+      "std::result::Result::map_err",
+      "std::slice::to_vec"
+    ],
+    "der::Reader::string::closure0": [
+      "::into"
+    ],
+    "der::Reader::time": [
+      "::branch",
+      "::from_residual",
+      "NaiveDateTime::parse_from_str",
+      "from_utf8",
+      "std::result::Result::map",
+      "std::result::Result::map_err"
+    ],
+    "der::Reader::time::closure0": [
+      "::into"
+    ],
+    "der::Reader::time::closure1": [
+      "DateTime::timestamp",
+      "NaiveDateTime::and_utc"
+    ],
+    "der::Reader::time::closure2": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_debug",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Reader::flags32": [
+      "::branch",
+      "::enumerate",
+      "::from_residual",
+      "::index",
+      "::into_iter",
+      "::next",
+      "::take",
+      "core::num::from_be_bytes",
+      "core::slice::is_empty",
+      "core::slice::iter"
+    ],
+    "der::Reader::seq": [
+      "::branch",
+      "::from_residual"
+    ],
+    "der::Fields::parse": [
+      "",
+      "::from_residual",
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "core::fmt::rt::Argument::new_lower_hex",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Fields::parse_tagged": [
+      "::branch",
+      "::from_residual",
+      "std::result::Result::map_err"
+    ],
+    "der::Fields::parse_tagged::closure0": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Fields::get": [
+      "Option::map",
+      "Option::ok_or_else"
+    ],
+    "der::Fields::get::closure0": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "der::Fields::opt": [
+      "Option::map"
+    ],
+    "der::Fields::raw": [
+      "Option::ok_or_else"
+    ],
+    "der::Fields::raw::closure0": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "client::ReqTimes::check_as_reply": [
+      "",
+      "::ne",
+      "Option::is_some",
+      "Option::or"
+    ],
+    "client::ReqTimes::check_as_reply::closure0": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "client::derive_key": [
+      "::branch",
+      "::clone",
+      "::deref",
+      "::from_residual",
+      "::into",
+      "Option::ok_or_else",
+      "Option::unwrap_or_else",
+      "key::Key::from_password"
+    ],
+    "client::derive_key::closure0": [
+      "client::Principal::default_salt"
+    ],
+    "client::derive_key::closure1": [
+      "Arguments::new",
+      "core::fmt::rt::Argument::new_display",
+      "must_use",
+      "std::fmt::format"
+    ],
+    "client::encode_encrypted_data": [],
+    "client::FromDerError::from": [],
+    "client::protocol": [
+      "::into"
+    ],
+    "client::PrincipalDisplay::fmt": [
+      "Arguments::new",
+      "Formatter::write_fmt",
+      "core::fmt::rt::Argument::new_display"
+    ],
+    "client::Principal::new": [],
+    "acceptor::Keytab::keys": [],
+    "acceptor::EncType::etype": []
+  }
+}

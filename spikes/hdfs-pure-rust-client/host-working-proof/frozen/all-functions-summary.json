@@ -1,0 +1,46 @@
+{
+  "sources": [
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider-unshared.ll",
+      "sha256": "cb776d4d4e577b6d193da0eaf1f0590f8b07096c2e86845a9a86a7a4c697b4d1",
+      "bytes": 67045707
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/concrete-unshared.ll",
+      "sha256": "a79a876f3cb3d454a45a65fe556d57c7e313f0cd92bb75cab633ebddedbacce0",
+      "bytes": 19148416
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-alloc-0.bc",
+      "sha256": "fa30ffc5699306e3273394455e077b56fe0f2200339654de465bf5c3e5ea4a73",
+      "bytes": 421312
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-core-0.bc",
+      "sha256": "500ffcd645a6cbc0fc3e7c00f17bce449a4f74cf385469e7a769c452dfcf7313",
+      "bytes": 1419120
+    }
+  ],
+  "definitions": 10063,
+  "aggregateCharge": 7300460,
+  "allocationBackingBytes": 1927667,
+  "maxSSABytes": 64,
+  "perModule": {
+    "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider-unshared.ll": {
+      "definitions": 7506,
+      "charge": 5333601
+    },
+    "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/concrete-unshared.ll": {
+      "definitions": 1821,
+      "charge": 1484985
+    },
+    "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-alloc-0.bc": {
+      "definitions": 116,
+      "charge": 85025
+    },
+    "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-core-0.bc": {
+      "definitions": 620,
+      "charge": 396849
+    }
+  }
+}

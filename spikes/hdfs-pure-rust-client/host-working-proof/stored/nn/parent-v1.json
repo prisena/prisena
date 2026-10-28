@@ -1,0 +1,16 @@
+{
+  "handoffSha256": "64601076f5ed469ebc07c217a59ba06057d1eebb29028513317edf3a3dfaecd5",
+  "inventorySha256": "7ae23662cc800ee12d6cf74655794198e8786ab1ba97a3b8af969b06f77e8bd6",
+  "reviewReports": [
+    {
+      "path": "/private/tmp/prisena-hdfs-nn-lifetime-review-20261028.md",
+      "sha256": "bf29be1b2e13df783753f7a750e5e6d5969a51f3a2ef3ae9af007977b0cee117"
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-nn-protocol-review-20261028.md",
+      "sha256": "6e3663f28f394059a088f53154555883bc2be55b827b71c6dca8cc2077edea24"
+    }
+  ],
+  "root": "/private/tmp/prisena-hdfs-nn-application-draft-20261028",
+  "schema": "prisena-hdfs-nn-v2-parent-v1"
+}

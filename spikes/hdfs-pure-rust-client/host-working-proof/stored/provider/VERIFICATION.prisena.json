@@ -1,0 +1,23 @@
+{
+  "schema": "prisena-krb5-host-working-source-verification-v1",
+  "date": "2026-10-29",
+  "parentInventorySha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab",
+  "parentPatchSha256": "7957d8ee29702dadfc64f0ca35ef670c1e0cf9be5fbb27ca37cd85758fac1520",
+  "refreshedFinalBoundSha256": "5b4738a4e63eb911fd33a5e582c08f5936dfd503c0c9a7409bfc52a4d34e7aa8",
+  "refreshedSourceIndexSha256": "68c7452f199beb28d3a0b7a769f36035d1461d62cc7b0160e421c6b8f15cefdf",
+  "refreshedFinalSourceIndexSha256": "d12607e11ca121daa83baa8a83352b738660e4700e1b6491dc901302c27f75bd",
+  "sourceAndCodegenScope": "Exact frozen macOS Apple Silicon numeric Host/KdcIo/v2 ledger source; production shipping and diagnostic emission are distinct.",
+  "workingUpperBytes": 10463377,
+  "workingQuoteBytes": 10485760,
+  "originalTotalBytes": 16777216,
+  "installedSourceAndRuntimeRecord": "docs/research/hdfs-kerberos-owner-budget-verification-20261029.md",
+  "notRun": [
+    "upstream tests/examples",
+    "authentication",
+    "network",
+    "Docker client",
+    "native application",
+    "stopped fault/replay/tamper/stress/sanitizer"
+  ],
+  "sourceVerifier": "Run verify-source.py against the exact original archive; actual result is recorded by the owning application gate."
+}

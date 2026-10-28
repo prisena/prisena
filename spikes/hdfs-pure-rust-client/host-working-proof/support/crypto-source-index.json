@@ -1,0 +1,240 @@
+[
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cipher-0.5.2/src/block/ctx.rs",
+    "sha256": "c5e8e1599e0393b41ee601b9beedac2b1814d5d7800f046b991244c316ce7e93",
+    "view": "production/cipher-0.5.2/src/block/ctx.rs",
+    "viewSha256": "d0a7138d2feb804565976096654755466f99bcbd0fa7510b8d6ce32beba70426",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/format/scan.rs",
+    "sha256": "100da6368c449f45b26c44ffe29892d91f814a3bc98ed0cd1c3679e2852b7b56",
+    "view": "production/chrono-0.4.45/src/format/scan.rs",
+    "viewSha256": "6bdd59e7c8e440d05dd73340a6ae3291c49ddd74b40d67e7d7efcc31067819e2",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 353,
+        "lastLine": 432,
+        "bytes": 2772
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/naive/internals.rs",
+    "sha256": "6586264f7b20794b659716c1426da9ef999d6f0f62b1222378365cf9055b1d53",
+    "view": "production/chrono-0.4.45/src/naive/internals.rs",
+    "viewSha256": "af30e07adc4382407b758f2a0b541d83a72fefeea87ea078066eb81b3d5d033d",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 360,
+        "lastLine": 364,
+        "bytes": 115
+      },
+      {
+        "firstLine": 381,
+        "lastLine": 591,
+        "bytes": 8196
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/naive/time/mod.rs",
+    "sha256": "dad88f7e02c3a552e135a2c7a843d71a86696d29e48808988b2df6c8210d2672",
+    "view": "production/chrono-0.4.45/src/naive/time/mod.rs",
+    "viewSha256": "fea48f72aa8d98c4a54758cab30c90ed08749e8f388ec1fe4d36bdb9dccff3f8",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 27,
+        "lastLine": 28,
+        "bytes": 23
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/inout-0.2.5/src/inout_buf.rs",
+    "sha256": "b17690758395eefefff4d8d4f5016113bf5e6661b1f156b727e66ca7f1dfc29e",
+    "view": "production/inout-0.2.5/src/inout_buf.rs",
+    "viewSha256": "d8d5210f8ce193cb53f3680fd844c99686746fdc5e0722baa5e0b00b69bdd966",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/inout-0.2.5/src/inout.rs",
+    "sha256": "dc08285321ab5c1a541e3b8f031612efce500d6d393a35e9f30f23c69afb1646",
+    "view": "production/inout-0.2.5/src/inout.rs",
+    "viewSha256": "8841cd7d9583ac84ca7049688e8e53060d200a3bb2a34d0b092a0b13d41297a7",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/naive/mod.rs",
+    "sha256": "e8926dd7aaeb85597ca552fe19ba911880b52972a8429fdb304cc68f33c8ae83",
+    "view": "production/chrono-0.4.45/src/naive/mod.rs",
+    "viewSha256": "abfba7ab6a5181529fca0bbc207c2b01c2d9f377fe30bdf92086217df557a95b",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 254,
+        "lastLine": 340,
+        "bytes": 3198
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/naive/isoweek.rs",
+    "sha256": "24073861ba94371490f178c0636b063689616199e9216b469c8158c3ccfc278f",
+    "view": "production/chrono-0.4.45/src/naive/isoweek.rs",
+    "viewSha256": "fa960c6c5a62b3ec27cdbb4248a7d140d5c512ed39c93b891f89a200738ea0f9",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 178,
+        "lastLine": 248,
+        "bytes": 2461
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/weekday.rs",
+    "sha256": "7db31835c30067cf5b1aa9e6e75f4c9da36bfeb07a549139d94ff24c828b2ea5",
+    "view": "production/chrono-0.4.45/src/weekday.rs",
+    "viewSha256": "e3c52524c88627e4240641120646d522e9803b9ae7ae046576c9dd283ca080a2",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 311,
+        "lastLine": 419,
+        "bytes": 3786
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/chrono-0.4.45/src/traits.rs",
+    "sha256": "40386bdfe14fdcc04c43f3fb0399624cc054dfe569e2f8136d282920824f3fce",
+    "view": "production/chrono-0.4.45/src/traits.rs",
+    "viewSha256": "61ffe8782595a81273e75ec95c18df4c7776934d5602ea254b3736b06ca7250b",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 346,
+        "lastLine": 409,
+        "bytes": 2904
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hybrid-array-0.4.13/src/from_fn.rs",
+    "sha256": "cf11be519345075a4ba89867f1baef8721d6bc2af8f05bdb558f62e72f9400dc",
+    "view": "production/hybrid-array-0.4.13/src/from_fn.rs",
+    "viewSha256": "bd7cc8a44477cd10984777d7d8c31149a4dde28f5518ca5a70fcef663b01e92c",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/os.rs",
+    "sha256": "47849479e19c43dd01259eb14be7b4daf8474d23567dc32a1547c10b108b7069",
+    "view": "production/rand_core-0.6.4/src/os.rs",
+    "viewSha256": "891ce04e5115f5a4bc82c828a6effadc540df0d9af7ac44c48ca009ffcb609bf",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 73,
+        "lastLine": 79,
+        "bytes": 130
+      },
+      {
+        "firstLine": 81,
+        "lastLine": 85,
+        "bytes": 104
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/error.rs",
+    "sha256": "c34af905a9ffbae65970f508a9e74480b56747128d05ad350475150898fc6452",
+    "view": "production/rand_core-0.6.4/src/error.rs",
+    "viewSha256": "ee671223165d247c2348397ff4e9aea40af40be543bcca06194c07ab7d4fcc1d",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 219,
+        "lastLine": 228,
+        "bytes": 333
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/lib.rs",
+    "sha256": "50dbe3913bc42b354bfedd773b54540d569215cc4615140f549fd6be7266f24d",
+    "view": "production/getrandom-0.2.17/src/lib.rs",
+    "viewSha256": "3e47f18a635acf494411b757f99fb67cc62201f1d4a0fbc16763d95064e30f48",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/linux_android.rs",
+    "sha256": "92c71e68adcb9bc4ee39e6b2db730e06af1e0c8db0389712b5ea8a1d86991277",
+    "view": "production/getrandom-0.2.17/src/linux_android.rs",
+    "viewSha256": "aaca7550b3a7207f180b47555a736b5c193a1d26b2e25a08223b162f8938e463",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/linux_android_with_fallback.rs",
+    "sha256": "620577d889d92916aeed62ac0e4f711725fddb7e7bb331f02474160104354e8e",
+    "view": "production/getrandom-0.2.17/src/linux_android_with_fallback.rs",
+    "viewSha256": "68adffd80dd499f85e84c9f46a516f6958abeed49e5bd2934b85fbd1dededf75",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/util_libc.rs",
+    "sha256": "39fddfc06948dbd65c4dc696f71d32cf158c5ca91632afa78cbc4c22e0192502",
+    "view": "production/getrandom-0.2.17/src/util_libc.rs",
+    "viewSha256": "843d1d2d0df8ecb4150ec1f29deec3faf9b37cb528a98b472fbed337b33ec49a",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/getentropy.rs",
+    "sha256": "5beb52344a9b71c75426bbc56eb989f5fcb81642772737d52e92578b315615a1",
+    "view": "production/getrandom-0.2.17/src/getentropy.rs",
+    "viewSha256": "f33cbf65be9e483a722ced1a6cfa0030c5c812f17d53cf0dcdf8b96cdaeb310c",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/use_file.rs",
+    "sha256": "9a743fbf324120cfb4fd23c925f6b756edb3898f269654bc50dc5a73d6329266",
+    "view": "production/getrandom-0.2.17/src/use_file.rs",
+    "viewSha256": "289df7680a297a1b3fba5970b37fd715ee033eda186e0631c6f0a9ea6f9d0c76",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/lazy.rs",
+    "sha256": "21764d7cffe5177a331ec37758cc550c6e3be8c5f6fdfb7606053dafbe6a994b",
+    "view": "production/getrandom-0.2.17/src/lazy.rs",
+    "viewSha256": "52d8fadfe858dc652730c191f57243df869ed63cc3713cacafc2898b68c4f37d",
+    "excludedTestItemRanges": [],
+    "matchesSelectedImmutableArchive": true
+  },
+  {
+    "path": "/Users/xunixhuang/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.2.17/src/error.rs",
+    "sha256": "ab5b82ddb8304e8ad75d905d7dc5ba8deec92096930e81e87d7a28f3da382dee",
+    "view": "production/getrandom-0.2.17/src/error.rs",
+    "viewSha256": "98a378bace4fd592f7ef02f158b23b858aa58fa04ffdff0d833191f378bd5720",
+    "excludedTestItemRanges": [
+      {
+        "firstLine": 179,
+        "lastLine": 189,
+        "bytes": 214
+      }
+    ],
+    "matchesSelectedImmutableArchive": true
+  }
+]

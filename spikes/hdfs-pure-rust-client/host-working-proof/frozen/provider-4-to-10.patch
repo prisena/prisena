@@ -1,0 +1,11 @@
+--- a/src/client/host.rs
++++ b/src/client/host.rs
+@@ -30,7 +30,7 @@
+ /// additional obligations inside the caller's unchanged 16 MiB Kerberos owner.
+ /// Caller-owned reply payloads, IO/control metadata and raw keytab/config aliases
+ /// retain their own original payments. This is not allocator usable size or RSS.
+-pub const WORKING_RESERVATION_BYTES: usize = 4 * 1024 * 1024;
++pub const WORKING_RESERVATION_BYTES: usize = 10 * 1024 * 1024;
+ const MAX_RUN_LAYOUT_BYTES: usize = 8 * 1024;
+ const MAX_PAYMENT_LAYOUT_BYTES: usize = 1024;
+ const MAX_REPLY_LAYOUT_BYTES: usize = 4 * 1024;

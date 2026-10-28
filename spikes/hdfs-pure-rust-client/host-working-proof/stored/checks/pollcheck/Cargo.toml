@@ -1,0 +1,7 @@
+[package]
+name="hdfs-concrete-poll-codegen-check"
+version="0.0.0"
+edition="2024"
+publish=false
+[dependencies]
+prisena-core={path="../core"}

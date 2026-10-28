@@ -1,0 +1,60 @@
+{
+  "status": "refreshed complete source/layout bound for frozen macOS Apple Silicon actual Host/KdcIo/v2 ledger plus final v3 provider lint corrections; not source-inventory or runtime acceptance",
+  "components": {
+    "five_production_modules_fixed": 8364190,
+    "complete_retained_heap_and_wrapper_rows": 1766705,
+    "previous_provider_MIR_conservative_overlap": 17103,
+    "external_crypto_chrono_fixed": 31488,
+    "final_v2_ledger_zeroize_std_supplement": 255501,
+    "wire_walk_additional_17_frames": 30362,
+    "getrandom_error_box_backing": 4,
+    "two_additional_selected_formatter_T4_subtrees": 8192
+  },
+  "workingUpperBytes": 10473545,
+  "workingQuoteBytes": 10485760,
+  "workingRoundingHeadroomBytes": 12215,
+  "completeProductionFunctionDefinitions": 11413,
+  "unknownTypesOrDynamicAllocas": [],
+  "actualRunFutureBytes": 3584,
+  "actualRunFutureAlignment": 8,
+  "actualPermitBytes": 96,
+  "actualReplyBytes": 120,
+  "actualRootInnerBytes": 216,
+  "actualOperationInnerBytes": 456,
+  "wireMaxDepth": 16,
+  "wireMaxSimultaneousFrames": 18,
+  "max65OutputsBytes": 5326880,
+  "max65MemberBackingBytes": 133120,
+  "ownerSubtotalBytes": 15945760,
+  "unchangedKerberosOwnerTotalBytes": 16777216,
+  "remainingForActualSeparatelyPaidCallerOwnersBytes": 831456,
+  "sourceModules": [
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider-unshared.ll",
+      "sha256": "cb776d4d4e577b6d193da0eaf1f0590f8b07096c2e86845a9a86a7a4c697b4d1",
+      "bytes": 67045707
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/concrete-unshared.ll",
+      "sha256": "a79a876f3cb3d454a45a65fe556d57c7e313f0cd92bb75cab633ebddedbacce0",
+      "bytes": 19148416
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-alloc-0.bc",
+      "sha256": "fa30ffc5699306e3273394455e077b56fe0f2200339654de465bf5c3e5ea4a73",
+      "bytes": 421312
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-core-0.bc",
+      "sha256": "500ffcd645a6cbc0fc3e7c00f17bce449a4f74cf385469e7a769c452dfcf7313",
+      "bytes": 1419120
+    },
+    {
+      "path": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/sysroot-std-0.bc",
+      "sha256": "741b5e0efea819b5e262003e9531ef0f6ce2ea4f9f626b2b7b06f76c171058b4",
+      "bytes": 5138896
+    }
+  ],
+  "old203704PollMIRNotDoubleAdded": true,
+  "testsAuthenticationNetworkOrCandidateRuntimeExecuted": false
+}

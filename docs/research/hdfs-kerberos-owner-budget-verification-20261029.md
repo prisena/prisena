@@ -52,6 +52,13 @@ whole-app RSS, Linux layout or arbitrary framework/callback behavior. Source
 changes require renewed checks; neither a numeric margin nor a type gate
 replaces them. Original/fresh output/caller owners remain simultaneously paid.
 
+The [reviewable proof package](../../spikes/hdfs-pure-rust-client/host-working-proof/README.md)
+preserves the actual source/receipt indices, complete function/object tables,
+retained arithmetic, original compiler records and lossless census data without
+shipping large LLVM artifacts or a second provider library. Source-only static
+verification and exact 239-input reconstruction passed. Its opt-in compiler
+replay entry was only syntax/help checked during packaging, not rerun.
+
 The renewed final source study is indexed locally at
 `/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029`. Its FINAL_BOUND SHA256
 is `97bc62ec8994c106fd601f060ab618c323e3dea8e2234ca36726c30545c11b72`;

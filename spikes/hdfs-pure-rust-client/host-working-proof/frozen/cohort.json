@@ -1,0 +1,13 @@
+{
+  "registryPackages": 529,
+  "registryIdentitiesAndChecksumsMatchCurrentApp": true,
+  "mismatches": [],
+  "currentAppLockSha256": "2be1f7662090f4149ab4214a2722faea65fbf3c84e2a45544c69d0b9e1ccc90f",
+  "originalCopiedLockExactlyUnchanged": true,
+  "copiedLockSha256": "e3c4395757b8987768d08d5c7a2ac3a4415c62bee78df324a70d37d1693a5067",
+  "rustcVersionVerbose": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8\n",
+  "freeAtFinalization": 24616960000,
+  "gitPackages": 1,
+  "externalPackages": 530,
+  "allExternalIdentitiesSourcesAndChecksumsMatchCurrentApp": true
+}
