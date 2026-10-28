@@ -6,6 +6,8 @@
 pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
+/// Original in-process HDFS resource and spending ownership; no IO authority.
+pub mod hdfs_account;
 /// Validated, non-secret HDFS settings adapters.
 pub mod hdfs_settings;
 mod host;
