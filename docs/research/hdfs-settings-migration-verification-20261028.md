@@ -108,3 +108,19 @@ No startup-performance conclusion is claimed. Native keytab/vault transactions,
 actual HDFS transport, Reader confinement/funding/final fences, remote Parquet
 Open/Preview/SQL, adverse authentication qualification and release distribution
 remain separate unfinished stages. No stopped authentication workload resumed.
+
+## Later main integration
+
+Commit `361d043c46793f90b04975319666b01d5a1a4910` integrates main
+`6f2b5078` (Paimon held-footer pages and page-read CSS). Only CHANGELOG conflicted;
+both independent entries were retained. The HDFS contract/core/Tauri, connection
+UI/API/wire and Parquet native source are byte-identical to the accepted settings
+source. All 823 lock package identities remain; the only additional lock edge
+is main's Paimon → existing shared footer leaf.
+
+The integrated source passes 3,046 workspace Rust tests (32 ignored), strict
+all-target Clippy, frontend build, 2,455 Bun tests / 40,063 assertions, wire and
+plugin generation checks, both Host target graphs, formatting and diff checks.
+The 22-selection and actual native observations above retain their original
+source/artifact bindings; they are not relabelled as rerun on this integration.
+The main additions introduce no new HDFS access or credential behavior.
