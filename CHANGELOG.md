@@ -6,16 +6,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Verify a separately frozen pure Rust HDFS directory normal cohort after the
+  selected caller-account correction. Genuine authentication, zero-RPC Check,
+  bounded listing and original payment/owned Docker retirement pass with the
+  existing caps. Earlier successful evidence and its classification gap remain
+  preserved; complete native memory, Host/Reader and app activation remain open.
+
 - Charge explicit HDFS caller Rust authentication owners and the dedicated KDC
   controller to the original 16 MiB Kerberos dimension as well as the same
   Job/aggregate account. The operation and aggregate caps remain unchanged; a
-  corrected normal caller and native source qualification remain separate gates.
+  new exact-source normal component exercises the selected caller payments;
+  complete native source/cohort qualification remains a separate gate.
 
 - Record a real pure Rust HDFS directory normal cohort using the installed NN
   library and original Core account. Check and directory listing, protected IO,
   owner retirement and owned Docker cleanup pass; a subsequently identified
-  caller-allocation classification gap remains explicit and requires a new
-  corrected cohort. Application HDFS actions remain disabled.
+  caller-allocation classification gap remains explicit in that historical
+  cohort. A later corrected cohort is recorded separately; application HDFS
+  actions remain disabled.
 
 - Install the native Host HDFS singleton resource account as an internal Core foundation, with owning permits and retained nonrefundable spending. No business IO or Reader caller is enabled; producer retirement, cross-role funding and native acceptance remain pending.
 

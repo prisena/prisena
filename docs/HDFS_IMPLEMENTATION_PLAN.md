@@ -52,12 +52,16 @@ creating one ledger per process or treating a wire budget as payment is not
 cross-role accounting. Its current operation deadline is at most 15 seconds;
 full reading-Job lifecycle remains subsequent source/implementation work.
 
-The [new directory normal cohort](research/hdfs-nn-directory-normal-verification-20261029.md)
-now executes the installed NN leaf and exact Core account source with genuine
-Rust authentication, zero-RPC Check and two directory RPCs. Its finite normal
-retirement passes; a later caller-classification audit found a Kerberos
-subcounter gap, which must be corrected and verified separately. Native
-registry/vault/Root/Reader/application activation remains unfinished.
+The [original directory normal cohort](research/hdfs-nn-directory-normal-verification-20261029.md)
+remains passed history with its subsequently discovered selected caller counter
+gap. The separately frozen
+[caller-classification-b normal cohort](research/hdfs-nn-directory-caller-b-normal-verification-20261029.md)
+now passes genuine Rust authentication, zero-RPC Check, two directory RPCs and
+selected-payment retirement using the corrected Core account/caller. Its new
+source, binary, full public receipts and independent pre-build review are
+preserved separately. Original caps remain unchanged. This exercises selected
+caller admissions; complete NN/native classification, new macOS codegen/cohort,
+registry/vault/Root/Reader and application activation remain unfinished.
 
 ## Destination and standing choices
 

@@ -1,5 +1,11 @@
 # Pure Rust HDFS directory normal verification — 2026-10-29
 
+> Historical 7a9f source/normal record. The later
+> [caller-classification-b cohort](hdfs-nn-directory-caller-b-normal-verification-20261029.md)
+> separately freezes and passes the corrected selected caller admissions. This
+> original body and its counter finding remain preserved; its results are not
+> relabelled as the new source or complete native qualification.
+
 The exact-source normal Linux component now completes authentication, native
 NameNode Check and one bounded directory listing using the installed auth/NN
 leaves and the real Core account source. It does not enable application HDFS

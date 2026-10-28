@@ -128,10 +128,16 @@ The earlier normal directory cohort remains finite passed history: its selected
 whole-operation peak was below 16 MiB, but raw keytab/reply/config/control/IO
 quotes did not enter its Kerberos counter. That counter therefore did not verify
 the documented caller-inclusive 16 MiB classification or future refusal boundary.
-The corrected caller and any later normal run need their own immutable identities;
-no earlier result is erased or automatically inherited. Further NN Control/frame
-workspace classification and opaque platform/allocator completeness remain part
-of the full native source-map gate.
+The separately frozen
+[caller-classification-b cohort](research/hdfs-nn-directory-caller-b-normal-verification-20261029.md)
+now passes one actual valid normal authentication/Check/directory execution with
+its own new source and binary. The selected Kerberos counter peak is 10,840,096
+bytes; complete selected operation peak is 15,298,448 bytes. Actual operation
+control and original Linux aggregate baseline 0 return after the owners finish.
+No earlier result is erased or inherited. This exercises the selected caller
+admission routes; it does not qualify complete future refusal, native memory
+or source classification. Further NN Control/frame/GSS scratch mapping and
+opaque platform/allocator completeness remain full native source-map gates.
 
 Public module visibility keeps unused business-entry methods available without
 a broad dead-code lint exception. Core adds only the actual NN and checked-provider Host dependencies;
@@ -148,8 +154,9 @@ The caller-classification b source (`a250f7e751b760432cf56347522130b779ea753958d
 passes actual installed Core production-library `check`, strict Clippy and workspace
 rustfmt on Rust 1.98.1. Independent review found no P1/P2 issue in the two new
 wrappers and the dedicated KdcAllowance field correction. No test/authentication
-execution is implied by those checks; the corrected normal caller requires its
-own new source-bound run.
+execution is implied by those production checks. The separately recorded
+corrected Linux normal run above is a new exact-source component result, not
+native application qualification.
 
 The [installation verification](research/hdfs-account-install-verification-20261029.md)
 records production compile/lint/graph checks separately from all unexecuted
