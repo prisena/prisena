@@ -75,3 +75,6 @@ third_party/krb5/history/*/checked-client.patch whitespace=-blank-at-eol
 third_party/krb5/testdata/ccache/mit-v*.klist whitespace=-blank-at-eol
 spikes/hdfs-pure-rust-client/checked-host/evidence/provider-*/checked-client.patch whitespace=-blank-at-eol
 spikes/hdfs-pure-rust-client/checked-host/evidence/*-client-from-v5.patch whitespace=-blank-at-eol,-blank-at-eof
+
+# Preserve exact bounded-kernel adaptation context, including blank context lines.
+crates/prisena-hdfs-file-observation/kernel-adaptation.patch whitespace=-blank-at-eol

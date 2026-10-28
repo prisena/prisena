@@ -1,0 +1,36 @@
+{
+  "schema": "prisena-hdfs-file-observation-source-v1",
+  "candidateInventorySha256": "6ad8428e924d5f2c86e411e0d507eca15989dc65292b6605df1ea4ab2207943a",
+  "candidateHandoffSha256": "dff2e915c6f69c919717113dfdda43031b63e09e568992fa75268d13a9b0c218",
+  "independentReviewSha256": "354d98912f4501cb9612a43c2b310f86109e31c715e62ae9673f08bc6a7b0679",
+  "installedProductionFiles": {
+    "src/lib.rs": {
+      "bytes": 2869,
+      "sha256": "0e847d6bb5951e793b182ad0993e82b2b7ee007dd4b3f561ffaef6e17d8685a9"
+    },
+    "src/observation.rs": {
+      "bytes": 20535,
+      "sha256": "67be2c97d0bc51f92e9e11d806ad60431c1cb12719510a5d08e0c934226dd38c"
+    },
+    "src/request.rs": {
+      "bytes": 2477,
+      "sha256": "3ca52d308bc796fa3ef1e4b269e5deda853ab5b056bbe5864b2d14c6f086e4b6"
+    },
+    "src/storage.rs": {
+      "bytes": 5945,
+      "sha256": "1fb8c48fc40eedf75e854541e95c6eb02d26cea3b8a8de66cb62a5a37a0f3d23"
+    },
+    "src/wire/mod.rs": {
+      "bytes": 26020,
+      "sha256": "7158501e8e9b32d782945211de783b5e6ea7483848adb8db63b592e36ffd5c22"
+    },
+    "src/wire/shape.rs": {
+      "bytes": 27596,
+      "sha256": "9c9d1ade00084f98355cdf1e8f1df046a8b6712ac436fc84f019ac94fbbf816d"
+    }
+  },
+  "manifestAdaptation": "Use the frozen production.Cargo.toml with repository-relative dependencies; standalone TMP manifests/locks/checks are not installed.",
+  "runtimeAcceptance": false,
+  "candidateProvenanceSha256": "5293efc1758a59e335b2ad097d97b45ea1b6f9180d22a00f2bd74dc140c15f01",
+  "provenanceAdaptation": "Only machine-local origin locations normalized; source hashes retained."
+}

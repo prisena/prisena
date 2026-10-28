@@ -5539,6 +5539,22 @@ name = "prisena-hdfs-contract"
 version = "0.1.0"
 
 [[package]]
+name = "prisena-hdfs-file-observation"
+version = "0.1.0"
+dependencies = [
+ "prisena-hdfs-contract",
+ "zeroize",
+]
+
+[[package]]
+name = "prisena-hdfs-mapped-storage"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "prisena-hdfs-file-observation",
+]
+
+[[package]]
 name = "prisena-hudi"
 version = "0.1.0"
 dependencies = [

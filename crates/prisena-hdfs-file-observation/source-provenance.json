@@ -1,0 +1,100 @@
+{
+  "scope": "Complete source identities only; no runtime or app adoption evidence.",
+  "repository": "prisena/prisena",
+  "repository_head": "c8a1e06e5862727129e65c3587e3f5af5d01460b",
+  "original_kernel": [
+    {
+      "path": "spikes/hdfs-source-kernel/src/lib.rs",
+      "bytes": 23707,
+      "sha256": "34ce3a9530a84d2cbae4adbd50c020ac33b6072a0117ecb03aa5317e81515754"
+    },
+    {
+      "path": "spikes/hdfs-source-kernel/src/shape.rs",
+      "bytes": 26558,
+      "sha256": "621e9a19fc1a709c585a260b82437666aa000c1bb94a427d59e635a414437541"
+    }
+  ],
+  "official_hadoop_revision": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+  "verified_cached_schemas": [
+    {
+      "path": "RpcHeader.proto",
+      "bytes": 7816,
+      "sha256": "a75a11211abf50d564421aa22acc2ef31417ab4aa5a2551165e2a0fc9560ff21"
+    },
+    {
+      "path": "Security.proto",
+      "bytes": 2236,
+      "sha256": "dbb3ee3261fbd5af0bca31c406978ab191f55ba50f36be127327d9bb6a2c6d0c"
+    },
+    {
+      "path": "acl.proto",
+      "bytes": 2794,
+      "sha256": "0097e7fddb2e20e7898a06f203c8dfddba08b6827deb259d44cc1dbb6058ab8f"
+    },
+    {
+      "path": "hdfs.proto",
+      "bytes": 21193,
+      "sha256": "91a34ac0529968fce689d38977c95ddb529b7c86d37a6ef7a989a0a9999d21af"
+    },
+    {
+      "path": "ClientNamenodeProtocol.proto",
+      "bytes": 32192,
+      "sha256": "bc666ac9e1d15723e13807404aa31749d6f98c611222b8a936214a63ae8a5556"
+    }
+  ],
+  "kernel_delta_sha256": "13e23e89bfe4d45ddc6ec38812d0738d4d809b5c164b131c8e2d121c3044ae56",
+  "contract_inputs": [
+    {
+      "path": "crates/prisena-hdfs-contract/Cargo.toml",
+      "bytes": 240,
+      "sha256": "d85b037cdf3d35526826338835a6c99c85869d7346dd151eab05a36ee9d39662"
+    },
+    {
+      "path": "crates/prisena-hdfs-contract/src/connection.rs",
+      "bytes": 5590,
+      "sha256": "2fb3ade8361b08742a1a3782f5b4d30c4cc43f711dcc01e684874533e8479afa"
+    },
+    {
+      "path": "crates/prisena-hdfs-contract/src/endpoint.rs",
+      "bytes": 3183,
+      "sha256": "28c61fcd9ba5b57c83848b97dd564b477943986cb0f989d5814e1fdab8001331"
+    },
+    {
+      "path": "crates/prisena-hdfs-contract/src/lib.rs",
+      "bytes": 19605,
+      "sha256": "08d435b89a8972b43d4de764eaa326fd6fe3fe114f10d5a4d3d570836b748270"
+    },
+    {
+      "path": "crates/prisena-hdfs-contract/src/path.rs",
+      "bytes": 3551,
+      "sha256": "745a117f675c7e495ff7249ab1070354af7a27998afa5a80d9daf1dee09b7426"
+    },
+    {
+      "path": "crates/prisena-hdfs-contract/src/principal.rs",
+      "bytes": 5983,
+      "sha256": "07b9ad9bc92aadfbe8b8b8d9e4cacdb5c39fe87f17861d6373bbbe3781380256"
+    }
+  ],
+  "selected_external": {
+    "name": "zeroize",
+    "version": "1.9.0",
+    "registry_checksum": "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e",
+    "selection": "Existing application lock identity; no root selector or crypto dependency change."
+  },
+  "consulted_nnv2": [
+    {
+      "path": "hdfs-nn-application-v2/README.md",
+      "sha256": "cacbb0237a3dea19e8823160183a12b87e7b6c0cb732d4d21c2fc23427db8bf3"
+    },
+    {
+      "path": "hdfs-nn-application-v2/src/lib.rs",
+      "sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463"
+    },
+    {
+      "path": "hdfs-nn-application-v2/src/transport.rs",
+      "sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6"
+    }
+  ],
+  "excluded": "No stopped SASL source; no upstream Kerberos test/testdata semantic inspection or execution; no raw authentication logs.",
+  "metadata_adaptation": "Installation replaces original machine-local repository/cache locations with repository-relative or named-source-cohort paths; recorded source bytes and hashes are unchanged."
+}

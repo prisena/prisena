@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the bounded single-RPC HDFS file-observation leaf and a concrete prepaid
+  mapping-storage adapter. Content identity and private access remain separate;
+  mapping release precedes payment retirement. These are internal reading
+  foundations and do not enable application HDFS actions.
+
 - Preview one Hudi COW file slice's rows (table-format alignment S6d, part
   two). Each file slice page now holds its own rows block and offers
   "Preview data" beside its footer action. The Preview reads only the slice's
