@@ -313,11 +313,8 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
         let (hosted, ledger) = hosted_preview(&entered, Some(eofs.observer()));
         let (session, _) = open(&hosted, &source, "preview-empty-some").unwrap();
         assert_eq!(
-            value(
-                &projected(&hosted, &session, json!({})),
-                "Selected Snapshot"
-            ),
-            &Value::text(snapshot.to_string())
+            figure(&projected(&hosted, &session, json!({})), "Snapshot"),
+            snapshot.to_string()
         );
         let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
         assert_eq!(header["total"], 0);
@@ -338,10 +335,7 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
         let (hosted, ledger) = hosted_preview(&entered, None);
         let (session, _) = open(&hosted, &source, "preview-none").unwrap();
         assert!(matches!(
-            value(
-                &projected(&hosted, &session, json!({})),
-                "Selected Snapshot"
-            ),
+            value(&projected(&hosted, &session, json!({})), "Snapshot"),
             Value::Absent { .. }
         ));
         let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
@@ -362,10 +356,7 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
     let (hosted, ledger) = hosted_preview(&entered, Some(eofs.observer()));
     let (session, _) = open(&hosted, &source, "preview-all-partition-none").unwrap();
     let page = projected(&hosted, &session, json!({}));
-    assert!(matches!(
-        value(&page, "Selected Snapshot"),
-        Value::Absent { .. }
-    ));
+    assert!(matches!(value(&page, "Snapshot"), Value::Absent { .. }));
     assert!(matches!(value(&page, "Preview"), Value::Absent { .. }));
     assert!(
         !page

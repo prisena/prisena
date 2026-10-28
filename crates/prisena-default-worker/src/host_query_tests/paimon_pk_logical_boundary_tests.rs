@@ -210,24 +210,17 @@ impl Opened {
     fn metadata(&self) {
         let page = projected(&self.hosted, &self.session, json!({}));
         match self.case.snapshot {
-            Some(id) => assert_eq!(
-                value(&page, "Selected Snapshot"),
-                &Value::text(id.to_string())
-            ),
-            None => assert!(matches!(
-                value(&page, "Selected Snapshot"),
-                Value::Absent { .. }
-            )),
+            Some(id) => assert_eq!(figure(&page, "Snapshot"), id.to_string()),
+            None => assert!(matches!(value(&page, "Snapshot"), Value::Absent { .. })),
         }
-        assert_eq!(value(&page, "Selected Schema"), &Value::text("0"));
         assert_eq!(
-            value(&page, "Active file identities"),
-            &Value::count(u64::try_from(self.case.physical.len()).unwrap())
+            row(&page, "Schema fields").detail.as_deref(),
+            Some("Schema 0")
         );
-        assert!(matches!(
-            value(&page, "Logical table rows"),
-            Value::Absent { .. }
-        ));
+        assert_eq!(
+            figure(&page, "Data files"),
+            self.case.physical.len().to_string()
+        );
         if self.case.snapshot.is_some() {
             let snapshot = projected(&self.hosted, &self.session, json!({"section":"snapshot"}));
             assert_eq!(
@@ -338,10 +331,11 @@ fn ordinary_positive(case: Case) {
     assert_paimon_preview_functions(&hosted);
     let before = projected(&hosted, &session, json!({"section":"files"}));
     let metadata = projected(&hosted, &session, json!({}));
-    assert!(matches!(
-        value(&metadata, "Logical table rows"),
-        Value::Absent { .. }
-    ));
+    // Metadata states no logical row count; only Preview and Query read rows.
+    assert!(metadata.blocks.iter().all(|block| match block {
+        Block::KeyValues { rows, .. } => rows.iter().all(|row| !row.label.contains("rows")),
+        _ => true,
+    }));
     let key_one: Vec<_> = case
         .rows
         .iter()

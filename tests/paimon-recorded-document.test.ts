@@ -48,3 +48,33 @@ test("real Paimon Preview and shared Query read the append table's four rows", (
     expect(values).toEqual([[1, "a"], [2, "b"], [2, "b"], [3, "c"]]);
   }
 });
+
+test("the Paimon landing page states the table in the page grammar", () => {
+  const landing = overview.document.pages[0]!;
+  expect(landing.kind).toBe("Paimon table");
+  expect(landing.breadcrumbs).toEqual([]);
+  expect((landing.actions ?? []).map((action) => action.kind === "link" ? [action.label, action.target.kind] : []))
+    .toEqual([["Preview data", "rows"]]);
+  const figures = landing.blocks.find((block) => block.type === "keyValues" && block.layout === "metrics");
+  if (figures?.type !== "keyValues") throw new Error("The landing page opens with its figures");
+  expect(figures.rows.map((row) => row.label)).toEqual(["Snapshot", "Data files", "Declared data bytes", "Schema fields"]);
+  for (const row of figures.rows) expect(row.detail?.trim().length ?? 0).toBeGreaterThan(0);
+  expect(figures.rows.filter((row) => row.value.kind === "link").map((row) => row.label))
+    .toEqual(["Snapshot", "Data files", "Schema fields"]);
+  expect(figures.rows[2]?.value.kind).toBe("bytes");
+  expect(landing.blocks.some((block) => block.type === "warnings")).toBe(false);
+});
+
+test("a recorded Paimon schema types its fields and trails its pages", () => {
+  const member = { functionId: "paimon.page", request: { section: "schema", offset: 0, member: 2, rawOffset: 0, outline: false } };
+  const schema = decodeDocumentPage(recording.projection(member), "paimon-schema-member-2", overview.document);
+  expect(schema.kind).toBe("Schema");
+  expect(schema.breadcrumbs.map((crumb) => crumb.label)).toEqual(["Schemas", "Schemas · member #2"]);
+  const fields = schema.blocks.find((block) => block.type === "table" && block.title === "Field declarations");
+  if (fields?.type !== "table") throw new Error("A schema lists its field declarations");
+  expect(fields.columns.map((column) => column.kind)).toEqual(["link", "number", "text", "type"]);
+  expect(fields.rows.map((row) => row[3])).toEqual([
+    { kind: "type", value: "INT NOT NULL", family: "number", layer: "logical" },
+    { kind: "type", value: "STRING", family: "text", layer: "logical" },
+  ]);
+});

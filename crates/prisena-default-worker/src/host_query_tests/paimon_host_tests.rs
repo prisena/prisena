@@ -89,17 +89,26 @@ fn projected(hosted: &HostedPlugin, session: &str, request: serde_json::Value) -
     result.validate().unwrap();
     result.page
 }
-fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
+fn row<'a>(page: &'a Page, label: &str) -> &'a prisena_model::document::KeyValueRow {
     page.blocks
         .iter()
         .find_map(|block| match block {
-            Block::KeyValues { rows, .. } => rows
-                .iter()
-                .find(|row| row.label == label)
-                .map(|row| &row.value),
+            Block::KeyValues { rows, .. } => rows.iter().find(|row| row.label == label),
             _ => None,
         })
         .unwrap_or_else(|| panic!("missing {label}"))
+}
+
+fn value<'a>(page: &'a Page, label: &str) -> &'a Value {
+    &row(page, label).value
+}
+
+/// A linked figure's reading: the words its way in draws.
+fn figure(page: &Page, label: &str) -> String {
+    match value(page, label) {
+        Value::Link { label, .. } => label.clone(),
+        other => panic!("{label} is a linked figure, not {other:?}"),
+    }
 }
 
 fn assert_paimon_preview_functions(hosted: &HostedPlugin) {
@@ -187,18 +196,9 @@ fn paimon_real_jobs_capture_metadata_and_advertise_finite_append_queries() {
         assert_eq!(open.overview.query_columns, ["id", "value"]);
         assert_paimon_preview_functions(&hosted);
         let overview = projected(&hosted, &session, json!({}));
-        assert_eq!(
-            value(&overview, "Selected Snapshot"),
-            &Value::text(snapshot.to_string())
-        );
-        assert_eq!(
-            value(&overview, "Active file identities"),
-            &Value::count(active)
-        );
-        assert!(matches!(
-            value(&overview, "Logical table rows"),
-            Value::Absent { .. }
-        ));
+        assert_eq!(figure(&overview, "Snapshot"), snapshot.to_string());
+        assert_eq!(figure(&overview, "Data files"), active.to_string());
+        assert_eq!(figure(&overview, "Schema fields"), "2");
         for section in ["schema", "snapshot", "manifests", "files", "index", "raw"] {
             projected(&hosted, &session, json!({"section":section}));
         }
@@ -225,8 +225,11 @@ fn paimon_fixed_snapshot_ignores_stale_hints_and_unreferenced_new_schemas() {
         second.overview.source_revision
     );
     let overview = projected(&hosted, &session, json!({}));
-    assert_eq!(value(&overview, "Selected Snapshot"), &Value::text("2"));
-    assert_eq!(value(&overview, "Selected Schema"), &Value::text("0"));
+    assert_eq!(figure(&overview, "Snapshot"), "2");
+    assert_eq!(
+        row(&overview, "Schema fields").detail.as_deref(),
+        Some("Schema 0")
+    );
 }
 
 #[test]
@@ -282,10 +285,7 @@ fn paimon_spawned_confined_metadata_navigation_retention_refusal_and_recovery() 
         let source = Source::new(profile);
         let (session, _) = open(&hosted, &source, profile).unwrap();
         let overview = projected(&hosted, &session, json!({}));
-        assert_eq!(
-            value(&overview, "Active file identities"),
-            &Value::count(active)
-        );
+        assert_eq!(figure(&overview, "Data files"), active.to_string());
         for section in ["schema", "snapshot", "manifests", "files", "index", "raw"] {
             projected(&hosted, &session, json!({"section":section}));
         }
@@ -384,11 +384,8 @@ fn paimon_empty_without_snapshot_is_a_separate_recipe_and_selected_symlinks_refu
     let hosted = HostedPlugin::start("paimon");
     let (session, _) = open(&hosted, &empty, "empty").unwrap();
     let overview = projected(&hosted, &session, json!({}));
-    assert!(matches!(
-        value(&overview, "Selected Snapshot"),
-        Value::Absent { .. }
-    ));
-    assert_eq!(value(&overview, "Active file identities"), &Value::count(0));
+    assert!(matches!(value(&overview, "Snapshot"), Value::Absent { .. }));
+    assert_eq!(figure(&overview, "Data files"), "0");
 
     let linked = Source::new("append");
     let selected = linked.0.join("schema/schema-0");

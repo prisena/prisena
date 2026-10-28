@@ -6,6 +6,22 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Bring Paimon's Inspection Document onto the page grammar (table-format
+  alignment S1, [plan](docs/TABLE_DOCUMENT_ALIGNMENT_PLAN.md)):
+  - The landing page reads "Paimon table" and offers Preview data. It opens
+    with four captioned figures: the Snapshot, Data files and Schema fields
+    figures link to their pages, and the fourth states the active files'
+    declared bytes. Capture counts move to the Properties Tool's Open account.
+  - Every page names its kind (Schema, Data file, Manifest record and the
+    rest) and its whole breadcrumb trail. Sections read Schemas, Snapshot,
+    Manifests, Data files, Index manifests and Captured metadata.
+  - Declared integers are numbers, declared sizes are bytes, and declared
+    milliseconds are UTC timestamps, through the chrono spec Avro and Delta
+    already use. Field types are typed values with their Data Type family
+    marks.
+  - Every figure has a caption, and every page's explanatory scope paragraph
+    is removed.
+
 - Start aligning the table-format development plugins with Parquet's page
   grammar. The [plan](docs/TABLE_DOCUMENT_ALIGNMENT_PLAN.md) records the
   owner's accepted decisions and stages. Its first stage fixes four defects:
