@@ -81,7 +81,7 @@ Mock beside Parquet.
 | S1 | Page grammar on existing icons. Paimon: merged as [#852](https://github.com/prisena/prisena/pull/852). Delta part one: merged as [#853](https://github.com/prisena/prisena/pull/853). Hudi: merged as [#854](https://github.com/prisena/prisena/pull/854). Delta part two (its value, state, checkpoint, action and footer pages): merged as [#855](https://github.com/prisena/prisena/pull/855). Together they bring:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | Merged |
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
-| S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Implemented |
+| S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 2–3 | — |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
@@ -220,3 +220,9 @@ holds its parts. A declared value keeps its declaration provenance.
   - Checks: plugin 219/0, the `plugin-hudi,query` Worker selection 73/0,
     the spawned active-metadata gate on a hudi-development Worker built
     from this branch, and Browser Mock light and dark.
+- 2026-10-28: S4 merged as #863. Its review found that a one-row Document
+  table opened with its row hidden in a narrow pane. The cause predates the
+  plan: since #514 a wrapper sat between the card body and its collection,
+  so ADR-0079's narrow-pane rule made the body a scroller. S4's one-row
+  partition, file group and slice pages made it common. The owner chose to
+  fix it before S5: [#864](https://github.com/prisena/prisena/pull/864).
