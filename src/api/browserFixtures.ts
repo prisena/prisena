@@ -62,14 +62,19 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
       displayName: "Local S3-compatible",
       presentationOrder: 0,
       connectionRevision: "revision.mock.1",
-      endpoint: {
-        kind: "custom",
-        baseUrl: "http://127.0.0.1:8333",
-        signingRegion: "us-east-1",
-        defaultBucketRegion: "us-east-1",
+      access: {
+        protocol: "s3",
+        config: {
+          endpoint: {
+            kind: "custom",
+            baseUrl: "http://127.0.0.1:8333",
+            signingRegion: "us-east-1",
+            defaultBucketRegion: "us-east-1",
+          },
+          addressing: "pathStyle",
+          transport: "httpCleartext",
+        },
       },
-      addressing: "pathStyle",
-      transport: "httpCleartext",
       credentialBindingId: "binding.mock.1",
       credentialSource: { kind: "anonymous" },
       availability: "unchecked",
@@ -80,14 +85,33 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
       mountId: "mount.mock.warehouse",
       connectionId: "connection.mock",
       displayName: "Warehouse",
-      bucket: "warehouse",
-      prefix: "tables/orders",
-      regionBinding: { kind: "connectionDefault" },
+      root: {
+        protocol: "s3",
+        config: { bucket: "warehouse", prefix: "tables/orders", regionBinding: { kind: "connectionDefault" } },
+      },
     },
   ],
   connectionDeletionTombstoneCount: 0,
   credentialCleanupTombstoneCount: 0,
 };
+
+/** Mock capability guard; stored HDFS records never enter an S3 stand-in. */
+export function browserS3Access(connectionId: string, revision?: string) {
+  const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === connectionId);
+  if (!connection || (revision !== undefined && connection.connectionRevision !== revision)) {
+    throw new Error("Connection Revision is stale");
+  }
+  if (connection.access.protocol !== "s3") throw new Error("HDFS operations are not implemented");
+  return connection.access.config;
+}
+
+export function browserS3MountedScope(mountId: string, revision?: string) {
+  const root = browserConnectionRegistry.mountedRoots.find((item) => item.mountId === mountId);
+  if (!root) throw new Error("Mounted Root is unknown");
+  if (root.root.protocol !== "s3") throw new Error("HDFS operations are not implemented");
+  browserS3Access(root.connectionId, revision);
+  return root.root.config;
+}
 
 /** Correlation only; it grants no path or Session authority. */
 export function createOpenRequestId(): string {
@@ -269,6 +293,12 @@ export function browserConnectionMutation(
   if (mutation.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
     throw new Error("Settings Document Revision is stale");
   }
+  // Guard before even returning a native AWS credential handoff request.
+  if (mutation.kind === "replaceConnectionAccess" || mutation.kind === "createMountedRoot") {
+    browserS3Access(mutation.connectionId);
+  } else if (mutation.kind === "updateMountedRoot") {
+    browserS3MountedScope(mutation.mountId);
+  }
   const staticHandoff = mutation.kind === "createConnection"
     ? mutation.credentialSource.kind === "vaultStatic"
     : mutation.kind === "replaceConnectionAccess"
@@ -289,9 +319,9 @@ export function browserConnectionMutation(
         displayName: mutation.displayName,
         presentationOrder: mutation.presentationOrder,
         connectionRevision,
-        endpoint: mutation.endpoint,
-        addressing: mutation.addressing,
-        transport: mutation.transport,
+        access: { protocol: "s3", config: {
+          endpoint: mutation.endpoint, addressing: mutation.addressing, transport: mutation.transport,
+        } },
         credentialBindingId,
         credentialSource: mutation.credentialSource,
         availability: "unchecked",
@@ -329,9 +359,9 @@ export function browserConnectionMutation(
       }
       browserConnectionSequence += 1;
       connection.connectionRevision = `revision.browser.access.${browserConnectionSequence}`;
-      connection.endpoint = mutation.endpoint;
-      connection.addressing = mutation.addressing;
-      connection.transport = mutation.transport;
+      connection.access = { protocol: "s3", config: {
+        endpoint: mutation.endpoint, addressing: mutation.addressing, transport: mutation.transport,
+      } };
       connection.availability = "unchecked";
       if (mutation.credential.kind === "replace") {
         connection.credentialSource = mutation.credential.source;
@@ -375,9 +405,9 @@ export function browserConnectionMutation(
         mountId,
         connectionId: mutation.connectionId,
         displayName: mutation.displayName,
-        bucket: mutation.bucket,
-        prefix: mutation.prefix,
-        regionBinding: mutation.regionBinding,
+        root: { protocol: "s3", config: {
+          bucket: mutation.bucket, prefix: mutation.prefix, regionBinding: mutation.regionBinding,
+        } },
       });
       target = { kind: "mountedRoot", mountId, connectionId: mutation.connectionId };
       break;
@@ -388,9 +418,9 @@ export function browserConnectionMutation(
       );
       if (!mountedRoot) throw new Error("Mounted Root is unknown");
       mountedRoot.displayName = mutation.displayName;
-      mountedRoot.bucket = mutation.bucket;
-      mountedRoot.prefix = mutation.prefix;
-      mountedRoot.regionBinding = mutation.regionBinding;
+      mountedRoot.root = { protocol: "s3", config: {
+        bucket: mutation.bucket, prefix: mutation.prefix, regionBinding: mutation.regionBinding,
+      } };
       target = {
         kind: "mountedRoot",
         mountId: mountedRoot.mountId,

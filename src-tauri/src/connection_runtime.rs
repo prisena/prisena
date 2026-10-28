@@ -198,6 +198,9 @@ impl ApplicationRegistryState {
                 .iter()
                 .find(|c| c.connection_id == connection_id)
                 .ok_or_else(|| "unknownConnection".to_owned())?;
+            if connection.access.s3().is_none() {
+                return Err("unsupportedConnectionProtocol".to_owned());
+            }
             matches!(
                 connection.credential_source,
                 prisena_core::application_settings::CredentialSource::VaultStatic {}
@@ -319,6 +322,28 @@ impl ApplicationRegistryState {
         let local = self.local_execution_settings().await?;
         let query = local.query_engine.clone();
         Ok((query, local.frozen_job_policy()?))
+    }
+
+    /// Refuse foreign protocols before a vault prompt or any S3 operation.
+    pub(crate) async fn require_s3_connection(
+        &self,
+        connection_id: &str,
+        connection_revision: &str,
+    ) -> Result<(), String> {
+        let runtime = self.runtime.lock().await;
+        let connection = ready_authority_ref(&runtime)?
+            .snapshot()
+            .connections
+            .into_iter()
+            .find(|connection| connection.connection_id == connection_id)
+            .ok_or_else(|| "unknownConnection".to_owned())?;
+        if connection.connection_revision != connection_revision {
+            return Err("staleConnectionRevision".to_owned());
+        }
+        if connection.access.s3().is_none() {
+            return Err("unsupportedConnectionProtocol".to_owned());
+        }
+        Ok(())
     }
 
     /// The durable Mounted Root Specification and its Connection, for one

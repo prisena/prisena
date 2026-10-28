@@ -155,13 +155,16 @@ export function CommandCenter({
       left.presentationOrder - right.presentationOrder
       || left.displayName.localeCompare(right.displayName)
     ));
-    return connections.flatMap((connection) => (
-      connectionRuntime.registry.mountedRoots
+    return connections.flatMap((connection) => {
+      if (connection.access.protocol !== "s3") return [];
+      return connectionRuntime.registry.mountedRoots
         .filter((root) => root.connectionId === connection.connectionId)
         .sort((left, right) => left.displayName.localeCompare(right.displayName))
-        .map((root) => {
-          const path = `s3://${root.bucket}${root.prefix ? `/${root.prefix}` : ""}`;
-          return {
+        .flatMap((root) => {
+          if (root.root.protocol !== "s3") return [];
+          const { bucket, prefix } = root.root.config;
+          const path = `s3://${bucket}${prefix ? `/${prefix}` : ""}`;
+          return [{
             id: `connection:${connection.connectionId}:${root.mountId}`,
             group: "connections" as const,
             label: connection.displayName,
@@ -169,14 +172,14 @@ export function CommandCenter({
               mount: root.displayName,
               path,
             }),
-            keywords: `${connection.displayName} ${root.displayName} ${root.bucket} ${root.prefix} ${path}`,
+            keywords: `${connection.displayName} ${root.displayName} ${bucket} ${prefix} ${path}`,
             icon: "connections" as const,
             run: () => {
               void workspaceActions.openMountedRoot(root.mountId, "focusOrOpen");
             },
-          };
-        })
-    ));
+          }];
+        });
+    });
   }, [connectionRuntime, rootSelectionInFlight, t, workspaceActions]);
   const items = useMemo<CommandItem[]>(() => {
     const next: CommandItem[] = [];

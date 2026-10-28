@@ -45,6 +45,8 @@ import {
   browserBucketCursors,
   browserConnectionMutation,
   browserConnectionRegistry,
+  browserS3Access,
+  browserS3MountedScope,
   getBrowserCredentialVault,
   manageBrowserCredentialVault,
   browserMountedWorkspaceRoots,
@@ -304,6 +306,7 @@ export const inspectorApi = {
       if (!connection || connection.connectionRevision !== request.connectionRevision) {
         throw new Error("Connection Revision is stale");
       }
+      browserS3Access(request.connectionId, request.connectionRevision);
       return mockDelay({
         requestId: request.requestId,
         outcome: {
@@ -361,6 +364,7 @@ export const inspectorApi = {
       throw new Error("Mounted Root identity is required");
     }
     if (!isTauri()) {
+      browserS3MountedScope(mountId);
       const root: WorkspaceRoot = {
         kind: "objectStore",
         rootId: `mock-object-store-root-${mountId}`,
@@ -379,6 +383,7 @@ export const inspectorApi = {
   ): Promise<BucketDiscoveryResponse> {
     validateBucketDiscoveryRequest(request);
     if (!isTauri()) {
+      browserS3Access(request.connectionId, request.connectionRevision);
       const signature = {
         connectionId: request.connectionId,
         connectionRevision: request.connectionRevision,
@@ -491,7 +496,8 @@ export const inspectorApi = {
       ) {
         throw new Error("Connection Revision is stale");
       }
-      if (connection.endpoint.kind !== "awsRegional") {
+      const access = browserS3Access(request.connectionId, request.connectionRevision);
+      if (access.endpoint.kind !== "awsRegional") {
         throw new Error(
           "AWS bucket-region resolution is available only for AWS Regional Connections",
         );
@@ -506,7 +512,7 @@ export const inspectorApi = {
         ...request,
         status: "resolved",
         proof: "awsHeadBucketRegionHeader",
-        region: knownRegions[request.bucket] ?? connection.endpoint.region,
+        region: knownRegions[request.bucket] ?? access.endpoint.region,
         remoteReadSummary: {
           policyVersion: 2,
           operation: "bucketRegionResolution",
@@ -561,6 +567,7 @@ export const inspectorApi = {
       throw new Error("Mounted Root Check request is invalid");
     }
     if (!isTauri()) {
+      browserS3MountedScope(request.mountId, request.connectionRevision);
       return mockDelay({
         ...request,
         status: "available",

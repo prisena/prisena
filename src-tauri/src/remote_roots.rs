@@ -87,6 +87,9 @@ fn authority_error(
         | ConnectionAuthorityError::UnknownMountedRoot => {
             (RemoteDiscoveryErrorCode::InvalidRequest, false)
         }
+        ConnectionAuthorityError::UnsupportedProtocol => {
+            (RemoteDiscoveryErrorCode::Unsupported, false)
+        }
         ConnectionAuthorityError::CredentialResolutionUnavailable { availability } => (
             match availability {
                 ConnectionAvailability::Revoked => RemoteDiscoveryErrorCode::Revoked,
@@ -101,6 +104,31 @@ fn authority_error(
         _ => (RemoteDiscoveryErrorCode::CredentialUnavailable, false),
     };
     remote_command_error(request_id, task_id, code, retryable, None)
+}
+
+async fn require_s3_operation(
+    registry: &ApplicationRegistryState,
+    connection_id: &str,
+    connection_revision: &str,
+    request_id: &str,
+    task_id: &str,
+) -> Result<(), RemoteCommandError> {
+    registry
+        .require_s3_connection(connection_id, connection_revision)
+        .await
+        .map_err(|code| {
+            remote_command_error(
+                request_id,
+                task_id,
+                if code == "unsupportedConnectionProtocol" {
+                    RemoteDiscoveryErrorCode::Unsupported
+                } else {
+                    RemoteDiscoveryErrorCode::InvalidRequest
+                },
+                false,
+                None,
+            )
+        })
 }
 
 fn validate_request_id(value: &str) -> bool {
@@ -216,6 +244,14 @@ pub(crate) async fn discover_buckets<R: Runtime>(
     {
         return Err(invalid());
     }
+    require_s3_operation(
+        &registry,
+        &connection_id,
+        &connection_revision,
+        &request_id,
+        &task_id,
+    )
+    .await?;
     let scope = BucketCursorScope {
         owner_window: window.label().to_owned(),
         connection_id: connection_id.clone(),
@@ -305,6 +341,14 @@ pub(crate) async fn resolve_aws_bucket_region<R: Runtime>(
             None,
         ));
     }
+    require_s3_operation(
+        &registry,
+        &connection_id,
+        &connection_revision,
+        &request_id,
+        &task_id,
+    )
+    .await?;
     registry
         .ensure_connection_credentials(&window, &connection_id)
         .await
@@ -387,6 +431,14 @@ pub(crate) async fn check_mounted_root<R: Runtime>(
             None,
         ));
     }
+    require_s3_operation(
+        &registry,
+        &connection.connection_id,
+        &connection_revision,
+        &request_id,
+        &task_id,
+    )
+    .await?;
     registry
         .ensure_connection_credentials(&window, &connection.connection_id)
         .await
@@ -446,6 +498,16 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         .mounted_root_binding(&mount_id)
         .await
         .map_err(|code| format!(r#"{{"code":"referenceNotFound","subject":"{code}"}}"#))?;
+    let access = connection
+        .access
+        .s3()
+        .ok_or_else(|| r#"{"code":"unsupportedProtocol","subject":"hdfs"}"#.to_owned())?;
+    let mounted_scope = mounted
+        .root
+        .s3()
+        .ok_or_else(|| r#"{"code":"unsupportedProtocol","subject":"hdfs"}"#.to_owned())?;
+    let transport = access.transport;
+    let display_bucket = mounted_scope.bucket.clone();
     registry
         .ensure_connection_credentials(&window, &connection.connection_id)
         .await?;
@@ -476,9 +538,9 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         connection_id: connection.connection_id,
         connection_name: connection.display_name,
         connection_revision: connection.connection_revision,
-        transport: connection.transport,
+        transport,
     };
-    let display_path = format!("s3://{}/{}", mounted.bucket, client.prefix());
+    let display_path = format!("s3://{}/{}", display_bucket, client.prefix());
     state.bind_remote_workspace(
         window.app_handle(),
         window.label(),

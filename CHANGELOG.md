@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Store protocol-qualified Connection access and mounted roots in local V6 /
+  portable V5 settings. Legacy S3 migration preserves IDs, vault Bindings,
+  preferences and cleanup obligations without rewriting settings at startup;
+  portable import still creates fresh local identities and requires native
+  credential re-entry. Restored HDFS metadata shows its unchecked protocol
+  summary, while access refuses before AWS credential or S3 work. HDFS editing,
+  keytab input, authentication Check, browsing and application Parquet access
+  remain unavailable; native acceptance is separate.
+
 - Add the complete controlled pure Rust HDFS authentication source and verify its
   externally driven Host acquisition and checked GSS entry in normal Docker.
   The exact cohort reads the six-block Parquet file and five ranges over dual

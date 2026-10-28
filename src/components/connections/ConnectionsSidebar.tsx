@@ -449,7 +449,7 @@ function ConnectionList({
     <div className="connections-sidebar__list">
       {registry.connections.map((connection) => {
         const check = checks[connection.connectionId];
-        const availability = check?.revision === connection.connectionRevision
+        const availability = connection.access.protocol === "hdfs" ? "unchecked" : check?.revision === connection.connectionRevision
           ? check.availability
           : connection.availability;
         const mountCount = registry.mountedRoots.filter(
@@ -468,12 +468,12 @@ function ConnectionList({
             </span>
             <span className="connections-sidebar__connection-copy">
               <strong>{connection.displayName}</strong>
-              <small>{endpointLabel(connection.endpoint)}</small>
+              <small>{connectionEndpointLabel(connection)}</small>
               <span>
                 {availability} · {t("connections.mountCount", { count: mountCount })}
               </span>
             </span>
-            {connection.transport === "httpCleartext" && (
+            {connection.access.protocol === "s3" && connection.access.config.transport === "httpCleartext" && (
               <span className="connections-sidebar__http">HTTP</span>
             )}
             <WorkbenchIcon name="chevron" />
@@ -530,7 +530,7 @@ function ConnectionDetail({
     (root) => root.connectionId === connection.connectionId,
   );
   const check = checks[connection.connectionId];
-  const availability = check?.revision === connection.connectionRevision
+  const availability = connection.access.protocol === "hdfs" ? "unchecked" : check?.revision === connection.connectionRevision
     ? check.availability
     : connection.availability;
   return (
@@ -543,23 +543,24 @@ function ConnectionDetail({
           <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={onDelete}>{t("connections.delete")}</DropdownMenuItem>
         </ConnectionsActionMenu>
       )} />
-      {connection.transport === "httpCleartext" && (
+      {connection.access.protocol === "s3" && connection.access.config.transport === "httpCleartext" && (
         <div className="connections-sidebar__notice is-warning">
           <strong>{t("connections.cleartextTitle")}</strong>
           <span>{t("connections.cleartextMessage")}</span>
         </div>
       )}
+      {connection.access.protocol === "hdfs" && <HdfsUnavailableNotice />}
       <dl className="connections-sidebar__definition">
-        <div><dt>{t("connections.endpoint")}</dt><dd>{endpointLabel(connection.endpoint)}</dd></div>
+        <div><dt>{t("connections.endpoint")}</dt><dd>{connectionEndpointLabel(connection)}</dd></div>
         <div><dt>{t("connections.credential")}</dt><dd>{connection.credentialSource.kind === "anonymous"
           ? t("connections.anonymous") : credentialProtectionLabel(vault, t)}</dd></div>
         <div><dt>{t("connections.availability")}</dt><dd>{availability}</dd></div>
       </dl>
       <div className="connections-sidebar__actions">
-        <button type="button" disabled={busy !== null} onClick={onCheck}>
+        <button type="button" disabled={busy !== null || connection.access.protocol !== "s3"} onClick={onCheck}>
           {busy === `check:${connection.connectionId}` ? t("connections.checking") : t("connections.check")}
         </button>
-        <button type="button" disabled={busy !== null} onClick={onEditAccess}>{t("connections.editAccess")}</button>
+        <button type="button" disabled={busy !== null || connection.access.protocol !== "s3"} onClick={onEditAccess}>{t("connections.editAccess")}</button>
       </div>
 
       <details className="connections-sidebar__technical">
@@ -574,7 +575,7 @@ function ConnectionDetail({
           <strong>{t("connections.mountedRoots")}</strong>
           <span>{t("connections.mountedRootsHelp")}</span>
         </div>
-        <button type="button" disabled={busy !== null} onClick={onMount}>{t("connections.addMount")}</button>
+        <button type="button" disabled={busy !== null || connection.access.protocol !== "s3"} onClick={onMount}>{t("connections.addMount")}</button>
       </div>
       {mountedRoots.length === 0 ? (
         <p className="connections-sidebar__empty-copy">{t("connections.noMounts")}</p>
@@ -583,23 +584,23 @@ function ConnectionDetail({
           <header>
             <div>
               <strong>{root.displayName}</strong>
-              <code>{`s3://${root.bucket}${root.prefix ? `/${root.prefix}` : ""}`}</code>
+              <code>{mountedRootLabel(root)}</code>
             </div>
-            {connection.transport === "httpCleartext" && <span>HTTP</span>}
+            {connection.access.protocol === "s3" && connection.access.config.transport === "httpCleartext" && <span>HTTP</span>}
           </header>
-          {rootChecks[root.mountId] && <p>{rootChecks[root.mountId]}</p>}
+          {connection.access.protocol === "s3" && root.root.protocol === "s3" && rootChecks[root.mountId] && <p>{rootChecks[root.mountId]}</p>}
           <div className="connections-sidebar__actions connections-sidebar__mount-actions">
             <button
               type="button"
               className="is-primary"
-              disabled={busy !== null || rootSelectionInFlight}
+              disabled={busy !== null || rootSelectionInFlight || connection.access.protocol !== "s3" || root.root.protocol !== "s3"}
               onClick={() => onOpenRoot(root.mountId)}
             >
               {canBindRootHere ? t("connections.openHere") : t("connections.openNewWindow")}
             </button>
             <ConnectionsActionMenu label={`${t("connections.pathActions")} · ${root.displayName}`} disabled={busy !== null}>
-              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onCheckRoot(root)}>{t("connections.checkRoot")}</DropdownMenuItem>
-              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
+              <DropdownMenuItem disabled={connection.access.protocol !== "s3" || root.root.protocol !== "s3"} className="connections-action-menu__item" onSelect={() => onCheckRoot(root)}>{t("connections.checkRoot")}</DropdownMenuItem>
+              <DropdownMenuItem disabled={connection.access.protocol !== "s3" || root.root.protocol !== "s3"} className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
               <DropdownMenuSeparator className="connections-action-menu__separator" />
               <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={() => onForgetMount(root.mountId)}>{t("connections.forget")}</DropdownMenuItem>
             </ConnectionsActionMenu>
@@ -619,21 +620,42 @@ interface ConnectionDraft {
   replaceCredential: boolean;
 }
 
-export function ConnectionAccessForm({
+type S3AccessConfig = Extract<ConnectionProjection["access"], { protocol: "s3" }>["config"];
+type S3RootConfig = Extract<MountedRootProjection["root"], { protocol: "s3" }>["config"];
+
+export function ConnectionAccessForm(props: ConnectionAccessFormProps) {
+  const access = props.connection?.access;
+  if (access?.protocol === "hdfs") {
+    return <HdfsUnavailableForm onCancel={props.onCancel} />;
+  }
+  return <S3ConnectionAccessForm {...props} access={access?.config} />;
+}
+
+type ConnectionAccessFormProps = {
+  mode: "create" | "edit";
+  connection?: ConnectionProjection;
+  busy: boolean;
+  onCancel(): void;
+  onSubmit(draft: ConnectionDraft): void;
+};
+
+function S3ConnectionAccessForm({
   mode,
   connection,
+  access: originalAccess,
   busy,
   onCancel,
   onSubmit,
 }: {
   mode: "create" | "edit";
   connection?: ConnectionProjection;
+  access?: S3AccessConfig;
   busy: boolean;
   onCancel(): void;
   onSubmit(draft: ConnectionDraft): void;
 }) {
   const { t } = useI18n();
-  const originalEndpoint = connection?.endpoint ?? {
+  const originalEndpoint = originalAccess?.endpoint ?? {
     kind: "awsRegional" as const,
     region: "us-east-1",
   };
@@ -656,10 +678,10 @@ export function ConnectionAccessForm({
       : "us-east-1",
   );
   const [addressing, setAddressing] = useState<ConnectionAddressing>(
-    connection?.addressing ?? "pathStyle",
+    originalAccess?.addressing ?? "pathStyle",
   );
   const [transport, setTransport] = useState<ConnectionTransport>(
-    connection?.transport ?? "httpsSystemTrust",
+    originalAccess?.transport ?? "httpsSystemTrust",
   );
   const [replaceCredential, setReplaceCredential] = useState(
     mode === "create" || connection?.availability === "missing",
@@ -821,8 +843,29 @@ type BucketRegionResolutionState =
   | { kind: "resolved"; region: string }
   | { kind: "failed"; message: string };
 
-export function MountRootForm({
+export function MountRootForm(props: MountRootFormProps) {
+  const access = props.connection.access;
+  const scope = props.mountedRoot?.root;
+  if (access.protocol !== "s3" || scope?.protocol === "hdfs") {
+    return <HdfsUnavailableForm onCancel={props.onCancel} />;
+  }
+  return <S3MountRootForm {...props} access={access.config} mountedScope={scope?.config} />;
+}
+
+type MountRootFormProps = {
+  connection: ConnectionProjection;
+  mountedRoot?: MountedRootProjection;
+  discovery: DiscoveryState;
+  busy: boolean;
+  onCancel(): void;
+  onDiscover(cursor?: string): void;
+  onSubmit(draft: MountDraft, mountId?: string): void;
+};
+
+function S3MountRootForm({
   connection,
+  access,
+  mountedScope,
   mountedRoot,
   discovery,
   busy,
@@ -831,6 +874,8 @@ export function MountRootForm({
   onSubmit,
 }: {
   connection: ConnectionProjection;
+  access: S3AccessConfig;
+  mountedScope?: S3RootConfig;
   mountedRoot?: MountedRootProjection;
   discovery: DiscoveryState;
   busy: boolean;
@@ -840,15 +885,15 @@ export function MountRootForm({
 }) {
   const { t } = useI18n();
   const [displayName, setDisplayName] = useState(mountedRoot?.displayName ?? "");
-  const [bucket, setBucket] = useState(mountedRoot?.bucket ?? "");
-  const [prefix, setPrefix] = useState(mountedRoot?.prefix ?? "");
+  const [bucket, setBucket] = useState(mountedScope?.bucket ?? "");
+  const [prefix, setPrefix] = useState(mountedScope?.prefix ?? "");
   const [regionMode, setRegionMode] = useState<MountedRootRegionBinding["kind"]>(
-    mountedRoot?.regionBinding.kind ?? "connectionDefault",
+    mountedScope?.regionBinding.kind ?? "connectionDefault",
   );
   const [region, setRegion] = useState(
-    mountedRoot?.regionBinding.kind === "fixed"
-      ? mountedRoot.regionBinding.region
-      : endpointDefaultRegion(connection.endpoint),
+    mountedScope?.regionBinding.kind === "fixed"
+      ? mountedScope.regionBinding.region
+      : endpointDefaultRegion(access.endpoint),
   );
   const [regionResolution, setRegionResolution] =
     useState<BucketRegionResolutionState>({ kind: "idle" });
@@ -978,7 +1023,7 @@ export function MountRootForm({
       <Field label={t("connections.bucket")}>
         <input required value={bucket} onChange={(event) => updateBucket(event.target.value)} />
       </Field>
-      {connection.endpoint.kind === "awsRegional" && (
+      {access.endpoint.kind === "awsRegional" && (
         <section className="connections-sidebar__notice">
           <strong>{t("connections.resolveAwsRegion")}</strong>
           <span>{t("connections.resolveAwsRegionHelp")}</span>
@@ -1137,4 +1182,36 @@ function endpointDefaultRegion(endpoint: ConnectionEndpoint): string {
   return endpoint.kind === "awsRegional"
     ? endpoint.region
     : endpoint.defaultBucketRegion;
+}
+
+function HdfsUnavailableNotice() {
+  const { t } = useI18n();
+  return (
+    <div className="connections-sidebar__notice" data-connection-protocol="hdfs">
+      <strong>{t("connections.hdfsSavedTitle")}</strong>
+      <span>{t("connections.hdfsSavedMessage")}</span>
+    </div>
+  );
+}
+
+function HdfsUnavailableForm({ onCancel }: { onCancel(): void }) {
+  const { t } = useI18n();
+  return (
+    <section className="connections-sidebar__route">
+      <RouteHeader title={t("connections.hdfsSavedTitle")} onBack={onCancel} />
+      <HdfsUnavailableNotice />
+    </section>
+  );
+}
+
+function connectionEndpointLabel(connection: ConnectionProjection): string {
+  if (connection.access.protocol === "s3") return endpointLabel(connection.access.config.endpoint);
+  const { host, port } = connection.access.config.nameNode.endpoint;
+  return `hdfs://${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
+
+function mountedRootLabel(root: MountedRootProjection): string {
+  if (root.root.protocol === "hdfs") return root.root.config.absolutePath;
+  const { bucket, prefix } = root.root.config;
+  return `s3://${bucket}${prefix ? `/${prefix}` : ""}`;
 }

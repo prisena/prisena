@@ -19,6 +19,13 @@ export type CapabilityDirectoryRootStatusV1 = ("ready" | "failed" | "stopping");
  * via the `definition` "CodeTheme".
  */
 export type CodeTheme = (("solarized" | "gruvbox" | "github") | "workbench");
+export type ConnectionAccessV1 = ({
+    readonly config: S3ConnectionAccessV1;
+    readonly protocol: "s3";
+} | {
+    readonly config: HdfsConnectionSettingsV1;
+    readonly protocol: "hdfs";
+});
 /**
  * Sanitized current-source availability. Restored records begin unchecked.
  *
@@ -839,6 +846,13 @@ export type LocalSourceSelectionKind = ("standaloneFile" | "tableRoot" | "tableR
  */
 export type MetricCategoryV1 = ("rows" | "bytes" | "timing" | "uncategorized");
 export type MetricTypeV1 = ("summary" | "dev");
+export type MountedRootScopeV1 = ({
+    readonly config: S3MountedRootV1;
+    readonly protocol: "s3";
+} | {
+    readonly config: HdfsMountedRootSettingsV1;
+    readonly protocol: "hdfs";
+});
 export type NativeHoverAppearance = ("light" | "dark");
 /**
  * A display-only hover reading. `hide` dismisses the caller Window's panel; this carries no source, Session or native-window authority.
@@ -1214,6 +1228,7 @@ export type PreferenceMutationRequest = ({
     readonly domain: SettingsDomain;
     readonly kind: "resetDomain";
 });
+export type ProtectionPresetV1 = "aes256Sha2GssapiPrivacyV1";
 export type QueryCaptureIncompleteReasonV1 = ("producersStillRunning" | "producerTrackingUnavailable");
 export type QueryCaptureNotKeptReasonV1 = (("exceedsBudget" | "freezeFailed" | "canceledWhileKeeping") | "deliveryInterrupted");
 /**
@@ -2055,16 +2070,14 @@ export interface ConnectionCheckResponse {
  * via the `definition` "ConnectionProjection".
  */
 export interface ConnectionProjection {
-    readonly addressing: Addressing;
+    readonly access: ConnectionAccessV1;
     readonly availability: ConnectionAvailability;
     readonly connectionId: string;
     readonly connectionRevision: string;
     readonly credentialBindingId: string;
     readonly credentialSource: CredentialSource;
     readonly displayName: string;
-    readonly endpoint: ConnectionEndpoint;
     readonly presentationOrder: number;
-    readonly transport: TransportSecurity;
 }
 /**
  * The application-wide Connection registry change event: only a non-secret revision, so every Window rereads its own projections.
@@ -2130,6 +2143,11 @@ export interface CredentialVaultProjection {
     readonly cleanupRequired: boolean;
     readonly mode: (CredentialVaultMode | null);
     readonly state: CredentialVaultStateKind;
+}
+export interface DataNodeMappingDto {
+    readonly advertisedEndpoint: EndpointDto;
+    readonly connectEndpoint: EndpointDto;
+    readonly servicePrincipal: string;
 }
 /**
  * Every marker must match; no wildcard, listing or payload read is implied.
@@ -2810,6 +2828,10 @@ export interface EditorWindowTabOffset {
     readonly x: number;
     readonly y: number;
 }
+export interface EndpointDto {
+    readonly host: string;
+    readonly port: number;
+}
 /**
  * One engine option exactly as the pinned engine reports it; the description is the engine's own text.
  *
@@ -3102,6 +3124,32 @@ export interface GenerationWorkerBindingV1 {
     readonly processEpoch: string;
     readonly workerGroupId: string;
 }
+export interface HdfsConnectionSettingsV1 {
+    readonly clientPrincipal: string;
+    /**
+     * @minItems 1
+     * @maxItems 64
+     */
+    readonly dataNodeMappings: [
+        DataNodeMappingDto,
+        ...readonly (DataNodeMappingDto)[]
+    ];
+    /**
+     * @minItems 1
+     * @maxItems 8
+     */
+    readonly kdcEndpoints: [
+        EndpointDto,
+        ...readonly (EndpointDto)[]
+    ];
+    readonly nameNode: ServiceDto;
+    readonly protection: ProtectionPresetV1;
+    readonly realm: string;
+    readonly schemaVersion: number;
+}
+export interface HdfsMountedRootSettingsV1 {
+    readonly absolutePath: string;
+}
 export interface HostSessionAttachment {
     readonly sessionHandle: string;
     readonly sourceReference: string;
@@ -3243,12 +3291,10 @@ export interface MountedRootCheckResponse {
  * via the `definition` "MountedRootProjection".
  */
 export interface MountedRootProjection {
-    readonly bucket: string;
     readonly connectionId: string;
     readonly displayName: string;
     readonly mountId: string;
-    readonly prefix: string;
-    readonly regionBinding: RegionBinding;
+    readonly root: MountedRootScopeV1;
 }
 export interface NativeHoverAnchor {
     readonly x: number;
@@ -4976,10 +5022,24 @@ export interface RunPlanProjectionV1 {
      */
     readonly warnings: readonly string[];
 }
+export interface S3ConnectionAccessV1 {
+    readonly addressing: Addressing;
+    readonly endpoint: ConnectionEndpoint;
+    readonly transport: TransportSecurity;
+}
+export interface S3MountedRootV1 {
+    readonly bucket: string;
+    readonly prefix: string;
+    readonly regionBinding: RegionBinding;
+}
 export interface SelectedHostError {
     readonly code: SelectedHostErrorCode;
     readonly operationFailure?: OperationFailureV1;
     readonly subject: string;
+}
+export interface ServiceDto {
+    readonly endpoint: EndpointDto;
+    readonly servicePrincipal: string;
 }
 /**
  * The reply of `read_session_presentation`.
