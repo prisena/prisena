@@ -585,3 +585,37 @@ confined checks on a branch-built `hudi-development` Worker. The MOR rows gate
 reads each held base file's footer too, but needs the inventoried hudi-rs
 archive and has not been run with this change. Native acceptance is
 outstanding.
+
+## SQL metadata tables and column hints — 2026-10-28
+
+S6c of the [table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
+(ADR-0234, D14/D15) registers three tables beside `data` when a Query admits
+rows (a frozen COW recipe with selected base files, or a MOR candidate with
+base origins):
+
+| Table | One row per | Columns |
+| --- | --- | --- |
+| `timeline` | active timeline member, in the timeline page's order | ordinal, name, requested and completion times, action, state, native kind, observed bytes, whether its payload was captured |
+| `properties` | decoded `hoodie.properties` occurrence | ordinal, key, value, source start and end, whether it is the effective (last) occurrence |
+| `files` | held file: a COW recipe's selected base files, or a MOR candidate's held base and log files | inventory ordinal (the footer read's `file`), path, kind, observed bytes, COW instant, MOR base file |
+
+- **Sources.** Rows are read from the retained capture, with no source read.
+  A timeline row's times, action and state are its name's declaration,
+  re-read without allocating by the leaf's `timeline_name_declaration`;
+  instant times stay text, as Hudi compares them.
+- **Open.** Open states the tables in `query_tables`. When the meta columns
+  are stored (MOR, or `hoodie.populate.meta.fields` absent or `true`), it also
+  states `query_columns`: the five `_hoodie_` columns, then the declared
+  schema's top-level fields, parsed again under their own working quote. A
+  Host test checks them against `data`'s actual columns. Open keeps no
+  overview in the Session, so nothing new is retained.
+- **Funding.** The Query's P is a composed quote, so the binder adds the
+  tables' bill to it: each provider and schema, four full scans of each table
+  at the Query's batch size, their vector, and the value owner joining their
+  schemas to `data`'s values, which the guard returns. The local Preview
+  binding registers no tables and pays nothing for them.
+- **Checks.** Rust, Host and spawned confined checks pass on a branch-built
+  `hudi-development` Worker for COW. MOR's column names have unit coverage
+  over the authentic latest deltacommit; the MOR rows gate needs the
+  inventoried hudi-rs archive and was not run. Native acceptance is
+  outstanding.

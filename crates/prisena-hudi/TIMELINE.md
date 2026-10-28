@@ -102,6 +102,13 @@ filename, every 256 charged units and before success. Caller cancellation or
 deadline errors survive unchanged, including after construction has begun.
 This is a deterministic work allowance, not CPU instructions or wall-clock proof.
 
+`timeline_name_declaration` re-reads one name a listing already admitted: the
+same per-name checks and parser under the caller's limits, with no
+allocation and no listing-wide check (entry count or aggregate bytes). An
+error names source ordinal 0. The Hudi plugin's `timeline` SQL table uses it
+to re-read each retained name while a scan prices and fills its batch
+(ADR-0234).
+
 `timeline_storage_quote` validates allocation-free and quotes the single entry
 reservation and returned shell using the actual Rust types. Caller sources,
 source witnesses, checkpoint/error ownership and allocator overhead remain

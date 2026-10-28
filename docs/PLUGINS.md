@@ -1676,15 +1676,20 @@ admitted `data`: one row per active Add, Remove tombstone and captured JSON
 commit, with the readings the Files, Tombstones and History pages state.
 Paimon registers `snapshots`, `schemas`, `manifests` and `files`: the
 selected Snapshot, each captured schema, each manifest-list record and each
-active data-file declaration. A Session with refused rows has no Query and
+active data-file declaration. Hudi registers `timeline`, `properties` and
+`files`: each active timeline member, each `hoodie.properties` occurrence and
+each held base (or MOR log) file; a timeline row re-reads its name's
+declaration without allocating. A Session with refused rows has no Query and
 states none.
 
 A binder whose P is a policy ceiling, like Delta's, pays the tables from its
-headroom. A binder whose P is exact, like Paimon's, adds the tables' bill
-before admitting it: `funded_metadata_table_bytes` for each table,
+headroom. A binder whose P is exact or composed, like Paimon's and Hudi's,
+adds the tables' bill before admitting it: `funded_metadata_table_bytes` for each table,
 `metadata_scan_bytes` times the scans it admits (Paimon admits four of each
 table at the Query's batch size), `combined_value_owner_bytes`, and the
-guard that returns the combined owner.
+guard that returns the combined owner. Hudi's Open also states `data`'s
+column hints from its declared schema when the `_hoodie_` meta columns are
+stored: those five, then the declared top-level fields.
 
 Database producers opt into `queryTableLayout: "schemaQualified"`. The generated
 Query callback then returns `QueryBinding::Schemas(QueryCatalog)` through
