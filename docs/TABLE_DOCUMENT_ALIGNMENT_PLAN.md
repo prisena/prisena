@@ -224,5 +224,5 @@ holds its parts. A declared value keeps its declaration provenance.
   table opened with its row hidden in a narrow pane. The cause predates the
   plan: since #514 a wrapper sat between the card body and its collection,
   so ADR-0079's narrow-pane rule made the body a scroller. S4's one-row
-  partition, file group and slice pages made it common. Fixed separately in
-  a frontend change; the owner chose to fix it before S5.
+  partition, file group and slice pages made it common. The owner chose to
+  fix it before S5: [#864](https://github.com/prisena/prisena/pull/864).
