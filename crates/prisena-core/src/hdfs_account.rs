@@ -603,6 +603,35 @@ impl OperationAccount {
             Reservation::None,
         )
     }
+    /// Caller-owned Rust keytab/reply/crypto IO/config/controller storage.
+    /// This is the SAME original Job/aggregate payment and additionally competes
+    /// with provider outputs/contexts for the unchanged 16 MiB Kerberos sublimit.
+    /// Generic executor, thread, platform/socket-buffer or RSS quotes must not
+    /// be relabelled as Rust crypto owners. The caller still proves the quote.
+    pub fn reserve_kerberos_owned(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                kerberos_bytes: bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// Original owned task whose selected Rust future quote contains crypto
+    /// caller state. Retain the same task count and original payment through
+    /// actual producer completion; a mixed future is conservatively included.
+    pub fn reserve_kerberos_task(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                kerberos_bytes: bytes,
+                tasks: 1,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
     /// Call before real task creation; retain until that actual producer is joined.
     pub fn reserve_task(&self, bytes: usize) -> BudgetResult<Permit> {
         self.reserve_live(
@@ -657,6 +686,7 @@ impl OperationAccount {
         let payment = self.reserve_live(
             Live {
                 bytes: std::mem::size_of::<KdcAllowance>() + MUTEX_BACKING_BYTES,
+                kerberos_bytes: std::mem::size_of::<KdcAllowance>() + MUTEX_BACKING_BYTES,
                 ..Live::default()
             },
             Reservation::Kdc(max_stream_bytes),

@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Charge explicit HDFS caller Rust authentication owners and the dedicated KDC
+  controller to the original 16 MiB Kerberos dimension as well as the same
+  Job/aggregate account. The operation and aggregate caps remain unchanged; a
+  corrected normal caller and native source qualification remain separate gates.
+
 - Record a real pure Rust HDFS directory normal cohort using the installed NN
   library and original Core account. Check and directory listing, protected IO,
   owner retirement and owned Docker cleanup pass; a subsequently identified
