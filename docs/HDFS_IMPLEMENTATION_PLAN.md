@@ -26,8 +26,10 @@ legacy S3 migration and native persisted display/restart. HDFS access remains
 disabled. The following input increment implements inline HDFS configuration
 and literal-path editors, stale-draft refusal, owner-window principal/keytab
 selection and a distinct bounded vault envelope. Native credential interaction
-acceptance is still required; Host authentication/discovery and Reader/Parquet
-stages remain unfinished.
+acceptance is still required. The [partial native input record](research/hdfs-native-keytab-editor-verification-20261028.md)
+binds passing automated checks and actual setup cancellation; the owner deferred
+test-vault setup, so this input increment remains Draft. Host authentication/
+discovery and Reader/Parquet stages remain unfinished.
 
 ## Destination and standing choices
 

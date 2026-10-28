@@ -22,6 +22,10 @@ owns progress.
 The [settings verification record](research/hdfs-settings-migration-verification-20261028.md)
 binds the V6/V5 migration, native persisted display/restart and local Parquet
 regression to their actual source and App/Worker pair. It enables no HDFS access.
+The [native input verification record](research/hdfs-native-keytab-editor-verification-20261028.md)
+records passing automated checks, actual canceled vault setup and presentation
+observations. Positive native import/replacement/restart remain pending; this
+input increment stays a Draft PR until those gates pass.
 
 ## Configuration and durable identity
 
@@ -158,7 +162,7 @@ and activation remain unfinished, and this document adds no native acceptance ev
 
 - `crates/prisena-core/src/application_settings.rs:32,745–823`: then-current V5/V4 versions, strict S3-only durable variants and limits.
 - `crates/prisena-core/src/connection_registry.rs:96–155,1300–1327`: safe projections and `LocalConstructionOnly`; original-Binding/lifecycle rules in the S3 guide's credentials section.
-- `src-tauri/src/macos_credential_sheet.rs:1–110`: native-only AWS sheet, requiring a new bounded keytab importer.
+- `src-tauri/src/macos_hdfs_keytab_picker.rs`: implemented native-only principal confirmation and bounded keytab import; positive native acceptance remains pending.
 - `src/components/connections/ConnectionsSidebar.tsx:613–763`: existing inline S3 forms.
 - `src/api/nativeInspectorApi.ts:1059–1128`: candidate-only producer selection and current Session liveness shortcut, requiring explicit Open As and fresh witness validation.
 - `docs/PLUGINS.md` Recognition section and `crates/prisena-format-plugin-host/src/recognition.rs:80–105`: declaration-owned extensions and current S3-only remote recognition.

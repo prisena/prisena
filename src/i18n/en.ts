@@ -491,7 +491,7 @@ export const en = {
   "connections.damaged": "The settings mirrors could not be read. Existing files were preserved.",
   "connections.unavailable": "The native Connection registry could not be opened. Local inspection remains available.",
   "connections.emptyTitle": "No Connections",
-  "connections.emptyMessage": "Add a named S3-compatible access context. A Connection is not a path or dataset.",
+  "connections.emptyMessage": "Add a named S3-compatible or HDFS access context. A Connection is not a path or dataset.",
   "connections.capacity": "{count}/256 Connections",
   "connections.mountCount": "{count} mounted paths",
   "connections.back": "Back",
