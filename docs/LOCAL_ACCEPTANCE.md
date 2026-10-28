@@ -365,6 +365,19 @@ CPU-decoder/Preview cancellation and blocked-I/O latency are not claimed.
 RuntimeOS27.0.1 and deploy26 remain distinct. Earlier metadata, append and private
 records retain their original sources; the record states the finite limits.
 
+### Held Paimon footer pages (2026-10-28, not yet accepted)
+
+`paimon.physical`, a sixth Function, is outside the 4719 acceptance. Its
+[footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md) records
+the Rust, Host and spawned confined checks. A native run would, on a
+source-bound App/Worker pair and disposable append, MOR and DV tables:
+- open a file under Data files and its "Parquet footer" action;
+- walk the physical schema, Row Groups, one Row Group and one Column Chunk,
+  each back to its file, and compare Rows with the declared physical records;
+- grow the file or rewrite a Required member, see `sourceChanged`, and recover
+  with a new Open;
+- check System/Light/Dark and the 400×270 window.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

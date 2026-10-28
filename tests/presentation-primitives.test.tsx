@@ -230,6 +230,23 @@ describe("the identity bar's actions", () => {
     expect(block(".account-subject + .account-page__actions")).toContain("margin-inline-start: 0;");
   });
 
+  test("shrinks a page's reads to the bar rather than running them past the pane", () => {
+    // A Paimon data file's four reads, each as wide as "Captured original
+    // manifest OCF", ran past a 510px pane: wrapped under the name, the row
+    // kept every label whole and never shrank. It now shrinks to the bar,
+    // still one row of one width, and a label that does not fit elides.
+    // Every rule of exactly this selector: an action's tone has its own.
+    const block = (selector: string) =>
+      [...stylesheet.matchAll(new RegExp(`\\n${selector.replace(/[.()]/g, "\\$&")} \\{([^}]*)\\}`, "g"))]
+        .map((rule) => rule[1]).join("");
+    const actions = block(".account-page__actions:has(> .document-page-actions)");
+    expect(actions).toContain("flex-shrink: 1;");
+    expect(actions).toContain("min-width: 0;");
+    expect(block(".document-page-actions")).toContain("grid-auto-columns: minmax(0, 1fr);");
+    expect(block(".document-page-action")).toContain("min-width: 0;");
+    expect(block(".document-page-action__label")).toContain("text-overflow: ellipsis;");
+  });
+
   test("wraps a long coverage inside a spec line's label column", () => {
     // A canceled batch's `not applicable · No output batch was published.`
     // ran past the line's 236px label column into its facts: native

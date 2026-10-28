@@ -66,7 +66,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
 | `orc` | Open, Metadata Preview, Data Preview, Query, Stream Bytes; no frontend module | Development only (`build-configs/orc-development.json`) |
 | `avro` | Open, Metadata Preview, Data Preview, Query, Block Bytes; no frontend module | Development only (`build-configs/avro-development.json`) |
-| `paimon` | Open, Metadata Preview, finite logical Data Preview/Query; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps four Functions including Preview; unlisted profiles retain explicit shortfalls. |
+| `paimon` | Open, Metadata Preview, finite logical Data Preview/Query, held Parquet footer pages; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the 512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). The sixth, `paimon.physical` (held data-file footer pages, ADR-0233, 2026-10-28), shares that profile and has Rust, Host and spawned confined checks only. Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps five Functions including Preview; unlisted profiles retain explicit shortfalls. |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
 | `hudi` | Open, finite local v6 COW/MOR Preview and Query; no frontend module | Development (`hudi-development.json`); [currentc0/f7 qualification](research/hudi-mainf7-integration-verification-20261028.md) has passed current checks and scoped final review. Prior main66f acceptance stays source-labelled; writes/Generate unavailable |
@@ -101,8 +101,11 @@ windows; requests come from the engine-free `prisena-plugin-paimon-wire` crate.
 Finite append and the implemented normal-entry PK classifier use the existing
 `paimon.query` EngineExecution declaration and held-member source path. The
 ordinary Preview declaration exposes `paimon.preview` as the fifth Function
-and selects only `paimon.preview.v1` with512 MiB/K1, thread1, partition1 and
-batch256. No frontend module is introduced. Unsupported row profiles retain
+and selects `paimon.preview.v1` with 512 MiB/K1, thread 1, partition 1 and
+batch 256. The sixth, `paimon.physical`, shares that profile: a held data
+file's Parquet footer pages through the shared footer leaf (ADR-0233), with
+its funding in the [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md).
+No frontend module is introduced. Unsupported row profiles retain
 inspectable metadata and refuse row execution. The [adapter guide](../plugins/formats/paimon/native/README.md)
 states limits and component/actual Host evidence. The
 [exact `ed2a1203` native record](research/paimon-append-query-native-acceptance-20261027.md)
@@ -2370,8 +2373,10 @@ Runs, Documents and Arrow tables, never a format's pages:
   reads — the data tone for rows, the level's tone for a page — and its words
   neutral, with no edge of its own, so the reads never pass for a row of
   figures. Where the bar cannot hold the name beside them, they wrap under
-  the name and start on the page's text edge; under a 500px Pane each keeps
-  its icon and clips its words, which stay its accessible name. A read inside
+  the name and start on the page's text edge. A row wider than the bar then
+  shrinks to it, still one row of one width, and a label that no longer fits
+  elides; under a 500px Pane each keeps its icon and clips its words, which
+  stay its accessible name. A read inside
   a section (a pointer's, or a rows account's) stays a link behind a 2px edge
   in the colour of what it reads. The crumbs above
   the bar are the page's address; the bar does not repeat them, and no page

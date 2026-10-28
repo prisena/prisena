@@ -41,6 +41,10 @@ pub const MANIFEST: PluginManifest = PluginManifest {
             class: OperationClassV1::RetainedProjection,
         },
         DeclaredFunction {
+            id: "paimon.physical",
+            class: OperationClassV1::LiveRead,
+        },
+        DeclaredFunction {
             id: "paimon.preview",
             class: OperationClassV1::LiveRead,
         },
@@ -98,6 +102,13 @@ pub(crate) trait PaimonFunctions: PluginSessions {
     /// `paimon.page`: a projection of one retained Session; no source read.
     fn page(&self, request: RetainedProjectionRequest) -> Result<AdapterResult, AdapterFailure>;
 
+    /// `paimon.physical`: a live read of one owned Session's source.
+    fn physical(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure>;
+
     /// `paimon.preview`: a live read of one owned Session's source.
     fn preview(
         &self,
@@ -147,6 +158,7 @@ impl<T: PaimonFunctions> DefaultFormatAdapter for PaimonPlugin<T> {
     ) -> Result<AdapterResult, AdapterFailure> {
         match job.operation_key.as_str() {
             "paimon.open.v1" => self.0.open(job, context),
+            "paimon.physical.v1" => self.0.physical(job, context),
             "paimon.preview.v1" => self.0.preview(job, context),
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }

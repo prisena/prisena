@@ -87,7 +87,9 @@
  * Page's four reads keep one line beside both side bars. An icon takes the
  * tone of what its action reads, set by the caller; the words stay neutral,
  * and a busy action is not drawn as an unavailable one. Below a 500px Pane
- * each keeps its icon and clips its words (layout-modes.css).
+ * each keeps its icon and clips its words (layout-modes.css). A page's reads
+ * also shrink to their bar, a label that no longer fits eliding
+ * (document.css).
  */
 .control-row { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 .control-row > button { padding: 0 8px; }

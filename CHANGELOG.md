@@ -16,6 +16,22 @@ interfaces are still experimental.
   remain unavailable. The scoped native migration/display and local Parquet
   regression are recorded in `docs/research/hdfs-settings-migration-verification-20261028.md`.
 
+- Keep a page's reads inside its pane. Wrapped under the page's name, a row
+  of reads wider than the bar ran past the pane's edge, because every button
+  takes the widest label's width and the row never shrank: a Paimon data
+  file's four reads needed about 824px, so "Parquet footer" was cut off in a
+  510px editor. The row now shrinks to the bar, still one row of buttons of
+  one width, and a label that no longer fits elides; its accessible name
+  stays whole. Under a 500px Pane the reads still show icons only.
+
+- Draw a held Paimon data file's Parquet footer (table-format alignment S5,
+  ADR-0233). An active data file's page under Data files links "Parquet
+  footer" when the Open holds that file for rows. The new `paimon.physical`
+  read opens the same data file, physical schema, Row Groups, Row Group and
+  Column Chunk pages as Delta and Iceberg. It reads only that file's footer,
+  pays every request from its own original P, and refuses a changed file or
+  Required member as `sourceChanged`.
+
 - Draw a held Iceberg data or delete file's footer like Parquet's own pages
   (table-format alignment S5, ADR-0233). Iceberg now uses the same footer
   leaf as Delta: data file, physical schema, Row Groups, Row Group and Column

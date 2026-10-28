@@ -82,7 +82,7 @@ Mock beside Parquet.
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
-| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: implemented |
+| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: implemented |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
 ## Per-format targets (S1 and S3)
@@ -249,3 +249,22 @@ holds its parts. A declared value keeps its declaration provenance.
     within the Complete Document's existing price.
   - All nine boundary tests pass under the five-format selection, including
     the per-constructor allocator trace now taken over all five page kinds.
+- 2026-10-28: Iceberg merged as #867. Paimon gains held data-file footer reads:
+  - `paimon.physical`, a sixth Function, is a LiveRead on the Preview's local
+    profile. An active data file's page under Data files links "Parquet
+    footer" when the Open holds that file for rows.
+  - One P admitted on the actual Task pays every read, helper, decoding and
+    page request first; a page takes at most 1,058 requests, with request maps
+    of six fields. The [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md)
+    has the numbers.
+  - A source error keeps the SDK's own failure, so a grown held file or a
+    rewritten Required member is `sourceChanged`.
+  - The Browser Mock recording now holds both held files' footer pages.
+  - Seen in the Browser Mock: a page's actions take the widest label's width
+    and never wrap, so the Data file page's four actions need about 824px and
+    run past a narrower pane. Its third action already did below about 616px.
+- 2026-10-28: Paimon merged as #869. The owner chose to fix the page-action
+  overflow before Hudi: a row of reads wider than its bar now shrinks to the
+  bar, one row of one width, and a label that no longer fits elides. At a
+  510px editor the Data file page's four reads fit at 123px each, with only
+  "Captured original manifest OCF" elided.

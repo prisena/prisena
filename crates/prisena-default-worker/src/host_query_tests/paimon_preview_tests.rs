@@ -82,7 +82,7 @@ fn hosted_preview(
         crate::adapter::assemble_worker(&native_platform(), native, Some(manifest)).unwrap();
     let ledger = assembly.runtime_adapter().query_memory_ledger().unwrap();
     let hosted = HostedPlugin::serve("paimon", manifest.provider_id(), assembly, None);
-    assert_eq!(hosted.live_reads, ["paimon.preview"]);
+    assert_eq!(hosted.live_reads, ["paimon.physical", "paimon.preview"]);
     assert!(hosted.describes_function("paimon.query"));
     (hosted, ledger)
 }

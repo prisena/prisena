@@ -139,7 +139,9 @@ catalogs and default-product inclusion remain outside that work. Its pure metada
 official-writer fixture/identity comparisons are implemented under
 [ADR-0215](decisions/0215-use-bounded-paimon-metadata-protocols-and-static-zstd.md);
 `paimon-development.json` selects Open, Metadata Preview, finite logical Data
-Preview and Query through five Functions. Metadata has [fresh scoped native acceptance](research/paimon-metadata-main-integration-acceptance-20261026.md)
+Preview and Query through five Functions. A sixth, `paimon.physical`, draws a
+held data file's Parquet footer pages (ADR-0233, 2026-10-28); it has Rust, Host
+and spawned confined checks but no native acceptance. Metadata has [fresh scoped native acceptance](research/paimon-metadata-main-integration-acceptance-20261026.md)
 at `2af3261e`. The finite append reader has component/source-constructor, actual
 confined Worker and [paired native Query acceptance](research/paimon-append-query-native-acceptance-20261027.md)
 at `ed2a1203`, including source refusal, cancellation/recovery and resource

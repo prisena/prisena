@@ -5758,6 +5758,7 @@ dependencies = [
  "prisena-model",
  "prisena-paimon",
  "prisena-parquet-admission",
+ "prisena-parquet-footer-document",
  "prisena-plugin-paimon-wire",
  "prisena-plugin-sdk",
  "serde",

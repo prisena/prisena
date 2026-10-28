@@ -974,11 +974,14 @@ pub(super) fn outline(
     Ok((nodes, more))
 }
 
+/// `footer` gives a held data file's link to its Parquet footer pages, by its
+/// manifest entry ordinal, or `None` when the entry is not a held data file.
 pub(super) fn project(
     i: &Inspection,
     overview: &DocumentOverviewV1,
     request: &PageRequest,
     preview: Result<(), &'static str>,
+    footer: &dyn Fn(usize) -> Option<Value>,
 ) -> Result<Page, AdapterFailure> {
     if request.outline {
         return Err(failure("paimon-page-request"));
@@ -998,7 +1001,7 @@ pub(super) fn project(
         Section::Schema => schema_page(i, request),
         Section::Snapshot => snapshot_page(i, request),
         Section::Manifests => manifests_page(i, request),
-        Section::Files => files_page(i, request),
+        Section::Files => files_page(i, request, footer),
         Section::Index => index_page(i, request),
         Section::Raw => raw_page(i, request),
     }?;
@@ -1620,6 +1623,7 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             request,
             Some(capture.member),
             capture.role == ListRole::Changelog,
+            None,
         );
     }
     if request.field.is_some() || request.raw_offset != 0 {
@@ -1665,7 +1669,11 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
         .push(link(&raw_request(capture.member), "Captured original OCF"));
     Ok(result)
 }
-fn files_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+fn files_page(
+    i: &Inspection,
+    request: &PageRequest,
+    footer: &dyn Fn(usize) -> Option<Value>,
+) -> Result<Page, AdapterFailure> {
     if request.member.is_some() {
         return Err(failure("paimon-files-request"));
     }
@@ -1684,7 +1692,7 @@ fn files_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                 capture.role != ListRole::Changelog && capture.entries.contains(&(item as usize))
             })
             .map(|capture| capture.member);
-        return entry_page(entry, request, member, false);
+        return entry_page(entry, request, member, false, footer(item as usize));
     }
     if request.field.is_some() || request.raw_offset != 0 {
         return Err(failure("paimon-files-window"));
@@ -1783,11 +1791,14 @@ fn entry_field<'a>(entry: &'a ManifestEntry, field: &str) -> Result<Cow<'a, [u8]
         _ => Err(failure("paimon-file-field")),
     }
 }
+/// A manifest entry's declarations; `footer` links a held data file to its
+/// Parquet footer.
 fn entry_page(
     entry: &ManifestEntry,
     request: &PageRequest,
     member: Option<usize>,
     changelog: bool,
+    footer: Option<Value>,
 ) -> Result<Page, AdapterFailure> {
     if request.offset != 0 {
         return Err(failure("paimon-file-detail-window"));
@@ -1900,6 +1911,9 @@ fn entry_page(
         result
             .actions
             .push(link(&raw_request(member), "Captured original manifest OCF"));
+    }
+    if let Some(footer) = footer {
+        result.actions.push(footer);
     }
     Ok(result)
 }

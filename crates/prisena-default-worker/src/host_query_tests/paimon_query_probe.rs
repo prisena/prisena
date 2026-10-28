@@ -788,49 +788,6 @@ pub(super) fn hosted_with_adapter(
     )
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn source_fds(root: &Path) -> usize {
-    use std::os::unix::ffi::OsStrExt;
-    let mut descriptors = [libc::proc_fdinfo {
-        proc_fd: -1,
-        proc_fdtype: 0,
-    }; 512];
-    let bytes = unsafe {
-        libc::proc_pidinfo(
-            std::process::id() as i32,
-            libc::PROC_PIDLISTFDS,
-            0,
-            descriptors.as_mut_ptr().cast(),
-            std::mem::size_of_val(&descriptors) as i32,
-        )
-    };
-    assert!(
-        bytes > 0 && (bytes as usize) < std::mem::size_of_val(&descriptors),
-        "complete bounded descriptor inventory"
-    );
-    let mut count = 0;
-    for descriptor in descriptors
-        .iter()
-        .take(bytes as usize / std::mem::size_of::<libc::proc_fdinfo>())
-    {
-        if descriptor.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
-            continue;
-        }
-        let mut path = [0_i8; libc::MAXPATHLEN as usize];
-        if unsafe { libc::fcntl(descriptor.proc_fd, libc::F_GETPATH, path.as_mut_ptr()) } != 0 {
-            continue;
-        }
-        let path = unsafe { std::ffi::CStr::from_ptr(path.as_ptr()) }.to_bytes();
-        let prefix = root.as_os_str().as_bytes();
-        if path.starts_with(prefix)
-            && (path.len() == prefix.len() || path.get(prefix.len()) == Some(&b'/'))
-        {
-            count += 1;
-        }
-    }
-    count
-}
-#[cfg(not(target_os = "macos"))]
-pub(super) fn source_fds(_: &Path) -> usize {
-    0
-}
+// The FD inventory lives beside the ordinary Host tests, which the
+// held-footer tests share without the Query feature.
+pub(super) use super::super::source_fds;

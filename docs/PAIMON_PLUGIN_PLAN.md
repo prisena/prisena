@@ -476,3 +476,19 @@ closes its named payment/backend, paired App/native and lifecycle gates for the
 listed local P4/P5/P6 scope. ADR-0206 remains Proposed as a historical mechanism
 record; its status/body are unchanged. This finite completion does not promote
 Paimon to the default product or qualify unlisted profiles/release distribution.
+
+## Held data-file footer pages — 2026-10-28
+
+`paimon.physical` (ADR-0233; [table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
+S5) draws a held data file's Parquet footer through the shared footer leaf:
+the data file, its physical schema, its Row Groups, each Row Group with its
+Column Chunks, and each Column Chunk. Only files the Open's append or PK
+admission holds are linked, from their page under Data files; a metadata-only
+table has none. The LiveRead shares the Preview's 512 MiB/K1 local profile,
+admits its own P on the actual Task and reads only footer Metadata of the
+selected member. It grants no row, provider, path or profile authority.
+
+The [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md)
+owns its request, funding, refusals and checks. Rust, Host, conformance and
+spawned confined checks pass on a branch-built `paimon-development` Worker.
+Native acceptance is outstanding; the 4719 record does not cover this Function.

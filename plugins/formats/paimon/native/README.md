@@ -12,8 +12,10 @@ Normal `create()` now implements the finite PK Query route described below.
 The [current verification](../../../../docs/research/paimon-production-pk-query-verification-20261027.md#ordinary-preview-and-current-main-verification--2026-10-27)
 composes14 Rust gates at `78af00ae`/`ade0edb7`, current wire checks and a fresh
 ordinary no-test-support Worker with2 Paimon/7 shared confined checks. The
-ordinary declaration has four capabilities and five Functions, including
-`paimon.preview` with the512 MiB local operational profile. The
+ordinary declaration then had four capabilities and five Functions, including
+`paimon.preview` with the512 MiB local operational profile. Since 2026-10-28 a
+sixth, `paimon.physical`, draws a held data file's Parquet footer pages; its
+[footer ledger](FOOTER_INSPECTION.md) owns its funding and checks. The
 [4719 finite native record](../../../../docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
 closes the listed P4/P5/P6 Preview/Query/backend/lifecycle scope. Earlier append
 acceptance stays bound to `ed2a1203`; unlisted profiles and release remain separate.
@@ -383,7 +385,9 @@ its private policy does not qualify the ordinary candidate.
 ## Qualified finite local Preview operational profile
 
 The ordinary declaration selects `paimon.preview` as LiveRead and the
-same compiled callback/source as Query. Rust-only test observations use the
+same compiled callback/source as Query. The held-footer read
+(`paimon.physical`) uses the same profile; it is not part of this
+qualification. Rust-only test observations use the
 ordinary generated manifest/factory; no alternate profile, source or issuer is
 selected. The finite operational resource ceiling is 512 MiB with one active local
 Preview, one executor thread/partition and batch256, without spill. This is an
