@@ -25,6 +25,13 @@ harness. All existing dependency identities remain pinned; no core, Tauri or
 Format Worker caller selects this leaf yet. The source/provider selection does
 not enable native HDFS access or inherit the earlier Docker runtime evidence.
 
+The additional `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
+workspace leaves use only the existing contract, zeroize and libc selections.
+They add no app caller or source capability. Their production check/Clippy and
+ordinary native-memory test commands are documented in their crate guides; the
+[verification record](research/hdfs-file-observation-storage-verification-20261029.md)
+binds actual source/checks separately from the pending HDFS runtime.
+
 [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) replaces ADR-0220's hdfs-native/MIT client direction with controlled pure Rust authentication and native read-only protocol modules. The complete earlier accepted record is preserved; its first-cohort and protection requirements survive. [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), accepted through the owner's direct reply on 2026-10-27, selects Host-acquired exact service credentials and an operator-installed, inventoried controlled Hadoop 3.5.0 DataNode cohort. It replaces ADR-0221's TOKEN-only delivery/cleanup route while retaining its keytab/vault and fixed-Generation constraints. Initial macOS Apple Silicon/one-NameNode/ordinary replicated single-Parquet scope and actual dual privacy remain.
 
 The engine-free `prisena-hdfs-contract` workspace leaf implements bounded non-secret identity, endpoint, configuration and literal-path contracts. It has no dependencies, network, credentials or activation authority. No application HDFS transport/crypto dependency or build selection is enabled by it. The exact Rust provider/server archives, complete source inventories, patches, locked checks, platform runtime closure, per-operation ownership and native artifacts remain application adoption gates. Existing engine and credential-vault pins are unchanged.

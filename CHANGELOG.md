@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the bounded single-RPC HDFS file-observation leaf and a concrete prepaid
+  mapping-storage adapter. Content identity and private access remain separate;
+  mapping release precedes payment retirement. These are internal reading
+  foundations and do not enable application HDFS actions.
+
 - Name each Paimon append row's data file, and Preview one data file's rows
   (table-format alignment S6e). An append table's Preview rows now carry a
   Data file column whose links open each file's page. Each held append

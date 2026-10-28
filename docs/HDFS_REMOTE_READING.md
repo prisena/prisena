@@ -16,6 +16,16 @@ decoded observations and all other simultaneous owners still require actual
 caller payment. It supplies no bound source authority, owning access decoder,
 Job funding, transport, revision/drain or native application acceptance.
 
+The workspace now also contains the owning
+[`prisena-hdfs-file-observation`](../crates/prisena-hdfs-file-observation/README.md)
+leaf and its concrete
+[`prisena-hdfs-mapped-storage`](../crates/prisena-hdfs-mapped-storage/README.md)
+adapter. They retain complete content/private access in prepaid storage; the
+mapping adapter has actual normal memory-unit evidence. Neither supplies a live
+NN transport, original source authority, application aggregate controller,
+Reader/fence or native HDFS acceptance. Their [verification record](research/hdfs-file-observation-storage-verification-20261029.md)
+retains those boundaries.
+
 [HDFS Connections](HDFS_CONNECTIONS.md) and [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) own the selected non-secret configuration, native credential input, Check/recognition/activation and recovery contract. Those flows remain unimplemented and natively unaccepted. [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) refine reading ownership, private handoff and shared aggregate funding; all Reader enforcement/native gates remain unimplemented.
 
 ## Source and validation basis
