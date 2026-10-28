@@ -455,6 +455,21 @@ tables:
   `sourceChanged`, and recover with a new Open;
 - open a table whose rows are refused and see no tables offered.
 
+### Paimon data-file Preview (2026-10-29, not yet accepted)
+
+An append data file's own rows, and every append row's file (S6e), are
+outside the 4719 acceptance. Rust, Host, spawned confined and Browser Mock
+checks cover them. A native run would, on a source-bound App/Worker pair and
+disposable append and MOR tables:
+- run the landing page's "Preview data" and see a Data file column whose
+  links open each file's page;
+- run a Data file page's "Preview data": that file's rows, with the file as
+  their scope;
+- change a data file, see the file's Preview fail as `sourceChanged`, and
+  recover with a new Open;
+- on a MOR table, see no Data file column and no rows on a file's page;
+- check System/Light/Dark and the 400×270 window.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

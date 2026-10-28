@@ -102,7 +102,9 @@ Finite append and the implemented normal-entry PK classifier use the existing
 `paimon.query` EngineExecution declaration and held-member source path. The
 ordinary Preview declaration exposes `paimon.preview` as the fifth Function
 and selects `paimon.preview.v1` with 512 MiB/K1, thread 1, partition 1 and
-batch 256. The sixth, `paimon.physical`, shares that profile: a held data
+batch 256. For an append table, its rows name their data files and each held
+file's page reads that file alone (`{ "entry": n }`); a primary-key merge
+stays whole-table (S6e). The sixth, `paimon.physical`, shares that profile: a held data
 file's Parquet footer pages through the shared footer leaf (ADR-0233), with
 its funding in the [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md).
 No frontend module is introduced. Unsupported row profiles retain

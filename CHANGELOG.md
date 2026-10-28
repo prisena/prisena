@@ -11,6 +11,13 @@ interfaces are still experimental.
   mapping release precedes payment retirement. These are internal reading
   foundations and do not enable application HDFS actions.
 
+- Name each Paimon append row's data file, and Preview one data file's rows
+  (table-format alignment S6e). An append table's Preview rows now carry a
+  Data file column whose links open each file's page. Each held append
+  file's page holds its own rows and offers "Preview data", which reads that
+  file alone. Primary-key tables keep their whole-table rows, with no file
+  column.
+
 - Preview one Hudi COW file slice's rows (table-format alignment S6d, part
   two). Each file slice page now holds its own rows block and offers
   "Preview data" beside its footer action. The Preview reads only the slice's
