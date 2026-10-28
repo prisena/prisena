@@ -206,11 +206,11 @@ application activation is selected; stopped validation remains untouched.
 
 ## Current pure Rust application increments — 2026-10-28
 
-The authentication leaf and exact controlled root provider selection are now
-installed for verification. Existing external dependency identities are retained;
-its independent locked production harness compiles the actual ownership API.
-Core/Tauri/Worker callers remain unconnected, and the new normal wrapper/cohort
-runtime and native credential/Host/Reader stages retain separate evidence.
+The [authentication leaf and exact controlled root provider selection](research/hdfs-auth-adapter-verification-20261028.md)
+now pass installed production/interface checks and a new actual normal Linux
+authentication/read cohort. Existing dependency identities are retained.
+Core/Tauri/Worker callers remain unconnected; native credential/Host/Reader
+stages retain separate implementation and acceptance requirements.
 
 The owner directly requested application HDFS directory browsing, one-Parquet
 inspection/Preview/read-only SQL, pure Rust client/authentication, the same
@@ -221,9 +221,9 @@ source/Reader and native gates. It replaces the earlier client/MIT selection.
 | Increment | State and concrete exit |
 | --- | --- |
 | Rust normal protocol proof | [Merged PR](https://github.com/prisena/prisena/pull/856), `fbc9bf7f`: exact normal Linux keytab AS/TGS, NN/DN privacy, complete/range oracle reads, CRC/EOF and actual cleanup. [Evidence](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md). Not application/macOS acceptance. |
-| Shared identity/configuration/path contracts | [Claimed task](https://github.com/prisena/prisena/issues/857): dependency-free `prisena-hdfs-contract`, strict public constructors and contained literal paths; no network or activation. Its root locked/strict checks and independent review precede merge. |
-| Controlled Rust provider and Host authentication | Full source/archive/license/patch cohort, bounded service-only import, strict key roles and exact Host AS/TGS transport with original funding/deadline/cancellation. No ambient identity, permissive cache or blocking-timeout substitution. |
-| Native keytab/vault and protocol-qualified Connections | Local/portable S3-compatible migration, native-only bounded keytab copy, original Binding/OCC/cleanup and genuine HDFS auth/root checks. |
+| Shared identity/configuration/path contracts | [Merged contracts PR](https://github.com/prisena/prisena/pull/859): dependency-free `prisena-hdfs-contract`, strict public constructors and contained literal paths; no network or activation. Root locked/strict checks and independent review passed. |
+| Controlled Rust provider and Host authentication | [Implemented auth leaf and checked normal cohort](research/hdfs-auth-adapter-verification-20261028.md): exact root provider, original source/license inventory, current-key/subset and checked service-only output. The real native Host acquisition/funding/IO caller remains pending. |
+| Native keytab/vault and protocol-qualified Connections | [Merged settings PR](https://github.com/prisena/prisena/pull/871): local/portable S3-preserving migration and native saved display. Native bounded keytab copy, original Binding/OCC/cleanup and genuine HDFS auth/root checks remain pending. |
 | Host directory discovery and activation | Bounded getListing with owned cursors/coverage, explicit mount/Entry/Open As and fresh complete observation before Session reuse. |
 | Same-binary Reader and range transport | Post-confinement Hello/private exact-service supply, numeric endpoint policy, shared ledger, actual stop/join/reap and Host publication receipt. |
 | Existing Parquet reader integration | Source-neutral Reader backing, getLocatedFileInfo witness, per-range/final fences; actual native Open then Preview/detail then read-only SQL, retaining existing capture and result evidence. |

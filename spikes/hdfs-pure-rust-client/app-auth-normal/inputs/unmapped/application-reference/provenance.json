@@ -1,0 +1,28 @@
+{
+  "applicationAuthKeytabSha256": "a834d26296dbd7bec415e28d83ebec9617fe301934ac8b08581376860c1f1483",
+  "applicationAuthLeafInstalledButNotCommittedAtFreeze": true,
+  "applicationAuthLibSha256": "6f0d0ad6be2b36b7d7c698af89446c472815abd417c11fe8e50d6bb0a45f02a3",
+  "applicationRootBaseCommit": "d6bae1d4998cbff7e14af0b296670e284eeecf6d",
+  "applicationRootLockSha256": "b4249ed7cad70cb32c32b6442a2d51a85d1aeb5647be66f18ab8de2808ddc44b",
+  "excludedScope": [
+    "native vault import GUI",
+    "full app artifact feature cohort",
+    "Host/Reader confinement",
+    "new async directory metadata leaf",
+    "macOS HDFS runtime",
+    "application Open Preview SQL",
+    "abnormal/fault/replay/tamper/stress/sanitizer"
+  ],
+  "newControlsExecuted": false,
+  "normalHelperSourceUnchanged": [
+    "dn.rs",
+    "nn.rs",
+    "wire.rs",
+    "host_io.rs",
+    "error.rs"
+  ],
+  "providerInventorySha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab",
+  "schema": "prisena-app-auth-normal-provenance-v1",
+  "sourceOnlyNoRuntime": true,
+  "upstreamTestsPreservedOpaqueOnly": true
+}

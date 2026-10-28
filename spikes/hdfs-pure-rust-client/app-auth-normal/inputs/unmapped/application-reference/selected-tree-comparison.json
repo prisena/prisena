@@ -1,0 +1,20 @@
+{
+  "schema": "prisena-app-auth-normal-selected-tree-v1",
+  "scope": "Selected authentication leaf and finite normal adapter only; no full native app/build identity, vault, Reader or runtime qualification.",
+  "targets": {
+    "linux": {
+      "applicationProviderTreeSha256": "195f56e9485800f4fba1b4d0f3bc42b2bfd74cc3a752a8c083b1d65e3a1d7f30",
+      "diff": "--- application-auth\n\n+++ normal-adapter\n\n@@ -8,7 +8,7 @@\n\n 5hybrid-array v0.4.13 [] (*)\n 3cpubits v0.1.1 []\n 3cpufeatures v0.3.0 []\n-4libc v0.2.189 []\n+4libc v0.2.189 [default,std]\n 3zeroize v1.9.0 [alloc]\n 2chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link]\n 3iana-time-zone v0.1.65 [fallback]\n@@ -25,14 +25,14 @@\n\n 5cmov v0.5.4 []\n 4zeroize v1.9.0 [alloc]\n 2rand v0.8.8 [alloc,default,getrandom,libc,rand_chacha,std,std_rng]\n-3libc v0.2.189 []\n+3libc v0.2.189 [default,std]\n 3rand_chacha v0.3.1 [std]\n 4ppv-lite86 v0.2.21 [simd,std]\n 5zerocopy v0.8.55 [simd]\n 4rand_core v0.6.4 [alloc,getrandom,std]\n 5getrandom v0.2.17 [std]\n 6cfg-if v1.0.4 []\n-6libc v0.2.189 []\n+6libc v0.2.189 [default,std]\n 3rand_core v0.6.4 [alloc,getrandom,std] (*)\n 2sha1 v0.11.0 [alloc,default,oid]\n 3cfg-if v1.0.4 []",
+      "normalProviderTreeSha256": "b1d5bc22629764dff1ae75c23f975cf066253eea17ac3093262b86947017ed27",
+      "onlyDifferenceIfAny": "libc same0.2.189 enables default,std for actual Tokio/socket2 TCP normal helper",
+      "providerPackageFeatureTreeIdentical": false
+    },
+    "macos": {
+      "applicationProviderTreeSha256": "eef10b9457a3856bf4b84846510ac500bb10dee594d9ede201d8f7ab39cb3b3b",
+      "diff": "--- application-auth\n\n+++ normal-adapter\n\n@@ -8,7 +8,7 @@\n\n 5hybrid-array v0.4.13 [] (*)\n 3cpubits v0.1.1 []\n 3cpufeatures v0.3.0 []\n-4libc v0.2.189 []\n+4libc v0.2.189 [default,std]\n 3zeroize v1.9.0 [alloc]\n 2chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link]\n 3iana-time-zone v0.1.65 [fallback]\n@@ -26,14 +26,14 @@\n\n 5cmov v0.5.4 []\n 4zeroize v1.9.0 [alloc]\n 2rand v0.8.8 [alloc,default,getrandom,libc,rand_chacha,std,std_rng]\n-3libc v0.2.189 []\n+3libc v0.2.189 [default,std]\n 3rand_chacha v0.3.1 [std]\n 4ppv-lite86 v0.2.21 [simd,std]\n 5zerocopy v0.8.55 [simd]\n 4rand_core v0.6.4 [alloc,getrandom,std]\n 5getrandom v0.2.17 [std]\n 6cfg-if v1.0.4 []\n-6libc v0.2.189 []\n+6libc v0.2.189 [default,std]\n 3rand_core v0.6.4 [alloc,getrandom,std] (*)\n 2sha1 v0.11.0 [alloc,default,oid]\n 3cfg-if v1.0.4 []",
+      "normalProviderTreeSha256": "51db1aa22c3926ab46f4c919aeabb967c74a3be9869bc8a4015ac0c757fcabba",
+      "onlyDifferenceIfAny": "libc same0.2.189 enables default,std for actual Tokio/socket2 TCP normal helper",
+      "providerPackageFeatureTreeIdentical": false
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "schema": "prisena-hdfs-auth-unselected-app-graph-v1",
+  "commit": "e61c0c08d86abebd0a041234a77be81002e3477e",
+  "baseline": "b7e082460570a1e8f36b51bc493772f27b049c86",
+  "toolchain": "1.98.1",
+  "cargoHome": "default ~/.cargo (CARGO_HOME removed for these commands)",
+  "target": "aarch64-apple-darwin",
+  "selection": "Each package separately, defaults, normal and build dependencies only; no tests or runtime executed.",
+  "graphs": [
+    {
+      "package": "prisena-core",
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "tree",
+        "--edges",
+        "normal,build",
+        "--target",
+        "aarch64-apple-darwin",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p}|features={f}",
+        "--offline",
+        "--locked",
+        "-p",
+        "prisena-core"
+      ],
+      "exitCode": 0,
+      "treeSha256": "736558634d13c56e34fed024341e641448e63eab3e975a971f238e9342c9d0e9",
+      "treeBytes": 28400,
+      "distinctNameVersions": 202,
+      "hdfsAuthOrProviderLines": [],
+      "authAbsent": true,
+      "krb5Absent": true,
+      "treeLog": "/private/tmp/prisena-hdfs-auth-app-regression-20261028/prisena-core-normal-build-tree.log",
+      "stderrBytes": 0
+    },
+    {
+      "package": "prisena",
+      "command": [
+        "cargo",
+        "+1.98.1",
+        "tree",
+        "--edges",
+        "normal,build",
+        "--target",
+        "aarch64-apple-darwin",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p}|features={f}",
+        "--offline",
+        "--locked",
+        "-p",
+        "prisena"
+      ],
+      "exitCode": 0,
+      "treeSha256": "eebff44cf2558d58a80cfd1f59569b237bf4ea6dc49329852fd1426bdbeef76c",
+      "treeBytes": 79460,
+      "distinctNameVersions": 373,
+      "hdfsAuthOrProviderLines": [],
+      "authAbsent": true,
+      "krb5Absent": true,
+      "treeLog": "/private/tmp/prisena-hdfs-auth-app-regression-20261028/prisena-normal-build-tree.log",
+      "stderrBytes": 0
+    }
+  ],
+  "manifests": {
+    "Cargo.toml": {
+      "sameAsBaseline": false,
+      "currentSha256": "b340707d70b4719300588436d06e4e4e9a9321ee0049bd90b650a9a22b609c55"
+    },
+    "crates/prisena-core/Cargo.toml": {
+      "sameAsBaseline": true,
+      "currentSha256": "7b0baa35b1b4bef3fad5c17c1515e4b49efd46d5fb8abc93a6ce0e1c1b297364"
+    },
+    "src-tauri/Cargo.toml": {
+      "sameAsBaseline": true,
+      "currentSha256": "5caba880ba848b07a4db94bd799d1a997e13caa8f07c54b8b22d1c13f7f15906"
+    }
+  },
+  "rootManifestDelta": "Only new auth workspace member, exact krb5 workspace dependency with defaults off, and controlled root patch, matching prior review. Core and app manifests are byte-identical to baseline.",
+  "interpretation": "Workspace membership permits compiling the standalone auth leaf but creates no dependency edge from core or app. A workspace-wide selection includes auth alongside the other selected workspace roots and can unify shared normal dependency features, causing transitive consumers to rebuild. Those compile/test rebuilds do not mean auth or krb5 is reachable from either separately selected current app/Host graph. Whole-workspace testing is a distinct feature selection from these isolated package graphs. No runtime/native HDFS capability is inferred."
+}

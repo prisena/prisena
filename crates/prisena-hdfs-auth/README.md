@@ -89,3 +89,7 @@ Keep provider checks production-library-only. Original upstream tests/testdata
 remain opaque inventory bytes; stopped authentication validation is not resumed.
 The independently recorded normal runtime cohort must bind this actual wrapper
 and dependency selection; earlier excluded-client success is not inherited.
+
+The [source-bound verification record](../../docs/research/hdfs-auth-adapter-verification-20261028.md)
+records the actual installed production checks and new normal Linux auth/read
+cohort, separately from unimplemented native callers.
