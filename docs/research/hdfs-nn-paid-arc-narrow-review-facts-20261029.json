@@ -1,0 +1,31 @@
+{
+  "allProductionAliasesChecked": true,
+  "files": {
+    "/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/lib/rustlib/src/rust/library/alloc/src/sync.rs": {
+      "bytes": 177495,
+      "sha256": "5df6230fefb967e2059a97de56d50bf2452f4805b22009f603faaa89c027a0d1"
+    },
+    "/private/tmp/prisena-hdfs-nn-install-v2-draft-20261029/snapshot/crates/prisena-hdfs-nn/src/listing.rs": {
+      "bytes": 15509,
+      "sha256": "2a4023b96706b986bd126648ee8956bceddfd5fa7b962520d8ae010d4439a965"
+    },
+    "/private/tmp/prisena-hdfs-nn-install-v2-draft-20261029/snapshot/crates/prisena-hdfs-nn/src/transport.rs": {
+      "bytes": 37705,
+      "sha256": "35da3d89a7d276c5ab61b66bbe0a2547b1d48a503b9a0d674c890824e4c3bf32"
+    },
+    "/private/tmp/prisena-hdfs-nn-install-v2-draft-20261029/snapshot/crates/prisena-hdfs-nn/v2-owner-retirement.patch": {
+      "bytes": 2564,
+      "sha256": "d32c7e100cd5285b34ac1f887dcdbe10e6c15dccc96a449f76fd23159a6f1e89"
+    }
+  },
+  "lastStrongIntoInnerDeallocatesBeforePayloadDropInPinnedStd": true,
+  "newAllocationAddedByWrapper": false,
+  "noRawArcOrWeakEscapeFound": true,
+  "resourceQuotesAndPublicInterfacesNotReduced": true,
+  "reviewLaunchedCompileOrTestsOrRuntime": false,
+  "runtimeOrNativeAcceptanceClaimed": false,
+  "schema": "prisena-hdfs-nn-paid-arc-narrow-review-v1",
+  "scope": "Private PaidArc correction only, immutable V2 baseline to corrected listing/transport",
+  "specFindings": [],
+  "standardsFindings": []
+}

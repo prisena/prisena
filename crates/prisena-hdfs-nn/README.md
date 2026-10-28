@@ -1,0 +1,103 @@
+# Native HDFS NameNode metadata transport
+
+This internal engine-free leaf implements a bounded native NameNode transport for
+Connection Check and directory discovery. It uses only the exact root-controlled
+pure Rust `krb5` provider, the HDFS contract, Tokio and existing rand selection.
+The Host, Tauri and Worker have no dependency on this leaf in this increment;
+application HDFS actions remain disabled.
+
+The caller provides a validated immutable configuration, an explicitly authorized
+numeric NameNode endpoint, one checked service credential, the original native
+Control and an actual Funding controller. There is no DNS, ambient profile/cache,
+KDC acquisition, JVM, MIT/Heimdal, system GSS, retry or detached task. A configured
+DNS spelling does not authorize an arbitrary numeric endpoint. Original
+Connection/Binding/Generation/Root/Access Lease authorization stays with the
+native caller.
+
+`NnClient::connect` owns the actual asynchronous connect and stream. Check
+establishes a mutual 20-only checked context and RFC4752 auth-conf, then sends the
+ClientProtocol connection context. It makes no application RPC. Its proof labels
+the actual context/message-protection observations; connection context has no
+application acknowledgement and supplies no directory, DataNode or source proof.
+
+Directory discovery uses basic `getFileInfo` to require a directory, then
+`getListing(needLocation=false)`. Basic `getFileInfo` avoids the block locations
+returned by Hadoop 3.5.0 `getLocatedFileInfo(false)`. The Reader's distinct
+single-`getLocatedFileInfo(true)` closed-file-witness contract is unchanged.
+These are the only directory metadata methods exposed here. Their application
+Host admission, authority and normal interoperability remain subsequent work.
+Entries retain literal contained HDFS paths and actual bounded status fields.
+Symlinks, foreign namespaces, EC/encrypted file hints and reserved children stay
+typed unsupported; no target is followed and no directory becomes a SQL table.
+
+## Original ownership and finite limits
+
+The caller begins the original discovery deadline before queueing or credentials
+and clamps it to 15 seconds. The leaf uses that same absolute deadline and
+additionally caps connect at 5 seconds and one attempt at 15 seconds. Checked
+clock, expiry, authority and level-triggered invalidation race every readiness
+wait. A dropped operation future leaves its retained connection terminal; the
+native owner must promptly close/drop it. There is no idle watcher or implicit
+replacement connection.
+
+A connection receives a disjoint original allowance: at most 64 RPC admissions,
+64 MiB combined actual stream bytes and 64 MiB admitted logical response bytes.
+`Funding.reserve_connection` prepays resources and reserves that share before
+socket construction. Mandatory synchronous `Funding.record` retains every real
+successful syscall, call/logical admission, copied logical byte and inspected
+status outside cancellable futures. Permit Drop does not refund consumption.
+Native reconciliation needs actual owner retirement. Local Progress is a
+separate diagnostic, never the only ledger.
+
+Each complete native response is preflighted before owning projections: at most
+8 MiB logical bytes, 4096 statuses and a 16 MiB retained quote. Public pages borrow
+at most 500 entries. One-use typed page/server cursors retain real payments,
+original directory/Root scope, absolute deadline, cumulative counts and strict
+last-name continuation. Original traversal ceilings remain at most 10000
+inspected and 5000 visible entries, with at most 64 listing batches. New network
+shares never reset those original ceilings. No eager recursive traversal exists.
+
+| Local quote | Payment lifetime |
+| --- | --- |
+| Connection: 2 MiB + 16 KiB; one channel | Before TcpSocket construction through stream Drop; requested 64 KiB buffers must each report at most 1 MiB. This does not measure every kernel allocation. |
+| GSS context: 2 MiB | Before checked context/token construction through final context Drop. |
+| Control/request/raw SASL: 1 MiB per overlapping lease | Request body at most 256 KiB, raw frame at most 128 KiB, handshake token at most 64 KiB. |
+| Decoded protected record: 64 KiB | Before verification/decryption through last plaintext owner; plaintext at most 16 KiB, protected token at most 16456 bytes and at most 8192 private records per client. |
+| Logical response: exact admitted length, at most 8 MiB | Before reassembly through projection completion; admitted total never refunds on failure. |
+| Directory: 16 KiB plus typed state | Before Root/path/Arc ownership through last directory/page/cursor alias. |
+| Retained listing: 64 KiB plus records/names/paths/header, at most 16 MiB | Before materialization through last batch/page/cursor alias. Separate 64 KiB transient path lease. |
+| Cursor: typed cursor size and one cursor | Before construction through consume/Drop. |
+
+Generic permit backing, native registry/DTO copies, Tokio/runtime/allocator
+infrastructure and persistent controllers need separate actual original payments.
+The native caller must enforce the shared 4 NN channels, 256 directories, 20000
+entries/Root, 1024 cursors and 32 MiB retained discovery limits. Local quote
+callbacks do not prove allocator bounds, Job account-zero, cancellation drain,
+OS retirement or cross-role aggregate funding. `close` reports actual user-space
+socket/context owner release and shutdown request separately from process/reap
+or kernel receipts.
+
+## Source and checks
+
+`SOURCE.prisena.json` binds all five production files to the frozen V2 source,
+exact Hadoop 3.5.0 primary declarations and this installation's provider/root-lock
+inputs. The exact `v2-owner-retirement.patch` changes only the private shared
+listing owner: the final private strong alias frees Arc backing before dropping
+the moved Directory/Retained value and its original payment. No raw Arc or Weak
+escapes. The exact zero-context patch applies with `git apply --unidiff-zero`. The other three production files remain unchanged. Historical V2 compilation used a prior provider; it is not
+relabelled as current verification. The installation record is
+[the NN verification record](../../docs/research/hdfs-nn-install-verification-20261029.md).
+No external source test tail is imported into this leaf.
+
+```sh
+cargo +1.98.1 check -p prisena-hdfs-nn --lib --offline --locked
+cargo +1.98.1 clippy -p prisena-hdfs-nn --lib --offline --locked -- -D warnings
+rustfmt +1.98.1 --edition 2024 --check crates/prisena-hdfs-nn/src/*.rs
+```
+
+Production-library compile/lint gates do not execute this transport or establish
+Hadoop Check/listing compatibility. A paid original Host controller, bounded
+resolver, Generation/Root lifecycle, normal async transport evidence, native
+credential flow, Reader/source/Parquet Preview/SQL and distribution qualification
+remain required. Stopped authentication/fault/replay/tamper/stress/sanitizer gates
+remain stopped.

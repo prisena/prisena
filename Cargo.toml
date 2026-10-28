@@ -21,6 +21,7 @@ members = [
     "crates/prisena-hdfs-contract",
     "crates/prisena-hdfs-file-observation",
     "crates/prisena-hdfs-mapped-storage",
+    "crates/prisena-hdfs-nn",
     "crates/prisena-hudi",
     "crates/prisena-json",
     "crates/prisena-iceberg",

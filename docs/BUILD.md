@@ -25,6 +25,14 @@ harness. All existing dependency identities remain pinned; no core, Tauri or
 Format Worker caller selects this leaf yet. The source/provider selection does
 not enable native HDFS access or inherit the earlier Docker runtime evidence.
 
+The internal `prisena-hdfs-nn` workspace leaf adds native Check/directory
+transport using the same controlled provider and existing exact rand/Tokio
+identities. It adds one local lock identity and no Host/Tauri/Worker dependency.
+Run its production-library-only locked check/Clippy commands in
+[the leaf guide](../crates/prisena-hdfs-nn/README.md); no test/example or protocol
+runtime result is implied. The [installation record](research/hdfs-nn-install-verification-20261029.md)
+separates current compile/graph evidence from the older TMP candidate.
+
 The additional `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
 workspace leaves use only the existing contract, zeroize and libc selections.
 They add no app caller or source capability. Their production check/Clippy and

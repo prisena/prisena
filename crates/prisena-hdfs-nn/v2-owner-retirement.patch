@@ -1,0 +1,77 @@
+diff --git a/src/listing.rs b/src/listing.rs
+--- a/src/listing.rs
++++ b/src/listing.rs
+@@ -6,0 +7,35 @@
++
++/// Private strong aliases only: no raw Arc or Weak escapes. The last wrapper
++/// frees ArcInner before dropping the moved value and its original payment.
++pub(crate) struct PaidArc<T>(Option<Arc<T>>);
++impl<T> PaidArc<T> {
++    pub(crate) fn new(value: T) -> Self {
++        Self(Some(Arc::new(value)))
++    }
++}
++impl<T> Clone for PaidArc<T> {
++    fn clone(&self) -> Self {
++        Self(Some(Arc::clone(
++            self.0
++                .as_ref()
++                .expect("paid Arc is live until wrapper Drop"),
++        )))
++    }
++}
++impl<T> std::ops::Deref for PaidArc<T> {
++    type Target = T;
++    fn deref(&self) -> &Self::Target {
++        self.0
++            .as_deref()
++            .expect("paid Arc is live until wrapper Drop")
++    }
++}
++impl<T> Drop for PaidArc<T> {
++    fn drop(&mut self) {
++        if let Some(arc) = self.0.take() {
++            // Rust 1.98.1 into_inner frees the last ArcInner before returning T.
++            // There are no external Weak aliases to keep that backing alive.
++            drop(Arc::into_inner(arc));
++        }
++    }
++}
+@@ -45 +80 @@
+-    pub(crate) state: Arc<DirectoryState<P>>,
++    pub(crate) state: PaidArc<DirectoryState<P>>,
+@@ -63 +98 @@
+-    pub directory: Arc<DirectoryState<P>>,
++    pub directory: PaidArc<DirectoryState<P>>,
+@@ -73 +108 @@
+-    pub(crate) retained: Arc<Retained<P>>,
++    pub(crate) retained: PaidArc<Retained<P>>,
+@@ -83 +118 @@
+-    retained: Arc<Retained<P>>,
++    retained: PaidArc<Retained<P>>,
+@@ -102 +137 @@
+-    retained: Arc<Retained<P>>,
++    retained: PaidArc<Retained<P>>,
+@@ -125 +160 @@
+-    pub(crate) directory: Arc<DirectoryState<P>>,
++    pub(crate) directory: PaidArc<DirectoryState<P>>,
+@@ -406 +441 @@
+-    directory: Arc<DirectoryState<P>>,
++    directory: PaidArc<DirectoryState<P>>,
+@@ -457 +492 @@
+-        retained: Arc::new(Retained {
++        retained: PaidArc::new(Retained {
+diff --git a/src/transport.rs b/src/transport.rs
+--- a/src/transport.rs
++++ b/src/transport.rs
+@@ -2 +2 @@
+-use crate::listing::{self, Directory, DirectoryState, ListingBatch, ServerCursor};
++use crate::listing::{self, Directory, DirectoryState, ListingBatch, PaidArc, ServerCursor};
+@@ -13 +12,0 @@
+-use std::sync::Arc;
+@@ -752 +751 @@
+-            state: Arc::new(DirectoryState {
++            state: PaidArc::new(DirectoryState {
+@@ -818 +817 @@
+-        directory: Arc<DirectoryState<F::Permit>>,
++        directory: PaidArc<DirectoryState<F::Permit>>,
