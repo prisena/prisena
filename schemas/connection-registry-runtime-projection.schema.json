@@ -493,6 +493,7 @@
       "additionalProperties": false,
       "properties": {
         "bucket": {
+          "pattern": "^[\\s\\S]+$",
           "type": "string"
         },
         "prefix": {

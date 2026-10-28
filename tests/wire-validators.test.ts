@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { validateWire, WireValidationError } from "../src/api/wire";
+import type { ConnectionRegistrySnapshot } from "../src/generated/wire/types";
 import {
   validateBrowserMockDocumentIndexV1,
+  validateConnectionRegistryRuntimeProjection,
   validateDocumentBytesWindowV1,
   validateDocumentOutlineResultV1,
   validateDocumentPageResultV1,
@@ -12,6 +14,7 @@ import {
   validateQueryRunResultHeaderV3,
   validateQuickLookAccount,
   validateQuickLookSeedV1,
+  validateRegistryReplacementResponse,
   validateRunEvidenceRecordV1,
   type WireValidator,
 } from "../src/generated/wire/validators";
@@ -117,6 +120,37 @@ describe("the recorded Worker payloads are instances of their Rust types", () =>
 });
 
 describe("a payload one field or one item away from its Rust type is refused", () => {
+  test("registry replies preserve the nonempty S3 bucket bound inside protocol-qualified roots", () => {
+    const registry = (bucket: string): ConnectionRegistrySnapshot => ({
+      documentRevision: 1,
+      connectionDeletionTombstoneCount: 0,
+      credentialCleanupTombstoneCount: 0,
+      connections: [{
+        connectionId: "connection.s3", connectionRevision: "revision.s3", displayName: "S3",
+        presentationOrder: 0, credentialBindingId: "binding.s3",
+        credentialSource: { kind: "anonymous" }, availability: "unchecked",
+        access: { protocol: "s3", config: {
+          endpoint: { kind: "awsRegional", region: "us-east-1" },
+          addressing: "pathStyle", transport: "httpsSystemTrust",
+        } },
+      }],
+      mountedRoots: [{
+        mountId: "mount.s3", connectionId: "connection.s3", displayName: "Warehouse",
+        root: { protocol: "s3", config: {
+          bucket, prefix: "", regionBinding: { kind: "connectionDefault" },
+        } },
+      }],
+    });
+    accepts(validateConnectionRegistryRuntimeProjection,
+      { status: "ready", registry: registry("warehouse") }, "S3 registry runtime");
+    accepts(validateRegistryReplacementResponse,
+      { changed: true, registry: registry("warehouse") }, "S3 registry replacement");
+    refusal(validateConnectionRegistryRuntimeProjection,
+      { status: "ready", registry: registry("") });
+    refusal(validateRegistryReplacementResponse,
+      { changed: true, registry: registry("") });
+  });
+
   test("an undeclared field, at the root or nested", () => {
     expect(refusal(validateOpenDocumentResultV1, { ...parquetOpen(), extra: 1 }))
       .toMatchObject({ instancePath: "", keyword: "additionalProperties", params: { additionalProperty: "extra" } });

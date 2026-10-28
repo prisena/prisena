@@ -2720,6 +2720,7 @@ pub enum MountedRootScopeV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct S3MountedRootV1 {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub bucket: String,
     pub prefix: String,
     pub region_binding: RegionBinding,
