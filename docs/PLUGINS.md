@@ -86,6 +86,11 @@ are unavailable. `delta.cdf` remains retained
 configuration/declaration inspection; `delta.bytes` remains captured metadata
 byte windows, not a data-member read. Held-Parquet footer declarations use only
 an already held member and do not grant physical rows or Page/Bytes access.
+Their pages come from the shared `prisena-parquet-footer-document` leaf
+([ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)):
+the data file, its physical schema, its Row Groups, each Row Group and each
+Column Chunk, in the Parquet page grammar, every request paid from the
+plugin's own original P.
 Logical table Preview/read-only SQL and independent standalone plugins retain
 their separate contracts. These limits require catalog/refusal/recovery and
 native qualification; no new acceptance is implied by the source change.

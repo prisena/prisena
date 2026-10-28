@@ -3714,3 +3714,22 @@ only; Complete and production table rows retain their separate gates.
 [The exact23d9 record](research/iceberg-application-dependency-selection-20261025.md#mainca-synchronization-verification--2026-10-27)
 preserves interrupted and historical results. Final independent review remains
 pending for this documentation update.
+
+
+### 2026-10-28: held Delta footer pages through the shared leaf (ADR-0233)
+
+`delta.physical` pages now come from `prisena-parquet-footer-document`
+([ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)):
+the data file, its physical schema, its Row Groups, each Row Group with a
+window of its Column Chunks, and each Column Chunk, 32 records to a window.
+- The private request gains `column` and the sections `file`, `schema`,
+  `rowGroups`, `rowGroup` and `columnChunk`. The earlier names are refused.
+- Each page request is paid from the same footer planning P before it is
+  made. The P admission term is the leaf's `upper_bytes` over its request
+  bound, replacing the eight-record model upper.
+- The encoded length is counted exactly before the receiver's quote.
+- Source authority, member resolution, read limits, Required verification
+  and drain are unchanged.
+
+Iceberg's footer keeps its own model until it switches. Checks are recorded in
+the [alignment plan](TABLE_DOCUMENT_ALIGNMENT_PLAN.md#ledger) ledger.

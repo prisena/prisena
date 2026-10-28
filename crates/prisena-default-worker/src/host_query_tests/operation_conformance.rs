@@ -1240,31 +1240,30 @@ fn delta_held_footer(
         hosted,
         &session,
         operation,
-        json!({"activeFile":0,"section":"overview","offset":0,
+        json!({"activeFile":0,"section":"file","offset":0,
             "rowGroup":null,"revision":open.overview.source_revision}),
-        "delta-held-data-0-overview-rg-4294967295-window-0",
+        "delta-held-data-0-file-rg-4294967295-col-4294967295-window-0",
     );
-    let text = |label: &str| {
+    let value = |label: &str| {
         result
             .blocks
             .iter()
             .find_map(|block| {
                 if let Block::KeyValues { rows, .. } = block {
-                    rows.iter().find_map(|row| match &row.value {
-                        Value::Text { value, .. } if row.label == label => Some(value.as_str()),
-                        _ => None,
-                    })
+                    rows.iter()
+                        .find(|row| row.label == label)
+                        .map(|row| &row.value)
                 } else {
                     None
                 }
             })
             .unwrap()
     };
-    assert_eq!(text("Declared physical rows"), "601");
-    assert_eq!(text("Footer Row Group records"), "10");
-    assert_eq!(text("Statistics coverage"), "NotCaptured");
-    assert!(text("Metadata bytes returned").parse::<u64>().unwrap() > 0);
-    assert_eq!(text("Data bytes returned"), "0");
+    assert_eq!(value("Rows"), &Value::count(601));
+    assert!(matches!(value("Row Groups"), Value::Link { label, .. } if label == "10"));
+    assert!(matches!(value("Statistics"), Value::Absent { .. }));
+    assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
+    assert_eq!(value("Data bytes read"), &Value::bytes(0));
     assert!(
         hosted
             .workbench

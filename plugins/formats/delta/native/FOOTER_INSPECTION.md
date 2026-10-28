@@ -32,7 +32,8 @@ The Local profile reuses the existing compiled Preview resource core/options;
 its2GiB limit is operational capacity, never the source invoice. The actual P
 admission is derived from inherited helper joint64MiB, the original input's SDK
 control/maximum sequential Required attempt, the actual native `Payment`/first
-error control quote, finite9-block/8-record model upper and actual request bytes.
+error control quote, the shared footer page's finite model upper (ADR-0233) and
+actual request bytes.
 Each real helper/read/model request still reserves its own subtotal from this
 same P before allocation. There is no trusted fixture subdivision, hidden new
 account, Open runtime reuse or source W for metadata.
@@ -42,11 +43,11 @@ account, Open runtime reuse or source W for metadata.
 | P registration/control | SDK `QueryPlanningOwner::control_bytes`; `admit` on the actual Task/pool/current local ledger. |
 | Read scope/control | SDK `QueryTableReads::control_bytes`, original input's `required_verification_attempt_bytes`, existing typed `range_scope_control_parts`; one sequential operation, first-error exit. SDK/helper exact read/metadata leases remain independently paid. |
 | Member/framing/footer | `QueryReadLimits` metadata=`FooterLimits.max_input_bytes+12`, data0, total=metadata; actual held ID and unchanged helper profile. Framing/footer is Metadata/P; ColumnChunk lacks execution W and data credit. No helper limit is raised. |
-| Decode | Closed five-field serde visitor, no intermediate Value forest. Three dynamic families: escaped-string scratch≤4n; retained revision≤n; first serde message geometric formatting+Box shrinking≤5×(6n+fixed field-list text).36n plus published ErrorImpl upper and fixed outward DTO text covers these named families. Request≤existing Document4KiB; fixed field/variant names are known. |
-| Model | Actual `Layout::array<Block/KeyValueRow/Value>`, each entity's exact20-row capacity, owned Strings and one copied revision per member navigation. Actual borrowed formatter lengths are counted without heap, then allocated under the original model lease; wide integers remain exact text. Source values beyond `MAX_TEXT_BYTES` get an explicit Absent shortfall. |
-| Operation descriptors | One Box<PageDescriptor>; actual public Json/String sizes; one5-field serde map. Source-bound BTree internal-node upper or IndexMap5-entry Vec/raw8-bucket upper with alignment covers the chosen backend. Explicit three u32 decimal-String branch is also priced; it grants no new compiled constructor feature authority. |
-| Validation/encoder scratch | Only KeyValues/Links are constructed, so Table/outline duplicate-key BTree sets are not invoked. Each OperationRef validation performs one≤256B request `to_vec`, whose geometric request sum≤4×256; native model/JSON/IO first-error control has separate bounded fields/Box terms. Page/descriptor IDs≤96B, title≤128B and fixed labels/codes cover the error-text bound. Direct `serde_json::to_writer` creates no full output scratch Vec. |
-| Durable output | Actual `LiveReadResultReceiver.encoded_bytes_quote(q.encoded)` pays its own fixed Vec, actual Arc owner and possible refused-mint Box before writer construction. It holds no source/P/W/Task/metadata owner. It is independent from the original model/read P. |
+| Decode | Closed six-field serde visitor, no intermediate Value forest. Three dynamic families: escaped-string scratch≤4n; retained revision≤n; first serde message geometric formatting+Box shrinking≤5×(6n+fixed field-list text).36n plus published ErrorImpl upper and fixed outward DTO text covers these named families. Request≤existing Document4KiB; fixed field/variant names are known. |
+| Model | Since 2026-10-28 the shared `prisena-parquet-footer-document` builds the page (ADR-0233). Its `Model` pays each request from this same P before making it: Strings at their byte length or counted formatter length, Vecs at their typed `Layout` with fixed capacity, never grown. A page makes at most `MAX_REQUESTS` (512) builder requests and `MAX_LINKS` (68) links of ten requests each; the P admission is `upper_bytes` over that count, the largest request and the first error's storage. Source values beyond 512 bytes get an explicit Absent shortfall. |
+| Operation descriptors | One Box<PageDescriptor>; actual public Json/String sizes; one serde map of at most six fields (the column selector joined on 2026-10-28). Source-bound BTree internal-node upper or IndexMap six-entry Vec/raw8-bucket upper with alignment covers the chosen backend. Explicit four u32 decimal-String branch is also priced; it grants no new compiled constructor feature authority. |
+| Validation/encoder scratch | Each OperationRef validation performs one≤256B request `to_vec`, whose geometric request sum≤4×256, paid per link. A page's one table pays its column-id BTree leaf when the table is made. Native model/JSON/IO first-error control has separate bounded fields/Box terms. Direct `serde_json::to_writer` creates no full output scratch Vec; the encoded length is counted on that same path without allocating. |
+| Durable output | The page's exact counted encoded length is checked against the frozen payload bound; actual `LiveReadResultReceiver.encoded_bytes_quote(length)` pays its own fixed Vec, actual Arc owner and possible refused-mint Box before writer construction. It holds no source/P/W/Task/metadata owner. It is independent from the original model/read P. |
 | Open navigation | Only admitted Bound data gets a deferred action. Existing original Open W pays descriptor/map/Strings/action Vec growth before construction and before publication seal; it is never lent to the later live read. No new Session field or retained physical metadata is added. |
 
 Every successful page drops prepared metadata and its nested borrows; the owned
@@ -64,9 +65,11 @@ the last tested payload, not an artificial unbounded set of old operation leases
 
 ## Evidence and remaining work
 
-The page uses member/role/section/group/window IDs,8 physical records per window,
-source names/IDs and published schema annotations, RG/chunk declarations,
-normalized encoding sets and explicit NotCaptured statistics. Read counters are
+The pages use member/section/group/column/window IDs and 32 records per window:
+a data file page, the physical schema, the Row Groups, each Row Group and each
+Column Chunk, in the Parquet page grammar (ADR-0233). They state source
+names/IDs and published schema annotations, RG/chunk declarations, normalized
+encoding sets and explicit NotCaptured statistics. Read counters are
 ObservedRead; footer declarations are SourceArtifact. A parent revision is the
 existing held-source witness digest, not a new content hash. No table-logical
 row total or observed Data Page extent is inferred. The initial view is a finite

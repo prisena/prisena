@@ -145,7 +145,8 @@ ADR-0229 is reserved by the active [Integrate ordinary checked Delta and Iceberg
 ADR-0230 records the owner-approved independent stock/GSS DataNode listener
 boundary; ordinary-server legacy permission never authorizes Prisena downgrade.
 ADR-0231 records the owner-accepted controlled Java runtime/module maintenance
-route for HDFS. ADR-0232 selects the owner-directed pure Rust HDFS client/authentication route. The next provisional unreserved ID is ADR-0233; coordinate against current main
+route for HDFS. ADR-0232 selects the owner-directed pure Rust HDFS client/authentication route.
+ADR-0233 builds held Parquet footer pages in one shared leaf. The next provisional unreserved ID is ADR-0234; coordinate against current main
 and active work before allocation. These statuses add no current row capability.
 
 [Proposed ADR-0229](../decisions/0229-own-local-live-read-encoded-results.md)

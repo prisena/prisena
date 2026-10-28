@@ -203,22 +203,23 @@ fn page(
     page.validate().unwrap();
     page
 }
-fn value(page: &DocumentPageResultV1, label: &str) -> String {
+fn value<'p>(page: &'p DocumentPageResultV1, label: &str) -> &'p Value {
     page.page
         .blocks
         .iter()
         .find_map(|b| match b {
             Block::KeyValues { rows, .. } => {
-                rows.iter()
-                    .find(|r| r.label == label)
-                    .map(|r| match &r.value {
-                        Value::Text { value, .. } => value.clone(),
-                        _ => panic!("expected text for {label}"),
-                    })
+                rows.iter().find(|r| r.label == label).map(|r| &r.value)
             }
             _ => None,
         })
         .unwrap_or_else(|| panic!("missing actual footer {label}"))
+}
+fn read_bytes(page: &DocumentPageResultV1, label: &str) -> u64 {
+    match value(page, label) {
+        Value::Bytes { value, .. } => *value,
+        other => panic!("{label} is {other:?}"),
+    }
 }
 fn release(h: &HostedPlugin, session: &str, root: &Path) {
     assert!(
@@ -258,16 +259,11 @@ fn delta_generated_held_footer_physical_names_groups_statistics_metadata_only_an
     assert_eq!(nav.request["revision"], *revision);
     let before = super::row_source_tests::source_descriptor_count::<64>(&root);
     assert!(before > 0);
-    let overview = page(&h, &session, revision, "overview", None);
-    assert_eq!(value(&overview, "Declared physical rows"), "5");
-    assert_eq!(value(&overview, "Footer Row Group records"), "2");
-    assert!(
-        value(&overview, "Metadata bytes returned")
-            .parse::<u64>()
-            .unwrap()
-            > 0
-    );
-    assert_eq!(value(&overview, "Data bytes returned"), "0");
+    let overview = page(&h, &session, revision, "file", None);
+    assert_eq!(value(&overview, "Rows"), &Value::count(5));
+    assert!(matches!(value(&overview, "Row Groups"), Value::Link { label, .. } if label == "2"));
+    assert!(read_bytes(&overview, "Metadata bytes read") > 0);
+    assert_eq!(read_bytes(&overview, "Data bytes read"), 0);
     let schema = page(&h, &session, revision, "schema", None);
     let text = serde_json::to_string(&schema).unwrap();
     assert!(
@@ -281,13 +277,25 @@ fn delta_generated_held_footer_physical_names_groups_statistics_metadata_only_an
     assert!(
         serde_json::to_string(&groups)
             .unwrap()
-            .contains("Declared physical rows")
+            .contains("Row Group #1")
     );
     o.retain_payload.store(true, Ordering::Release);
-    let columns = page(&h, &session, revision, "columns", Some(1));
+    let columns = page(&h, &session, revision, "rowGroup", Some(1));
     let text = serde_json::to_string(&columns).unwrap();
-    assert!(text.contains("NotCaptured") && text.contains("Declared Data Page offset"));
-    assert_eq!(value(&columns, "Data bytes returned"), "0");
+    assert!(text.contains("Column Chunks") && text.contains("Data offset"));
+    assert_eq!(read_bytes(&columns, "Data bytes read"), 0);
+    let bytes = h
+        .live_read(
+            "delta.physical.v1",
+            &session,
+            json!({"activeFile":0,"section":"columnChunk","rowGroup":1,"column":0,"offset":0,"revision":revision}),
+        )
+        .unwrap();
+    let chunk: DocumentPageResultV1 = serde_json::from_slice(&bytes).unwrap();
+    chunk.validate().unwrap();
+    let text = serde_json::to_string(&chunk).unwrap();
+    assert!(text.contains("Statistics are not captured") && text.contains("Data Page offset"));
+    assert_eq!(read_bytes(&chunk, "Data bytes read"), 0);
     zero(&o);
     assert_eq!(
         super::row_source_tests::source_descriptor_count::<64>(&root),
@@ -323,15 +331,18 @@ fn delta_generated_held_footer_refuses_unknown_foreign_revision_bad_window_and_r
     let db: OpenDocumentResultV1 = serde_json::from_slice(&bb).unwrap();
     assert_ne!(da.overview.source_revision, db.overview.source_revision);
     for mut bad in [
-        request(&da.overview.source_revision, "overview", None),
-        request("foreign-revision", "overview", None),
+        request(&da.overview.source_revision, "file", None),
+        request("foreign-revision", "file", None),
         request(&da.overview.source_revision, "schema", None),
-        request(&da.overview.source_revision, "columns", Some(99)),
+        request(&da.overview.source_revision, "rowGroup", Some(99)),
         request(&da.overview.source_revision, "pages", None),
+        // The earlier section names are not this request's.
+        request(&da.overview.source_revision, "overview", None),
+        request(&da.overview.source_revision, "columns", Some(0)),
         request(&da.overview.source_revision, "bytes", None),
         request(&da.overview.source_revision, "physicalPreview", None),
     ] {
-        if bad["revision"] == da.overview.source_revision && bad["section"] == "overview" {
+        if bad["revision"] == da.overview.source_revision && bad["section"] == "file" {
             bad["activeFile"] = 99.into();
         }
         if bad["section"] == "schema" {
@@ -339,7 +350,7 @@ fn delta_generated_held_footer_refuses_unknown_foreign_revision_bad_window_and_r
         }
         let unavailable_mode = matches!(
             bad["section"].as_str(),
-            Some("pages" | "bytes" | "physicalPreview")
+            Some("pages" | "bytes" | "physicalPreview" | "overview" | "columns")
         );
         let failed = h.live_read("delta.physical.v1", &sa, bad).unwrap_err();
         if unavailable_mode {
@@ -352,19 +363,19 @@ fn delta_generated_held_footer_refuses_unknown_foreign_revision_bad_window_and_r
         assert!(failed.result.is_none());
         zero(&o);
         assert!(h.connection.is_live());
-        page(&h, &sa, &da.overview.source_revision, "overview", None);
+        page(&h, &sa, &da.overview.source_revision, "file", None);
         zero(&o);
     }
     assert!(
         h.live_read(
             "delta.physical.v1",
             &sb,
-            request(&da.overview.source_revision, "overview", None)
+            request(&da.overview.source_revision, "file", None)
         )
         .is_err()
     );
     zero(&o);
-    page(&h, &sb, &db.overview.source_revision, "overview", None);
+    page(&h, &sb, &db.overview.source_revision, "file", None);
     zero(&o);
     o.payloads.lock().unwrap().clear();
     release(&h, &sa, &a);
@@ -373,7 +384,7 @@ fn delta_generated_held_footer_refuses_unknown_foreign_revision_bad_window_and_r
         "delta.physical.v1",
         &FormatJobTarget::Session { session_handle: sa },
         PrivateFormatPayload::new(
-            serde_json::to_vec(&request(&da.overview.source_revision, "overview", None)).unwrap(),
+            serde_json::to_vec(&request(&da.overview.source_revision, "file", None)).unwrap(),
         )
         .unwrap(),
         HostedPlugin::policy(),
@@ -403,12 +414,8 @@ fn delta_generated_held_footer_cancel_drains_actual_account_then_same_session_re
                 session_handle: session.clone(),
             },
             PrivateFormatPayload::new(
-                serde_json::to_vec(&request(
-                    &document.overview.source_revision,
-                    "overview",
-                    None,
-                ))
-                .unwrap(),
+                serde_json::to_vec(&request(&document.overview.source_revision, "file", None))
+                    .unwrap(),
             )
             .unwrap(),
             HostedPlugin::policy(),
@@ -425,7 +432,7 @@ fn delta_generated_held_footer_cancel_drains_actual_account_then_same_session_re
         &h,
         &session,
         &document.overview.source_revision,
-        "overview",
+        "file",
         None,
     );
     zero(&o);
@@ -473,7 +480,7 @@ fn delta_real_held_footer_mutation_after_actual_metadata_read_fails_final_requir
         .live_read(
             "delta.physical.v1",
             &session,
-            request(&document.overview.source_revision, "overview", None),
+            request(&document.overview.source_revision, "file", None),
         )
         .unwrap_err();
     assert!(
@@ -495,7 +502,7 @@ fn delta_real_held_footer_mutation_after_actual_metadata_read_fails_final_requir
         &h,
         &session,
         &document.overview.source_revision,
-        "overview",
+        "file",
         None,
     );
     zero(&observed);
@@ -531,12 +538,19 @@ fn delta_held_footer_pages_keep_their_reads_within_the_page_action_bound() {
     let (session, bytes) = open_table(&h, &root, "footer-actions", b"{}").unwrap();
     let opened: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();
     let revision = &opened.overview.source_revision;
-    let read = |file: u32, section: &str, group: Option<u32>, offset: u32| {
+    let request = |file: u32,
+                   section: &str,
+                   group: Option<u32>,
+                   column: Option<u32>,
+                   offset: u32| {
+        json!({"activeFile":file,"section":section,"rowGroup":group,"column":column,"offset":offset,"revision":revision})
+    };
+    let read = |file: u32, section: &str, group: Option<u32>, column: Option<u32>, offset: u32| {
         let bytes = h
             .live_read(
                 "delta.physical.v1",
                 &session,
-                json!({"activeFile":file,"section":section,"rowGroup":group,"offset":offset,"revision":revision}),
+                request(file, section, group, column, offset),
             )
             .unwrap_or_else(|snapshot| panic!("{file} {section} {offset}: {:?}", snapshot.failure));
         let page: DocumentPageResultV1 = serde_json::from_slice(&bytes).unwrap();
@@ -550,24 +564,31 @@ fn delta_held_footer_pages_keep_their_reads_within_the_page_action_bound() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(read(0, "overview", None, 0), ["Next held Add"]);
+    assert_eq!(read(0, "file", None, None, 0), ["Next held Add"]);
     assert_eq!(
-        read(1, "overview", None, 0),
+        read(1, "file", None, None, 0),
         ["Previous held Add", "Next held Add"]
     );
-    assert_eq!(read(2, "overview", None, 0), ["Previous held Add"]);
-    assert_eq!(
-        read(1, "rowGroups", None, 0),
-        ["Physical footer", "Next window"]
+    assert_eq!(read(2, "file", None, None, 0), ["Previous held Add"]);
+    // Every lower page leads back to the held Add's data file page, named by
+    // its file. Ten Row Groups fit one window of 32; a window off that grid
+    // names no page.
+    let back = read(1, "schema", None, None, 0);
+    assert_eq!(back.len(), 1);
+    assert!(back[0].starts_with("part-") && back[0].ends_with(".parquet"));
+    let back = back[0].as_str();
+    assert_eq!(read(1, "rowGroups", None, None, 0), [back]);
+    assert!(
+        h.live_read(
+            "delta.physical.v1",
+            &session,
+            request(1, "rowGroups", None, None, 8)
+        )
+        .is_err()
     );
-    assert_eq!(
-        read(1, "rowGroups", None, 8),
-        ["Physical footer", "Previous window"]
-    );
-    assert_eq!(read(1, "schema", None, 0), ["Physical footer"]);
-    assert_eq!(
-        read(1, "columns", Some(9), 0),
-        ["Physical footer", "Row Groups"]
-    );
+    assert_eq!(read(1, "rowGroup", Some(9), None, 0), [back, "Row Groups"]);
+    let chunk = read(1, "columnChunk", Some(9), Some(0), 0);
+    assert_eq!(chunk[..2], [back, "Row Group #9"]);
+    assert!(chunk.len() <= prisena_model::document::MAX_PAGE_TAGS);
     release(&h, &session, &root);
 }

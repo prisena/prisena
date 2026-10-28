@@ -43,6 +43,8 @@ build contracts; consult the ledger when reviewing that migration.
   `prisena-parquet` (Parquet evidence/readers),
   `prisena-parquet-admission` (shared bounded Page-header protocol and
   table-metadata footer preflight and optional checked memory/range readers),
+  `prisena-parquet-footer-document` (a held data file's footer pages for the
+  table plugins, ADR-0233),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
   the Parquet writer), `prisena-orc` (bounded ORC metadata/checked rows),
   `prisena-ocf` (shared bounded OCF framing/schema and optional checked records),
@@ -145,7 +147,9 @@ build contracts; consult the ledger when reviewing that migration.
   Document pages of `delta`, `paimon` or `hudi` (page kinds, figures, pictures,
   marks, `levels`, held data-file pages), read
   `docs/TABLE_DOCUMENT_ALIGNMENT_PLAN.md`; each format's own plan still owns
-  its sources, profiles and acceptance.
+  its sources, profiles and acceptance. Held data-file footer pages come from
+  `crates/prisena-parquet-footer-document` (ADR-0233); read its README before
+  changing their pages, request bounds or funding contract.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build

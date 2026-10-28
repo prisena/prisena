@@ -82,7 +82,7 @@ Mock beside Parquet.
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
-| S5 | Shared held-footer builder (D7). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 2–3 | — |
+| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: implemented |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
 ## Per-format targets (S1 and S3)
@@ -226,3 +226,16 @@ holds its parts. A declared value keeps its declaration provenance.
   so ADR-0079's narrow-pane rule made the body a scroller. S4's one-row
   partition, file group and slice pages made it common. The owner chose to
   fix it before S5: [#864](https://github.com/prisena/prisena/pull/864).
+- 2026-10-28: the one-row table fix merged as #864. S5 started, with
+  ADR-0233 written under D7. S5's first PR adds `prisena-parquet-footer-document`
+  and moves Delta onto it:
+  - The leaf builds five pages in the Parquet grammar: the data file, the
+    physical schema, the Row Groups, each Row Group and each Column Chunk.
+    Footer declarations and this read's counters go to the Properties Tool.
+  - Every allocation is a request paid from the consumer's own original P
+    before it is made. A page makes at most 512 builder requests and 68
+    links; the worst page of the helper's widest footer needs 346 and 65.
+  - Delta pays its requests from its footer planning P. Its request gains
+    a column selector and new section names, and its windows grow from 8 to
+    32 records.
+  - S5 now takes four PRs: the leaf with Delta, then Iceberg, Paimon and Hudi.
