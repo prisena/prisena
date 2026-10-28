@@ -496,6 +496,8 @@ export const en = {
   "connections.mountCount": "{count} mounted paths",
   "connections.back": "Back",
   "connections.endpoint": "Endpoint",
+  "connections.hdfsSavedTitle": "Saved HDFS connection",
+  "connections.hdfsSavedMessage": "HDFS settings are preserved. Connecting, editing access and opening paths are not available in this build.",
   "connections.revision": "Connection Revision",
   "connections.credential": "Credential Source",
   "connections.availability": "Availability",

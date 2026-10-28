@@ -15,7 +15,9 @@ cd "$repository_root"
 # never a plugin's native crate or format leaf. Every violation is printed with
 # the inverted dependency path that reaches it.
 engines='^(datafusion|datafusion[-_].*|arrow|arrow[-_].*|parquet)$'
-host_packages='prisena|prisena-core|prisena-model|prisena-credential-vault|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-worker-diagnostics'
+# The HDFS leaf exposes only dependency-free configuration/path contracts.
+# This exact allowance grants no authentication or transport implementation edge.
+host_packages='prisena|prisena-core|prisena-model|prisena-hdfs-contract|prisena-credential-vault|prisena-format-plugin-contract|prisena-format-plugin-host|prisena-worker-diagnostics'
 schema_packages="$host_packages|prisena-schemas|prisena-plugin-[a-z0-9-]+-wire"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 

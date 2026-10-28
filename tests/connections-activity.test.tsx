@@ -14,6 +14,7 @@ import {
 } from "../src/components/connections/connectionMutations";
 import { connectionCheckNoticeKey } from "../src/components/connections/connectionCheckNotice";
 import { messages as en } from "../src/i18n";
+import type { ConnectionProjection } from "../src/api";
 import {
   createWorkbenchLayout,
   projectWorkbenchLayout,
@@ -116,9 +117,10 @@ describe("Connections Activity", () => {
       displayName: "AWS",
       presentationOrder: 0,
       connectionRevision: "revision.aws.1",
-      endpoint: { kind: "awsRegional" as const, region: "us-east-1" },
-      addressing: "pathStyle" as const,
-      transport: "httpsSystemTrust" as const,
+      access: { protocol: "s3" as const, config: {
+        endpoint: { kind: "awsRegional" as const, region: "us-east-1" },
+        addressing: "pathStyle" as const, transport: "httpsSystemTrust" as const,
+      } },
       credentialBindingId: "binding.aws.1",
       credentialSource: { kind: "anonymous" as const },
       availability: "ready" as const,
@@ -240,4 +242,34 @@ describe("Connections Activity", () => {
     expect(markup).not.toContain('role="dialog"');
     expect(markup).not.toContain('aria-modal="true"');
   });
+});
+
+const savedHdfsConnection: ConnectionProjection = {
+  connectionId: "connection.hdfs.saved", connectionRevision: "revision.hdfs.1",
+  displayName: "HDFS", presentationOrder: 0, credentialBindingId: "binding.hdfs.saved",
+  credentialSource: { kind: "vaultStatic" }, availability: "unchecked",
+  access: { protocol: "hdfs", config: {
+    schemaVersion: 1, realm: "EXAMPLE.COM", clientPrincipal: "viewer@EXAMPLE.COM",
+    kdcEndpoints: [{ host: "kdc.example", port: 88 }],
+    nameNode: { endpoint: { host: "nn.example", port: 8020 }, servicePrincipal: "nn/nn.example@EXAMPLE.COM" },
+    dataNodeMappings: [{ advertisedEndpoint: { host: "dn.example", port: 9866 },
+      connectEndpoint: { host: "dn.example", port: 9868 }, servicePrincipal: "dn/dn.example@EXAMPLE.COM" }],
+    protection: "aes256Sha2GssapiPrivacyV1",
+  } },
+};
+
+test("saved HDFS access never initializes S3 credential or bucket forms", () => {
+  const access = render(<ConnectionAccessForm mode="edit" connection={savedHdfsConnection}
+    busy={false} onCancel={() => {}} onSubmit={() => { throw new Error("unexpected S3 submission"); }} />);
+  const mount = render(<MountRootForm connection={savedHdfsConnection} discovery={{ kind: "idle" }}
+    busy={false} onCancel={() => {}} onDiscover={() => { throw new Error("unexpected S3 discovery"); }}
+    onSubmit={() => { throw new Error("unexpected S3 mount"); }} />);
+  for (const markup of [access, mount]) {
+    expect(markup).toContain("Saved HDFS connection");
+    expect(markup).toContain("not available in this build");
+    expect(markup).not.toContain("<form");
+    expect(markup).not.toContain("AWS Regional");
+    expect(markup).not.toContain("native secure sheet");
+    expect(markup).not.toContain("Discover buckets");
+  }
 });
