@@ -14,6 +14,16 @@ function listed(id: string): DocumentPage {
   return decodeDocumentPage(recording.projection(entry.load), id, overview.document);
 }
 
+/** A page's one picture (ADR-0177): its bars or series. */
+function picture(page: DocumentPage) {
+  const pictures = page.blocks.filter((block) => block.type === "keyValues"
+    && (block.layout === "bars" || block.layout === "series"));
+  expect(pictures).toHaveLength(1);
+  const [drawn] = pictures;
+  if (drawn?.type !== "keyValues") throw new Error(`The real Paimon page ${page.id} draws its picture`);
+  return drawn;
+}
+
 test("real Paimon append Open defers every section to one retained projection", () => {
   expect(recording.index.source).toBe("test-data/paimon-standard-v1/append");
   expect(recording.index.classes).toEqual({ "paimon.page": "retainedProjection", "paimon.preview": "liveRead" });
@@ -63,6 +73,31 @@ test("the Paimon landing page states the table in the page grammar", () => {
     .toEqual(["Snapshot", "Data files", "Schema fields"]);
   expect(figures.rows[2]?.value.kind).toBe("bytes");
   expect(landing.blocks.some((block) => block.type === "warnings")).toBe(false);
+  // The picture follows the figures: the active data files at each LSM level.
+  const levels = picture(landing);
+  expect(landing.blocks.indexOf(levels)).toBe(landing.blocks.indexOf(figures) + 1);
+  expect(levels.layout).toBe("bars");
+  const files = figures.rows[1]?.value;
+  if (files?.kind !== "link") throw new Error("Data files is a linked figure");
+  expect(levels.rows.reduce((sum, row) => sum + (row.value.kind === "number" ? row.value.value : 0), 0))
+    .toBe(Number(files.label));
+  for (const row of levels.rows) expect(row.label).toMatch(/^Level -?\d+$/);
+});
+
+test("the recorded Paimon Manifests page draws each manifest's declared records", () => {
+  const manifests = listed("paimon-manifests");
+  const drawn = picture(manifests);
+  expect(drawn.layout).toBe("bars");
+  const declarations = manifests.blocks.find((block) => block.type === "table");
+  if (declarations?.type !== "table") throw new Error("Manifests lists its declarations");
+  expect(drawn.rows).toHaveLength(declarations.total ?? declarations.rows.length);
+  declarations.rows.forEach((row, ordinal) => {
+    const adds = row[5], deletes = row[6];
+    if (adds?.kind !== "number" || deletes?.kind !== "number") throw new Error("Declared counts are numbers");
+    expect(drawn.rows[ordinal]?.label).toBe(`Manifest #${ordinal}`);
+    expect(drawn.rows[ordinal]?.value).toEqual({ kind: "number", value: adds.value + deletes.value });
+    expect(drawn.rows[ordinal]?.link?.kind).toBe("deferredPage");
+  });
 });
 
 test("a recorded Paimon schema types its fields and trails its pages", () => {

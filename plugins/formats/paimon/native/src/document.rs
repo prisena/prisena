@@ -4,9 +4,10 @@ use super::input::{Inspection, ListRole, MemberKind};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    Block, BlockProvenance, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
-    KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES, MAX_EXACT_INTEGER, OperationRef,
-    OutlineNode, Page, PageDescriptor, TableColumn, TypeLayer, Value, ValueKind, hex_of,
+    Block, BlockProvenance, BlockTool, Breadcrumb, DetailPart, DocumentOverviewV1,
+    InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
+    MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, OperationRef, OutlineNode, Page, PageDescriptor,
+    TableColumn, TypeLayer, Value, ValueKind, hex_of,
 };
 use prisena_paimon::json::{LogicalType, Schema};
 use prisena_paimon::manifest::{BinaryTableStats, FileKind, ManifestEntry};
@@ -516,6 +517,205 @@ fn code_window(
     Ok(page(request, blocks))
 }
 
+/// A page's picture (ADR-0177): one reading across its subject's parts, as
+/// bars, or as a series for a long run of like parts.
+fn picture(title: &str, icon: &str, layout: KeyValuesLayout, rows: Vec<KeyValueRow>) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: Some(layout),
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
+    }
+}
+/// The parts the model admits as bars: each part its own bar while they fit,
+/// else consecutive runs of parts, each bar the run's mean, so a long list
+/// keeps one bounded picture of all of it.
+fn bars<T>(
+    parts: &[T],
+    one: impl Fn(usize, &T) -> KeyValueRow,
+    reading: impl Fn(&T) -> u64,
+    run: impl Fn(usize, usize, u64) -> KeyValueRow,
+) -> Vec<KeyValueRow> {
+    if parts.len() <= MAX_KEY_VALUE_ROWS {
+        return parts
+            .iter()
+            .enumerate()
+            .map(|(n, part)| one(n, part))
+            .collect();
+    }
+    let size = parts.len().div_ceil(MAX_KEY_VALUE_ROWS);
+    parts
+        .chunks(size)
+        .enumerate()
+        .map(|(chunk, members)| {
+            let count = members.len() as u128;
+            let sum = members
+                .iter()
+                .map(|part| u128::from(reading(part)))
+                .sum::<u128>();
+            let mean = u64::try_from((sum + count / 2) / count).unwrap_or(u64::MAX);
+            let first = chunk * size;
+            run(first, first + members.len() - 1, mean)
+        })
+        .collect()
+}
+/// A run's caption: how many parts its mean is taken over.
+fn mean_of(count: usize, noun: &str) -> Vec<DetailPart> {
+    vec![
+        DetailPart::text("mean of "),
+        DetailPart::number(count as f64),
+        DetailPart::text(format!(" {noun}")),
+    ]
+}
+/// A count as a bar: an exact non-negative count, or why it is not one.
+fn bar_count(count: Option<u64>) -> Value {
+    count
+        .filter(|count| *count <= MAX_EXACT_INTEGER)
+        .map_or_else(
+            || Value::absent("The declared counts are not one exact count"),
+            Value::count,
+        )
+}
+/// The landing page's picture: the active data files at each LSM level, each
+/// captioned with the bytes they declare and opening the data files.
+fn level_files(i: &Inspection) -> Block {
+    const TITLE: &str = "Data files per LSM level";
+    let mut levels = std::collections::BTreeMap::<i32, (u64, Option<u64>)>::new();
+    for entry in i
+        .files
+        .active_indices
+        .iter()
+        .filter_map(|&index| i.entries.get(index))
+    {
+        let (count, declared) = levels.entry(entry.file.level).or_insert((0, Some(0)));
+        *count += 1;
+        *declared =
+            declared.and_then(|sum| sum.checked_add(u64::try_from(entry.file.file_size).ok()?));
+    }
+    if levels.is_empty() {
+        return facts(
+            TITLE,
+            vec![key(
+                "Data files",
+                Value::absent("The snapshot has no active data files"),
+            )],
+            false,
+            BlockProvenance::DecoderNative,
+        );
+    }
+    let levels = levels.into_iter().collect::<Vec<_>>();
+    let files = descriptor(&request(Section::Files));
+    let rows = bars(
+        &levels,
+        |_, (level, (count, declared))| {
+            let row = KeyValueRow::new(format!("Level {level}"), Value::count(*count))
+                .with_icon(DATA_FILE)
+                .with_link(LinkTarget::deferred(files.clone()));
+            match declared.filter(|bytes| *bytes <= MAX_EXACT_INTEGER) {
+                Some(bytes) => row.with_detail_parts(vec![
+                    DetailPart::bytes(bytes),
+                    DetailPart::text(" declared"),
+                ]),
+                None => row,
+            }
+        },
+        |(_, (count, _))| *count,
+        |first, last, mean| {
+            let (from, to) = (levels[first].0, levels[last].0);
+            KeyValueRow::new(format!("Levels {from}–{to}"), Value::count(mean))
+                .with_icon(DATA_FILE)
+                .with_detail_parts(mean_of(last - first + 1, "levels"))
+        },
+    );
+    picture(TITLE, DATA_FILE, KeyValuesLayout::Bars, rows)
+}
+/// The Manifests page's picture: the records each declared manifest adds and
+/// deletes, each opening its captured records, or its declaration when the
+/// body was not captured.
+fn manifest_counts(i: &Inspection) -> Option<Block> {
+    let declared = i
+        .lists
+        .iter()
+        .enumerate()
+        .flat_map(|(list_ordinal, list)| {
+            list.entries
+                .iter()
+                .enumerate()
+                .map(move |(entry_ordinal, entry)| (list_ordinal, list, entry_ordinal, entry))
+        })
+        .collect::<Vec<_>>();
+    if declared.is_empty() {
+        return None;
+    }
+    let records = |adds: i64, deletes: i64| {
+        u64::try_from(adds)
+            .ok()
+            .zip(u64::try_from(deletes).ok())
+            .and_then(|(adds, deletes)| adds.checked_add(deletes))
+    };
+    let rows = bars(
+        &declared,
+        |n, (list_ordinal, list, entry_ordinal, entry)| {
+            let target = i
+                .manifests
+                .iter()
+                .find(|capture| {
+                    capture.list == *list_ordinal && capture.list_entry == *entry_ordinal
+                })
+                .map_or_else(
+                    || PageRequest {
+                        section: Section::Manifests,
+                        member: Some(list.member as u32),
+                        item: Some(*entry_ordinal as u32),
+                        ..Default::default()
+                    },
+                    |capture| PageRequest {
+                        section: Section::Manifests,
+                        member: Some(capture.member as u32),
+                        ..Default::default()
+                    },
+                );
+            let row = KeyValueRow::new(
+                format!("Manifest #{n}"),
+                bar_count(records(entry.num_added_files, entry.num_deleted_files)),
+            )
+            .with_icon(MANIFEST)
+            .with_link(LinkTarget::deferred(descriptor(&target)));
+            // The caption states both declarations only when each is exact.
+            let exact = |count: i64| count.unsigned_abs() <= MAX_EXACT_INTEGER;
+            if exact(entry.num_added_files) && exact(entry.num_deleted_files) {
+                row.with_detail_parts(vec![
+                    DetailPart::number(entry.num_added_files as f64),
+                    DetailPart::text(" ADD · "),
+                    DetailPart::number(entry.num_deleted_files as f64),
+                    DetailPart::text(" DELETE"),
+                ])
+            } else {
+                row
+            }
+        },
+        |(_, _, _, entry)| records(entry.num_added_files, entry.num_deleted_files).unwrap_or(0),
+        |first, last, mean| {
+            KeyValueRow::new(format!("Manifests #{first}–#{last}"), bar_count(Some(mean)))
+                .with_icon(MANIFEST)
+                .with_detail_parts(mean_of(last - first + 1, "manifests"))
+        },
+    );
+    let layout = if declared.len() <= 16 {
+        KeyValuesLayout::Bars
+    } else {
+        KeyValuesLayout::Series
+    };
+    Some(picture(
+        "Declared records per manifest",
+        MANIFEST,
+        layout,
+        rows,
+    ))
+}
 pub(super) fn overview(
     i: &Inspection,
     overview: &DocumentOverviewV1,
@@ -598,6 +798,7 @@ pub(super) fn overview(
                 true,
                 BlockProvenance::DecoderNative,
             ),
+            level_files(i),
             properties(
                 "Source",
                 vec![
@@ -1379,26 +1580,26 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
                 ]
             })
             .collect();
-        return Ok(page(
+        let mut blocks = Vec::new();
+        blocks.extend(manifest_counts(i));
+        blocks.push(table(
+            "Manifest-list declarations",
+            vec![
+                column("declaration", "Declaration", ValueKind::Link),
+                column("records", "Body", ValueKind::Link),
+                column("role", "List role", ValueKind::Text),
+                column("name", "Declared manifest", ValueKind::Text),
+                column("size", "Declared bytes", ValueKind::Bytes),
+                column("adds", "Declared ADDs", ValueKind::Number),
+                column("deletes", "Declared DELETEs", ValueKind::Number),
+                column("schema", "Schema ID", ValueKind::Number),
+                column("source", "Source", ValueKind::Link),
+            ],
+            rows,
+            total,
             request,
-            vec![table(
-                "Manifest-list declarations",
-                vec![
-                    column("declaration", "Declaration", ValueKind::Link),
-                    column("records", "Body", ValueKind::Link),
-                    column("role", "List role", ValueKind::Text),
-                    column("name", "Declared manifest", ValueKind::Text),
-                    column("size", "Declared bytes", ValueKind::Bytes),
-                    column("adds", "Declared ADDs", ValueKind::Number),
-                    column("deletes", "Declared DELETEs", ValueKind::Number),
-                    column("schema", "Schema ID", ValueKind::Number),
-                    column("source", "Source", ValueKind::Link),
-                ],
-                rows,
-                total,
-                request,
-            )],
         ));
+        return Ok(page(request, blocks));
     };
     if let Some((ordinal, list)) = i
         .lists
