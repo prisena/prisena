@@ -1,0 +1,155 @@
+{
+  "schema": "prisena-pure-rust-api-verification-v1",
+  "date": "2026-10-28",
+  "scope": "External API type checking and owned-source lint only; no Kerberos/HDFS runtime or application adoption",
+  "target": "aarch64-apple-darwin",
+  "rustcVersion": "1.98.1 (48a229cea 2026-09-01)",
+  "rustcCommit": "48a229ceaefd4985c50990b14116b6d856af0985",
+  "cargoVersion": "1.98.1 (797e8a9bc 2026-08-05)",
+  "sourceBeforeAndAfter": {
+    "Cargo.toml": {
+      "sha256": "ce1f94ac53be35e53ada5a7544dba251e103324dea950ce10fa381ee296dfcde",
+      "bytes": 188
+    },
+    "Cargo.lock": {
+      "sha256": "d7f68b118b08fdac4b85b0da4550c6266121b8a2b38824fb362a92a0399b192a",
+      "bytes": 15806
+    },
+    "src/lib.rs": {
+      "sha256": "acb37295cdac8bba5f2f4f1db90f4835483993ed9a655d75270a16c0351f6f12",
+      "bytes": 2507
+    },
+    "README.md": {
+      "sha256": "d97e17641daed6a612023b3f257aa9ca0773ff8a79d93ca9411eb1365d0c5108",
+      "bytes": 1237
+    }
+  },
+  "sourcesStableForBothCommands": true,
+  "sourceIdentity": {
+    "krb5Version": "1.0.0",
+    "gitCommit": "cfb5cae9561349eb4067015c60421977cfd066de",
+    "archiveSha256": "88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09",
+    "archiveBytes": 516135,
+    "license": "MIT OR Apache-2.0",
+    "lockPackagesIncludingRoot": 68,
+    "selectedMacPackagesIncludingRoot": 42,
+    "registryArchivesVerified": 67,
+    "selectedSourceTreesVerified": 41,
+    "selectedSourceFilesVerified": 2241,
+    "selectedSourceBytesVerified": 28200688,
+    "method": "Compare every selected expanded regular source file directly to its checksummed registry archive; allow only the bounded Cargo marker as extra. No source-format checksum-file assumption."
+  },
+  "compilerTools": {
+    "cargo": {
+      "sha256": "6e17e865f3a20dd55a1d212f849f58b77124179f0de7c52973096d84ba34118d",
+      "bytes": 31960040
+    },
+    "rustc": {
+      "sha256": "766eda9d8f53afd6fc7f27b3cd2e444dd22afacb5afa710a5625fc8e45b8c941",
+      "bytes": 412504
+    },
+    "cargo-clippy": {
+      "sha256": "8d552a240180cecf00971a870f5fee443249389d39c0667d37f29676d868f18b",
+      "bytes": 1148064
+    },
+    "clippy-driver": {
+      "sha256": "3e43a13a5b341ce6ceaf90addfd94bd7958c0e1988cf44d357fe07c6383ce3e9",
+      "bytes": 13065024
+    }
+  },
+  "checks": {
+    "cargoCheck": {
+      "arguments": [
+        "check",
+        "--manifest-path",
+        "spikes/hdfs-pure-rust-client/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--lib",
+        "--target",
+        "aarch64-apple-darwin"
+      ],
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "elapsedMillis": 20125,
+      "timedOut": false,
+      "terminationSent": false,
+      "killSent": false,
+      "streams": {
+        "stdout.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stderr.log": {
+          "sha256": "c8276e9d04fd4732a29c25761404a6f32dc0b8b80dfaf75839bf8f26dbccdef5",
+          "bytes": 1464
+        }
+      }
+    },
+    "clippyWarningsDenied": {
+      "arguments": [
+        "clippy",
+        "--manifest-path",
+        "spikes/hdfs-pure-rust-client/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--lib",
+        "--target",
+        "aarch64-apple-darwin",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "elapsedMillis": 316,
+      "timedOut": false,
+      "terminationSent": false,
+      "killSent": false,
+      "streams": {
+        "stdout.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stderr.log": {
+          "sha256": "8657558ede9da022ac3988fd789fd5086a28da842567370a181e298b3eb6a8f0",
+          "bytes": 221
+        }
+      }
+    }
+  },
+  "independentSourceReview": {
+    "buildEntryReportSha256": "af9ad488452639f4f5b95cb5b1e6b5fce55debdc84163fadf84ceac5ba18b6a0",
+    "macroEntryReportSha256": "1a0b6c1333262631ba77b1479ede9a8cf49b7936b7c6483f9e46294cd01d9e99",
+    "installedSourceXrefSha256": "4591cd64a99a3ae65c1dd8e05d3d665c0abef1e4ff64f316341b5f3582d53f11",
+    "registrySourceCertificateSha256": "ad28c7a94ac5756fc71295e56ab3259e0dee63c77d6cbc888f484fe5ac25d377",
+    "actualCompileReviewSha256": "31e07643d79aab80325f74a7b66e5514c74c4d85004161a2b71b7414bb2aeffe",
+    "scope": "Checksum-bound source correspondence, selected build/macro direct-I/O review, own API source and actual check receipt; not a full transitive semantic/crypto/compiler audit"
+  },
+  "executionLimits": {
+    "offline": true,
+    "cleanEnvironment": true,
+    "jobs": 1,
+    "outerSeconds": 180,
+    "stdoutAndStderrObservedBelowBytesEach": 1048576,
+    "outputLimitMethod": "Polling and final-size checks; not a hard no-overshoot allocation guarantee",
+    "directWaitScope": "Actual Cargo child only, not separately observed all-descendant retirement"
+  },
+  "qualification": {
+    "externalApiTypecheckObserved": true,
+    "candidateAuthenticationExecuted": false,
+    "credentialFixtureUsed": false,
+    "hdfsReadObserved": false,
+    "modernProtectionQualified": false,
+    "readerConfinementQualified": false,
+    "productionDependencyAdopted": false,
+    "applicationHdfsEnabled": false
+  },
+  "limits": [
+    "Build scripts and procedural macros execute at compile time. Candidate runtime non-execution follows the library-only command and source; it is not a syscall trace.",
+    "This probe borrows credentials if called; it does not implement a safe import, credential authorization, sequence policy or zeroization.",
+    "Requested flags are not peer-negotiated evidence.",
+    "Cargo check does not establish final binary native linkage or MIT-free distribution closure.",
+    "OS libc/CoreFoundation interfaces remain part of normal macOS Rust dependencies."
+  ]
+}

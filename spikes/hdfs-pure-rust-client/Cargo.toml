@@ -1,0 +1,10 @@
+[package]
+name = "prisena-hdfs-pure-rust-api-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+krb5 = { version = "=1.0.0", default-features = false }

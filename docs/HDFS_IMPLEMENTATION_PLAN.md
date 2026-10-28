@@ -1,5 +1,14 @@
 # Native HDFS implementation and verification plan
 
+> Owner direction,2026-10-28: explore a pure-Rust Prisena client and authentication
+> backend; Docker may retain Hadoop and the existing server patches. Work proceeds
+> in a separate worktree. The [pure-Rust feasibility report](research/hdfs-pure-rust-client-feasibility-20261028.md)
+> and [research ticket](https://github.com/prisena/prisena/issues/850) own this
+> experiment. Its external API typecheck passes; no authentication, HDFS range,
+> root dependency or application adoption follows. Earlier accepted decisions
+> and finite evidence below remain historical facts; new client qualification
+> does not inherit them automatically.
+
 This is a working execution plan for [Plan native HDFS browsing, Parquet inspection and SQL with Kerberos](https://github.com/prisena/prisena/issues/752). It distinguishes accepted scope, finite observations, open decisions and future implementation. It is not an adopted source, credential, cipher or wire contract. Every implementation stage below is unfinished until its own evidence is recorded. Commit, push, PR creation and merge after relevant checks are owner-authorized; individual source/security decisions remain with their named tickets.
 
 ## Destination and standing choices
