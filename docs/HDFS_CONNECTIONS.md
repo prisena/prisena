@@ -17,6 +17,10 @@ flows below are selected requirements, not current behavior. This settings slice
 adds no network grant; the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md)
 owns progress.
 
+The [settings verification record](research/hdfs-settings-migration-verification-20261028.md)
+binds the V6/V5 migration, native persisted display/restart and local Parquet
+regression to their actual source and App/Worker pair. It enables no HDFS access.
+
 ## Configuration and durable identity
 
 The current `ConnectionAccessV1` stores `access.protocol` and `access.config`;

@@ -13,7 +13,8 @@ interfaces are still experimental.
   credential re-entry. Restored HDFS metadata shows its unchecked protocol
   summary, while access refuses before AWS credential or S3 work. HDFS editing,
   keytab input, authentication Check, browsing and application Parquet access
-  remain unavailable; native acceptance is separate.
+  remain unavailable. The scoped native migration/display and local Parquet
+  regression are recorded in `docs/research/hdfs-settings-migration-verification-20261028.md`.
 
 - Draw a held Iceberg data or delete file's footer like Parquet's own pages
   (table-format alignment S5, ADR-0233). Iceberg now uses the same footer
