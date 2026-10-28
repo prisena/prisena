@@ -1,0 +1,1376 @@
+       Fresh unicode-ident v1.0.24
+       Fresh cfg-if v1.0.4
+       Fresh pin-project-lite v0.2.17
+       Fresh futures-core v0.3.33
+       Fresh memchr v2.8.3
+warning: struct `SensibleMoveMask` is never constructed
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/vector.rs:118:19
+    |
+118 | pub(crate) struct SensibleMoveMask(u32);
+    |                   ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `get_for_offset` is never used
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/vector.rs:126:8
+    |
+120 | impl SensibleMoveMask {
+    | --------------------- method in this implementation
+...
+126 |     fn get_for_offset(self) -> u32 {
+    |        ^^^^^^^^^^^^^^
+
+       Fresh itoa v1.0.18
+warning: `memchr` (lib) generated 2 warnings
+       Fresh proc-macro2 v1.0.107
+       Fresh futures-sink v0.3.33
+       Fresh equivalent v1.0.2
+       Fresh hashbrown v0.17.1
+       Fresh futures-task v0.3.33
+       Fresh slab v0.4.12
+       Fresh futures-io v0.3.33
+       Fresh http v1.4.2
+       Fresh quote v1.0.47
+       Fresh futures-channel v0.3.33
+       Fresh libc v0.2.189
+       Fresh tracing-core v0.1.36
+       Fresh version_check v0.9.5
+       Fresh zeroize v1.9.0
+       Fresh percent-encoding v2.3.2
+       Fresh stable_deref_trait v1.2.1
+       Fresh bitflags v2.13.1
+       Fresh syn v2.0.119
+       Fresh syn v3.0.3
+       Fresh mio v1.2.2
+       Fresh socket2 v0.6.5
+       Fresh smallvec v1.15.2
+       Fresh http-body v1.1.0
+       Fresh hybrid-array v0.4.13
+       Fresh either v1.17.0
+       Fresh futures-macro v0.3.33
+       Fresh tokio-macros v2.7.1
+       Fresh synstructure v0.13.2
+       Fresh tracing-attributes v0.1.31
+       Fresh anyhow v1.0.104
+       Fresh serde_core v1.0.229
+       Fresh once_cell v1.21.4
+       Fresh zerovec-derive v0.11.3
+       Fresh itertools v0.14.0
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/itertools-0.14.0/src/lib.rs:1506:30
+     |
+1506 |     fn peeking_take_while<F>(&mut self, accept: F) -> PeekingTakeWhile<Self, F>
+     |                              ^^^^^^^^^                ^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+     |                              |
+     |                              the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+     = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+     |
+1506 |     fn peeking_take_while<F>(&mut self, accept: F) -> PeekingTakeWhile<'_, Self, F>
+     |                                                                        +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/itertools-0.14.0/src/lib.rs:1532:26
+     |
+1532 |     fn take_while_ref<F>(&mut self, accept: F) -> TakeWhileRef<Self, F>
+     |                          ^^^^^^^^^                ^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+     |                          |
+     |                          the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+     |
+1532 |     fn take_while_ref<F>(&mut self, accept: F) -> TakeWhileRef<'_, Self, F>
+     |                                                                +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/itertools-0.14.0/src/lib.rs:2459:26
+     |
+2459 |     fn format(self, sep: &str) -> Format<Self>
+     |                          ^^^^     ^^^^^^^^^^^^ the same lifetime is hidden here
+     |                          |
+     |                          the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+     |
+2459 |     fn format(self, sep: &str) -> Format<'_, Self>
+     |                                          +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/itertools-0.14.0/src/lib.rs:2498:34
+     |
+2498 |     fn format_with<F>(self, sep: &str, format: F) -> FormatWith<Self, F>
+     |                                  ^^^^                ^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+     |                                  |
+     |                                  the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+     |
+2498 |     fn format_with<F>(self, sep: &str, format: F) -> FormatWith<'_, Self, F>
+     |                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/itertools-0.14.0/src/adaptors/mod.rs:526:35
+    |
+526 | pub fn take_while_ref<I, F>(iter: &mut I, f: F) -> TakeWhileRef<I, F>
+    |                                   ^^^^^^           ^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                                   |
+    |                                   the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+526 | pub fn take_while_ref<I, F>(iter: &mut I, f: F) -> TakeWhileRef<'_, I, F>
+    |                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/itertools-0.14.0/src/peeking_take_while.rs:129:39
+    |
+129 | pub fn peeking_take_while<I, F>(iter: &mut I, f: F) -> PeekingTakeWhile<I, F>
+    |                                       ^^^^^^           ^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                                       |
+    |                                       the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+129 | pub fn peeking_take_while<I, F>(iter: &mut I, f: F) -> PeekingTakeWhile<'_, I, F>
+    |                                                                         +++
+
+       Fresh tower-service v0.3.3
+       Fresh displaydoc v0.2.7
+warning: `itertools` (lib) generated 6 warnings
+       Fresh futures-util v0.3.33
+       Fresh tokio v1.53.1
+       Fresh tracing v0.1.44
+       Fresh zerofrom-derive v0.1.7
+       Fresh yoke-derive v0.8.2
+       Fresh prost-derive v0.14.4
+       Fresh crypto-common v0.2.2
+       Fresh try-lock v0.2.5
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/try-lock-0.2.5/src/lib.rs:92:21
+   |
+92 |     pub fn try_lock(&self) -> Option<Locked<T>> {
+   |                     ^^^^^            ^^^^^^^^^ the same lifetime is hidden here
+   |                     |
+   |                     the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+note: the lint level is defined here
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/try-lock-0.2.5/src/lib.rs:3:9
+   |
+ 3 | #![deny(warnings)]
+   |         ^^^^^^^^
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` implied by `#[warn(warnings)]`
+help: use `'_` for type paths
+   |
+92 |     pub fn try_lock(&self) -> Option<Locked<'_, T>> {
+   |                                             +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/try-lock-0.2.5/src/lib.rs:110:27
+    |
+110 |     pub fn try_lock_order(&self, lock_order: Ordering, unlock_order: Ordering) -> Option<Locked<T>> {
+    |                           ^^^^^ the lifetime is elided here                              ^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+110 |     pub fn try_lock_order(&self, lock_order: Ordering, unlock_order: Ordering) -> Option<Locked<'_, T>> {
+    |                                                                                                 +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/try-lock-0.2.5/src/lib.rs:129:30
+    |
+129 |     pub fn try_lock_explicit(&self, lock_order: Ordering, unlock_order: Ordering) -> Option<Locked<T>> {
+    |                              ^^^^^ the lifetime is elided here                              ^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+129 |     pub fn try_lock_explicit(&self, lock_order: Ordering, unlock_order: Ordering) -> Option<Locked<'_, T>> {
+    |                                                                                                    +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/try-lock-0.2.5/src/lib.rs:165:47
+    |
+165 |     pub unsafe fn try_lock_explicit_unchecked(&self, lock_order: Ordering, unlock_order: Ordering) -> Option<Locked<T>> {
+    |                                               ^^^^^ the lifetime is elided here                              ^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+165 |     pub unsafe fn try_lock_explicit_unchecked(&self, lock_order: Ordering, unlock_order: Ordering) -> Option<Locked<'_, T>> {
+    |                                                                                                                     +++
+
+       Fresh atomic-waker v1.1.2
+warning: trait `AssertSync` is never used
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/atomic-waker-1.1.2/src/lib.rs:226:15
+    |
+226 |         trait AssertSync: Sync {}
+    |               ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+       Fresh core-foundation-sys v0.8.7
+warning: `try-lock` (lib) generated 4 warnings
+warning: `atomic-waker` (lib) generated 1 warning
+       Fresh zerofrom v0.1.8
+       Fresh tokio-util v0.7.19
+       Fresh fnv v1.0.7
+       Fresh want v0.3.1
+       Fresh serde_derive v1.0.229
+       Fresh sync_wrapper v1.0.2
+       Fresh log v0.4.33
+       Fresh cmov v0.5.4
+       Fresh shlex v2.0.1
+       Fresh yoke v0.8.3
+       Fresh h2 v0.4.15
+       Fresh httparse v1.10.1
+       Fresh httpdate v1.0.3
+       Fresh find-msvc-tools v0.1.9
+       Fresh typenum v1.20.1
+       Fresh tower-layer v0.3.3
+       Fresh subtle v2.6.1
+       Fresh zerovec v0.11.6
+       Fresh cc v1.4.0
+warning: unexpected `cfg` condition name: `relaxed_coherence`
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7/src/impls.rs:136:19
+    |
+136 |               #[cfg(relaxed_coherence)]
+    |                     ^^^^^^^^^^^^^^^^^
+...
+183 | / impl_from! {
+184 | |     1  => ::typenum::U1,
+185 | |     2  => ::typenum::U2,
+186 | |     3  => ::typenum::U3,
+...   |
+215 | |     32 => ::typenum::U32
+216 | | }
+    | |_- in this macro invocation
+    |
+    = help: expected names are: `docsrs`, `feature`, and `test` and 32 more
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(relaxed_coherence)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(relaxed_coherence)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+    = note: this warning originates in the macro `impl_from` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `relaxed_coherence`
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7/src/impls.rs:158:23
+    |
+158 |               #[cfg(not(relaxed_coherence))]
+    |                         ^^^^^^^^^^^^^^^^^
+...
+183 | / impl_from! {
+184 | |     1  => ::typenum::U1,
+185 | |     2  => ::typenum::U2,
+186 | |     3  => ::typenum::U3,
+...   |
+215 | |     32 => ::typenum::U32
+216 | | }
+    | |_- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(relaxed_coherence)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(relaxed_coherence)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `impl_from` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `relaxed_coherence`
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7/src/impls.rs:136:19
+    |
+136 |               #[cfg(relaxed_coherence)]
+    |                     ^^^^^^^^^^^^^^^^^
+...
+219 | / impl_from! {
+220 | |     33 => ::typenum::U33,
+221 | |     34 => ::typenum::U34,
+222 | |     35 => ::typenum::U35,
+...   |
+268 | |     1024 => ::typenum::U1024
+269 | | }
+    | |_- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(relaxed_coherence)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(relaxed_coherence)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `impl_from` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition name: `relaxed_coherence`
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7/src/impls.rs:158:23
+    |
+158 |               #[cfg(not(relaxed_coherence))]
+    |                         ^^^^^^^^^^^^^^^^^
+...
+219 | / impl_from! {
+220 | |     33 => ::typenum::U33,
+221 | |     34 => ::typenum::U34,
+222 | |     35 => ::typenum::U35,
+...   |
+268 | |     1024 => ::typenum::U1024
+269 | | }
+    | |_- in this macro invocation
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(relaxed_coherence)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(relaxed_coherence)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `impl_from` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7/src/lib.rs:235:33
+    |
+235 |     pub unsafe fn iter_position(&mut self) -> (slice::IterMut<T>, &mut usize) {
+    |                                 ^^^^^^^^^      ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^ the same lifetime is elided here
+    |                                 |              |
+    |                                 |              the same lifetime is hidden here
+    |                                 the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+235 |     pub unsafe fn iter_position(&mut self) -> (slice::IterMut<'_, T>, &mut usize) {
+    |                                                               +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7/src/lib.rs:290:33
+    |
+290 |     pub unsafe fn iter_position(&mut self) -> (slice::Iter<T>, &mut usize) {
+    |                                 ^^^^^^^^^      ^^^^^^^^^^^^^^  ^^^^^^^^^^ the same lifetime is elided here
+    |                                 |              |
+    |                                 |              the same lifetime is hidden here
+    |                                 the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+290 |     pub unsafe fn iter_position(&mut self) -> (slice::Iter<'_, T>, &mut usize) {
+    |                                                            +++
+
+       Fresh hyper v1.11.0
+       Fresh serde v1.0.229
+       Fresh ctutils v0.4.2
+       Fresh block-buffer v0.12.1
+       Fresh litemap v0.8.2
+       Fresh ipnet v2.12.0
+warning: `generic-array` (lib) generated 6 warnings
+       Fresh tinystr v0.8.3
+       Fresh base64 v0.22.1
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/base64-0.22.1/src/lib.rs:223:13
+    |
+223 | #![cfg_attr(feature = "cargo-clippy", allow(clippy::cast_lossless))]
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: expected values for `feature` are: `alloc`, `default`, and `std`
+    = help: consider adding `cargo-clippy` as a feature in `Cargo.toml`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/base64-0.22.1/src/chunked_encoder.rs:57:26
+   |
+57 |     pub(crate) fn new(s: &mut String) -> StringSink {
+   |                          ^^^^^^^^^^^     ^^^^^^^^^^ the same lifetime is hidden here
+   |                          |
+   |                          the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+57 |     pub(crate) fn new(s: &mut String) -> StringSink<'_> {
+   |                                                    ++++
+
+       Fresh bytes v1.12.1
+       Fresh foldhash v0.1.5
+warning: direct cast of function item into an integer
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/foldhash-0.1.5/src/seed.rs:138:35
+    |
+138 |         seed = mix(seed, func_ptr as usize as u64);
+    |                                   ^^^^^^^^
+    |
+    = note: `#[warn(function_casts_as_integer)]` on by default
+help: first cast to a pointer `as *const ()`
+    |
+138 |         seed = mix(seed, func_ptr as *const () as usize as u64);
+    |                                   ++++++++++++
+
+       Fresh regex-syntax v0.8.11
+       Fresh const-oid v0.10.2
+       Fresh writeable v0.6.3
+       Fresh potential_utf v0.1.5
+warning: `base64` (lib) generated 2 warnings
+warning: `foldhash` (lib) generated 1 warning
+       Fresh digest v0.11.3
+       Fresh hashbrown v0.15.5
+       Fresh icu_locale_core v2.2.0
+       Fresh hyper-util v0.1.20
+       Fresh regex-automata v0.4.16
+       Fresh prettyplease v0.2.37
+       Fresh zerotrie v0.2.4
+       Fresh getrandom v0.4.3
+       Fresh tower v0.5.3
+       Fresh generic-array v0.14.7
+       Fresh http-body-util v0.1.4
+       Fresh cpufeatures v0.3.0
+       Fresh indexmap v2.14.0
+       Fresh fixedbitset v0.5.7
+warning: unnecessary parentheses around closure body
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/fixedbitset-0.5.7/src/lib.rs:936:85
+    |
+936 |         let count = Self::batch_count_ones(me.iter().zip(other.iter()).map(|(x, y)| (*x | *y)));
+    |                                                                                     ^       ^
+    |
+    = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+help: remove these parentheses
+    |
+936 -         let count = Self::batch_count_ones(me.iter().zip(other.iter()).map(|(x, y)| (*x | *y)));
+936 +         let count = Self::batch_count_ones(me.iter().zip(other.iter()).map(|(x, y)| *x | *y));
+    |
+
+warning: unnecessary parentheses around closure body
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/fixedbitset-0.5.7/src/lib.rs:955:31
+    |
+955 |                 .map(|(x, y)| (*x & *y)),
+    |                               ^       ^
+    |
+help: remove these parentheses
+    |
+955 -                 .map(|(x, y)| (*x & *y)),
+955 +                 .map(|(x, y)| *x & *y),
+    |
+
+warning: unnecessary parentheses around closure body
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/fixedbitset-0.5.7/src/lib.rs:970:31
+    |
+970 |                 .map(|(x, y)| (*x & !*y)),
+    |                               ^        ^
+    |
+help: remove these parentheses
+    |
+970 -                 .map(|(x, y)| (*x & !*y)),
+970 +                 .map(|(x, y)| *x & !*y),
+    |
+
+warning: unnecessary parentheses around closure body
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/fixedbitset-0.5.7/src/lib.rs:983:85
+    |
+983 |         let count = Self::batch_count_ones(me.iter().zip(other.iter()).map(|(x, y)| (*x ^ *y)));
+    |                                                                                     ^       ^
+    |
+help: remove these parentheses
+    |
+983 -         let count = Self::batch_count_ones(me.iter().zip(other.iter()).map(|(x, y)| (*x ^ *y)));
+983 +         let count = Self::batch_count_ones(me.iter().zip(other.iter()).map(|(x, y)| *x ^ *y));
+    |
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/fixedbitset-0.5.7/src/lib.rs:753:17
+    |
+753 |     pub fn ones(&self) -> Ones {
+    |                 ^^^^^     ^^^^ the same lifetime is hidden here
+    |                 |
+    |                 the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+753 |     pub fn ones(&self) -> Ones<'_> {
+    |                               ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/fixedbitset-0.5.7/src/lib.rs:816:19
+    |
+816 |     pub fn zeroes(&self) -> Zeroes {
+    |                   ^^^^^     ^^^^^^ the same lifetime is hidden here
+    |                   |
+    |                   the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+816 |     pub fn zeroes(&self) -> Zeroes<'_> {
+    |                                   ++++
+
+       Fresh utf8_iter v1.0.4
+       Fresh fastrand v2.5.0
+warning: `generic-array` (lib) generated 6 warnings (6 duplicates)
+warning: `fixedbitset` (lib) generated 6 warnings
+       Fresh tempfile v3.27.0
+       Fresh petgraph v0.8.3
+       Fresh icu_collections v2.2.0
+       Fresh regex v1.13.1
+       Fresh crunchy v0.2.4
+       Fresh zmij v1.0.23
+       Fresh icu_provider v2.2.0
+       Fresh multimap v0.10.1
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/multimap-0.10.1/src/lib.rs:532:17
+    |
+532 |     pub fn iter(&self) -> Iter<K, V> {
+    |                 ^^^^^     ^^^^^^^^^^ the same lifetime is hidden here
+    |                 |
+    |                 the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+532 |     pub fn iter(&self) -> Iter<'_, K, V> {
+    |                                +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/multimap-0.10.1/src/lib.rs:567:21
+    |
+567 |     pub fn iter_mut(&mut self) -> IterMut<K, V> {
+    |                     ^^^^^^^^^     ^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                     |
+    |                     the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+567 |     pub fn iter_mut(&mut self) -> IterMut<'_, K, V> {
+    |                                           +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/multimap-0.10.1/src/lib.rs:592:21
+    |
+592 |     pub fn iter_all(&self) -> IterAll<K, Vec<V>> {
+    |                     ^^^^^     ^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                     |
+    |                     the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+592 |     pub fn iter_all(&self) -> IterAll<'_, K, Vec<V>> {
+    |                                       +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/multimap-0.10.1/src/lib.rs:621:25
+    |
+621 |     pub fn iter_all_mut(&mut self) -> IterAllMut<K, Vec<V>> {
+    |                         ^^^^^^^^^     ^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                         |
+    |                         the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+621 |     pub fn iter_all_mut(&mut self) -> IterAllMut<'_, K, Vec<V>> {
+    |                                                  +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/multimap-0.10.1/src/lib.rs:701:18
+    |
+701 |     pub fn entry(&mut self, k: K) -> Entry<K, V> {
+    |                  ^^^^^^^^^           ^^^^^^^^^^^ the same lifetime is hidden here
+    |                  |
+    |                  the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+701 |     pub fn entry(&mut self, k: K) -> Entry<'_, K, V> {
+    |                                            +++
+
+       Fresh autocfg v1.5.1
+       Fresh heck v0.5.0
+       Fresh mime v0.3.17
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/mime-0.3.17/src/lib.rs:139:18
+    |
+139 |     pub fn type_(&self) -> Name {
+    |                  ^^^^^     ^^^^ the same lifetime is hidden here
+    |                  |
+    |                  the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+note: the lint level is defined here
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/mime-0.3.17/src/lib.rs:27:9
+    |
+ 27 | #![deny(warnings)]
+    |         ^^^^^^^^
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` implied by `#[warn(warnings)]`
+help: use `'_` for type paths
+    |
+139 |     pub fn type_(&self) -> Name<'_> {
+    |                                ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/mime-0.3.17/src/lib.rs:156:20
+    |
+156 |     pub fn subtype(&self) -> Name {
+    |                    ^^^^^     ^^^^ the same lifetime is hidden here
+    |                    |
+    |                    the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+156 |     pub fn subtype(&self) -> Name<'_> {
+    |                                  ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/mime-0.3.17/src/lib.rs:179:19
+    |
+179 |     pub fn suffix(&self) -> Option<Name> {
+    |                   ^^^^^            ^^^^ the same lifetime is hidden here
+    |                   |
+    |                   the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+179 |     pub fn suffix(&self) -> Option<Name<'_>> {
+    |                                        ++++
+
+       Fresh zerocopy v0.8.55
+       Fresh icu_properties_data v2.2.0
+       Fresh icu_normalizer_data v2.2.0
+       Fresh serde_json v1.0.151
+warning: `multimap` (lib) generated 5 warnings
+warning: `mime` (lib) generated 3 warnings
+       Fresh axum-core v0.5.6
+       Fresh prost-build v0.14.4
+       Fresh tiny-keccak v2.0.2
+warning: struct `EncodedLen` is never constructed
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/tiny-keccak-2.0.2/src/lib.rs:269:8
+    |
+269 | struct EncodedLen {
+    |        ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `value` is never used
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/tiny-keccak-2.0.2/src/lib.rs:275:8
+    |
+274 | impl EncodedLen {
+    | --------------- method in this implementation
+275 |     fn value(&self) -> &[u8] {
+    |        ^^^^^
+
+warning: function `left_encode` is never used
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/tiny-keccak-2.0.2/src/lib.rs:280:4
+    |
+280 | fn left_encode(len: usize) -> EncodedLen {
+    |    ^^^^^^^^^^^
+
+warning: function `right_encode` is never used
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/tiny-keccak-2.0.2/src/lib.rs:292:4
+    |
+292 | fn right_encode(len: usize) -> EncodedLen {
+    |    ^^^^^^^^^^^^
+
+warning: method `reset` is never used
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/tiny-keccak-2.0.2/src/lib.rs:469:8
+    |
+390 | impl<P: Permutation> KeccakState<P> {
+    | ----------------------------------- method in this implementation
+...
+469 |     fn reset(&mut self) {
+    |        ^^^^^
+
+       Fresh block-buffer v0.10.4
+       Fresh crypto-common v0.1.7
+       Fresh tonic-build v0.14.6
+       Fresh serde_derive_internals v0.29.1
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/serde_derive_internals-0.29.1/src/attr.rs:670:23
+    |
+670 |     pub fn serde_path(&self) -> Cow<syn::Path> {
+    |                       ^^^^^     ^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                       |
+    |                       the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+670 |     pub fn serde_path(&self) -> Cow<'_, syn::Path> {
+    |                                     +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/serde_derive_internals-0.29.1/src/case.rs:45:37
+   |
+45 |     pub fn from_str(rename_all_str: &str) -> Result<Self, ParseError> {
+   |                                     ^^^^                  ^^^^^^^^^^ the same lifetime is hidden here
+   |                                     |
+   |                                     the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+45 |     pub fn from_str(rename_all_str: &str) -> Result<Self, ParseError<'_>> {
+   |                                                                     ++++
+
+       Fresh pin-project-internal v1.1.13
+       Fresh getrandom v0.2.17
+       Fresh rustls-pki-types v1.15.1
+warning: `tiny-keccak` (lib) generated 5 warnings
+warning: `serde_derive_internals` (lib) generated 2 warnings
+       Fresh untrusted v0.9.0
+       Fresh matchit v0.8.4
+       Fresh digest v0.10.7
+       Fresh schemars_derive v0.8.22
+warning: field `original` is never read
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/schemars_derive-0.8.22/src/ast/mod.rs:13:9
+   |
+ 8 | pub struct Container<'a> {
+   |            --------- field in this struct
+...
+13 |     pub original: &'a syn::DeriveInput,
+   |         ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: hiding a lifetime that's named elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/schemars_derive-0.8.22/src/ast/mod.rs:55:54
+   |
+55 |     pub fn transparent_field(&'a self) -> Option<&'a Field> {
+   |                               --                  -- ^^^^^ the same lifetime is hidden here
+   |                               |                   |
+   |                               |                   the same lifetime is named here
+   |                               the lifetime is named here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: consistently use `'a`
+   |
+55 |     pub fn transparent_field(&'a self) -> Option<&'a Field<'a>> {
+   |                                                           ++++
+
+       Fresh tonic-prost-build v0.14.6
+       Fresh pin-project v1.1.13
+       Fresh const-random-macro v0.1.16
+       Fresh icu_normalizer v2.2.0
+       Fresh icu_properties v2.2.0
+warning: `schemars_derive` (lib) generated 2 warnings
+       Fresh axum v0.8.9
+       Fresh ring v0.17.14
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/polyfill/slice/as_chunks.rs:19:44
+   |
+19 | pub fn as_chunks<T, const N: usize>(slice: &[T]) -> (AsChunks<T, N>, &[T]) {
+   |                                            ^^^^      ^^^^^^^^^^^^^^  ^^^^ the same lifetime is elided here
+   |                                            |         |
+   |                                            |         the same lifetime is hidden here
+   |                                            the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+19 | pub fn as_chunks<T, const N: usize>(slice: &[T]) -> (AsChunks<'_, T, N>, &[T]) {
+   |                                                               +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/polyfill/slice/as_chunks_mut.rs:18:48
+   |
+18 | pub fn as_chunks_mut<T, const N: usize>(slice: &mut [T]) -> (AsChunksMut<T, N>, &mut [T]) {
+   |                                                ^^^^^^^^      ^^^^^^^^^^^^^^^^^  ^^^^^^^^ the same lifetime is elided here
+   |                                                |             |
+   |                                                |             the same lifetime is hidden here
+   |                                                the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+18 | pub fn as_chunks_mut<T, const N: usize>(slice: &mut [T]) -> (AsChunksMut<'_, T, N>, &mut [T]) {
+   |                                                                          +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/polyfill/slice/as_chunks_mut.rs:60:19
+   |
+60 |     pub fn as_ref(&self) -> AsChunks<T, N> {
+   |                   ^^^^^     ^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                   |
+   |                   the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+60 |     pub fn as_ref(&self) -> AsChunks<'_, T, N> {
+   |                                      +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/polyfill/slice/as_chunks_mut.rs:67:47
+   |
+67 |     pub fn chunks_mut<const CHUNK_LEN: usize>(&mut self) -> AsChunksMutChunksMutIter<T, N> {
+   |                                               ^^^^^^^^^     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                                               |
+   |                                               the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+67 |     pub fn chunks_mut<const CHUNK_LEN: usize>(&mut self) -> AsChunksMutChunksMutIter<'_, T, N> {
+   |                                                                                      +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/arithmetic/bigint/modulus.rs:116:27
+    |
+116 |     pub(crate) fn modulus(&self, cpu_features: cpu::Features) -> Modulus<M> {
+    |                           ^^^^^ the lifetime is elided here      ^^^^^^^^^^ the same lifetime is hidden here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+    |
+116 |     pub(crate) fn modulus(&self, cpu_features: cpu::Features) -> Modulus<'_, M> {
+    |                                                                          +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/arithmetic/limbs512/storage.rs:45:9
+   |
+45 |         &mut self,
+   |         ^^^^^^^^^ the lifetime is elided here
+...
+48 |     ) -> Result<AsChunksMut<Limb, LIMBS_PER_CHUNK>, LenMismatchError> {
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+48 |     ) -> Result<AsChunksMut<'_, Limb, LIMBS_PER_CHUNK>, LenMismatchError> {
+   |                             +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/pkcs8.rs:56:21
+   |
+56 |     fn alg_id_value(&self) -> untrusted::Input {
+   |                     ^^^^^     ^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                     |
+   |                     the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+56 |     fn alg_id_value(&self) -> untrusted::Input<'_> {
+   |                                               ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/pkcs8.rs:65:22
+   |
+65 |     pub fn curve_oid(&self) -> untrusted::Input {
+   |                      ^^^^^     ^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                      |
+   |                      the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+65 |     pub fn curve_oid(&self) -> untrusted::Input<'_> {
+   |                                                ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ring-0.17.14/src/rsa/public_modulus.rs:91:25
+   |
+91 |     pub(super) fn value(&self, cpu_features: cpu::Features) -> bigint::Modulus<N> {
+   |                         ^^^^^ the lifetime is elided here      ^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+91 |     pub(super) fn value(&self, cpu_features: cpu::Features) -> bigint::Modulus<'_, N> {
+   |                                                                                +++
+
+       Fresh ppv-lite86 v0.2.21
+       Fresh sha2 v0.11.0
+       Fresh sha1 v0.11.0
+       Fresh hyper-timeout v0.5.2
+       Fresh hmac v0.13.0
+       Fresh tokio-stream v0.1.19
+       Fresh prost v0.14.4
+       Fresh rand_core v0.6.4
+warning: unexpected `cfg` condition name: `doc_cfg`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/lib.rs:38:13
+   |
+38 | #![cfg_attr(doc_cfg, feature(doc_cfg))]
+   |             ^^^^^^^
+   |
+   = help: expected names are: `docsrs`, `feature`, and `test` and 32 more
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(doc_cfg)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(doc_cfg)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition name: `doc_cfg`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/error.rs:50:16
+   |
+50 |     #[cfg_attr(doc_cfg, doc(cfg(feature = "std")))]
+   |                ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(doc_cfg)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(doc_cfg)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `doc_cfg`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/error.rs:64:16
+   |
+64 |     #[cfg_attr(doc_cfg, doc(cfg(feature = "std")))]
+   |                ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(doc_cfg)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(doc_cfg)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `doc_cfg`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/error.rs:75:16
+   |
+75 |     #[cfg_attr(doc_cfg, doc(cfg(feature = "std")))]
+   |                ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(doc_cfg)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(doc_cfg)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `doc_cfg`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/os.rs:46:12
+   |
+46 | #[cfg_attr(doc_cfg, doc(cfg(feature = "getrandom")))]
+   |            ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(doc_cfg)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(doc_cfg)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `doc_cfg`
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/rand_core-0.6.4/src/lib.rs:411:16
+    |
+411 |     #[cfg_attr(doc_cfg, doc(cfg(feature = "getrandom")))]
+    |                ^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(doc_cfg)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(doc_cfg)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: `ring` (lib) generated 9 warnings
+warning: `rand_core` (lib) generated 6 warnings
+       Fresh inout v0.2.5
+       Fresh async-trait v0.1.91
+       Fresh form_urlencoded v1.2.2
+       Fresh dyn-clone v1.0.20
+       Fresh rustls-webpki v0.103.13
+       Fresh rand_chacha v0.3.1
+       Fresh num-traits v0.2.19
+       Fresh const-random v0.1.18
+       Fresh idna_adapter v1.2.2
+       Fresh cipher v0.5.2
+       Fresh schemars v0.8.22
+warning: unexpected `cfg` condition name: `std_atomic`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/schemars-0.8.22/src/json_schema_impls/mod.rs:47:7
+   |
+47 | #[cfg(std_atomic)]
+   |       ^^^^^^^^^^
+   |
+   = help: expected names are: `docsrs`, `feature`, and `test` and 32 more
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std_atomic)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std_atomic)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition name: `std_atomic64`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/schemars-0.8.22/src/json_schema_impls/atomic.rs:11:7
+   |
+11 | #[cfg(std_atomic64)]
+   |       ^^^^^^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std_atomic64)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std_atomic64)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `std_atomic64`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/schemars-0.8.22/src/json_schema_impls/atomic.rs:18:7
+   |
+18 | #[cfg(std_atomic64)]
+   |       ^^^^^^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(std_atomic64)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(std_atomic64)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+       Fresh tonic v0.14.6
+       Fresh core-foundation v0.10.1
+       Fresh security-framework-sys v2.17.0
+       Fresh iana-time-zone v0.1.65
+       Fresh thiserror-impl v1.0.69
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/attr.rs:48:19
+   |
+48 | pub fn get(input: &[Attribute]) -> Result<Attrs> {
+   |                   ^^^^^^^^^^^^            ^^^^^ the same lifetime is hidden here
+   |                   |
+   |                   the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+48 | pub fn get(input: &[Attribute]) -> Result<Attrs<'_>> {
+   |                                                ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+ --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:7:30
+  |
+7 |     pub(crate) fn from_field(&self) -> Option<&Field> {
+  |                              ^^^^^            ^^^^^^
+  |                              |                ||
+  |                              |                |the same lifetime is hidden here
+  |                              |                the same lifetime is elided here
+  |                              the lifetime is elided here
+  |
+  = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+  |
+7 |     pub(crate) fn from_field(&self) -> Option<&Field<'_>> {
+  |                                                     ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:11:32
+   |
+11 |     pub(crate) fn source_field(&self) -> Option<&Field> {
+   |                                ^^^^^            ^^^^^^
+   |                                |                ||
+   |                                |                |the same lifetime is hidden here
+   |                                |                the same lifetime is elided here
+   |                                the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+11 |     pub(crate) fn source_field(&self) -> Option<&Field<'_>> {
+   |                                                       ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:15:35
+   |
+15 |     pub(crate) fn backtrace_field(&self) -> Option<&Field> {
+   |                                   ^^^^^            ^^^^^^
+   |                                   |                ||
+   |                                   |                |the same lifetime is hidden here
+   |                                   |                the same lifetime is elided here
+   |                                   the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+15 |     pub(crate) fn backtrace_field(&self) -> Option<&Field<'_>> {
+   |                                                          ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:19:44
+   |
+19 |     pub(crate) fn distinct_backtrace_field(&self) -> Option<&Field> {
+   |                                            ^^^^^            ^^^^^^
+   |                                            |                ||
+   |                                            |                |the same lifetime is hidden here
+   |                                            |                the same lifetime is elided here
+   |                                            the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+19 |     pub(crate) fn distinct_backtrace_field(&self) -> Option<&Field<'_>> {
+   |                                                                   ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:53:30
+   |
+53 |     pub(crate) fn from_field(&self) -> Option<&Field> {
+   |                              ^^^^^            ^^^^^^
+   |                              |                ||
+   |                              |                |the same lifetime is hidden here
+   |                              |                the same lifetime is elided here
+   |                              the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+53 |     pub(crate) fn from_field(&self) -> Option<&Field<'_>> {
+   |                                                     ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:57:32
+   |
+57 |     pub(crate) fn source_field(&self) -> Option<&Field> {
+   |                                ^^^^^            ^^^^^^
+   |                                |                ||
+   |                                |                |the same lifetime is hidden here
+   |                                |                the same lifetime is elided here
+   |                                the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+57 |     pub(crate) fn source_field(&self) -> Option<&Field<'_>> {
+   |                                                       ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:61:35
+   |
+61 |     pub(crate) fn backtrace_field(&self) -> Option<&Field> {
+   |                                   ^^^^^            ^^^^^^
+   |                                   |                ||
+   |                                   |                |the same lifetime is hidden here
+   |                                   |                the same lifetime is elided here
+   |                                   the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+61 |     pub(crate) fn backtrace_field(&self) -> Option<&Field<'_>> {
+   |                                                          ++++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-1.0.69/src/prop.rs:65:44
+   |
+65 |     pub(crate) fn distinct_backtrace_field(&self) -> Option<&Field> {
+   |                                            ^^^^^            ^^^^^^
+   |                                            |                ||
+   |                                            |                |the same lifetime is hidden here
+   |                                            |                the same lifetime is elided here
+   |                                            the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+   |
+65 |     pub(crate) fn distinct_backtrace_field(&self) -> Option<&Field<'_>> {
+   |                                                                   ++++
+
+       Fresh cpufeatures v0.2.17
+       Fresh cpubits v0.1.1
+       Fresh dlv-list v0.5.2
+warning: unexpected `cfg` condition name: `coverage_nightly`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/dlv-list-0.5.2/src/lib.rs:11:13
+   |
+11 | #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+   |             ^^^^^^^^^^^^^^^^
+   |
+   = help: expected names are: `docsrs`, `feature`, and `test` and 32 more
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(coverage_nightly)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition name: `mutants`
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/dlv-list-0.5.2/src/lib.rs:48:14
+   |
+48 |   #[cfg_attr(mutants, mutants::skip)]
+   |              ^^^^^^^
+   |
+   = help: consider using a Cargo feature instead
+   = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+            [lints.rust]
+            unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mutants)'] }
+   = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(mutants)");` to the top of the `build.rs`
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: implicit autoref creates a reference to the dereference of a raw pointer
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/dlv-list-0.5.2/src/lib.rs:2195:35
+     |
+2195 |         let entry = unsafe { &mut (*self.entries)[index.get()] }.occupied_mut();
+     |                                   ^^------------^^^^^^^^^^^^^^
+     |                                     |
+     |                                     this raw pointer has type `*mut Vec<Entry<T>>`
+     |
+     = note: creating a reference requires the pointer target to be valid and imposes aliasing requirements
+note: autoref is being applied to this expression, resulting in: `&mut Vec<Entry<T>>`
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/dlv-list-0.5.2/src/lib.rs:2195:35
+     |
+2195 |         let entry = unsafe { &mut (*self.entries)[index.get()] }.occupied_mut();
+     |                                   ^^^^^^^^^^^^^^^
+     = note: `#[warn(dangerous_implicit_autorefs)]` on by default
+help: try using a raw pointer method instead; or if this reference is intentional, make it explicit
+     |
+2195 |         let entry = unsafe { &mut (&mut (*self.entries))[index.get()] }.occupied_mut();
+     |                                   +++++                +
+
+warning: implicit autoref creates a reference to the dereference of a raw pointer
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/dlv-list-0.5.2/src/lib.rs:2216:35
+     |
+2216 |         let entry = unsafe { &mut (*self.entries)[index.get()] }.occupied_mut();
+     |                                   ^^------------^^^^^^^^^^^^^^
+     |                                     |
+     |                                     this raw pointer has type `*mut Vec<Entry<T>>`
+     |
+     = note: creating a reference requires the pointer target to be valid and imposes aliasing requirements
+note: autoref is being applied to this expression, resulting in: `&mut Vec<Entry<T>>`
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/dlv-list-0.5.2/src/lib.rs:2216:35
+     |
+2216 |         let entry = unsafe { &mut (*self.entries)[index.get()] }.occupied_mut();
+     |                                   ^^^^^^^^^^^^^^^
+help: try using a raw pointer method instead; or if this reference is intentional, make it explicit
+     |
+2216 |         let entry = unsafe { &mut (&mut (*self.entries))[index.get()] }.occupied_mut();
+     |                                   +++++                +
+
+warning: `schemars` (lib) generated 3 warnings
+warning: `thiserror-impl` (lib) generated 9 warnings
+warning: `dlv-list` (lib) generated 4 warnings
+       Fresh sha2 v0.10.9
+       Fresh chrono v0.4.45
+       Fresh tonic-prost v0.14.6
+       Fresh rustls v0.23.43
+       Fresh security-framework v3.7.0
+warning: use of deprecated static `security_framework_sys::item::kSecAttrKeyTypeEC`: Deprecated by Apple
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/security-framework-3.7.0/src/key.rs:105:43
+    |
+105 |         use security_framework_sys::item::kSecAttrKeyTypeEC;
+    |                                           ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated static `security_framework_sys::item::kSecAttrKeyTypeEC`: Deprecated by Apple
+   --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/security-framework-3.7.0/src/key.rs:107:23
+    |
+107 |         unsafe { Self(kSecAttrKeyTypeEC) }
+    |                       ^^^^^^^^^^^^^^^^^
+
+       Fresh thiserror v1.0.69
+       Fresh aes v0.9.3
+       Fresh rand v0.8.8
+       Fresh idna v1.1.0
+       Fresh prost-types v0.14.4
+       Fresh futures-executor v0.3.33
+warning: `security-framework` (lib) generated 2 warnings
+       Fresh jiff-core v0.1.0
+       Fresh ryu v1.0.23
+       Fresh hashbrown v0.14.5
+warning: struct `RawIterHash` is never constructed
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.14.5/src/raw/mod.rs:4442:12
+     |
+4442 | pub struct RawIterHash<T> {
+     |            ^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: struct `RawIterHashInner` is never constructed
+    --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.14.5/src/raw/mod.rs:4447:8
+     |
+4447 | struct RawIterHashInner {
+     |        ^^^^^^^^^^^^^^^^
+
+       Fresh tokio-rustls v0.26.4
+       Fresh rustls-native-certs v0.8.4
+       Fresh futures v0.3.33
+   Compiling krb5 v1.0.0 (/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider)
+       Fresh url v2.5.8
+       Fresh prisena-format-plugin-contract v0.1.0 (/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-format-plugin-contract)
+       Fresh errno v0.3.14
+warning: `hashbrown` (lib) generated 2 warnings
+     Running `CARGO=/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo CARGO_CRATE_NAME=krb5 CARGO_MANIFEST_DIR=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider CARGO_MANIFEST_PATH=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider/Cargo.toml CARGO_PKG_AUTHORS='' CARGO_PKG_DESCRIPTION='Pure-Rust Kerberos 5: GSS-API acceptor and initiator, KDC client (AS/TGS, cross-realm referrals), keytabs, FILE/DIR/KCM credential caches, krb5.conf, RFC 3961/3962/8009 crypto and RFC 4121 Wrap/MIC' CARGO_PKG_HOMEPAGE='' CARGO_PKG_LICENSE='MIT OR Apache-2.0' CARGO_PKG_LICENSE_FILE='' CARGO_PKG_NAME=krb5 CARGO_PKG_README=README.md CARGO_PKG_REPOSITORY='https://github.com/ddalton/krb5' CARGO_PKG_RUST_VERSION=1.85 CARGO_PKG_VERSION=1.0.0 CARGO_PKG_VERSION_MAJOR=1 CARGO_PKG_VERSION_MINOR=0 CARGO_PKG_VERSION_PATCH=0 CARGO_PKG_VERSION_PRE='' DYLD_FALLBACK_LIBRARY_PATH='/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps:/Users/xunixhuang/lib:/usr/local/lib:/usr/lib' /Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc --crate-name krb5 --edition=2024 /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/provider/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 -C split-debuginfo=unpacked --warn=unexpected_cfgs --check-cfg 'cfg(fuzzing)' --cfg 'feature="prisena-checked"' --cfg 'feature="prisena-enctype20-kdc"' --cfg 'feature="prisena-host-acquisition"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("pkinit", "prisena-checked", "prisena-enctype20-kdc", "prisena-host-acquisition", "spake-nist", "tokio"))' -C metadata=c46c90a955e4ac33 -C extra-filename=-51e52ff0c4dfafe7 --out-dir /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps -L dependency=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps --extern aes=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libaes-cfb98760edccd43c.rmeta --extern chrono=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libchrono-a8afa2ecbe479ef9.rmeta --extern hmac=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libhmac-880bee772e61b95c.rmeta --extern rand=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/librand-e14fb55f6edf7190.rmeta --extern sha1=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libsha1-44d9741767e293a5.rmeta --extern sha2=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libsha2-2fb2f71f3767bd54.rmeta --extern thiserror=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libthiserror-c0faf4ea762d8434.rmeta --extern tracing=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libtracing-a1171fb4dd1ceeb5.rmeta --extern zeroize=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libzeroize-e7f442f5c8280efb.rmeta`
+       Fresh serde_urlencoded v0.7.1
+warning: use of deprecated method `std::error::Error::description`: use the Display impl or to_string()
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/serde_urlencoded-0.7.1/src/ser/mod.rs:80:51
+   |
+80 |             Error::Utf8(ref err) => error::Error::description(err),
+   |                                                   ^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+       Fresh jiff v0.2.35
+       Fresh ordered-multimap v0.7.3
+warning: unexpected `cfg` condition name: `coverage_nightly`
+ --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/ordered-multimap-0.7.3/src/lib.rs:6:13
+  |
+6 | #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+  |             ^^^^^^^^^^^^^^^^
+  |
+  = help: expected names are: `docsrs`, `feature`, and `test` and 32 more
+  = help: consider using a Cargo feature instead
+  = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+           [lints.rust]
+           unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }
+  = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(coverage_nightly)");` to the top of the `build.rs`
+  = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+  = note: `#[warn(unexpected_cfgs)]` on by default
+
+       Fresh base64 v0.23.1
+       Fresh hex v0.4.3
+   Compiling prisena-hdfs-contract v0.1.0 (/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-contract)
+       Fresh prisena-worker-diagnostics v0.1.0 (/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-worker-diagnostics)
+       Fresh tower-http v0.6.11
+       Fresh hyper-rustls v0.27.9
+warning: value assigned to `valid_count` is never read
+  --> /private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028/registry/src/index.crates.io-1949cf8c6b5b557f/hyper-rustls-0.27.9/src/config.rs:94:26
+   |
+94 |                 Ok(_) => valid_count += 1,
+   |                          ^^^^^^^^^^^^^^^^
+   |
+   = help: maybe it is overwritten before being read?
+   = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `serde_urlencoded` (lib) generated 1 warning
+warning: `ordered-multimap` (lib) generated 1 warning
+     Running `CARGO=/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo CARGO_CRATE_NAME=prisena_hdfs_contract CARGO_MANIFEST_DIR=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-contract CARGO_MANIFEST_PATH=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-contract/Cargo.toml CARGO_PKG_AUTHORS='Prisena contributors' CARGO_PKG_DESCRIPTION='Bounded non-secret native HDFS connection and literal namespace contracts' CARGO_PKG_HOMEPAGE='' CARGO_PKG_LICENSE='' CARGO_PKG_LICENSE_FILE='' CARGO_PKG_NAME=prisena-hdfs-contract CARGO_PKG_README=README.md CARGO_PKG_REPOSITORY='' CARGO_PKG_RUST_VERSION=1.91 CARGO_PKG_VERSION=0.1.0 CARGO_PKG_VERSION_MAJOR=0 CARGO_PKG_VERSION_MINOR=1 CARGO_PKG_VERSION_PATCH=0 CARGO_PKG_VERSION_PRE='' DYLD_FALLBACK_LIBRARY_PATH='/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps:/Users/xunixhuang/lib:/usr/local/lib:/usr/lib' /Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc --crate-name prisena_hdfs_contract --edition=2024 /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-contract/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 -C split-debuginfo=unpacked --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=4d787c35b6dc1e52 -C extra-filename=-0374438d5b2eac06 --out-dir /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps -L dependency=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps`
+warning: `hyper-rustls` (lib) generated 1 warning
+       Fresh rustix v1.1.4
+       Fresh getrandom v0.3.4
+       Fresh rust-ini v0.21.3
+       Fresh reqsign-core v3.3.0
+       Fresh quick-xml v0.41.0
+       Fresh reqwest v0.12.28
+       Fresh prisena-model v0.1.0 (/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-model)
+       Fresh hmac v0.12.1
+       Fresh quick-xml v0.39.4
+       Fresh prisena-format-plugin-host v0.1.0 (/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-format-plugin-host)
+       Fresh reqsign-aws-core v3.1.0
+   Compiling prisena-hdfs-auth v0.1.0 (/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-auth)
+   Compiling prisena-hdfs-nn v0.1.0 (/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/nn)
+     Running `CARGO=/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo CARGO_CRATE_NAME=prisena_hdfs_auth CARGO_MANIFEST_DIR=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-auth CARGO_MANIFEST_PATH=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-auth/Cargo.toml CARGO_PKG_AUTHORS='Prisena contributors' CARGO_PKG_DESCRIPTION='Native-only HDFS configuration and strict-keytab Host authentication adapter' CARGO_PKG_HOMEPAGE='' CARGO_PKG_LICENSE='' CARGO_PKG_LICENSE_FILE='' CARGO_PKG_NAME=prisena-hdfs-auth CARGO_PKG_README=README.md CARGO_PKG_REPOSITORY='' CARGO_PKG_RUST_VERSION=1.91 CARGO_PKG_VERSION=0.1.0 CARGO_PKG_VERSION_MAJOR=0 CARGO_PKG_VERSION_MINOR=1 CARGO_PKG_VERSION_PATCH=0 CARGO_PKG_VERSION_PRE='' DYLD_FALLBACK_LIBRARY_PATH='/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps:/Users/xunixhuang/lib:/usr/local/lib:/usr/lib' /Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc --crate-name prisena_hdfs_auth --edition=2024 /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-auth/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 -C split-debuginfo=unpacked --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=3d3da4a22dba1c18 -C extra-filename=-5b152b84647ab7f1 --out-dir /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps -L dependency=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps --extern krb5=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libkrb5-51e52ff0c4dfafe7.rmeta --extern prisena_hdfs_contract=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_hdfs_contract-0374438d5b2eac06.rmeta`
+     Running `CARGO=/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo CARGO_CRATE_NAME=prisena_hdfs_nn CARGO_MANIFEST_DIR=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/nn CARGO_MANIFEST_PATH=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/nn/Cargo.toml CARGO_PKG_AUTHORS='Prisena contributors' CARGO_PKG_DESCRIPTION='Candidate bounded native HDFS NameNode metadata transport' CARGO_PKG_HOMEPAGE='' CARGO_PKG_LICENSE='' CARGO_PKG_LICENSE_FILE='' CARGO_PKG_NAME=prisena-hdfs-nn CARGO_PKG_README=README.md CARGO_PKG_REPOSITORY='' CARGO_PKG_RUST_VERSION=1.91 CARGO_PKG_VERSION=0.1.0 CARGO_PKG_VERSION_MAJOR=0 CARGO_PKG_VERSION_MINOR=1 CARGO_PKG_VERSION_PATCH=0 CARGO_PKG_VERSION_PRE='' DYLD_FALLBACK_LIBRARY_PATH='/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps:/Users/xunixhuang/lib:/usr/local/lib:/usr/lib' /Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc --crate-name prisena_hdfs_nn --edition=2024 /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/nn/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 -C split-debuginfo=unpacked --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=cad0a3e326b2b501 -C extra-filename=-01e1618994c60528 --out-dir /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps -L dependency=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps --extern krb5=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libkrb5-51e52ff0c4dfafe7.rmeta --extern prisena_hdfs_contract=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_hdfs_contract-0374438d5b2eac06.rmeta --extern rand=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/librand-e14fb55f6edf7190.rmeta --extern tokio=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libtokio-a69af27b3843c60c.rmeta`
+   Compiling prisena-core v0.1.0 (/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/core)
+     Running `CARGO=/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo CARGO_CRATE_NAME=prisena_core CARGO_MANIFEST_DIR=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/core CARGO_MANIFEST_PATH=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/core/Cargo.toml CARGO_PKG_AUTHORS='Prisena contributors' CARGO_PKG_DESCRIPTION='Prisena'\''s format-neutral Workbench host: Windows, Workspaces, Settings/Connection authority and Format Worker supervision' CARGO_PKG_HOMEPAGE='' CARGO_PKG_LICENSE='' CARGO_PKG_LICENSE_FILE='' CARGO_PKG_NAME=prisena-core CARGO_PKG_README='' CARGO_PKG_REPOSITORY='' CARGO_PKG_RUST_VERSION=1.91 CARGO_PKG_VERSION=0.1.0 CARGO_PKG_VERSION_MAJOR=0 CARGO_PKG_VERSION_MINOR=1 CARGO_PKG_VERSION_PATCH=0 CARGO_PKG_VERSION_PRE='' DYLD_FALLBACK_LIBRARY_PATH='/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps:/Users/xunixhuang/lib:/usr/local/lib:/usr/lib' /Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc --crate-name prisena_core --edition=2024 core/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 -C split-debuginfo=unpacked --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=bbdd147ae12a1906 -C extra-filename=-d354ef946369b547 --out-dir /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps -L dependency=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps --extern chrono=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libchrono-a8afa2ecbe479ef9.rmeta --extern getrandom=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libgetrandom-6a3ccd2791442e73.rmeta --extern hex=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libhex-381e23702413d7dc.rmeta --extern hmac=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libhmac-812884894ef5eecb.rmeta --extern http=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libhttp-941cd15c746d4deb.rmeta --extern krb5=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libkrb5-51e52ff0c4dfafe7.rmeta --extern prisena_format_plugin_contract=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_format_plugin_contract-bad3b5e8d2d39465.rmeta --extern prisena_format_plugin_host=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_format_plugin_host-b9c41984c639dd74.rmeta --extern prisena_hdfs_auth=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_hdfs_auth-5b152b84647ab7f1.rmeta --extern prisena_hdfs_contract=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_hdfs_contract-0374438d5b2eac06.rmeta --extern prisena_hdfs_nn=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_hdfs_nn-01e1618994c60528.rmeta --extern prisena_model=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_model-0d75a25d70f0f5b7.rmeta --extern quick_xml=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libquick_xml-1f40327ccef00604.rmeta --extern reqsign_aws_core=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libreqsign_aws_core-bf7b962cfe98ebc1.rmeta --extern reqsign_core=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libreqsign_core-f49a87c295183b30.rmeta --extern reqwest=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libreqwest-1d4012a573e1a75f.rmeta --extern rustix=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/librustix-4f5b5802591a8a44.rmeta --extern schemars=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libschemars-e9e87b2c082fa2f2.rmeta --extern serde=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libserde-cca98745602c83c6.rmeta --extern serde_json=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libserde_json-9613e04b180cff77.rmeta --extern sha2=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libsha2-a7da174d3d869d7d.rmeta --extern tokio=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libtokio-a69af27b3843c60c.rmeta --extern url=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/liburl-82cf388836ed7f4a.rmeta --extern zeroize=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libzeroize-e7f442f5c8280efb.rmeta -L native=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/build/ring-9e863c6a5cffb622/out`
+   Compiling hdfs-concrete-poll-codegen-check v0.0.0 (/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/pollcheck)
+     Running `CARGO=/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo CARGO_CRATE_NAME=hdfs_concrete_poll_codegen_check CARGO_MANIFEST_DIR=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/pollcheck CARGO_MANIFEST_PATH=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/pollcheck/Cargo.toml CARGO_PKG_AUTHORS='' CARGO_PKG_DESCRIPTION='' CARGO_PKG_HOMEPAGE='' CARGO_PKG_LICENSE='' CARGO_PKG_LICENSE_FILE='' CARGO_PKG_NAME=hdfs-concrete-poll-codegen-check CARGO_PKG_README='' CARGO_PKG_REPOSITORY='' CARGO_PKG_RUST_VERSION='' CARGO_PKG_VERSION=0.0.0 CARGO_PKG_VERSION_MAJOR=0 CARGO_PKG_VERSION_MINOR=0 CARGO_PKG_VERSION_PATCH=0 CARGO_PKG_VERSION_PRE='' CARGO_PRIMARY_PACKAGE=1 DYLD_FALLBACK_LIBRARY_PATH='/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps:/Users/xunixhuang/lib:/usr/local/lib:/usr/lib' /Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc --crate-name hdfs_concrete_poll_codegen_check --edition=2024 pollcheck/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 -C split-debuginfo=unpacked --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=607aedb29a68cc10 -C extra-filename=-8d9e2a8f07699a73 --out-dir /private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps -L dependency=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps --extern prisena_core=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/deps/libprisena_core-d354ef946369b547.rmeta --emit=llvm-ir -L native=/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target/debug/build/ring-9e863c6a5cffb622/out`
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.67s
