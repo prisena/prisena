@@ -1,0 +1,171 @@
+{
+  "workerJobId": "job-4",
+  "payloadKind": "binary",
+  "payloadBytes": 52235,
+  "publishesSession": false,
+  "queryRun": {
+    "schemaVersion": "prisena-query-run-envelope-v3",
+    "runId": "job-4",
+    "functionId": "hudi.query",
+    "worker": {
+      "workerGroupId": "prisena.plugin.hudi.v1",
+      "processEpoch": "epoch-e2e-hudi",
+      "operationKey": "hudi.query.v1"
+    },
+    "target": {
+      "targetKind": "hudiTable",
+      "privateBindingSchema": {
+        "profileId": "target.hudi.cow-held-v6.v1",
+        "sha256": "ddce77df6601eba91fb1e96149d2be77604960c26175d95db7526a195fa5f20f"
+      },
+      "revision": "revision-7b892cc9fdb1c87b4af81202"
+    },
+    "engine": {
+      "engineId": "datafusion",
+      "version": {
+        "availability": "available",
+        "version": "55.1.0"
+      },
+      "executionLocus": "workerProcess"
+    },
+    "jobPolicyRevision": "settings-0",
+    "jobPolicy": {
+      "credentialWaitSeconds": 15,
+      "cancelDrainSeconds": 30,
+      "queryExecutionSeconds": null,
+      "generateExecutionSeconds": null,
+      "resultRows": 500,
+      "resultBatchSummaries": 64,
+      "resultCellCharacters": 4096,
+      "resultPayloadMib": 8,
+      "unclaimedResultSeconds": 600,
+      "runMetricsMib": 64,
+      "openRead": {
+        "sessionRetainedMib": 256,
+        "processRetainedMib": 1024,
+        "processSessions": 32,
+        "openDeadlineSeconds": 60,
+        "evidenceWindowRows": 50
+      }
+    },
+    "admissionPolicyRevision": "settings-0",
+    "resources": {
+      "cohortId": "query-cohort-0",
+      "policyRevision": "settings-0",
+      "queryMemoryMib": null,
+      "queryExecutionUnits": null,
+      "executionWeight": 1
+    },
+    "settings": {
+      "schema": {
+        "profileId": "settings.datafusion.hudi.v2",
+        "sha256": "61ac52eb904a5d5fa644e6cf562806cef2712bdce2b8e5eb85f4f35614f31cc9"
+      },
+      "values": [
+        {
+          "valueKind": "nullableInteger",
+          "key": "queryEngine.memoryLimitMib",
+          "value": null
+        },
+        {
+          "valueKind": "boolean",
+          "key": "queryEngine.diskSpill",
+          "value": true
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.targetPartitions",
+          "value": 0
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.executorThreads",
+          "value": 1
+        },
+        {
+          "valueKind": "integer",
+          "key": "queryEngine.batchSize",
+          "value": 8192
+        }
+      ]
+    },
+    "resultCoverage": {
+      "totalRows": 4,
+      "retainedRows": 4,
+      "totalBatches": 1,
+      "retainedBatchSummaries": 1,
+      "totalCells": 20,
+      "retainedCells": 20,
+      "totalPlanArtifacts": 4,
+      "retainedPlanArtifacts": 4,
+      "cellCharacterLimit": 4096,
+      "resultPayloadBytes": 52235,
+      "resultPayloadLimitBytes": 8388608,
+      "completeExecution": true
+    },
+    "capture": {
+      "outcome": "notCollected"
+    },
+    "evidenceSegment": {
+      "bytes": 11975,
+      "chunkBytes": 1048576,
+      "chunks": 1,
+      "planPhases": 4,
+      "operatorInstances": 0,
+      "observations": 0,
+      "summaries": 0
+    },
+    "evidence": [
+      {
+        "kind": "raw",
+        "profile": {
+          "profileId": "evidence.datafusion.raw.hudi.v1",
+          "sha256": "139ff36d49613caa42e8c370ffbccb7e16fa51fe17916dd356b75f342d09e53a"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "map",
+        "profile": {
+          "profileId": "evidence.datafusion.map.hudi.v1",
+          "sha256": "063311c6530e7872ce3fb04045d955cf26db0d3383596ab578db0e3bc736aefc"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "available",
+        "reason": null
+      },
+      {
+        "kind": "profile",
+        "profile": {
+          "profileId": "evidence.datafusion.profile.hudi.v1",
+          "sha256": "84e8d75646a7f578913fb956ddf2db05b05843cfdd8e8b46a1b798cb2aaeb876"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "metrics",
+        "profile": {
+          "profileId": "evidence.datafusion.metrics.hudi.v1",
+          "sha256": "52c9b40192a4242a3c663b5c96f759d3350e5de6b488efd1824e5bf4a133e4b7"
+        },
+        "executionBinding": "sameExecution",
+        "availability": "notRetained",
+        "reason": "notCollected"
+      },
+      {
+        "kind": "planOnly",
+        "profile": {
+          "profileId": "evidence.datafusion.plan-only.hudi.v1",
+          "sha256": "2f9885ecccc8456b40fbe7fa09856fde44ebbe9e0b603c72e5a32f280a6b5b6d"
+        },
+        "executionBinding": "planOnly",
+        "availability": "available",
+        "reason": null
+      }
+    ]
+  }
+}

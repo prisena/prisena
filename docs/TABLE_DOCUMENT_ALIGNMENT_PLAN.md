@@ -1,0 +1,126 @@
+# Table-format Document alignment
+
+> **Owner decision (2026-10-28):** every recommendation below was accepted in
+> one reply. Stages land as separate PRs that the agent squash-merges once
+> their checks pass. The native WKWebView click-through stays with the owner.
+
+The local development plugins `delta`, `paimon` and `hudi` already share the
+Parquet runtime: one Worker, the Preview Tool, one Query Run page, and the
+Properties and Outline Tools. Their Inspection Documents do not yet follow the
+page grammar that the Parquet adapter defines in
+[PLUGINS.md](PLUGINS.md#the-inspection-document), or the mark rules of the
+[Semantic Mark System](SEMANTIC_MARK_SYSTEM.md). The relevant decisions are:
+
+- page grammar: ADR-0156, ADR-0157, ADR-0158, ADR-0175 and ADR-0177;
+- marks: ADR-0106 and ADR-0111.
+
+This plan moves their pages onto that grammar. It does not widen their
+read-only local scope or their evidence policy, and it does not change the
+Document model. Each plugin's own plan
+([Delta](TABLE_FORMAT_PLUGIN_PLAN.md), [Paimon](PAIMON_PLUGIN_PLAN.md),
+[Hudi](HUDI_PLUGIN_PLAN.md)) still owns its supported profiles, source
+authority and acceptance.
+
+## Baseline (audit of `a499f5eb`)
+
+The audit recorded real Worker Documents of a Paimon append table, a Delta
+ordinary-rows table and a frozen Hudi COW recipe, and drew them in the Browser
+Mock beside Parquet.
+
+- **Identity.** All three plugins use the generic `folder` icon. Their old
+  target ids are tombstoned and no fresh ids were authored, whereas ORC, Avro
+  and CSV got fresh ones. No plugin declares `levels`.
+- **Subject bar.** The landing-page kind reads "Overview", "Paimon metadata"
+  or "Hudi metadata" rather than the target's name. No page offers Preview
+  data.
+- **Overview figures.** They are capture counts (captured bytes, members,
+  property occurrences), not readings of the table. Paimon and Delta give
+  their figures no captions.
+- **Pages.**
+  - No page draws a picture (ADR-0177).
+  - Types are plain text, and Paimon also prints integers as text.
+  - No page uses ranks, compression ratios or coverage.
+  - Nearly every page ends with a scope paragraph.
+- **Outline.** Delta and Paimon are two levels deep. Hudi is one flat level
+  of inline pages, windowed in 16-row catalogs.
+- **Physical drill-down.** Delta's held data-file footer is drawn as "Footer
+  record #n" cards of Debug text, while Parquet draws the same footer as
+  Row Group and Column Chunk pages.
+- **SQL.** It reads `data` only, and Hudi gives no column completion.
+- **Browser Mock recordings.** Hudi's recording is properties-only, Delta's
+  predates Preview and Query, and Paimon has none.
+- **Defects found:**
+  - Delta footer pages built up to seven actions against the model's four,
+    so a table with three held data files refused its footer navigation.
+  - Hudi's "Evidence scope" caption denied rows that COW Preview serves, and
+    its rows sat in `tool: none` cards, which the Preview Tool cannot read.
+  - Hudi's schema page kind was the identifier `logicalSchema`.
+  - Delta's Actions, CDF and footer pages had no kind or breadcrumb.
+
+## Decisions
+
+| # | Decision | Accepted choice |
+| --- | --- | --- |
+| D1 | Scope | Design the shared pieces (marks, levels, the held-footer builder) for the four table formats. Only Delta, Paimon and Hudi get per-format passes now; Iceberg follows later |
+| D2 | Record totals on the Overview | Not shown. Declared physical records are not logical rows once deletion vectors, primary-key merges or MOR apply; a Preview read to its end states the real count |
+| D3 | Explanatory prose | Page scope paragraphs are removed. Only reasons on absent values and refused reads remain (ADR-0175), plus at most one sentence of table caveat in the Properties Tool |
+| D4 | Level palette | Table plugins declare Parquet's `rowGroup`, `columnChunk` and `page` levels for the held data-file drill-down. Slot 4 is a table data-file level drawn with a new glyph, never the shared `dataFile` icon, which would retint every plugin's `dataFile` cards. Other table concepts take structure glyphs and no slot |
+| D5 | Structure glyphs | One glyph per concept, shared across formats (ADR-0099, ADR-0103): version or snapshot or instant, manifest list, manifest, data file, partition, file group, file slice, log block, deletion vector, tombstone, history, changelog |
+| D6 | Target marks | Pictorial marks under fresh ids (ADR-0106). Paimon may redraw its V1 LSM-step silhouette under a new id; Delta and Iceberg avoid a filled stepped triangle. Specimens go to the owner as an artifact before merge |
+| D7 | Data-file drill-down | A shared footer-level builder in a new leaf crate. It turns `FooterEvidence` into data file → Row Groups → Row Group → Column Chunk pages in the Parquet grammar. The Page level and byte browsing are deferred. A short ADR covers the crate and its contract |
+| D8 | Hudi metadata reads | Move to on-demand retained projections (`hudi.page`, `metadataPreview`) with a partition → file group → slice Outline, replacing the 16-row inline windows |
+| D9 | SQL metadata tables, scoped Preview | Deferred until S5 lands. Each metadata table first needs its retained-bytes audit |
+| D10 | Hudi recording source | Assemble the real v6 non-partitioned COW table from tracked inputs inside the recorder; add no new binary fixture |
+| D11 | Delivery | One PR per stage, or per format where the stage says so. Squash-merged after checks; native click-through by the owner |
+
+## Stages
+
+| Stage | Deliverable | PRs | State |
+| --- | --- | --- | --- |
+| S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Implemented, PR pending |
+| S1 | Page grammar on existing icons:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
+| S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | — |
+| S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | — |
+| S4 | Hudi on-demand projections and Outline hierarchy (D8) | 1 | — |
+| S5 | Shared held-footer builder (D7). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 2–3 | — |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
+
+## Per-format targets (S1 and S3)
+
+| Format | Overview figures | Overview picture | Other pictures |
+| --- | --- | --- | --- |
+| Delta | Version (to History), Data files (to Files), Declared data bytes, Schema fields (to Schema) | Declared bytes per data file, as `bars` | History: actions per version, as `series` |
+| Paimon | Snapshot (to Snapshot), Active data files, Declared data bytes, Schema fields | Data files per LSM level, as `bars` | Manifests: ADD and DELETE per manifest |
+| Hudi | Table type, Completed instants (to timeline), File groups, Base-file bytes | Base-file bytes per file group, as `bars` | Timeline: instants per action |
+
+Every figure states its scope or whole in its caption, and links where a page
+holds its parts. A declared value keeps its declaration provenance.
+
+## Checks for every stage PR
+
+- `cargo fmt --all -- --check`, plus the affected crates' tests and strict
+  Clippy, and the default Worker built with the touched plugin.
+- `bun run format-plugins:check` when a declaration changes, and
+  `bun run marks:check` in S2. `bun run wire:check` stays clean, since no
+  model change is planned.
+- Re-record the touched formats with `record_browser_mock_payloads`, then run
+  their recorded-document Bun tests and `bun test tests`.
+- A Browser Mock appearance check in light, dark and the minimum window,
+  shared with the owner as screenshots or an artifact. It proves presentation
+  only.
+- The touched format's scoped native checks named in its own plan. The
+  owner's native click-through is recorded separately.
+- Update this plan's ledger, the format's own plan where it states page
+  behavior, [PLUGINS.md](PLUGINS.md) where it describes the adapter, and
+  `CHANGELOG.md`. S2 also updates SEMANTIC_MARK_SYSTEM.md, and S5 adds its ADR.
+
+## Ledger
+
+- 2026-10-28: plan accepted; S0 started.
+- 2026-10-28: S0 implemented.
+  - The Delta footer, Hudi Preview, Hudi schema kind and Delta action-page
+    fixes landed, each with a regression test. The Delta held-footer test
+    fails on `a499f5eb`.
+  - Paimon and Hudi recordings were added. Delta was re-recorded: its
+    tracked checkpoint fixture refuses rows (`deltaRowsUnsupported`), so the
+    Delta rows and Query recording moves to S1.

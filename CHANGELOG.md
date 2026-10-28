@@ -6,6 +6,25 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Start aligning the table-format development plugins with Parquet's page
+  grammar. The [plan](docs/TABLE_DOCUMENT_ALIGNMENT_PLAN.md) records the
+  owner's accepted decisions and stages. Its first stage fixes four defects:
+  - A Delta held-footer page could build more than the four page actions the
+    model admits, so a table with three held data files refused its footer
+    navigation. The overview now moves between held Adds, and each section
+    page offers its way back and its windows.
+  - Hudi's snapshot rows are now the landing page's Preview block, and the
+    landing and recipe pages offer Preview data. The Evidence scope caption no
+    longer denies the rows a frozen recipe serves.
+  - The Hudi schema page's kind reads "Declared schema" instead of an
+    identifier.
+  - Delta's Actions, Captured action and Change data feed pages state their
+    kind and crumb, and an action page's title matches its link.
+
+  The Browser Mock now records Paimon, which had no recording, and a real Hudi
+  v6 COW table with Preview and Query, which replaces the properties-only
+  recording. Delta is re-recorded with current code.
+
 - Verify finite HDFS mixed-peer presence: two ordinary and two GSS clients finish
   real oracle reads, retain four established connections in two passive censuses,
   then all20 owned children exit normally. The [source-bound ledger](spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/VERIFICATION.md)

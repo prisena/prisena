@@ -408,3 +408,50 @@ fn bounded_raw_windows_preserve_a_multibyte_boundary_as_labelled_continuous_hex(
     drop(p);
     drop(m);
 }
+#[test]
+fn action_and_cdf_pages_state_their_kind_and_own_crumb() {
+    let i = fixture(2);
+    let rt = runtime(32 * 1024 * 1024);
+    let mut m = Model::for_open(&rt).unwrap();
+    let listing = actions(&i, ActionsRequest::default(), &mut m).unwrap();
+    listing.validate().unwrap();
+    let detail = actions(
+        &i,
+        ActionsRequest {
+            version: Some(0.into()),
+            ordinal: Some(1),
+            offset: 0,
+        },
+        &mut m,
+    )
+    .unwrap();
+    detail.validate().unwrap();
+    let feed = cdf(&i, CdfRequest::default(), &mut m).unwrap();
+    feed.validate().unwrap();
+    for (page, title, kind) in [
+        (&listing, "Actions", "Actions"),
+        (&detail, "Version 0 · action 1", "Captured action"),
+        (&feed, "Change data feed", "Change data feed"),
+    ] {
+        assert_eq!(page.title, title);
+        assert_eq!(page.kind.as_deref(), Some(kind));
+        assert_eq!(page.breadcrumbs.len(), 1);
+        assert_eq!(page.breadcrumbs[0].label, title);
+    }
+    // A listing's link names the page it opens with that page's title and kind.
+    let link = table_rows(&listing)[1]
+        .iter()
+        .find_map(|value| match value {
+            Value::Link {
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } => Some(page),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(link.title, detail.title);
+    assert_eq!(link.kind, detail.kind);
+    drop((listing, detail, feed));
+    drop(m);
+    assert_eq!(rt.progress().working_bytes, 0);
+}

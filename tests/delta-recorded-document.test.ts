@@ -86,7 +86,7 @@ function textWindows(first: DocumentOperationRef): { text: string; windows: numb
 test("real Delta checkpoint recording decodes every declared retained response without row or Query evidence", () => {
   expect(recording.index.source).toBe("test-data/delta-checkpoint-v2");
   expect(recording.index.classes).toEqual(Object.fromEntries([
-    "bytes", "checkpoint", "files", "history", "metadata", "raw", "schema", "state", "value",
+    "actions", "bytes", "cdf", "checkpoint", "files", "history", "metadata", "raw", "schema", "state", "value",
   ].map((name) => [`delta.${name}`, "retainedProjection"])));
   expect(recording.index.rows).toEqual([]);
   expect(recording.index.query).toBeNull();
@@ -94,8 +94,10 @@ test("real Delta checkpoint recording decodes every declared retained response w
   expect(overview.modifiedAt).toBeUndefined();
   expect(overview.queryTables ?? []).toEqual([]);
   expect(overview.sourceRevision).toMatch(/^rev·delta-replay-v1·[a-f0-9]{64}$/);
-  expect(overview.document.outline.map((entry) => entry.id))
-    .toEqual(["overview", "schema", "history", "files", "metadata", "checkpoint", "tombstones", "transactions", "domains"]);
+  expect(overview.document.outline.map((entry) => entry.id)).toEqual([
+    "overview", "schema", "history", "files", "metadata", "checkpoint", "tombstones", "transactions", "domains",
+    "actions", "cdf",
+  ]);
   for (const id of overview.document.outline.map((entry) => entry.id).filter((id) => id !== "overview")) {
     expect(listed(id).id).toBe(id);
   }

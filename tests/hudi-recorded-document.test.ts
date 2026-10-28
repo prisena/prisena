@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { decodeQueryRunPayload } from "../src/api/tabularPayload";
 import { hexBytes } from "../src/formats/frontend/documentModel";
 import type { DocumentPage, DocumentValue } from "../src/types";
-import { recordedDocument, recordedOverview } from "./documentFixtures";
+import { recordedDocument, recordedOverview, recordedRows } from "./documentFixtures";
 
 const recording = recordedDocument("hudi");
 const overview = recordedOverview(recording, "hudiTable");
-const source = readFileSync(new URL("../test-data/hudi-properties-only/.hoodie/hoodie.properties", import.meta.url));
+const metadata = new URL("../test-data/hudi-v6-cow/.hoodie/", import.meta.url);
+const properties = readFileSync(new URL("hoodie.properties", metadata));
+const commits = ["20240418173550988.commit", "20240418173551906.commit"] as const;
+const preview = { functionId: "hudi.preview", request: {} } as const;
 
 function page(id: string): DocumentPage {
   const found = overview.document.pages.find((entry) => entry.id === id);
@@ -19,88 +23,92 @@ function text(value: DocumentValue | undefined): string {
   return value.value;
 }
 
-test("real Hudi Open carries bounded inline active metadata with no row or deferred authority", () => {
-  expect(recording.index.source).toBe("test-data/hudi-properties-only");
-  expect(recording.index.classes).toEqual({});
+function previewActions(entry: DocumentPage) {
+  return (entry.actions ?? []).filter((value) => value.kind === "link" && value.target.kind === "rows");
+}
+
+test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows from the landing page", () => {
+  expect(recording.index.source).toBe("test-data/hudi-v6-cow");
   expect(recording.index.projections).toEqual([]);
-  expect(recording.index.rows).toEqual([]);
-  expect(recording.index.query).toBeNull();
-  expect(overview.fileSize).toBeUndefined();
-  expect(overview.modifiedAt).toBeUndefined();
+  expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["hudi.preview", {}]]);
+  expect(recording.index.query?.sql).toContain("FROM data ORDER BY id");
   expect(overview.queryTables ?? []).toEqual([]);
-  expect(overview.queryColumns ?? []).toEqual([]);
-  expect(overview.warnings.join(" ")).toContain("Active metadata only");
-  expect(overview.warnings.join(" ")).toContain("Preview and Query are not admitted");
-  expect(overview.document.pages.map((entry) => entry.id)).toEqual(["overview", "properties-0", "raw-0", "timeline-0"]);
+  expect(overview.warnings.join(" ")).toContain("Frozen v6 COW base-member recipe");
   for (const entry of overview.document.pages) {
     expect(entry.load).toBeUndefined();
     expect(entry.detail).toBeUndefined();
-    expect(entry.blocks.some((block) => block.type === "keyValues"
-      && block.tool === "properties" && block.rows.length > 0)).toBe(true);
   }
-  const metrics = page("overview").blocks.find((block) => block.type === "keyValues" && block.layout === "metrics");
-  if (!metrics || metrics.type !== "keyValues") throw new Error("Hudi states its real capture metrics");
-  expect(metrics.tool).not.toBe("properties");
-  for (const row of metrics.rows) expect(row.detail?.trim().length ?? 0).toBeGreaterThan(0);
+  const landing = page("overview");
+  const rows = landing.blocks.filter((block) => block.type === "rows");
+  expect(rows).toHaveLength(1);
+  const [snapshot] = rows;
+  if (snapshot?.type !== "rows") throw new Error("The landing page holds the snapshot's rows");
+  expect(snapshot.title).toBe("Snapshot rows");
+  expect(snapshot.tool ?? "preview").toBe("preview");
+  expect(snapshot.operation).toEqual(preview);
+  const scope = landing.blocks.flatMap((block) => block.type === "keyValues" ? block.rows : [])
+    .find((row) => row.label === "Evidence scope");
+  expect(text(scope?.value)).toBe("Frozen COW base-member recipe");
+  expect(scope?.detail).toBe("Snapshot rows read on Preview or Query");
+  // The landing page and the recipe both name the read on their subject bar;
+  // no other page reads rows.
+  expect(overview.document.pages.filter((entry) => previewActions(entry).length > 0).map((entry) => entry.id))
+    .toEqual(["overview", "cow-recipe"]);
+  for (const entry of ["overview", "cow-recipe"]) {
+    const [action] = previewActions(page(entry));
+    if (action?.kind !== "link" || action.target.kind !== "rows") throw new Error("A rows link");
+    expect(action.label).toBe("Preview data");
+    expect(action.target.operation).toEqual(preview);
+  }
+  expect(page("cow-recipe").blocks.some((block) => block.type === "rows")).toBe(false);
 });
 
-test("recorded property occurrences preserve decoded duplicates and exact source spans", () => {
-  const properties = page("properties-0").blocks.find((block) => block.type === "table");
-  if (!properties || properties.type !== "table") throw new Error("Hudi records its actual occurrences");
-  expect(properties.rows.length).toBe(12);
-  expect(properties.provenance).toBe("decoderNative");
-  const duplicates = properties.rows.filter((row) => text(row[0]) === "prisena.fixture.duplicate");
-  expect(duplicates.map((row) => text(row[1]))).toEqual(["first", "last"]);
-  expect(duplicates.map((row) => text(row[4]))).toEqual(["Overwritten", "Last occurrence"]);
-  for (const row of duplicates) {
-    const start = row[2];
-    const end = row[3];
-    if (start?.kind !== "number" || end?.kind !== "number") throw new Error("Source spans are measured bytes");
-    expect(source.subarray(start.value, end.value).toString("latin1"))
-      .toBe(`prisena.fixture.duplicate=${text(row[1])}`);
-  }
-  expect(text(properties.rows.find((row) => text(row[0]) === "prisena.fixture.continued")?.[1])).toBe("onetwo");
-  expect(text(properties.rows.find((row) => text(row[0]) === "prisena.fixture.unicode")?.[1])).toBe("数据");
-});
-
-test("recorded original hex and captured Bytes reconstruct the actual properties source", () => {
+test("recorded properties and active instants reconstruct the tracked timeline metadata", () => {
   const raw = page("raw-0");
   const code = raw.blocks.find((block) => block.type === "code");
-  if (!code || code.type !== "code") throw new Error("Hudi records original hex");
-  expect(code.provenance).toBe("sourceArtifact");
-  expect(code.text).toBe(source.toString("hex"));
+  if (code?.type !== "code") throw new Error("Hudi records original properties hex");
+  expect(code.text).toBe(properties.toString("hex"));
   const bytes = raw.blocks.find((block) => block.type === "bytes");
-  if (!bytes || bytes.type !== "bytes") throw new Error("Hudi records captured byte windows");
-  expect(bytes.provenance).toBe("sourceArtifact");
-  expect(bytes.views.length).toBe(1);
-  const view = bytes.views[0]!;
-  expect(view.length).toBe(source.length);
-  expect(view.read).toBeUndefined();
-  expect(Array.from(hexBytes(view.firstWindow ?? ""))).toEqual(Array.from(source));
+  if (bytes?.type !== "bytes") throw new Error("Hudi records the captured properties window");
+  expect(Array.from(hexBytes(bytes.views[0]?.firstWindow ?? ""))).toEqual(Array.from(properties));
+  const namespace = page("timeline-0").blocks.find((block) => block.type === "table");
+  if (namespace?.type !== "table") throw new Error("Hudi lists its active namespace");
+  expect(namespace.rows.map((row) => [text(row[0]), row[5]])).toEqual([
+    [commits[0], { kind: "text", value: "File" }],
+    [commits[1], { kind: "text", value: "File" }],
+    ["archived", { kind: "text", value: "Directory" }],
+    ["hoodie.properties", { kind: "text", value: "File" }],
+  ]);
+  commits.forEach((name, ordinal) => {
+    const member = page(`timeline-raw-${ordinal}-0`).blocks.find((block) => block.type === "bytes");
+    if (member?.type !== "bytes") throw new Error(`Hudi captures ${name} whole`);
+    expect(Array.from(hexBytes(member.views[0]?.firstWindow ?? "")))
+      .toEqual(Array.from(readFileSync(new URL(name, metadata))));
+  });
 });
 
+test("the declared schema page names its kind and holds the latest commit's schema as a tree", () => {
+  const schema = page("declared-schema");
+  expect(schema.kind).toBe("Declared schema");
+  const tree = schema.blocks.find((block) => block.type === "treeTable");
+  if (tree?.type !== "treeTable") throw new Error("Hudi declares a logical schema tree");
+  const fields = tree.rows.filter((row) => row.depth === 2).map((row) => text(row.cells[0]));
+  expect(fields.slice(0, 5)).toEqual(["id", "name", "isActive", "byteField", "shortField"]);
+  expect(fields).toContain("structField");
+});
 
-test("recorded active namespace preserves actual filename evidence without an invented instant", () => {
-  const active = page("timeline-0");
-  const catalog = active.blocks.find((block) => block.type === "table");
-  if (!catalog || catalog.type !== "table") throw new Error("Hudi records the complete bounded active namespace");
-  expect(catalog.offset).toBe(0);
-  expect(catalog.total).toBe(1);
-  expect(catalog.rows).toHaveLength(1);
-  expect(catalog.columns[6]?.kind).toBe("bytes");
-  expect(catalog.columns[7]?.kind).toBe("link");
-  const row = catalog.rows[0]!;
-  expect(text(row[0])).toBe("hoodie.properties");
-  expect(text(row[5])).toBe("File");
-  expect(row[6]).toEqual({ kind: "bytes", value: source.length });
-  for (const index of [1, 2, 3, 4, 7]) expect(row[index]?.kind).toBe("absent");
-  const name = active.blocks.find((block) => block.type === "code");
-  if (!name || name.type !== "code") throw new Error("Native filenames retain exact UTF-8 hex evidence");
-  expect(name.provenance).toBe("decoderNative");
-  expect(name.text).toBe(Buffer.from("hoodie.properties").toString("hex"));
-  const facts = active.blocks.find((block) => block.type === "keyValues");
-  if (!facts || facts.type !== "keyValues") throw new Error("The catalog states its own bounded coverage");
-  expect(facts.rows.find((entry) => entry.label === "Snapshot")?.value.kind).toBe("absent");
-  expect(facts.rows.find((entry) => entry.label === "Captured canonical payloads")?.value).toEqual({ kind: "number", value: 0 });
-  expect(active.blocks.some((block) => block.type === "rows" || block.type === "custom")).toBe(false);
+test("real Hudi Preview and shared Query read the frozen snapshot's four rows", () => {
+  const window = recordedRows(recording, preview);
+  expect(window.table.numRows).toBe(4);
+  expect(window.table.schema.fields.slice(0, 5).map((field) => field.name)).toEqual([
+    "_hoodie_commit_time", "_hoodie_commit_seqno", "_hoodie_record_key", "_hoodie_partition_path", "_hoodie_file_name",
+  ]);
+  for (const metrics of ["collect", "off"] as const) {
+    const run = decodeQueryRunPayload(recording.queryFrame(metrics), null);
+    expect(run.header.coverage.totalRows).toBe(4);
+    const table = run.table;
+    if (!table) throw new Error("The Query retained its rows");
+    const rows = Array.from({ length: table.numRows }, (_, row) => table.get(row)?.toJSON());
+    expect(rows.map((row) => [row?.id, row?.name])).toEqual([[1, "Alice"], [2, "Bob"], [3, "Carol"], [4, "Diana"]]);
+  }
 });

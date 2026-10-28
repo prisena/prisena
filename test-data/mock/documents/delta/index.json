@@ -4,7 +4,9 @@
   "source": "test-data/delta-checkpoint-v2",
   "open": "open.json",
   "classes": {
+    "delta.actions": "retainedProjection",
     "delta.bytes": "retainedProjection",
+    "delta.cdf": "retainedProjection",
     "delta.checkpoint": "retainedProjection",
     "delta.files": "retainedProjection",
     "delta.history": "retainedProjection",
@@ -293,11 +295,39 @@
       "file": "projection-032.json"
     },
     {
+      "functionId": "delta.actions",
+      "request": {},
+      "file": "projection-033.json"
+    },
+    {
+      "functionId": "delta.actions",
+      "request": {
+        "version": "9",
+        "ordinal": 0,
+        "offset": 0
+      },
+      "file": "projection-034.json"
+    },
+    {
+      "functionId": "delta.actions",
+      "request": {
+        "version": "9",
+        "ordinal": 1,
+        "offset": 0
+      },
+      "file": "projection-035.json"
+    },
+    {
+      "functionId": "delta.cdf",
+      "request": {},
+      "file": "projection-036.json"
+    },
+    {
       "functionId": "delta.files",
       "request": {
         "outline": true
       },
-      "file": "projection-033.json"
+      "file": "projection-037.json"
     },
     {
       "functionId": "delta.raw",
@@ -305,7 +335,7 @@
         "section": "stats",
         "file": 0
       },
-      "file": "projection-034.json"
+      "file": "projection-038.json"
     },
     {
       "functionId": "delta.checkpoint",
@@ -313,7 +343,7 @@
         "member": 0,
         "json": true
       },
-      "file": "projection-035.json"
+      "file": "projection-039.json"
     },
     {
       "functionId": "delta.value",
@@ -321,7 +351,7 @@
         "subject": "transactionAppId",
         "entry": 0
       },
-      "file": "projection-036.json"
+      "file": "projection-040.json"
     },
     {
       "functionId": "delta.value",
@@ -329,7 +359,7 @@
         "subject": "domainConfiguration",
         "entry": 0
       },
-      "file": "projection-037.json"
+      "file": "projection-041.json"
     },
     {
       "functionId": "delta.value",
@@ -338,7 +368,7 @@
         "member": 1,
         "entry": 0
       },
-      "file": "projection-038.json"
+      "file": "projection-042.json"
     },
     {
       "functionId": "delta.value",
@@ -347,7 +377,7 @@
         "file": 0,
         "entry": 0
       },
-      "file": "projection-039.json"
+      "file": "projection-043.json"
     },
     {
       "functionId": "delta.value",
@@ -357,51 +387,51 @@
         "entry": 0,
         "offset": 16384
       },
-      "file": "projection-040.json"
-    },
-    {
-      "functionId": "delta.bytes",
-      "request": {
-        "request": {
-          "subject": "checkpoint",
-          "member": 0
-        },
-        "window": 0
-      },
-      "file": "projection-041.json"
-    },
-    {
-      "functionId": "delta.bytes",
-      "request": {
-        "request": {
-          "subject": "checkpoint",
-          "member": 0
-        },
-        "window": 1
-      },
-      "file": "projection-042.json"
-    },
-    {
-      "functionId": "delta.bytes",
-      "request": {
-        "request": {
-          "subject": "checkpoint",
-          "member": 1
-        },
-        "window": 0
-      },
-      "file": "projection-043.json"
-    },
-    {
-      "functionId": "delta.bytes",
-      "request": {
-        "request": {
-          "subject": "checkpoint",
-          "member": 1
-        },
-        "window": 1
-      },
       "file": "projection-044.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 0
+        },
+        "window": 0
+      },
+      "file": "projection-045.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 0
+        },
+        "window": 1
+      },
+      "file": "projection-046.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 1
+        },
+        "window": 0
+      },
+      "file": "projection-047.json"
+    },
+    {
+      "functionId": "delta.bytes",
+      "request": {
+        "request": {
+          "subject": "checkpoint",
+          "member": 1
+        },
+        "window": 1
+      },
+      "file": "projection-048.json"
     }
   ],
   "rows": [],

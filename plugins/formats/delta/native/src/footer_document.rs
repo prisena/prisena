@@ -12,6 +12,10 @@ use std::{alloc::Layout, fmt, mem::size_of};
 
 pub(super) const WINDOW: usize = 8;
 const ENTITY_ROWS: usize = 20;
+/// A page's actions (the model's bound): the overview's previous and next held
+/// Add, or a section's way back to the footer, the Row Groups a Column Chunk
+/// window belongs to, and its previous and next window.
+const MAX_ACTIONS: usize = prisena_model::document::MAX_PAGE_TAGS;
 const SHORT: &str = "Source value exceeds this text window; full value is not represented here.";
 const SCOPE: &str = "Physical Parquet footer declarations from this held active Add. Historical CDF rows and table-member Page detail, Bytes and physical Preview are unavailable in this local plugin. No table-logical rows, DV application or Page boundaries are inferred. Encoding/column/size statistics are NotCaptured.";
 const MAX_OPERATION_JSON: usize = 256;
@@ -366,7 +370,7 @@ impl Budget {
     fn finish(mut self) -> Result<Quote, AdapterFailure> {
         self.storage::<Block>(self.entities)?;
         self.storage::<KeyValueRow>(mul(self.entities, ENTITY_ROWS)?)?;
-        self.storage::<Value>(7)?; // exact Page actions capacity
+        self.storage::<Value>(MAX_ACTIONS)?; // exact Page actions capacity
         for n in [96, 128, 32, 16, 32] {
             self.string(n)?;
         }
@@ -493,8 +497,7 @@ pub(super) fn quote(
 ) -> Result<Quote, AdapterFailure> {
     let mut b = Budget::default();
     describe(footer, request, &mut b, delivered)?;
-    // Fixed section navigation and at most previous/next window, five actions.
-    for _ in 0..7 {
+    for _ in 0..MAX_ACTIONS {
         b.operation(request.revision.len())?;
     }
     b.string(2 * request.revision.len())?;
@@ -510,7 +513,7 @@ pub(super) fn upper_quote() -> Result<Quote, AdapterFailure> {
         b.string(64)?;
         b.string(MAX_TEXT_BYTES)?;
     }
-    for _ in 0..WINDOW + 7 {
+    for _ in 0..WINDOW + MAX_ACTIONS {
         b.operation(128)?;
     }
     b.string(2 * 128)?;
@@ -530,49 +533,56 @@ pub(super) fn page(
     };
     let total = describe(footer, request, &mut b, delivered)?;
     b.flush();
-    let mut actions = Vec::with_capacity(7);
-    actions.push(link(
-        request,
-        Section::Overview,
-        0,
-        None,
-        "Physical footer",
-    )?);
-    actions.push(link(request, Section::Schema, 0, None, "Physical schema")?);
-    actions.push(link(request, Section::RowGroups, 0, None, "Row Groups")?);
-    if request.offset != 0 {
+    let mut actions = Vec::with_capacity(MAX_ACTIONS);
+    if request.section == Section::Overview {
+        // The footer record already links its schema and Row Groups; the bar
+        // moves between held Adds.
+        for (member, label) in members
+            .into_iter()
+            .zip(["Previous held Add", "Next held Add"])
+        {
+            if let Some(active_file) = member {
+                let member_request = Request {
+                    active_file,
+                    section: Section::Overview,
+                    offset: 0,
+                    row_group: None,
+                    revision: request.revision.clone(),
+                };
+                actions.push(link(&member_request, Section::Overview, 0, None, label)?);
+            }
+        }
+    } else {
         actions.push(link(
             request,
-            request.section,
-            request.offset - WINDOW as u32,
-            request.row_group,
-            "Previous window",
+            Section::Overview,
+            0,
+            None,
+            "Physical footer",
         )?);
-    }
-    if request.offset as usize + WINDOW < total {
-        actions.push(link(
-            request,
-            request.section,
-            request.offset + WINDOW as u32,
-            request.row_group,
-            "Next window",
-        )?);
-    }
-    for (member, label) in members
-        .into_iter()
-        .zip(["Previous held Add", "Next held Add"])
-    {
-        if let Some(active_file) = member {
-            let member_request = Request {
-                active_file,
-                section: Section::Overview,
-                offset: 0,
-                row_group: None,
-                revision: request.revision.clone(),
-            };
-            actions.push(link(&member_request, Section::Overview, 0, None, label)?);
+        if request.section == Section::Columns {
+            actions.push(link(request, Section::RowGroups, 0, None, "Row Groups")?);
+        }
+        if request.offset != 0 {
+            actions.push(link(
+                request,
+                request.section,
+                request.offset - WINDOW as u32,
+                request.row_group,
+                "Previous window",
+            )?);
+        }
+        if request.offset as usize + WINDOW < total {
+            actions.push(link(
+                request,
+                request.section,
+                request.offset + WINDOW as u32,
+                request.row_group,
+                "Next window",
+            )?);
         }
     }
+    debug_assert!(actions.len() <= MAX_ACTIONS);
     Ok(DocumentPageResultV1::new(Page {
         id: id(request),
         title: format!(

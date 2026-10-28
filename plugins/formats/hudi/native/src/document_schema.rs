@@ -521,7 +521,7 @@ fn render<C: FnMut() -> Result<(), AdapterFailure>>(
         )?);
     }
     let mut output = page(PAGE.into(), TITLE.into(), blocks);
-    output.kind = Some("logicalSchema".into());
+    output.kind = Some("Declared schema".into());
     document
         .pages
         .try_reserve_exact(1)

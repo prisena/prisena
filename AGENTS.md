@@ -141,6 +141,11 @@ build contracts; consult the ledger when reviewing that migration.
   native acceptance is recorded separately in the table plan. Raw windows retain
   at most 8 KiB of original source as UTF-8 JSON or labelled continuous hex;
   the hex Code representation is at most 16 KiB.
+- **Table-format Document presentation:** before changing the Inspection
+  Document pages of `delta`, `paimon` or `hudi` (page kinds, figures, pictures,
+  marks, `levels`, held data-file pages), read
+  `docs/TABLE_DOCUMENT_ALIGNMENT_PLAN.md`; each format's own plan still owns
+  its sources, profiles and acceptance.
 - For Worker source/output authority, Sessions, Jobs and the Job channel,
   Query, generation, admission, Hello, recognition, registration and live
   Callability, read the matching section of `docs/PLUGINS.md`; for build

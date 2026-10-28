@@ -333,8 +333,8 @@ checks/mor_raw_compatibility. Registration/source/hash checks are not execution.
 constructor, authorization getter or caller-supplied row permission is added.
 
 
-The implemented H5 `document_schema` producer adds a
-`logicalSchema` page from the original frozen COW schema-source token or the
+The implemented H5 `document_schema` producer adds a "Declared schema"
+page from the original frozen COW schema-source token or the
 actual MOR candidate's latest completed captured deltacommit. This is a bounded
 strict **declaration** view under original Open C. Unsupported/invalid schema
 declarations retain linked original Raw evidence and an explicit unavailable
@@ -379,11 +379,15 @@ current c0/f7 finite scope is qualified by the source-bound record above.
 
 ## Real H5 Worker recordings
 
-The existing ignored `host_query_tests::record_browser_mock_payloads` Hudi branch
-still records only the tracked `hudi-properties-only` active-metadata fixture.
-It writes canonical `test-data/mock/documents/hudi/` and passes empty Query SQL;
-with Query selected it is not a COW/MOR recorder and must not be used to qualify
-H5. Its current four-page metadata recording retains its truthful original scope.
+The ignored `host_query_tests::record_browser_mock_payloads` Hudi branch
+assembles the official hudi-rs `v6_nonpartitioned` COW sample beneath
+`/tmp/prisena-browser-mock/` from tracked inputs: `test-data/hudi-v6-cow` and the
+two base files tracked under `crates/prisena-parquet-admission/checks/hudi_v6`.
+It writes canonical `test-data/mock/documents/hudi/`: the inline Open of the
+frozen recipe, the landing page's first Preview window and two Runs of one
+Query (record with `--features plugin-hudi,query`). It is a presentation
+recording for the Browser Mock. It does not qualify H3–H5, whose acceptance
+stays source-bound in the [Hudi plan](../../../../docs/HUDI_PLUGIN_PLAN.md).
 
 The real spawned COW/MOR row gates instead support the explicit test-only
 `PRISENA_HUDI_GATE_RECORDINGS` directory. Create a separate empty directory for

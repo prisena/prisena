@@ -5,8 +5,8 @@ use super::{document_projection::Model, log_version::LogVersion};
 use prisena_delta::{DeltaActionKind, DeltaCdfEnablement, DeltaCommit, DeltaInspection};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::document::{
-    Block, BlockProvenance, InspectionDocumentV1, KeyValueRow, LinkTarget, MAX_TEXT_BYTES,
-    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, Value, ValueKind,
+    Block, BlockProvenance, Breadcrumb, InspectionDocumentV1, KeyValueRow, LinkTarget,
+    MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, Value, ValueKind,
 };
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -92,18 +92,25 @@ fn request(
         (None, Some(_)) => Err(invalid("delta-action-identity")),
     }
 }
+/// One crumb naming the page itself, as every other Delta page states it.
+fn crumbs(m: &mut Model<'_>, title: &str) -> Result<Vec<Breadcrumb>, AdapterFailure> {
+    let mut crumbs = m.vec(1)?;
+    crumbs.push(Breadcrumb::with_icon(m.text(title)?, m.text("dataFile")?));
+    Ok(crumbs)
+}
 fn page(
     m: &mut Model<'_>,
     id: String,
-    title: &str,
+    title: String,
+    kind: &str,
     blocks: Vec<Block>,
 ) -> Result<Page, AdapterFailure> {
     Ok(Page {
         id,
-        title: m.text(title)?,
         icon: Some(m.text("dataFile")?),
-        kind: None,
-        breadcrumbs: Vec::new(),
+        kind: Some(m.text(kind)?),
+        breadcrumbs: crumbs(m, &title)?,
+        title,
         tags: Vec::new(),
         actions: Vec::new(),
         blocks,
@@ -121,17 +128,20 @@ fn descriptor(
         (Some(v), Some(o)) => m.formatted(format_args!("action-{v}-{o}-byte-{offset}"))?,
         _ => m.text("actions")?,
     };
-    let title = match (version, ordinal) {
-        (Some(v), Some(o)) => m.formatted(format_args!("Version {v} · action {o}"))?,
-        _ => m.text("Actions")?,
+    let (title, kind) = match (version, ordinal) {
+        (Some(v), Some(o)) => (
+            m.formatted(format_args!("Version {v} · action {o}"))?,
+            "Captured action",
+        ),
+        _ => (m.text("Actions")?, "Actions"),
     };
     let req = request(m, version, ordinal, offset)?;
     Ok(PageDescriptor {
         id,
-        title,
         icon: Some(m.text("dataFile")?),
-        kind: None,
-        breadcrumbs: Vec::new(),
+        kind: Some(m.text(kind)?),
+        breadcrumbs: crumbs(m, &title)?,
+        title,
         load: operation(m, "delta.actions", req)?,
     })
 }
@@ -317,7 +327,8 @@ pub(super) fn actions(
         version,
     )?);
     let id = m.text("actions")?;
-    page(m, id, "Actions", blocks)
+    let title = m.text("Actions")?;
+    page(m, id, title, "Actions", blocks)
 }
 fn detail(
     i: &DeltaInspection,
@@ -439,7 +450,9 @@ fn detail(
         });
     }
     let id = m.formatted(format_args!("action-{version}-{ordinal}-byte-{at}"))?;
-    let mut out = page(m, id, "Captured action", blocks)?;
+    // The title its descriptor states, so a link and the page it opens agree.
+    let title = m.formatted(format_args!("Version {version} · action {ordinal}"))?;
+    let mut out = page(m, id, title, "Captured action", blocks)?;
     out.actions = nav;
     Ok(out)
 }
@@ -617,7 +630,8 @@ pub(super) fn cdf(
         None,
     )?);
     let id = m.text("cdf")?;
-    page(m, id, "Change data feed", blocks)
+    let title = m.text("Change data feed")?;
+    page(m, id, title, "Change data feed", blocks)
 }
 /// Original unsealed Open issuer pays every added native model allocation. Keep
 /// this guard through the caller's existing original-funded document encoding.
@@ -680,8 +694,8 @@ pub(super) fn append_open(
             id: m.text(id)?,
             title: m.text(title)?,
             icon: Some(m.text("dataFile")?),
-            kind: None,
-            breadcrumbs: Vec::new(),
+            kind: Some(m.text(title)?),
+            breadcrumbs: crumbs(m, title)?,
             tags: Vec::new(),
             actions: Vec::new(),
             blocks: Vec::new(),

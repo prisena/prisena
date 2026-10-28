@@ -322,6 +322,50 @@ impl HostedPlugin {
         open_in(&self.workbench, open_operation, "open-e2e", path, payload)
     }
 
+    /// Open one local table root with a plugin's Open operation, as a Workspace
+    /// directory Open grants it, and claim its Session; returns the Session
+    /// Handle and the Open's private result, or the terminal snapshot of a
+    /// failed Open.
+    #[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
+    fn open_table_root(
+        &self,
+        open_operation: &str,
+        root: &std::path::Path,
+        payload: &[u8],
+    ) -> Result<(String, Vec<u8>), Box<JobSnapshot>> {
+        self.workbench
+            .accept_local_source(
+                open_operation,
+                "open-table-root",
+                LocalSourceSelection::TableRoot(root),
+            )
+            .unwrap();
+        let job = self
+            .workbench
+            .submit_job(
+                open_operation,
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-table-root".into(),
+                },
+                PrivateFormatPayload::new(payload.to_vec()).unwrap(),
+                Self::policy(),
+            )
+            .unwrap();
+        let terminal = self.wait_terminal(&job);
+        if state(&terminal) != JobState::Succeeded {
+            return Err(Box::new(terminal));
+        }
+        let result = self.workbench.fetch_result(&job).unwrap().unwrap();
+        let session = self
+            .workbench
+            .accept_decoded_result(&job, terminal.result.unwrap())
+            .unwrap()
+            .attachment
+            .unwrap()
+            .session_handle;
+        Ok((session, result.private_result))
+    }
+
     fn submit_query(&self, session_handle: &str, sql: &str) -> String {
         self.submit_function_query("parquet.query", session_handle, sql)
     }
@@ -1727,7 +1771,11 @@ struct OutcomeStatements {
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-iceberg record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
-///   --features plugin-hudi record_browser_mock_payloads -- --ignored
+///   --features plugin-delta record_browser_mock_payloads -- --ignored
+/// cargo test -p prisena-default-worker --lib --no-default-features \
+///   --features plugin-hudi,query record_browser_mock_payloads -- --ignored
+/// cargo test -p prisena-default-worker --lib --no-default-features \
+///   --features plugin-paimon,query record_browser_mock_payloads -- --ignored
 /// cargo test -p prisena-default-worker --lib --no-default-features \
 ///   --features plugin-duckdb,query record_browser_mock_payloads -- --ignored
 /// ```
@@ -1739,6 +1787,7 @@ struct OutcomeStatements {
     feature = "plugin-delta",
     feature = "plugin-hudi",
     feature = "plugin-iceberg",
+    feature = "plugin-paimon",
     all(feature = "plugin-duckdb", target_os = "macos")
 ))]
 #[test]
@@ -1956,13 +2005,34 @@ ORDER BY c."id";
     #[cfg(feature = "plugin-hudi")]
     {
         let hosted = HostedPlugin::start("hudi");
-        let (session, open) = hudi_documents::recording_payload(&hosted);
+        let root = hudi_documents::cow_recording_root();
+        let (session, open) = hosted
+            .open_table_root("hudi.open.v1", &root, b"{}")
+            .unwrap();
         record_open_document_payloads(
             &hosted,
             "hudi",
-            "hudi-properties-only",
+            hudi_documents::COW_RECORDING_SOURCE,
             ("hudi.open.v1", session, open),
-            "",
+            r#"SELECT id, name, "isActive", "longField", "doubleField" FROM data ORDER BY id"#,
+            None,
+            |_| {},
+        );
+    }
+    #[cfg(feature = "plugin-paimon")]
+    {
+        let root = neutral_recording_root("paimon-standard-v1-append");
+        copy_recording_tree(&fixture("paimon-standard-v1/append"), &root);
+        let hosted = HostedPlugin::start("paimon");
+        let (session, open) = hosted
+            .open_table_root("paimon.open.v1", &root.canonicalize().unwrap(), b"{}")
+            .unwrap();
+        record_open_document_payloads(
+            &hosted,
+            "paimon",
+            "test-data/paimon-standard-v1/append",
+            ("paimon.open.v1", session, open),
+            "SELECT id, value FROM data ORDER BY id",
             None,
             |_| {},
         );
@@ -1977,7 +2047,7 @@ ORDER BY c."id";
         record_open_document_payloads(
             &hosted,
             "iceberg",
-            iceberg_documents::FIXTURE_NAME,
+            &format!("test-data/{}", iceberg_documents::FIXTURE_NAME),
             ("iceberg.open.v1", session, open),
             "",
             None,
@@ -2016,7 +2086,7 @@ ORDER BY c."id";
         record_open_document_payloads(
             &hosted,
             "delta",
-            delta_documents::CHECKPOINT_FIXTURE_NAME,
+            &format!("test-data/{}", delta_documents::CHECKPOINT_FIXTURE_NAME),
             ("delta.open.v1", session, open),
             "",
             None,
@@ -2475,7 +2545,7 @@ fn record_document_payloads(
     record_open_document_payloads(
         &hosted,
         plugin_id,
-        source,
+        &format!("test-data/{source}"),
         (open_operation, session, open),
         query,
         outcomes,
@@ -2483,9 +2553,55 @@ fn record_document_payloads(
     );
 }
 
+/// A fresh directory at the neutral recording location, so no checkout path
+/// enters a tracked recording of a directory target.
+#[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
+fn neutral_recording_root(name: &str) -> PathBuf {
+    let root = PathBuf::from("/tmp/prisena-browser-mock").join(name);
+    if root.exists() {
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// Copy a tracked directory fixture to its neutral recording root, each file
+/// with the fixed modification time `record_document_payloads` gives a file.
+#[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
+fn copy_recording_tree(source: &std::path::Path, target: &std::path::Path) {
+    for entry in std::fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let kind = entry.file_type().unwrap();
+        let destination = target.join(entry.file_name());
+        if kind.is_dir() {
+            std::fs::create_dir_all(&destination).unwrap();
+            copy_recording_tree(&entry.path(), &destination);
+        } else {
+            assert!(kind.is_file(), "a recorded fixture holds regular files");
+            copy_recording_file(&entry.path(), &destination);
+        }
+    }
+}
+
+/// Copy one tracked file to a neutral recording root with the fixed time.
+#[cfg(any(feature = "plugin-paimon", feature = "plugin-hudi"))]
+fn copy_recording_file(source: &std::path::Path, target: &std::path::Path) {
+    std::fs::copy(source, target).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(target)
+        .unwrap()
+        .set_modified(
+            std::time::UNIX_EPOCH + std::time::Duration::from_millis(RECORDED_MODIFIED_MILLIS),
+        )
+        .unwrap();
+}
+
 /// The directory fixture opens with a TableRoot grant; file fixtures keep the
 /// existing StandaloneFile setup above. Recording after Open is shared, and
-/// every payload still comes from the real Worker/Host Session.
+/// every payload still comes from the real Worker/Host Session. `source`
+/// names the tracked source the recording was made from, relative to the
+/// repository.
 fn record_open_document_payloads(
     hosted: &HostedPlugin,
     plugin_id: &str,
@@ -2619,7 +2735,7 @@ fn record_open_document_payloads(
     let index = BrowserMockDocumentIndexV1 {
         schema_version: BROWSER_MOCK_DOCUMENTS_SCHEMA_V1.to_owned(),
         plugin_id: plugin_id.to_owned(),
-        source: format!("test-data/{source}"),
+        source: source.to_owned(),
         open: "open.json".to_owned(),
         classes,
         projections,

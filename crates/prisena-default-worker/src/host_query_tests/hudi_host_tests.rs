@@ -4,7 +4,8 @@
 use super::*;
 use prisena_core::{SelectedHostErrorCode, SessionReferenceKind};
 use prisena_model::document::{
-    Block, BlockProvenance, BlockTool, KeyValuesLayout, OpenDocumentResultV1, Page, Value,
+    Block, BlockProvenance, BlockTool, KeyValuesLayout, LinkTarget, OpenDocumentResultV1, Page,
+    Value,
 };
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -178,22 +179,51 @@ fn open(hosted: &HostedPlugin, source: &Source, id: &str) -> (String, OpenDocume
     (session, document)
 }
 
-/// The existing ignored recorder calls the generated factory through the same
-/// real Host/runtime delivery, decoder and acknowledgement as these tests.
-/// The tracked fixture is read only and never owned by the disposable Source.
-pub(super) fn recording_payload(hosted: &HostedPlugin) -> (String, Vec<u8>) {
-    let root = fixture("hudi-properties-only");
-    let job = submit(
-        hosted,
-        LocalSourceSelection::TableRoot(&root),
-        "record-hudi-properties",
-        b"{}",
+/// The tracked source of the Browser Mock recording: the timeline metadata of
+/// the official hudi-rs v6 non-partitioned COW sample table.
+pub(super) const COW_RECORDING_SOURCE: &str = "test-data/hudi-v6-cow";
+
+/// The official hudi-rs v6 non-partitioned COW sample, assembled at the neutral
+/// recording location from tracked inputs only: its timeline metadata
+/// (`COW_RECORDING_SOURCE`) and its two base-file versions, restored to their
+/// original names from their copies in
+/// `crates/prisena-parquet-admission/checks/hudi_v6` after each is checked
+/// against its recorded SHA-256, beside the empty archive namespace the sample
+/// declares.
+pub(super) fn cow_recording_root() -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = super::neutral_recording_root("hudi-v6-cow");
+    let hoodie = root.join(".hoodie");
+    std::fs::create_dir_all(hoodie.join("archived")).unwrap();
+    super::copy_recording_tree(
+        &repository.join(COW_RECORDING_SOURCE).join(".hoodie"),
+        &hoodie,
     );
-    let (session, bytes, document) = claim(hosted, &job);
-    assert_eq!(document.overview.source_name, "hudi-properties-only");
-    properties_fixture_scope(&document);
-    assert_eq!(raw_bytes(&document), SOURCE);
-    (session, bytes)
+    let base = repository.join("crates/prisena-parquet-admission/checks/hudi_v6");
+    let provenance: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(base.join("FIXTURE_PROVENANCE.json")).unwrap())
+            .unwrap();
+    let mut restored = 0;
+    for file in provenance["files"].as_array().unwrap() {
+        let Some(name) = file["member"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("v6_nonpartitioned/")
+        else {
+            continue;
+        };
+        let copy = base.join("testdata").join(file["copy"].as_str().unwrap());
+        let bytes = std::fs::read(&copy).unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&bytes)),
+            file["sha256"].as_str().unwrap()
+        );
+        super::copy_recording_file(&copy, &root.join(name));
+        restored += 1;
+    }
+    assert_eq!(restored, 2, "the sample's two base-file versions");
+    root.canonicalize().unwrap()
 }
 
 fn failed(hosted: &HostedPlugin, job: &str, code: &str) {
@@ -437,6 +467,53 @@ fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
             "Open does not materialize a row schema"
         );
     }
+    // The snapshot's rows are the landing page's, read by the Preview Tool,
+    // and each page that offers them names that read on its subject bar.
+    let landing = &open.document.pages[0];
+    assert_eq!(
+        landing
+            .blocks
+            .iter()
+            .filter(
+                |block| matches!(block, Block::Rows { .. }) && block.tool() == BlockTool::Preview
+            )
+            .count(),
+        usize::from(nonempty_frozen)
+    );
+    let offering = open
+        .document
+        .pages
+        .iter()
+        .filter(|page| {
+            page.actions.iter().any(|action| match action {
+                Value::Link {
+                    label,
+                    target: LinkTarget::Rows { operation },
+                    ..
+                } => label == "Preview data" && operation.function_id == "hudi.preview",
+                _ => false,
+            })
+        })
+        .map(|page| page.id.as_str())
+        .collect::<Vec<_>>();
+    let expected: &[&str] = if nonempty_frozen {
+        &["overview", "cow-recipe"]
+    } else {
+        &[]
+    };
+    assert_eq!(offering, expected);
+    let caption = landing
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::KeyValues { rows, .. } => rows.iter().find(|row| row.label == "Evidence scope"),
+            _ => None,
+        })
+        .and_then(|row| row.detail.as_deref());
+    assert_eq!(
+        caption == Some("Snapshot rows read on Preview or Query"),
+        nonempty_frozen
+    );
 }
 
 // A retained metadata-only Session remains valid after an admitted row request

@@ -171,7 +171,7 @@ fn authentic_latest_mor_token_preserves_exact_member_span_and_user_declaration()
     result.validate().unwrap();
     assert_eq!(
         result.document.page(PAGE).unwrap().kind.as_deref(),
-        Some("logicalSchema")
+        Some("Declared schema")
     );
 }
 #[test]
