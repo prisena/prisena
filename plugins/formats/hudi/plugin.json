@@ -31,7 +31,7 @@
   "open": {
     "label": "app.hudiTable",
     "hint": "app.hudiLocalHint",
-    "icon": "folder",
+    "icon": "hudiTable",
     "order": 70,
     "picker": "directory"
   },
@@ -39,6 +39,24 @@
     "entry": "i18n/en.ts",
     "moduleExport": "hudiMessages"
   },
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": ["rowGroup"]
+    },
+    {
+      "id": "columnChunk",
+      "icons": ["columnChunk"]
+    },
+    {
+      "id": "page",
+      "icons": ["page"]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": ["tableDataFile"]
+    }
+  ],
   "native": {
     "adapter": "HudiAdapter"
   }

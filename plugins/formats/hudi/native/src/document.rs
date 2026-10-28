@@ -67,18 +67,35 @@ fn quote_failure() -> AdapterFailure {
     AdapterFailure::new("hudiBudgetExceeded", "document-quote")
 }
 
+/// The table's own mark, drawn only where a surface names the table.
+const TARGET: &str = "hudiTable";
+/// Captured metadata and evidence: files the Open read.
+const FILE: &str = "dataFile";
+/// A base file a commit makes a member of the table.
+const DATA_FILE: &str = "tableDataFile";
+const HISTORY: &str = "tableHistory";
+const COMMIT: &str = "tableCommit";
+
 fn page(id: String, title: String, blocks: Vec<Block>) -> Page {
     Page {
         id,
         title: title.clone(),
         kind: Some("Hudi properties".into()),
-        icon: Some("folder".into()),
-        breadcrumbs: vec![Breadcrumb::with_icon(title, "folder")],
+        icon: Some(FILE.into()),
+        breadcrumbs: vec![Breadcrumb::with_icon(title, FILE)],
         tags: Vec::new(),
         actions: Vec::new(),
         blocks,
         load: None,
         detail: None,
+    }
+}
+
+/// A page draws its concept's mark, on its subject bar and its crumbs.
+fn draw(page: &mut Page, icon: &str) {
+    page.icon = Some(icon.into());
+    for crumb in &mut page.breadcrumbs {
+        crumb.icon = Some(icon.into());
     }
 }
 
@@ -160,12 +177,14 @@ pub(super) fn finish_landing(
     document.title = "Hudi table".into();
     if let Some(node) = document.outline.first_mut() {
         node.label = "Overview".into();
+        node.icon = Some(TARGET.into());
     }
     let Some(overview) = document.pages.first_mut() else {
         return;
     };
     overview.title = "Overview".into();
     overview.kind = Some("Hudi table".into());
+    overview.icon = Some(TARGET.into());
     overview.breadcrumbs = Vec::new();
     overview.blocks.retain(|block| {
         !matches!(block, Block::KeyValues { title: Some(title), .. }
@@ -177,10 +196,12 @@ pub(super) fn finish_landing(
                 title,
                 rows,
                 layout: Some(KeyValuesLayout::Metrics),
+                icon,
                 ..
             } => {
                 *title = Some("Table".into());
                 *rows = figures(inspection, landing);
+                *icon = Some(TARGET.into());
             }
             Block::Warnings { items, scope, .. } => {
                 *scope = Some("Table".into());
@@ -211,7 +232,7 @@ fn figures(inspection: &PropertiesInspection, landing: &Landing) -> Vec<KeyValue
     };
     vec![
         KeyValueRow::new("Table version", version)
-            .with_icon("folder")
+            .with_icon(TARGET)
             .with_detail(format!(
                 "{} · layout {}",
                 declared_or("hoodie.table.type"),
@@ -224,7 +245,7 @@ fn figures(inspection: &PropertiesInspection, landing: &Landing) -> Vec<KeyValue
                 |n| Value::link(n.to_string(), LinkTarget::page("timeline-0")),
             ),
         )
-        .with_icon("dataFile")
+        .with_icon(COMMIT)
         .with_detail("In the active timeline"),
         KeyValueRow::new(
             "Base files",
@@ -233,7 +254,7 @@ fn figures(inspection: &PropertiesInspection, landing: &Landing) -> Vec<KeyValue
                 |(n, _, page)| Value::link(n.to_string(), LinkTarget::page(page)),
             ),
         )
-        .with_icon("dataFile")
+        .with_icon(DATA_FILE)
         .with_detail("Held for the snapshot"),
         KeyValueRow::new(
             "Base-file bytes",
@@ -242,7 +263,7 @@ fn figures(inspection: &PropertiesInspection, landing: &Landing) -> Vec<KeyValue
                 |(_, bytes, _)| cow::observed_bytes(bytes),
             ),
         )
-        .with_icon("dataFile")
+        .with_icon(DATA_FILE)
         .with_detail("Observed at capture"),
     ]
 }
@@ -594,7 +615,8 @@ pub(super) fn open(
             id: page.id.clone(),
             label: page.title.clone(),
             page_id: Some(page.id.clone()),
-            icon: Some("folder".into()),
+            // Each row draws the mark its page draws.
+            icon: page.icon.clone(),
             ..Default::default()
         })
         .collect();

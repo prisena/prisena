@@ -91,14 +91,14 @@ pub(crate) enum ValueRequest {
 impl ValueRequest {
     /// The trail of the page whose value this window reads.
     fn parent(&self) -> Vec<Breadcrumb> {
-        let entry_of = |listing: &str, noun: &str, entry: u32| {
+        let entry_of = |listing: &str, noun: &str, entry: u32, icon: &str| {
             vec![
-                Breadcrumb::with_icon(listing, FILE),
-                Breadcrumb::with_icon(format!("{noun} #{entry}"), FILE),
+                Breadcrumb::with_icon(listing, icon),
+                Breadcrumb::with_icon(format!("{noun} #{entry}"), icon),
             ]
         };
         match *self {
-            Self::Metadata { .. } => vec![Breadcrumb::with_icon("Metadata", FOLDER)],
+            Self::Metadata { .. } => vec![Breadcrumb::with_icon("Metadata", FILE)],
             Self::FilePartition { file, .. }
             | Self::FileTag { file, .. }
             | Self::FileDeletionVector { file, .. } => super::file_trail(file),
@@ -106,12 +106,16 @@ impl ValueRequest {
             | Self::TombstoneTag { entry, .. }
             | Self::TombstoneStats { entry, .. }
             | Self::TombstoneDeletionVector { entry, .. } => {
-                entry_of("Tombstones", "Tombstone", entry)
+                entry_of("Tombstones", "Tombstone", entry, TOMBSTONE)
             }
-            Self::TransactionAppId { entry, .. } => entry_of("Transactions", "Transaction", entry),
-            Self::DomainConfiguration { entry, .. } => entry_of("Domain actions", "Domain", entry),
+            Self::TransactionAppId { entry, .. } => {
+                entry_of("Transactions", "Transaction", entry, FILE)
+            }
+            Self::DomainConfiguration { entry, .. } => {
+                entry_of("Domain actions", "Domain", entry, FILE)
+            }
             Self::UnprojectedField { member, .. } => {
-                entry_of("Checkpoint base", "Checkpoint member", member)
+                entry_of("Checkpoint base", "Checkpoint member", member, FILE)
             }
         }
     }

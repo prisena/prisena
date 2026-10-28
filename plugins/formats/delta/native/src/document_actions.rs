@@ -92,17 +92,26 @@ fn request(
         (None, Some(_)) => Err(invalid("delta-action-identity")),
     }
 }
+/// The change data feed draws the changelog mark; captured actions are files.
+fn icon(kind: &str) -> &'static str {
+    if kind == "Change data feed" {
+        "changelog"
+    } else {
+        "dataFile"
+    }
+}
 /// The page's trail: under its listing when it has one, ending with itself.
 fn crumbs(
     m: &mut Model<'_>,
     parent: Option<&str>,
     title: &str,
+    own: &str,
 ) -> Result<Vec<Breadcrumb>, AdapterFailure> {
     let mut crumbs = m.vec(1 + usize::from(parent.is_some()))?;
     if let Some(parent) = parent {
         crumbs.push(Breadcrumb::with_icon(m.text(parent)?, m.text("dataFile")?));
     }
-    crumbs.push(Breadcrumb::with_icon(m.text(title)?, m.text("dataFile")?));
+    crumbs.push(Breadcrumb::with_icon(m.text(title)?, m.text(own)?));
     Ok(crumbs)
 }
 fn page(
@@ -114,9 +123,14 @@ fn page(
 ) -> Result<Page, AdapterFailure> {
     Ok(Page {
         id,
-        icon: Some(m.text("dataFile")?),
+        icon: Some(m.text(icon(kind))?),
         kind: Some(m.text(kind)?),
-        breadcrumbs: crumbs(m, (kind == "Captured action").then_some("Actions"), &title)?,
+        breadcrumbs: crumbs(
+            m,
+            (kind == "Captured action").then_some("Actions"),
+            &title,
+            icon(kind),
+        )?,
         title,
         tags: Vec::new(),
         actions: Vec::new(),
@@ -149,7 +163,7 @@ fn descriptor(
         kind: Some(m.text(kind)?),
         // A listing row's link keeps one crumb within the row's payments;
         // the page it opens states its whole trail once delivered.
-        breadcrumbs: crumbs(m, None, &title)?,
+        breadcrumbs: crumbs(m, None, &title, "dataFile")?,
         title,
         load: operation(m, "delta.actions", req)?,
     })
@@ -694,7 +708,7 @@ pub(super) fn append_open(
         document.outline.push(OutlineNode {
             id: m.text(id)?,
             label: m.text(title)?,
-            icon: Some(m.text("dataFile")?),
+            icon: Some(m.text(icon(title))?),
             page_id: Some(m.text(id)?),
             count: Some(n as u64),
             ..Default::default()
@@ -702,9 +716,9 @@ pub(super) fn append_open(
         document.pages.push(Page {
             id: m.text(id)?,
             title: m.text(title)?,
-            icon: Some(m.text("dataFile")?),
+            icon: Some(m.text(icon(title))?),
             kind: Some(m.text(title)?),
-            breadcrumbs: crumbs(m, None, title)?,
+            breadcrumbs: crumbs(m, None, title, icon(title))?,
             tags: Vec::new(),
             actions: Vec::new(),
             blocks: Vec::new(),

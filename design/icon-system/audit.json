@@ -1,5 +1,5 @@
 {
-  "graph": "2a0f360b81e38a6a",
+  "graph": "8d8896d33ec7d035",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -8,8 +8,8 @@
         "compact-12",
         "standard"
       ],
-      "marks": 4,
-      "renditions": 8,
+      "marks": 8,
+      "renditions": 16,
       "variants": 0
     },
     "structure": {
@@ -17,8 +17,8 @@
       "profiles": [
         "standard"
       ],
-      "marks": 12,
-      "renditions": 12,
+      "marks": 23,
+      "renditions": 23,
       "variants": 0
     },
     "storage": {
@@ -48,7 +48,61 @@
       "avro"
     ],
     "structure.record-block": [
-      "avro"
+      "avro",
+      "hudi"
+    ],
+    "structure.table-data-file": [
+      "delta",
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.change-feed": [
+      "delta",
+      "hudi",
+      "paimon"
+    ],
+    "structure.row-deletion-bitmap": [
+      "delta",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.table-history": [
+      "delta",
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.table-partition": [
+      "delta",
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.file-tombstone": [
+      "delta",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.table-commit": [
+      "delta",
+      "hudi",
+      "iceberg",
+      "paimon"
+    ],
+    "structure.file-id-group": [
+      "hudi"
+    ],
+    "structure.base-log-slice": [
+      "hudi"
+    ],
+    "structure.table-manifest": [
+      "iceberg",
+      "paimon"
+    ],
+    "structure.manifest-listing": [
+      "iceberg",
+      "paimon"
     ],
     "structure.stored-payload": [
       "orc",
@@ -106,14 +160,14 @@
         "distance": 13.2
       },
       {
+        "a": "storage.data-type.other",
+        "b": "target.iceberg-table",
+        "distance": 19.2
+      },
+      {
         "a": "storage.data-type.nested",
         "b": "storage.value-encoding",
         "distance": 20
-      },
-      {
-        "a": "storage.value-encoding",
-        "b": "target.orc-file",
-        "distance": 23.3
       }
     ]
   },
@@ -263,6 +317,42 @@
       }
     },
     {
+      "id": "target.delta-table",
+      "token": "--mark-target-delta-table",
+      "dark": {
+        "value": "#37A643",
+        "ratio": 5.56
+      },
+      "light": {
+        "value": "#008621",
+        "ratio": 4.55
+      }
+    },
+    {
+      "id": "target.hudi-table",
+      "token": "--mark-target-hudi-table",
+      "dark": {
+        "value": "#cf5791",
+        "ratio": 4.5
+      },
+      "light": {
+        "value": "#bf4883",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "target.iceberg-table",
+      "token": "--mark-target-iceberg-table",
+      "dark": {
+        "value": "#A4B8D0",
+        "ratio": 8.59
+      },
+      "light": {
+        "value": "#63758c",
+        "ratio": 4.53
+      }
+    },
+    {
       "id": "target.orc-file",
       "token": "--mark-target-orc-file",
       "dark": {
@@ -272,6 +362,18 @@
       "light": {
         "value": "#975bb1",
         "ratio": 4.53
+      }
+    },
+    {
+      "id": "target.paimon-table",
+      "token": "--mark-target-paimon-table",
+      "dark": {
+        "value": "#5d7aea",
+        "ratio": 4.51
+      },
+      "light": {
+        "value": "#516bda",
+        "ratio": 4.51
       }
     }
   ]

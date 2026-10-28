@@ -1,0 +1,10 @@
+{
+  "seedNote": "Prisena-authored indigo identity seed; no upstream brand-color claim. Paimon's historic blue moved toward indigo so it stays clear of Parquet's blue.",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): the approved 2026-09-07 LSM drawing, redrawn unchanged under a fresh id. A Paimon bucket keeps its data files in an LSM tree of sorted runs, drawn as two separate 2×2 level-0 files above two compacted runs, 10×3 and 14×3, each level 2 units wider a side, with 2-unit gaps. Every edge lands on a whole pixel at 16px. compact-12 keeps both files and both runs on the 12-unit box with no margin; its last step is one unit. Not derived from the Apache Paimon logo. The retired target.apache-paimon stays tombstoned.",
+  "decisions": [
+    "ADR-0098",
+    "ADR-0100",
+    "ADR-0106",
+    "ADR-0214"
+  ]
+}

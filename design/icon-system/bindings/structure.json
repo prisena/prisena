@@ -64,6 +64,144 @@
       "mark": "structure.record-block"
     },
     {
+      "format": "delta",
+      "nativeKind": "delta.AddFile",
+      "role": "data-artifact",
+      "mark": "structure.table-data-file"
+    },
+    {
+      "format": "delta",
+      "nativeKind": "delta.ChangeDataFeed",
+      "role": "data-artifact",
+      "mark": "structure.change-feed"
+    },
+    {
+      "format": "delta",
+      "nativeKind": "delta.DeletionVector",
+      "role": "deletion-vector",
+      "mark": "structure.row-deletion-bitmap"
+    },
+    {
+      "format": "delta",
+      "nativeKind": "delta.History",
+      "role": "revision",
+      "mark": "structure.table-history"
+    },
+    {
+      "format": "delta",
+      "nativeKind": "delta.Partition",
+      "role": "layout-coordinate",
+      "mark": "structure.table-partition"
+    },
+    {
+      "format": "delta",
+      "nativeKind": "delta.RemoveFile",
+      "role": "data-artifact",
+      "mark": "structure.file-tombstone"
+    },
+    {
+      "format": "delta",
+      "nativeKind": "delta.Version",
+      "role": "revision",
+      "mark": "structure.table-commit"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.BaseFile",
+      "role": "data-artifact",
+      "mark": "structure.table-data-file"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.ChangeLog",
+      "role": "data-artifact",
+      "mark": "structure.change-feed"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.FileGroup",
+      "role": "layout-coordinate",
+      "mark": "structure.file-id-group"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.FileSlice",
+      "role": "data-artifact",
+      "mark": "structure.base-log-slice"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.Instant",
+      "role": "revision",
+      "mark": "structure.table-commit"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.LogBlock",
+      "role": "physical-group",
+      "mark": "structure.record-block"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.Partition",
+      "role": "layout-coordinate",
+      "mark": "structure.table-partition"
+    },
+    {
+      "format": "hudi",
+      "nativeKind": "hudi.Timeline",
+      "role": "revision",
+      "mark": "structure.table-history"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.DataFile",
+      "role": "data-artifact",
+      "mark": "structure.table-data-file"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.DeletedEntry",
+      "role": "data-artifact",
+      "mark": "structure.file-tombstone"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.DeletionVector",
+      "role": "deletion-vector",
+      "mark": "structure.row-deletion-bitmap"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.Manifest",
+      "role": "metadata-inventory",
+      "mark": "structure.table-manifest"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.ManifestList",
+      "role": "metadata-inventory",
+      "mark": "structure.manifest-listing"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.Partition",
+      "role": "layout-coordinate",
+      "mark": "structure.table-partition"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.Snapshot",
+      "role": "revision",
+      "mark": "structure.table-commit"
+    },
+    {
+      "format": "iceberg",
+      "nativeKind": "iceberg.SnapshotLog",
+      "role": "revision",
+      "mark": "structure.table-history"
+    },
+    {
       "format": "orc",
       "nativeKind": "orc.Stream",
       "role": "stored-payload",
@@ -80,6 +218,60 @@
       "nativeKind": "orc.StripeColumn",
       "role": "field-segment",
       "mark": "structure.column-chunk"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Changelog",
+      "role": "data-artifact",
+      "mark": "structure.change-feed"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.DataFile",
+      "role": "data-artifact",
+      "mark": "structure.table-data-file"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.DeletedEntry",
+      "role": "data-artifact",
+      "mark": "structure.file-tombstone"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.DeletionVector",
+      "role": "deletion-vector",
+      "mark": "structure.row-deletion-bitmap"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Manifest",
+      "role": "metadata-inventory",
+      "mark": "structure.table-manifest"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.ManifestList",
+      "role": "metadata-inventory",
+      "mark": "structure.manifest-listing"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Partition",
+      "role": "layout-coordinate",
+      "mark": "structure.table-partition"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.Snapshot",
+      "role": "revision",
+      "mark": "structure.table-commit"
+    },
+    {
+      "format": "paimon",
+      "nativeKind": "paimon.SnapshotLog",
+      "role": "revision",
+      "mark": "structure.table-history"
     },
     {
       "format": "parquet",

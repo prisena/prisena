@@ -1,0 +1,18 @@
+{
+  "id": "structure.table-partition",
+  "namespace": "structure",
+  "meaning": "The rows that share one partition value, usually a key=value directory.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.Partition",
+    "hudi.Partition",
+    "iceberg.Partition",
+    "paimon.Partition"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

@@ -250,11 +250,16 @@ pub(super) fn open(
         KeyValueRow::new("Selected source revision", cell(&overview.source_revision)),
         KeyValueRow::new("Complete captured JSON", link(raw_descriptor(0))),
     ];
-    let mut pages = vec![page(
+    let mut landing = page(
         "overview".into(),
         "Selected Iceberg metadata".into(),
         vec![facts("Declared metadata", rows), warning()],
-    )];
+    );
+    // The landing page names the table, so it draws the table's mark; the
+    // other pages keep theirs until Iceberg's own page pass.
+    landing.icon = Some("icebergTable".into());
+    landing.breadcrumbs = vec![Breadcrumb::with_icon(landing.title.clone(), "icebergTable")];
+    let mut pages = vec![landing];
     let mut outline = vec![OutlineNode {
         id: "overview".into(),
         label: "Selected metadata".into(),

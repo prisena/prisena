@@ -167,13 +167,50 @@ describe("semantic mark registry", () => {
     // same agreement from the generated catalog. `structure.data-file` is
     // asked for by name alone (`dataFile`), so it claims no kind.
     const structure = SEMANTIC_MARKS.filter((m) => m.namespace === "structure");
-    expect(structure).toHaveLength(12);
+    expect(structure).toHaveLength(23);
     for (const mark of structure) {
       for (const identity of mark.drawnFor ?? []) {
         expect(STRUCTURE_MARK_BINDINGS.filter((b) => b.nativeKind === identity).map((b) => b.mark)).toContain(mark.id);
       }
     }
     expect(SEMANTIC_MARK_BY_ID["structure.data-file"]?.drawnFor ?? []).toEqual([]);
+  });
+
+  test("the table formats bind fresh targets and shared concept glyphs without reviving retired identities", () => {
+    // Plan D5/D6: each table target is a fresh pictorial id, and each table
+    // concept one structure glyph whichever format draws it (ADR-0103).
+    const targets = { deltaTable: "target.delta-table", paimonTable: "target.paimon-table", hudiTable: "target.hudi-table", icebergTable: "target.iceberg-table" } as const;
+    for (const [name, id] of Object.entries(targets)) {
+      expect(TARGET_MARK_BY_KIND[id]).toBe(id);
+      expect(WORKBENCH_ICON_BINDINGS[name as keyof typeof WORKBENCH_ICON_BINDINGS]).toBe(id);
+      expect(SEMANTIC_MARK_BY_ID[id].colorOwner).toBe(id);
+      expect(SEMANTIC_MARK_BY_ID[id].mnemonic).toBeUndefined();
+    }
+    const concepts = {
+      tableCommit: "structure.table-commit", tableHistory: "structure.table-history", manifestList: "structure.manifest-listing",
+      manifest: "structure.table-manifest", tableDataFile: "structure.table-data-file", partition: "structure.table-partition",
+      fileGroup: "structure.file-id-group", fileSlice: "structure.base-log-slice", logBlock: "structure.record-block",
+      deletionVector: "structure.row-deletion-bitmap", tombstone: "structure.file-tombstone", changelog: "structure.change-feed",
+    } as const;
+    for (const [name, id] of Object.entries(concepts)) {
+      expect(WORKBENCH_ICON_BINDINGS[name as keyof typeof WORKBENCH_ICON_BINDINGS]).toBe(id);
+      expect(SEMANTIC_MARK_BY_ID[id].colorOwner).toBeNull();
+    }
+    // The table data file is not the Shell's generic data file, whose level a
+    // table plugin's slot would otherwise retint (plan D4).
+    expect(WORKBENCH_ICON_BINDINGS.tableDataFile).not.toBe(WORKBENCH_ICON_BINDINGS.dataFile);
+    // Every format that has a concept draws it with the same mark.
+    for (const kind of ["delta.Version", "paimon.Snapshot", "iceberg.Snapshot", "hudi.Instant"]) {
+      expect(STRUCTURE_MARK_BINDINGS.find((b) => b.nativeKind === kind)?.mark).toBe("structure.table-commit");
+    }
+    expect(STRUCTURE_MARK_BINDINGS.find((b) => b.nativeKind === "hudi.LogBlock")?.mark).toBe("structure.record-block");
+    for (const id of [
+      "target.apache-hudi", "target.apache-iceberg", "target.apache-paimon", "target.delta-lake",
+      "structure.history", "structure.manifest-list", "structure.partition", "structure.file-group", "structure.file-slice",
+      "structure.log-block", "structure.deletion-vector", "structure.tombstone", "structure.changelog-entry",
+    ]) {
+      expect(SEMANTIC_MARK_BY_ID[id]).toBeUndefined();
+    }
   });
 
   test("Avro OCF binds fresh target, Header and Data Block marks without reviving retired identities", () => {

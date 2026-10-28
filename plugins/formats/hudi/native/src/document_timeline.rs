@@ -69,14 +69,13 @@ fn completion(value: CompletionDeclaration<'_>) -> Value {
 fn metadata_page(id: String, title: String, blocks: Vec<Block>) -> Page {
     let mut result = page(id, title, blocks);
     // An instant's captured member, or a window of the active namespace.
-    result.kind = Some(
-        if result.id.starts_with("timeline-raw-") {
-            "Instant member"
-        } else {
-            "Active timeline"
-        }
-        .into(),
-    );
+    let (kind, icon) = if result.id.starts_with("timeline-raw-") {
+        ("Instant member", COMMIT)
+    } else {
+        ("Active timeline", HISTORY)
+    };
+    result.kind = Some(kind.into());
+    draw(&mut result, icon);
     result
 }
 
@@ -187,7 +186,7 @@ pub(crate) fn append<'a>(
     let start_page = document.pages.len();
     if let Some(overview) = document.pages.first_mut() {
         overview.title = "Captured Hudi metadata".into();
-        overview.breadcrumbs = vec![Breadcrumb::with_icon("Captured Hudi metadata", "folder")];
+        overview.breadcrumbs = vec![Breadcrumb::with_icon("Captured Hudi metadata", TARGET)];
         overview.kind = Some("Hudi metadata".into());
         for block in &mut overview.blocks {
             if let Block::KeyValues {
@@ -379,7 +378,7 @@ pub(crate) fn append<'a>(
             id: page.id.clone(),
             label: page.title.clone(),
             page_id: Some(page.id.clone()),
-            icon: Some("folder".into()),
+            icon: page.icon.clone(),
             ..Default::default()
         });
     }

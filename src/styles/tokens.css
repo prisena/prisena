@@ -340,6 +340,10 @@
   --icon-parquet: var(--mark-target-apache-parquet);
   --icon-csv-file: var(--mark-target-csv-file);
   --icon-orc-file: var(--mark-target-orc-file);
+  --icon-delta-table: var(--mark-target-delta-table);
+  --icon-paimon-table: var(--mark-target-paimon-table);
+  --icon-hudi-table: var(--mark-target-hudi-table);
+  --icon-iceberg-table: var(--mark-target-iceberg-table);
 
   --accent: #62a7f6;
   --accent-strong: #285b89;
@@ -650,6 +654,10 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .workbench-icon--parquet { color: var(--icon-parquet); }
 .workbench-icon--csvFile { color: var(--icon-csv-file); }
 .workbench-icon--orcFile { color: var(--icon-orc-file); }
+.workbench-icon--deltaTable { color: var(--icon-delta-table); }
+.workbench-icon--paimonTable { color: var(--icon-paimon-table); }
+.workbench-icon--hudiTable { color: var(--icon-hudi-table); }
+.workbench-icon--icebergTable { color: var(--icon-iceberg-table); }
 
 .workbench-icon { flex-shrink: 0; }
 svg.workbench-icon { width: 16px; height: 16px; }

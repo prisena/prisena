@@ -149,7 +149,7 @@ pub(crate) fn append(
                 more: None,
                 previous: None,
                 tool: None,
-                icon: Some("dataFile".into()),
+                icon: Some(DATA_FILE.into()),
                 tone: None,
                 provenance: Some(BlockProvenance::DecoderNative),
             },
@@ -160,11 +160,12 @@ pub(crate) fn append(
         result.actions = vec![preview_action()];
     }
     result.kind = Some("COW recipe".into());
+    draw(&mut result, DATA_FILE);
     document.outline.push(OutlineNode {
         id: result.id.clone(),
         label: result.title.clone(),
         page_id: Some(result.id.clone()),
-        icon: Some("dataFile".into()),
+        icon: Some(DATA_FILE.into()),
         ..Default::default()
     });
     document.pages.push(result);

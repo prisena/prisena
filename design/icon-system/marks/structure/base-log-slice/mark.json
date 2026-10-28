@@ -1,0 +1,15 @@
+{
+  "id": "structure.base-log-slice",
+  "namespace": "structure",
+  "meaning": "One base file and the log files written after it.",
+  "colorOwner": null,
+  "drawnFor": [
+    "hudi.FileSlice"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

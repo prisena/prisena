@@ -1,0 +1,18 @@
+{
+  "id": "structure.table-commit",
+  "namespace": "structure",
+  "meaning": "One commit to a table: a Delta version, a Paimon or Iceberg snapshot, a Hudi instant.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.Version",
+    "hudi.Instant",
+    "iceberg.Snapshot",
+    "paimon.Snapshot"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

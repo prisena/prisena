@@ -1,5 +1,30 @@
 # Semantic Mark System
 
+**2026-10-28 table-format marks:** stage S2 of the
+[table-format Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md) (plan
+D4–D6) gives the four table formats their marks.
+- **Targets.** Each table format has a fresh pictorial target with a
+  Prisena-authored seed, bound as its plugin's `open.icon`:
+  - `target.delta-table` (`deltaTable`) draws a river delta's distributaries;
+  - `target.paimon-table` (`paimonTable`) draws the approved LSM levels under
+    a new id;
+  - `target.hudi-table` (`hudiTable`) draws two file groups, each a base file
+    followed by its log files;
+  - `target.iceberg-table` (`icebergTable`) draws an iceberg at the waterline.
+- **Structure glyphs.** Eleven fresh glyphs draw the table concepts, one per
+  concept whichever format has it (ADR-0103): `table-commit`, `table-history`
+  (the pinned Codicon `history`), `manifest-listing`, `table-manifest`,
+  `table-data-file`, `table-partition`, `file-id-group`, `base-log-slice`,
+  `row-deletion-bitmap`, `file-tombstone` and `change-feed`. Hudi's log block
+  reuses `structure.record-block`, whose meaning now covers both formats. None
+  has a Color Owner.
+- **The data-file level.** `tableDataFile` is the table plugins' level in
+  palette slot 4. It is drawn with its own glyph, so the Shell's `dataFile`
+  keeps its own tone across every plugin.
+- **Retired ids.** All the retired table-format ids stay tombstoned.
+- **Review.** The candidates, seeds and the owner's choice are recorded in the
+  alignment plan's ledger.
+
 **2026-10-28 preserve shared data-file role:** a plugin target declaration that
 uses the existing `dataFile` binding no longer replaces its shared Workbench
 data/storage role. The source83 resolution fix and combination regression
@@ -175,8 +200,8 @@ reserves records for irreversible choices).
 
 | Namespace | Marks | Renditions | Render Profiles | Colour Owner | Decided by |
 | --- | --- | --- | --- | --- | --- |
-| `target` | 3 | 6 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106, ADR-0184 |
-| `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
+| `target` | 8 | 16 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106, ADR-0184, ADR-0188, ADR-0213, ADR-0214 |
+| `structure` | 23 | 23 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111, ADR-0188, ADR-0213, ADR-0214 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
 | `workbench` | 78 (68 pinned Codicons, 10 authored, 8 variants) | 86 | `standard` | none | ADR-0032, ADR-0105, ADR-0107, ADR-0182 |
 
@@ -202,7 +227,12 @@ The rules the budget rests on:
   (ADR-0106). Parquet draws a herringbone parquet tile; CSV draws delimited
   text, four records of three fields as filled bars whose delimiter gaps are
   staggered from record to record (three records at `compact-12`), in the
-  Prisena-authored seed `#B35C32` the retired `target.csv` carried. A future
+  Prisena-authored seed `#B35C32` the retired `target.csv` carried. The table
+  formats draw what their name means or what they are: Delta Lake a river
+  delta's distributaries, Paimon its LSM levels, Hudi its file groups of a
+  base file and its log files, Iceberg an iceberg at the waterline. Each has a
+  Prisena-authored seed, since all four upstream blues would collide with
+  Parquet's and with each other. A future
   target without its own pictorial pass would draw ADR-0100's
   two-letter mnemonic inside an outlined frame. At `compact-12` the frame is
   dropped and a pictorial mark is a separate, reduced drawing — the same tile
@@ -314,6 +344,11 @@ under `[data-theme="light"]`:
 | `--mark-target-apache-parquet` | `#55ACEE` · 7.07:1 | `#1979b8` · 4.51:1 |
 | `--mark-target-csv-file` | `#c26a40` · 4.51:1 | `#b25c32` · 4.51:1 |
 | `--mark-target-orc-file` | `#A96DC4` · 4.71:1 | `#975bb1` · 4.53:1 |
+| `--mark-target-avro-file` | `#789A49` · 5.41:1 | `#5d7d2c` · 4.54:1 |
+| `--mark-target-delta-table` | `#37A643` · 5.56:1 | `#008621` · 4.55:1 |
+| `--mark-target-paimon-table` | `#5d7aea` · 4.51:1 | `#516bda` · 4.51:1 |
+| `--mark-target-hudi-table` | `#cf5791` · 4.50:1 | `#bf4883` · 4.51:1 |
+| `--mark-target-iceberg-table` | `#A4B8D0` · 8.59:1 | `#63758c` · 4.53:1 |
 | `--mark-storage-data-type-number` | `#4FA8A0` · 6.18:1 | `#208179` · 4.50:1 |
 | `--mark-storage-data-type-text` | `#97AB63` · 6.91:1 | `#687b33` · 4.51:1 |
 | `--mark-storage-data-type-temporal` | `#739DCA` · 6.15:1 | `#4e77a1` · 4.50:1 |
@@ -352,11 +387,15 @@ strings (ADR-0098). Three binding files carry that classification:
 - **Target.** A typed target kind resolves through `bindings/target.json`;
   `WorkbenchIcon` maps Parquet's name to `target.apache-parquet` and
   `csvFile` to `target.csv-file`, the name the CSV plugin's `open.icon`
-  declares. `bindings/target.json` bound eight format names before ADR-0155
+  declares. Each table plugin's `open.icon` is its target kind's name
+  (`deltaTable`, `paimonTable`, `hudiTable`, `icebergTable`), bound to its
+  `target.*-table` mark. `bindings/target.json` bound eight format names before ADR-0155
   (2026-09-26) tombstoned the other seven with their formats.
 - **Structure.** `format` + `nativeKind` resolves to a role and a mark.
   Parquet's nine native kinds bind nine marks (`bindings/structure.json`);
-  three ORC kinds reuse their matching concepts. The
+  three ORC kinds reuse their matching concepts. The table formats' native
+  kinds bind the eleven table concept glyphs, and Hudi's log block reuses
+  Avro's record block. The
   tenth, `structure.data-file`, is named directly by the Shell (`dataFile`)
   rather than by an Adapter (ADR-0111), so no native kind claims it. The
   Parquet adapter names a Page kind's mark by id on the kind's text
@@ -638,8 +677,8 @@ Mechanical, run by `bun run test:frontend` and `bun run build`:
   ids, the Codicon each migrated name draws (through the registry), every
   companion sizing rule, every referenced custom property declared.
 - `tests/document-icons.test.tsx` — every icon name and mark id the recorded
-  Parquet and CSV Documents (`test-data/mock/documents/`) name resolves to a
-  binding; every registry id and name satisfies the model's patterns; the
+  Parquet, CSV, Delta, Paimon and Hudi Documents
+  (`test-data/mock/documents/`) name resolves to a binding; every registry id and name satisfies the model's patterns; the
   renderer draws the metric strip, each card's icon, the type, codec,
   encoding and Page-kind marks and the cardinality companions `aria-hidden`,
   and draws the kind's default, without throwing, for a name or id it does

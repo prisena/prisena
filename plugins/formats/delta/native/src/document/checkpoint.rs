@@ -203,6 +203,7 @@ fn overview(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
             ),
             table(
                 "Captured checkpoint members",
+                FILE,
                 vec![
                     column("member", "Member", ValueKind::Link),
                     column("path", "Relative member path", ValueKind::Text),
@@ -273,6 +274,7 @@ fn detail(i: &DeltaInspection, ordinal: u32, offset: u32) -> Result<Page, Adapte
         .collect();
     let mut fields = table(
         "Unprojected Parquet field paths",
+        FILE,
         vec![
             column("value", "Full field path", ValueKind::Link),
             column("path", "Path", ValueKind::Text),

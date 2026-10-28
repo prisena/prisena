@@ -1,6 +1,7 @@
 {
   "formats": [
-    "avro"
+    "avro",
+    "hudi"
   ],
   "roles": [
     "physical-group"
@@ -8,7 +9,8 @@
   "decisions": [
     "ADR-0099",
     "ADR-0103",
-    "ADR-0184"
+    "ADR-0184",
+    "ADR-0213"
   ],
-  "note": "Fresh authored OCF subject silhouette. No Color Owner; physical Block color comes from the plugin structural level. Retired Avro mark IDs remain tombstoned."
+  "note": "Fresh authored OCF subject silhouette, shared with the same concept in Hudi: one framed block of a log file (ADR-0103). No Color Owner; a block's color comes from the plugin structural level. Retired Avro and Hudi mark IDs remain tombstoned."
 }

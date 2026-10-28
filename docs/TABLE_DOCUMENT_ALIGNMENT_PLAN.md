@@ -78,8 +78,8 @@ Mock beside Parquet.
 | Stage | Deliverable | PRs | State |
 | --- | --- | --- | --- |
 | S0 | This plan, the four defects above with regression tests, and Browser Mock recordings: Paimon (new) and a real Hudi v6 COW table with Preview and Query; Delta re-recorded with current code | 1 | Merged ([#851](https://github.com/prisena/prisena/pull/851)) |
-| S1 | Page grammar on existing icons. Paimon: merged as [#852](https://github.com/prisena/prisena/pull/852). Delta part one: merged as [#853](https://github.com/prisena/prisena/pull/853). Hudi: merged as [#854](https://github.com/prisena/prisena/pull/854). Delta part two (its value, state, checkpoint, action and footer pages): implemented:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | — |
-| S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | — |
+| S1 | Page grammar on existing icons. Paimon: merged as [#852](https://github.com/prisena/prisena/pull/852). Delta part one: merged as [#853](https://github.com/prisena/prisena/pull/853). Hudi: merged as [#854](https://github.com/prisena/prisena/pull/854). Delta part two (its value, state, checkpoint, action and footer pages): merged as [#855](https://github.com/prisena/prisena/pull/855). Together they bring:<br>• a row-admitted Delta recording fixture, since the tracked checkpoint fixture's tail is outside the finite row profile<br>• landing kind is the target name<br>• Preview data and preview blocks<br>• a kind per page type and true breadcrumb trails<br>• four captioned, linked Overview figures<br>• `Value::Type` with family marks, numeric and byte values<br>• lead/trace ranks<br>• prose removed (D3) | 3, one per format | Merged |
+| S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Implemented; specimens with the owner |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | — |
 | S4 | Hudi on-demand projections and Outline hierarchy (D8) | 1 | — |
 | S5 | Shared held-footer builder (D7). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 2–3 | — |
@@ -150,3 +150,19 @@ holds its parts. A declared value keeps its declaration provenance.
   - Checks: plugin 102/0 and Worker 307/0. The spawned rows/footer gate
     failed once right after the Worker build; that output was not kept. It
     then passed three consecutive runs on the same SHA-bound Worker.
+- 2026-10-28: S1 Delta part two merged as #855, which completes S1. S2
+  implemented with the recommended specimens; it merges once the owner
+  approves them.
+  - Specimens: the
+    [Table Format Marks](https://claude.ai/artifact/6f9VjNmRBWsJqCU6goqRkn)
+    artifact. It holds alternatives per target, the seeds and the glyphs in
+    Outline rows.
+  - The recommended targets:
+    - Delta Lake: a river delta's distributaries, green `#37A643`;
+    - Paimon: the approved LSM levels under a new id, indigo `#546FDE`;
+    - Hudi: two file groups of a base file and its log files, rose `#C8508A`;
+    - Iceberg: an iceberg at the waterline, pale ice blue `#A4B8D0`.
+  - Every free hue sits within 6–8 OKLab units of a colour these pages
+    already draw, so the shapes carry identity (ADR-0106).
+  - Delta, Paimon and Hudi draw the glyphs on their landing pages, Outline,
+    crumbs and figures. Iceberg's landing only, until its own pass.

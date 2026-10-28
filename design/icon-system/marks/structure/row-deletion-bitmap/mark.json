@@ -1,0 +1,17 @@
+{
+  "id": "structure.row-deletion-bitmap",
+  "namespace": "structure",
+  "meaning": "A bitmap of a data file's deleted row positions.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.DeletionVector",
+    "iceberg.DeletionVector",
+    "paimon.DeletionVector"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

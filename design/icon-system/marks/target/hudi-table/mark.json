@@ -1,0 +1,16 @@
+{
+  "id": "target.hudi-table",
+  "namespace": "target",
+  "meaning": "A Hudi table as an inspection target.",
+  "colorOwner": "target.hudi-table",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}
