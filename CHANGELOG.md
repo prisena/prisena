@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Give Paimon's pages their pictures (table-format alignment S3, Paimon;
+  ADR-0177):
+  - The landing page draws the active data files at each LSM level after its
+    figures, captioned with the bytes they declare.
+  - Manifests opens with the records each declared manifest adds and deletes,
+    each bar opening its captured records, or its declaration when the body
+    was not captured.
+  - A negative or inexact declared count is no bar and gets no numeric
+    caption.
+
 - Give Delta's pages their pictures (table-format alignment S3, Delta;
   ADR-0177):
   - The landing page draws each active data file's declared bytes after its

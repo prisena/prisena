@@ -853,3 +853,95 @@ fn rows_action_follows_explicit_admission_projection_and_preserves_unmeasured_op
     available.validate().unwrap();
     unavailable.validate().unwrap();
 }
+
+/// A page's one picture: its layout and bars (ADR-0177).
+fn picture_of(page: &Page) -> Option<(KeyValuesLayout, &[KeyValueRow])> {
+    let mut pictures = page.blocks.iter().filter_map(|block| match block {
+        Block::KeyValues {
+            layout: Some(layout),
+            rows,
+            ..
+        } if layout.draws_bars() => Some((*layout, rows.as_slice())),
+        _ => None,
+    });
+    let picture = pictures.next();
+    assert!(pictures.next().is_none(), "{} draws one picture", page.id);
+    picture
+}
+
+#[test]
+fn landing_and_manifests_each_draw_one_picture_of_every_part() {
+    let mut i = inspection();
+    // The landing page draws its active files per LSM level after its figures.
+    let landing = checked(&i, request(Section::Overview));
+    let (layout, rows) = picture_of(&landing).expect("the landing page draws its picture");
+    assert_eq!(layout, KeyValuesLayout::Bars);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "Level 0");
+    assert_eq!(rows[0].value, Value::count(205));
+    assert!(rows[0].link.is_some());
+    let picture_at = landing
+        .blocks
+        .iter()
+        .position(|block| matches!(block, Block::KeyValues { layout: Some(layout), .. } if layout.draws_bars()))
+        .unwrap();
+    assert!(matches!(
+        &landing.blocks[picture_at - 1],
+        Block::KeyValues {
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        }
+    ));
+    // The Manifests page draws each declared manifest's records, opening the
+    // captured records.
+    let manifests = checked(&i, request(Section::Manifests));
+    let (layout, rows) = picture_of(&manifests).expect("Manifests draws its picture");
+    assert_eq!(layout, KeyValuesLayout::Bars);
+    assert_eq!(rows[0].label, "Manifest #0");
+    assert_eq!(rows[0].value, Value::count(205));
+    let captured = PageRequest {
+        section: Section::Manifests,
+        member: Some(3),
+        ..Default::default()
+    };
+    assert!(matches!(
+        &rows[0].link,
+        Some(LinkTarget::DeferredPage { page }) if page.id == identity(&captured)
+    ));
+    // A negative declaration is no bar, and its caption states nothing.
+    i.lists[0].entries[0].num_deleted_files = -1;
+    let manifests = checked(&i, request(Section::Manifests));
+    let (_, rows) = picture_of(&manifests).unwrap();
+    assert!(matches!(rows[0].value, Value::Absent { .. }));
+    i.lists[0].entries[0].num_deleted_files = WIDE;
+    let manifests = checked(&i, request(Section::Manifests));
+    let (_, rows) = picture_of(&manifests).unwrap();
+    assert!(rows[0].detail_parts.is_empty());
+}
+
+#[test]
+fn a_long_run_of_parts_folds_into_bounded_means() {
+    let parts = (0..600u64).collect::<Vec<_>>();
+    let rows = bars(
+        &parts,
+        |n, part| KeyValueRow::new(format!("Part #{n}"), Value::count(*part)),
+        |part| *part,
+        |first, last, mean| {
+            KeyValueRow::new(format!("Parts #{first}–#{last}"), Value::count(mean))
+                .with_detail_parts(mean_of(last - first + 1, "parts"))
+        },
+    );
+    assert_eq!(rows.len(), 200);
+    assert!(rows.len() <= MAX_KEY_VALUE_ROWS);
+    assert_eq!(rows[0].label, "Parts #0–#2");
+    assert_eq!(rows[0].value, Value::count(1));
+    assert_eq!(rows[199].label, "Parts #597–#599");
+    assert_eq!(rows[199].value, Value::count(598));
+    let few = bars(
+        &parts[..3],
+        |n, _| KeyValueRow::new(format!("Part #{n}"), Value::count(0)),
+        |_| 0,
+        |_, _, _| unreachable!(),
+    );
+    assert_eq!(few.len(), 3);
+}

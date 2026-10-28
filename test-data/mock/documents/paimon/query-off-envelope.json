@@ -18,7 +18,7 @@
         "profileId": "target.paimon.append-held.v1",
         "sha256": "3603fc420910cce04529fd64ca20d3443804703383e0dadc91f5de63b3c79308"
       },
-      "revision": "revision-6749388233bcf61006c67d9d"
+      "revision": "revision-3317b20026717d1397fd8e2c"
     },
     "engine": {
       "engineId": "datafusion",
