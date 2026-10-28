@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { decodeQueryRunPayload } from "../src/api/tabularPayload";
+import { validateWire } from "../src/api/wire";
 import { decodeDocumentPage, decodeOutlineListing } from "../src/formats/frontend/documentModel";
-import type { DocumentPage } from "../src/types";
+import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
+import type { DocumentOperationRef, DocumentPage, DocumentPageDescriptor, DocumentValue } from "../src/types";
 import { recordedDocument, recordedOverview, recordedRows } from "./documentFixtures";
 
 const recording = recordedDocument("paimon");
@@ -12,6 +14,34 @@ function listed(id: string): DocumentPage {
   const entry = overview.document.pages.find((entry) => entry.id === id);
   if (!entry?.load) throw new Error(`The real Paimon Document defers ${id}`);
   return decodeDocumentPage(recording.projection(entry.load), id, overview.document);
+}
+
+function projected(operation: DocumentOperationRef): DocumentPage {
+  const raw = recording.projection(operation);
+  const result = validateWire(raw, validateDocumentPageResultV1, "Recorded Paimon page");
+  return decodeDocumentPage(raw, result.page.id, overview.document);
+}
+
+function target(value: DocumentValue | undefined): DocumentPageDescriptor {
+  if (value?.kind !== "link" || value.target.kind !== "deferredPage") {
+    throw new Error("The recorded Paimon value links to a deferred page");
+  }
+  return value.target.page;
+}
+
+function table(page: DocumentPage) {
+  const block = page.blocks.find((block) => block.type === "table");
+  if (block?.type !== "table") throw new Error(`The real Paimon page ${page.id} has its table`);
+  return block;
+}
+
+function fact(page: DocumentPage, label: string): DocumentValue {
+  for (const block of page.blocks) {
+    if (block.type !== "keyValues") continue;
+    const row = block.rows.find((row) => row.label === label);
+    if (row) return row.value;
+  }
+  throw new Error(`The real Paimon page states ${label}`);
 }
 
 /** A page's one picture (ADR-0177): its bars or series. */
@@ -26,7 +56,9 @@ function picture(page: DocumentPage) {
 
 test("real Paimon append Open defers every section to one retained projection", () => {
   expect(recording.index.source).toBe("test-data/paimon-standard-v1/append");
-  expect(recording.index.classes).toEqual({ "paimon.page": "retainedProjection", "paimon.preview": "liveRead" });
+  expect(recording.index.classes).toEqual({
+    "paimon.page": "retainedProjection", "paimon.physical": "liveRead", "paimon.preview": "liveRead",
+  });
   expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["paimon.preview", {}]]);
   expect(overview.queryColumns).toEqual(["id", "value"]);
   expect(overview.queryTables ?? []).toEqual([]);
@@ -112,4 +144,43 @@ test("a recorded Paimon schema types its fields and trails its pages", () => {
     { kind: "type", value: "INT NOT NULL", family: "number", layer: "logical" },
     { kind: "type", value: "STRING", family: "text", layer: "logical" },
   ]);
+});
+
+test("a held Paimon data file reads like a Parquet footer, down to one Column Chunk", () => {
+  // An active data file's declaration page links its Parquet footer
+  // (ADR-0233): figures, the bytes per column, then its declarations.
+  const files = table(listed("paimon-files"));
+  const declaration = projected(target(files.rows[0]?.[0]).load);
+  expect(declaration.kind).toBe("Data file");
+  expect((declaration.actions ?? []).map((action) => action.kind === "link" ? action.label : ""))
+    .toEqual(["Captured original manifest OCF", "Parquet footer"]);
+  const footer = target((declaration.actions ?? []).find((action) => action.kind === "link"
+    && action.label === "Parquet footer"));
+  const file = projected(footer.load);
+  expect(file.kind).toBe("Data file");
+  expect(files.rows[0]?.[2]).toEqual({ kind: "text", value: file.title });
+  expect(file.breadcrumbs.map((crumb) => crumb.label)).toEqual([file.title]);
+  const figures = file.blocks[0];
+  if (figures?.type !== "keyValues" || figures.layout !== "metrics") throw new Error("Figures lead the data file");
+  expect(figures.rows.map((row) => row.label)).toEqual(["Rows", "Row Groups", "Leaf columns", "Compressed"]);
+  // The footer's rows are the physical records the manifest declares.
+  expect(fact(file, "Rows")).toEqual(fact(declaration, "Raw physical-record declaration"));
+  expect(picture(file).title).toBe("Compressed per column");
+  expect(fact(file, "Data bytes read")).toEqual({ kind: "bytes", value: 0 });
+
+  // Row Groups → Row Group → Column Chunk, each with the trail above it.
+  const groups = projected(target(fact(file, "Row Groups")).load);
+  expect(groups.kind).toBe("Row Groups");
+  const listing = table(groups);
+  expect(listing.columns[0]?.level).toBe("rowGroup");
+  const group = projected(target(listing.rows[0]?.[0]).load);
+  expect(group.breadcrumbs.map((crumb) => crumb.label)).toEqual([file.title, "Row Groups", "Row Group #0"]);
+  const chunks = table(group);
+  expect(chunks.columns[0]?.level).toBe("columnChunk");
+  const chunk = projected(target(chunks.rows[0]?.[0]).load);
+  expect(chunk.kind).toBe("Column Chunk");
+  expect(chunk.breadcrumbs.map((crumb) => crumb.label)).toEqual([
+    file.title, "Row Groups", "Row Group #0", chunk.title,
+  ]);
+  expect(fact(chunk, "Statistics")).toEqual({ kind: "absent", reason: "Statistics are not captured" });
 });

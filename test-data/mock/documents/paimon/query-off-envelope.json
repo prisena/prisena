@@ -1,11 +1,11 @@
 {
-  "workerJobId": "job-4",
+  "workerJobId": "job-16",
   "payloadKind": "binary",
-  "payloadBytes": 51311,
+  "payloadBytes": 51313,
   "publishesSession": false,
   "queryRun": {
     "schemaVersion": "prisena-query-run-envelope-v3",
-    "runId": "job-4",
+    "runId": "job-16",
     "functionId": "paimon.query",
     "worker": {
       "workerGroupId": "prisena.plugin.paimon.v1",
@@ -18,7 +18,7 @@
         "profileId": "target.paimon.append-held.v1",
         "sha256": "3603fc420910cce04529fd64ca20d3443804703383e0dadc91f5de63b3c79308"
       },
-      "revision": "revision-3317b20026717d1397fd8e2c"
+      "revision": "revision-a47c3c7ac9a1709631839d9b"
     },
     "engine": {
       "engineId": "datafusion",
@@ -99,7 +99,7 @@
       "totalPlanArtifacts": 4,
       "retainedPlanArtifacts": 4,
       "cellCharacterLimit": 4096,
-      "resultPayloadBytes": 51311,
+      "resultPayloadBytes": 51313,
       "resultPayloadLimitBytes": 8388608,
       "completeExecution": true
     },
@@ -107,7 +107,7 @@
       "outcome": "notCollected"
     },
     "evidenceSegment": {
-      "bytes": 7661,
+      "bytes": 7693,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,

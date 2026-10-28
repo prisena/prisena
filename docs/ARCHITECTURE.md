@@ -99,7 +99,9 @@ shared confined checks. Ordinary Query validates the borrowed actual Job
 witness before Session/source binding; Local Preview supplies None to the same
 funded binder and uses its actual local context. QueryCatalog remains absent.
 The five-Function ordinary declaration selects `paimon.preview.v1` with the
-finite512 MiB/K1 operational profile, thread1/partition1/batch256. Its named
+finite512 MiB/K1 operational profile, thread1/partition1/batch256. The later
+`paimon.physical.v1` held-footer read (ADR-0233), a sixth Function, shares that
+profile and admits its own P; the 4719 acceptance does not cover it. Its named
 requested-Layout payment families and actual System/std-lock/C26 cohort are
 bound in the [finite native record](research/paimon-finite-local-read-only-native-acceptance-20261027.md).
 Original Open/Session, central framework setup, source P/W and durable result

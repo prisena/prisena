@@ -5,6 +5,7 @@
   "open": "open.json",
   "classes": {
     "paimon.page": "retainedProjection",
+    "paimon.physical": "liveRead",
     "paimon.preview": "liveRead"
   },
   "projections": [
@@ -84,6 +85,71 @@
       "file": "projection-007.json"
     },
     {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 1,
+        "section": "file",
+        "offset": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-008.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 1,
+        "section": "rowGroups",
+        "offset": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-009.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 1,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-010.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 1,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-011.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 1,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 1,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-012.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 1,
+        "section": "schema",
+        "offset": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-013.json"
+    },
+    {
       "functionId": "paimon.page",
       "request": {
         "section": "files",
@@ -93,7 +159,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-008.json"
+      "file": "projection-014.json"
     },
     {
       "functionId": "paimon.page",
@@ -105,7 +171,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-009.json"
+      "file": "projection-015.json"
     },
     {
       "functionId": "paimon.page",
@@ -116,7 +182,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-010.json"
+      "file": "projection-016.json"
     },
     {
       "functionId": "paimon.page",
@@ -127,7 +193,72 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-011.json"
+      "file": "projection-017.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 0,
+        "section": "file",
+        "offset": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-018.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 0,
+        "section": "rowGroups",
+        "offset": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-019.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 0,
+        "section": "rowGroup",
+        "offset": 0,
+        "rowGroup": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-020.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 0,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-021.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 0,
+        "section": "columnChunk",
+        "offset": 0,
+        "rowGroup": 0,
+        "column": 1,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-022.json"
+    },
+    {
+      "functionId": "paimon.physical",
+      "request": {
+        "entry": 0,
+        "section": "schema",
+        "offset": 0,
+        "revision": "rev·paimon-append-held-v1·9ef7d7d28edb8e8caf644c1ca4e1a0e05c2f960ecef91bc40efa5c0c3cfffe1c"
+      },
+      "file": "projection-023.json"
     },
     {
       "functionId": "paimon.page",
@@ -139,7 +270,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-012.json"
+      "file": "projection-024.json"
     },
     {
       "functionId": "paimon.page",
@@ -151,7 +282,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-013.json"
+      "file": "projection-025.json"
     },
     {
       "functionId": "paimon.page",
@@ -162,7 +293,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-014.json"
+      "file": "projection-026.json"
     },
     {
       "functionId": "paimon.page",
@@ -173,7 +304,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-015.json"
+      "file": "projection-027.json"
     },
     {
       "functionId": "paimon.page",
@@ -185,7 +316,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-016.json"
+      "file": "projection-028.json"
     },
     {
       "functionId": "paimon.page",
@@ -198,7 +329,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-017.json"
+      "file": "projection-029.json"
     },
     {
       "functionId": "paimon.page",
@@ -210,7 +341,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-018.json"
+      "file": "projection-030.json"
     },
     {
       "functionId": "paimon.page",
@@ -223,7 +354,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-019.json"
+      "file": "projection-031.json"
     },
     {
       "functionId": "paimon.page",
@@ -235,7 +366,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-020.json"
+      "file": "projection-032.json"
     },
     {
       "functionId": "paimon.page",
@@ -247,7 +378,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-021.json"
+      "file": "projection-033.json"
     },
     {
       "functionId": "paimon.page",
@@ -259,7 +390,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-022.json"
+      "file": "projection-034.json"
     },
     {
       "functionId": "paimon.page",
@@ -272,7 +403,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-023.json"
+      "file": "projection-035.json"
     },
     {
       "functionId": "paimon.page",
@@ -285,7 +416,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-024.json"
+      "file": "projection-036.json"
     },
     {
       "functionId": "paimon.page",
@@ -295,7 +426,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-025.json"
+      "file": "projection-037.json"
     },
     {
       "functionId": "paimon.page",
@@ -305,7 +436,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-026.json"
+      "file": "projection-038.json"
     },
     {
       "functionId": "paimon.page",
@@ -317,7 +448,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-027.json"
+      "file": "projection-039.json"
     },
     {
       "functionId": "paimon.page",
@@ -328,7 +459,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-028.json"
+      "file": "projection-040.json"
     },
     {
       "functionId": "paimon.page",
@@ -339,7 +470,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-029.json"
+      "file": "projection-041.json"
     },
     {
       "functionId": "paimon.page",
@@ -351,59 +482,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-030.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "manifests",
-        "offset": 0,
-        "member": 5,
-        "item": 0,
-        "field": "partition",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-031.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "manifests",
-        "offset": 0,
-        "member": 5,
-        "item": 0,
-        "field": "fileName",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-032.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "manifests",
-        "offset": 0,
-        "member": 3,
-        "item": 0,
-        "field": "listFileName",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-033.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "manifests",
-        "offset": 0,
-        "member": 3,
-        "item": 0,
-        "field": "listStatsMin",
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-034.json"
+      "file": "projection-042.json"
     },
     {
       "functionId": "paimon.page",
@@ -413,7 +492,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-035.json"
+      "file": "projection-043.json"
     },
     {
       "functionId": "paimon.page",
@@ -423,18 +502,7 @@
         "rawOffset": 0,
         "outline": false
       },
-      "file": "projection-036.json"
-    },
-    {
-      "functionId": "paimon.page",
-      "request": {
-        "section": "raw",
-        "offset": 0,
-        "member": 0,
-        "rawOffset": 0,
-        "outline": false
-      },
-      "file": "projection-037.json"
+      "file": "projection-044.json"
     },
     {
       "functionId": "paimon.page",
@@ -444,7 +512,7 @@
         "rawOffset": 0,
         "outline": true
       },
-      "file": "projection-038.json"
+      "file": "projection-045.json"
     },
     {
       "functionId": "paimon.page",
@@ -454,7 +522,7 @@
         "rawOffset": 0,
         "outline": true
       },
-      "file": "projection-039.json"
+      "file": "projection-046.json"
     },
     {
       "functionId": "paimon.page",
@@ -464,7 +532,7 @@
         "rawOffset": 0,
         "outline": true
       },
-      "file": "projection-040.json"
+      "file": "projection-047.json"
     },
     {
       "functionId": "paimon.page",
@@ -474,7 +542,7 @@
         "rawOffset": 0,
         "outline": true
       },
-      "file": "projection-041.json"
+      "file": "projection-048.json"
     }
   ],
   "rows": [

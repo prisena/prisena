@@ -1,6 +1,8 @@
 //! Submitted Open Jobs and retained projections over real official-writer metadata.
 use super::*;
-use prisena_model::document::{Block, DocumentPageResultV1, OpenDocumentResultV1, Page, Value};
+use prisena_model::document::{
+    Block, DocumentPageResultV1, LinkTarget, OpenDocumentResultV1, Page, PageDescriptor, Value,
+};
 use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -111,20 +113,110 @@ fn figure(page: &Page, label: &str) -> String {
     }
 }
 
+/// Each held data file's footer link and the physical records its Data file
+/// page declares, in the Data files page's order.
+fn footers(hosted: &HostedPlugin, session: &str) -> Vec<(PageDescriptor, u64)> {
+    let files = projected(hosted, session, json!({"section":"files"}));
+    let records = files
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Table { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|row| match row.first() {
+            Some(Value::Link {
+                target: LinkTarget::DeferredPage { page },
+                ..
+            }) => Some(page.load.request.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    records
+        .into_iter()
+        .filter_map(|record| {
+            let detail = projected(hosted, session, record);
+            let footer = detail.actions.iter().find_map(|action| match action {
+                Value::Link {
+                    label,
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } if label == "Parquet footer" => Some((**page).clone()),
+                _ => None,
+            })?;
+            let Value::Number { value: records, .. } =
+                value(&detail, "Raw physical-record declaration")
+            else {
+                panic!("a held data file declares its physical records");
+            };
+            Some((footer, *records as u64))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn source_fds(root: &Path) -> usize {
+    use std::os::unix::ffi::OsStrExt;
+    let mut descriptors = [libc::proc_fdinfo {
+        proc_fd: -1,
+        proc_fdtype: 0,
+    }; 512];
+    let bytes = unsafe {
+        libc::proc_pidinfo(
+            std::process::id() as i32,
+            libc::PROC_PIDLISTFDS,
+            0,
+            descriptors.as_mut_ptr().cast(),
+            std::mem::size_of_val(&descriptors) as i32,
+        )
+    };
+    assert!(
+        bytes > 0 && (bytes as usize) < std::mem::size_of_val(&descriptors),
+        "complete bounded descriptor inventory"
+    );
+    let mut count = 0;
+    for descriptor in descriptors
+        .iter()
+        .take(bytes as usize / std::mem::size_of::<libc::proc_fdinfo>())
+    {
+        if descriptor.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
+            continue;
+        }
+        let mut path = [0_i8; libc::MAXPATHLEN as usize];
+        if unsafe { libc::fcntl(descriptor.proc_fd, libc::F_GETPATH, path.as_mut_ptr()) } != 0 {
+            continue;
+        }
+        let path = unsafe { std::ffi::CStr::from_ptr(path.as_ptr()) }.to_bytes();
+        let prefix = root.as_os_str().as_bytes();
+        if path.starts_with(prefix)
+            && (path.len() == prefix.len() || path.get(prefix.len()) == Some(&b'/'))
+        {
+            count += 1;
+        }
+    }
+    count
+}
+#[cfg(not(target_os = "macos"))]
+pub(super) fn source_fds(_: &Path) -> usize {
+    0
+}
+
 fn assert_paimon_preview_functions(hosted: &HostedPlugin) {
     let mut functions = hosted.functions.clone();
     functions.sort();
     let mut expected = vec![
         "paimon.open",
         "paimon.page",
+        "paimon.physical",
         "paimon.preview",
         "paimon.recognize",
     ];
     if cfg!(feature = "query") {
-        expected.insert(3, "paimon.query");
+        expected.insert(4, "paimon.query");
     }
     assert_eq!(functions, expected);
-    assert_eq!(hosted.live_reads, ["paimon.preview"]);
+    assert_eq!(hosted.live_reads, ["paimon.physical", "paimon.preview"]);
 }
 
 // The same actual Session Job/claim protocol as HostedPlugin::live_read, with
@@ -335,6 +427,19 @@ fn paimon_spawned_confined_metadata_navigation_retention_refusal_and_recovery() 
             vec![(2, "b2".to_owned()), (3, "c2".to_owned())]
         };
         assert_eq!(actual, expected);
+        // Every held data file's footer, read by the confined Worker.
+        let held = footers(&hosted, &session);
+        assert_eq!(held.len(), active);
+        for (descriptor, records) in &held {
+            let bytes = hosted
+                .live_read(
+                    "paimon.physical.v1",
+                    &session,
+                    descriptor.load.request.clone(),
+                )
+                .unwrap();
+            super::spawned_worker::table_rows::assert_data_file_page(&bytes, *records);
+        }
         let before = projected(&hosted, &session, json!({"section":"files"}));
         std::fs::remove_dir_all(source.0.join("manifest")).unwrap();
         assert_eq!(
@@ -396,6 +501,9 @@ fn paimon_empty_without_snapshot_is_a_separate_recipe_and_selected_symlinks_refu
     assert_eq!(state(&failed), JobState::Failed);
     assert!(failed.result.is_none());
 }
+
+#[path = "paimon_footer_host_tests.rs"]
+mod footer_host_tests;
 
 #[cfg(feature = "query")]
 #[path = "paimon_query_tests.rs"]
