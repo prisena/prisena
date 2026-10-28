@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a in progress |
 
 ## Per-format targets (S1 and S3)
 
@@ -95,6 +95,103 @@ Mock beside Parquet.
 
 Every figure states its scope or whole in its caption, and links where a page
 holds its parts. A declared value keeps its declaration provenance.
+
+## S6 plan: SQL metadata tables and scoped Preview
+
+> **Owner decision (2026-10-28):** D12–D18 below were accepted as
+> recommended, in one reply. D9 deferred S6 until S5 landed and asked for
+> each metadata table's retained-bytes audit first; this section is that
+> audit and the decisions it led to.
+
+### Parquet, the reference
+
+- **SQL.** A Session's Query registers `row_groups`, `column_chunks` and
+  `pages` beside `data` (`QueryTable.metadata`, at most 16 tables). Each is a
+  `RetainedTable` built from the Session's retained arena when a plan scans
+  it, only in the projected columns, with no source read. Open states them in
+  `query_tables`, so SQL completion names them. They came with #577 and no
+  decision record.
+- **Preview.** The request carries a scope (Row Group, Column Chunk, Page).
+  Each layer page holds a `rows` block of its own scope. A rows header states
+  `scope` crumbs and per-row `annotations`, such as a row's Row Group ordinal
+  with a target naming that Row Group's page; an annotation the reader cannot
+  prove is absent, never guessed.
+
+### Audit: what each Session retains
+
+Every candidate table below is built from state the Session already holds,
+or from captured bytes it holds, so S6 adds no retention at Open.
+
+| Format | Retained state | Bounds | Retained ceiling |
+| --- | --- | --- | --- |
+| Delta | `DeltaInspection`: active Adds (path, size, declared modification time, partition values, `numRecords`, deletion vector), tombstones, the JSON-tail commit history (operation, timestamp, action counts), protocol, metadata, schema, checkpoint recipe | 256 Adds (16 in the row profile), 256 tombstones, 64 commits | 64 MiB |
+| Paimon | `Inspection`: the selected snapshot, schemas, manifest-list records, manifest entries (kind, partition bytes, bucket, level, file, records, bytes, sequences), one index manifest, the active-file indices | 16 schemas, 96 list records, 96 manifests, 16,384 records; 16 files in the row profile | 64 MiB (32 MiB semantic) |
+| Hudi | properties occurrences; the active timeline (names; action and state re-parsed from them); commit JSON bytes held by the source; the COW recipe (partition and file-ID text only as spans into commit JSON); the MOR candidate (held base and log members; a partition is only a parent path) | 256 properties, 128 instants, 128 selected base files, 96 held MOR members | 2 MiB |
+
+Open parses Hudi's declared schema for its schema page, then drops it, so
+Open states no `query_columns` for Hudi.
+
+### Blockers
+
+1. **Funding.** `RetainedTable` builds its batch inside `scan` and pays for
+   nothing. The table plugins fund every Query allocation from the Query's
+   original P/W (ADR-0198, ADR-0200–0203). The SDK's funded batch source
+   (`funded_task_table_blocking_batch_source`) is the candidate instead.
+2. **Query needs admitted rows.** Each binder refuses a Session whose rows are
+   refused (`deltaRowsUnsupported`, `paimonRowsUnavailable`,
+   `hudiCowRecipeUnavailable`), and `QueryTable.provider` (`data`) is
+   mandatory. Binding also verifies Required members and, for Hudi, reads
+   every base footer, before any statement runs.
+3. **Open.** No plugin fills `query_tables`, and Paimon's overview audit
+   refuses a non-empty one.
+4. **Funded rows encoding.** The funded encoder all three Previews use
+   (`rows_frame_funding`) refuses a non-empty `scope`, `annotations` or
+   `unavailable`, and its quote assumes them empty. Parquet uses the unfunded
+   encoder.
+5. **Readers read the whole table.**
+   - Delta's checked binder accepts only the complete Add set, and its rows
+     carry no per-row file identity.
+   - Paimon's primary-key merge needs every file; a single PK file holds
+     physical versions, not rows.
+   - Hudi's MOR selection runs over the whole input, with cross-group checks.
+   - Paimon append files and Hudi COW base files can be read one at a time by
+     the same funded readers.
+   - None carries a row's file to the encoder today.
+
+### Decisions
+
+| # | Decision | Recommended choice |
+| --- | --- | --- |
+| D12 | Funding | Build each table-format metadata table as a funded source on the same P/W and read scope as `data`: one batch from retained state, every buffer paid before it is made. Never `RetainedTable`. One short ADR records the rule |
+| D13 | Reach | Metadata tables register only beside an admitted `data`. A Session with refused rows keeps no Query in S6; a metadata-only Query is a later decision |
+| D14 | Tables | Shared `files` for data files, and each format's own word for its history. Columns mirror the pages, in SQL names; declarations stay declarations, `NULL` where undeclared; no record totals (D2). See the table below |
+| D15 | Open | Open states each table in `query_tables`, paid in its own audit. Hudi also states `query_columns` from the declared schema when its `_hoodie_` columns are known to be stored (`hoodie.populate.meta.fields` absent or true, or MOR) |
+| D16 | Scoped Preview | First extend the funded encoder to price `scope` and `annotations` within the model's caps. Then: a Hudi COW or MOR file slice (MOR filtered from the full merge, so its checks stay); a Paimon append data file. Annotate a whole-table row's file where the reader knows it, with a target naming that file's page. Paimon PK stays whole-table. Delta's file scope and every partition scope wait for their own stage |
+| D17 | Delivery | S6a: ADR, the SDK's funded table, Delta's tables. S6b: Paimon's tables. S6c: Hudi's tables and column completion. S6d: the funded encoder's scope and annotations, and Hudi's slice Preview. S6e: Paimon's append file Preview and annotations |
+| D18 | Iceberg | Not in S6 (D1) |
+
+| Format | Table | One row per | Built from | Rows at most |
+| --- | --- | --- | --- | --- |
+| Delta | `files` | active Add | active Adds | 16 |
+| Delta | `tombstones` | Remove tombstone | tombstones | 256 |
+| Delta | `history` | captured JSON commit | commit history | 64 |
+| Paimon | `snapshots` | the selected snapshot | snapshot | 1 |
+| Paimon | `schemas` | captured schema | schemas | 16 |
+| Paimon | `manifests` | manifest-list record | manifest lists | 96 |
+| Paimon | `files` | active data-file declaration | manifest entries | 16 |
+| Hudi | `timeline` | active timeline member | timeline | 128 |
+| Hudi | `properties` | property occurrence | properties | 256 |
+| Hudi | `files` | held base file, and MOR log file | recipe or candidate | 128 |
+
+### Costs and limits
+
+- A statement that reads only a metadata table still pays the bind-time work:
+  Required verification for all three, and every base footer for Hudi.
+- Paimon partition values are decoded with its existing decoder (Boolean,
+  Int, BigInt, Date, String) and are `NULL` otherwise; Hudi's partition and
+  file-ID text is decoded per Query from the held commit JSON.
+- Each table's batch is bounded by its row ceiling above and paid from W
+  before it is built; it is dropped with the Query.
 
 ## Checks for every stage PR
 
@@ -288,3 +385,10 @@ holds its parts. A declared value keeps its declaration provenance.
     a run of the Hudi MOR rows gate, whose footer reads need the hudi-rs
     archive.
   - S6 (D9) was deferred until S5 landed. It is now the only open stage.
+- 2026-10-28: the owner started S6. Three read-only audits (Delta, Paimon,
+  Hudi) found five blockers: unfunded `RetainedTable`, Query only for
+  admitted rows, no `query_tables` at Open (Paimon refuses them), a funded
+  rows encoder that refuses scope and annotations, and readers that read the
+  whole table. The [S6 plan](#s6-plan-sql-metadata-tables-and-scoped-preview)
+  proposes D12–D18 and five PRs, awaiting the owner's decisions.
+- 2026-10-28: the owner accepted D12–D18 as recommended. S6a starts.
