@@ -84,6 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) proposes D19–D28 | S7a–S7g (below) | Proposed; awaiting the owner |
 
 ## Per-format targets (S1 and S3)
 
@@ -187,11 +188,104 @@ Open states no `query_columns` for Hudi.
 
 - A statement that reads only a metadata table still pays the bind-time work:
   Required verification for all three, and every base footer for Hudi.
-- Paimon partition values are decoded with its existing decoder (Boolean,
-  Int, BigInt, Date, String) and are `NULL` otherwise; Hudi's partition and
-  file-ID text is decoded per Query from the held commit JSON.
+- Neither Paimon's nor Hudi's `files` table has partition columns, though this
+  plan first proposed them. Paimon's static column list cannot follow each
+  table's partition keys (S6b), and Hudi's partition and file-ID text would
+  need decoding from the held commit JSON per Query (S6c).
 - Each table's batch is bounded by its row ceiling above and paid from W
   before it is built; it is dropped with the Query.
+
+## S7 plan: second alignment pass
+
+> **Owner request (2026-10-29):** "继续优化吧" (keep optimizing), after S6
+> completed. This section is the audit that request led to and the decisions
+> it recommends, awaiting the owner.
+
+### Audit (`main` at `9e6bee75`)
+
+Three read-only audits, one per format, compared every page kind and
+capability with Parquet's. They were static reads; nothing was built or run.
+Findings across the formats:
+
+1. **Open caveats are never shown.** The frontend validates
+   `overview.warnings` (`src/formats/frontend/documentModel.ts`) but no surface
+   draws it. Parquet states its caveats as a scoped "Open Attempt" warnings
+   block in the Properties Tool. So none of the three says why its rows are
+   refused, and their Rows cards fall back to generic or jargon text
+   ("Outside the finite row profile: …", "original finite constructor
+   source/Layout profile").
+2. **Stale text.**
+   - Hudi's timeline pages say file slices "have not been admitted", and its
+     instants have "no payload/schema/snapshot admission", while those
+     payloads feed the recipe, schema and partition pages.
+   - Delta's Open caveat says child-file detail is unavailable, which S5 made
+     untrue.
+   - Paimon's Snapshot page says logical rows are "Not measured", though
+     Preview reads them.
+3. **Held footer pages are hard to reach and lead nowhere.**
+   - Delta links a footer only from one landing action; its Files listing
+     and File pages have none.
+   - The footer data-file pages of all three link back to nothing; the
+     leaf's `member_links` hook is unused or carries only Previous/Next.
+4. **Names.**
+   - Every title is a constant ("Delta table", "Paimon table", "Hudi table")
+     where Parquet names the source, and that title is the navigation root.
+   - Paimon titles pages by coordinates ("Data files · item #1",
+     "Schemas · member #2"), and Hudi's crumbs are not trails.
+   - The footer leaf's kinds ("Row Groups", "Row Group", "Column Chunk")
+     differ from Parquet's ("Row groups", "Row group", "Column chunk"), and its
+     codec and encoding values draw no storage marks.
+5. **Rows blocks state no columns** before a read, though each Open knows
+   them, and the first Query draft is the generic `SELECT * … LIMIT 100`.
+6. **Deeper pages** open on listings or cards with no figures, and keep their
+   subject's facts on the page instead of in the Properties Tool (ADR-0177,
+   ADR-0158). S3 covered only the landing and history pages.
+
+Per format:
+
+- **Delta.** A synthetic "root" schema row, which the Outline counts.
+  `query_columns` lists every schema node rather than the top-level columns,
+  which holds only while the row profile stays flat. Each Add's declared
+  column statistics are kept but not shown.
+- **Paimon.** The landing does not say what kind of table it is: append or
+  primary key, its keys, bucket, file format, merge engine. Manifest-list
+  records take the "Manifest record" kind and the data-file glyph. Cards draw
+  the generic `folder` mark, and deletion-vector offsets are numbers, not
+  bytes.
+- **Hudi.** Commit JSON reads only as hex. Several readings appear twice, as
+  a hex Code block beside a Bytes view of the same bytes. Slices past 32 file
+  groups have no way to their rows or footer. Every landing bar opens the
+  recipe, and window paging sits in the page body rather than the subject bar.
+
+### Decisions (proposed)
+
+| # | Decision | Recommended choice |
+| --- | --- | --- |
+| D19 | Open caveats | Each table plugin draws one scoped warnings block routed to the Properties Tool, as Parquet's "Open Attempt" does: one plain sentence per caveat, the specific refusal reason first. The landing Rows card states that reason as its absent value, and a withheld action says why. Stale sentences go |
+| D20 | Document title | The source's name, as Parquet uses its file name |
+| D21 | Ways in and back | Every held data file opens its footer from its listing and from its own page. Footer data-file pages link back to the plugin's page for that file through the leaf's `member_links`; Paimon's also offer the file's rows. Hudi's slices catalog links every slice's rows and footer (up to 128), and each landing bar opens its own group |
+| D22 | Names and trails | Pages are titled by their subject (file name, `Schema {id}`, field name), with an ordinal only as fallback. Outline labels equal titles, crumbs are trails, and page ids stay. The leaf's kinds follow Parquet's casing and its codec and encoding values draw Parquet's storage marks. Paimon's cards draw their level's mark, and deletion-vector offsets are bytes |
+| D23 | Column hints | A Rows block hints its columns when Open knows them, and the generic first Query draft lists `query_columns` when they are stated |
+| D24 | Landing Properties | Paimon's landing states its table kind, keys, bucket, file format, merge engine and deletion vectors from the retained schema. Hudi's states its record key, partition fields, precombine field and base-file format, and its Revision as a revision value |
+| D25 | Readable evidence (Hudi) | A captured window that is valid UTF-8 JSON reads as JSON Code, otherwise as labelled hex (the Iceberg rule). Each reading appears once, referenced token ranges are marked in the Bytes view, and window paging moves to the subject bar |
+| D26 | Deeper pages | Figures, then a picture where the page lists parts, then details, with the subject's own facts in the Properties Tool (ADR-0177, ADR-0158). The page-composition test checks the table recordings too |
+| D27 | Delta schema and statistics | The schema starts at its top-level fields, with no synthetic root. `query_columns` comes from the SDK's top-level helper. Each file's declared column statistics are listed, with no sums (D2) |
+| D28 | Deferred | Each needs its own owner decision: Delta's file and partition scope (deltalake-core file selection under the ADR-0194/0195 gates); Paimon's partition pages and Preview; Hudi's partition Preview, whole-table file annotation and MOR slice pages; the held files' Page level, page detail, Bytes, statistics and Row Group rows (an ADR-0233 revisit); Preview totals for Delta and Hudi (D2); wider row profiles; a metadata-only Query (D13) |
+
+### Stages
+
+| Stage | Deliverable | PRs |
+| --- | --- | --- |
+| S7a | D19, D20 and the stale text, for all three formats | 1 |
+| S7b | D21 | 1 |
+| S7c | D22 | 2: the leaf's kinds and marks first, re-recording every format that uses it (Iceberg included), then the per-format names and marks |
+| S7d | D23 and D24 | 1 |
+| S7e | D25, for Hudi | 1 |
+| S7f | D26 | 3, one per format |
+| S7g | D27, for Delta | 1 |
+
+Each stage keeps the S0–S6 rules: no new evidence, no source authority, and
+every new allocation paid as its plugin's rules require.
 
 ## Checks for every stage PR
 
@@ -528,3 +622,12 @@ Open states no `query_columns` for Hudi.
       row's member;
     - Delta's file scope and every partition scope, which D16 left for their
       own stage.
+- 2026-10-29: the owner asked to keep optimizing ("继续优化吧"). Three
+  read-only audits, one per format, compared every page and capability with
+  Parquet on `main` at `9e6bee75`.
+  - The [S7 plan](#s7-plan-second-alignment-pass) proposes D19–D28 and stages
+    S7a–S7g, awaiting the owner's decisions.
+  - Its first finding cuts across all three formats: `overview.warnings` is
+    never drawn, so no table plugin says why its rows are refused.
+  - The costs note's partition-column sentence was stale and is corrected:
+    neither `files` table gained partition columns.
