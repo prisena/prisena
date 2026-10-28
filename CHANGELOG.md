@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the pure Rust HDFS authentication leaf with exact controlled provider
+  selection, borrowed native keytab admission, current-KVNO enctype20 selection,
+  exact configured service subsets and paid service-only acquisition output.
+  An independent locked production harness checks its public ownership surface.
+  Existing package versions remain pinned; native callers and HDFS access are
+  still disabled.
+
 - Draw a held Hudi base file's Parquet footer (table-format alignment S5,
   ADR-0233). The COW recipe's base members and the MOR association windows
   gain a Footer column, and each COW file slice page a "Parquet footer"

@@ -1,0 +1,65 @@
+0prisena-hdfs-auth v0.1.0 []
+1krb5 v1.0.0 [prisena-checked,prisena-enctype20-kdc,prisena-host-acquisition]
+2aes v0.9.3 [zeroize]
+3cipher v0.5.2 []
+4crypto-common v0.2.2 []
+5hybrid-array v0.4.13 []
+6typenum v1.20.1 [const-generics]
+4inout v0.2.5 []
+5hybrid-array v0.4.13 [] (*)
+3cpubits v0.1.1 []
+3cpufeatures v0.3.0 []
+4libc v0.2.189 []
+3zeroize v1.9.0 [alloc]
+2chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link]
+3iana-time-zone v0.1.65 [fallback]
+3num-traits v0.2.19 []
+4autocfg v1.5.1 []
+2hmac v0.13.0 [zeroize]
+3digest v0.11.3 [alloc,block-api,default,mac,oid,zeroize]
+4block-buffer v0.12.1 [zeroize]
+5hybrid-array v0.4.13 [] (*)
+5zeroize v1.9.0 [alloc]
+4const-oid v0.10.2 []
+4crypto-common v0.2.2 [] (*)
+4ctutils v0.4.2 []
+5cmov v0.5.4 []
+4zeroize v1.9.0 [alloc]
+2rand v0.8.8 [alloc,default,getrandom,libc,rand_chacha,std,std_rng]
+3libc v0.2.189 []
+3rand_chacha v0.3.1 [std]
+4ppv-lite86 v0.2.21 [simd,std]
+5zerocopy v0.8.55 [simd]
+4rand_core v0.6.4 [alloc,getrandom,std]
+5getrandom v0.2.17 [std]
+6cfg-if v1.0.4 []
+6libc v0.2.189 []
+3rand_core v0.6.4 [alloc,getrandom,std] (*)
+2sha1 v0.11.0 [alloc,default,oid]
+3cfg-if v1.0.4 []
+3cpufeatures v0.3.0 [] (*)
+3digest v0.11.3 [alloc,block-api,default,mac,oid,zeroize] (*)
+2sha2 v0.11.0 [alloc,default,oid,zeroize]
+3cfg-if v1.0.4 []
+3cpufeatures v0.3.0 [] (*)
+3digest v0.11.3 [alloc,block-api,default,mac,oid,zeroize] (*)
+2thiserror v1.0.69 []
+3thiserror-impl v1.0.69 (proc-macro) []
+4proc-macro2 v1.0.107 [default,proc-macro]
+5unicode-ident v1.0.24 []
+4quote v1.0.47 [default,proc-macro]
+5proc-macro2 v1.0.107 [default,proc-macro] (*)
+4syn v2.0.119 [clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit-mut]
+5proc-macro2 v1.0.107 [default,proc-macro] (*)
+5quote v1.0.47 [default,proc-macro] (*)
+5unicode-ident v1.0.24 []
+2tracing v0.1.44 [attributes,default,std,tracing-attributes]
+3pin-project-lite v0.2.17 []
+3tracing-attributes v0.1.31 (proc-macro) []
+4proc-macro2 v1.0.107 [default,proc-macro] (*)
+4quote v1.0.47 [default,proc-macro] (*)
+4syn v2.0.119 [clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit-mut] (*)
+3tracing-core v0.1.36 [once_cell,std]
+4once_cell v1.21.4 [alloc,default,race,std]
+2zeroize v1.9.0 [alloc]
+1prisena-hdfs-contract v0.1.0 []

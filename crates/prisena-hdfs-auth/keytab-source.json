@@ -1,0 +1,18 @@
+{
+  "derivedBytes": 11873,
+  "derivedPath": "src/keytab.rs",
+  "derivedSha256": "a834d26296dbd7bec415e28d83ebec9617fe301934ac8b08581376860c1f1483",
+  "functionalProductionChanges": false,
+  "origin": "spikes/hdfs-credential-kernel/keytab/src/lib.rs",
+  "originalBytes": 12857,
+  "originalSha256": "8e534f89578d0a38e1090ba081d528d4046e9475da3b317a5762eb5af72e3135",
+  "recipe": [
+    "remove crate-only #![no_std] attribute",
+    "remove cfg(test) extern crate std pair",
+    "retain production prefix before next cfg(test) without inspecting its tail",
+    "omit fenced compile-fail documentation blocks without executing them",
+    "format derived private module with rustfmt +1.98.1 --edition 2024"
+  ],
+  "schema": "prisena-hdfs-auth-keytab-source-v1",
+  "upstreamTestsReadOrRun": false
+}
