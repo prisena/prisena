@@ -1232,6 +1232,25 @@ describe("the Document renderer", () => {
     expect(html).not.toContain('class="virtual-table is-fill"');
   });
 
+  test("puts a table's collection directly in its card's body, busy or not", () => {
+    // The card's narrow-pane and status-strip rules find a collection as the
+    // body's own child (ADR-0079). A wrapper between them made a narrow pane's
+    // body a scroller, which hid a one-row table's only row under its header.
+    const css = readFileSync(new URL("../src/styles/account-grid.css", import.meta.url), "utf8");
+    expect(css).toMatch(/@container workspace-pane \(max-width: 680px\) \{[^@]*\.account-card__body:not\(:has\(> \.account-collection\)\) \{\s*overflow-x: auto;/);
+    const blocks: Json[] = [{ type: "table", title: "Members", columns: [{ id: "name", label: "Name", kind: "text" }],
+      rows: [[{ kind: "text", value: "a" }]] }];
+    const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("one", blocks)]));
+    const body = '<div class="account-card__body"><div class="account-collection"';
+    expect(renderPage({ pageId: "one", documentView: view({ overview }), actions: readActions() }))
+      .toContain(`${body}>`);
+    // A page read in flight marks the collection itself busy.
+    const page = decodeDocumentPage({ schemaVersion: DOCUMENT_PAGE_SCHEMA, page: pageJson("one", blocks) }, "one");
+    const reading = view({ overview, pages: { one: { status: "loading", requestId: "r1", page } } });
+    expect(renderPage({ pageId: "one", documentView: reading, actions: readActions() }))
+      .toContain(`${body} aria-busy="true">`);
+  });
+
   test("draws what a page's detail read has not brought yet on its own card, over the projection it completes", () => {
     const projected: DocumentPage = { ...decodeDocumentPage(recordedSchemaPage, "schema"), detail: SAMPLE_OPERATION };
     const at = (state: DocumentPageState, overview = csvOverview) => view({ overview, pages: { schema: state } });

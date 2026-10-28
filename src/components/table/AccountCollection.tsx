@@ -67,7 +67,8 @@ export function AccountCollection<T>({
    * A read for this collection is in flight. The Pager stays and greys, which
    * is the "not yet" that omitting `onPageChange` must not be made to say — a
    * control that disappears while a page loads and returns when it lands reads
-   * as the product losing the ability, not as one busy moment.
+   * as the product losing the ability, not as one busy moment. The collection
+   * itself is marked busy, so a caller needs no wrapper to say it.
    */
   busy?: boolean;
   scrollTop?: number;
@@ -103,7 +104,7 @@ export function AccountCollection<T>({
       : ownsPage ? "fill" : Math.min(GRID_CELL_ROWS, rows) * rowHeight);
 
   return (
-    <div className="account-collection">
+    <div className="account-collection" aria-busy={busy || undefined}>
       <VirtualTable
         ariaLabel={ariaLabel}
         columns={columns}

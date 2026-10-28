@@ -1053,17 +1053,19 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
   return (
     <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="collection"
       coverage={coverage} provenance={blockProvenance(block, "decoderNative")} actions={pager} wide>
+      {/* The collection is the body's own child, busy included: the card's
+        * narrow-pane and status-strip rules find it there, and a wrapper made
+        * the body a scroller that hid a one-row table under its header. */}
       {shown > 0 ? (
-        <div aria-busy={busy || undefined}>
-          <AccountCollection
-            ariaLabel={title}
-            page={{ offset, limit: shown, total, items }}
-            columns={columns}
-            rowKey={(row) => row.index}
-            emptyLabel={t("document.tableEmpty")}
-            frozenColumns={1}
-          />
-        </div>
+        <AccountCollection
+          ariaLabel={title}
+          page={{ offset, limit: shown, total, items }}
+          columns={columns}
+          rowKey={(row) => row.index}
+          emptyLabel={t("document.tableEmpty")}
+          busy={busy}
+          frozenColumns={1}
+        />
       ) : <p className="document-state" role="status">{t("document.tableEmpty")}</p>}
     </AccountCard>
   );

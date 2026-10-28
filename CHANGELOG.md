@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show a one-row Document table's row as soon as its page opens in a narrow
+  pane (ADR-0079):
+  - Since #514 a wrapper sat between the card's body and its collection, so
+    the narrow-pane rule no longer recognised the collection and made the
+    body a scroller. A one-row table then opened with its row hidden under
+    its header until the window was resized.
+  - The collection is the body's own child again and marks itself busy. A
+    test holds that shape and the stylesheet's rule together.
+
 - Nest Hudi's Outline and give its file layout pages (table-format alignment
   S4, revised D8):
   - Each family of window pages sits under one section row that opens its
