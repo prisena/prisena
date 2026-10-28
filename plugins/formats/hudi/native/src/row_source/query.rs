@@ -3,6 +3,7 @@
 use super::ranges::{ReadError, ReadState};
 use super::read_allocation::{ReadAllocation, allocation_quote};
 use super::scan::{self, Values};
+use crate::document::{SliceRequest, SliceWindow};
 use crate::{HudiAdapter, cow_capture};
 use arrow_schema::SchemaRef;
 use datafusion::catalog::streaming::StreamingTable;
@@ -283,9 +284,12 @@ fn schema(scope: &ReadAllocation<ReadState>) -> Result<Values, AdapterFailure> {
     first.ok_or_else(refusal)
 }
 
+/// A COW execution reads the selected members in `members`; a MOR one reads
+/// its whole candidate.
 fn make_factory(
     scope: ReadAllocation<ReadState>,
     values: Values,
+    members: std::ops::Range<usize>,
 ) -> impl Fn(
     usize,
     ScanCheckpoint,
@@ -312,6 +316,7 @@ fn make_factory(
             scan::start(
                 scope.clone(),
                 values.clone(),
+                members.clone(),
                 rows,
                 checkpoint,
                 working,
@@ -398,7 +403,7 @@ async fn final_validation(
 }
 fn declaration_quote<F, Maker>(_: Maker) -> Result<usize, FundingError>
 where
-    Maker: Fn(ReadAllocation<ReadState>, Values) -> F,
+    Maker: Fn(ReadAllocation<ReadState>, Values, std::ops::Range<usize>) -> F,
 {
     funded_task_source_declaration_bytes::<F>()
 }
@@ -495,7 +500,7 @@ pub(crate) fn bind(
     if original.window_id() != request.window_id || original.session_id() != session_id {
         return Err(AdapterFailure::new("queryAccountInvalid", "binding"));
     }
-    bind_inner(adapter, session_id, request, None).map(|bound| bound.table)
+    bind_inner(adapter, session_id, request, None, None).map(|bound| bound.table)
 }
 
 /// Original source binding plus its SAME admitted P for local encoder scopes.
@@ -503,22 +508,27 @@ pub(crate) fn bind(
 /// here constructs another account, Task, Session, source or runtime.
 pub(crate) struct LocalBinding {
     pub(crate) table: QueryTable,
+    /// A file slice's scope and annotation, paid from `original_planning`.
+    pub(crate) slice: Option<SliceWindow>,
     pub(crate) original_planning: QueryPlanningOwner,
 }
 
 /// Same source/policy constructor for the actual local LiveRead Job. The handle
 /// is borrowed only to install the existing original payment in its one unwind
 /// slot; no source/Job/Task/runtime is retained in that data-only payment.
+/// A `slice` reads one COW file slice's base file alone; every other check,
+/// Required verification and schema admission still covers the whole recipe.
 pub(crate) fn bind_local(
     adapter: &HudiAdapter,
     session_id: &str,
     request: QueryTableRequest<'_>,
     local: &LocalExecutionHandle,
+    slice: Option<SliceRequest>,
 ) -> Result<LocalBinding, AdapterFailure> {
     if request.query_job.is_some() {
         return Err(AdapterFailure::new("queryAccountInvalid", "local-binding"));
     }
-    bind_inner(adapter, session_id, request, Some(local))
+    bind_inner(adapter, session_id, request, Some(local), slice)
 }
 
 fn bind_inner(
@@ -526,6 +536,7 @@ fn bind_inner(
     session_id: &str,
     request: QueryTableRequest<'_>,
     local: Option<&LocalExecutionHandle>,
+    slice: Option<SliceRequest>,
 ) -> Result<LocalBinding, AdapterFailure> {
     let session = adapter
         .sessions
@@ -545,6 +556,10 @@ fn bind_inner(
         return Err(AdapterFailure::new("sourceChanged", "hudi-query-binding"));
     }
     let is_mor = session.mor.is_some();
+    // Only a COW recipe has file slices to read alone (D8's slice pages).
+    if is_mor && slice.is_some() {
+        return Err(AdapterFailure::new("hudiPreviewRefused", "slice-profile"));
+    }
     let limits = if is_mor {
         if session
             .mor
@@ -588,11 +603,14 @@ fn bind_inner(
         )?,
         None => 0,
     };
+    // A file slice's Preview also states its scope and annotation, paid from
+    // the same original P.
+    let slice_bytes = slice.map_or(0, |_| crate::document::slice_window_bytes());
     // The actual borrowed executing Arc supplies original P before metadata,
     // source controls or schema constructors. No replacement Task/runtime.
     let planning = QueryPlanningOwner::admit(
         request.task_context,
-        add(limits.planning_bytes, metadata_bytes)?,
+        add(add(limits.planning_bytes, metadata_bytes)?, slice_bytes)?,
     )
     .map_err(|_| refusal())?;
     // Pay the bounded caller category/subject copy before source/metadata work,
@@ -621,6 +639,24 @@ fn bind_inner(
             .retain_unwind_payment(payment.clone())
             .map_err(|_| AdapterFailure::new("hudiPreviewUnwindUnavailable", "local-account"))?;
     }
+    // A COW scan reads every selected member, or a slice's one. Its window is
+    // built from the frozen recipe before the Session moves into the reads.
+    let (members, slice) = match (&session.cow, slice) {
+        (cow_capture::CowScope::Frozen(recipe), Some(request)) => (
+            request.ordinal..request.ordinal.saturating_add(1),
+            Some(crate::document::slice_window(
+                recipe,
+                request,
+                &session.source_revision,
+                &planning,
+            )?),
+        ),
+        (cow_capture::CowScope::Frozen(recipe), None) => (0..recipe.selected_members.len(), None),
+        (cow_capture::CowScope::MetadataOnly { .. }, None) => (0..0, None),
+        (cow_capture::CowScope::MetadataOnly { .. }, Some(_)) => {
+            return Err(AdapterFailure::new("hudiPreviewRefused", "slice-profile"));
+        }
+    };
     let state = ReadState::new(
         session,
         request.context,
@@ -661,7 +697,7 @@ fn bind_inner(
         limits.working_bytes,
         planning.clone(),
         scope.get().reads.clone(),
-        make_factory(scope.clone(), values.clone()),
+        make_factory(scope.clone(), values.clone(), members),
     )
     .map_err(|_| refusal())?;
     let drain = source.drain.clone();
@@ -724,6 +760,7 @@ fn bind_inner(
             },
             guard,
         },
+        slice,
         original_planning: planning,
     })
 }

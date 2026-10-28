@@ -619,3 +619,30 @@ base origins):
   over the authentic latest deltacommit; the MOR rows gate needs the
   inventoried hudi-rs archive and was not run. Native acceptance is
   outstanding.
+
+## File-slice Preview — 2026-10-28
+
+S6d2 of the [table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
+(D16) gives each COW file slice page its own rows.
+
+- **Read.** The slice page holds a "Rows of this file slice" block and offers
+  "Preview data" before its footer action. The request names the slice,
+  `{ "slice": n }`, the recipe's selected base file `n`. Required
+  verification and schema admission still cover the whole recipe; the scan
+  then reads that one base file.
+- **Header.** The rows state the slice as their scope, by the slice page's
+  title. Every row is annotated with its base file (`baseFile`), whose one
+  target is the footer page the slice page also opens.
+- **Funding.** The binder adds the window's fixed bill to the Preview's
+  original P: one crumb, one annotation with at most 100 values, and the
+  footer descriptor. It builds them from the frozen recipe after admission.
+  The shared nested quote prices them in the encoding W (S6d1).
+- **Not covered.** D8 drew the slice tree over the COW evidence only, so MOR
+  has no slice pages. A MOR slice request refuses (`slice-profile`), and MOR
+  slice rows wait for MOR slice pages. The whole snapshot's rows state no
+  file annotation: the engine's plan keeps no row's member, so it is absent
+  rather than guessed.
+- **Checks.** Rust, Host, the spawned footer gate (now also reading a slice's
+  rows) on a branch-built `hudi-development` Worker, Bun and the Browser Mock
+  recording. The MOR refusal has no automated coverage: every MOR fixture
+  needs the inventoried hudi-rs archive. Native acceptance is outstanding.

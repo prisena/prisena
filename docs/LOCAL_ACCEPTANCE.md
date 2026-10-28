@@ -267,6 +267,19 @@ MOR tables:
   `sourceChanged`, and recover with a new Open;
 - open a metadata-only table and see no tables or column hints offered.
 
+### Hudi file-slice Preview (2026-10-28, not yet accepted)
+
+A COW file slice page's own rows (S6d2) came after the c0/f7 qualification.
+Rust, Host, spawned confined and Browser Mock checks cover them. A native run
+would, on a source-bound App/Worker pair and a disposable COW table:
+- open a file slice page and run its "Preview data": its base file's rows,
+  with the slice as their scope and a Base file column on every row;
+- open that column's link and land on the footer page the slice page's
+  "Parquet footer" action opens;
+- grow the base file, see the slice's Preview fail as `sourceChanged`, and
+  recover with a new Open;
+- check System/Light/Dark and the 400×270 window.
+
 ## Historical Hudi properties-only native workflow
 
 The intermediate selection is `build-configs/hudi-development.json`. Run the

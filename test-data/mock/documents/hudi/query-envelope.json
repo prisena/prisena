@@ -1,11 +1,11 @@
 {
-  "workerJobId": "job-10",
+  "workerJobId": "job-11",
   "payloadKind": "binary",
   "payloadBytes": 52237,
   "publishesSession": false,
   "queryRun": {
     "schemaVersion": "prisena-query-run-envelope-v3",
-    "runId": "job-10",
+    "runId": "job-11",
     "functionId": "hudi.query",
     "worker": {
       "workerGroupId": "prisena.plugin.hudi.v1",
@@ -18,7 +18,7 @@
         "profileId": "target.hudi.cow-held-v6.v1",
         "sha256": "ddce77df6601eba91fb1e96149d2be77604960c26175d95db7526a195fa5f20f"
       },
-      "revision": "revision-4bf17b275f4bae3ab759aa3e"
+      "revision": "revision-de963294a2a8ae0e2e362401"
     },
     "engine": {
       "engineId": "datafusion",

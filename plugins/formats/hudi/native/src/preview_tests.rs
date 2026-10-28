@@ -31,11 +31,20 @@ fn window_bounds_include_skip_and_keep_the_requested_limit_exact() {
 }
 #[test]
 fn private_request_is_closed_and_has_no_sql_or_source_override() {
-    assert!(serde_json::from_str::<Request>("{}").is_ok());
+    assert_eq!(serde_json::from_str::<Request>("{}").unwrap().slice, None);
+    assert_eq!(
+        serde_json::from_str::<Request>(r#"{"slice":3}"#)
+            .unwrap()
+            .slice,
+        Some(3)
+    );
     for source in [
         r#"{"sql":"select 1"}"#,
         r#"{"source":"/tmp/table"}"#,
         r#"{"limit":1}"#,
+        r#"{"slice":-1}"#,
+        r#"{"slice":"0"}"#,
+        r#"{"slice":0,"file":0}"#,
     ] {
         assert!(serde_json::from_str::<Request>(source).is_err());
     }

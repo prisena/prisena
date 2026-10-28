@@ -436,6 +436,18 @@ fn encoded_len(value: &DocumentPageResultV1) -> Result<usize, AdapterFailure> {
 /// A held base file's link to its footer, drawn at Open on the pages that
 /// list the file: `file` is its ordinal in the captured physical inventory.
 pub(super) fn link(file: usize, revision: &str) -> Result<Value, AdapterFailure> {
+    Ok(Value::icon_link(
+        NAVIGATION,
+        LinkTarget::DeferredPage {
+            page: Box::new(descriptor(file, revision)?),
+        },
+        NAVIGATION_ICON,
+    ))
+}
+
+/// The footer page of held base file `file`, as a [`link`] opens it and a
+/// slice's rows annotation names it.
+pub(super) fn descriptor(file: usize, revision: &str) -> Result<PageDescriptor, AdapterFailure> {
     let file = u32::try_from(file).map_err(|_| refused("link-file"))?;
     if revision.len() > MAX_REVISION_BYTES {
         return Err(refused("link-revision"));
@@ -449,29 +461,24 @@ pub(super) fn link(file: usize, revision: &str) -> Result<Value, AdapterFailure>
         revision,
     })
     .map_err(|_| refused("link-request"))?;
-    Ok(Value::icon_link(
-        NAVIGATION,
-        LinkTarget::DeferredPage {
-            page: Box::new(PageDescriptor {
-                id: format!(
-                    "hudi-held-data-{file}-file-rg-{}-col-{}-window-0",
-                    u32::MAX,
-                    u32::MAX
-                ),
-                title: NAVIGATION.to_owned(),
-                kind: Some(KIND.to_owned()),
-                icon: Some(NAVIGATION_ICON.to_owned()),
-                breadcrumbs: Vec::new(),
-                load: OperationRef::with_request(FUNCTION, request),
-            }),
-        },
-        NAVIGATION_ICON,
-    ))
+    Ok(PageDescriptor {
+        id: format!(
+            "hudi-held-data-{file}-file-rg-{}-col-{}-window-0",
+            u32::MAX,
+            u32::MAX
+        ),
+        title: NAVIGATION.to_owned(),
+        kind: Some(KIND.to_owned()),
+        icon: Some(NAVIGATION_ICON.to_owned()),
+        breadcrumbs: Vec::new(),
+        load: OperationRef::with_request(FUNCTION, request),
+    })
 }
 
 /// The Open's requested bytes for one [`link`]: its descriptor's Box, every
 /// String of the link and its descriptor, and its request map at the longest
-/// revision. The Document quotes add it once per held base file they link.
+/// revision. The Document quotes add it once per held base file they link;
+/// it also covers one [`descriptor`].
 pub(super) fn link_bytes() -> usize {
     size_of::<PageDescriptor>()
         + "hudi-held-data--file-rg--col--window-0".len()

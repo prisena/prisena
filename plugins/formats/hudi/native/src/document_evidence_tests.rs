@@ -6,7 +6,9 @@ use crate::cow_capture::{FrozenCowRecipe, PhysicalEvidence};
 use prisena_format_worker_runtime::{LocalSourceEntryKind, LocalSourceWitness};
 use prisena_hudi::cow_selection as cow;
 use prisena_model::document::OpenDocumentResultV1;
+use prisena_plugin_sdk::query_funding::QueryPlanningOwner;
 use std::cell::Cell;
+use std::sync::Arc;
 
 /// The Open's Revision, which each slice's footer link echoes.
 const REVISION: &str = "hudi-cow-recipe-sha256:projection-only";
@@ -141,10 +143,19 @@ fn original_seven_selections_project_declared_groups_slices_and_observed_invento
             assert!(page.load.is_none() && page.detail.is_none());
             assert!(page.blocks.len() <= 4);
             for block in &page.blocks {
-                assert!(!matches!(
-                    block,
-                    Block::Rows { .. } | Block::TreeTable { .. }
-                ));
+                assert!(!matches!(block, Block::TreeTable { .. }));
+                // Only a slice page offers rows, its own, read on an explicit
+                // action; Open reads none.
+                if let Block::Rows { operation, .. } = block {
+                    let ordinal = page
+                        .id
+                        .strip_prefix("cow-slice-")
+                        .expect("only a slice page offers rows");
+                    assert_eq!(
+                        operation.request,
+                        serde_json::json!({ "slice": ordinal.parse::<usize>().unwrap() })
+                    );
+                }
                 if let Block::Table { rows, .. } = block {
                     assert!(rows.len() <= WINDOW);
                 }
@@ -217,9 +228,15 @@ fn the_selected_groups_form_a_partition_group_slice_tree_with_their_own_pages() 
                         slice.title.as_str()
                     ]
                 );
-                // Its base file opens its Parquet footer, which the request
+                // It offers its own rows, the read its last block holds, and
+                // its base file opens its Parquet footer, which the request
                 // names by the file's inventory ordinal.
                 let [
+                    Value::Link {
+                        label: preview,
+                        target: LinkTarget::Rows { operation },
+                        ..
+                    },
                     Value::Link {
                         label,
                         target: LinkTarget::DeferredPage { page: footer },
@@ -227,8 +244,19 @@ fn the_selected_groups_form_a_partition_group_slice_tree_with_their_own_pages() 
                     },
                 ] = slice.actions.as_slice()
                 else {
-                    panic!("a slice page's one action opens its base file's footer");
+                    panic!("a slice page offers its rows, then opens its base file's footer");
                 };
+                let ordinal = slice.id.strip_prefix("cow-slice-").unwrap();
+                assert_eq!(preview, "Preview data");
+                assert_eq!(operation.function_id, "hudi.preview");
+                assert_eq!(
+                    operation.request,
+                    serde_json::json!({ "slice": ordinal.parse::<usize>().unwrap() })
+                );
+                assert!(matches!(
+                    slice.blocks.last(),
+                    Some(Block::Rows { operation: read, .. }) if read == operation
+                ));
                 assert_eq!(label, "Parquet footer");
                 assert_eq!(footer.load.function_id, "hudi.physical");
                 assert_eq!(footer.load.request["revision"], REVISION);
@@ -809,4 +837,152 @@ fn mor_capture_metadata_scope_does_not_offer_cow_catalog_facts_or_request_payloa
     assert!(document.pages[0].blocks.iter().any(|block| matches!(block,
         Block::KeyValues { rows, .. } if rows.iter().any(|row| matches!(&row.value,
             Value::Absent { reason } if reason.contains("MOR candidate catalogs are unavailable"))))));
+}
+
+/// An original P of the controls and `bytes` on a pool of exactly that.
+fn planning(
+    bytes: usize,
+) -> (
+    Arc<datafusion::execution::memory_pool::GreedyMemoryPool>,
+    QueryPlanningOwner,
+) {
+    use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+    use datafusion::prelude::{SessionConfig, SessionContext};
+    let p = QueryPlanningOwner::control_bytes().unwrap() + bytes;
+    let pool = Arc::new(datafusion::execution::memory_pool::GreedyMemoryPool::new(p));
+    let runtime = RuntimeEnvBuilder::new()
+        .with_memory_pool(pool.clone())
+        .build_arc()
+        .unwrap();
+    let context = SessionContext::new_with_config_rt(SessionConfig::new(), runtime);
+    let planning = QueryPlanningOwner::admit(&context.task_ctx(), p).unwrap();
+    (pool, planning)
+}
+
+#[test]
+fn a_slice_window_states_its_slice_and_base_file_within_its_price() {
+    use crate::document::{SliceRequest, slice_window, slice_window_bytes};
+    use datafusion::execution::memory_pool::MemoryPool;
+    for fixture in crate::cow_original_fixtures::ALL {
+        let scope = fixture_scope(fixture.input);
+        let CowScope::Frozen(recipe) = &scope else {
+            panic!("the fixture freezes a recipe")
+        };
+        for (ordinal, selected) in recipe.selection.selected().iter().enumerate() {
+            let (pool, planning) = planning(slice_window_bytes());
+            let request = SliceRequest { ordinal, rows: 100 };
+            let (window, peak, _) =
+                crate::test_alloc::measure(|| slice_window(recipe, request, REVISION, &planning));
+            let window = window.unwrap();
+            assert!(peak <= slice_window_bytes(), "{peak}");
+            // The scope is the slice page's title; every offered row names
+            // its base file, whose footer page the one target opens.
+            let [crumb] = window.scope.as_slice() else {
+                panic!("one crumb")
+            };
+            assert_eq!(crumb.label, slice_label(selected.instant.as_str(), ordinal));
+            assert_eq!(crumb.icon.as_deref(), Some(FILE_SLICE));
+            let [annotation] = window.annotations.as_slice() else {
+                panic!("one annotation")
+            };
+            let file = selected.physical_ordinal as u64;
+            assert_eq!(
+                (annotation.id.as_str(), annotation.label.as_str()),
+                ("baseFile", "Base file")
+            );
+            assert_eq!(annotation.values, vec![Some(file); 100]);
+            let [target] = annotation.targets.as_slice() else {
+                panic!("one target")
+            };
+            assert_eq!(target.value, file);
+            assert_eq!(
+                target.page,
+                crate::footer::descriptor(selected.physical_ordinal, REVISION).unwrap()
+            );
+            target.page.validate().unwrap();
+            drop(window);
+            assert_eq!(
+                pool.reserved(),
+                QueryPlanningOwner::control_bytes().unwrap() + slice_window_bytes()
+            );
+            drop(planning);
+            assert_eq!(pool.reserved(), 0);
+        }
+        // A missing slice, an empty or oversized window, and a P one byte
+        // short refuse before anything is built.
+        let selected = recipe.selection.selected().len();
+        let cases = [
+            (
+                SliceRequest {
+                    ordinal: selected,
+                    rows: 1,
+                },
+                slice_window_bytes(),
+                "slice-ordinal",
+            ),
+            (
+                SliceRequest {
+                    ordinal: 0,
+                    rows: 0,
+                },
+                slice_window_bytes(),
+                "slice-window",
+            ),
+            (
+                SliceRequest {
+                    ordinal: 0,
+                    rows: 101,
+                },
+                slice_window_bytes(),
+                "slice-window",
+            ),
+            (
+                SliceRequest {
+                    ordinal: 0,
+                    rows: 1,
+                },
+                slice_window_bytes() - 1,
+                "slice-window",
+            ),
+        ];
+        // An empty recipe has no slice to read at all.
+        let cases = if selected == 0 {
+            &cases[..1]
+        } else {
+            &cases[..]
+        };
+        for &(request, bytes, subject) in cases {
+            let (_pool, planning) = planning(bytes);
+            let (window, peak, _) =
+                crate::test_alloc::measure(|| slice_window(recipe, request, REVISION, &planning));
+            let Err(failure) = window else {
+                panic!("{request:?} refuses")
+            };
+            assert_eq!(failure.subject, subject);
+            assert!(peak <= 2 * 96, "only the failure's own text: {peak}");
+        }
+    }
+}
+
+#[test]
+fn a_slice_pages_rows_and_action_fit_their_price() {
+    let ((rows, action), peak, _) = crate::test_alloc::measure(|| {
+        (
+            super::super::slice::rows(127),
+            super::super::slice::action(127),
+        )
+    });
+    assert!(peak <= super::super::slice::page_bytes(), "{peak}");
+    let (
+        Block::Rows { operation, .. },
+        Value::Link {
+            target: LinkTarget::Rows { operation: read },
+            ..
+        },
+    ) = (&rows, &action)
+    else {
+        panic!("a rows block and its read")
+    };
+    assert_eq!(operation, read);
+    assert_eq!(operation.request, serde_json::json!({ "slice": 127 }));
 }

@@ -494,29 +494,39 @@ fn hudi_query_hints(open: &OpenDocumentResultV1, admitted: bool) -> Vec<String> 
     columns[5..].to_vec()
 }
 fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
-    let links = open
-        .document
-        .pages
-        .iter()
-        .flat_map(|page| &page.blocks)
-        .filter_map(|block| match block {
-            Block::Rows {
+    // The snapshot's read is `{}`; a COW file slice's names its ordinal, and
+    // only that slice's page holds it (S6d2).
+    let slice_read = |page: &Page| {
+        page.id
+            .strip_prefix("cow-slice-")
+            .map(|n| serde_json::json!({ "slice": n.parse::<usize>().unwrap() }))
+    };
+    let mut snapshot_reads = 0;
+    for page in &open.document.pages {
+        for block in &page.blocks {
+            let Block::Rows {
                 operation,
                 columns_hint,
                 ..
-            } => Some((operation, columns_hint)),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(links.len(), usize::from(nonempty_frozen));
-    for (operation, columns_hint) in links {
-        assert_eq!(operation.function_id, "hudi.preview");
-        assert_eq!(operation.request, serde_json::json!({}));
-        assert!(
-            columns_hint.is_none(),
-            "Open does not materialize a row schema"
-        );
+            } = block
+            else {
+                continue;
+            };
+            assert_eq!(operation.function_id, "hudi.preview");
+            assert!(
+                columns_hint.is_none(),
+                "Open does not materialize a row schema"
+            );
+            match slice_read(page) {
+                Some(request) => assert_eq!(operation.request, request),
+                None => {
+                    assert_eq!(operation.request, serde_json::json!({}));
+                    snapshot_reads += 1;
+                }
+            }
+        }
     }
+    assert_eq!(snapshot_reads, usize::from(nonempty_frozen));
     // The snapshot's rows are the landing page's, read by the Preview Tool,
     // and each page that offers them names that read on its subject bar.
     let landing = &open.document.pages[0];
@@ -530,20 +540,25 @@ fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
             .count(),
         usize::from(nonempty_frozen)
     );
+    let offers = |page: &Page, request: &serde_json::Value| {
+        page.actions.iter().any(|action| match action {
+            Value::Link {
+                label,
+                target: LinkTarget::Rows { operation },
+                ..
+            } => {
+                label == "Preview data"
+                    && operation.function_id == "hudi.preview"
+                    && operation.request == *request
+            }
+            _ => false,
+        })
+    };
     let offering = open
         .document
         .pages
         .iter()
-        .filter(|page| {
-            page.actions.iter().any(|action| match action {
-                Value::Link {
-                    label,
-                    target: LinkTarget::Rows { operation },
-                    ..
-                } => label == "Preview data" && operation.function_id == "hudi.preview",
-                _ => false,
-            })
-        })
+        .filter(|page| offers(page, &serde_json::json!({})))
         .map(|page| page.id.as_str())
         .collect::<Vec<_>>();
     let expected: &[&str] = if nonempty_frozen {
@@ -552,6 +567,12 @@ fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
         &[]
     };
     assert_eq!(offering, expected);
+    // Each slice page offers its own rows from its subject bar.
+    for page in &open.document.pages {
+        if let Some(request) = slice_read(page) {
+            assert!(offers(page, &request), "{}", page.id);
+        }
+    }
     // A nonempty frozen recipe's base files are the landing page's figure,
     // a way into the recipe that holds them.
     assert_eq!(
