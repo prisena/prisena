@@ -138,6 +138,8 @@ pub trait RetainedRows: Send + Sync + 'static {
 pub enum MetadataTableError {
     /// The name or the columns are not valid SQL declarations.
     Declaration,
+    /// A cell differs from its column, or the rows exceed a table's bounds.
+    Rows,
     /// The Query's planning P could not pay for the provider or its schema.
     Funding(FundingError),
 }
@@ -146,6 +148,7 @@ impl fmt::Display for MetadataTableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Declaration => f.write_str("a metadata table's declaration is invalid"),
+            Self::Rows => f.write_str("a metadata table's rows do not fit its columns"),
             Self::Funding(error) => error.fmt(f),
         }
     }
@@ -195,6 +198,23 @@ pub fn funded_metadata_table_bytes<R: RetainedRows>(
         add(schema_bytes(columns)?, arc_layout::<SchemaHold>()?)?,
         arc_layout::<FundedTable<R>>()?,
     )
+}
+
+/// The exact bytes one scan of `rows` pays at the Query's `batch_size`,
+/// projecting every column once: what a binder with an exact P adds for each
+/// scan it admits. A scan still pays its own quote when a plan makes it.
+pub fn metadata_scan_bytes<R: RetainedRows>(
+    rows: &R,
+    batch_size: usize,
+) -> std::result::Result<usize, MetadataTableError> {
+    quote(rows, batch_size, rows.columns().len())
+        .map(|quote| quote.bytes)
+        .map_err(|_| MetadataTableError::Rows)
+}
+
+/// The bytes [`combined_value_owner`] pays for `N` owners.
+pub fn combined_value_owner_bytes<const N: usize>() -> std::result::Result<usize, FundingError> {
+    arc_layout::<CombinedValues<N>>()
 }
 
 fn provider<R: RetainedRows>(
@@ -486,82 +506,89 @@ fn funded(value: std::result::Result<usize, FundingError>) -> Result<usize> {
     value.map_err(FundingError::execution_error)
 }
 
-impl<R: RetainedRows> FundedTable<R> {
-    /// Check one column's cells and measure them.
-    fn shape(&self, column: usize, spec: MetadataColumn, rows: usize) -> Result<Shape> {
-        let mut shape = Shape::EMPTY;
-        for row in 0..rows {
-            match (spec.kind, self.rows.cell(row, column)) {
-                (_, MetadataCell::Null) if spec.nullable => shape.nulls = true,
-                (MetadataKind::Utf8, MetadataCell::Utf8(text)) => {
-                    shape.text = shape.text.checked_add(text.len()).ok_or_else(mismatch)?;
-                }
-                (MetadataKind::UInt64, MetadataCell::UInt64(_))
-                | (MetadataKind::Int64, MetadataCell::Int64(_))
-                | (MetadataKind::Boolean, MetadataCell::Boolean(_))
-                | (MetadataKind::TimestampMillis, MetadataCell::TimestampMillis(_)) => {}
-                _ => return Err(mismatch()),
+/// Check one column's cells and measure them.
+fn shape<R: RetainedRows>(
+    lent: &R,
+    column: usize,
+    spec: MetadataColumn,
+    rows: usize,
+) -> Result<Shape> {
+    let mut shape = Shape::EMPTY;
+    for row in 0..rows {
+        match (spec.kind, lent.cell(row, column)) {
+            (_, MetadataCell::Null) if spec.nullable => shape.nulls = true,
+            (MetadataKind::Utf8, MetadataCell::Utf8(text)) => {
+                shape.text = shape.text.checked_add(text.len()).ok_or_else(mismatch)?;
             }
+            (MetadataKind::UInt64, MetadataCell::UInt64(_))
+            | (MetadataKind::Int64, MetadataCell::Int64(_))
+            | (MetadataKind::Boolean, MetadataCell::Boolean(_))
+            | (MetadataKind::TimestampMillis, MetadataCell::TimestampMillis(_)) => {}
+            _ => return Err(mismatch()),
         }
-        if spec.kind == MetadataKind::Utf8 && i32::try_from(shape.text).is_err() {
-            return Err(DataFusionError::Execution(
-                "a metadata table's text exceeds one Utf8 column".into(),
-            ));
-        }
-        Ok(shape)
     }
-
-    /// The exact bytes one scan builds, before it builds anything:
-    /// `projection` is the length of the projection the plan copies.
-    fn quote(&self, batch_size: usize, projection: usize) -> Result<Quote> {
-        let rows = self.rows.rows();
-        let columns = self.rows.columns();
-        if rows > MAX_ROWS || columns.len() > MAX_COLUMNS {
-            return Err(DataFusionError::Execution(
-                "a metadata table exceeds its row bound".into(),
-            ));
-        }
-        let mut quote = Quote {
-            bytes: 0,
-            buffers: 0,
-            shapes: [Shape::EMPTY; MAX_COLUMNS],
-        };
-        let (mut storage, mut arrays) = (0usize, 0usize);
-        for (index, spec) in columns.iter().enumerate() {
-            let shape = self.shape(index, *spec, rows)?;
-            quote.shapes[index] = shape;
-            quote.buffers = funded(add(quote.buffers, shape.buffers(spec.kind)))?;
-            storage = funded(add(storage, funded(shape.storage_bytes(spec.kind, rows))?))?;
-            arrays = funded(add(arrays, funded(array_bytes(spec.kind))?))?;
-        }
-        let column_vec = funded(mul(columns.len(), size_of::<ArrayRef>()))?;
-        let batch = funded(add(arrays, column_vec))?;
-        let slices = slice_count(rows, batch_size);
-        let parts = [
-            funded(arc_layout::<ScanStorage>())?,
-            storage,
-            funded(mul(quote.buffers, size_of::<Storage>()))?,
-            funded(mul(quote.buffers, funded(buffer_control_bytes())?))?,
-            batch,
-            // Each slice past the first has its own columns and arrays.
-            if slices > 1 {
-                funded(mul(slices, batch))?
-            } else {
-                0
-            },
-            funded(mul(slices, size_of::<RecordBatch>()))?,
-            funded(mul(projection, size_of::<usize>()))?,
-        ];
-        quote.bytes = parts
-            .into_iter()
-            .try_fold(0usize, |sum, part| funded(add(sum, part)))?;
-        Ok(quote)
+    if spec.kind == MetadataKind::Utf8 && i32::try_from(shape.text).is_err() {
+        return Err(DataFusionError::Execution(
+            "a metadata table's text exceeds one Utf8 column".into(),
+        ));
     }
+    Ok(shape)
+}
 
+/// The exact bytes one scan of `lent` builds, before it builds anything:
+/// `projection` is the length of the projection the plan copies.
+fn quote<R: RetainedRows>(lent: &R, batch_size: usize, projection: usize) -> Result<Quote> {
+    let batch_size = batch_size.max(1);
+    let rows = lent.rows();
+    let columns = lent.columns();
+    if rows > MAX_ROWS || columns.len() > MAX_COLUMNS {
+        return Err(DataFusionError::Execution(
+            "a metadata table exceeds its row bound".into(),
+        ));
+    }
+    let mut quote = Quote {
+        bytes: 0,
+        buffers: 0,
+        shapes: [Shape::EMPTY; MAX_COLUMNS],
+    };
+    let (mut storage, mut arrays) = (0usize, 0usize);
+    for (index, spec) in columns.iter().enumerate() {
+        let shape = shape(lent, index, *spec, rows)?;
+        quote.shapes[index] = shape;
+        quote.buffers = funded(add(quote.buffers, shape.buffers(spec.kind)))?;
+        storage = funded(add(storage, funded(shape.storage_bytes(spec.kind, rows))?))?;
+        arrays = funded(add(arrays, funded(array_bytes(spec.kind))?))?;
+    }
+    let column_vec = funded(mul(columns.len(), size_of::<ArrayRef>()))?;
+    let batch = funded(add(arrays, column_vec))?;
+    let slices = slice_count(rows, batch_size);
+    let parts = [
+        funded(arc_layout::<ScanStorage>())?,
+        storage,
+        funded(mul(quote.buffers, size_of::<Storage>()))?,
+        funded(mul(quote.buffers, funded(buffer_control_bytes())?))?,
+        batch,
+        // A sliced batch: every slice has its own columns and arrays, while
+        // the whole batch is still alive.
+        if slices > 1 {
+            funded(mul(slices, batch))?
+        } else {
+            0
+        },
+        funded(mul(slices, size_of::<RecordBatch>()))?,
+        funded(mul(projection, size_of::<usize>()))?,
+    ];
+    quote.bytes = parts
+        .into_iter()
+        .try_fold(0usize, |sum, part| funded(add(sum, part)))?;
+    Ok(quote)
+}
+
+impl<R: RetainedRows> FundedTable<R> {
     /// Pay for and build one scan's batch, in slices of `batch_size` rows.
     fn build(&self, batch_size: usize, projection: usize) -> Result<Vec<RecordBatch>> {
         let batch_size = batch_size.max(1);
-        let quote = self.quote(batch_size, projection)?;
+        let quote = quote(&self.rows, batch_size, projection)?;
         let payment = self
             .planning
             .reserve(quote.bytes)

@@ -1673,8 +1673,18 @@ instead (ADR-0234):
 
 Delta registers `files`, `tombstones` and `history` this way beside an
 admitted `data`: one row per active Add, Remove tombstone and captured JSON
-commit, with the readings the Files, Tombstones and History pages state. A
-Session with refused rows has no Query and states none.
+commit, with the readings the Files, Tombstones and History pages state.
+Paimon registers `snapshots`, `schemas`, `manifests` and `files`: the
+selected Snapshot, each captured schema, each manifest-list record and each
+active data-file declaration. A Session with refused rows has no Query and
+states none.
+
+A binder whose P is a policy ceiling, like Delta's, pays the tables from its
+headroom. A binder whose P is exact, like Paimon's, adds the tables' bill
+before admitting it: `funded_metadata_table_bytes` for each table,
+`metadata_scan_bytes` times the scans it admits (Paimon admits four of each
+table at the Query's batch size), `combined_value_owner_bytes`, and the
+guard that returns the combined owner.
 
 Database producers opt into `queryTableLayout: "schemaQualified"`. The generated
 Query callback then returns `QueryBinding::Schemas(QueryCatalog)` through

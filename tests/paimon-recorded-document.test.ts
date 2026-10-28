@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { decodeQueryRunPayload } from "../src/api/tabularPayload";
 import { validateWire } from "../src/api/wire";
 import { decodeDocumentPage, decodeOutlineListing } from "../src/formats/frontend/documentModel";
+import { documentQueryTableLabels } from "../src/queryCatalog";
 import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
 import type { DocumentOperationRef, DocumentPage, DocumentPageDescriptor, DocumentValue } from "../src/types";
 import { recordedDocument, recordedOverview, recordedRows } from "./documentFixtures";
@@ -61,7 +62,13 @@ test("real Paimon append Open defers every section to one retained projection", 
   });
   expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["paimon.preview", {}]]);
   expect(overview.queryColumns).toEqual(["id", "value"]);
-  expect(overview.queryTables ?? []).toEqual([]);
+  // A row-admitted Query also registers the retained recipe as SQL tables
+  // (ADR-0234), and completion offers them beside `data`.
+  expect(documentQueryTableLabels(overview)).toEqual(["data", "snapshots", "schemas", "manifests", "files"]);
+  expect(overview.queryTables?.find((table) => table.name === "files")?.columns).toEqual([
+    "entry", "kind", "file_name", "bucket", "level", "schema_id", "declared_records", "declared_bytes",
+    "min_sequence", "max_sequence", "creation_time", "declared_delete_records",
+  ]);
   expect(overview.document.outline.map((node) => node.pageId ?? node.deferredPage?.id)).toEqual([
     "overview", "paimon-schema", "paimon-snapshot", "paimon-manifests", "paimon-files", "paimon-index", "paimon-raw",
   ]);

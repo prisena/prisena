@@ -492,3 +492,31 @@ The [footer ledger](../plugins/formats/paimon/native/FOOTER_INSPECTION.md)
 owns its request, funding, refusals and checks. Rust, Host, conformance and
 spawned confined checks pass on a branch-built `paimon-development` Worker.
 Native acceptance is outstanding; the 4719 record does not cover this Function.
+
+## SQL metadata tables — 2026-10-28
+
+S6b of the [table Document alignment](TABLE_DOCUMENT_ALIGNMENT_PLAN.md)
+(ADR-0234) registers four tables beside `data` when the Open admits append or
+PK rows:
+
+| Table | One row per | Columns |
+| --- | --- | --- |
+| `snapshots` | the selected Snapshot (none before the first commit) | ids, version, commit kind, user, identifier and time, next row ID, watermark, the three manifest lists and the index manifest |
+| `schemas` | captured schema, the selected one first | ids, version, field, partition-key, primary-key and option counts, comment, schema time |
+| `manifests` | manifest-list record, in the Manifests page's order | list role, file name, declared bytes, added and deleted files, schema ID, whether its body was captured |
+| `files` | active data-file declaration, in the Data files page's order | manifest entry ordinal, kind, file name, bucket, level, schema ID, declared records (`NULL` for Paimon's −1), declared bytes, sequence bounds, creation time, declared delete records |
+
+- **Sources.** Rows are read from the retained inspection, with no source
+  read. Record totals stay out (D2). Partition values are not columns: the
+  static column lists cannot follow each table's partition keys.
+- **Retention.** Open states the tables in `query_tables`. Paimon keeps its
+  overview in the Session, so these names are retained, and the overview
+  audit now counts them exactly; a database catalog is still refused.
+- **Funding.** The Query's P is exact, so the binder adds the tables' bill to
+  it: each provider and schema, four full scans of each table at the Query's
+  batch size (`metadata_scan_bytes`), the value owner that joins their
+  schemas to `data`'s, and a guard wrapper that returns it. A statement that
+  needs more than that P holds refuses the scan.
+- **Checks.** Rust, Host and spawned confined checks pass on a branch-built
+  `paimon-development` Worker. Native acceptance is outstanding; the 4719
+  record predates the tables.

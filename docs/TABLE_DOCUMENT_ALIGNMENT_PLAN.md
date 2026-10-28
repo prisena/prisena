@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a implemented, S6b–S6e open |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b implemented, S6c–S6e open |
 
 ## Per-format targets (S1 and S3)
 
@@ -415,3 +415,17 @@ Open states no `query_columns` for Hudi.
     `plugin-delta,query` 102/0, `delta-development` 239/0 and all-plugin
     420/0 and 421/0 selections, strict Clippy, the spawned confined gate,
     Bun 2456/0, and the Browser Mock completing the tables and their columns.
+- 2026-10-28: S6a merged as #876. S6b implemented: Paimon's tables.
+  - A row-admitted Query registers `snapshots`, `schemas`, `manifests` and
+    `files`, and Open states them. Partition values are not columns: the
+    static column lists cannot follow each table's partition keys. Record
+    totals stay out (D2).
+  - Paimon's Query P is exact, so the binder adds the tables' bill: each
+    provider and schema, four full scans of each table at the Query's batch
+    size, the combined value owner and a guard wrapper that returns it. The
+    SDK gains `metadata_scan_bytes` and `combined_value_owner_bytes` for it.
+  - Paimon keeps its Open overview in the Session, so the stated table names
+    are retained; its overview audit now counts them instead of refusing them.
+  - Checks: SDK, Paimon plugin in both feature modes, the Worker's Paimon,
+    `paimon-development` and all-plugin selections, both spawned confined
+    gates on a branch-built Worker, Bun and the Browser Mock recording.

@@ -284,7 +284,14 @@ fn paimon_real_jobs_capture_metadata_and_advertise_finite_append_queries() {
         let (session, open) = open(&hosted, &source, profile).unwrap();
         assert_eq!(open.overview.file_size, None);
         assert_eq!(open.overview.modified_at, None);
-        assert!(open.overview.query_tables.is_empty());
+        assert_eq!(
+            open.overview
+                .query_tables
+                .iter()
+                .map(|table| table.name.as_str())
+                .collect::<Vec<_>>(),
+            ["snapshots", "schemas", "manifests", "files"]
+        );
         assert_eq!(open.overview.query_columns, ["id", "value"]);
         assert_paimon_preview_functions(&hosted);
         let overview = projected(&hosted, &session, json!({}));

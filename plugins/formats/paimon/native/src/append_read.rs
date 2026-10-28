@@ -53,6 +53,7 @@ use prisena_plugin_sdk::local_table::query_reads::{
     ExecutionTableReads, QueryReadLimits, QueryTableReads, TableReadClass, TableReadError,
     TableReadRefusal,
 };
+use prisena_plugin_sdk::metadata_table::combined_value_owner;
 use prisena_plugin_sdk::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner, WorkingLease,
 };
@@ -482,19 +483,74 @@ pub(super) fn private_pk_quotes(session: &PaimonSession) -> Result<(usize, usize
 /// Root must have authenticated the Session owner/current delegated source.
 /// No capability is enabled here. The exact current input/bindings are audited
 /// under P before schemas/providers/read controls are constructed.
+///
+/// The same exact P also admits the metadata tables' bill (ADR-0234): their
+/// providers and schemas, a few full scans of each at the Query's batch
+/// size, and the guard that returns their schemas with `data`'s values.
 pub(super) fn bind(
     session: Arc<CoveredSession<PaimonSession>>,
     request: QueryTableRequest<'_>,
 ) -> Result<QueryTable, AdapterFailure> {
-    bind_with_planning(session, request, 0, |_| Ok(())).map(|binding| {
-        let AppendBinding {
-            source,
-            table,
-            preparation: (),
-        } = binding;
-        drop(source);
-        table
-    })
+    let metadata_bytes = super::metadata_tables::planning_bytes(
+        &session,
+        request.task_context.session_config().batch_size(),
+        arc_bytes::<MetadataGuard>()?,
+    )?;
+    let tables_session = Arc::clone(&session);
+    let binding = bind_with_planning(session, request, metadata_bytes, |planning| {
+        let tables = super::metadata_tables::bind(&tables_session, planning)?;
+        Ok((tables, planning.clone()))
+    })?;
+    drop(tables_session);
+    let AppendBinding {
+        source,
+        mut table,
+        preparation: (metadata, planning),
+    } = binding;
+    drop(source);
+    let data = table
+        .guard
+        .retained_value_owner()
+        .ok_or_else(|| framework("paimonQueryLifecycle"))?;
+    let [snapshots, schemas, manifests, files] = metadata.values;
+    let values = combined_value_owner([data, snapshots, schemas, manifests, files], &planning)
+        .map_err(funding)?;
+    let payment = planning
+        .reserve(arc_bytes::<MetadataGuard>()?)
+        .map_err(funding)?;
+    table.guard = Arc::new(MetadataGuard {
+        inner: table.guard,
+        values,
+        _vector: metadata.vector,
+        _payment: payment,
+    });
+    table.metadata = metadata.tables;
+    Ok(table)
+}
+
+/// The Query guard with the metadata tables' schemas joined to `data`'s
+/// values, so a result that keeps either stays paid through encoding.
+struct MetadataGuard {
+    inner: Arc<dyn QueryTableGuard>,
+    values: RetainedValueOwner,
+    // The tables' vector, which the Query drops with its providers first.
+    _vector: PlanningLease,
+    // Last: this guard's own storage drops before its payment.
+    _payment: PlanningLease,
+}
+impl QueryTableGuard for MetadataGuard {
+    fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
+        Some(self.values.clone())
+    }
+    fn request_stop(&self) {
+        self.inner.request_stop();
+    }
+    fn validate_after_execution(&self) -> GuardFuture<'_> {
+        self.inner.validate_after_execution()
+    }
+    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+        self.inner.explain_failure(code, subject)
+    }
 }
 
 /// The SAME funded declaration supplies Query and a future Preview stream.
