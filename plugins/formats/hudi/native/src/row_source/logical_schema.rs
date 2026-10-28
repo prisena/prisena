@@ -13,7 +13,8 @@ use prisena_hudi::cow_selection::SchemaSource;
 use prisena_json::{self as json, JsonError, JsonLimits, Kind};
 use prisena_parquet_admission::physical::PhysicalControl;
 
-const META: [&str; 5] = [
+/// Hudi's stored meta columns, first in every row when populated.
+pub(crate) const META: [&str; 5] = [
     "_hoodie_commit_time",
     "_hoodie_commit_seqno",
     "_hoodie_record_key",

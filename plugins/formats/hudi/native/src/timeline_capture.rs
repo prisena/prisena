@@ -75,6 +75,16 @@ fn limits() -> TimelineLimits {
     }
 }
 
+/// One retained entry's name declaration, re-read without allocating under
+/// the admitted profile and limits; `None` without a captured profile.
+pub(super) fn declaration<'a>(
+    timeline: &ActiveTimeline,
+    entry: &'a Entry,
+) -> Option<TimelineNameDeclaration<'a>> {
+    prisena_hudi::timeline::timeline_name_declaration(timeline.profile?, &entry.name, &limits())
+        .ok()
+}
+
 pub(super) fn view<'a>(
     timeline: &'a ActiveTimeline,
     mut check: impl FnMut() -> Result<(), AdapterFailure>,

@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query a row-admitted Hudi table's capture as SQL, and complete its columns
+  (table-format alignment S6c, ADR-0234). Beside `data`, a Hudi Query now
+  registers `timeline`, `properties` and `files`: each active timeline
+  member with its declared times, action and state, each `hoodie.properties`
+  occurrence, and each held base (or MOR log) file. They are read from what
+  the Open retained. Open states them, and when the `_hoodie_` meta columns
+  are stored it now also offers `data`'s columns for completion: those five,
+  then the declared schema's top-level fields.
+
 - Query a row-admitted Paimon table's recipe as SQL (table-format alignment
   S6b, ADR-0234). Beside `data`, a Paimon Query now registers `snapshots`,
   `schemas`, `manifests` and `files`: the selected Snapshot, each captured

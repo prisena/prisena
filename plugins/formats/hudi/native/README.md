@@ -223,7 +223,12 @@ component contributions to original ledgers, not independent replacement pools,
 an all-engine allocation proof or an RSS bound. Refusal can occur before a
 population/window ceiling is reached.
 
-Query uses the ordinary read-only SQL/Run path and one `data` binding. Preview's
+Query uses the ordinary read-only SQL/Run path and one `data` binding, beside
+which a row-admitted Query registers the `timeline`, `properties` and `files`
+metadata tables (`src/metadata_tables.rs`, ADR-0234); Open states them and,
+when the meta columns are stored, `data`'s column hints. The
+[plan](../../../../docs/HUDI_PLUGIN_PLAN.md#sql-metadata-tables-and-column-hints--2026-10-28)
+states their columns and bill. Preview's
 closed private request is `{}` inside the standard offset/limit envelope.
 `hudi.preview.v1` selects Some (the later held footer read `hudi.physical.v1`
 shares it; see [its ledger](FOOTER_INSPECTION.md)); it authenticates the actual local context and

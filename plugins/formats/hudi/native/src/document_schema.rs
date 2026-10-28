@@ -104,7 +104,9 @@ fn tree_validation_quote() -> Result<usize, AdapterFailure> {
 /// The common bounded encoder is separately quoted once for the WHOLE result.
 /// Existing properties/timeline/COW model and SDK source/error owners remain
 /// their actual original components, not credit or authority from this quote.
-pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
+/// The parse of the chosen declaration: its metadata Index or MOR
+/// declarations, and the decoded strict arena.
+fn parse_quote() -> Result<(usize, usize), AdapterFailure> {
     let n = timeline_capture::MAX_PAYLOAD_BYTES;
     let source = commit_mor::storage_quote::<Infallible>(n, &declaration_limits())
         .map_err(|_| limited("schema-metadata-quote"))?
@@ -121,6 +123,10 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
             .peak_requested_bytes,
         n,
     )?;
+    Ok((source, arena))
+}
+pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
+    let (source, arena) = parse_quote()?;
     let rows = slots::<TreeTableRow>(cow_schema::MAX_NODES)?;
     let cells = slots::<Value>(cow_schema::MAX_NODES * COLUMNS)?;
     // Names in the arena total <=MAX_NAME_BYTES. Field and definition columns
@@ -727,6 +733,142 @@ fn from_mor<C: FnMut() -> Result<(), AdapterFailure>>(
             meter,
         ),
     }
+}
+
+/// What [`top_level_names`] requests: the same parse as the schema page and
+/// at most every field's name, owned.
+pub(crate) fn names_working_quote() -> Result<u64, AdapterFailure> {
+    let (source, arena) = parse_quote()?;
+    let names = add(
+        slots::<String>(cow_schema::MAX_FIELDS)?,
+        cow_schema::MAX_NAME_BYTES,
+    )?;
+    u64::try_from(add(add(source, arena)?, names)?).map_err(|_| limited("schema-arithmetic"))
+}
+
+/// The declared schema's top-level field names, in declared order, for the
+/// Open's Query column hints (D15): the declaration the schema page reads,
+/// parsed again under [`names_working_quote`]. Empty when no schema is
+/// available or its root is not a record.
+pub(crate) fn top_level_names<'a>(
+    cow: &CowScope,
+    mor: Option<&FrozenMorCandidate>,
+    timeline: &ActiveTimeline,
+    mut payload: impl FnMut(TableMemberId) -> Result<&'a [u8], AdapterFailure>,
+    mut check: impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<Vec<String>, AdapterFailure> {
+    let selected = choose(cow, mor, timeline, &mut check)?;
+    let ordinal = match selected {
+        Selected::Cow(span) => span.active_ordinal,
+        Selected::Mor(n) => n,
+        Selected::CowAbsent(_) | Selected::Unavailable(_) => return Ok(Vec::new()),
+    };
+    let entry = timeline
+        .entries
+        .get(ordinal)
+        .ok_or_else(|| mismatch("schema-source-ordinal"))?;
+    if !entry.canonical || !entry.completed || entry.kind != LocalSourceEntryKind::File {
+        return Err(mismatch("schema-source-state"));
+    }
+    let bytes = payload(
+        entry
+            .payload
+            .ok_or_else(|| mismatch("schema-source-payload"))?,
+    )?;
+    if bytes.len() > timeline_capture::MAX_PAYLOAD_BYTES {
+        return Err(limited("schema-source-bytes"));
+    }
+    match selected {
+        Selected::Cow(span) => cow_names(bytes, span, &mut check),
+        _ => mor_names(
+            bytes,
+            &mor.ok_or_else(|| mismatch("schema-mor-candidate"))?
+                .latest_completed,
+            &mut check,
+        ),
+    }
+}
+/// A COW commit's declared top-level names, from its schema string token.
+fn cow_names(
+    bytes: &[u8],
+    span: TextRange,
+    check: &mut impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<Vec<String>, AdapterFailure> {
+    let encoded = bytes
+        .get(span.start..span.end)
+        .ok_or_else(|| mismatch("schema-source-span"))?;
+    json::index_storage_quote::<AdapterFailure>(encoded.len(), &token_limits())
+        .map_err(json_failure)?;
+    let index = json::index(encoded, &token_limits(), &mut *check).map_err(json_failure)?;
+    let text = index
+        .text(0)
+        .filter(|_| index.node(0).kind == Kind::String)
+        .ok_or_else(|| mismatch("schema-source-token"))?;
+    if text.decoded_len() != span.decoded_len {
+        return Err(mismatch("schema-source-decoded-length"));
+    }
+    match inspect(text, check)? {
+        Interpretation::Available(schema) => field_names(&schema),
+        Interpretation::Unavailable { .. } => Ok(Vec::new()),
+    }
+}
+/// A MOR commit's declared top-level names, from its decoded declarations.
+fn mor_names(
+    bytes: &[u8],
+    latest: &str,
+    check: &mut impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<Vec<String>, AdapterFailure> {
+    let limits = declaration_limits();
+    commit_mor::storage_quote::<AdapterFailure>(bytes.len(), &limits).map_err(commit_failure)?;
+    let declared =
+        commit_mor::decode(bytes, latest, limits, &mut *check).map_err(commit_failure)?;
+    let commit_mor::Declaration::Value { value, .. } = declared.schema_json else {
+        return Ok(Vec::new());
+    };
+    match inspect(value, check)? {
+        Interpretation::Available(schema) => field_names(&schema),
+        Interpretation::Unavailable { .. } => Ok(Vec::new()),
+    }
+}
+/// The root record's direct children in the pre-order arena: each field's
+/// subtree ends where its `next` begins.
+fn field_names(schema: &OwnedSchema) -> Result<Vec<String>, AdapterFailure> {
+    let nodes = schema.nodes();
+    let Some(root) = nodes.first() else {
+        return Ok(Vec::new());
+    };
+    if root.kind() != PureNodeKind::Record || root.child().is_none() {
+        return Ok(Vec::new());
+    }
+    let end = root.next().min(nodes.len());
+    let mut fields = 0;
+    let mut n = 1;
+    while n < end {
+        let next = nodes[n].next();
+        if next <= n {
+            return Err(mismatch("schema-arena-shape"));
+        }
+        fields += 1;
+        n = next;
+    }
+    if fields > cow_schema::MAX_FIELDS {
+        return Err(limited("schema-fields"));
+    }
+    let mut names = reserve::<String>(fields)?;
+    let mut n = 1;
+    while n < end {
+        let name = schema
+            .field_name(n)
+            .ok_or_else(|| mismatch("schema-field-name"))?;
+        let mut owned = String::new();
+        owned
+            .try_reserve_exact(name.len())
+            .map_err(|_| limited("schema-name-allocation"))?;
+        owned.push_str(name);
+        names.push(owned);
+        n = nodes[n].next();
+    }
+    Ok(names)
 }
 
 fn commit_failure(e: commit::Error<AdapterFailure>) -> AdapterFailure {

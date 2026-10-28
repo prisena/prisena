@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { decodeQueryRunPayload } from "../src/api/tabularPayload";
 import { validateWire } from "../src/api/wire";
 import { decodeDocumentPage, hexBytes } from "../src/formats/frontend/documentModel";
+import { documentQueryTableLabels } from "../src/queryCatalog";
 import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
 import type { DocumentOperationRef, DocumentPage, DocumentPageDescriptor, DocumentValue } from "../src/types";
 import { recordedDocument, recordedOverview, recordedRows } from "./documentFixtures";
@@ -76,7 +77,14 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
   expect(new Set(recording.index.projections.map((read) => read.functionId))).toEqual(new Set(["hudi.physical"]));
   expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["hudi.preview", {}]]);
   expect(recording.index.query?.sql).toContain("FROM data ORDER BY id");
-  expect(overview.queryTables ?? []).toEqual([]);
+  // A row-admitted Query also registers the retained capture as SQL tables
+  // (ADR-0234), and completion offers them and `data`'s columns: the stored
+  // meta columns, then the declared ones (D15).
+  expect(documentQueryTableLabels(overview)).toEqual(["data", "timeline", "properties", "files"]);
+  expect(overview.queryColumns?.slice(0, 6)).toEqual([
+    "_hoodie_commit_time", "_hoodie_commit_seqno", "_hoodie_record_key", "_hoodie_partition_path",
+    "_hoodie_file_name", "id",
+  ]);
   expect(overview.warnings.join(" ")).toContain("Frozen v6 COW base-member recipe");
   for (const entry of overview.document.pages) {
     expect(entry.load).toBeUndefined();

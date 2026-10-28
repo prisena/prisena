@@ -7,6 +7,7 @@
 //! qualification remains required; this source is not an accepted result.
 mod failure;
 mod logical_schema;
+pub(crate) use logical_schema::META;
 mod policy;
 mod query;
 mod ranges;

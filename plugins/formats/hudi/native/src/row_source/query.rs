@@ -23,6 +23,7 @@ use prisena_plugin_sdk::local_table::query_reads::{
     QueryReadLimits, QueryTableReads, QuiescentTableReads, ReadByteAxis, TableReadError,
     TableReadRefusal,
 };
+use prisena_plugin_sdk::metadata_table::combined_value_owner;
 use prisena_plugin_sdk::query_funding::{
     FundingError, PlanningLease, QueryPlanningOwner, QueryWorkingOwner,
 };
@@ -192,7 +193,11 @@ struct Guard {
     validation: Mutex<Option<GuardFuture<'static>>>,
     scope: ReadAllocation<ReadState>,
     drain: SourceDrain,
-    values: Values,
+    // Data's values (for a Query joined with the metadata tables' schemas):
+    // the same original allocation, dropped in the same place.
+    value_owner: RetainedValueOwner,
+    // The metadata tables' vector, which the Query drops with its providers.
+    _metadata_vector: Option<PlanningLease>,
     _provider_payment: Arc<ProviderPayment>,
     _original: PlanningLease,
     _failure_copy: PlanningLease,
@@ -203,7 +208,7 @@ impl QueryTableGuard for Guard {
         self.scope.get().stop();
     }
     fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
-        Some(RetainedValueOwner::from_arc(self.values.clone()))
+        Some(self.value_owner.clone())
     }
     fn validate_after_execution(&self) -> GuardFuture<'_> {
         if let Ok(mut slot) = self.validation.lock()
@@ -572,10 +577,24 @@ fn bind_inner(
     }
     .map_err(|_| AdapterFailure::new("hudiQueryBudgetExceeded", "native-policy"))?;
     request.context.authorize_read_attempt()?;
+    // An ordinary Query also registers the retained capture as SQL tables
+    // beside `data` (ADR-0234); the local Preview binding has none. Their bill
+    // joins the same original P.
+    let tables_session = local.is_none().then(|| Arc::clone(&session));
+    let metadata_bytes = match &tables_session {
+        Some(session) => crate::metadata_tables::planning_bytes(
+            session,
+            request.task_context.session_config().batch_size(),
+        )?,
+        None => 0,
+    };
     // The actual borrowed executing Arc supplies original P before metadata,
     // source controls or schema constructors. No replacement Task/runtime.
-    let planning = QueryPlanningOwner::admit(request.task_context, limits.planning_bytes)
-        .map_err(|_| refusal())?;
+    let planning = QueryPlanningOwner::admit(
+        request.task_context,
+        add(limits.planning_bytes, metadata_bytes)?,
+    )
+    .map_err(|_| refusal())?;
     // Pay the bounded caller category/subject copy before source/metadata work,
     // not only after successful planning. Wire/framework error delivery keeps
     // its existing separate ownership; this is the native construction scope.
@@ -668,11 +687,24 @@ fn bind_inner(
     );
     let validation = Mutex::new(Some(validation));
     drop(validation.lock().map_err(|_| refusal())?);
+    let data_values = RetainedValueOwner::from_arc(values.clone());
+    let (value_owner, metadata, metadata_vector) = match &tables_session {
+        Some(session) => {
+            let tables = crate::metadata_tables::bind(session, &planning)?;
+            let [timeline, properties, files] = tables.values;
+            let owner = combined_value_owner([data_values, timeline, properties, files], &planning)
+                .map_err(|_| refusal())?;
+            (owner, tables.tables, Some(tables.vector))
+        }
+        None => (data_values, Vec::new(), None),
+    };
+    drop(tables_session);
     let guard = Arc::new(Guard {
         validation,
         scope,
         drain,
-        values,
+        value_owner,
+        _metadata_vector: metadata_vector,
         _provider_payment: payment,
         _original: guard_permit,
         _failure_copy: failure_copy,
@@ -682,7 +714,7 @@ fn bind_inner(
     Ok(LocalBinding {
         table: QueryTable {
             provider,
-            metadata: Vec::new(),
+            metadata,
             source_revision,
             revision_id,
             binding_profile_id: if is_mor {

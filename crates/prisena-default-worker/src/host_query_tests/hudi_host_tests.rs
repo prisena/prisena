@@ -459,6 +459,40 @@ fn hudi_row_operation_catalog(hosted: &HostedPlugin) {
 
 // Open publishes a lazy row operation only for a nonempty Frozen recipe; it
 // does not read Parquet/schema values or claim a row population in this block.
+/// The Query hints a Hudi Open states (ADR-0234, D15): the three metadata
+/// tables only beside admitted rows, and column hints only then, the five
+/// stored meta columns first. Returns the declared columns after them.
+fn hudi_query_hints(open: &OpenDocumentResultV1, admitted: bool) -> Vec<String> {
+    let tables = open
+        .overview
+        .query_tables
+        .iter()
+        .map(|table| table.name.as_str())
+        .collect::<Vec<_>>();
+    let columns = &open.overview.query_columns;
+    if !admitted {
+        assert!(
+            tables.is_empty() && columns.is_empty(),
+            "{tables:?} {columns:?}"
+        );
+        return Vec::new();
+    }
+    assert_eq!(tables, ["timeline", "properties", "files"]);
+    if columns.is_empty() {
+        return Vec::new();
+    }
+    assert_eq!(
+        columns[..5],
+        [
+            "_hoodie_commit_time",
+            "_hoodie_commit_seqno",
+            "_hoodie_record_key",
+            "_hoodie_partition_path",
+            "_hoodie_file_name"
+        ]
+    );
+    columns[5..].to_vec()
+}
 fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
     let links = open
         .document

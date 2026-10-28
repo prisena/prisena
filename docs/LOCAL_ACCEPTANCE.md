@@ -250,6 +250,23 @@ App/Worker pair and disposable COW and MOR tables:
   recover with a new Open;
 - check System/Light/Dark and the 400×270 window.
 
+### Hudi SQL metadata tables (2026-10-28, not yet accepted)
+
+`timeline`, `properties` and `files` (ADR-0234) and Hudi's Query column hints
+came after the c0/f7 qualification. Rust, Host and Browser Mock checks cover
+them, and the spawned footer gate queries them on a branch-built Worker. A
+native run would, on a source-bound App/Worker pair and disposable COW and
+MOR tables:
+- check that SQL completion offers the three tables, and `data`'s columns
+  with the `_hoodie_` columns first;
+- compare `timeline`, `properties` and `files` with the timeline, properties
+  and recipe (or MOR association) pages;
+- join `data` with `files`, and check that closing the Run leaves the Workers
+  idle;
+- grow a held base file, see a statement over `properties` alone fail as
+  `sourceChanged`, and recover with a new Open;
+- open a metadata-only table and see no tables or column hints offered.
+
 ## Historical Hudi properties-only native workflow
 
 The intermediate selection is `build-configs/hudi-development.json`. Run the

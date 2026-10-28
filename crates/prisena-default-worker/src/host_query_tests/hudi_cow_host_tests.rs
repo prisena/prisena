@@ -64,7 +64,7 @@ fn recipe(open: &OpenDocumentResultV1, instant: &str, path: &str) {
             && page.load.function_id == "hudi.physical"
             && page.load.request["revision"] == open.overview.source_revision
     ));
-    assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
+    hudi_query_hints(open, true);
     hudi_preview_links(open, true);
     assert!(matches!(
         fact(page(open, "overview"), "Snapshot"),
@@ -298,9 +298,7 @@ fn hudi_cow_official_archive_held_recipes() {
                 .map(|v| v.as_str().unwrap())
                 .collect::<Vec<_>>()
         );
-        assert!(
-            captured.overview.query_columns.is_empty() && captured.overview.query_tables.is_empty()
-        );
+        hudi_query_hints(&captured, !expected.is_empty());
         hudi_preview_links(&captured, !expected.is_empty());
         release(&h, &id);
     }

@@ -39,6 +39,7 @@ mod document;
 #[cfg(test)]
 mod drop_observers;
 mod footer;
+mod metadata_tables;
 mod preview;
 mod row_source;
 mod source_capture;
@@ -101,6 +102,63 @@ pub(crate) struct HudiAdapter {
     sessions: SessionStore<CoveredSession<HudiSession>>,
     #[cfg(feature = "test-support")]
     observer: Option<Arc<dyn Fn(cow_capture::CaptureStage) + Send + Sync>>,
+}
+
+fn hints_failure() -> AdapterFailure {
+    failure(
+        "hudiBudgetExceeded",
+        "Query hints exceed their Open allowance",
+    )
+}
+
+/// What Open's Query hints request: the stated tables, the declared schema's
+/// parse and names, and the hint vector with the meta columns' copies.
+fn query_hints_quote() -> Result<u64, AdapterFailure> {
+    let meta = row_source::META
+        .iter()
+        .map(|name| name.len())
+        .sum::<usize>();
+    metadata_tables::describe_all_bytes()
+        .and_then(|tables| {
+            let slots = (row_source::META.len() + prisena_hudi::cow_schema::MAX_FIELDS)
+                .checked_mul(size_of::<String>())?;
+            tables.checked_add(slots)?.checked_add(meta)
+        })
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .and_then(|bytes| bytes.checked_add(document::schema_names_working_quote().ok()?))
+        .ok_or_else(hints_failure)
+}
+
+/// Whether `data` holds Hudi's meta columns: a MOR candidate, or
+/// `hoodie.populate.meta.fields` absent or true (D15).
+fn meta_stored(inspection: &PropertiesInspection, mor: bool) -> bool {
+    mor || matches!(
+        inspection.get("hoodie.populate.meta.fields"),
+        None | Some("true")
+    )
+}
+
+/// The stored meta columns, then each declared top-level name a column hint
+/// can carry, once each.
+fn query_columns(declared: Vec<String>) -> Result<Vec<String>, AdapterFailure> {
+    let mut columns = Vec::new();
+    columns
+        .try_reserve_exact(row_source::META.len() + declared.len())
+        .map_err(|_| hints_failure())?;
+    for name in row_source::META {
+        columns.push(name.to_owned());
+    }
+    for name in declared {
+        if name.is_empty()
+            || name.len() > prisena_model::document::MAX_LABEL_BYTES
+            || name.chars().any(char::is_control)
+            || columns.contains(&name)
+        {
+            continue;
+        }
+        columns.push(name);
+    }
+    Ok(columns)
 }
 
 struct HudiSession {
@@ -601,7 +659,7 @@ impl HudiFunctions for HudiAdapter {
         let source_reference = authority.source_reference().to_owned();
         let retained_revision = source_revision.clone();
         let id = format!("session-{}", job.job_id);
-        let overview = DocumentOverviewV1 {
+        let mut overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
                 .file_name()
@@ -758,6 +816,34 @@ impl HudiFunctions for HudiAdapter {
             },
         };
         document::finish_landing(&mut document, &inspection, &landing)?;
+        // A row-admitted Query registers the retained capture as SQL tables
+        // beside `data`, whose columns are the stored meta columns and then
+        // the declared ones (ADR-0234, D15). Open states both for completion.
+        let hints_working = runtime
+            .reserve(ResourceDelta::default().working_bytes(query_hints_quote()?))
+            .map_err(capture_failure)?;
+        if metadata_tables::rows_admitted(&captured_sources.cow, captured_sources.mor.as_ref()) {
+            overview
+                .query_tables
+                .try_reserve_exact(metadata_tables::TABLE_COUNT)
+                .map_err(|_| hints_failure())?;
+            overview
+                .query_tables
+                .extend(metadata_tables::describe_all());
+            if meta_stored(&inspection, captured_sources.mor.is_some()) {
+                let declared = document::schema_top_level_names(
+                    &captured_sources.cow,
+                    captured_sources.mor.as_ref(),
+                    &timeline,
+                    |member| capture.metadata_bytes(member).map(|bytes| bytes.as_ref()),
+                    || {
+                        runtime.check_live().map_err(capture_failure)?;
+                        context.authorize_read_attempt()
+                    },
+                )?;
+                overview.query_columns = query_columns(declared)?;
+            }
+        }
         let private_result = result_payload(
             document::encode_open_bounded(
                 overview,
@@ -817,6 +903,7 @@ impl HudiFunctions for HudiAdapter {
         drop(timeline_document_working);
         drop(timeline_working);
         drop(binding_working);
+        drop(hints_working);
         drop(document_working);
         drop(schema_document_working);
         drop(encoding_working);

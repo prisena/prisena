@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b implemented, S6c–S6e open |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a merged ([#876](https://github.com/prisena/prisena/pull/876)), S6b merged ([#878](https://github.com/prisena/prisena/pull/878)), S6c implemented, S6d–S6e open |
 
 ## Per-format targets (S1 and S3)
 
@@ -429,3 +429,25 @@ Open states no `query_columns` for Hudi.
   - Checks: SDK, Paimon plugin in both feature modes, the Worker's Paimon,
     `paimon-development` and all-plugin selections, both spawned confined
     gates on a branch-built Worker, Bun and the Browser Mock recording.
+- 2026-10-28: S6b merged as #878. S6c implemented: Hudi's tables and column
+  hints.
+  - A row-admitted Query registers `timeline`, `properties` and `files`, and
+    Open states them. A timeline row re-reads its name's declaration through
+    a new non-allocating leaf function, `timeline_name_declaration`, so a scan
+    prices exactly with no vector kept at bind.
+  - When the meta columns are stored (MOR, or `hoodie.populate.meta.fields`
+    absent or true), Open also states `query_columns`: the five `_hoodie_`
+    columns, then the declared schema's top-level fields. A Host test checks
+    them against `data`'s actual columns. Hudi keeps no overview in the
+    Session, so nothing new is retained.
+  - The binder adds the tables' bill to the composed P, as Paimon's does, and
+    the guard returns one combined value owner. The local Preview binding is
+    unchanged.
+  - MOR's column names have unit coverage only: the MOR rows gate needs the
+    hudi-rs archive and was not run.
+  - Checks: the Hudi leaf 283/0, the plugin 227/0 in both feature modes,
+    the Worker's `plugin-hudi,query` 79/0, `hudi-development` 158/0 and
+    all-plugin 424/0 and 425/0 selections, strict Clippy, both spawned
+    confined gates (the footer gate now also queries the tables), Bun
+    2456/0, and the Browser Mock completing the tables and `_hoodie_`
+    columns.

@@ -808,3 +808,49 @@ fn supported_profile_pairs_are_exact_and_do_not_infer_versions() {
         );
     }
 }
+
+#[test]
+fn one_name_declaration_matches_the_listing_and_its_refusals() {
+    for (profile, names) in [
+        (TimelineProfile::Table6Layout1, &fixtures::V6_COW[..]),
+        (TimelineProfile::Table8Layout2, &fixtures::V8_COW[..]),
+        (TimelineProfile::Table9Layout2, &fixtures::V9_CLUSTERING[..]),
+    ] {
+        let listing = inspect(profile, names);
+        for entry in listing.entries() {
+            assert_eq!(
+                timeline_name_declaration(profile, entry.basename(), &TimelineLimits::default()),
+                Ok(entry.declaration()),
+                "{}",
+                entry.basename()
+            );
+        }
+    }
+    for (name, failure) in [
+        ("", TimelineNameFailure::EmptyBasename),
+        ("..", TimelineNameFailure::PathSyntax),
+        ("1/2.commit", TimelineNameFailure::PathSyntax),
+        ("1_2.commit", TimelineNameFailure::CompletionInLayoutOne),
+    ] {
+        let listed = inspect_timeline_names(
+            TimelineProfile::Table6Layout1,
+            &[name],
+            &TimelineLimits::default(),
+            || Ok::<_, Infallible>(()),
+        );
+        let single = timeline_name_declaration(
+            TimelineProfile::Table6Layout1,
+            name,
+            &TimelineLimits::default(),
+        );
+        assert_eq!(
+            single.as_ref().map(|_| ()),
+            listed.as_ref().map(|_| ()),
+            "{name}"
+        );
+        assert!(matches!(
+            single,
+            Err(TimelineError::Name { failure: actual, .. }) if actual == failure
+        ));
+    }
+}

@@ -14,7 +14,7 @@
         "file": 2,
         "section": "file",
         "offset": 0,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-001.json"
     },
@@ -24,7 +24,7 @@
         "file": 2,
         "section": "rowGroups",
         "offset": 0,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-002.json"
     },
@@ -35,7 +35,7 @@
         "section": "rowGroup",
         "offset": 0,
         "rowGroup": 0,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-003.json"
     },
@@ -47,7 +47,7 @@
         "offset": 0,
         "rowGroup": 0,
         "column": 0,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-004.json"
     },
@@ -59,7 +59,7 @@
         "offset": 0,
         "rowGroup": 0,
         "column": 1,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-005.json"
     },
@@ -69,7 +69,7 @@
         "file": 2,
         "section": "schema",
         "offset": 0,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-006.json"
     },
@@ -79,7 +79,7 @@
         "file": 2,
         "section": "schema",
         "offset": 32,
-        "revision": "hudi-cow-recipe-sha256:4ad162cc9ee15c05360365f4d5108bb31d5ec180062ed5f8318ec4315d965c11"
+        "revision": "hudi-cow-recipe-sha256:24778256c15924967dd9c4ccc9e194d1b05b4212b6059589b14176878fc6e34f"
       },
       "file": "projection-007.json"
     }

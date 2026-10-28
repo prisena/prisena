@@ -772,3 +772,53 @@ fn available_and_unavailable_schema_facts_follow_the_routed_properties_tool() {
             .unwrap();
     }
 }
+
+/// The declared fields directly under the schema page's root row.
+fn top_level_rows(document: &InspectionDocumentV1) -> Vec<String> {
+    tree_rows(document)
+        .iter()
+        .filter(|row| row.depth == 2)
+        .map(|row| match &row.cells[0] {
+            Value::Text { value, .. } => value.clone(),
+            other => panic!("a declared field name, not {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn query_column_names_are_the_schema_pages_top_level_fields_within_their_quote() {
+    // MOR: the authentic latest deltacommit's declared schema.
+    let mut out = initial(11, LATEST);
+    from_mor(
+        &mut out,
+        &entry("20250121000557095.deltacommit", 11),
+        ".hoodie",
+        LATEST,
+        LATEST_INSTANT,
+        &mut Meter {
+            used: 0,
+            check: || Ok(()),
+        },
+    )
+    .unwrap();
+    let (names, peak, _) =
+        test_alloc::measure(|| mor_names(LATEST, LATEST_INSTANT, &mut || Ok(())).unwrap());
+    assert_eq!(names, top_level_rows(&out));
+    assert!(names.iter().any(|name| name == "id"));
+    assert!(peak as u64 <= names_working_quote().unwrap());
+    // COW: a schema string token; a nested record's members stay out.
+    let schema = r#"{"type":"record","name":"r","fields":[{"name":"a","type":"int"},{"name":"nested","type":{"type":"record","name":"n","fields":[{"name":"inner","type":"long"}]}},{"name":"z","type":"string"}]}"#;
+    let bytes = outer(schema);
+    let out = project_token(&bytes, || Ok(())).unwrap();
+    let index = json::index(&bytes, &token_limits(), || Ok::<_, AdapterFailure>(())).unwrap();
+    let span = TextRange {
+        active_ordinal: 0,
+        start: 0,
+        end: bytes.len(),
+        decoded_len: index.text(0).unwrap().decoded_len(),
+    };
+    let (names, peak, _) = test_alloc::measure(|| cow_names(&bytes, span, &mut || Ok(())).unwrap());
+    assert_eq!(names, ["a", "nested", "z"]);
+    assert_eq!(names, top_level_rows(&out));
+    assert!(peak as u64 <= names_working_quote().unwrap());
+}

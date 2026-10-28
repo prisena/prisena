@@ -478,6 +478,28 @@ fn hudi_spawned_confined_worker_reads_the_held_base_file_footer_and_recovers() {
         &again,
         hudi_selected_rows(&fixture),
     );
+    // The retained capture as SQL tables beside `data` (ADR-0234), through
+    // the confined Worker's Query.
+    #[cfg(feature = "query")]
+    {
+        let result = hosted.claim_function_query(
+            "hudi.query",
+            &session,
+            "SELECT (SELECT COUNT(*) FROM files) AS files, \
+             (SELECT COUNT(*) FROM timeline WHERE state = 'completed') AS completed",
+        );
+        let (header, _, batches) = decode_frame(&result.frame);
+        assert_eq!(header["tables"], json!(["timeline", "files"]));
+        let count = |column: usize| {
+            batches[0]
+                .column(column)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap()
+                .value(0)
+        };
+        assert_eq!((count(0), count(1)), (1, 2));
+    }
     release(&hosted, &session);
     assert!(hosted.connection.is_live());
 }
