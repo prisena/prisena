@@ -1,0 +1,35 @@
+{
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8\n",
+  "llvmLibrary": "/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/lib/libLLVM.dylib",
+  "llvmLibrarySha256": "6f65eb3fd2cef5fa962c20b0520ee91a393b15bbe8b19b46d363d791b6bab028",
+  "records": [
+    {
+      "crate": "alloc",
+      "archive": "/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-3daa19367295a846.rlib",
+      "archiveSha256": "6f4509e01156444621aed1b68b5ff48c95e5607c694a2f41f0253caccbb450d3",
+      "member": "alloc-3daa19367295a846.alloc.cc4db322bb1ac55d-cgu.0.rcgu.o",
+      "objectBytes": 794976,
+      "objectSha256": "f23526c1c644e7755b9c92a2e691f3cf810ca0dacfb8659d4250ab4696bf444d",
+      "bitcode": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-alloc-0.bc",
+      "bitcodeBytes": 421312,
+      "bitcodeSha256": "fa30ffc5699306e3273394455e077b56fe0f2200339654de465bf5c3e5ea4a73",
+      "llvm": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-alloc-0.ll",
+      "llvmBytes": 1907601,
+      "llvmSha256": "7da4825dcdb820217fee6683a33ae3e004cd955f948248094acc685d4cfacd28"
+    },
+    {
+      "crate": "core",
+      "archive": "/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-4a1205c3dacb37e1.rlib",
+      "archiveSha256": "66fcb84e1d046f173000db089827bb03eea75609b632b6fe8f877302596852c9",
+      "member": "core-4a1205c3dacb37e1.core.663bb9e1522ba5ef-cgu.0.rcgu.o",
+      "objectBytes": 2521904,
+      "objectSha256": "aae91502cbf77c8127b9fe7a339317d123ddffbd5bb269e7b9598be2444c860e",
+      "bitcode": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-core-0.bc",
+      "bitcodeBytes": 1419120,
+      "bitcodeSha256": "500ffcd645a6cbc0fc3e7c00f17bce449a4f74cf385469e7a769c452dfcf7313",
+      "llvm": "/private/tmp/prisena-hdfs-std-collections-final-20261028/sysroot-core-0.ll",
+      "llvmBytes": 6915868,
+      "llvmSha256": "8ad28edd6054fdb9ea7ac34f6837009057e24b82641d33b966a0c45a79880af3"
+    }
+  ]
+}

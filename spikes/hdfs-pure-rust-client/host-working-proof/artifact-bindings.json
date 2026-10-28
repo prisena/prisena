@@ -1,0 +1,364 @@
+[
+  {
+    "path": "FINAL_BOUND.json",
+    "mode": 420,
+    "bytes": 2476,
+    "sha256": "97bc62ec8994c106fd601f060ab618c323e3dea8e2234ca36726c30545c11b72",
+    "kind": "exactBytes",
+    "storedPath": "frozen/FINAL_BOUND.json"
+  },
+  {
+    "path": "FINAL_SOURCE_INDEX.json",
+    "mode": 420,
+    "bytes": 41702,
+    "sha256": "d80c1affaf34310793f44800b30491634c29153c17fca1d9c920ef649d4198c6",
+    "kind": "exactBytes",
+    "storedPath": "frozen/FINAL_SOURCE_INDEX.json"
+  },
+  {
+    "path": "HANDOFF.md",
+    "mode": 420,
+    "bytes": 8935,
+    "sha256": "4d7c62790361237a235231ab03a98c38a7a4170feb6ecf9aec4a907543ab34e8",
+    "kind": "exactBytes",
+    "storedPath": "frozen/HANDOFF.md"
+  },
+  {
+    "path": "actual-shipping-rustc-argv.json",
+    "mode": 420,
+    "bytes": 3666,
+    "sha256": "b639f1d11ad8196ccdf26971da99873590478cfc4b6aa1dedeee84d4e65dbf51",
+    "kind": "exactBytes",
+    "storedPath": "frozen/actual-shipping-rustc-argv.json"
+  },
+  {
+    "path": "all-demangled-symbols.json",
+    "mode": 420,
+    "bytes": 2911433,
+    "sha256": "3b3bf57c14c796f4809195b7d07b3a2f598c93957fc82e965043f9648734af7e",
+    "kind": "gzipExactBytes",
+    "storedPath": "frozen/all-demangled-symbols.json.gz"
+  },
+  {
+    "path": "all-functions-census.json",
+    "mode": 420,
+    "bytes": 19752992,
+    "sha256": "55eb017571457d816462767f7a538d8fb2b0a7c012554854748a3079938b8fd0",
+    "kind": "gzipExactBytes",
+    "storedPath": "frozen/all-functions-census.json.gz"
+  },
+  {
+    "path": "all-functions-summary.json",
+    "mode": 420,
+    "bytes": 1589,
+    "sha256": "a0a19ea7cfb41d732a9255edbfff78a5c5dac5a5d388eb6aa8e907d63e290f83",
+    "kind": "exactBytes",
+    "storedPath": "frozen/all-functions-summary.json"
+  },
+  {
+    "path": "all_census.py",
+    "mode": 420,
+    "bytes": 5502,
+    "sha256": "f54e2304ef146e58081dc20996eeb31070f0ea403d55b083f7414fd41a7430d8",
+    "kind": "exactBytes",
+    "storedPath": "frozen/all_census.py"
+  },
+  {
+    "path": "analysis-emit-result.json",
+    "mode": 420,
+    "bytes": 303,
+    "sha256": "057e7d957c736a66d3b23130ef7ba87ea45306a492eb03c9afb4f5114b8ec2d8",
+    "kind": "exactBytes",
+    "storedPath": "frozen/analysis-emit-result.json"
+  },
+  {
+    "path": "callgraph.py",
+    "mode": 420,
+    "bytes": 1432,
+    "sha256": "678abb144d3c6374a7482305d433711cfad473b11ce1b0f049fd01be2a1304e5",
+    "kind": "exactBytes",
+    "storedPath": "frozen/callgraph.py"
+  },
+  {
+    "path": "census.json",
+    "mode": 420,
+    "bytes": 3093966,
+    "sha256": "f1057cfad553244eb8743c055668deddc390b5e02558309b0883c3c80b3f2759",
+    "kind": "gzipExactBytes",
+    "storedPath": "frozen/census.json.gz"
+  },
+  {
+    "path": "changed-production-source-hashes.json",
+    "mode": 420,
+    "bytes": 2466,
+    "sha256": "927b15560e793168d092e49b5b115fff4025f6d860e92fec9c42b3a629f32b81",
+    "kind": "exactBytes",
+    "storedPath": "frozen/changed-production-source-hashes.json"
+  },
+  {
+    "path": "cohort.json",
+    "mode": 420,
+    "bytes": 716,
+    "sha256": "6ee5d61895e109809f953a6678ec2ed20584036c614df29bc9ca550f24c14586",
+    "kind": "exactBytes",
+    "storedPath": "frozen/cohort.json"
+  },
+  {
+    "path": "concrete-layouts.json",
+    "mode": 420,
+    "bytes": 29457,
+    "sha256": "a2a2dbbfb97bd02c41aa3f1fcf5cef69c60d5fdaac3f27404ab7f6a97c6b9bc8",
+    "kind": "exactBytes",
+    "storedPath": "frozen/concrete-layouts.json"
+  },
+  {
+    "path": "concrete-shipping.ll",
+    "mode": 420,
+    "bytes": 10247741,
+    "sha256": "8e25edc4e56a6661921f0b24f7825a1f738436636e0bab17db1c94ca77713806",
+    "kind": "regeneratedCompilerArtifact"
+  },
+  {
+    "path": "concrete-unshared-command.json",
+    "mode": 420,
+    "bytes": 1346,
+    "sha256": "eb5dfdc2552ac93569a52a51fcdc1a03a73b9395277837b94d12aa013998bfaf",
+    "kind": "exactBytes",
+    "storedPath": "frozen/concrete-unshared-command.json"
+  },
+  {
+    "path": "concrete-unshared-compile.log",
+    "mode": 420,
+    "bytes": 138,
+    "sha256": "03017658d914cf4db537c46c91316776c99400245d2acf8373ee7b2d219e7ab3",
+    "kind": "exactBytes",
+    "storedPath": "frozen/concrete-unshared-compile.log"
+  },
+  {
+    "path": "concrete-unshared.ll",
+    "mode": 420,
+    "bytes": 19148416,
+    "sha256": "a79a876f3cb3d454a45a65fe556d57c7e313f0cd92bb75cab633ebddedbacce0",
+    "kind": "regeneratedCompilerArtifact"
+  },
+  {
+    "path": "concrete_layouts.py",
+    "mode": 420,
+    "bytes": 1371,
+    "sha256": "ddcbaf6532f618af3a810bce844369bc22bc2d021997a40ba498ee4cc9d6ea76",
+    "kind": "exactBytes",
+    "storedPath": "frozen/concrete_layouts.py"
+  },
+  {
+    "path": "direct-compiler-inputs.json",
+    "mode": 420,
+    "bytes": 2873,
+    "sha256": "43afe2250872a23b854904ba327f166c6a404f2e2ebe75b739d7db04881a4b18",
+    "kind": "exactBytes",
+    "storedPath": "frozen/direct-compiler-inputs.json"
+  },
+  {
+    "path": "emit_analysis.py",
+    "mode": 420,
+    "bytes": 2332,
+    "sha256": "42c1a875838d6e142efc8ef84e1dfc42d32e9470e8a720ad6afc793ae1950c10",
+    "kind": "exactBytes",
+    "storedPath": "frozen/emit_analysis.py"
+  },
+  {
+    "path": "finalize.py",
+    "mode": 420,
+    "bytes": 4333,
+    "sha256": "0e57a38febc30fb1e3253867dd855be536a0dd3903fcccf8b8e73ed68b34aa75",
+    "kind": "exactBytes",
+    "storedPath": "frozen/finalize.py"
+  },
+  {
+    "path": "provider-4-to-10.patch",
+    "mode": 420,
+    "bytes": 586,
+    "sha256": "697c522bef9985dc34da0c3ce8367cf6bd4afebed31bac2ba15afb3238a0e5eb",
+    "kind": "exactBytes",
+    "storedPath": "frozen/provider-4-to-10.patch"
+  },
+  {
+    "path": "provider-root-byte-equality.json",
+    "mode": 420,
+    "bytes": 36534,
+    "sha256": "815c5dd25ebf6ba654fda15710d455b8aa977b845a5ec70ab5b39a07837f0d7f",
+    "kind": "exactBytes",
+    "storedPath": "frozen/provider-root-byte-equality.json"
+  },
+  {
+    "path": "provider-unshared-command.json",
+    "mode": 420,
+    "bytes": 2679,
+    "sha256": "f851bdab747500dac4f91e52005db58e4edf773a2f9fb4481be71c8124474845",
+    "kind": "exactBytes",
+    "storedPath": "frozen/provider-unshared-command.json"
+  },
+  {
+    "path": "provider-unshared-compile.log",
+    "mode": 420,
+    "bytes": 138,
+    "sha256": "b5c58769feab173dd2915b4d5326ded2d3ed0bca1e9a018e0f853f5c3bc41eaf",
+    "kind": "exactBytes",
+    "storedPath": "frozen/provider-unshared-compile.log"
+  },
+  {
+    "path": "provider-unshared.ll",
+    "mode": 420,
+    "bytes": 67045707,
+    "sha256": "cb776d4d4e577b6d193da0eaf1f0590f8b07096c2e86845a9a86a7a4c697b4d1",
+    "kind": "regeneratedCompilerArtifact"
+  },
+  {
+    "path": "recursion-components.json",
+    "mode": 420,
+    "bytes": 2662,
+    "sha256": "cca16e322108c5fdcc9a134a2a7151f10d3d5bcd8b5877db2d564f532460a2b7",
+    "kind": "exactBytes",
+    "storedPath": "frozen/recursion-components.json"
+  },
+  {
+    "path": "root-provider-strict-clippy.json",
+    "mode": 420,
+    "bytes": 3089,
+    "sha256": "264c5d003a089329da34cc2de9d093b316ba137b63b12e8c3037a9e7e00e7ba1",
+    "kind": "exactBytes",
+    "storedPath": "frozen/root-provider-strict-clippy.json"
+  },
+  {
+    "path": "root-provider-strict-clippy.log",
+    "mode": 420,
+    "bytes": 301,
+    "sha256": "7bfcf6f7a16d7e39fad3cf218ba605eae0f82605cd4b3b6075a941e8f184cbd1",
+    "kind": "exactBytes",
+    "storedPath": "frozen/root-provider-strict-clippy.log"
+  },
+  {
+    "path": "run_build.py",
+    "mode": 420,
+    "bytes": 2125,
+    "sha256": "303f7732d7a5c24c782b4e0e226fc3b6c73dab4dcd95595d83e916ffa1b4f64e",
+    "kind": "exactBytes",
+    "storedPath": "frozen/run_build.py"
+  },
+  {
+    "path": "select_ir.py",
+    "mode": 420,
+    "bytes": 798,
+    "sha256": "5ab11cb50d19601556afdbe1230a25db749bd3f50641efda1b5bbf229b62d4d7",
+    "kind": "exactBytes",
+    "storedPath": "frozen/select_ir.py"
+  },
+  {
+    "path": "setup.json",
+    "mode": 420,
+    "bytes": 482,
+    "sha256": "ba6764818bb2160634f333801103437ab0a70d97d99da6b2312e86af9d718b33",
+    "kind": "exactBytes",
+    "storedPath": "frozen/setup.json"
+  },
+  {
+    "path": "shipping-build-command.json",
+    "mode": 420,
+    "bytes": 832,
+    "sha256": "3b505637cf937c1e8d3214676a4a5a367d150756ccaa2c65527c342f645d2931",
+    "kind": "exactBytes",
+    "storedPath": "frozen/shipping-build-command.json"
+  },
+  {
+    "path": "shipping-build-result.json",
+    "mode": 420,
+    "bytes": 199,
+    "sha256": "e5c94d393f97016331423734d16c7f443f38988a5521ae96831758e9576ca568",
+    "kind": "exactBytes",
+    "storedPath": "frozen/shipping-build-result.json"
+  },
+  {
+    "path": "shipping-build.log",
+    "mode": 420,
+    "bytes": 87459,
+    "sha256": "0d3dade757da76a72ff9b644431d11f0e63e28cfa3c78f4a55df6a2494c98f16",
+    "kind": "exactBytes",
+    "storedPath": "frozen/shipping-build.log"
+  },
+  {
+    "path": "source-after.json",
+    "mode": 420,
+    "bytes": 41702,
+    "sha256": "72e518ea202f2442312c28a12bdbc1ee5da1f9d57fdb8ef5c67a95f7758f6398",
+    "kind": "exactBytes",
+    "storedPath": "frozen/source-after.json"
+  },
+  {
+    "path": "source-before.json",
+    "mode": 420,
+    "bytes": 41702,
+    "sha256": "72e518ea202f2442312c28a12bdbc1ee5da1f9d57fdb8ef5c67a95f7758f6398",
+    "kind": "exactBytes",
+    "storedPath": "frozen/source-before.json"
+  },
+  {
+    "path": "std_extra_census.py",
+    "mode": 420,
+    "bytes": 5447,
+    "sha256": "6ef596445c1c674602f9f25d9fb3110ec25708df232824ac1d2c40387b3d3815",
+    "kind": "exactBytes",
+    "storedPath": "frozen/std_extra_census.py"
+  },
+  {
+    "path": "sysroot-alloc-0.bc",
+    "mode": 420,
+    "bytes": 421312,
+    "sha256": "fa30ffc5699306e3273394455e077b56fe0f2200339654de465bf5c3e5ea4a73",
+    "kind": "regeneratedCompilerArtifact"
+  },
+  {
+    "path": "sysroot-core-0.bc",
+    "mode": 420,
+    "bytes": 1419120,
+    "sha256": "500ffcd645a6cbc0fc3e7c00f17bce449a4f74cf385469e7a769c452dfcf7313",
+    "kind": "regeneratedCompilerArtifact"
+  },
+  {
+    "path": "sysroot-extra-inputs.json",
+    "mode": 420,
+    "bytes": 1324,
+    "sha256": "1cad810a08fc7ec465a75e8f0e940441afa13e96019da3701d89bc40b4810a31",
+    "kind": "exactBytes",
+    "storedPath": "frozen/sysroot-extra-inputs.json"
+  },
+  {
+    "path": "sysroot-inputs.json",
+    "mode": 420,
+    "bytes": 2232,
+    "sha256": "740f5c3cb15497582a7fb0d779b8a2dfec1185facf96e73918106f90d4097881",
+    "kind": "exactBytes",
+    "storedPath": "frozen/sysroot-inputs.json"
+  },
+  {
+    "path": "sysroot-std-0.bc",
+    "mode": 420,
+    "bytes": 5138896,
+    "sha256": "741b5e0efea819b5e262003e9531ef0f6ce2ea4f9f626b2b7b06f76c171058b4",
+    "kind": "regeneratedCompilerArtifact"
+  },
+  {
+    "path": "sysroot-std-census.json",
+    "mode": 420,
+    "bytes": 1835364,
+    "sha256": "93706142fd372157ce1b17a3036f14cc9400751d9426823d88713739de675cf4",
+    "kind": "gzipExactBytes",
+    "storedPath": "frozen/sysroot-std-census.json.gz"
+  },
+  {
+    "path": "sysroot-std-summary.json",
+    "mode": 420,
+    "bytes": 507,
+    "sha256": "80e964c42b50faa68258140a0058515a98761a573fb7b64bd13517f918b7e699",
+    "kind": "exactBytes",
+    "storedPath": "frozen/sysroot-std-summary.json"
+  }
+]

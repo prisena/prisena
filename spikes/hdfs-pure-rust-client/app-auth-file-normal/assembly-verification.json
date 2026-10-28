@@ -1,0 +1,16 @@
+{
+  "actualComparisonToOriginalFrozenTree": true,
+  "assemblerSha256": "19bbf119eb0163168cc10f86ff8d88cee34e31cb005d9cf4539f8ef0e2bfaa4b",
+  "cargoOrDockerOrClientExecuted": false,
+  "completeReconstructionEqual": true,
+  "inputBytes": 5465000,
+  "inputFiles": 227,
+  "passed": true,
+  "reconstructedFilesIncludingIndex": 228,
+  "repositoryBindings": 202,
+  "schema": "prisena-app-auth-file-normal-assembly-v1",
+  "sourceBeforeAfterEqual": true,
+  "sourceIndexSha256": "eb79e5ba4ad496b4204f00edbc87e541cba76731b629fedd18c78cd1dfff410c",
+  "sourceOnly": true,
+  "storedUnmappedInputs": 25
+}

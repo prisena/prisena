@@ -1,0 +1,43 @@
+[package]
+name = "prisena-core"
+version = "0.1.0"
+description = "Prisena's format-neutral Workbench host: Windows, Workspaces, Settings/Connection authority and Format Worker supervision"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+# The host owns Windows, Workspaces, Settings/Connection authority and Worker
+# supervision. It composes no format crate and no execution engine.
+prisena-model = { path = "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-model" }
+prisena-hdfs-contract = { path = "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-contract" }
+prisena-hdfs-auth = { path = "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/crates/prisena-hdfs-auth" }
+prisena-format-plugin-contract = { path = "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-format-plugin-contract" }
+prisena-format-plugin-host = { path = "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-format-plugin-host" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+getrandom = "0.3.4"
+hex = "0.4.3"
+hmac = "0.12.1"
+http = "1"
+quick-xml = "0.39"
+reqsign-aws-core = "=3.1.0"
+reqsign-core = "=3.3.0"
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots"] }
+sha2 = "0.10.9"
+rustix = { version = "1.1.4", features = ["fs"] }
+# Wire types derive their JSON Schema; `prisena-schemas` exports them (P6).
+schemars = "0.8.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
+url = "2.5.8"
+zeroize = "1.9"
+
+krb5 = { version = "=1.0.0", default-features = false, features = ["prisena-host-acquisition"] }
+prisena-hdfs-nn = { path = "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/nn" }
+
+[dev-dependencies]
+prisena-format-worker-runtime = { path = "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-format-worker-runtime" }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net"] }
+

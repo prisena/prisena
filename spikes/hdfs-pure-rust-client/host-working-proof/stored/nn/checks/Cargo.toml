@@ -1,0 +1,12 @@
+[package]
+name = "prisena-hdfs-nn-interface-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+prisena-hdfs-nn = { path = ".." }
+krb5 = { path = "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/third_party/krb5", default-features = false, features = ["prisena-checked"] }
+prisena-hdfs-contract = { path = "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract" }

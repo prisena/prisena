@@ -66,7 +66,7 @@
 /// nothing.
 pub fn n_fold(input: &[u8], out_bits: usize) -> Vec<u8> {
     assert!(
-        out_bits > 0 && out_bits % 8 == 0,
+        out_bits > 0 && out_bits.is_multiple_of(8),
         "n-fold output length must be a positive multiple of 8 bits, got {out_bits}"
     );
     assert!(

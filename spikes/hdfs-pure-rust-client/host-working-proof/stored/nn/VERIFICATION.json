@@ -1,0 +1,145 @@
+{
+  "applicationAdopted": false,
+  "commands": [
+    {
+      "argv": [
+        "cargo",
+        "+1.98.1",
+        "check",
+        "--manifest-path",
+        "/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/Cargo.toml",
+        "--lib",
+        "--offline",
+        "--locked"
+      ],
+      "exitCode": 0,
+      "stderr": "    Checking prisena-hdfs-nn v0.1.0 (/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.24s\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "cargo",
+        "+1.98.1",
+        "clippy",
+        "--manifest-path",
+        "/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/Cargo.toml",
+        "--lib",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "stderr": "    Checking prisena-hdfs-nn v0.1.0 (/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "cargo",
+        "+1.98.1",
+        "fmt",
+        "--manifest-path",
+        "/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/Cargo.toml",
+        "--",
+        "--check"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "cargo",
+        "+1.98.1",
+        "check",
+        "--manifest-path",
+        "/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/checks/Cargo.toml",
+        "--lib",
+        "--offline",
+        "--locked"
+      ],
+      "exitCode": 0,
+      "stderr": "    Checking prisena-hdfs-nn-interface-check v0.0.0 (/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/checks)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.18s\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "cargo",
+        "+1.98.1",
+        "clippy",
+        "--manifest-path",
+        "/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/checks/Cargo.toml",
+        "--lib",
+        "--offline",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "stderr": "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.12s\n",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "cargo",
+        "+1.98.1",
+        "fmt",
+        "--manifest-path",
+        "/private/tmp/prisena-hdfs-nn-application-v2-draft-20261028/checks/Cargo.toml",
+        "--",
+        "--check"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "stdout": ""
+    }
+  ],
+  "dateUtc": "2026-10-28T09:18:57.163856+00:00",
+  "earlierCorrections": [
+    {
+      "result": "new Allowance/EntryCeilings imports absent; explicit imports added before final successful compile",
+      "stage": "external harness compile"
+    }
+  ],
+  "environment": {
+    "CARGO_HOME": "/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028",
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-hdfs-nn-application-v2-target-20261028",
+    "network": "offline; no fetch/download"
+  },
+  "minimumRustVersionQualified": false,
+  "notExecuted": [
+    "tests",
+    "fixture/example/main",
+    "entropy",
+    "crypto",
+    "authentication",
+    "network",
+    "Docker",
+    "negative/fault/replay/tamper/stress/sanitizer",
+    "stopped sasl-gss workload"
+  ],
+  "remainingGates": [
+    "review of V2 P2 source corrections",
+    "actual native original accounting sink/disjoint allowance/registry implementation and funding evidence",
+    "adoption of exact Host metadata method pair in source whitelist/docs",
+    "normal owned async Check and directory listing cohort",
+    "cancel/deadline/revocation/socket cleanup qualification",
+    "application/vault/WebView/Reader/source/native/distribution adoption"
+  ],
+  "runtimeExecuted": false,
+  "schema": "prisena-hdfs-nn-application-compile-only-v2",
+  "sourceVerification": "after inventory creation, separately recorded in frozen handoff",
+  "staticCorrections": [
+    "mandatory externally retained synchronous actual-spending sink and pre-socket disjoint allowance reservation",
+    "unchanged original entry ceilings distinct from remaining per-connection shares; cumulative cursor counts compare against retained originals",
+    "getFileInfo basic Host metadata query replaces getLocatedFileInfo(false); only getFileInfo/getListing selected; Reader witness contract unchanged",
+    "private-record work cap checked before decode; per-status spending committed before status parse"
+  ],
+  "toolchain": {
+    "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "rustcVerbose": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: aarch64-apple-darwin\nrelease: 1.98.1\nLLVM version: 22.1.8"
+  },
+  "v1Evidence": "history/v1/VERIFICATION.json; no v1 result relabelled as v2"
+}

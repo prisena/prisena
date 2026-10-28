@@ -47,7 +47,7 @@ its actual final owner.
 ## Ownership and caller obligations
 
 Validation precedes owned identity/list allocation. Preparation retains a separate
-256 KiB Working payment; provider acquisition separately reserves 16 MiB. These
+256 KiB Working payment; provider acquisition separately reserves 10 MiB. These
 quotes do not replace original operation/application aggregate accounting,
 caller object/IO/reply ownership, allocator bounds or actual socket counters.
 Issued credentials retain their provider payments. Safe acquisition progress is
@@ -68,13 +68,16 @@ The module does not grant a no-KDC sandbox, full secret erasure or account-zero
 claim. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md) and
 [HDFS Reader](../../docs/HDFS_READER.md) own those application boundaries.
 
-The current provider's full 16 MiB Working payment overlaps separately paid
-service outputs. It therefore does not yet fit the application's **16 MiB total
-Kerberos-owner sublimit**, even though the separate normal fixture succeeds.
-Concrete native acquisition stays disabled until the original total is satisfied
-by a reviewed phase/overlap payment model. No cap increase or unproved quote
-reduction is authorized by this library increment. The verification record below
-tracks this source-identified adoption gap.
+The provider now uses a source-bound 10 MiB Working payment inside the unchanged
+**16 MiB total Kerberos-owner sublimit**. The frozen macOS Rust 1.98.1 numeric
+Host/KdcIo/v2-ledger source has a complete requested-layout upper of 10,473,545
+bytes. Service outputs and collection backing remain separate original payments;
+actual caller IO/reply/config/controller owners compete for the remaining
+headroom and can cause earlier refusal. Compile-time type gates alone do not
+qualify arbitrary callers or another source/target cohort. Concrete native
+acquisition/Reader remains unconnected; the [budget verification record](../../docs/research/hdfs-kerberos-owner-budget-verification-20261029.md)
+separates this correction, installed-source gates and any later normal runtime.
+The original source/security/native activation requirements are unchanged.
 
 ## Source and compile gates
 

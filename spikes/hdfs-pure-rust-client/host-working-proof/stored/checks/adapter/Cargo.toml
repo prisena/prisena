@@ -1,0 +1,10 @@
+[package]
+name="hdfs-owned-vault-bridge-check"
+version="0.0.0"
+edition="2024"
+publish=false
+[dependencies]
+prisena-core={path="../core"}
+prisena-credential-vault={path="/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-credential-vault"}
+tauri={version="2",features=[]}
+tokio={version="1",features=["rt","sync","time"]}

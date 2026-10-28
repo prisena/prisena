@@ -1,0 +1,700 @@
+{
+  "contractInputs": [
+    {
+      "bytes": 5590,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract/src/connection.rs",
+      "sha256": "2fb3ade8361b08742a1a3782f5b4d30c4cc43f711dcc01e684874533e8479afa"
+    },
+    {
+      "bytes": 3183,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract/src/endpoint.rs",
+      "sha256": "28c61fcd9ba5b57c83848b97dd564b477943986cb0f989d5814e1fdab8001331"
+    },
+    {
+      "bytes": 19605,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract/src/lib.rs",
+      "sha256": "08d435b89a8972b43d4de764eaa326fd6fe3fe114f10d5a4d3d570836b748270"
+    },
+    {
+      "bytes": 3551,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract/src/path.rs",
+      "sha256": "745a117f675c7e495ff7249ab1070354af7a27998afa5a80d9daf1dee09b7426"
+    },
+    {
+      "bytes": 5983,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract/src/principal.rs",
+      "sha256": "07b9ad9bc92aadfbe8b8b8d9e4cacdb5c39fe87f17861d6373bbbe3781380256"
+    },
+    {
+      "bytes": 240,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/crates/prisena-hdfs-contract/Cargo.toml",
+      "sha256": "d85b037cdf3d35526826338835a6c99c85869d7346dd151eab05a36ee9d39662"
+    }
+  ],
+  "controlledProvider": {
+    "identities": [
+      {
+        "bytes": 55736,
+        "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/third_party/krb5/source-inventory.json",
+        "sha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab"
+      },
+      {
+        "bytes": 689760,
+        "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/third_party/krb5/checked-client.patch",
+        "sha256": "7957d8ee29702dadfc64f0ca35ef670c1e0cf9be5fbb27ca37cd85758fac1520"
+      }
+    ],
+    "noHostFeature": true,
+    "root": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/third_party/krb5",
+    "selectedFeatures": [
+      "prisena-checked"
+    ],
+    "upstreamTestsSemanticallyRead": false,
+    "version": "krb5 1.0.0 controlled V5"
+  },
+  "date": "2026-10-28",
+  "mechanismAdaptationsFile": "mechanism-source.json",
+  "metadataCommand": "cargo +1.98.1 metadata --filter-platform aarch64-apple-darwin --offline --locked --format-version 1",
+  "normalProductionReferences": [
+    {
+      "bytes": 20000,
+      "path": "/private/tmp/prisena-hdfs-checked-provider-integration-draft-20261028/mechanism/src/lib.rs",
+      "sha256": "9c97cd4a80504782a17ef704c4178f0309e80178556fd95f47ea44423f4da973"
+    },
+    {
+      "bytes": 28103,
+      "path": "/private/tmp/prisena-hdfs-checked-provider-integration-draft-20261028/client/src/nn.rs",
+      "sha256": "fae81ea47a00cd8b90b36985e83e510b81cf454227e4ebf3a5404c4b7de03584"
+    },
+    {
+      "bytes": 8150,
+      "path": "/private/tmp/prisena-hdfs-checked-provider-integration-draft-20261028/client/src/wire.rs",
+      "sha256": "bfa250ce56fc140467b8b9264a1a0beea619a5230d7c26ada5f3632ac1ff8f2d"
+    }
+  ],
+  "officialHadoop": {
+    "directoryMessages": {
+      "DirectoryListingProto": {
+        "1": "repeated HdfsFileStatusProto partialListing",
+        "2": "required uint32 remainingEntries"
+      },
+      "FsPermissionProto": {
+        "1": "required uint32 perm; only16bits used"
+      },
+      "GetFileInfoRequestProto": {
+        "1": "required string src"
+      },
+      "GetFileInfoResponseProto": {
+        "1": "optional HdfsFileStatusProto fs"
+      },
+      "GetListingRequestProto": {
+        "1": "required string src",
+        "2": "required bytes startAfter",
+        "3": "required bool needLocation"
+      },
+      "GetListingResponseProto": {
+        "1": "optional DirectoryListingProto dirList"
+      },
+      "GetLocatedFileInfoRequestProto": {
+        "1": "optional string src",
+        "2": "optional bool needBlockToken default=false"
+      },
+      "GetLocatedFileInfoResponseProto": {
+        "1": "optional HdfsFileStatusProto fs"
+      },
+      "HdfsFileStatusProto": {
+        "1": "required FileType fileType DIR=1 FILE=2 SYMLINK=3",
+        "10": "optional uint32 block_replication",
+        "11": "optional uint64 blocksize",
+        "12": "optional LocatedBlocksProto locations",
+        "13": "optional uint64 fileId",
+        "14": "optional int32 childrenNum",
+        "15": "optional FileEncryptionInfoProto fileEncryptionInfo",
+        "16": "optional uint32 storagePolicy",
+        "17": "optional ErasureCodingPolicyProto ecPolicy",
+        "18": "optional uint32 flags ACL=1 CRYPT=2 EC=4 SNAPSHOT_ENABLED=8",
+        "19": "optional string namespace",
+        "2": "required bytes path",
+        "3": "required uint64 length",
+        "4": "required FsPermissionProto permission",
+        "5": "required string owner",
+        "6": "required string group",
+        "7": "required uint64 modification_time",
+        "8": "required uint64 access_time",
+        "9": "optional bytes symlink"
+      }
+    },
+    "existingCrosscheckScope": "ordinary file-case declarations only; it is not new directory/runtime verification",
+    "existingNormalFileWireCrosscheck": {
+      "bytes": 40694,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/spikes/hdfs-pure-rust-client/integration-client/evidence/hadoop35-wire-crosscheck.json",
+      "sha256": "21dccc3fb99f925513659ba327d2c743ec9dce124b7e1bf3cd4b15ba2cfbf095"
+    },
+    "release": "3.5.0",
+    "revision": "dbcc7cd797100e6b32cd84f85b53a5193a5f9af0",
+    "schemaEvidence": "cached exact public primary production schemas; no network used",
+    "schemas": [
+      {
+        "bytes": 7816,
+        "gitBlobSha1": "19bdc96726b0e694088229284727be1ff45365a3",
+        "hadoopPath": "hadoop-common-project/hadoop-common/src/main/proto/RpcHeader.proto",
+        "path": "/private/tmp/prisena-hdfs-wire-schema-20261027/RpcHeader.proto",
+        "sha256": "a75a11211abf50d564421aa22acc2ef31417ab4aa5a2551165e2a0fc9560ff21"
+      },
+      {
+        "bytes": 2236,
+        "gitBlobSha1": "37dbf7f18a9c7d573aea6cfd1a98f46603b4c4d5",
+        "hadoopPath": "hadoop-common-project/hadoop-common/src/main/proto/Security.proto",
+        "path": "/private/tmp/prisena-hdfs-wire-schema-20261027/Security.proto",
+        "sha256": "dbb3ee3261fbd5af0bca31c406978ab191f55ba50f36be127327d9bb6a2c6d0c"
+      },
+      {
+        "bytes": 2794,
+        "gitBlobSha1": "e9a8ccb75695296ed84c7f31cd4c59b2c44d3003",
+        "hadoopPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/proto/acl.proto",
+        "path": "/private/tmp/prisena-hdfs-wire-schema-20261027/acl.proto",
+        "sha256": "0097e7fddb2e20e7898a06f203c8dfddba08b6827deb259d44cc1dbb6058ab8f"
+      },
+      {
+        "bytes": 21193,
+        "gitBlobSha1": "3d88702956c13a4842e646de50442b0d5de28513",
+        "hadoopPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/proto/hdfs.proto",
+        "path": "/private/tmp/prisena-hdfs-wire-schema-20261027/hdfs.proto",
+        "sha256": "91a34ac0529968fce689d38977c95ddb529b7c86d37a6ef7a989a0a9999d21af"
+      },
+      {
+        "bytes": 32192,
+        "gitBlobSha1": "18595dbcbef8692a3b77c44ef87cc5fbcb424853",
+        "hadoopPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/proto/ClientNamenodeProtocol.proto",
+        "path": "/private/tmp/prisena-hdfs-wire-schema-20261027/ClientNamenodeProtocol.proto",
+        "sha256": "bc666ac9e1d15723e13807404aa31749d6f98c611222b8a936214a63ae8a5556"
+      }
+    ],
+    "selectedImplementationInputs": [
+      {
+        "bytes": 101153,
+        "hadoopPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeRpcServer.java",
+        "path": "/private/tmp/prisena-hdfs-modern-source/NameNodeRpcServer.java",
+        "productionReadScope": "1228-1245 getFileInfo(false locations) vs getLocatedFileInfo(true locations)",
+        "runtimeExecuted": false,
+        "sha256": "f83e12d20e8f241612a04960c9eb3c4bb79ddd55e3456ab17ba09ddbb58ebd7d",
+        "url": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/NameNodeRpcServer.java"
+      },
+      {
+        "bytes": 24080,
+        "hadoopPath": "hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSDirStatAndListingOp.java",
+        "path": "/private/tmp/prisena-hdfs-snapshot-source-tjfs75xk/FSDirStatAndListingOp.java",
+        "productionReadScope": "98-116 resolveLink/DirOp.READ;349-380/412-477 status needLocation",
+        "runtimeExecuted": false,
+        "sha256": "33825a7b9f33958728eade02b3c60309a5a6ce477bd4bebfbaea92d4b12dde6e",
+        "url": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs/src/main/java/org/apache/hadoop/hdfs/server/namenode/FSDirStatAndListingOp.java"
+      },
+      {
+        "bytes": 135180,
+        "hadoopPath": "hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocolPB/PBHelperClient.java",
+        "path": "/private/tmp/prisena-hdfs-snapshot-source-tjfs75xk/PBHelperClient.java",
+        "productionReadScope": "2394-2398 includes non-null LocatedBlocks in status12",
+        "runtimeExecuted": false,
+        "sha256": "f60d9f5e29afe94073fd4227b61838e206e01f95416fb51814a95beef1e3facf",
+        "url": "https://github.com/apache/hadoop/blob/dbcc7cd797100e6b32cd84f85b53a5193a5f9af0/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/protocolPB/PBHelperClient.java"
+      }
+    ],
+    "selectedMetadataTypeCheck": "getFileInfo; no locations/tokens; resolveLink=true same DirOp.READ symlink refusal"
+  },
+  "outOfScope": [
+    "app installation",
+    "native shared accounting/registry",
+    "vault",
+    "source witness/Reader/DN",
+    "Parquet/Preview/SQL",
+    "native/runtime/distribution qualification"
+  ],
+  "owningDocs": [
+    {
+      "bytes": 8244,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/docs/decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md",
+      "sha256": "84c97984141753a518f8d49eed3888c2a47db935edef39c0a3fb8acbf2f2f1e0"
+    },
+    {
+      "bytes": 14827,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/docs/HDFS_CONNECTIONS.md",
+      "sha256": "3c1eb7102ee1a72569eccb4cb2c57dcac1e2d9c79459acaaeb054647dbc320fd"
+    },
+    {
+      "bytes": 19423,
+      "path": "/Users/xunixhuang/.codex/worktrees/hdfs-pure-rust-client/prisena/docs/HDFS_REMOTE_READING.md",
+      "sha256": "695d3f5c9d867358c3787e128da09a75c9b4fdf9f972be1ad42e16f1cd2fd691"
+    }
+  ],
+  "parentV1": "parent-v1.json",
+  "qualifiedPlatforms": [],
+  "readerFileWitnessRpcChanged": false,
+  "resolvedProductionGraph": [
+    {
+      "features": [
+        "zeroize"
+      ],
+      "name": "aes",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.9.3"
+    },
+    {
+      "features": [],
+      "name": "autocfg",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.5.1"
+    },
+    {
+      "features": [
+        "zeroize"
+      ],
+      "name": "block-buffer",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.12.1"
+    },
+    {
+      "features": [],
+      "name": "cfg-if",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.5"
+    },
+    {
+      "features": [
+        "alloc",
+        "clock",
+        "iana-time-zone",
+        "now",
+        "std",
+        "winapi",
+        "windows-link"
+      ],
+      "name": "chrono",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.4.45"
+    },
+    {
+      "features": [],
+      "name": "cipher",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.5.2"
+    },
+    {
+      "features": [],
+      "name": "cmov",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.5.4"
+    },
+    {
+      "features": [],
+      "name": "const-oid",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.10.2"
+    },
+    {
+      "features": [
+        "default",
+        "link"
+      ],
+      "name": "core-foundation-sys",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.8.7"
+    },
+    {
+      "features": [],
+      "name": "cpubits",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.1"
+    },
+    {
+      "features": [],
+      "name": "cpufeatures",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.3.1"
+    },
+    {
+      "features": [],
+      "name": "crypto-common",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.2"
+    },
+    {
+      "features": [],
+      "name": "ctutils",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.4.6"
+    },
+    {
+      "features": [
+        "alloc",
+        "block-api",
+        "default",
+        "mac",
+        "oid",
+        "zeroize"
+      ],
+      "name": "digest",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.11.3"
+    },
+    {
+      "features": [
+        "std"
+      ],
+      "name": "getrandom",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.17"
+    },
+    {
+      "features": [
+        "zeroize"
+      ],
+      "name": "hmac",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.13.0"
+    },
+    {
+      "features": [],
+      "name": "hybrid-array",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.4.15"
+    },
+    {
+      "features": [
+        "fallback"
+      ],
+      "name": "iana-time-zone",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.65"
+    },
+    {
+      "features": [],
+      "name": "inout",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.5"
+    },
+    {
+      "features": [
+        "prisena-checked"
+      ],
+      "name": "krb5",
+      "source": null,
+      "version": "1.0.0"
+    },
+    {
+      "features": [
+        "default",
+        "std"
+      ],
+      "name": "libc",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.191"
+    },
+    {
+      "features": [
+        "net",
+        "os-ext",
+        "os-poll"
+      ],
+      "name": "mio",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.2.2"
+    },
+    {
+      "features": [],
+      "name": "num-traits",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.19"
+    },
+    {
+      "features": [
+        "alloc",
+        "default",
+        "race",
+        "std"
+      ],
+      "name": "once_cell",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.21.4"
+    },
+    {
+      "features": [],
+      "name": "pin-project-lite",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.17"
+    },
+    {
+      "features": [
+        "simd",
+        "std"
+      ],
+      "name": "ppv-lite86",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.21"
+    },
+    {
+      "features": [],
+      "name": "prisena-hdfs-contract",
+      "source": null,
+      "version": "0.1.0"
+    },
+    {
+      "features": [],
+      "name": "prisena-hdfs-nn",
+      "source": null,
+      "version": "0.1.0"
+    },
+    {
+      "features": [
+        "default",
+        "proc-macro"
+      ],
+      "name": "proc-macro2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.107"
+    },
+    {
+      "features": [
+        "default",
+        "proc-macro"
+      ],
+      "name": "quote",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.47"
+    },
+    {
+      "features": [
+        "alloc",
+        "default",
+        "getrandom",
+        "libc",
+        "rand_chacha",
+        "std",
+        "std_rng"
+      ],
+      "name": "rand",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.8.8"
+    },
+    {
+      "features": [
+        "std"
+      ],
+      "name": "rand_chacha",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.3.1"
+    },
+    {
+      "features": [
+        "alloc",
+        "getrandom",
+        "std"
+      ],
+      "name": "rand_core",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.6.4"
+    },
+    {
+      "features": [
+        "alloc",
+        "default",
+        "oid"
+      ],
+      "name": "sha1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.11.0"
+    },
+    {
+      "features": [
+        "alloc",
+        "default",
+        "oid",
+        "zeroize"
+      ],
+      "name": "sha2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.11.1"
+    },
+    {
+      "features": [
+        "all"
+      ],
+      "name": "socket2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.6.5"
+    },
+    {
+      "features": [
+        "clone-impls",
+        "default",
+        "derive",
+        "extra-traits",
+        "full",
+        "parsing",
+        "printing",
+        "proc-macro",
+        "visit-mut"
+      ],
+      "name": "syn",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.0.119"
+    },
+    {
+      "features": [],
+      "name": "thiserror",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.69"
+    },
+    {
+      "features": [],
+      "name": "thiserror-impl",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.69"
+    },
+    {
+      "features": [
+        "libc",
+        "macros",
+        "mio",
+        "net",
+        "socket2",
+        "time",
+        "tokio-macros",
+        "windows-sys"
+      ],
+      "name": "tokio",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.53.1"
+    },
+    {
+      "features": [],
+      "name": "tokio-macros",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.7.1"
+    },
+    {
+      "features": [
+        "attributes",
+        "default",
+        "std",
+        "tracing-attributes"
+      ],
+      "name": "tracing",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.44"
+    },
+    {
+      "features": [],
+      "name": "tracing-attributes",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.31"
+    },
+    {
+      "features": [
+        "once_cell",
+        "std"
+      ],
+      "name": "tracing-core",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.36"
+    },
+    {
+      "features": [
+        "const-generics"
+      ],
+      "name": "typenum",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.20.1"
+    },
+    {
+      "features": [],
+      "name": "unicode-ident",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.27"
+    },
+    {
+      "features": [
+        "simd"
+      ],
+      "name": "zerocopy",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.8.63"
+    },
+    {
+      "features": [
+        "alloc"
+      ],
+      "name": "zeroize",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.9.0"
+    }
+  ],
+  "rootLockedExistingPackages": [
+    {
+      "checksum": "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41",
+      "name": "rand",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.9.5"
+    },
+    {
+      "checksum": "c7f5fa3a058cd35567ef9bfa5e75732bee0f9e4c55fa90477bef2dfcdbc4be80",
+      "name": "rand",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.10.2"
+    },
+    {
+      "checksum": "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed",
+      "name": "tokio",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.53.1"
+    },
+    {
+      "checksum": "6328af13490e73a9b4694030fafd93f8c8c6a9dede33e821c3fc63eddf8042ba",
+      "name": "tokio-macros",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.7.1"
+    },
+    {
+      "checksum": "30d65c71f1ce40ab09135ce117d742b9f8a19ff91a41a8b57ed50bc2de59c427",
+      "name": "mio",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.2.2"
+    },
+    {
+      "checksum": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
+      "name": "socket2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.6.5"
+    },
+    {
+      "checksum": "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0",
+      "name": "getrandom",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.2.17"
+    },
+    {
+      "checksum": "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd",
+      "name": "getrandom",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.3.4"
+    },
+    {
+      "checksum": "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
+      "name": "getrandom",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.4.3"
+    }
+  ],
+  "runtimeExecuted": false,
+  "schema": "prisena-hdfs-nn-application-source-v2",
+  "selectedHostRpcMethods": [
+    "getFileInfo",
+    "getListing"
+  ],
+  "sourceCorrections": [
+    "mandatory external monotonic accounting and preassigned disjoint connection allowance; no noop defaults",
+    "original entry ceilings distinct from remaining connection shares and retained in directory/cursor",
+    "basic getFileInfo Host directory-kind query; no Reader witness change",
+    "private record work cap checked before decode"
+  ],
+  "status": "TMP-only source candidate; not application-adopted or runtime-qualified"
+}

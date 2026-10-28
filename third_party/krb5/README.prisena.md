@@ -1,58 +1,68 @@
-# Controlled pure Rust provider — KDC inner-tag compatibility v5
+# Controlled pure Rust provider — bounded Host acquisition v6
 
-This excluded derivative starts from immutable v4, handoff SHA256
-`289768f78a6541a9f4a2d8b0c2b4161693510c6eb95fc89bc8fd1a84d861ab7e`.
-The original v4 directory and normal case-b public receipts remain distinct.
-Complete original krb5 1.0.0 archive143 files, manifests, licenses and opaque
-upstream testdata remain preserved; archive516135B SHA256
-`88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09`.
+This maintained source retains the complete published krb5 1.0.0 archive,
+original manifests/licenses and opaque upstream tests/testdata. The prior v5
+guide, verification, inventory and exact patch remain under `history/v5/`.
+The root dependency version/features and existing checked cryptographic policy
+are unchanged; this is a controlled implementation correction under ADR-0232.
 
-## One source-supported interoperability correction
+## Correct the internal workspace quote without changing the total
 
-[RFC4120 section5.4.2](https://www.rfc-editor.org/rfc/rfc4120.html#section-5.4.2)
-defines application25 EncASRepPart and26 EncTGSRepPart with the same
-EncKDCRepPart fields. Its compatibility note permits accepting26 inside an
-AS-REP. The existing upstream `KdcRep::into_credentials` also accepts either
-literal25 or26 before checking the request nonce.
+The previous full 16 MiB Working payment left no room for independently paid
+service output inside the selected 16 MiB Kerberos-owner total. v6 reserves
+10 MiB Working, based on the complete frozen source/layout calculation in
+`HOST_WORKING_BOUND.prisena.json`: 10,473,545 bytes, with 12,215 bytes rounding
+headroom. The internal 4 MiB draft was never adopted and is superseded by this
+complete calculation. The original total stays 16 MiB.
 
-The selected borrowed inner preflight previously accepted26 only for TGS.
-v5 removes that one AS-only tag restriction and accepts only literal DER
-application tags0x79 and0x7a. The now-unused private phase argument is named
-`_as_reply`; no caller, phase selector or key usage changes. Complete DER byte,
-node/depth/field bounds, actual session20/32B, ticket flags, service identity,
-times, optional-field and PA checks remain. The outer AS-REP/TGS-REP phase,
-actual encryption20, authenticated decrypt and subsequent nonce/issuer checks
-remain independent and unchanged.
+The refreshed actual numeric Host/KdcIo/v2 ledger source was compiled with the
+ordinary Rust 1.98.1 production path. The complete returned run future is 3,584
+bytes. Separate diagnostic LLVM emission disabled shared generics to expose
+helper bodies; it is analysis, not a shipping compiler setting. The mechanical
+fixed-value over-sum covers 11,413 actual production definitions, including
+inline/shared helpers, the exact shipping core/alloc/std modules, bounded wire
+recursion and selected formatting reentry. All retained heap/wrapper rows,
+external crypto/chrono and the final callback/zeroize supplement remain added.
+It deliberately overcounts unused functions/objects. It is not machine stack,
+allocator usable-size, actual measured live heap or RSS evidence.
 
-This is a **source-supported hypothesis before runtime verification** for the
-case-b fixed `auth-host-inner-encoding` failure. That diagnostic does not expose
-the actual inner tag, so no claim is made that a particular tag was observed or
-that this change resolves the fixture. No raw KDC/authentication log was read.
-No other admission rule was changed to make the normal fixture pass.
+Compile-time gates reject incompatible 64-bit container, private owner, permit,
+reply/member and complete future layouts. They do not qualify arbitrary custom
+HostIo/HostFunding implementations. Actual caller/controller/IO buffers retain
+their original payments. Service members and collection backing stay separately
+paid through final release. Even permitted field maxima can be refused by the
+original aggregate, total, deadline or remaining headroom. GSS context creation
+needs its own original payment after genuine acquisition/IO retirement.
 
-## Retained contract and limits
+Two selected AS tracing calls are disabled only for the Host-acquisition feature,
+preventing an arbitrary subscriber from allocating/retaining outside the quote.
+Fixed diagnostics are retained. A nested INTEGER guard is equivalently collapsed
+for actual strict Clippy. The full production-only provider lint additionally normalizes 20 existing
+warnings: equivalent let chains, divisibility checks and fixed chunk iterators.
+Two mutable iterators retain iter_mut; typed four-byte copies and the redundant
+whole-block conversion preserve exactly the prior bytes and call order. This
+changes no algorithm or selected authority, including unused legacy modules.
+No protocol admission, identity, encryption/key role,
+nonce, validity, source, cancel or fallback rule is loosened.
 
-v4's fixed first-failure checkpoint/category/AS-TGS diagnostics are unchanged.
-HostAcquisition still uses externally owned IO/clock/deadline/cancellation,
-plain same-realm exact services and independently paid service-only outputs;
-no profile/cache/DNS/referral/network fallback enters that path. Checked GSS,
-actual20-only roles, fallible OsRng, pre-encoding combination bounds and all
-original payment/stop/join requirements remain. Context/token aliases still
-need independent caller payments through their last owners. These mechanisms
-do not qualify whole allocators/RSS, complete secret-copy erasure, actual Reader
-handoff, vault/native application, macOS or distribution acceptance.
+## Caller retirement and gates
 
-## Actual verification
+The frozen concrete caller fixes Darwin lazy Mutex backing: it prepays and warms
+the backend before alias publication. Its private AccountArc releases actual
+Arc backing and Mutex backend before returning control credits; a persistent
+global 71-byte baseline is explicitly distinct from operation zero. That caller
+source and its actual producer/native acceptance must still be integrated and
+qualified independently. This provider does not implement actual stop/join by
+dropping a future or issuing a timer receipt.
 
-`VERIFICATION.prisena.json` binds explicit1.98.1 aarch64-apple-darwin host-feature
-production-library check/Clippy with warnings denied, changed-file format, and
-complete archive/source inventory verification. Other production source is
-byte-identical to v4; earlier feature/runtime evidence is not relabelled as v5.
-No entropy, crypto, authentication, Docker, upstream test/example, fault/replay/
-tamper/stress/sanitizer or stopped SASL workload was run on this derivative.
+`VERIFICATION.prisena.json` binds the source-study identities. The owning
+application record `docs/research/hdfs-kerberos-owner-budget-verification-20261029.md`
+records actual installed-source gates and any later normal runtime. A Cargo
+dependency reporting Fresh is not provider lint proof: record an actual strict
+Clippy-driver dispatch. Production checks never execute original upstream
+tests/examples or the stopped authentication/fault workloads.
 
-```sh
-python3 third_party/krb5/verify-source.py --archive /absolute/krb5-1.0.0.crate
-CARGO_HOME=/absolute/private-cargo-home CARGO_TARGET_DIR=/absolute/private-target cargo +1.98.1 check --manifest-path third_party/krb5/checks/Cargo.toml --lib --features host --offline --locked
-CARGO_HOME=/absolute/private-cargo-home CARGO_TARGET_DIR=/absolute/private-target cargo +1.98.1 clippy --manifest-path third_party/krb5/checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib --features host --offline --locked -- -D warnings
-```
+No application HDFS action, credential delivery, Reader confinement, negotiated
+security/source matrix, native import/Parquet/SQL or release support is enabled
+by this source correction. Linux/Docker results retain their own cohort and do
+not inherit this macOS caller-layout proof.

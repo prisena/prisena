@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo",
+    "rustc",
+    "--manifest-path",
+    "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks/Cargo.toml",
+    "-p",
+    "hdfs-concrete-poll-codegen-check",
+    "--lib",
+    "--offline",
+    "--locked",
+    "-vv",
+    "--",
+    "--emit=llvm-ir"
+  ],
+  "cwd": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/checks",
+  "environmentOverrides": {
+    "CARGO_HOME": "/private/tmp/prisena-hdfs-checked-provider-cargo-home-20261028",
+    "CARGO_TARGET_DIR": "/private/tmp/prisena-hdfs-owner-final-v3-refresh-20261029/target",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_NET_OFFLINE": "true",
+    "RUSTUP_TOOLCHAIN": "1.98.1",
+    "RUSTC": "/Users/xunixhuang/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc"
+  }
+}

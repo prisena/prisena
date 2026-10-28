@@ -1,124 +1,23 @@
 {
-  "baseline": {
-    "handoffSha256": "289768f78a6541a9f4a2d8b0c2b4161693510c6eb95fc89bc8fd1a84d861ab7e",
-    "patchSha256": "4a6a1c8187dcada0dce34168a1eb59a0cd47b2dbe6e995be018c740fe875bd1a",
-    "path": "/private/tmp/prisena-krb5-diagnostic-draft-20261028"
-  },
-  "commands": [
-    {
-      "command": "cargo +1.98.1 check --manifest-path checks/Cargo.toml --lib --features host --offline --locked",
-      "exitCode": 0
-    },
-    {
-      "command": "cargo +1.98.1 clippy --manifest-path checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib --features host --offline --locked -- -D warnings",
-      "exitCode": 0
-    },
-    {
-      "command": "rustfmt +1.98.1 --edition 2024 --config skip_children=true --check src/client/host/wire.rs",
-      "exitCode": 0
-    },
-    {
-      "command": "python3 verify-source.py --archive /private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028/registry/cache/index.crates.io-1949cf8c6b5b557f/krb5-1.0.0.crate",
-      "exitCode": 0
-    }
-  ],
-  "date": "2026-10-28",
-  "environment": {
-    "CARGO_HOME": "/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028",
-    "CARGO_TARGET_DIR": "/private/tmp/prisena-krb5-kdc-tag-target-20261028"
-  },
-  "inputs": {
-    "README.prisena.md": {
-      "bytes": 3606,
-      "mode": "0644",
-      "sha256": "56af32ae2cbf2c020fd06c393a2e94aa5b67e000aecb20d4510d6baba28565ef"
-    },
-    "checks/Cargo.lock": {
-      "bytes": 15896,
-      "mode": "0644",
-      "sha256": "cb0f157c40641c5526024c6e4470840e1ece341a17c807b51dbcc634b46450cc"
-    },
-    "checks/Cargo.toml": {
-      "bytes": 338,
-      "mode": "0644",
-      "sha256": "554cc1fbd1b3c7328e871bae6abbb60992c81130a9f5a8bb2e12ea1c6eaa7a40"
-    },
-    "checks/lib.rs": {
-      "bytes": 1743,
-      "mode": "0644",
-      "sha256": "8a2d78286d32776c501d9dc8761d6a177f688b80b29d63b93541c541b7315767"
-    },
-    "src/client.rs": {
-      "bytes": 126187,
-      "mode": "0644",
-      "sha256": "8ef7a24acdb2338eafcc062edb4d611c4164d601ee5e47cc88eed9b7eaab56b6"
-    },
-    "src/client/host.rs": {
-      "bytes": 38611,
-      "mode": "0644",
-      "sha256": "88c22a224b24758e0f9c57cb8da42c6451abf37d40f7479455ca35c110073e5a"
-    },
-    "src/client/host/wire.rs": {
-      "bytes": 13012,
-      "mode": "0644",
-      "sha256": "b504b8c4acc190b6091bae2af02c0d89387fcdc6e561001e0e58d8eaf74fb13d"
-    },
-    "verify-source.py": {
-      "bytes": 5790,
-      "mode": "0644",
-      "sha256": "e3fdc7d20fc589de3ab14aeed42a697c09564b88520366734c3c40ac3f1aefa4"
-    }
-  },
+  "schema": "prisena-krb5-host-working-source-verification-v1",
+  "date": "2026-10-29",
+  "parentInventorySha256": "5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab",
+  "parentPatchSha256": "7957d8ee29702dadfc64f0ca35ef670c1e0cf9be5fbb27ca37cd85758fac1520",
+  "refreshedFinalBoundSha256": "97bc62ec8994c106fd601f060ab618c323e3dea8e2234ca36726c30545c11b72",
+  "refreshedSourceIndexSha256": "a5edb7c7805bccdd26a930fcaf3ba77519e787b82da0015a5fd2f8ddd5f151c7",
+  "refreshedFinalSourceIndexSha256": "d80c1affaf34310793f44800b30491634c29153c17fca1d9c920ef649d4198c6",
+  "sourceAndCodegenScope": "Exact frozen macOS Apple Silicon numeric Host/KdcIo/v2 ledger source; production shipping and diagnostic emission are distinct.",
+  "workingUpperBytes": 10473545,
+  "workingQuoteBytes": 10485760,
+  "originalTotalBytes": 16777216,
+  "installedSourceAndRuntimeRecord": "docs/research/hdfs-kerberos-owner-budget-verification-20261029.md",
   "notRun": [
-    "entropy",
-    "crypto",
-    "authentication",
-    "Docker",
     "upstream tests/examples",
-    "fault/replay/tamper/stress/sanitizer",
-    "stopped SASL"
+    "authentication",
+    "network",
+    "Docker client",
+    "native application",
+    "stopped fault/replay/tamper/stress/sanitizer"
   ],
-  "remaining": [
-    "normal exact artifact verification",
-    "complete allocator/account/erasure qualification",
-    "Reader/private source boundary",
-    "native application acceptance"
-  ],
-  "runtimeHypothesis": {
-    "caseBActualTagObserved": false,
-    "fixedPublicFailure": "auth-host-inner-encoding",
-    "rawLogsRead": false,
-    "status": "not executed"
-  },
-  "schema": "prisena-krb5-kdc-tag-verification-v5",
-  "scope": "source-supported single inner-tag compatibility correction; no runtime proof",
-  "sourceReview": {
-    "oneBehaviorVariable": "accept literal0x7a inner EncKDCRepPart during AS as well as TGS",
-    "onlyChangedProduction": "src/client/host/wire.rs",
-    "source": "https://www.rfc-editor.org/rfc/rfc4120.html#section-5.4.2",
-    "unchanged": [
-      "outer AS/TGS phase",
-      "type20 actual encryption/session keys",
-      "key usage",
-      "authenticated decrypt",
-      "complete DER/inner-schema/size bounds",
-      "flags/identity/validity/nonce/request checksum",
-      "failure diagnostic classifications",
-      "ownership/prepayments",
-      "Host IO/deadline/cancel"
-    ],
-    "upstream": "KdcRep::into_credentials accepts25/26 then matchesnonce"
-  },
-  "sourceVerifier": {
-    "added": 20,
-    "archiveSha256": "88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09",
-    "changedPublished": 9,
-    "passed": true,
-    "published": 143
-  },
-  "toolchain": {
-    "actual": "1.98.1",
-    "declaredMinimumTested": false,
-    "target": "aarch64-apple-darwin"
-  }
+  "sourceVerifier": "Run verify-source.py against the exact original archive; actual result is recorded by the owning application gate."
 }

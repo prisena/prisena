@@ -1,0 +1,50 @@
+{
+  "kind": "static requested-layout upper arithmetic; not execution or observed allocation",
+  "architecture": "64-bit, String/Vec header24, u32-length input domain",
+  "conditions": [
+    "typed-slot size24 must be compile-asserted for selected target",
+    "std exact with_capacity/clone/concat and push growth source matched Rust1.98.1",
+    "no provider runtime invoked",
+    "chrono/crypto/caller wrappers and error source rows separate"
+  ],
+  "as_timestamp_plain": {
+    "length": 28,
+    "cost": 122
+  },
+  "as_timestamp_cipher_payload_capacity": 68,
+  "as_timestamp_encrypted_data": {
+    "length": 79,
+    "cost": 326
+  },
+  "as_request_body": {
+    "length": 2937,
+    "cost": 25396
+  },
+  "as_request_tree": {
+    "length": 7190,
+    "cost": 86928
+  },
+  "as_full_der_constructor_cumulative_bytes": 87376,
+  "tgs_authenticator": {
+    "length": 2426,
+    "cost": 25470
+  },
+  "tgs_encrypted_authenticator_payload_capacity": 2466,
+  "tgs_ap_req": {
+    "length": 68057,
+    "cost": 415770
+  },
+  "tgs_request_body": {
+    "length": 2397,
+    "cost": 20548
+  },
+  "tgs_request_tree": {
+    "length": 70511,
+    "cost": 781743
+  },
+  "tgs_full_der_constructor_cumulative_bytes": 1222983,
+  "notes": [
+    "TGS worst-field inputs intentionally exceed the complete64KiB request limit; using these impossible simultaneous maxima is a safe upper for admitted combinations.",
+    "No lower Working quote is selected by this arithmetic alone."
+  ]
+}

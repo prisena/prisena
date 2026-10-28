@@ -1,0 +1,138 @@
+{
+  "files": [
+    {
+      "bytes": 17248,
+      "mode": "0644",
+      "path": "Cargo.lock",
+      "sha256": "6e82365d5f2b259499d81f963a03309b771a9e51bf1ac394e62cfcfefbb0b476"
+    },
+    {
+      "bytes": 649,
+      "mode": "0644",
+      "path": "Cargo.toml",
+      "sha256": "78f7a67528b730bb18b3a7c5da2e9300bda29674c65796017f1cd7906f1bde4a"
+    },
+    {
+      "bytes": 12614,
+      "mode": "0644",
+      "path": "README.md",
+      "sha256": "cacbb0237a3dea19e8823160183a12b87e7b6c0cb732d4d21c2fc23427db8bf3"
+    },
+    {
+      "bytes": 4933,
+      "mode": "0644",
+      "path": "VERIFICATION.json",
+      "sha256": "197e03a9db7b5098f372023a73c81f18227c2301cb1d433e0612556611ad9a48"
+    },
+    {
+      "bytes": 3761,
+      "mode": "0644",
+      "path": "cache-inputs.json",
+      "sha256": "198fa7efd15f39f4a03f498c77c696275da97663b95d754c5cf17afc7fd94057"
+    },
+    {
+      "bytes": 17394,
+      "mode": "0644",
+      "path": "checks/Cargo.lock",
+      "sha256": "04959e8fd70995fa02f36c8309dde8fcb97913743f9e17c7d25107849fd49c39"
+    },
+    {
+      "bytes": 456,
+      "mode": "0644",
+      "path": "checks/Cargo.toml",
+      "sha256": "973d4d995a74b5fd1826614e473b5fef7336410c61e169196e106ec95c5094d1"
+    },
+    {
+      "bytes": 3940,
+      "mode": "0644",
+      "path": "checks/src/lib.rs",
+      "sha256": "2fbf0c8124f88e0443709c1aa8996c28e7f8add95433564a94afe73e0076b69c"
+    },
+    {
+      "bytes": 9392,
+      "mode": "0644",
+      "path": "history/v1/README.md",
+      "sha256": "672866e43abb1bc74b65e59a5dca3848695e317b8eeb95743bf22c0c1cf7afc5"
+    },
+    {
+      "bytes": 5251,
+      "mode": "0644",
+      "path": "history/v1/VERIFICATION.json",
+      "sha256": "122867c2d21bdbd78e71d930fea400198830a743821a7fabcee7e0e5135e004a"
+    },
+    {
+      "bytes": 2939,
+      "mode": "0644",
+      "path": "history/v1/source-inventory.json",
+      "sha256": "7ae23662cc800ee12d6cf74655794198e8786ab1ba97a3b8af969b06f77e8bd6"
+    },
+    {
+      "bytes": 19910,
+      "mode": "0644",
+      "path": "history/v1/source-provenance.json",
+      "sha256": "f7e3420f9a2f9f6f4242ab850387d0108a47b8c919fc49618ff553c17dffec7d"
+    },
+    {
+      "bytes": 681,
+      "mode": "0644",
+      "path": "mechanism-source.json",
+      "sha256": "6d5ea86a875663f10172a25985236224b38347041e5b9b7274e43b983923f9d4"
+    },
+    {
+      "bytes": 657,
+      "mode": "0644",
+      "path": "parent-v1.json",
+      "sha256": "b4909e74547f0ec76af1f544971a6de5233be275024f6012ede0e514668537e7"
+    },
+    {
+      "bytes": 22833,
+      "mode": "0644",
+      "path": "source-provenance.json",
+      "sha256": "31c19d5aebbe4bd1ed31ad7870a580030db1d85cd6221ee4e9b0e2e80a0ecf37"
+    },
+    {
+      "bytes": 8498,
+      "mode": "0644",
+      "path": "src/lib.rs",
+      "sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463"
+    },
+    {
+      "bytes": 14425,
+      "mode": "0644",
+      "path": "src/listing.rs",
+      "sha256": "55c99f7bb609094aa6aaae4b87005601af6a17d94dfc391db8939d283c0e302f"
+    },
+    {
+      "bytes": 20038,
+      "mode": "0644",
+      "path": "src/mechanism.rs",
+      "sha256": "b60d7c00483405c37b62a686d7d59eeee15dab70c0d678eeb186816522e99993"
+    },
+    {
+      "bytes": 8549,
+      "mode": "0644",
+      "path": "src/proto.rs",
+      "sha256": "774041ce7560626d952ada29a9f0121dca7ca9ef0d50902b365caa4f4b6cb33a"
+    },
+    {
+      "bytes": 37708,
+      "mode": "0644",
+      "path": "src/transport.rs",
+      "sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6"
+    },
+    {
+      "bytes": 14906,
+      "mode": "0644",
+      "path": "v1-to-v2.patch",
+      "sha256": "2c6adb20df75620695086e364631d54dbd38da8649671dd97c82f5b8f7de0a84"
+    },
+    {
+      "bytes": 1591,
+      "mode": "0644",
+      "path": "verify-source.py",
+      "sha256": "9123008a0e57f62c2870cc014aa2f4172a3d2fd71695e69531ad66aea7dc1f8f"
+    }
+  ],
+  "schema": "prisena-hdfs-nn-candidate-inventory-v2",
+  "scope": "complete frozen V2 TMP source/check/manifests/docs/history inventory; excludes only root inventory itself"
+}

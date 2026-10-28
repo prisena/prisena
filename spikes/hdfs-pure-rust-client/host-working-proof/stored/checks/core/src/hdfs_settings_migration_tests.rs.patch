@@ -1,0 +1,100 @@
+--- a/checks/core/src/hdfs_settings_migration_tests.rs
++++ b/checks/core/src/hdfs_settings_migration_tests.rs
+@@ -321,3 +321,97 @@
+         bytes
+     );
+ }
++
++#[test]
++fn hdfs_mount_intents_preserve_identity_and_literal_paths_without_access() {
++    use super::connection_registry::{
++        ConnectionChangeIntent, ConnectionMutationOutcome, ConnectionMutationTarget,
++    };
++    let (directory, _) = write_document(&hdfs_v6());
++    let mut authority = ConnectionAuthority::new(ready(&directory));
++    let root = serde_json::from_value(json!({"absolutePath":"/warehouse/%2e%2e/new"})).unwrap();
++    let created = authority
++        .apply(ConnectionChangeIntent::CreateHdfsMountedRoot {
++            expected_document_revision: 7,
++            connection_id: "connection.keep".into(),
++            display_name: "New path".into(),
++            root,
++        })
++        .unwrap();
++    let ConnectionMutationOutcome::Applied(created) = created else {
++        panic!("expected settings mutation");
++    };
++    let ConnectionMutationTarget::MountedRoot {
++        mount_id,
++        connection_id,
++    } = created.target
++    else {
++        panic!("expected mount identity");
++    };
++    assert_eq!(connection_id, "connection.keep");
++    let updated = authority
++        .apply(ConnectionChangeIntent::UpdateHdfsMountedRoot {
++            expected_document_revision: created.document_revision,
++            mount_id: mount_id.clone(),
++            display_name: "Changed path".into(),
++            root: serde_json::from_value(json!({"absolutePath":"/warehouse/%2e%2e/other"}))
++                .unwrap(),
++        })
++        .unwrap();
++    let ConnectionMutationOutcome::Applied(updated) = updated else {
++        panic!("expected settings mutation");
++    };
++    assert!(
++        matches!(updated.target, ConnectionMutationTarget::MountedRoot { mount_id: ref id, .. } if id == &mount_id)
++    );
++    let snapshot = authority.snapshot();
++    let mounted = snapshot
++        .mounted_roots
++        .iter()
++        .find(|item| item.mount_id == mount_id)
++        .unwrap();
++    let super::application_settings::MountedRootScopeV1::Hdfs(root) = &mounted.root else {
++        panic!("expected HDFS root");
++    };
++    assert_eq!(
++        root.root().absolute_path().as_str(),
++        "/warehouse/%2e%2e/other"
++    );
++    assert_eq!(
++        snapshot.connections[0].availability,
++        ConnectionAvailability::Unchecked
++    );
++    assert_eq!(
++        snapshot.connections[0].credential_binding_id,
++        "binding.keep"
++    );
++}
++
++#[test]
++fn hdfs_mount_intents_refuse_s3_and_stale_documents() {
++    use super::connection_registry::ConnectionChangeIntent;
++    let (directory, bytes) = write_document(&s3_v5());
++    let mut authority = ConnectionAuthority::new(ready(&directory));
++    assert!(matches!(
++        authority.apply(ConnectionChangeIntent::CreateHdfsMountedRoot {
++            expected_document_revision: 7,
++            connection_id: "connection.keep".into(),
++            display_name: "Wrong protocol".into(),
++            root: serde_json::from_value(json!({"absolutePath":"/warehouse"})).unwrap(),
++        }),
++        Err(ConnectionAuthorityError::UnsupportedProtocol)
++    ));
++    assert!(matches!(
++        authority.apply(ConnectionChangeIntent::UpdateHdfsMountedRoot {
++            expected_document_revision: 6,
++            mount_id: "mount.keep".into(),
++            display_name: "Stale path".into(),
++            root: serde_json::from_value(json!({"absolutePath":"/warehouse"})).unwrap(),
++        }),
++        Err(ConnectionAuthorityError::StaleDocumentRevision { .. })
++    ));
++    assert_eq!(
++        fs::read(directory.path().join("application-settings.json")).unwrap(),
++        bytes
++    );
++}
