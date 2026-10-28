@@ -4,6 +4,10 @@
     "target.apache-parquet": "target.apache-parquet",
     "target.avro-file": "target.avro-file",
     "target.csv-file": "target.csv-file",
-    "target.orc-file": "target.orc-file"
+    "target.delta-table": "target.delta-table",
+    "target.hudi-table": "target.hudi-table",
+    "target.iceberg-table": "target.iceberg-table",
+    "target.orc-file": "target.orc-file",
+    "target.paimon-table": "target.paimon-table"
   }
 }

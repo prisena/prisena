@@ -21,6 +21,15 @@ pub(crate) struct StateRequest {
     #[serde(default)]
     pub entry: Option<u32>,
 }
+/// A tombstone draws its own mark and a file's declared values the data
+/// file's; transactions and domain actions are captured log actions.
+fn section_icon(section: StateSection) -> &'static str {
+    match section {
+        StateSection::Tombstones => TOMBSTONE,
+        StateSection::FileFields => DATA_FILE,
+        StateSection::Transactions | StateSection::Domains => FILE,
+    }
+}
 fn section_name(section: StateSection) -> &'static str {
     match section {
         StateSection::Tombstones => "tombstones",
@@ -45,13 +54,16 @@ fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
     let mut d = super::descriptor(
         id,
         title,
-        FILE,
+        section_icon(section),
         "state",
         json!({"section":section_name(section),"entry":entry}),
     );
     // Each entry sits under its listing; a file's declared values under it.
     let (kind, mut trail) = match section {
-        StateSection::Tombstones => ("Tombstone", vec![Breadcrumb::with_icon("Tombstones", FILE)]),
+        StateSection::Tombstones => (
+            "Tombstone",
+            vec![Breadcrumb::with_icon("Tombstones", TOMBSTONE)],
+        ),
         StateSection::Transactions => (
             "Transaction",
             vec![Breadcrumb::with_icon("Transactions", FILE)],
@@ -62,7 +74,10 @@ fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
         ),
         StateSection::FileFields => ("Declared values", super::file_trail(entry)),
     };
-    trail.push(Breadcrumb::with_icon(d.title.clone(), FILE));
+    trail.push(Breadcrumb::with_icon(
+        d.title.clone(),
+        section_icon(section),
+    ));
     d.kind = Some(kind.into());
     d.breadcrumbs = trail;
     d
@@ -98,7 +113,15 @@ fn state_table(
     section: StateSection,
     entry: Option<u32>,
 ) -> Block {
-    let mut block = table(title, columns, rows, offset, total, "state");
+    let mut block = table(
+        title,
+        section_icon(section),
+        columns,
+        rows,
+        offset,
+        total,
+        "state",
+    );
     if let Block::Table {
         rows,
         more,
@@ -142,7 +165,7 @@ fn tombstones(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> 
     Ok(page(
         "tombstones",
         "Tombstones",
-        FILE,
+        TOMBSTONE,
         vec![state_table(
             "Retained Remove declarations",
             vec![
@@ -382,7 +405,7 @@ fn file_fields(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Ada
     let mut p = page(
         d.id,
         d.title,
-        FILE,
+        DATA_FILE,
         vec![state_table(
             "Declared partition values and tags",
             declared_columns(),
@@ -425,7 +448,7 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
     let mut p = page(
         d.id,
         d.title,
-        FILE,
+        TOMBSTONE,
         vec![
             properties(
                 "Declared Remove",
@@ -516,5 +539,6 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
         )));
     }
     p.actions.push(checkpoint::origin(&t.origin));
+    draw_cards(&mut p, TOMBSTONE);
     Ok(p)
 }

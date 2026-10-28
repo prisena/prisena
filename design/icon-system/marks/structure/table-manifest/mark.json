@@ -1,0 +1,16 @@
+{
+  "id": "structure.table-manifest",
+  "namespace": "structure",
+  "meaning": "A file that lists data files and their statistics.",
+  "colorOwner": null,
+  "drawnFor": [
+    "iceberg.Manifest",
+    "paimon.Manifest"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

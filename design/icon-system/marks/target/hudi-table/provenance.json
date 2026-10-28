@@ -1,0 +1,10 @@
+{
+  "seedNote": "Prisena-authored rose identity seed; no upstream brand-color claim. Its nearest neighbour is the boolean Data Type tag, which always carries its label.",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): Hudi's file layout, which is what the format is. Two file groups are drawn as 5-unit lanes. Each lane is a base file followed by the 2-unit log files written after it, and the second lane's wider base is a compaction that folded its logs into the base file. The tall log bars keep it clear of CSV's 2-unit text rows. Whole pixels with 2-unit gaps. compact-12 is the same construction on 4-unit lanes with no margin. Not derived from the Apache Hudi logo. The retired target.apache-hudi stays tombstoned.",
+  "decisions": [
+    "ADR-0098",
+    "ADR-0100",
+    "ADR-0106",
+    "ADR-0213"
+  ]
+}

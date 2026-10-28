@@ -1,10 +1,11 @@
 {
   "id": "structure.record-block",
   "namespace": "structure",
-  "meaning": "One framed physical Block of serialized records.",
+  "meaning": "One framed physical block of serialized records: an Avro Data Block or a Hudi log block.",
   "colorOwner": null,
   "drawnFor": [
-    "avro.DataBlock"
+    "avro.DataBlock",
+    "hudi.LogBlock"
   ],
   "renditions": {
     "standard": {

@@ -1,0 +1,18 @@
+{
+  "id": "structure.table-data-file",
+  "namespace": "structure",
+  "meaning": "A columnar data file a table's commits make a member of the table. It is not the generic file mark the Shell's dataFile draws.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.AddFile",
+    "hudi.BaseFile",
+    "iceberg.DataFile",
+    "paimon.DataFile"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

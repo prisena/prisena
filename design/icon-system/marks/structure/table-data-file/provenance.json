@@ -1,0 +1,20 @@
+{
+  "formats": [
+    "delta",
+    "hudi",
+    "iceberg",
+    "paimon"
+  ],
+  "roles": [
+    "data-artifact"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0111",
+    "ADR-0188",
+    "ADR-0213",
+    "ADR-0214"
+  ],
+  "note": "A folded sheet holding three columns: a columnar data file that a table's commits make a member. It stays apart from the Shell's generic structure.data-file, so the data-file level can take a palette slot without retinting every plugin's dataFile cards (plan D4). Fresh table-format concept silhouette with no Color Owner (plan D5)."
+}

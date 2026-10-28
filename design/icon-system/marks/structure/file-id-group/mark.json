@@ -1,0 +1,15 @@
+{
+  "id": "structure.file-id-group",
+  "namespace": "structure",
+  "meaning": "Every file slice that shares one file ID, in time order.",
+  "colorOwner": null,
+  "drawnFor": [
+    "hudi.FileGroup"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

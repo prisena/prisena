@@ -62,7 +62,7 @@ pub const MANIFEST: PluginManifest = PluginManifest {
         magic_extensionless: false,
     },
     query_settings: &[],
-    levels: &[],
+    levels: &["rowGroup", "columnChunk", "page", "tableDataFile"],
 };
 
 /// What the `hudi` adapter implements: one method per declared

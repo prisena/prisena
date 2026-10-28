@@ -15,7 +15,10 @@ import {
 } from "../src/components/document/documentIcons";
 import { documentColumnTone } from "../src/components/document/documentColumns";
 import { LEVEL_SLOTS } from "../src/components/primitives/levelTone";
-import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
+import {
+  PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_DELTA, PLUGIN_MANIFEST_DUCKDB, PLUGIN_MANIFEST_HUDI, PLUGIN_MANIFEST_ICEBERG,
+  PLUGIN_MANIFEST_PAIMON, PLUGIN_MANIFEST_PARQUET,
+} from "../src/formats/frontend/manifests.generated";
 import { LEVEL_SLOTS as GENERATOR_LEVEL_SLOTS } from "../scripts/format-plugins";
 import { stylesheet } from "./stylesheet";
 import { documentDetailDrawing } from "../src/components/document/documentValues";
@@ -40,7 +43,9 @@ import type {
   DocumentTreeNode,
   DocumentValue,
 } from "../src/types";
-import { PARQUET_PAGES, csvDocument, mockOverview, parquetDocument, recordedPage, type RecordedDocument } from "./documentFixtures";
+import {
+  PARQUET_PAGES, csvDocument, mockOverview, parquetDocument, recordedDocument, recordedPage, type RecordedDocument,
+} from "./documentFixtures";
 import { elementWith, openingTag } from "./markupQueries";
 import { documentView } from "./sessionFixtures";
 import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
@@ -201,8 +206,11 @@ describe("the recorded documents' drawn slots", () => {
     }
   });
 
-  test("every icon name and mark id the recorded Parquet and CSV documents name resolves to a real binding", () => {
-    for (const [recorded, targetKind] of [[parquetDocument, "parquetFile"], [csvDocument, "csvFile"]] as const) {
+  test("every icon name and mark id the recorded Parquet, CSV and table documents name resolves to a real binding", () => {
+    for (const [recorded, targetKind] of [
+      [parquetDocument, "parquetFile"], [csvDocument, "csvFile"], [recordedDocument("delta"), "deltaTable"],
+      [recordedDocument("paimon"), "paimonTable"], [recordedDocument("hudi"), "hudiTable"],
+    ] as const) {
       const glyphs = recordedGlyphs(recorded, targetKind);
       expect(glyphs.icons.length).toBeGreaterThan(targetKind === "parquetFile" ? 100 : 10);
       for (const icon of glyphs.icons) {
@@ -316,6 +324,20 @@ describe("resolving a drawn slot", () => {
     expect(csvOnly.get("page")).toBe("page");
     expect(csvOnly.get("parquet")).toBeUndefined();
     expect(declaredLevelTones([PLUGIN_MANIFEST_CSV]).size).toBe(0);
+    // The table formats share Parquet's three slots for a held data file's
+    // footer and take slot 4 for the table's data file, drawn with its own
+    // glyph: the Shell's dataFile keeps its own level beside them (plan D4).
+    const tables = [PLUGIN_MANIFEST_DELTA, PLUGIN_MANIFEST_PAIMON, PLUGIN_MANIFEST_HUDI, PLUGIN_MANIFEST_ICEBERG];
+    for (const manifest of tables) {
+      expect(manifest.levels.map((level) => level.id)).toEqual(["rowGroup", "columnChunk", "page", "tableDataFile"]);
+      expect(manifest.open.icon).toBe(manifest.targetKind);
+    }
+    const withTables = declaredIconLevels([PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_CSV, ...tables]);
+    expect(withTables.get("tableDataFile")).toBe("level-4");
+    expect(withTables.get("dataFile")).toBe("dataFile");
+    expect(withTables.get("rowGroup")).toBe("level-1");
+    expect(withTables.get("deltaTable")).toBe("file");
+    expect(withTables.get("tombstone")).toBeUndefined();
     // A table column draws its evidential tone, or its declared level's slot.
     expect(documentColumnTone({ level: "columnChunk" })).toBe("level-2");
     expect(documentColumnTone({ tone: "derived" })).toBe("derived");

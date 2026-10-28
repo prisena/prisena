@@ -24,10 +24,16 @@
   "open": {
     "label": "app.icebergTable",
     "hint": "app.icebergLocalHint",
-    "icon": "folder",
+    "icon": "icebergTable",
     "order": 60,
     "picker": "tableWithMetadata"
   },
   "messages": {"entry": "i18n/en.ts", "moduleExport": "icebergMessages"},
+  "levels": [
+    {"id": "rowGroup", "icons": ["rowGroup"]},
+    {"id": "columnChunk", "icons": ["columnChunk"]},
+    {"id": "page", "icons": ["page"]},
+    {"id": "tableDataFile", "icons": ["tableDataFile"]}
+  ],
   "native": {"adapter": "IcebergAdapter"}
 }

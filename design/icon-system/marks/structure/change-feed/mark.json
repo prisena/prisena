@@ -1,0 +1,17 @@
+{
+  "id": "structure.change-feed",
+  "namespace": "structure",
+  "meaning": "The row changes a commit made: Delta's change data feed, Paimon's changelog, Hudi's CDC log.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.ChangeDataFeed",
+    "hudi.ChangeLog",
+    "paimon.Changelog"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

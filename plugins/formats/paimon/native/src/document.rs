@@ -21,8 +21,12 @@ const CELL_BYTES: usize = 256;
 const RAW_BYTES: usize = 8 * 1024;
 const _: () = assert!(RAW_BYTES * 2 <= MAX_CODE_BYTES);
 const PREVIEW: &str = "preview";
-const FOLDER: &str = "folder";
-const FILE: &str = "dataFile";
+const TARGET: &str = "paimonTable";
+/// A card's mark until its page names the concept it is about.
+const CARD: &str = "folder";
+const COMMIT: &str = "tableCommit";
+const MANIFEST: &str = "manifest";
+const DATA_FILE: &str = "tableDataFile";
 const SCHEMA: &str = "schema";
 const BYTES: &str = "bytes";
 
@@ -130,13 +134,21 @@ fn kind(kind: FileKind) -> &'static str {
 }
 fn section(section: Section) -> (&'static str, &'static str, &'static str) {
     match section {
-        Section::Overview => ("overview", "Overview", FOLDER),
+        Section::Overview => ("overview", "Overview", TARGET),
         Section::Schema => ("schema", "Schemas", SCHEMA),
-        Section::Snapshot => ("snapshot", "Snapshot", FOLDER),
-        Section::Manifests => ("manifests", "Manifests", FILE),
-        Section::Files => ("files", "Data files", FILE),
-        Section::Index => ("index", "Index manifests", FILE),
+        Section::Snapshot => ("snapshot", "Snapshot", COMMIT),
+        Section::Manifests => ("manifests", "Manifests", MANIFEST),
+        Section::Files => ("files", "Data files", DATA_FILE),
+        Section::Index => ("index", "Index manifests", MANIFEST),
         Section::Raw => ("raw", "Captured metadata", BYTES),
+    }
+}
+/// The mark of the level a request reaches: a manifest's record names a
+/// data file, and every other level draws its section's mark.
+fn level_icon(request: &PageRequest) -> &'static str {
+    match (request.section, request.item, &request.field) {
+        (Section::Manifests, Some(_), None) => DATA_FILE,
+        _ => section(request.section).2,
     }
 }
 fn request(section: Section) -> PageRequest {
@@ -220,7 +232,7 @@ fn trail(request: &PageRequest) -> Vec<Breadcrumb> {
     }
     if request.item.is_some() {
         level.item = request.item;
-        crumbs.push(Breadcrumb::with_icon(title(&level), icon));
+        crumbs.push(Breadcrumb::with_icon(title(&level), level_icon(&level)));
     }
     if request.field.is_some() {
         crumbs.push(Breadcrumb::with_icon(title(request), icon));
@@ -228,7 +240,7 @@ fn trail(request: &PageRequest) -> Vec<Breadcrumb> {
     crumbs
 }
 fn descriptor(request: &PageRequest) -> PageDescriptor {
-    let icon = section(request.section).2;
+    let icon = level_icon(request);
     PageDescriptor {
         id: identity(request),
         title: title(request),
@@ -254,7 +266,7 @@ fn page(request: &PageRequest, blocks: Vec<Block>) -> Page {
     }
 }
 fn link(request: &PageRequest, label: impl Into<String>) -> Value {
-    let icon = section(request.section).2;
+    let icon = level_icon(request);
     Value::icon_link(
         label,
         LinkTarget::DeferredPage {
@@ -284,7 +296,7 @@ fn facts(title: &str, rows: Vec<KeyValueRow>, metrics: bool, provenance: BlockPr
         rows,
         layout: metrics.then_some(KeyValuesLayout::Metrics),
         tool: None,
-        icon: Some(FOLDER.into()),
+        icon: Some(CARD.into()),
         tone: None,
         provenance: Some(provenance),
     }
@@ -339,7 +351,7 @@ fn table(
         more: (next < total).then(|| operation(&more)),
         previous: (offset > 0).then(|| operation(&previous)),
         tool: None,
-        icon: Some(FILE.into()),
+        icon: Some(level_icon(request).into()),
         tone: None,
         provenance: Some(BlockProvenance::DecoderNative),
     }
@@ -547,7 +559,7 @@ pub(super) fn overview(
             facts(
                 "Table",
                 vec![
-                    snapshot.with_icon(FOLDER),
+                    snapshot.with_icon(COMMIT),
                     key(
                         "Data files",
                         Value::link(
@@ -557,7 +569,7 @@ pub(super) fn overview(
                             },
                         ),
                     )
-                    .with_icon(FILE)
+                    .with_icon(DATA_FILE)
                     .with_detail(format!(
                         "{} ADD · {} DELETE declared",
                         i.files.observed_adds, i.files.observed_deletes
@@ -569,7 +581,7 @@ pub(super) fn overview(
                             bytes,
                         ),
                     )
-                    .with_icon(FILE)
+                    .with_icon(DATA_FILE)
                     .with_detail("Declared by the active files"),
                     key(
                         "Schema fields",
@@ -630,6 +642,16 @@ pub(super) fn overview(
             vec![key("Preview", Value::absent(reason))],
         )),
     }
+    // The landing page is about the table, so its cards draw the table's mark.
+    for block in &mut result.blocks {
+        if let Block::KeyValues {
+            icon: Some(card), ..
+        } = block
+            && card == CARD
+        {
+            *card = TARGET.into();
+        }
+    }
     result
 }
 
@@ -642,7 +664,7 @@ pub(super) fn open(
     let mut nodes = vec![OutlineNode {
         id: "paimon-overview-node".into(),
         label: "Overview".into(),
-        icon: Some(FOLDER.into()),
+        icon: Some(TARGET.into()),
         page_id: Some("overview".into()),
         ..Default::default()
     }];
@@ -738,7 +760,7 @@ pub(super) fn outline(
         nodes.push(OutlineNode {
             id: format!("{}-node", identity(&child)),
             label,
-            icon: Some(section(request.section).2.into()),
+            icon: Some(level_icon(&child).into()),
             deferred_page: Some(descriptor(&child)),
             ..Default::default()
         });

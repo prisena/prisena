@@ -6,6 +6,24 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Give the table formats their marks (table-format alignment S2, plan D4–D6):
+  - Fresh pictorial target marks, each with a Prisena-authored seed, bound as
+    each plugin's `open.icon`:
+    - `target.delta-table`: a river delta's distributaries, green;
+    - `target.paimon-table`: the approved LSM levels under a new id, indigo;
+    - `target.hudi-table`: file groups of a base file and its log files, rose;
+    - `target.iceberg-table`: an iceberg at the waterline, pale ice blue.
+  - Eleven fresh structure glyphs, one per concept and shared by every format
+    that has it: commit, history, manifest list, manifest, table data file,
+    partition, file group, file slice, deletion vector, tombstone and
+    changelog. Hudi's log block reuses Avro's record block. Every retired
+    table-format id stays tombstoned.
+  - The table plugins declare Parquet's three levels plus `tableDataFile` in
+    slot 4. The Shell's `dataFile` keeps its own tone across plugins.
+  - Delta, Paimon and Hudi draw the new marks on their landing pages, Outline,
+    crumbs and figures. Iceberg's landing takes its mark now; its other pages
+    wait for its own pass.
+
 - Finish Delta's page grammar (table-format alignment S1, second Delta part):
   - Value windows, declared values, tombstones, transactions, domain actions,
     checkpoint members and their JSON windows name their kind and their whole

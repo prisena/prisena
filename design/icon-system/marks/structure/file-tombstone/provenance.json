@@ -1,0 +1,18 @@
+{
+  "formats": [
+    "delta",
+    "iceberg",
+    "paimon"
+  ],
+  "roles": [
+    "data-artifact"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0111",
+    "ADR-0188",
+    "ADR-0214"
+  ],
+  "note": "A gravestone: a data file a commit removed, whose identity survives and whose membership does not. The retired structure.tombstone stays tombstoned. Fresh table-format concept silhouette with no Color Owner (plan D5)."
+}

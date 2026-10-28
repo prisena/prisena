@@ -282,7 +282,7 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
   "open": {
     "label": "app.deltaTable",
     "hint": "app.deltaLocalHint",
-    "icon": "folder",
+    "icon": "deltaTable",
     "order": 50,
     "picker": "directory",
     "start": null,
@@ -291,7 +291,32 @@ export const PLUGIN_MANIFEST_DELTA = Object.freeze({
   "frontend": null,
   "generator": null,
   "querySettings": [],
-  "levels": []
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": [
+        "rowGroup"
+      ]
+    },
+    {
+      "id": "columnChunk",
+      "icons": [
+        "columnChunk"
+      ]
+    },
+    {
+      "id": "page",
+      "icons": [
+        "page"
+      ]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": [
+        "tableDataFile"
+      ]
+    }
+  ]
 } as const);
 
 export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
@@ -324,7 +349,7 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "open": {
     "label": "app.icebergTable",
     "hint": "app.icebergLocalHint",
-    "icon": "folder",
+    "icon": "icebergTable",
     "order": 60,
     "picker": "tableWithMetadata",
     "start": null,
@@ -333,7 +358,32 @@ export const PLUGIN_MANIFEST_ICEBERG = Object.freeze({
   "frontend": null,
   "generator": null,
   "querySettings": [],
-  "levels": []
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": [
+        "rowGroup"
+      ]
+    },
+    {
+      "id": "columnChunk",
+      "icons": [
+        "columnChunk"
+      ]
+    },
+    {
+      "id": "page",
+      "icons": [
+        "page"
+      ]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": [
+        "tableDataFile"
+      ]
+    }
+  ]
 } as const);
 
 export const PLUGIN_MANIFEST_HUDI = Object.freeze({
@@ -359,7 +409,7 @@ export const PLUGIN_MANIFEST_HUDI = Object.freeze({
   "open": {
     "label": "app.hudiTable",
     "hint": "app.hudiLocalHint",
-    "icon": "folder",
+    "icon": "hudiTable",
     "order": 70,
     "picker": "directory",
     "start": null,
@@ -368,7 +418,32 @@ export const PLUGIN_MANIFEST_HUDI = Object.freeze({
   "frontend": null,
   "generator": null,
   "querySettings": [],
-  "levels": []
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": [
+        "rowGroup"
+      ]
+    },
+    {
+      "id": "columnChunk",
+      "icons": [
+        "columnChunk"
+      ]
+    },
+    {
+      "id": "page",
+      "icons": [
+        "page"
+      ]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": [
+        "tableDataFile"
+      ]
+    }
+  ]
 } as const);
 
 export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
@@ -396,7 +471,7 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "open": {
     "label": "app.paimonTable",
     "hint": "app.paimonLocalHint",
-    "icon": "folder",
+    "icon": "paimonTable",
     "order": 80,
     "picker": "directory",
     "start": null,
@@ -405,7 +480,32 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "frontend": null,
   "generator": null,
   "querySettings": [],
-  "levels": []
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": [
+        "rowGroup"
+      ]
+    },
+    {
+      "id": "columnChunk",
+      "icons": [
+        "columnChunk"
+      ]
+    },
+    {
+      "id": "page",
+      "icons": [
+        "page"
+      ]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": [
+        "tableDataFile"
+      ]
+    }
+  ]
 } as const);
 
 export const PLUGIN_MANIFEST_DUCKDB = Object.freeze({

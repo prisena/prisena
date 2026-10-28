@@ -33,7 +33,7 @@
   "open": {
     "label": "app.paimonTable",
     "hint": "app.paimonLocalHint",
-    "icon": "folder",
+    "icon": "paimonTable",
     "order": 80,
     "picker": "directory"
   },
@@ -41,6 +41,24 @@
     "entry": "i18n/en.ts",
     "moduleExport": "paimonMessages"
   },
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": ["rowGroup"]
+    },
+    {
+      "id": "columnChunk",
+      "icons": ["columnChunk"]
+    },
+    {
+      "id": "page",
+      "icons": ["page"]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": ["tableDataFile"]
+    }
+  ],
   "native": {
     "adapter": "PaimonAdapter"
   }

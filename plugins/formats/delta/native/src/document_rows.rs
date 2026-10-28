@@ -15,6 +15,8 @@ use std::{alloc::Layout, mem::size_of, sync::Arc};
 const ROWS_TITLE: &str = "Logical table rows";
 const PREVIEW_DATA: &str = "Preview data";
 const PREVIEW_ICON: &str = "preview";
+/// The rows refusal is a fact of the table, so it draws the table's mark.
+const TABLE_ICON: &str = "deltaTable";
 const PREVIEW_FUNCTION: &str = "delta.preview";
 const REFUSED: &str = "Outside the finite row profile: ";
 fn failure() -> AdapterFailure {
@@ -110,7 +112,7 @@ pub(super) fn install(
             + "Preview".len()
             + REFUSED.len()
             + reason.len()
-            + "folder".len()
+            + TABLE_ICON.len()
     });
     let warning_vec =
         if warning.is_some() && overview.warnings.len() == overview.warnings.capacity() {
@@ -211,7 +213,7 @@ pub(super) fn install(
             )],
             layout: None,
             tool: Some(BlockTool::Properties),
-            icon: Some("folder".to_owned()),
+            icon: Some(TABLE_ICON.to_owned()),
             tone: None,
             provenance: Some(BlockProvenance::DecoderNative),
         });

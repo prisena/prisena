@@ -1,0 +1,10 @@
+{
+  "seedNote": "Prisena-authored green identity seed; no upstream brand-color claim. Delta Lake's own blue would collide with Parquet's and the other table formats' blues.",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): a river delta, the landform the name means. A 4-unit trunk from the top edge splits into three distributaries that reach the bottom edge: a 2-unit centre channel and two outer channels that widen to 3 units. The silhouette is a fan of separate channels. It is not Paimon's filled stepped triangle, a Δ letter or the Shell's warning triangle, and it is not derived from the Delta Lake logo. compact-12 is the same construction on the 12-unit box with no margin. The retired target.delta-lake stays tombstoned.",
+  "decisions": [
+    "ADR-0098",
+    "ADR-0100",
+    "ADR-0106",
+    "ADR-0188"
+  ]
+}

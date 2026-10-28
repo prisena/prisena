@@ -1,0 +1,15 @@
+{
+  "formats": [
+    "hudi"
+  ],
+  "roles": [
+    "data-artifact"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103",
+    "ADR-0111",
+    "ADR-0213"
+  ],
+  "note": "A base file and the two log files written after it. The retired structure.file-slice stays tombstoned. Fresh table-format concept silhouette with no Color Owner (plan D5)."
+}

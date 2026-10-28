@@ -27,7 +27,7 @@
         "ADR-0101",
         "ADR-0106"
       ],
-      "note": "Identity spends its own hue and a pictorial mark (ADR-0106): Parquet draws a herringbone parquet tile, from the word's own meaning rather than the project's logo, and CSV draws delimited text records. A target without its own pictorial pass draws ADR-0100's two-letter mnemonic in a frame. The frame is dropped at compact-12; every compact-12 is a separate authored rendition, not the standard one scaled."
+      "note": "Identity spends its own hue and a pictorial mark (ADR-0106): Parquet draws a herringbone parquet tile, from the word's own meaning rather than the project's logo, CSV draws delimited text records, and the table formats draw a river delta (Delta Lake), LSM levels (Paimon), file groups of a base file and its logs (Hudi) and an iceberg at the waterline (Iceberg). A target without its own pictorial pass draws ADR-0100's two-letter mnemonic in a frame. The frame is dropped at compact-12; every compact-12 is a separate authored rendition, not the standard one scaled."
     },
     "structure": {
       "admitted": true,

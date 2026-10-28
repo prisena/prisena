@@ -1,0 +1,10 @@
+{
+  "seedNote": "Prisena-authored pale ice-blue identity seed at low chroma; no upstream brand-color claim. Every saturated blue is already taken.",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): an iceberg at the waterline, what the name means. A small tip sits above a 2-unit waterline gap, and the larger mass below is lopsided, steep on one side and shelving on the other, so it reads as ice rather than a bowl. The silhouette is a split diamond. It is not a stepped triangle (Paimon's), it does not read as the ▲▼ sort arrows a symmetric drawing becomes, and it is not derived from the Apache Iceberg logo. compact-12 is a separate reduced drawing. The retired target.apache-iceberg stays tombstoned.",
+  "decisions": [
+    "ADR-0098",
+    "ADR-0100",
+    "ADR-0106",
+    "ADR-0188"
+  ]
+}

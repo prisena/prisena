@@ -25,8 +25,14 @@ pub(super) use state::{StateRequest, state};
 pub(super) use value::{ValueRequest, value};
 
 const WINDOW: usize = 100;
-const FOLDER: &str = "folder";
+const TARGET: &str = "deltaTable";
+/// A card's mark until its page names the concept it is about.
+const CARD: &str = "folder";
 const FILE: &str = "dataFile";
+const DATA_FILE: &str = "tableDataFile";
+const HISTORY: &str = "tableHistory";
+const COMMIT: &str = "tableCommit";
+const TOMBSTONE: &str = "tombstone";
 const SCHEMA: &str = "schema";
 
 fn failure(subject: &'static str) -> AdapterFailure {
@@ -126,7 +132,7 @@ fn facts(title: &str, rows: Vec<KeyValueRow>, metrics: bool, provenance: BlockPr
         rows,
         layout: metrics.then_some(KeyValuesLayout::Metrics),
         tool: None,
-        icon: Some(FOLDER.into()),
+        icon: Some(CARD.into()),
         tone: None,
         provenance: Some(provenance),
     }
@@ -178,6 +184,19 @@ fn descriptor(
         icon: Some(icon.into()),
         breadcrumbs: vec![Breadcrumb::with_icon(title, icon)],
         load: operation(function, request),
+    }
+}
+/// A page about one concept draws its cards in that concept's mark: the
+/// table's on the landing page, a data file's or a tombstone's on theirs.
+fn draw_cards(page: &mut Page, icon: &str) {
+    for block in &mut page.blocks {
+        if let Block::KeyValues {
+            icon: Some(card), ..
+        } = block
+            && card == CARD
+        {
+            *card = icon.into();
+        }
     }
 }
 /// A page takes the kind and trail its descriptor states, so a link and the
@@ -237,7 +256,7 @@ fn raw_descriptor(
     let mut trail = match (section, file) {
         ("schema", _) => vec![Breadcrumb::with_icon("Schema", SCHEMA)],
         ("stats", Some(file)) => file_trail(file),
-        _ => vec![Breadcrumb::with_icon("History", FILE)],
+        _ => vec![Breadcrumb::with_icon("History", HISTORY)],
     };
     trail.push(Breadcrumb::with_icon(d.title.clone(), FILE));
     d.kind = Some("Captured source".into());
@@ -248,7 +267,7 @@ fn file_descriptor(ordinal: u32) -> PageDescriptor {
     let mut d = descriptor(
         format!("file-{ordinal}"),
         format!("File #{ordinal}"),
-        FILE,
+        DATA_FILE,
         "files",
         json!({"file":ordinal}),
     );
@@ -259,8 +278,8 @@ fn file_descriptor(ordinal: u32) -> PageDescriptor {
 /// A data file's trail: the Files listing, then the file itself.
 fn file_trail(ordinal: u32) -> Vec<Breadcrumb> {
     vec![
-        Breadcrumb::with_icon("Files", FILE),
-        Breadcrumb::with_icon(format!("File #{ordinal}"), FILE),
+        Breadcrumb::with_icon("Files", DATA_FILE),
+        Breadcrumb::with_icon(format!("File #{ordinal}"), DATA_FILE),
     ]
 }
 fn start(offset: u32, total: usize, subject: &'static str) -> Result<usize, AdapterFailure> {
@@ -273,6 +292,7 @@ fn start(offset: u32, total: usize, subject: &'static str) -> Result<usize, Adap
 }
 fn table(
     title: &str,
+    icon: &str,
     columns: Vec<TableColumn>,
     rows: Vec<Vec<Value>>,
     offset: usize,
@@ -290,7 +310,7 @@ fn table(
         previous: (offset > 0)
             .then(|| operation(function, json!({"offset":offset.saturating_sub(WINDOW)}))),
         tool: None,
-        icon: Some(FILE.into()),
+        icon: Some(icon.into()),
         tone: None,
         provenance: Some(BlockProvenance::SourceArtifact),
     }
@@ -337,7 +357,7 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
     let mut landing = page(
         "overview",
         "Overview",
-        FOLDER,
+        TARGET,
         vec![
             facts(
                 "Table",
@@ -346,13 +366,13 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
                         "Version",
                         Value::link(i.version.to_string(), LinkTarget::page("history")),
                     )
-                    .with_icon(FOLDER)
+                    .with_icon(COMMIT)
                     .with_detail(replay),
                     key(
                         "Data files",
                         Value::link(i.active_files.len().to_string(), LinkTarget::page("files")),
                     )
-                    .with_icon(FILE)
+                    .with_icon(DATA_FILE)
                     .with_detail(format!("{} tombstoned", i.tombstones.len())),
                     key(
                         "Declared data bytes",
@@ -361,7 +381,7 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
                             Value::bytes,
                         ),
                     )
-                    .with_icon(FILE)
+                    .with_icon(DATA_FILE)
                     .with_detail("Of the active Adds"),
                     key(
                         "Schema fields",
@@ -449,17 +469,18 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
         ));
         landing.actions.push(checkpoint::base_link());
     }
+    draw_cards(&mut landing, TARGET);
     landing.breadcrumbs.clear();
     let specifications = [
         ("schema", "Schema", SCHEMA),
-        ("history", "History", FILE),
-        ("files", "Files", FILE),
-        ("metadata", "Metadata", FOLDER),
+        ("history", "History", HISTORY),
+        ("files", "Files", DATA_FILE),
+        ("metadata", "Metadata", FILE),
     ];
     let mut outline = vec![OutlineNode {
         id: "overview".into(),
         label: "Overview".into(),
-        icon: Some(FOLDER.into()),
+        icon: Some(TARGET.into()),
         page_id: Some("overview".into()),
         ..Default::default()
     }];
@@ -498,15 +519,15 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
             json!({}),
         )));
     }
-    for (id, title, count) in [
-        ("tombstones", "Tombstones", i.tombstones.len()),
-        ("transactions", "Transactions", i.transactions.len()),
-        ("domains", "Domain actions", i.domains.len()),
+    for (id, title, icon, count) in [
+        ("tombstones", "Tombstones", TOMBSTONE, i.tombstones.len()),
+        ("transactions", "Transactions", FILE, i.transactions.len()),
+        ("domains", "Domain actions", FILE, i.domains.len()),
     ] {
         outline.push(OutlineNode {
             id: id.into(),
             label: title.into(),
-            icon: Some(FILE.into()),
+            icon: Some(icon.into()),
             page_id: Some(id.into()),
             count: Some(count as u64),
             ..Default::default()
@@ -514,7 +535,7 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
         pages.push(deferred(descriptor(
             id,
             title,
-            FILE,
+            icon,
             "state",
             json!({"section":id}),
         )));
@@ -632,9 +653,10 @@ pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterF
     let mut p = page(
         "history",
         "History",
-        FILE,
+        HISTORY,
         vec![table(
             "Captured commit declarations",
+            HISTORY,
             vec![
                 column("log", "Source JSON", ValueKind::Link),
                 column("version", "Version", ValueKind::Number),
@@ -691,9 +713,10 @@ pub(super) fn files(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFai
     Ok(page(
         "files",
         "Files",
-        FILE,
+        DATA_FILE,
         vec![table(
             "Active Add references",
+            DATA_FILE,
             vec![
                 column("file", "File", ValueKind::Link),
                 column("path", "Decoded relative reference", ValueKind::Text),
@@ -721,7 +744,7 @@ pub(super) fn file_outline(
         .map(|n| OutlineNode {
             id: format!("file-{n}"),
             label: format!("File #{n}"),
-            icon: Some(FILE.into()),
+            icon: Some(DATA_FILE.into()),
             deferred_page: Some(file_descriptor(n as u32)),
             ..Default::default()
         })
@@ -838,7 +861,7 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
     let mut p = page(
         format!("file-{ordinal}"),
         format!("File #{ordinal}"),
-        FILE,
+        DATA_FILE,
         blocks,
     );
     p.kind = Some("Data file".into());
@@ -856,6 +879,7 @@ pub(super) fn file(i: &DeltaInspection, ordinal: u32) -> Result<Page, AdapterFai
         p.actions
             .push(link(raw_descriptor("stats", 0, Some(ordinal), None)));
     }
+    draw_cards(&mut p, DATA_FILE);
     Ok(p)
 }
 fn dv(f: &DeltaFile) -> Block {
@@ -938,7 +962,7 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
     let mut p = page(
         "metadata",
         "Metadata",
-        FOLDER,
+        FILE,
         vec![
             properties(
                 "Declared table metadata",
@@ -978,6 +1002,7 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
             ),
             table(
                 "Decoded metadata entries",
+                FILE,
                 vec![
                     column("complete", "Complete retained value", ValueKind::Link),
                     column("section", "Section", ValueKind::Text),

@@ -1,0 +1,16 @@
+{
+  "id": "structure.manifest-listing",
+  "namespace": "structure",
+  "meaning": "A file that lists the manifests of one snapshot, rather than a manifest.",
+  "colorOwner": null,
+  "drawnFor": [
+    "iceberg.ManifestList",
+    "paimon.ManifestList"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

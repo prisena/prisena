@@ -1,0 +1,17 @@
+{
+  "id": "structure.file-tombstone",
+  "namespace": "structure",
+  "meaning": "A data file a commit removed from the table; its identity survives, its membership does not.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.RemoveFile",
+    "iceberg.DeletedEntry",
+    "paimon.DeletedEntry"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

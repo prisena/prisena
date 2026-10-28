@@ -1,0 +1,16 @@
+{
+  "id": "target.iceberg-table",
+  "namespace": "target",
+  "meaning": "An Iceberg table as an inspection target.",
+  "colorOwner": "target.iceberg-table",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

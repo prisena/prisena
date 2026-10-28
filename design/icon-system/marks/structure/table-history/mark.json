@@ -1,0 +1,19 @@
+{
+  "id": "structure.table-history",
+  "namespace": "structure",
+  "meaning": "A table's ordered commits: Delta's history, Paimon's and Iceberg's snapshot log, Hudi's timeline.",
+  "colorOwner": null,
+  "drawnFor": [
+    "delta.History",
+    "hudi.Timeline",
+    "iceberg.SnapshotLog",
+    "paimon.SnapshotLog"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "history"
+    }
+  }
+}

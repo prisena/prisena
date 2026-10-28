@@ -44,7 +44,7 @@
   "open": {
     "label": "app.deltaTable",
     "hint": "app.deltaLocalHint",
-    "icon": "folder",
+    "icon": "deltaTable",
     "order": 50,
     "picker": "directory"
   },
@@ -52,6 +52,24 @@
     "entry": "i18n/en.ts",
     "moduleExport": "deltaMessages"
   },
+  "levels": [
+    {
+      "id": "rowGroup",
+      "icons": ["rowGroup"]
+    },
+    {
+      "id": "columnChunk",
+      "icons": ["columnChunk"]
+    },
+    {
+      "id": "page",
+      "icons": ["page"]
+    },
+    {
+      "id": "tableDataFile",
+      "icons": ["tableDataFile"]
+    }
+  ],
   "native": {
     "adapter": "DeltaAdapter"
   }
