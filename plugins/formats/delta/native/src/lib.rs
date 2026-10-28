@@ -41,6 +41,7 @@ mod input;
 mod log_version;
 #[cfg(feature = "test-support")]
 pub mod logical_component_fixture;
+mod metadata_tables;
 mod row_source;
 pub use declaration::{MANIFEST, create};
 

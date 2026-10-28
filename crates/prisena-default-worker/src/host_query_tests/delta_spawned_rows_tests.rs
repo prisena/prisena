@@ -58,6 +58,38 @@ fn query(hosted: &HostedPlugin, session: &str) {
     assert_eq!((scalar(0), scalar(1)), (601, 180300));
     assert_profile(&result);
 }
+/// The retained log as SQL tables beside `data` (ADR-0234), through the
+/// confined Worker: one active Add and one captured commit.
+fn metadata(hosted: &HostedPlugin, session: &str) {
+    let result = hosted.claim_function_query(
+        "delta.query",
+        session,
+        "SELECT COUNT(*) AS n, MIN(f.path) AS path, MIN(h.add_actions) AS adds \
+         FROM files f CROSS JOIN history h",
+    );
+    let (header, _, batches) = decode_frame(&result.frame);
+    assert_eq!(header["tables"], json!(["files", "history"]));
+    assert_eq!(rows(&batches), 1);
+    let n = batches[0]
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .unwrap();
+    let path = batches[0]
+        .column(1)
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
+    let adds = batches[0]
+        .column(2)
+        .as_any()
+        .downcast_ref::<datafusion::arrow::array::UInt64Array>()
+        .unwrap();
+    assert_eq!(
+        (n.value(0), path.value(0), adds.value(0)),
+        (1, "part.parquet", 1)
+    );
+}
 fn footer(hosted: &HostedPlugin, session: &str, revision: &str) -> Vec<u8> {
     let bytes = hosted
         .live_read(
@@ -92,6 +124,8 @@ fn spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap() {
     preview(&hosted, &session);
     query(&hosted, &session);
     probe.query_idle(&hosted);
+    metadata(&hosted, &session);
+    probe.query_idle(&hosted);
     let retained_footer = footer(&hosted, &session, &open.overview.source_revision);
     let readonly = hosted.submit_function_query("delta.query", &session, "DELETE FROM data");
     assert_failed(&hosted.wait_terminal(&readonly), "queryPlanningFailed");
@@ -117,6 +151,10 @@ fn spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap() {
         hosted.submit_function_query("delta.query", &session, "SELECT COUNT(*) FROM data");
     assert_failed(&hosted.wait_terminal(&changed), "sourceChanged");
     probe.query_idle(&hosted);
+    let changed =
+        hosted.submit_function_query("delta.query", &session, "SELECT COUNT(*) FROM files");
+    assert_failed(&hosted.wait_terminal(&changed), "sourceChanged");
+    probe.query_idle(&hosted);
     assert!(
         hosted
             .workbench
@@ -131,6 +169,8 @@ fn spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap() {
     assert_ne!(next.overview.source_revision, open.overview.source_revision);
     preview(&hosted, &fresh);
     query(&hosted, &fresh);
+    probe.query_idle(&hosted);
+    metadata(&hosted, &fresh);
     probe.query_idle(&hosted);
     footer(&hosted, &fresh, &next.overview.source_revision);
     assert!(

@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a in progress |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a implemented, S6b–S6e open |
 
 ## Per-format targets (S1 and S3)
 
@@ -392,3 +392,26 @@ Open states no `query_columns` for Hudi.
   whole table. The [S6 plan](#s6-plan-sql-metadata-tables-and-scoped-preview)
   proposes D12–D18 and five PRs, awaiting the owner's decisions.
 - 2026-10-28: the owner accepted D12–D18 as recommended. S6a starts.
+- 2026-10-28: S6a implemented.
+  - [ADR-0234](decisions/0234-fund-table-plugin-metadata-tables-from-the-querys-planning-p.md)
+    records D12, with one refinement: a scan pays its batch from the Query's
+    original planning P, not from a W at execution. Nothing is read, so a
+    funded blocking source would add a producer, source activity and a drain
+    for nothing. The schemas stay paid through Results encoding with `data`'s
+    values.
+  - The SDK's `metadata_table` module builds a table from retained rows. Its
+    tests measure the bind exactly and each scan within its quote, keep the
+    payment until the last buffer alias, and refuse a scan at q−1 having
+    built nothing.
+  - Delta registers `files`, `tombstones` and `history` beside an admitted
+    `data`, and Open states them. The spawned confined rows gate queries them
+    on a branch-built `delta-development` Worker, before and after a source
+    change.
+  - The Delta normal-rows Host tests had passed without running their bodies
+    since #738: the child's exact filter kept the crate name and matched no
+    test. The parent now strips it and requires one passed test; all six
+    run and pass.
+  - Checks: SDK 178/0, Delta plugin 107/0 in both feature modes, the Worker's
+    `plugin-delta,query` 102/0, `delta-development` 239/0 and all-plugin
+    420/0 and 421/0 selections, strict Clippy, the spawned confined gate,
+    Bun 2456/0, and the Browser Mock completing the tables and their columns.

@@ -18,7 +18,7 @@
         "profileId": "target.delta.session.v1",
         "sha256": "ab5f04be5876d679065c5b3a25a19b056ff83d6788ceb7970b2e20a2b0960718"
       },
-      "revision": "revision-d6e7f476a358cac02561b138"
+      "revision": "revision-b0a9de562c7e86d25b396af2"
     },
     "engine": {
       "engineId": "datafusion",

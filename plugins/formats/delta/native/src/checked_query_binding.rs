@@ -9,6 +9,7 @@ use prisena_format_worker_runtime::AdapterFailure;
 use prisena_plugin_sdk::{
     adapter::{GuardFuture, QueryTable, QueryTableGuard, QueryTableRequest, RetainedValueOwner},
     local_table::query_reads::QueryReadLimits,
+    metadata_table::combined_value_owner,
     query_funding::QueryPlanningOwner,
 };
 use std::sync::{Arc, Mutex};
@@ -73,6 +74,9 @@ pub(crate) fn bind(
     };
     let planning = QueryPlanningOwner::admit(request.task_context, policy.planning_bytes)
         .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "delta-query-planning"))?;
+    // The metadata tables pay from this same original P (ADR-0234); the
+    // clone shares its one subdivision.
+    let metadata_planning = planning.clone();
     // Only these native QueryTable provenance clones and the guard Arc are
     // priced here; the Worker's later independent Run-fact/envelope copies
     // remain its existing framework bill. QueryTable drops these Strings
@@ -92,6 +96,8 @@ pub(crate) fn bind(
                 // Separate selected Darwin OnceBox request for the NEW guard
                 // validation mutex, not Scope's existing three native locks.
                 64,
+                // The vector of metadata tables QueryTable carries.
+                crate::metadata_tables::vector_bytes(),
             ])
             .ok()
         })
@@ -113,6 +119,17 @@ pub(crate) fn bind(
             after_checked_batch,
         )
         .map_err(|error| binding_failure(&error, "native-preparation"))?;
+    // Files, tombstones and history, read from the retained inspection; each
+    // scan pays its batch from P. Their schemas stay paid with data's values
+    // through Results encoding (ADR-0222).
+    let metadata = crate::metadata_tables::bind(&held.session, &metadata_planning)?;
+    let [files, tombstones, history] = metadata.values;
+    let values = combined_value_owner(
+        [query.retained_value_owner(), files, tombstones, history],
+        &metadata_planning,
+    )
+    .map_err(|_| AdapterFailure::new("queryMemoryExhausted", "delta-query-metadata"))?;
+    drop(metadata_planning);
     // This is the complete actual future (including all async state), not a
     // guessed capture Layout or unused policy margin. It is created and paid
     // before SQL/provider publication. The slot is private one-use ownership.
@@ -129,11 +146,12 @@ pub(crate) fn bind(
     let guard = Arc::new(Guard {
         query,
         validation,
+        values,
         _provenance: provenance,
     });
     Ok(QueryTable {
         provider,
-        metadata: Vec::new(),
+        metadata: metadata.tables,
         source_revision,
         revision_id,
         binding_profile_id: "target.delta.session.v1",
@@ -144,11 +162,13 @@ struct Guard {
     query: CheckedQuery,
     // Future and slot drop before their original P-backed shell/mutex fee.
     validation: Mutex<Option<GuardFuture<'static>>>,
+    // Data's result owner and the metadata tables' schemas, in one paid hold.
+    values: RetainedValueOwner,
     _provenance: prisena_plugin_sdk::query_funding::PlanningLease,
 }
 impl QueryTableGuard for Guard {
     fn retained_value_owner(&self) -> Option<RetainedValueOwner> {
-        Some(self.query.retained_value_owner())
+        Some(self.values.clone())
     }
     fn request_stop(&self) {
         self.query.request_stop();

@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { decodeQueryRunPayload } from "../src/api/tabularPayload";
 import { validateWire } from "../src/api/wire";
 import { decodeDocumentPage, decodeOutlineListing } from "../src/formats/frontend/documentModel";
+import { documentQueryTableLabels } from "../src/queryCatalog";
 import { validateDocumentPageResultV1 } from "../src/generated/wire/validators";
 import type { DocumentOperationRef, DocumentPage, DocumentPageDescriptor, DocumentValue } from "../src/types";
 import { recordedDocument, recordedOverview, recordedRows } from "./documentFixtures";
@@ -77,6 +78,13 @@ test("real Delta Open records rows, Query and its retained and held-footer reads
   expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["delta.preview", {}]]);
   expect(recording.index.query?.sql).toContain("GROUP BY region");
   expect(overview.queryColumns).toEqual(["id", "label", "region"]);
+  // A row-admitted Query also registers the retained log as SQL tables
+  // (ADR-0234), and completion offers them beside `data`.
+  expect(documentQueryTableLabels(overview)).toEqual(["data", "files", "tombstones", "history"]);
+  expect(overview.queryTables?.find((table) => table.name === "history")?.columns).toEqual([
+    "version", "commit_timestamp", "operation", "add_actions", "remove_actions",
+    "metadata_actions", "protocol_actions", "cdc_actions",
+  ]);
   expect(overview.document.outline.map((entry) => entry.id)).toEqual([
     "overview", "schema", "history", "files", "metadata", "tombstones", "transactions", "domains", "actions", "cdf",
   ]);

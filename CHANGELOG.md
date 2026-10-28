@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query a row-admitted Delta table's log as SQL (table-format alignment S6a,
+  ADR-0234). Beside `data`, a Delta Query now registers `files`,
+  `tombstones` and `history`: one row per active Add, Remove tombstone and
+  captured JSON commit, with the readings the Files, Tombstones and History
+  pages state. They are read from what the Open retained, never from the
+  source. A new SDK metadata table prices each scan's batch and pays for it
+  from the Query's own planning budget before building it. Open states the
+  tables, so SQL completion offers them and their columns. The Delta
+  normal-rows Host tests now run their bodies; their child process had
+  matched no test since the tests were added.
+
 - Add the pure Rust HDFS authentication leaf with exact controlled provider
   selection, borrowed native keytab admission, current-KVNO enctype20 selection,
   exact configured service subsets and paid service-only acquisition output.

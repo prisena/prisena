@@ -7,8 +7,8 @@ use prisena_format_worker_runtime::{
     AdapterFailure, AdapterPayload, JobExecutionContext, OpenResultPermit, PayloadMemoryError,
 };
 use prisena_model::document::{
-    Block, BlockProvenance, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    LinkTarget, OperationRef, Value,
+    Block, BlockProvenance, BlockTool, DocumentOverviewV1, DocumentQueryTableV1,
+    InspectionDocumentV1, KeyValueRow, LinkTarget, OperationRef, Value,
 };
 use std::{alloc::Layout, mem::size_of, sync::Arc};
 
@@ -32,10 +32,10 @@ fn sum(values: impl IntoIterator<Item = usize>) -> Result<u64, AdapterFailure> {
         .and_then(|n| u64::try_from(n).ok())
         .ok_or_else(failure)
 }
-/// New columns, the overview's subsequent clone, actual blocks and actions
-/// reallocation, the Rows block and its Preview data read, or the refused
-/// rows' reason, each have named storage. Original metadata Document requests
-/// keep their existing original Open bill.
+/// New columns and metadata tables, the overview's subsequent clone, actual
+/// blocks and actions reallocation, the Rows block and its Preview data read,
+/// or the refused rows' reason, each have named storage. Original metadata
+/// Document requests keep their existing original Open bill.
 pub(super) fn install(
     inspection: &DeltaInspection,
     rows: &RowSources,
@@ -130,11 +130,26 @@ pub(super) fn install(
         .and_then(|n| n.checked_add(names))
         .and_then(|n| n.checked_mul(2))
         .ok_or_else(failure)?;
+    // The metadata tables a row-admitted Query registers (ADR-0234), named as
+    // completion offers them, in the overview and its clone.
+    let tables_bytes = if admitted {
+        crate::metadata_tables::describe_all_bytes()
+            .and_then(|n| {
+                n.checked_add(
+                    crate::metadata_tables::TABLE_COUNT * size_of::<DocumentQueryTableV1>(),
+                )
+            })
+            .and_then(|n| n.checked_mul(2))
+            .ok_or_else(failure)?
+    } else {
+        0
+    };
     let warning_clones = warning.map_or(Ok(0), |reason| {
         reason.len().checked_mul(2).ok_or_else(failure)
     })?;
     let bytes = sum([
         columns_bytes,
+        tables_bytes,
         footer_navigation,
         new_blocks,
         warning_vec,
@@ -178,6 +193,13 @@ pub(super) fn install(
         for node in inspection.metadata.schema.nodes.iter().skip(1) {
             overview.query_columns.push(node.name.clone());
         }
+        overview
+            .query_tables
+            .try_reserve_exact(crate::metadata_tables::TABLE_COUNT)
+            .map_err(|_| failure())?;
+        overview
+            .query_tables
+            .extend(crate::metadata_tables::describe_all());
         let first = document.pages.first_mut().ok_or_else(failure)?;
         first.blocks.try_reserve_exact(1).map_err(|_| failure())?;
         first
