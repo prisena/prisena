@@ -92,9 +92,16 @@ fn request(
         (None, Some(_)) => Err(invalid("delta-action-identity")),
     }
 }
-/// One crumb naming the page itself, as every other Delta page states it.
-fn crumbs(m: &mut Model<'_>, title: &str) -> Result<Vec<Breadcrumb>, AdapterFailure> {
-    let mut crumbs = m.vec(1)?;
+/// The page's trail: under its listing when it has one, ending with itself.
+fn crumbs(
+    m: &mut Model<'_>,
+    parent: Option<&str>,
+    title: &str,
+) -> Result<Vec<Breadcrumb>, AdapterFailure> {
+    let mut crumbs = m.vec(1 + usize::from(parent.is_some()))?;
+    if let Some(parent) = parent {
+        crumbs.push(Breadcrumb::with_icon(m.text(parent)?, m.text("dataFile")?));
+    }
     crumbs.push(Breadcrumb::with_icon(m.text(title)?, m.text("dataFile")?));
     Ok(crumbs)
 }
@@ -109,7 +116,7 @@ fn page(
         id,
         icon: Some(m.text("dataFile")?),
         kind: Some(m.text(kind)?),
-        breadcrumbs: crumbs(m, &title)?,
+        breadcrumbs: crumbs(m, (kind == "Captured action").then_some("Actions"), &title)?,
         title,
         tags: Vec::new(),
         actions: Vec::new(),
@@ -140,7 +147,9 @@ fn descriptor(
         id,
         icon: Some(m.text("dataFile")?),
         kind: Some(m.text(kind)?),
-        breadcrumbs: crumbs(m, &title)?,
+        // A listing row's link keeps one crumb within the row's payments;
+        // the page it opens states its whole trail once delivered.
+        breadcrumbs: crumbs(m, None, &title)?,
         title,
         load: operation(m, "delta.actions", req)?,
     })
@@ -695,7 +704,7 @@ pub(super) fn append_open(
             title: m.text(title)?,
             icon: Some(m.text("dataFile")?),
             kind: Some(m.text(title)?),
-            breadcrumbs: crumbs(m, title)?,
+            breadcrumbs: crumbs(m, None, title)?,
             tags: Vec::new(),
             actions: Vec::new(),
             blocks: Vec::new(),

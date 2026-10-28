@@ -180,6 +180,12 @@ fn descriptor(
         load: operation(function, request),
     }
 }
+/// A page takes the kind and trail its descriptor states, so a link and the
+/// page it opens agree.
+fn adopt(page: &mut Page, descriptor: PageDescriptor) {
+    page.kind = descriptor.kind;
+    page.breadcrumbs = descriptor.breadcrumbs;
+}
 fn deferred(d: PageDescriptor) -> Page {
     Page {
         id: d.id,

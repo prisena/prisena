@@ -435,8 +435,14 @@ fn action_and_cdf_pages_state_their_kind_and_own_crumb() {
     ] {
         assert_eq!(page.title, title);
         assert_eq!(page.kind.as_deref(), Some(kind));
-        assert_eq!(page.breadcrumbs.len(), 1);
-        assert_eq!(page.breadcrumbs[0].label, title);
+        assert_eq!(
+            page.breadcrumbs.last().map(|crumb| crumb.label.as_str()),
+            Some(title)
+        );
+        assert_eq!(
+            page.breadcrumbs.len(),
+            1 + usize::from(kind == "Captured action")
+        );
     }
     // A listing's link names the page it opens with that page's title and kind.
     let link = table_rows(&listing)[1]

@@ -42,18 +42,42 @@ fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
             format!("File #{entry} declared values"),
         ),
     };
-    super::descriptor(
+    let mut d = super::descriptor(
         id,
         title,
         FILE,
         "state",
         json!({"section":section_name(section),"entry":entry}),
-    )
+    );
+    // Each entry sits under its listing; a file's declared values under it.
+    let (kind, mut trail) = match section {
+        StateSection::Tombstones => ("Tombstone", vec![Breadcrumb::with_icon("Tombstones", FILE)]),
+        StateSection::Transactions => (
+            "Transaction",
+            vec![Breadcrumb::with_icon("Transactions", FILE)],
+        ),
+        StateSection::Domains => (
+            "Domain action",
+            vec![Breadcrumb::with_icon("Domain actions", FILE)],
+        ),
+        StateSection::FileFields => ("Declared values", super::file_trail(entry)),
+    };
+    trail.push(Breadcrumb::with_icon(d.title.clone(), FILE));
+    d.kind = Some(kind.into());
+    d.breadcrumbs = trail;
+    d
 }
 pub(super) fn file_fields_link(file: u32) -> Value {
     link(descriptor(StateSection::FileFields, file))
 }
 pub(crate) fn state(i: &DeltaInspection, request: StateRequest) -> Result<Page, AdapterFailure> {
+    let mut page = select(i, &request)?;
+    if let Some(entry) = request.entry {
+        super::adopt(&mut page, descriptor(request.section, entry));
+    }
+    Ok(page)
+}
+fn select(i: &DeltaInspection, request: &StateRequest) -> Result<Page, AdapterFailure> {
     match (request.section, request.entry) {
         (StateSection::Tombstones, None) => tombstones(i, request.offset),
         (StateSection::Transactions, None) => transactions(i, request.offset),
@@ -119,33 +143,27 @@ fn tombstones(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> 
         "tombstones",
         "Tombstones",
         FILE,
-        vec![
-            state_table(
-                "Retained Remove declarations",
-                vec![
-                    column("entry", "Tombstone", ValueKind::Link),
-                    column("path", "Decoded relative reference", ValueKind::Text),
-                    column(
-                        "timestamp",
-                        "Declared deletion timestamp",
-                        ValueKind::Timestamp,
-                    ),
-                    column("change", "dataChange", ValueKind::Boolean),
-                    column("size", "Declared file bytes", ValueKind::Bytes),
-                    column("dv", "DV declaration", ValueKind::Boolean),
-                    column("origin", "Action origin", ValueKind::Link),
-                ],
-                rows,
-                offset,
-                i.tombstones.len(),
-                StateSection::Tombstones,
-                None,
-            ),
-            warning(
-                "These retained Remove declarations are tombstone state. They are not historical commit occurrences or proof that a physical file was deleted. A checkpoint origin establishes no original removal commit or filesystem time.",
-                "Tombstone scope",
-            ),
-        ],
+        vec![state_table(
+            "Retained Remove declarations",
+            vec![
+                column("entry", "Tombstone", ValueKind::Link),
+                column("path", "Decoded relative reference", ValueKind::Text),
+                column(
+                    "timestamp",
+                    "Declared deletion timestamp",
+                    ValueKind::Timestamp,
+                ),
+                column("change", "dataChange", ValueKind::Boolean),
+                column("size", "Declared file bytes", ValueKind::Bytes),
+                column("dv", "DV declaration", ValueKind::Boolean),
+                column("origin", "Action origin", ValueKind::Link),
+            ],
+            rows,
+            offset,
+            i.tombstones.len(),
+            StateSection::Tombstones,
+            None,
+        )],
     ))
 }
 fn transactions(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
@@ -170,27 +188,21 @@ fn transactions(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure
         "transactions",
         "Transactions",
         FILE,
-        vec![
-            state_table(
-                "Latest application transactions",
-                vec![
-                    column("entry", "Transaction", ValueKind::Link),
-                    column("app", "Application ID", ValueKind::Text),
-                    column("version", "Signed application version", ValueKind::Text),
-                    column("updated", "Declared last updated", ValueKind::Timestamp),
-                    column("origin", "Action origin", ValueKind::Link),
-                ],
-                rows,
-                offset,
-                i.transactions.len(),
-                StateSection::Transactions,
-                None,
-            ),
-            warning(
-                "Application transaction versions are signed declarations independent of table Versions. The latest observed action for an application wins chronologically; its value need not increase.",
-                "Transaction scope",
-            ),
-        ],
+        vec![state_table(
+            "Latest application transactions",
+            vec![
+                column("entry", "Transaction", ValueKind::Link),
+                column("app", "Application ID", ValueKind::Text),
+                column("version", "Signed application version", ValueKind::Text),
+                column("updated", "Declared last updated", ValueKind::Timestamp),
+                column("origin", "Action origin", ValueKind::Link),
+            ],
+            rows,
+            offset,
+            i.transactions.len(),
+            StateSection::Transactions,
+            None,
+        )],
     ))
 }
 fn domains(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
@@ -221,27 +233,21 @@ fn domains(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
         "domains",
         "Domain actions",
         FILE,
-        vec![
-            state_table(
-                "Latest domain actions",
-                vec![
-                    column("entry", "Domain action", ValueKind::Link),
-                    column("domain", "Domain", ValueKind::Text),
-                    column("removed", "Removed", ValueKind::Boolean),
-                    column("configuration", "Complete configuration", ValueKind::Link),
-                    column("origin", "Action origin", ValueKind::Link),
-                ],
-                rows,
-                offset,
-                i.domains.len(),
-                StateSection::Domains,
-                None,
-            ),
-            warning(
-                "This catalog retains the latest domainMetadata action per domain, including removals in the JSON tail. A removed domain is not active domain state; the configuration is a declared string, not interpreted configuration.",
-                "Domain scope",
-            ),
-        ],
+        vec![state_table(
+            "Latest domain actions",
+            vec![
+                column("entry", "Domain action", ValueKind::Link),
+                column("domain", "Domain", ValueKind::Text),
+                column("removed", "Removed", ValueKind::Boolean),
+                column("configuration", "Complete configuration", ValueKind::Link),
+                column("origin", "Action origin", ValueKind::Link),
+            ],
+            rows,
+            offset,
+            i.domains.len(),
+            StateSection::Domains,
+            None,
+        )],
     ))
 }
 fn transaction(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
@@ -284,25 +290,19 @@ fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
         descriptor.id,
         descriptor.title,
         FILE,
-        vec![
-            properties(
-                "Declared domain action",
-                vec![
-                    key("Domain", cell(&d.domain)),
-                    key("Removed", Value::boolean(d.removed)),
-                    key(
-                        "Configuration bytes",
-                        byte_value(d.configuration.len() as u64),
-                    ),
-                    key("Action origin", checkpoint::origin(&d.origin)),
-                ],
-                BlockProvenance::SourceArtifact,
-            ),
-            warning(
-                "Removed is the actual latest action flag. Retaining this action does not treat a removed domain as active. Configuration and domain names are available whole as decoded text.",
-                "Domain scope",
-            ),
-        ],
+        vec![properties(
+            "Declared domain action",
+            vec![
+                key("Domain", cell(&d.domain)),
+                key("Removed", Value::boolean(d.removed)),
+                key(
+                    "Configuration bytes",
+                    byte_value(d.configuration.len() as u64),
+                ),
+                key("Action origin", checkpoint::origin(&d.origin)),
+            ],
+            BlockProvenance::SourceArtifact,
+        )],
     );
     p.actions.push(link(value::descriptor(
         value::ValueRequest::DomainConfiguration {

@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Finish Delta's page grammar (table-format alignment S1, second Delta part):
+  - Value windows, declared values, tombstones, transactions, domain actions,
+    checkpoint members and their JSON windows name their kind and their whole
+    trail: Files › File #n › …, Tombstones › Tombstone #n, Checkpoint base ›
+    Checkpoint member #n, and so on.
+  - A captured action trails under Actions once it opens; a listing row's
+    link keeps one crumb within the row's payments.
+  - The held footer reads "Parquet footer".
+  - These pages' scope paragraphs are removed. A text window that cannot
+    show its bytes still says why.
+
 - Bring Hudi's Inspection Document onto the page grammar (table-format
   alignment S1):
   - A final landing pass, run once every stage has appended its pages,

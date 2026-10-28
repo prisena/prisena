@@ -89,6 +89,32 @@ pub(crate) enum ValueRequest {
     },
 }
 impl ValueRequest {
+    /// The trail of the page whose value this window reads.
+    fn parent(&self) -> Vec<Breadcrumb> {
+        let entry_of = |listing: &str, noun: &str, entry: u32| {
+            vec![
+                Breadcrumb::with_icon(listing, FILE),
+                Breadcrumb::with_icon(format!("{noun} #{entry}"), FILE),
+            ]
+        };
+        match *self {
+            Self::Metadata { .. } => vec![Breadcrumb::with_icon("Metadata", FOLDER)],
+            Self::FilePartition { file, .. }
+            | Self::FileTag { file, .. }
+            | Self::FileDeletionVector { file, .. } => super::file_trail(file),
+            Self::TombstonePartition { entry, .. }
+            | Self::TombstoneTag { entry, .. }
+            | Self::TombstoneStats { entry, .. }
+            | Self::TombstoneDeletionVector { entry, .. } => {
+                entry_of("Tombstones", "Tombstone", entry)
+            }
+            Self::TransactionAppId { entry, .. } => entry_of("Transactions", "Transaction", entry),
+            Self::DomainConfiguration { entry, .. } => entry_of("Domain actions", "Domain", entry),
+            Self::UnprojectedField { member, .. } => {
+                entry_of("Checkpoint base", "Checkpoint member", member)
+            }
+        }
+    }
     fn coordinates(&self) -> (String, String, u32) {
         let part = |part: TextPart| match part {
             TextPart::Name => "name",
@@ -221,13 +247,18 @@ impl ValueRequest {
 }
 pub(super) fn descriptor(request: ValueRequest) -> PageDescriptor {
     let (id, title, offset) = request.coordinates();
-    super::descriptor(
+    let mut trail = request.parent();
+    let mut d = super::descriptor(
         format!("value-{id}-{offset}"),
         format!("{title} · byte {offset}"),
         FILE,
         "value",
         json!(request),
-    )
+    );
+    trail.push(Breadcrumb::with_icon(d.title.clone(), FILE));
+    d.kind = Some("Declared value".into());
+    d.breadcrumbs = trail;
+    d
 }
 #[derive(Clone, Copy)]
 pub(super) enum MetadataOrigin {
@@ -679,7 +710,8 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
     };
     let start = offset as usize;
     let end = start + window.len();
-    let d = descriptor(request.clone());
+    let mut d = descriptor(request.clone());
+    let (kind, trail) = (d.kind.take(), std::mem::take(&mut d.breadcrumbs));
     let mut p = page(
         d.id,
         d.title,
@@ -705,10 +737,6 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
                 tone: None,
                 provenance: Some(BlockProvenance::DecoderNative),
             },
-            warning(
-                "This window contains a decoded retained string, name, null spelling or rendered retained value. The source value type distinguishes null from a string containing the word null; null uses a canonical spelling, not source string bytes. Strings with control characters use an explicitly escaped JSON string spelling. Its offsets count that representation, not source-file bytes. It is not original JSON or a Parquet row serialized into JSON; the source link leads to actual captured provenance.",
-                "Value representation",
-            ),
         ],
     );
     if end < total {
@@ -729,5 +757,7 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
     if let Some(other) = request.other_part() {
         p.actions.push(link(descriptor(other)));
     }
+    p.kind = kind;
+    p.breadcrumbs = trail;
     Ok(p)
 }
