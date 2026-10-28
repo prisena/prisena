@@ -33,10 +33,17 @@ and recompile ordinary application dependencies.
 
 ## Actual installed-source checks
 
-Rust 1.98.1 production-only root provider/auth check and strict Clippy pass, as do
-the independent harness check/strict Clippy, source inventory verification and
-both relevant format checks. No provider tests/examples/all-target checks are
-used. The auth lib source SHA-256 is
+Rust 1.98.1 production-only root provider/auth check and the independent harness
+check pass, as do source inventory verification and both relevant format checks.
+The recorded strict Clippy commands exit zero. A later source-budget audit found
+that a dependency-only `cargo clippy -p krb5` invocation can report `Fresh`
+without dispatching a Clippy driver for this outside-workspace provider. Those
+old command exits therefore do **not** independently qualify provider lint;
+workspace/auth/harness lint and provider-library compilation remain separate
+facts. Actual provider-driver verification belongs to the next exact source
+cohort and must record driver dispatch, rather than infer it from Cargo success.
+No provider tests/examples/all-target checks are used. The auth lib source
+SHA-256 is
 `6f0d0ad6be2b36b7d7c698af89446c472815abd417c11fe8e50d6bb0a45f02a3`;
 its private parser is
 `a834d26296dbd7bec415e28d83ebec9617fe301934ac8b08581376860c1f1483`.
