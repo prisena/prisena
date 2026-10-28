@@ -31,7 +31,7 @@ below retain their original uncompiled/metadata-only status as history.
 
 ## HDFS settings and planned source/Reader role
 
-[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. No current app action invokes the leaf.
+[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import now invokes only its borrowed strict admission interface; no current app action drives acquisition or HDFS transport.
 
 The implemented settings layer uses local V6 / portable V5. `application_settings`
 owns strict versioned records and read-only legacy S3 wrapping; `hdfs_settings`
@@ -41,8 +41,15 @@ Bindings, six preference sections and tombstones survive the structural migratio
 portable import mints fresh local identities without acquiring credentials.
 `connection_registry` projects saved HDFS unchecked and refuses it at S3 Check/
 lease/Session/discovery entry points. Native preflight refuses it before the
-AWS credential sheet or S3 transport. The UI exposes its non-secret summary;
-HDFS editor/keytab/authentication Check/directory/Parquet access is not enabled.
+AWS credential sheet or S3 transport. The inline HDFS editor freezes the full
+mutation basis with its draft; changed registry identities disable submission
+until explicit reopen. Create/replace access uses an opaque prepared native
+change and an owner-window keytab confirmation/picker. The distinct bounded PSHK
+vault envelope retains the complete admitted keytab and canonical client, using
+existing OCC, staging/compensation and cleanup. Every HDFS access replacement
+requires a fresh native import/Binding/Revision. Mount create/update writes only
+the literal configured path and retains the existing Mount ID on edit. Check,
+directory browsing and Parquet access remain disabled; no acquisition runs.
 Existing S3 private lease/material and Worker source wire remain S3-specific.
 See [Application Settings](APPLICATION_SETTINGS.md) and [HDFS Connections](HDFS_CONNECTIONS.md).
 

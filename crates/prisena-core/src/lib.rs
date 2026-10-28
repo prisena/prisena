@@ -6,6 +6,8 @@
 pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
+/// Native-only HDFS keytab envelope; no WebView or credential acquisition.
+pub mod hdfs_credential;
 /// Validated, non-secret HDFS settings adapters.
 pub mod hdfs_settings;
 mod host;

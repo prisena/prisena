@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add inline HDFS configuration and literal mounted-path editors with explicit
+  endpoint/service mappings. Native owner-window principal confirmation and
+  keytab selection store a bounded distinct vault envelope; no keytab path or
+  bytes enter the WebView. Each access edit requires fresh import and a new
+  Binding/Revision. Forms freeze their original mutation basis and refuse
+  stale submission. Check, browsing and Parquet access remain disabled; native
+  credential acceptance is separate from the earlier settings evidence.
+
 - Add the pure Rust HDFS authentication leaf with exact controlled provider
   selection, borrowed native keytab admission, current-KVNO enctype20 selection,
   exact configured service subsets and paid service-only acquisition output.

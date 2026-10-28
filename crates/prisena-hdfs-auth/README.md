@@ -4,8 +4,9 @@ This engine-free workspace leaf implements ADR-0232's pure Rust configuration
 and strict-keytab adapter over the exact controlled krb5 1.0.0 provider. The root
 manifest disables defaults and patches that release to `third_party/krb5`; its
 complete archive, original manifests/licenses, inventory and exact reviewed
-patch remain unchanged. Application Host/Worker callers are not connected in
-this increment. No HDFS action is enabled by adding this library.
+patch remain unchanged. Core now invokes `confirm_keytab` for native keytab
+import and its distinct vault envelope. Application acquisition/Worker callers
+remain unconnected; no HDFS network action is enabled by that input path.
 
 The leaf has no filesystem, socket, DNS, profile/cache, JVM, MIT/Heimdal or system
 Kerberos entry point. `confirm_keytab(client, raw)` borrows native-owned bytes
@@ -61,9 +62,10 @@ acquisition, preparation or the native raw-keytab owner. Dropping a future is
 not evidence that its external IO has retired. Fixed error variants do not expose
 raw principal, keytab, peer text or provider error chains.
 
-Native import/vault staging and compensation, safe committed principal metadata,
-OCC, lock/revocation, numeric endpoint authorization, Host aggregate funding,
-actual KDC transport and Reader private delivery remain caller integration work.
+Native import/vault staging and compensation, exact principal checks and OCC
+are implemented by core/Tauri, with native interaction acceptance recorded
+separately. Runtime lock/revocation, numeric endpoint authorization, Host aggregate
+funding, actual KDC transport and Reader private delivery remain caller work.
 The module does not grant a no-KDC sandbox, full secret erasure or account-zero
 claim. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md) and
 [HDFS Reader](../../docs/HDFS_READER.md) own those application boundaries.

@@ -72,6 +72,18 @@ export type ConnectionMutationOutcome = ({
  * via the `definition` "ConnectionMutationRequest".
  */
 export type ConnectionMutationRequest = ({
+    readonly config: HdfsConnectionSettingsV1;
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "createHdfsConnection";
+    readonly presentationOrder: number;
+} | {
+    readonly config: HdfsConnectionSettingsV1;
+    readonly connectionId: string;
+    readonly expectedConnectionRevision: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "replaceHdfsConnectionAccess";
+} | {
     readonly addressing: Addressing;
     readonly credentialSource: CredentialSourceRequest;
     readonly displayName: string;
@@ -100,6 +112,18 @@ export type ConnectionMutationRequest = ({
     readonly expectedConnectionRevision: string;
     readonly expectedDocumentRevision: number;
     readonly kind: "deleteConnection";
+} | {
+    readonly connectionId: string;
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "createHdfsMountedRoot";
+    readonly root: HdfsMountedRootSettingsV1;
+} | {
+    readonly displayName: string;
+    readonly expectedDocumentRevision: number;
+    readonly kind: "updateHdfsMountedRoot";
+    readonly mountId: string;
+    readonly root: HdfsMountedRootSettingsV1;
 } | {
     readonly bucket: string;
     readonly connectionId: string;

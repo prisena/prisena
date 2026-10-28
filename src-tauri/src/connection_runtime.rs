@@ -711,14 +711,21 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         };
         // Collect outside the registry lock; the authority revalidates OCC and
         // owns the single stage/commit/compensation workflow after submission.
-        let outcome = native_static_credential_presenter(owner_window.clone())
-            .present()
-            .await
-            .map_err(|status| {
-                safe_registry_mutation_error(
-                    ConnectionAuthorityError::NativeCredentialPresentation { status },
-                )
-            })?;
+        let native_presenter = match prepared
+            .as_ref()
+            .and_then(|value| value.hdfs_client_principal())
+        {
+            Some(client) => crate::macos_hdfs_keytab_picker::native_hdfs_keytab_presenter(
+                owner_window.clone(),
+                client.to_owned(),
+            ),
+            None => native_static_credential_presenter(owner_window.clone()),
+        };
+        let outcome = native_presenter.present().await.map_err(|status| {
+            safe_registry_mutation_error(ConnectionAuthorityError::NativeCredentialPresentation {
+                status,
+            })
+        })?;
         if matches!(
             outcome,
             prisena_core::connection_registry::NativeStaticCredentialPromptOutcome::Canceled

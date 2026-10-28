@@ -11,6 +11,7 @@ rust-version = "1.91"
 # supervision. It composes no format crate and no execution engine.
 prisena-model = { path = "../prisena-model" }
 prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

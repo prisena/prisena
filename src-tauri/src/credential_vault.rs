@@ -100,7 +100,7 @@ impl CredentialVaultState {
                         .await
                         .map_err(store_error)?
                         .ok_or(NativeCredentialStoreError::Missing)?;
-                    NativeCredentialPayload::new(payload.to_vec())
+                    NativeCredentialPayload::from_zeroizing(payload)
                         .map_err(|_| NativeCredentialStoreError::Misconfigured)
                 }
             },
