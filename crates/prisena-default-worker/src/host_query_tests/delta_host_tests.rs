@@ -120,6 +120,120 @@ pub(super) fn checkpoint_recording() -> Source {
     checkpoint_fixtures::recording()
 }
 
+/// The Browser Mock's Delta source: three JSON commits of one table that the
+/// finite row profile admits. Version 0 writes `region=east`, version 1 adds
+/// `region=west`, and version 2 overwrites the east file, so two data files
+/// are active, one is a tombstone, and Preview and Query read 40 rows.
+pub(super) const ORDINARY_RECORDING_NAME: &str = "delta-ordinary-v1";
+
+fn recording_part(ids: std::ops::Range<i64>) -> Vec<u8> {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("label", DataType::Utf8, true),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(Int64Array::from_iter_values(ids.clone())),
+            Arc::new(StringArray::from_iter_values(
+                ids.map(|n| format!("row-{n}")),
+            )),
+        ],
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(
+        &mut bytes,
+        schema,
+        Some(
+            WriterProperties::builder()
+                .set_max_row_group_row_count(Some(10))
+                .build(),
+        ),
+    )
+    .unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    bytes
+}
+
+fn ordinary_recording_files() -> BTreeMap<String, Vec<u8>> {
+    let schema = json!({"type":"struct","fields":[
+        {"name":"id","type":"long","nullable":false,"metadata":{}},
+        {"name":"label","type":"string","nullable":true,"metadata":{}},
+        {"name":"region","type":"string","nullable":true,"metadata":{}}
+    ]})
+    .to_string();
+    let parts = [
+        (
+            "region=east/part-00000.parquet",
+            "east",
+            recording_part(0..20),
+        ),
+        (
+            "region=west/part-00001.parquet",
+            "west",
+            recording_part(20..40),
+        ),
+        (
+            "region=east/part-00002.parquet",
+            "east",
+            recording_part(40..60),
+        ),
+    ];
+    let add = |n: usize| {
+        let (path, region, bytes) = &parts[n];
+        json!({"add":{"path":path,"size":bytes.len(),"partitionValues":{"region":region},
+            "modificationTime":COMMIT_TIME + 1000 * n as i64,"dataChange":true}})
+    };
+    let commit = |n: i64, operation: &str| json!({"commitInfo":{"timestamp":COMMIT_TIME + 1000 * n,"operation":operation}});
+    let logs = [
+        vec![
+            json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
+            json!({"metaData":{"id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","format":{"provider":"parquet","options":{}},
+                "schemaString":schema,"partitionColumns":["region"],"configuration":{}}}),
+            add(0),
+            commit(0, "WRITE"),
+        ],
+        vec![add(1), commit(1, "WRITE")],
+        vec![
+            json!({"remove":{"path":parts[0].0,"deletionTimestamp":COMMIT_TIME + 2000,"dataChange":true}}),
+            add(2),
+            commit(2, "WRITE"),
+        ],
+    ];
+    let mut files = BTreeMap::new();
+    for (version, actions) in logs.iter().enumerate() {
+        files.insert(format!("_delta_log/{version:020}.json"), ndjson(actions));
+    }
+    for (path, _, bytes) in parts {
+        files.insert(path.to_owned(), bytes);
+    }
+    files
+}
+
+/// Writes the tracked fixture when it is absent, else checks it is the one
+/// this generator writes, then records from a copy at the neutral location.
+pub(super) fn ordinary_recording() -> Source {
+    let files = ordinary_recording_files();
+    let tracked = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-data")
+        .canonicalize()
+        .unwrap()
+        .join(ORDINARY_RECORDING_NAME);
+    checkpoint_fixtures::write_files(&tracked, &files);
+    let root = PathBuf::from("/tmp/prisena-browser-mock").join(ORDINARY_RECORDING_NAME);
+    if root.exists() {
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+    checkpoint_fixtures::write_files(&root, &files);
+    Source {
+        root: root.canonicalize().unwrap(),
+        cleanup: None,
+    }
+}
+
 fn parquet(ids: &[i64], region: &str, evolved: bool) -> Vec<u8> {
     let mut fields = vec![
         Field::new("id", DataType::Int64, false),
@@ -316,8 +430,8 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     assert!(overview.get("fileSize").is_none());
     assert!(overview.get("modifiedAt").is_none());
     let landing = &open.document.pages[0];
-    assert_eq!(value(landing, "Selected version"), &Value::count(1));
-    assert_eq!(value(landing, "Active files"), &Value::count(1));
+    assert_eq!(linked_figure(landing, "Version"), "1");
+    assert_eq!(linked_figure(landing, "Data files"), "1");
     assert_eq!(value(landing, "JSON commits"), &Value::count(2));
     assert_eq!(
         value(landing, "Captured log bytes"),
@@ -380,7 +494,7 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     assert_eq!(rows[1][3], Value::text("MERGE"));
     let files = projected(&hosted, &session, "delta.files.v1", json!({}));
     assert!(
-        matches!(&files.blocks[0],Block::Table{total:Some(1),rows,..} if rows[0][1]==Value::text("region=west/part-00001.parquet") && rows[0][4]==Value::text("3"))
+        matches!(&files.blocks[0],Block::Table{total:Some(1),rows,..} if rows[0][1]==Value::text("region=west/part-00001.parquet") && rows[0][4]==Value::count(3))
     );
     let _: Page = projected(&hosted, &session, "delta.files.v1", json!({"file":0}));
     let outline: DocumentOutlineResultV1 =

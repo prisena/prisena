@@ -77,7 +77,8 @@ fn delta_large_log_versions_survive_javascript_before_actual_raw_and_byte_reques
             .iter()
             .any(|block| matches!(block,
                 Block::KeyValues { rows, .. } if rows.iter().any(|row|
-                    row.label == "Selected version" && row.value == Value::text(version.to_string())
+                    row.label == "Version" && matches!(&row.value,
+                        Value::Link { label, .. } if *label == version.to_string())
                 )
             ))
     );

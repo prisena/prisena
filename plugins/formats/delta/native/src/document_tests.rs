@@ -177,6 +177,13 @@ fn overview() -> DocumentOverviewV1 {
         query_catalog: None,
     }
 }
+/// A linked figure's reading: the words its way in draws.
+fn figure(p: &Page, label: &str) -> String {
+    match row_value(p, label) {
+        Value::Link { label, .. } => label.clone(),
+        other => panic!("{label} is a linked figure, not {other:?}"),
+    }
+}
 fn row_value<'a>(p: &'a Page, label: &str) -> &'a Value {
     p.blocks
         .iter()
@@ -211,18 +218,21 @@ fn overview_is_truthful_json_metadata_and_has_no_row_capability_or_folder_facts(
         ]
     );
     let p = &d.pages[0];
-    assert_eq!(row_value(p, "Selected version"), &Value::count(0));
-    assert_eq!(row_value(p, "Active files"), &Value::count(1));
+    assert_eq!(p.kind.as_deref(), Some("Delta Lake table"));
+    assert_eq!(figure(p, "Version"), "0");
+    assert_eq!(figure(p, "Data files"), "1");
+    assert_eq!(
+        row_value(p, "Declared data bytes"),
+        &Value::bytes(i.active_files.iter().map(|f| f.size).sum())
+    );
     assert_eq!(row_value(p, "JSON commits"), &Value::count(1));
     assert_eq!(
         row_value(p, "Captured log bytes"),
         &Value::bytes(i.captured_logs[0].bytes.len() as u64)
     );
+    // The landing page states readings, not scope paragraphs (plan D3).
+    assert!(!p.blocks.iter().any(|b| matches!(b, Block::Warnings { .. })));
     let serialized = serde_json::to_string(&d).unwrap();
-    assert!(
-        serialized
-            .contains("Checkpoint, data-file, deletion-vector and CDF payloads were not read")
-    );
     assert!(!serialized.contains("delta.preview"));
     assert!(!serialized.contains("delta.query"));
     assert!(!serialized.contains("Folder size"));
@@ -582,10 +592,7 @@ fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_ve
     let i = checkpoint_fixture();
     let doc = open(&i, &overview());
     doc.validate().unwrap();
-    assert_eq!(
-        row_value(&doc.pages[0], "Selected version"),
-        &Value::count(9)
-    );
+    assert_eq!(figure(&doc.pages[0], "Version"), "9");
     assert_eq!(
         row_value(&doc.pages[0], "Checkpoint version"),
         &Value::count(8)
@@ -603,10 +610,9 @@ fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_ve
     };
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][1], Value::count(9));
-    assert!(
-        serde_json::to_string(&history)
-            .unwrap()
-            .contains("at or before that base")
+    assert_eq!(
+        row_value(&history, "Listed commits"),
+        &Value::text("After checkpoint Version 8")
     );
     let base = file(&i, 0).unwrap();
     base.validate().unwrap();
@@ -827,8 +833,8 @@ fn checkpoint_empty_tail_and_all_new_catalogs_retain_bounded_paging() {
     i.latest_observed_version = i.version;
     open(&i, &overview()).validate().unwrap();
     assert_eq!(
-        row_value(&open(&i, &overview()).pages[0], "Selected version"),
-        &Value::text(i.version.to_string())
+        figure(&open(&i, &overview()).pages[0], "Version"),
+        i.version.to_string()
     );
 }
 

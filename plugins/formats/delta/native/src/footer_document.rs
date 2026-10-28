@@ -612,8 +612,8 @@ pub(super) fn navigation_bytes(
     }
     let mut b = Budget::default();
     b.operation(revision.len())?;
-    b.string("Held physical Parquet footer".len())?;
-    b.string("Held physical Parquet footer".len())?;
+    b.string("Parquet footer".len())?;
+    b.string("Parquet footer".len())?;
     if actions.len() == capacity {
         b.storage::<Value>(add(actions.len(), 1)?)?;
     }
@@ -627,13 +627,7 @@ pub(super) fn navigation(active: u32, revision: &str) -> Result<Value, AdapterFa
         row_group: None,
         revision: revision.to_owned(),
     };
-    link(
-        &request,
-        Section::Overview,
-        0,
-        None,
-        "Held physical Parquet footer",
-    )
+    link(&request, Section::Overview, 0, None, "Parquet footer")
 }
 
 #[cfg(test)]
