@@ -85,6 +85,7 @@ fn measure<T>(run: impl FnOnce() -> T) -> (T, usize, usize, usize) {
 #[derive(Debug, PartialEq, Eq)]
 enum Failure {
     Capacity,
+    Cancelled,
     Refused(&'static str),
 }
 
@@ -777,5 +778,73 @@ fn the_schema_page_lists_nodes_depth_first_with_their_annotations() {
             Value::Type { value, .. } if value == "String" || value == "UTF8"
         ));
         assert_eq!(rows[8][1], Value::count(2));
+    });
+}
+
+/// A budget whose read is cancelled at its `at`th checkpoint.
+struct Cancelling {
+    budget: Budget,
+    calls: Cell<usize>,
+    at: usize,
+}
+
+impl Payer for Cancelling {
+    type Lease = usize;
+    type Error = Failure;
+
+    fn reserve(&self, kind: RequestKind, bytes: usize) -> Result<usize, Failure> {
+        self.budget.reserve(kind, bytes)
+    }
+
+    fn checkpoint(&self) -> Result<(), Failure> {
+        let calls = self.calls.get() + 1;
+        self.calls.set(calls);
+        if calls == self.at {
+            Err(Failure::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn refused(&self, subject: &'static str) -> Failure {
+        Failure::Refused(subject)
+    }
+}
+
+#[test]
+fn a_cancelled_read_stops_every_page_with_its_own_failure() {
+    let run = |footer: FooterEvidence<'_>, page: FooterPage, at: usize| {
+        let payer = Cancelling {
+            budget: Budget::new(usize::MAX),
+            calls: Cell::new(0),
+            at,
+        };
+        let links = Links {
+            links: Cell::new(0),
+        };
+        let mut model = Model::new(&payer, REQUESTS, MAX_REQUEST_BYTES, 0).unwrap();
+        let built = build(&mut model, &links, footer, &SUBJECT, page).map(drop);
+        (built, payer.calls.get())
+    };
+    with_footer(wide(), |footer| {
+        for page in [
+            FooterPage::File,
+            FooterPage::Schema { offset: 32 },
+            FooterPage::RowGroups { offset: 0 },
+            FooterPage::RowGroup {
+                row_group: 31,
+                offset: 32,
+            },
+        ] {
+            let (built, calls) = run(footer, page, usize::MAX);
+            assert!(built.is_ok() && calls > 0, "{page:?} walks the footer");
+            for at in [1, calls / 2 + 1, calls] {
+                assert_eq!(
+                    run(footer, page, at).0,
+                    Err(Failure::Cancelled),
+                    "{page:?} at {at}"
+                );
+            }
+        }
     });
 }

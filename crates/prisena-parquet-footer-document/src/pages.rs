@@ -208,21 +208,30 @@ struct SchemaShape {
     depth: usize,
 }
 
+/// Why a schema walk stopped: the footer is past the builder's bounds, or
+/// the consumer's checkpoint would not go on.
+enum Stop<E> {
+    Refused(&'static str),
+    Checkpoint(E),
+}
+
 /// Walk the nodes below `node` depth first, numbering them from zero, and
 /// keep the window starting at `offset` in `window`.
-fn walk<'f>(
+fn walk<'f, E>(
     node: FooterSchemaNode<'f>,
     depth: usize,
     offset: usize,
     shape: &mut SchemaShape,
     window: &mut [Option<(FooterSchemaNode<'f>, usize)>; WINDOW],
-) -> Result<(), &'static str> {
+    checkpoint: &mut impl FnMut() -> Result<(), E>,
+) -> Result<(), Stop<E>> {
     for index in 0..node.child_count() {
-        let child = node.child(index).ok_or("footer-schema")?;
+        checkpoint().map_err(Stop::Checkpoint)?;
+        let child = node.child(index).ok_or(Stop::Refused("footer-schema"))?;
         let ordinal = shape.nodes;
         shape.nodes += 1;
         if shape.nodes > MAX_SCHEMA_NODES || depth + 1 > MAX_SCHEMA_DEPTH {
-            return Err("footer-schema");
+            return Err(Stop::Refused("footer-schema"));
         }
         shape.depth = shape.depth.max(depth + 1);
         if child.child_count() == 0 && child.physical_type().is_some() {
@@ -236,7 +245,7 @@ fn walk<'f>(
         {
             *slot = Some((child, depth + 1));
         }
-        walk(child, depth + 1, offset, shape, window)?;
+        walk(child, depth + 1, offset, shape, window, checkpoint)?;
     }
     Ok(())
 }
@@ -361,6 +370,34 @@ struct Builder<'b, 'p, 'f, 's, P: Payer, N> {
 impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
     fn refused(&self, subject: &'static str) -> P::Error {
         self.m.payer().refused(subject)
+    }
+
+    fn checkpoint(&self) -> Result<(), P::Error> {
+        self.m.payer().checkpoint()
+    }
+
+    /// The schema's shape, and the window of its nodes starting at `offset`.
+    #[allow(clippy::type_complexity)]
+    fn walk_schema(
+        &self,
+        offset: usize,
+    ) -> Result<(SchemaShape, [Option<(FooterSchemaNode<'f>, usize)>; WINDOW]), P::Error> {
+        let mut shape = SchemaShape::default();
+        let mut window = [None; WINDOW];
+        let payer = self.m.payer();
+        walk(
+            self.footer.schema(),
+            0,
+            offset,
+            &mut shape,
+            &mut window,
+            &mut || payer.checkpoint(),
+        )
+        .map_err(|stop| match stop {
+            Stop::Refused(subject) => self.refused(subject),
+            Stop::Checkpoint(error) => error,
+        })?;
+        Ok((shape, window))
     }
 
     fn push<T>(&self, items: &mut Vec<T>, item: T) -> Result<(), P::Error> {
@@ -819,6 +856,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
     fn sums(&self) -> Result<(u64, u64, usize), P::Error> {
         let (mut compressed, mut uncompressed, mut chunks) = (0u64, 0u64, 0usize);
         for index in 0..self.footer.row_group_count() {
+            self.checkpoint()?;
             let group = self.group(index)?;
             compressed = compressed
                 .saturating_add(nonnegative(group.sum_declared_compressed_bytes()).unwrap_or(0));
@@ -830,11 +868,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
     }
 
     fn shape(&self) -> Result<SchemaShape, P::Error> {
-        let mut shape = SchemaShape::default();
-        let mut window = [None; WINDOW];
-        walk(self.footer.schema(), 0, usize::MAX, &mut shape, &mut window)
-            .map_err(|subject| self.refused(subject))?;
-        Ok(shape)
+        Ok(self.walk_schema(usize::MAX)?.0)
     }
 
     /// The data file: its figures, the bytes each leaf column stores across
@@ -891,6 +925,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
             _ => self.group(0)?.column_count(),
         };
         for leaf in 0..leaves {
+            self.checkpoint()?;
             let (mut stored, mut decoded) = (0u64, 0u64);
             for index in 0..groups {
                 let group = self.group(index)?;
@@ -975,10 +1010,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
 
     /// A window of the physical schema's nodes, depth first.
     fn schema(&mut self, offset: usize) -> Result<Page, P::Error> {
-        let mut shape = SchemaShape::default();
-        let mut window = [None; WINDOW];
-        walk(self.footer.schema(), 0, offset, &mut shape, &mut window)
-            .map_err(|subject| self.refused(subject))?;
+        let (shape, window) = self.walk_schema(offset)?;
         self.window(offset, shape.nodes)?;
         let shown = window.iter().flatten().count();
 
@@ -999,6 +1031,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
 
         let mut rows = self.m.vec::<Vec<Value>>(shown)?;
         for (node, depth) in window.into_iter().flatten() {
+            self.checkpoint()?;
             let mut cells = self.m.vec::<Value>(SCHEMA_COLUMNS.len())?;
             let name = self.cell(node.name())?;
             self.push(&mut cells, name)?;
@@ -1072,6 +1105,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let mut rows_of = [0u64; MAX_ROW_GROUPS];
         let mut stored_of = [0u64; MAX_ROW_GROUPS];
         for index in 0..total {
+            self.checkpoint()?;
             let group = self.group(index)?;
             rows_of[index] = nonnegative(group.declared_rows()).unwrap_or(0);
             stored_of[index] = nonnegative(group.sum_declared_compressed_bytes()).unwrap_or(0);
@@ -1134,6 +1168,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         } else {
             let mut bars = self.m.vec::<KeyValueRow>(total)?;
             for index in 0..total {
+                self.checkpoint()?;
                 let group = self.group(index)?;
                 let label = self.m.format(format_args!("Row Group #{index}"))?;
                 let bar = self.bar(
@@ -1165,6 +1200,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let end = (offset + WINDOW).min(total);
         let mut rows = self.m.vec::<Vec<Value>>(end - offset)?;
         for index in offset..end {
+            self.checkpoint()?;
             let group = self.group(index)?;
             let mut cells = self.m.vec::<Value>(ROW_GROUP_COLUMNS.len())?;
             let title = self.m.format(format_args!("Row Group #{index}"))?;
@@ -1276,6 +1312,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
 
         let mut ranked = Ranked::new();
         for column in 0..total {
+            self.checkpoint()?;
             let chunk = self.chunk(group, column)?;
             ranked.offer(
                 nonnegative(chunk.declared_compressed_bytes()).unwrap_or(0),
@@ -1330,6 +1367,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let end = (offset + WINDOW).min(total);
         let mut rows = self.m.vec::<Vec<Value>>(end - offset)?;
         for column in offset..end {
+            self.checkpoint()?;
             let chunk = self.chunk(group, column)?;
             let mut cells = self.m.vec::<Value>(CHUNK_COLUMNS.len())?;
             let label = self.path_label(chunk.path(), column)?;

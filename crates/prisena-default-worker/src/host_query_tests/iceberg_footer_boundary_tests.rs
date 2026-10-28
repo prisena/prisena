@@ -357,25 +357,13 @@ fn all_five_actual_model_constructors_fit_their_own_original_paid_request_famili
     let (session, _) = open_normal(&hosted, &source, "footer-model-allocator");
     let d = links(&hosted, &session).remove(0);
     let overview = load(&hosted, &session, &d);
-    let schema = action(&overview, "Physical schema");
-    let groups = action(&overview, "Row Groups");
-    let group = load(&hosted, &session, &groups);
-    let column = group
-        .page
-        .blocks
-        .iter()
-        .find_map(|b| match b {
-            Block::KeyValues { rows, .. } => rows.iter().find_map(|r| match &r.value {
-                Value::Link {
-                    target: LinkTarget::DeferredPage { page },
-                    ..
-                } => Some((**page).clone()),
-                _ => None,
-            }),
-            _ => None,
-        })
-        .unwrap();
-    for descriptor in [&d, &schema, &groups, &column] {
+    // Every page kind: the data file, its schema, its Row Groups, one Row
+    // Group and one Column Chunk.
+    let schema = value_link(&overview, "Leaf columns");
+    let groups = value_link(&overview, "Row Groups");
+    let column = listed(&load(&hosted, &session, &groups), "rowGroup");
+    let chunk = listed(&load(&hosted, &session, &column), "columnChunk");
+    for descriptor in [&d, &schema, &groups, &column, &chunk] {
         let constructors = Arc::new(Mutex::new(Constructors {
             pending: None,
             records: Vec::with_capacity(1024),

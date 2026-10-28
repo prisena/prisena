@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Draw a held Iceberg data or delete file's footer like Parquet's own pages
+  (table-format alignment S5, ADR-0233). Iceberg now uses the same footer
+  leaf as Delta: data file, physical schema, Row Groups, Row Group and Column
+  Chunk pages in place of "Footer record" cards. Every request is still paid
+  from the read's original P, and still traced in tests.
+
 - Draw a held Delta data file's footer like Parquet's own pages (table-format
   alignment S5, ADR-0233):
   - The new `prisena-parquet-footer-document` leaf builds the data file, its

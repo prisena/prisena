@@ -5714,6 +5714,7 @@ dependencies = [
  "prisena-model",
  "prisena-ocf",
  "prisena-parquet-admission",
+ "prisena-parquet-footer-document",
  "prisena-plugin-sdk",
  "serde",
  "serde_json",
