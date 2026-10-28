@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+exclude = ["third_party/krb5"]
+members = ["adapter", "mechanism", "crates/prisena-hdfs-auth", "crates/prisena-hdfs-contract", "crates/prisena-hdfs-file-observation", "crates/prisena-hdfs-mapped-storage"]
+
+[workspace.dependencies]
+krb5 = { version = "=1.0.0", default-features = false }
+
+[patch.crates-io]
+krb5 = { path = "third_party/krb5" }

@@ -29,8 +29,11 @@ The [owning observation/storage increment](research/hdfs-file-observation-storag
 is installed as internal leaves. The separately derived
 [Kerberos owner correction](research/hdfs-kerberos-owner-budget-verification-20261029.md)
 keeps the total at 16 MiB and gives the workspace/output/caller owners separate
-payments. These internal implementations do not enable HDFS app actions; actual
-Host/Reader, source/native and credential acceptance remain required.
+payments. The [new source-bound normal cohort](../spikes/hdfs-pure-rust-client/app-auth-file-normal/README.md)
+now verifies the installed leaves, complete single-RPC content witnesses,
+protected native file/range reads and selected-payment retirement within that
+16 MiB cap. These internal implementations do not enable HDFS app actions;
+actual Host/Reader, source/native and credential acceptance remain required.
 
 ## Destination and standing choices
 

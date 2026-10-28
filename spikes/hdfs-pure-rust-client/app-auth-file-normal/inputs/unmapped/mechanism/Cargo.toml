@@ -1,0 +1,8 @@
+[package]
+name = "prisena-hdfs-checked-sasl-prototype"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+krb5 = { version = "=1.0.0", default-features = false, features = ["prisena-checked"] }

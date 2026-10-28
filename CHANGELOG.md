@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Correct the controlled HDFS provider's overlapping authentication quote while
+  retaining the original 16 MiB Kerberos-owner cap. The new source-bound normal
+  Docker cohort uses the installed auth/file-observation/mapped-storage leaves,
+  verifies protected native reads and retires all selected payments. This is
+  internal component evidence; application HDFS actions remain disabled.
+
 - Add the bounded single-RPC HDFS file-observation leaf and a concrete prepaid
   mapping-storage adapter. Content identity and private access remain separate;
   mapping release precedes payment retirement. These are internal reading

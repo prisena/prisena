@@ -116,10 +116,28 @@ study as zero test-text contact.
 
 ## Normal runtime and application acceptance
 
-A new normal cohort will bind the actual auth/file-observation/mapped-storage
-source, final provider inventory and a strict 16 MiB selected-payment ledger.
-It must run the single-RPC file witness and native protected NN/DN reads with
-real peak/retirement counters. Its build/runtime evidence is not yet present in
-this source commit; the old 32 MiB normal fixture is not relabeled as this one.
-Native vault, concrete Host/Reader authority, source/security matrices, app
-browse/Parquet/Preview/SQL and distribution retain their separate gates.
+The new [application-file normal cohort](../../spikes/hdfs-pure-rust-client/app-auth-file-normal/README.md)
+now binds actual auth/file-observation/mapped-storage source at
+`e55cfaa8fe05fe2dae87b7b578e75a133314431a` and this final provider inventory.
+Its separately reconstructed static Linux client passed genuine keytab AS/TGS,
+protected native NN/DN reads and complete single-RPC before/after content
+witnesses. The strict selected-payment ledger remained 16,777,216 bytes; its
+actual peak was 10,782,403 and live payments reached zero after all real owners
+were dropped. This is selected-payment retirement, not an allocator/RSS or
+native Job account-zero assertion. The old 32 MiB fixture remains historical.
+
+The new run read the six-block 346,300-byte oracle and five ranges totaling
+1,133 bytes, with 13 actual DN operations/EOFs and verified CRC32C. All 20 owned
+children actually waited zero; NN stop/join, DN shutdown, planned KDC stop,
+private-state removal and container exit/removal succeeded without forced
+termination. The 202 actual root bindings and all 228 reconstructed inputs
+including the index matched before/after. Parent and fixture receipts are
+published with the compact reproducible package. Only fixed public receipts
+were inspected; raw authentication/service logs were not read.
+
+This is a normal Linux component result in a single test process. It does not
+qualify the v3 macOS layout calculation by runtime measurement, a Host/Reader
+boundary, the full selected application artifact, context/socket reuse, native
+vault input or complete protection/source/resource acceptance. Native vault,
+concrete Host/Reader authority, source/security matrices, app browse/Parquet/
+Preview/SQL and distribution retain their separate gates.

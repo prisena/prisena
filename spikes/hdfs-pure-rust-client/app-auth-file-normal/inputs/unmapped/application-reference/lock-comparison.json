@@ -1,0 +1,15 @@
+{
+  "allNormalRegistryIdentitiesAndChecksumsInApplication": true,
+  "applicationLockSha256": "2be1f7662090f4149ab4214a2722faea65fbf3c84e2a45544c69d0b9e1ccc90f",
+  "applicationManifestSha256": "ac047765920637dfca0649623ddf0e930b16012da29646469bdb42e258359ece",
+  "applicationPackages": 833,
+  "missing": [],
+  "normalAdapterManifestSha256": "c50226fbd93bdd9d288566ba54675588a90b2dafa583102095d61d876a126915",
+  "normalLockSha256": "281379e8163f9db9615511372a370050b3e925e7ab8d9f70cdb04fa4a8407a9c",
+  "normalManifestSha256": "9fa47f3e75b0b67fee1a42de1ab5c9d4ccff14df7978ba0937aa146015ebdbdd",
+  "normalPackages": 79,
+  "normalRegistryPackages": 72,
+  "notFullApplicationFeatureOrBuildCohort": true,
+  "providerInventorySha256": "2e8fcae49b2c8f9de53926e43eb10baa9005f60e22deacecdf481191857594ca",
+  "schema": "prisena-app-auth-file-normal-lock-comparison-v1"
+}
