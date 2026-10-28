@@ -15,6 +15,7 @@ mod job_policy;
 mod operation;
 pub mod performance_baseline;
 mod query;
+pub mod reader_grant;
 pub mod reader_range;
 pub mod worker_diagnostics;
 

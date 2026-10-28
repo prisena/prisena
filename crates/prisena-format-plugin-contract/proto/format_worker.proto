@@ -410,6 +410,20 @@ message SupplyCredentialsRequest {
   optional string unavailable_code = 9;
 }
 
+// Native-only per-Job source-neutral range descriptor. This is deliberately
+// separate from SourceAuthority: retained Session identity/witness survives the
+// ephemeral Reader and every later reading Job requires a fresh grant/right.
+// Contains no credentials, path, endpoint, principal or protocol request.
+message SupplyReaderRangeRequest {
+  optional CallContext context = 1;
+  optional JobReference job = 2;
+  // One-use SCM_RIGHTS ticket on the existing private descriptor lane.
+  optional string descriptor_ticket = 3;
+  // Exact fixed reader_grant::GRANT_BYTES frame, including its own prefix,
+  // version/build, complete startup correlation, source length and limits.
+  bytes grant_frame = 4;
+}
+
 message CancelJobRequest {
   optional CallContext context = 1;
   reserved 2;
@@ -452,6 +466,7 @@ message JobRequest {
     // Stop the Job's events and give it up: cancel it if unfinished and
     // discard a result it has or produces.
     JobReference release = 7;
+    SupplyReaderRangeRequest reader_range = 8;
   }
 }
 

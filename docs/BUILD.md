@@ -767,8 +767,10 @@ Operation diagnostics ([ADR-0164](decisions/0164-preserve-bounded-operation-diag
 extend the protobuf failure message and generated WebView error types. A proto
 change must preserve the descriptor check in this build script: regenerate with
 the reference protoc 33.4, review its updated `EXPECTED_DESCRIPTOR_SHA256`, then
-run `bun run wire:write`. Contract-source changes update `BUILD_ID`; rebuild the
-Host and Worker together. The additive diagnostic fields retained protocol v2.
+run `bun run wire:write`. The native-only Reader range grant/supply adds no
+WebView DTO or secret field: its private protobuf descriptor is regenerated
+through that same pinned procedure, and both processes require rebuilding.
+Contract-source changes update `BUILD_ID`; rebuild the Host and Worker together. The additive diagnostic fields retained protocol v2.
 The descriptor lane ([ADR-0165](decisions/0165-deliver-local-sources-to-workers-as-opened-descriptors.md))
 changed what a local grant means, so it is `prisena-worker-protocol-v3`; the
 output grant's descriptor ticket ([ADR-0166](decisions/0166-deliver-generation-output-parents-as-opened-descriptors.md))

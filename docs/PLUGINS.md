@@ -2936,8 +2936,14 @@ its actual native library closure.
 
 The current Reader startup only exchanges Hello/Stop/Stopped and exits. Its
 private credential/range FDs are validated but not consumed. The separate fixed
-range codec/client/SDK bridge remains unconnected to a typed source grant, real
-Reader HDFS producer or Host final receipt; it grants no plugin source authority.
+range codec/client/SDK bridge has a distinct 492-byte native Reader descriptor
+grant and authenticated ordered Job-control claim/refusal path. Its one-use
+per-Job lease never enters retained `SourceAuthority`; actual runtime Job IDs
+are independently bound and physical sockets are checked/closed on rejection.
+The runtime refuses every supply until a genuine retained-source/readiness/
+witness and original cross-role payment gate exists. The real Reader HDFS
+producer and Host final receipt also remain unimplemented; these internal
+transport checks grant no plugin source authority.
 Both Host and Worker must be rebuilt because these Rust contract modules enter
 BUILD_ID. See the [source verification](research/hdfs-reader-foundation-verification-20261029.md).
 
@@ -3183,8 +3189,12 @@ settle it; results, and a Query result's evidence chunks, still come from the
 bulk lane's `FetchResult`. Neither side keeps a submission ledger.
 
 - **Requests.** `JobRequest`s are numbered in increasing order: submit,
-  credentials, cancel, acknowledge, discard and release. A request other than
-  submit may name only a Job this channel submitted.
+  credentials, native Reader range supply, cancel, acknowledge, discard and
+  release. A request other than submit may name only a Job this channel
+  submitted. Reader range supply has its own typed fixed grant and physical
+  SCM_RIGHTS claim before rejection; it uses no AWS credential material or local
+  file source field. It currently always refuses source installation; genuine
+  native source/current-readiness/original-payment admission remains required.
 - **Answers.** The Worker answers each request with one `JobAck`, in request
   order: the accepted `ControlAck`, or a rejection with its gRPC status code
   and message. A submit's answer names its new Job.
