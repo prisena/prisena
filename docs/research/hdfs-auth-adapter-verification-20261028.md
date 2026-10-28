@@ -178,3 +178,12 @@ assertions), generated wire/plugins, both Host target graphs, format and diff.
 The actual Linux normal run and source-only assembly above retain their original
 source/artifact bindings. No new native bridge/access or runtime acceptance is
 inferred from this main integration.
+
+## Later owner-budget correction
+
+The separately source-bound [2026-10-29 correction](hdfs-kerberos-owner-budget-verification-20261029.md)
+replaces the deterministic full-total Working quote with a derived 10 MiB
+reservation and preserves the original 16 MiB total. Its new provider source,
+actual direct lint and normal runtime must retain their own identities. Earlier
+source/artifact/runtime observations above remain bound to their original
+snapshot; none is relabeled as testing the correction.

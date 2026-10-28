@@ -22,14 +22,13 @@ fn walk(bytes: &[u8], depth: usize, nodes: &mut usize) -> Result<()> {
         let (tag, contents) = cursor.next()?;
         if tag & 0x20 != 0 {
             walk(contents, depth + 1, nodes)?;
-        } else if tag == 2 {
-            if contents.is_empty()
+        } else if tag == 2
+            && (contents.is_empty()
                 || contents.len() > 9
                 || (contents.len() > 1 && contents[0] == 0 && contents[1] & 128 == 0)
-                || (contents.len() > 1 && contents[0] == 255 && contents[1] & 128 != 0)
-            {
-                return Err(CheckedError::Encoding);
-            }
+                || (contents.len() > 1 && contents[0] == 255 && contents[1] & 128 != 0))
+        {
+            return Err(CheckedError::Encoding);
         }
     }
     Ok(())
@@ -97,10 +96,10 @@ fn enctype_info(bytes: &[u8], info2: bool) -> Result<()> {
                 return Err(CheckedError::Bounds);
             }
         }
-        if let Some(params) = f[2] {
-            if !info2 || unwrap(params, 4)?.len() != 4 {
-                return Err(CheckedError::Encoding);
-            }
+        if let Some(params) = f[2]
+            && (!info2 || unwrap(params, 4)?.len() != 4)
+        {
+            return Err(CheckedError::Encoding);
         }
     }
     Ok(())
@@ -290,18 +289,18 @@ pub(super) fn reply(
             return Err(CheckedError::Encoding);
         }
         u32::try_from(integer(required(&f, 6)?)?).map_err(|_| CheckedError::Bounds)?;
-        if let Some(realm) = f[7] {
-            if text(realm)? != client.realm {
-                return Err(CheckedError::Identity);
-            }
+        if let Some(realm) = f[7]
+            && text(realm)? != client.realm
+        {
+            return Err(CheckedError::Identity);
         }
         if let Some(name) = f[8] {
             principal(name, client)?;
         }
-        if let Some(error_text) = f[11] {
-            if unwrap(error_text, 0x1b)?.len() > 1024 {
-                return Err(CheckedError::Bounds);
-            }
+        if let Some(error_text) = f[11]
+            && unwrap(error_text, 0x1b)?.len() > 1024
+        {
+            return Err(CheckedError::Bounds);
         }
         if let Some(data) = f[12] {
             padata(unwrap(data, 4)?, true)?;

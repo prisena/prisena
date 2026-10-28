@@ -24,9 +24,39 @@ use zeroize::Zeroize;
 pub const MAX_SERVICES: usize = 65;
 /// Maximum calls into HostIo including AS preauthentication/compatibility.
 pub const MAX_EXCHANGES: usize = 73;
-/// Fixed work reservation before any library-owned principal/key/request copies.
-/// This is a selected caller payment, not a proven whole-allocator bound.
-pub const WORKING_RESERVATION_BYTES: usize = 16 * 1024 * 1024;
+/// Selected internal requested-layout reservation, before any owned copies.
+/// The controlled AS/TGS phase census bounds one serial acquisition workspace
+/// below this quote; independent retained service and collection payments remain
+/// additional obligations inside the caller's unchanged 16 MiB Kerberos owner.
+/// Caller-owned reply payloads, IO/control metadata and raw keytab/config aliases
+/// retain their own original payments. This is not allocator usable size or RSS.
+pub const WORKING_RESERVATION_BYTES: usize = 10 * 1024 * 1024;
+const MAX_RUN_LAYOUT_BYTES: usize = 8 * 1024;
+const MAX_PAYMENT_LAYOUT_BYTES: usize = 1024;
+const MAX_REPLY_LAYOUT_BYTES: usize = 4 * 1024;
+
+// These source equations use the selected 64-bit Rust 1.98.1 container layouts.
+// Refuse a different concrete layout at compilation instead of reusing its quote.
+const _: () = {
+    assert!(core::mem::size_of::<usize>() == 8);
+    assert!(core::mem::size_of::<String>() == 24);
+    assert!(core::mem::size_of::<Vec<u8>>() == 24);
+    assert!(core::mem::size_of::<Principal>() <= 128);
+    assert!(core::mem::size_of::<Credentials>() <= 512);
+    assert!(core::mem::size_of::<ServiceKey>() <= 128);
+    assert!(core::mem::size_of::<Keytab>() <= 64);
+    assert!(core::mem::size_of::<KdcClient>() <= 4096);
+    assert!(core::mem::size_of::<super::SaltInfo>() <= 64);
+    assert!(core::mem::size_of::<super::KdcRep>() <= 1024);
+    assert!(core::mem::size_of::<super::KrbError>() <= 128);
+};
+
+fn check_run_layout<T: Future>(_: &T) {
+    const {
+        assert!(core::mem::size_of::<T>() <= MAX_RUN_LAYOUT_BYTES);
+        assert!(core::mem::align_of::<T>() <= 16);
+    }
+}
 const SERVICE_COPY_OVERHEAD: usize = 16 * 1024;
 const MAX_TOTAL_LOGICAL_BYTES: u64 = 16 * 1024 * 1024;
 const FORBIDDEN_FLAGS: u32 = 0x7f80_0000;
@@ -197,7 +227,7 @@ pub trait HostIo: Sync {
 /// Prepayment kinds; these are local library obligations, not total Job accounts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AllocationKind {
-    /// One16MiB work payment held by acquisition owner until actual retirement.
+    /// One controlled workspace payment held until actual acquisition retirement.
     Working,
     /// Returned collection backing allocation, retained with that collection.
     ServiceCollection,
@@ -689,6 +719,14 @@ pub struct HostAcquisition<'a, I: HostIo, F: HostFunding> {
 impl<'a, I: HostIo, F: HostFunding> HostAcquisition<'a, I, F> {
     /// Validate borrowed authority/dimensions, then reserve before owned copies.
     pub fn new(request: AcquisitionRequest<'a>, io: &'a I, funding: &'a F) -> HostResult<Self> {
+        const {
+            assert!(core::mem::size_of::<F::Permit>() <= MAX_PAYMENT_LAYOUT_BYTES);
+            assert!(core::mem::size_of::<I::Reply>() <= MAX_REPLY_LAYOUT_BYTES);
+            assert!(core::mem::align_of::<F::Permit>() <= 16);
+            assert!(core::mem::align_of::<I::Reply>() <= 16);
+            assert!(core::mem::size_of::<FundedService<F::Permit>>() <= 2048);
+            assert!(core::mem::size_of::<Self>() <= 4096);
+        }
         let client = request.client_key.principal;
         crate::checked::principal_shape(client).map_err(|_| HostFailure::Policy)?;
         if client.name_type != 1
@@ -769,15 +807,19 @@ impl<'a, I: HostIo, F: HostFunding> HostAcquisition<'a, I, F> {
     }
     /// Await actual externally driven AS/TGS. This entry never calls `block_on`,
     /// spawns work or returns a partial set. It can be called only once.
-    pub async fn run(&mut self) -> HostResult<ServiceSet<F::Permit>> {
-        if self.started {
-            self.net
-                .record_at(HostFailure::AlreadyStarted, FailureCheckpoint::Owner, None);
-            return Err(HostFailure::AlreadyStarted);
-        }
-        self.started = true;
-        let result = self.run_inner().await;
-        result.map_err(|failure| self.net.record_at(failure, FailureCheckpoint::Owner, None))
+    pub fn run(&mut self) -> impl Future<Output = HostResult<ServiceSet<F::Permit>>> {
+        let future = async move {
+            if self.started {
+                self.net
+                    .record_at(HostFailure::AlreadyStarted, FailureCheckpoint::Owner, None);
+                return Err(HostFailure::AlreadyStarted);
+            }
+            self.started = true;
+            let result = self.run_inner().await;
+            result.map_err(|failure| self.net.record_at(failure, FailureCheckpoint::Owner, None))
+        };
+        check_run_layout(&future);
+        future
     }
     async fn run_inner(&mut self) -> HostResult<ServiceSet<F::Permit>> {
         self.net.check()?;

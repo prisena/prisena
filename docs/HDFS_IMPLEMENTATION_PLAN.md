@@ -25,6 +25,13 @@ legacy S3 migration and native persisted display/restart. HDFS access remains
 disabled; native keytab/Host authentication/discovery and Reader/Parquet stages
 remain unfinished.
 
+The [owning observation/storage increment](research/hdfs-file-observation-storage-verification-20261029.md)
+is installed as internal leaves. The separately derived
+[Kerberos owner correction](research/hdfs-kerberos-owner-budget-verification-20261029.md)
+keeps the total at 16 MiB and gives the workspace/output/caller owners separate
+payments. These internal implementations do not enable HDFS app actions; actual
+Host/Reader, source/native and credential acceptance remain required.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

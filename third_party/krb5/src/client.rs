@@ -601,10 +601,9 @@ impl ReqTimes {
             kdc_options & KDC_OPT_RENEWABLE != 0,
             self.rtime,
             creds.renew_till,
-        ) {
-            if r > rtime {
-                return modified("renewable end time");
-            }
+        ) && r > rtime
+        {
+            return modified("renewable end time");
         }
         Ok(())
     }
@@ -1635,13 +1634,13 @@ impl KdcClient {
             S4u::Proxy { evidence, .. } => Some(&evidence.client),
             S4u::User(_) => None,
         };
-        if let Some(want) = want_client {
-            if !same_principal(&rep.client, want) {
-                return protocol(format!(
-                    "TGS reply is for {}, not {want} (KRB5_KDCREP_MODIFIED)",
-                    rep.client
-                ));
-            }
+        if let Some(want) = want_client
+            && !same_principal(&rep.client, want)
+        {
+            return protocol(format!(
+                "TGS reply is for {}, not {want} (KRB5_KDCREP_MODIFIED)",
+                rep.client
+            ));
         }
         #[cfg(feature = "prisena-enctype20-kdc")]
         if rep.enc_etype != 20 || rep.ticket_enctype != 20 {
@@ -1947,6 +1946,9 @@ impl KdcClient {
                         && info_pa
                         && !restarted
                     {
+                        // The controlled Host path reports fixed diagnostics only; an
+                        // arbitrary tracing subscriber has no bounded owner payment.
+                        #[cfg(not(feature = "prisena-host-acquisition"))]
                         debug!("KDC refused PA-REQ-ENC-PA-REP; retrying without it");
                         info_pa = false;
                         restarted = true;
@@ -2075,6 +2077,9 @@ impl KdcClient {
                     let key = derive_key(&secret, client, &info)?;
                     preauth = match &armor {
                         None => {
+                            // Keep this selected path free of unbounded subscriber
+                            // callbacks. Protocol behavior and fixed diagnostics remain.
+                            #[cfg(not(feature = "prisena-host-acquisition"))]
                             debug!(
                                 etype = info.etype,
                                 "pre-authenticating with PA-ENC-TIMESTAMP"
