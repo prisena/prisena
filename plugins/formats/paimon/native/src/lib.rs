@@ -41,6 +41,7 @@ mod append_test_alloc;
 #[path = "declaration.generated.rs"]
 mod declaration;
 mod document;
+mod footer;
 mod input;
 mod pk_binding_audit;
 mod pk_cache;
@@ -404,7 +405,8 @@ fn preview_profile() -> Option<LocalLiveReadProfile> {
 
 impl PaimonFunctions for PaimonAdapter {
     fn local_live_read_profile(&self, operation_key: &str) -> Option<LocalLiveReadProfile> {
-        (operation_key == "paimon.preview.v1")
+        // A held footer read uses the same compiled local resource core.
+        matches!(operation_key, "paimon.preview.v1" | "paimon.physical.v1")
             .then(preview_profile)
             .flatten()
     }
@@ -418,6 +420,9 @@ impl PaimonFunctions for PaimonAdapter {
         let profile = self
             .local_live_read_profile(&job.operation_key)
             .ok_or_else(|| AdapterFailure::new("unsupported", "paimon-preview"))?;
+        if job.operation_key == "paimon.physical.v1" {
+            return footer::execute(self, job, context, actual);
+        }
         #[cfg(feature = "test-support")]
         if let Some(observe) = &self.private_preview_entered {
             let account = job
@@ -438,6 +443,16 @@ impl PaimonFunctions for PaimonAdapter {
     }
 
     // Generated ordinary dispatch must never bypass the actual Local callback.
+    fn physical(
+        &self,
+        _job: AdapterJob,
+        _context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "localExecutionRequired",
+            "paimon-physical-footer",
+        ))
+    }
     fn preview(
         &self,
         _job: AdapterJob,
@@ -685,6 +700,7 @@ impl PaimonFunctions for PaimonAdapter {
                 &session.overview,
                 &own,
                 append_preview::availability(&session.rows, &session.inspection),
+                &|entry| footer::navigation(&session, entry),
             )?)?
         };
         Ok(result(bytes))

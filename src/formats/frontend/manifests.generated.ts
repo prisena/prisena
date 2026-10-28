@@ -461,6 +461,7 @@ export const PLUGIN_MANIFEST_PAIMON = Object.freeze({
   "functions": [
     "paimon.open",
     "paimon.page",
+    "paimon.physical",
     "paimon.preview",
     "paimon.query",
     "paimon.recognize"

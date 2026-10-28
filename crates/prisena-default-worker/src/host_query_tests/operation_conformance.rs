@@ -77,6 +77,7 @@ fn driver(plugin: &str) -> Driver {
             query_tables: &[],
             cases: vec![
                 case("paimon.page.v1", RetainedProjection, paimon_page),
+                case("paimon.physical.v1", LiveRead, paimon_held_footer),
                 case("paimon.preview.v1", LiveRead, paimon_rows),
                 #[cfg(feature = "query")]
                 case(
@@ -995,6 +996,82 @@ fn paimon_rows(
             );
         },
     );
+}
+
+/// A held data file's footer, from the link on its Data file page.
+#[cfg(feature = "plugin-paimon")]
+fn paimon_held_footer(
+    hosted: &HostedPlugin,
+    session: &str,
+    operation: &OperationDeclarationV1,
+    _: &Driver,
+) {
+    use prisena_model::document::LinkTarget;
+    let files: DocumentPageResultV1 = serde_json::from_value(hosted.project(
+        "paimon.page.v1",
+        session,
+        br#"{"section":"files"}"#,
+    ))
+    .unwrap();
+    let record = files
+        .page
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Table { rows, .. } => rows.first().and_then(|row| match row.first() {
+                Some(Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                }) => Some(page.load.request.clone()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .unwrap();
+    let detail: DocumentPageResultV1 = serde_json::from_value(hosted.project(
+        "paimon.page.v1",
+        session,
+        &serde_json::to_vec(&record).unwrap(),
+    ))
+    .unwrap();
+    let footer = detail
+        .page
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            Value::Link {
+                label,
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } if label == "Parquet footer" => Some(page.as_ref().clone()),
+            _ => None,
+        })
+        .unwrap();
+    let result = page(
+        hosted,
+        session,
+        operation,
+        footer.load.request.clone(),
+        &footer.id,
+    );
+    let value = |label: &str| {
+        result
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::KeyValues { rows, .. } => rows
+                    .iter()
+                    .find(|row| row.label == label)
+                    .map(|row| &row.value),
+                _ => None,
+            })
+            .unwrap()
+    };
+    // Each of the append table's two files holds two of its four rows.
+    assert_eq!(value("Rows"), &Value::count(2));
+    assert!(matches!(value("Row Groups"), Value::Link { label, .. } if label == "1"));
+    assert!(matches!(value("Metadata bytes read"), Value::Bytes { value, .. } if *value > 0));
+    assert_eq!(value("Data bytes read"), &Value::bytes(0));
 }
 
 #[cfg(feature = "plugin-paimon")]

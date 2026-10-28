@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Draw a held Paimon data file's Parquet footer (table-format alignment S5,
+  ADR-0233). An active data file's page under Data files links "Parquet
+  footer" when the Open holds that file for rows. The new `paimon.physical`
+  read opens the same data file, physical schema, Row Groups, Row Group and
+  Column Chunk pages as Delta and Iceberg. It reads only that file's footer,
+  pays every request from its own original P, and refuses a changed file or
+  Required member as `sourceChanged`.
+
 - Draw a held Iceberg data or delete file's footer like Parquet's own pages
   (table-format alignment S5, ADR-0233). Iceberg now uses the same footer
   leaf as Delta: data file, physical schema, Row Groups, Row Group and Column

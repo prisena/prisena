@@ -15,6 +15,7 @@ test-support = []
 async-trait = "0.1"
 parquet.workspace = true
 prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission", features = ["physical"] }
+prisena-parquet-footer-document = { path = "../../../../crates/prisena-parquet-footer-document" }
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion.workspace = true

@@ -13,6 +13,7 @@
   "functions": {
     "paimon.open": "open",
     "paimon.page": "retainedProjection",
+    "paimon.physical": "liveRead",
     "paimon.preview": "liveRead",
     "paimon.query": "engineExecution",
     "paimon.recognize": "control"
