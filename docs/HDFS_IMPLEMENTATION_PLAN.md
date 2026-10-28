@@ -12,6 +12,13 @@
 
 This is a working execution plan for [Plan native HDFS browsing, Parquet inspection and SQL with Kerberos](https://github.com/prisena/prisena/issues/752). It distinguishes accepted scope, finite observations, open decisions and future implementation. It is not an adopted source, credential, cipher or wire contract. Every implementation stage below is unfinished until its own evidence is recorded. Commit, push, PR creation and merge after relevant checks are owner-authorized; individual source/security decisions remain with their named tickets.
 
+The later [checked Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md)
+passes actual externally owned pure Rust AS/TGS and native NN/DN reads using the
+complete controlled source. The retained first failures identified an inner
+KDC-reply tag compatibility issue; the final normal run and all owned cleanup
+pass. Root dependency selection, native settings/vault/Reader and Parquet app
+operations remain subsequent increments.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

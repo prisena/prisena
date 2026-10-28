@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the complete controlled pure Rust HDFS authentication source and verify its
+  externally driven Host acquisition and checked GSS entry in normal Docker.
+  The exact cohort reads the six-block Parquet file and five ranges over dual
+  privacy links; it retains the initial failures and RFC4120 inner-tag fix.
+  This excluded component does not enable application HDFS or select a root
+  crypto dependency.
+
 - Give Hudi's pages their pictures (table-format alignment S3, Hudi;
   ADR-0177):
   - The landing page draws each held base file's observed bytes after its

@@ -22,6 +22,14 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 The engine-free `prisena-hdfs-contract` workspace leaf implements bounded non-secret identity, endpoint, configuration and literal-path contracts. It has no dependencies, network, credentials or activation authority. No application HDFS transport/crypto dependency or build selection is enabled by it. The exact Rust provider/server archives, complete source inventories, patches, locked checks, platform runtime closure, per-operation ownership and native artifacts remain adoption gates. Existing engine and credential-vault pins are unchanged.
 
+The excluded [checked Host cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md)
+now includes the complete controlled `third_party/krb5` source, an independent
+locked production-interface harness and actual external AS/TGS/native-read
+Docker verification. Its [source guide](../third_party/krb5/README.prisena.md)
+and [commands](../spikes/hdfs-pure-rust-client/checked-host/README.md) own that
+component workflow. It is not selected by the root Cargo patch or app build;
+application dependency adoption and native integration remain separate.
+
 [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an unimplemented explicit Reader role of the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not activate application HDFS.
 
 The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.

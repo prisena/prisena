@@ -1,0 +1,402 @@
+{
+  "archive": {
+    "bytes": 516135,
+    "publishedFiles": 143,
+    "sha256": "88241ff2879375cc1b11d1ce7c80fc20d584e5c1b785799b097abb7173636f09"
+  },
+  "commands": [
+    {
+      "command": "CARGO_HOME=/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028 CARGO_TARGET_DIR=/private/tmp/prisena-krb5-controlled-target-default-20261028 cargo +1.98.1 check --manifest-path /private/tmp/prisena-krb5-controlled-draft-20261028/checks/Cargo.toml --lib --offline --locked",
+      "exitCode": 0
+    },
+    {
+      "command": "CARGO_HOME=/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028 CARGO_TARGET_DIR=/private/tmp/prisena-krb5-controlled-target-20261028 cargo +1.98.1 check --manifest-path /private/tmp/prisena-krb5-controlled-draft-20261028/checks/Cargo.toml --lib --features strict --offline --locked",
+      "exitCode": 0
+    },
+    {
+      "command": "CARGO_HOME=/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028 CARGO_TARGET_DIR=/private/tmp/prisena-krb5-controlled-target-default-20261028 cargo +1.98.1 clippy --manifest-path /private/tmp/prisena-krb5-controlled-draft-20261028/checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib --offline --locked -- -D warnings",
+      "exitCode": 0
+    },
+    {
+      "command": "CARGO_HOME=/private/tmp/prisena-hdfs-pure-rust-cargo-home-20261028 CARGO_TARGET_DIR=/private/tmp/prisena-krb5-controlled-target-20261028 cargo +1.98.1 clippy --manifest-path /private/tmp/prisena-krb5-controlled-draft-20261028/checks/Cargo.toml -p krb5 -p prisena-krb5-source-checks --lib --features strict --offline --locked -- -D warnings",
+      "exitCode": 0
+    },
+    {
+      "command": "rustfmt +1.98.1 --edition 2024 --config skip_children=true --check <the six modified upstream production files, src/checked.rs and checks/lib.rs>",
+      "exitCode": 0
+    }
+  ],
+  "date": "2026-10-28",
+  "declaredMinimumToolchainTested": false,
+  "earlierSetupFailures": [
+    {
+      "action": "offline check through vendor manifest without standalone dependent harness",
+      "exitCode": 101,
+      "publicReason": "optional crypto-bigint index entry unavailable; no code executed",
+      "resolution": "standalone dependent checks workspace preserves the existing selected graph"
+    },
+    {
+      "action": "Clippy -p krb5 --features prisena-checked,prisena-enctype20-kdc through harness manifest",
+      "exitCode": 101,
+      "publicReason": "Cargo cannot specify features for a package outside the workspace",
+      "resolution": "select both harness and dependency, enable root strict feature"
+    }
+  ],
+  "inputs": {
+    "Cargo.toml": {
+      "bytes": 3444,
+      "sha256": "30eb1c6032aaff9ba84dc7267e3cf5e02b61e4c52fc2eaee29bc0f963fc3975f"
+    },
+    "Cargo.toml.orig": {
+      "bytes": 2463,
+      "sha256": "6146a321270a05f0d1dc950515838b940198a52e191022d87e079a3762b91c50"
+    },
+    "Cargo.toml.upstream": {
+      "bytes": 3238,
+      "sha256": "e36854361a0c9c0da637a7278ef477c92303e0ff97e12e51a6dbd0ca34ad433d"
+    },
+    "checks/Cargo.lock": {
+      "bytes": 15896,
+      "sha256": "cb0f157c40641c5526024c6e4470840e1ece341a17c807b51dbcc634b46450cc"
+    },
+    "checks/Cargo.toml": {
+      "bytes": 287,
+      "sha256": "3ae930d35c1f5db64ee3c16829d07b9172cf377b61ed905e8a55d6ea6bec0a63"
+    },
+    "checks/lib.rs": {
+      "bytes": 262,
+      "sha256": "0d6aa5d4965493a547dea1c1e4815c3fb7b0d64013a7ba2579c455851aa1dbbd"
+    },
+    "src/acceptor.rs": {
+      "bytes": 126163,
+      "sha256": "6f064db0df1a34b2ec7c09f306e84da481f64b3e296cb227af9a0e367092e281"
+    },
+    "src/checked.rs": {
+      "bytes": 17358,
+      "sha256": "801d9aac80972c2e266b37a51300e75257572af3068cae6bfb5f9990bbc002a8"
+    },
+    "src/client.rs": {
+      "bytes": 124605,
+      "sha256": "285f03b0d944e76792989187d46c05b8c2449ca368c3b63c25631e2ae78d4c3c"
+    },
+    "src/initiator.rs": {
+      "bytes": 34887,
+      "sha256": "65f02f4fb571a91e00d30e0afab62ae5c8c91f580fa1d77505c0f2a29b058ea0"
+    },
+    "src/key.rs": {
+      "bytes": 9760,
+      "sha256": "ddd2c073c6f1ef5cf07734136bf6b89611008314ec74b737640effa7d1837f57"
+    },
+    "src/lib.rs": {
+      "bytes": 9396,
+      "sha256": "170eeab3f6d6724f68344b70a823e0ec01ec9e8bdc85f3e5cc74af7d7c3f42f5"
+    },
+    "src/token.rs": {
+      "bytes": 98134,
+      "sha256": "527b0a8415cdc285b89b672be6f51ae45edf555f315725ce5c2f2055121b9eae"
+    }
+  },
+  "notRun": [
+    "cargo test",
+    "upstream test/example/fixture",
+    "crypto or credential operations",
+    "KDC authentication",
+    "GSS peer exchange",
+    "Docker",
+    "negative/fault/stress/sanitizer checks",
+    "native application"
+  ],
+  "productionOnlyDiff": [
+    {
+      "allowedUpstreamProductionSpans": [
+        [
+          1,
+          180
+        ]
+      ],
+      "changedProductionHunks": [
+        {
+          "kind": "insert",
+          "upstreamEnd": 12,
+          "upstreamStart": 12
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 17,
+          "upstreamStart": 17
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 47,
+          "upstreamStart": 47
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 89,
+          "upstreamStart": 89
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 91,
+          "upstreamStart": 91
+        }
+      ],
+      "path": "src/key.rs"
+    },
+    {
+      "allowedUpstreamProductionSpans": [
+        [
+          1,
+          2185
+        ]
+      ],
+      "changedProductionHunks": [
+        {
+          "kind": "replace",
+          "upstreamEnd": 317,
+          "upstreamStart": 317
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 342,
+          "upstreamStart": 342
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 1523,
+          "upstreamStart": 1523
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 1617,
+          "upstreamStart": 1617
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 1638,
+          "upstreamStart": 1638
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 1745,
+          "upstreamStart": 1745
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 2064,
+          "upstreamStart": 2064
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 2150,
+          "upstreamStart": 2150
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 2166,
+          "upstreamStart": 2166
+        }
+      ],
+      "path": "src/client.rs"
+    },
+    {
+      "allowedUpstreamProductionSpans": [
+        [
+          1,
+          2300
+        ]
+      ],
+      "changedProductionHunks": [
+        {
+          "kind": "insert",
+          "upstreamEnd": 19,
+          "upstreamStart": 19
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 109,
+          "upstreamStart": 109
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 122,
+          "upstreamStart": 122
+        }
+      ],
+      "path": "src/acceptor.rs"
+    },
+    {
+      "allowedUpstreamProductionSpans": [
+        [
+          1,
+          354
+        ]
+      ],
+      "changedProductionHunks": [
+        {
+          "kind": "insert",
+          "upstreamEnd": 26,
+          "upstreamStart": 26
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 105,
+          "upstreamStart": 105
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 108,
+          "upstreamStart": 108
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 146,
+          "upstreamStart": 146
+        },
+        {
+          "kind": "delete",
+          "upstreamEnd": 156,
+          "upstreamStart": 153
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 166,
+          "upstreamStart": 166
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 177,
+          "upstreamStart": 177
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 201,
+          "upstreamStart": 201
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 208,
+          "upstreamStart": 208
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 212,
+          "upstreamStart": 212
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 230,
+          "upstreamStart": 230
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 233,
+          "upstreamStart": 233
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 243,
+          "upstreamStart": 243
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 252,
+          "upstreamStart": 252
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 282,
+          "upstreamStart": 282
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 289,
+          "upstreamStart": 289
+        }
+      ],
+      "path": "src/initiator.rs"
+    },
+    {
+      "allowedUpstreamProductionSpans": [
+        [
+          1,
+          843
+        ],
+        [
+          856,
+          995
+        ]
+      ],
+      "changedProductionHunks": [
+        {
+          "kind": "insert",
+          "upstreamEnd": 49,
+          "upstreamStart": 49
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 864,
+          "upstreamStart": 862
+        },
+        {
+          "kind": "replace",
+          "upstreamEnd": 897,
+          "upstreamStart": 897
+        },
+        {
+          "kind": "insert",
+          "upstreamEnd": 899,
+          "upstreamStart": 899
+        }
+      ],
+      "path": "src/token.rs"
+    },
+    {
+      "allowedUpstreamProductionSpans": [
+        [
+          1,
+          157
+        ]
+      ],
+      "changedProductionHunks": [
+        {
+          "kind": "insert",
+          "upstreamEnd": 120,
+          "upstreamStart": 120
+        }
+      ],
+      "path": "src/lib.rs"
+    }
+  ],
+  "remaining": [
+    "all temporary copy erasure audit",
+    "allocator/funding bounds",
+    "canonical principal text import",
+    "Host explicit bounded external transport/clock and no-referral API",
+    "strict KDC DER admission",
+    "Reader confinement/private handoff/reap",
+    "normal peer integration on maintained source",
+    "macOS/native application acceptance",
+    "root source selection"
+  ],
+  "schema": "prisena-krb5-controlled-source-verification-v1",
+  "scope": "production library compile/source only; no authentication, crypto, upstream tests or fixture execution",
+  "sourceReview": {
+    "corrected": [
+      "terminal is_established consistency",
+      "four-digit GeneralizedTime bound"
+    ],
+    "cryptoAudit": false,
+    "independentProductionReview": true,
+    "remainingP1P2": 0
+  },
+  "toolchain": {
+    "LLVM": "22.1.8",
+    "cargo": "1.98.1",
+    "cargoCommit": "797e8a9bca276c1c9f9f738d2a20f484fa4eea9d",
+    "cargoCommitDate": "2026-08-05",
+    "commit": "48a229ceaefd4985c50990b14116b6d856af0985",
+    "host": "aarch64-apple-darwin",
+    "rustc": "1.98.1"
+  }
+}
