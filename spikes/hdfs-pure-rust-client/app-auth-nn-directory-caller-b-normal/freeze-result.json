@@ -1,0 +1,15 @@
+{
+  "applicationProductionCommit": "cea23ba8ffa81d06bed2af6fe714236d1fd9659e",
+  "callerClassificationRevision": "b",
+  "completeNativeKerberosClassificationAcceptance": false,
+  "inputBytes": 7064585,
+  "inputFiles": 235,
+  "priorMacosCompleteWorkingProofInherited": false,
+  "providerControllersBound": true,
+  "providerInventorySha256": "2e8fcae49b2c8f9de53926e43eb10baa9005f60e22deacecdf481191857594ca",
+  "repositoryBindings": 209,
+  "schema": "prisena-app-auth-nn-directory-normal-source-freeze-v1",
+  "sourceIndexSha256": "494e575fc0bf3c11b0945f4ac8366acd843f3e412132fddc5e71928470ece9c5",
+  "sourceOnlyNoRuntime": true,
+  "storedUnmappedInputs": 26
+}

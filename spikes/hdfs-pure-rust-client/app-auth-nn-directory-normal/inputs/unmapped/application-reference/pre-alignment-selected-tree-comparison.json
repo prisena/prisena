@@ -1,0 +1,128 @@
+{
+  "buildOrClientExecuted": false,
+  "commands": [
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-apple-darwin",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "-p",
+        "prisena-core",
+        "-p",
+        "prisena-hdfs-auth",
+        "-p",
+        "prisena-hdfs-nn",
+        "-p",
+        "prisena-hdfs-file-observation",
+        "-p",
+        "prisena-hdfs-mapped-storage"
+      ],
+      "exit": 0,
+      "side": "application",
+      "target": "aarch64-apple-darwin",
+      "treeSha256": "09cd84a51cc8c3c984ad8978f41f27ffbdd33deb88ad0f5c084250de26c86d9b"
+    },
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-apple-darwin",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "-p",
+        "prisena-hdfs-nn-normal-adapter-draft"
+      ],
+      "exit": 0,
+      "side": "normal",
+      "target": "aarch64-apple-darwin",
+      "treeSha256": "969cc559423f3302dd00c1f53fd01ed2b25d0c7b6019e641c6d65583f3a9b64b"
+    },
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "-p",
+        "prisena-core",
+        "-p",
+        "prisena-hdfs-auth",
+        "-p",
+        "prisena-hdfs-nn",
+        "-p",
+        "prisena-hdfs-file-observation",
+        "-p",
+        "prisena-hdfs-mapped-storage"
+      ],
+      "exit": 0,
+      "side": "application",
+      "target": "aarch64-unknown-linux-gnu",
+      "treeSha256": "40659626d49e20acc713c5a00a4686e94ac60a28c56803b490453de9eca35eff"
+    },
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "-p",
+        "prisena-hdfs-nn-normal-adapter-draft"
+      ],
+      "exit": 0,
+      "side": "normal",
+      "target": "aarch64-unknown-linux-gnu",
+      "treeSha256": "fc52de7dfff4d630df116679bf06c837b2cf31e29e2b49bebf321ab8d4bfcf20"
+    }
+  ],
+  "lockBeforeAfterEqual": true,
+  "schema": "prisena-app-auth-nn-directory-normal-selected-tree-v1",
+  "scope": "Selected actual application Core account funding edges, NN, auth and mapped-storage leaves versus the finite adapter; not full app/Worker/native artifact qualification.",
+  "targets": {
+    "linux": {
+      "applicationProviderTreeSha256": "952320da0672712a3c5248dfa77a7560edc7710d60e2d4b0155f0319777a670c",
+      "diff": "--- application-selected-leaves\n+++ finite-normal-adapter\n@@ -10,7 +10,9 @@\n 2cpufeatures v0.3.0 []\n 3libc v0.2.189 [default,std]\n 2zeroize v1.9.0 [alloc,default]\n-1chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link] (*)\n+1chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link]\n+2iana-time-zone v0.1.65 [fallback]\n+2num-traits v0.2.19 []\n 1hmac v0.13.0 [zeroize]\n 2digest v0.11.3 [alloc,block-api,default,mac,oid,zeroize]\n 3block-buffer v0.12.1 [zeroize]\n@@ -45,7 +47,7 @@\n 4unicode-ident v1.0.24 []\n 3quote v1.0.47 [default,proc-macro]\n 4proc-macro2 v1.0.107 [default,proc-macro] (*)\n-3syn v2.0.119 [clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut]\n+3syn v2.0.119 [clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit-mut]\n 4proc-macro2 v1.0.107 [default,proc-macro] (*)\n 4quote v1.0.47 [default,proc-macro] (*)\n 4unicode-ident v1.0.24 []\n@@ -54,7 +56,7 @@\n 2tracing-attributes v0.1.31 (proc-macro) []\n 3proc-macro2 v1.0.107 [default,proc-macro] (*)\n 3quote v1.0.47 [default,proc-macro] (*)\n-3syn v2.0.119 [clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut] (*)\n+3syn v2.0.119 [clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit-mut] (*)\n 2tracing-core v0.1.36 [once_cell,std]\n 3once_cell v1.21.4 [alloc,default,race,std]\n 1zeroize v1.9.0 [alloc,default]\n",
+      "normalProviderTreeSha256": "2f0445d5e2a2643ffd2c4ec34a7d330ea78568c32c438a5acc7021f2898184d8",
+      "providerPackageFeatureTreeIdentical": false,
+      "target": "aarch64-unknown-linux-gnu"
+    },
+    "macos": {
+      "applicationProviderTreeSha256": "952320da0672712a3c5248dfa77a7560edc7710d60e2d4b0155f0319777a670c",
+      "diff": "--- application-selected-leaves\n+++ finite-normal-adapter\n@@ -10,7 +10,10 @@\n 2cpufeatures v0.3.0 []\n 3libc v0.2.189 [default,std]\n 2zeroize v1.9.0 [alloc,default]\n-1chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link] (*)\n+1chrono v0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link]\n+2iana-time-zone v0.1.65 [fallback]\n+3core-foundation-sys v0.8.7 [default,link]\n+2num-traits v0.2.19 []\n 1hmac v0.13.0 [zeroize]\n 2digest v0.11.3 [alloc,block-api,default,mac,oid,zeroize]\n 3block-buffer v0.12.1 [zeroize]\n@@ -45,7 +48,7 @@\n 4unicode-ident v1.0.24 []\n 3quote v1.0.47 [default,proc-macro]\n 4proc-macro2 v1.0.107 [default,proc-macro] (*)\n-3syn v2.0.119 [clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut]\n+3syn v2.0.119 [clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit-mut]\n 4proc-macro2 v1.0.107 [default,proc-macro] (*)\n 4quote v1.0.47 [default,proc-macro] (*)\n 4unicode-ident v1.0.24 []\n@@ -54,7 +57,7 @@\n 2tracing-attributes v0.1.31 (proc-macro) []\n 3proc-macro2 v1.0.107 [default,proc-macro] (*)\n 3quote v1.0.47 [default,proc-macro] (*)\n-3syn v2.0.119 [clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut] (*)\n+3syn v2.0.119 [clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit-mut] (*)\n 2tracing-core v0.1.36 [once_cell,std]\n 3once_cell v1.21.4 [alloc,default,race,std]\n 1zeroize v1.9.0 [alloc,default]\n",
+      "normalProviderTreeSha256": "e77778aca65cb13e52bffd561402c33710dc517bea722483b1a1be722bbcdb5a",
+      "providerPackageFeatureTreeIdentical": false,
+      "target": "aarch64-apple-darwin"
+    }
+  }
+}

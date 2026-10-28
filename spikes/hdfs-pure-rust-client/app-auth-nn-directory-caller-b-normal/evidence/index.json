@@ -1,0 +1,83 @@
+{
+  "actualNormalCompleted": true,
+  "applicationProductionCommit": "cea23ba8ffa81d06bed2af6fe714236d1fd9659e",
+  "completeNativeKerberosClassificationAcceptance": false,
+  "nativeApplicationAcceptance": false,
+  "priorMacosCompleteWorkingProofInherited": false,
+  "publicReceiptOriginalBytesPreserved": true,
+  "rawRuntimeAuthServiceLogsIncludedOrRead": false,
+  "records": {
+    "build.json": {
+      "byteIdentical": true,
+      "kind": "actualPublicReceipt",
+      "original": {
+        "bytes": 253726,
+        "mode": "0o600",
+        "sha256": "cba39ce07962f405a46484eb4304733f1cef67f8c806e740e079a7b7fe1f1299"
+      },
+      "published": {
+        "bytes": 253726,
+        "mode": "0o644",
+        "sha256": "cba39ce07962f405a46484eb4304733f1cef67f8c806e740e079a7b7fe1f1299"
+      }
+    },
+    "normal-parent.json": {
+      "byteIdentical": true,
+      "kind": "actualPublicReceipt",
+      "original": {
+        "bytes": 176363,
+        "mode": "0o600",
+        "sha256": "20963fe8267be87842c81e7382d50ffa6f17077702e82d74a9bbf040167953c1"
+      },
+      "published": {
+        "bytes": 176363,
+        "mode": "0o644",
+        "sha256": "20963fe8267be87842c81e7382d50ffa6f17077702e82d74a9bbf040167953c1"
+      }
+    },
+    "normal-runtime.json": {
+      "byteIdentical": true,
+      "kind": "actualPublicReceipt",
+      "original": {
+        "bytes": 194437,
+        "mode": "0o600",
+        "sha256": "4297be50160c6a828b8a0dda949aae9d984c523e93c96055898961db1ece85fc"
+      },
+      "published": {
+        "bytes": 194437,
+        "mode": "0o644",
+        "sha256": "4297be50160c6a828b8a0dda949aae9d984c523e93c96055898961db1ece85fc"
+      }
+    },
+    "source-review-facts.json": {
+      "byteIdentical": true,
+      "kind": "independentSourceReview",
+      "original": {
+        "bytes": 4441,
+        "mode": "0o644",
+        "sha256": "8d54748090fb123abaa377acd721eee629d7973ca909cee826d226888276091e"
+      },
+      "published": {
+        "bytes": 4441,
+        "mode": "0o644",
+        "sha256": "8d54748090fb123abaa377acd721eee629d7973ca909cee826d226888276091e"
+      }
+    },
+    "source-review.md": {
+      "byteIdentical": true,
+      "kind": "independentSourceReview",
+      "original": {
+        "bytes": 6218,
+        "mode": "0o644",
+        "sha256": "7fbeb546ecf917ec9ae435514712002bb8db91d353861bcb51287c11fd83326b"
+      },
+      "published": {
+        "bytes": 6218,
+        "mode": "0o644",
+        "sha256": "7fbeb546ecf917ec9ae435514712002bb8db91d353861bcb51287c11fd83326b"
+      }
+    }
+  },
+  "schema": "prisena-nn-directory-caller-b-public-evidence-index-v1",
+  "sourceIndexSha256": "494e575fc0bf3c11b0945f4ac8366acd843f3e412132fddc5e71928470ece9c5"
+}

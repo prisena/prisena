@@ -27,9 +27,41 @@ alias/caller future disappearing cannot prove retirement. Reader startup's full
 quote and actual singleton adapter are subsequent work; its wire budget is not
 a payment. No per-process instantiation can claim a shared Host/Reader account.
 
-The provider's `HostFunding` implementation preserves the strict original 16 MiB
-Kerberos-owner sublimit, including separately paid issued outputs and GSS
-contexts. `preparation_funding` has one exact 256 KiB Working allowance outside
+`reserve_owned` and `reserve_task` are generic original Job/account admissions;
+they do not increment the Kerberos dimension. The additive
+`reserve_kerberos_owned` and `reserve_kerberos_task` charge the same original
+Job/aggregate bytes and additionally the explicit caller Rust quote against the
+unchanged 16 MiB Kerberos-owner sublimit. The task variant retains exactly one
+task. These wrappers change no struct layout, other count or existing routine.
+Use them for Rust keytab/reply backing and caller crypto IO/config/controller
+owners; do not move such owners outside that total merely because they are not
+inside the provider. A mixed root future containing authentication state may
+conservatively put its whole selected quote in this dimension as well.
+
+Generic executor/thread infrastructure and selected OS socket/platform backing
+remain separately paid Job/platform obligations; they are not Rust Kerberos
+owners by name alone and no RSS/kernel bound is inferred. For the finite normal
+caller, the original socket selection is explicitly split into its 2 MiB
+platform portion and 16 KiB Rust socket-owner portion, with the latter also in
+the Kerberos sublimit. These are original selected quotes, not proof of complete
+hidden native cost.
+
+The wrappers preserve the existing quote convention: `kerberos_bytes` includes
+the explicit conservative Rust quote. `reserve_live` additionally charges generic
+Permit bookkeeping to Job bytes; actual caller owner/future quotes must still
+cover their physical inline permit/control storage. This accounting convention
+is not an allocator bound or a waiver of any true crypto-owned memory. A complete
+native source map must close every real owner and any overlapping quote.
+
+`reserve_kdc_exchange` also charges its existing complete KdcAllowance plus
+selected mutex-backing quote in the Kerberos dimension: this is a dedicated KDC
+Rust control owner, not generic executor/platform infrastructure. The existing
+byte quote, construction order, original exchange/physical assignments and
+retirement are unchanged; one Live.kerberos_bytes field is the deliberate private
+routine correction. No quoted byte is lowered or moved out of the Job account.
+
+The provider's existing `HostFunding` implementation and NN Context path remain
+unchanged; they retain separately paid issued outputs and GSS contexts. `preparation_funding` has one exact 256 KiB Working allowance outside
 that sublimit but inside original operation/aggregate ownership, solely for the
 auth wrapper's preparation. This module does not select or invoke that wrapper.
 The current provider's 10 MiB Working correction and source-specific bound are
@@ -82,10 +114,33 @@ activity/final publication fences and supervised cleanup remain independent.
 
 ## Checks and pending application integration
 
-The source is byte-identical to final v2 `ledger-fixed.rs`; its private wrappers,
-constants and accounting implementation are unchanged. Public module visibility
-keeps unused business-entry methods available without a broad dead-code lint
-exception. Core adds only the actual NN and checked-provider Host dependencies;
+The source extends final v2 `ledger-fixed.rs` with two additive typed caller-domain
+reservation wrappers and one explicit KdcAllowance Live.kerberos_bytes field in
+reserve_kdc_exchange. Existing struct layouts, all other private routines,
+limits, quote amounts, release rules and provider/GSS paths are unchanged. The frozen v3
+requested-layout study belongs to the old numeric Host/KdcIo/v2-ledger caller;
+adding these methods and changing the normal caller requires new source/caller/
+cohort qualification. The old complete macOS proof cannot be relabelled as proof
+of the new caller or native app. Provider inventory and its 10 MiB Working
+selection are unchanged by this caller classification correction.
+
+The earlier normal directory cohort remains finite passed history: its selected
+whole-operation peak was below 16 MiB, but raw keytab/reply/config/control/IO
+quotes did not enter its Kerberos counter. That counter therefore did not verify
+the documented caller-inclusive 16 MiB classification or future refusal boundary.
+The separately frozen
+[caller-classification-b cohort](research/hdfs-nn-directory-caller-b-normal-verification-20261029.md)
+now passes one actual valid normal authentication/Check/directory execution with
+its own new source and binary. The selected Kerberos counter peak is 10,840,096
+bytes; complete selected operation peak is 15,298,448 bytes. Actual operation
+control and original Linux aggregate baseline 0 return after the owners finish.
+No earlier result is erased or inherited. This exercises the selected caller
+admission routes; it does not qualify complete future refusal, native memory
+or source classification. Further NN Control/frame/GSS scratch mapping and
+opaque platform/allocator completeness remain full native source-map gates.
+
+Public module visibility keeps unused business-entry methods available without
+a broad dead-code lint exception. Core adds only the actual NN and checked-provider Host dependencies;
 Host/schema graph allowances name NN exactly, with no engine or wildcard waiver.
 The auth wrapper remains unselected until an actual Host acquisition caller.
 
@@ -94,6 +149,14 @@ cargo +1.98.1 check -p prisena-core --lib --offline --locked
 cargo +1.98.1 clippy -p prisena-core --lib --offline --locked -- -D warnings
 bun run format-host:check
 ```
+
+The caller-classification b source (`a250f7e751b760432cf56347522130b779ea753958d9bd4358300646d15cb126`)
+passes actual installed Core production-library `check`, strict Clippy and workspace
+rustfmt on Rust 1.98.1. Independent review found no P1/P2 issue in the two new
+wrappers and the dedicated KdcAllowance field correction. No test/authentication
+execution is implied by those production checks. The separately recorded
+corrected Linux normal run above is a new exact-source component result, not
+native application qualification.
 
 The [installation verification](research/hdfs-account-install-verification-20261029.md)
 records production compile/lint/graph checks separately from all unexecuted

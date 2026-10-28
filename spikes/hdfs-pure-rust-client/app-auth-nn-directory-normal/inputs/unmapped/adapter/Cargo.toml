@@ -1,0 +1,20 @@
+[package]
+name = "prisena-hdfs-nn-normal-adapter-draft"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+prisena-hdfs-auth = { path = "../crates/prisena-hdfs-auth" }
+prisena-hdfs-contract = { path = "../crates/prisena-hdfs-contract" }
+prisena-hdfs-nn = { path = "../crates/prisena-hdfs-nn" }
+prisena-hdfs-file-observation = { path = "../crates/prisena-hdfs-file-observation" }
+prisena-hdfs-mapped-storage = { path = "../crates/prisena-hdfs-mapped-storage" }
+krb5 = { workspace = true, features = ["prisena-host-acquisition"] }
+libc = "=0.2.189"
+rand = "=0.8.8"
+tokio = { version = "=1.53.1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
+
+# Match the already selected Core host proc-macro feature cohort only.
+[build-dependencies]
+syn = { version = "=2.0.119", default-features = false, features = ["fold", "visit"] }

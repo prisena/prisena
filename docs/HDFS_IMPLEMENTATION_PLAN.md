@@ -52,6 +52,17 @@ creating one ledger per process or treating a wire budget as payment is not
 cross-role accounting. Its current operation deadline is at most 15 seconds;
 full reading-Job lifecycle remains subsequent source/implementation work.
 
+The [original directory normal cohort](research/hdfs-nn-directory-normal-verification-20261029.md)
+remains passed history with its subsequently discovered selected caller counter
+gap. The separately frozen
+[caller-classification-b normal cohort](research/hdfs-nn-directory-caller-b-normal-verification-20261029.md)
+now passes genuine Rust authentication, zero-RPC Check, two directory RPCs and
+selected-payment retirement using the corrected Core account/caller. Its new
+source, binary, full public receipts and independent pre-build review are
+preserved separately. Original caps remain unchanged. This exercises selected
+caller admissions; complete NN/native classification, new macOS codegen/cohort,
+registry/vault/Root/Reader and application activation remain unfinished.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

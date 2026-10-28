@@ -79,6 +79,18 @@ acquisition/Reader remains unconnected; the [budget verification record](../../d
 separates this correction, installed-source gates and any later normal runtime.
 The original source/security/native activation requirements are unchanged.
 
+The later caller-domain correction adds explicit original-account reservation
+methods for caller Rust crypto owners. A normal caller must include raw keytab
+and KDC reply backing/owners, configuration, crypto-specific control/IO/socket
+owners, the dedicated KdcAllowance plus its selected mutex-backing quote, and
+conservatively its mixed authentication root-future quote in the same 16 MiB
+dimension. Its generic executor and selected socket/platform backing
+remain Job/platform payments; neither is a physical/kernel/RSS bound. The frozen
+v3 macOS proof above used the old Host/KdcIo/v2-ledger caller. New helper/caller
+source needs new source-bound and cohort qualification; a corrected selected
+counter does not by itself establish complete native 16 MiB memory acceptance.
+Provider inventory and the 10 MiB numeric selection are unchanged.
+
 ## Source and compile gates
 
 The independent `checks/` workspace has its own locked graph and controlled
