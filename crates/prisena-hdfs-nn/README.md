@@ -3,8 +3,9 @@
 This internal engine-free leaf implements a bounded native NameNode transport for
 Connection Check and directory discovery. It uses only the exact root-controlled
 pure Rust `krb5` provider, the HDFS contract, Tokio and existing rand selection.
-The Host, Tauri and Worker have no dependency on this leaf in this increment;
-application HDFS actions remain disabled.
+The Core's internal in-process account selects this leaf's funding contracts;
+no business caller invokes its transport, and application HDFS actions remain
+disabled. The Format Worker has no dependency on it.
 
 The caller provides a validated immutable configuration, an explicitly authorized
 numeric NameNode endpoint, one checked service credential, the original native

@@ -38,11 +38,21 @@ transport. It borrows already authorized numeric bindings and checked service
 credentials, retains actual socket/GSS/response owners, requires original
 Control and mandatory externally retained funding/spending, and exposes bounded
 one-use directory cursors. Check performs no application RPC; directory metadata
-uses basic getFileInfo/getListing without block locations. No Host, Tauri or
-Worker caller selects it yet. Actual Host admission/resolution/Root authority,
-normal async protocol and native acceptance remain open; it grants no file
-source or Reader authority. Its [guide](../crates/prisena-hdfs-nn/README.md) owns
-finite local quotes and the caller's separate obligations.
+uses basic getFileInfo/getListing without block locations. Core's internal
+`hdfs_account` module now selects its funding contracts; no business caller
+invokes the transport. Actual Host admission/resolution/Root authority, normal
+async protocol and native acceptance remain open; it grants no file source or
+Reader authority. Its [guide](../crates/prisena-hdfs-nn/README.md) owns finite local
+quotes and the caller's separate obligations.
+
+`prisena_core::hdfs_account` owns the single process-wide HDFS resource account,
+Root/operation owners, nonrefundable KDC/NN allowances and owning permits. Its
+private last-Arc wrapper frees control backing before retiring the original
+payment; Darwin lazy mutex backing is prepaid and warmed before aliases. The
+persistent singleton baseline remains explicitly live. No registry/credential,
+transport/Reader or renderer action uses it yet. A ledger is neither current
+source authority nor proof of producer join/reap or cross-process funding;
+[HDFS accounting](HDFS_ACCOUNTING.md) owns the module's exact scope and gates.
 
 `prisena-hdfs-file-observation` separates a complete single-RPC closed-file
 content witness from private token/replica access, in caller-paid storage.

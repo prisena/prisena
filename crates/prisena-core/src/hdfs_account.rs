@@ -1,0 +1,1146 @@
+//! Native Host HDFS accounting candidate. No IO, credentials or protocol execution.
+//!
+//! Permits are local owning payments, not proof of producer join, process reap,
+//! kernel release, source authority, or cross-process aggregate enforcement.
+#![forbid(unsafe_code)]
+
+use krb5::host::{AllocationKind, HostFailure, HostFunding, HostResult};
+use prisena_hdfs_nn::{
+    Claim, ConnectionAllowance, Failure as NnFailure, Funding, ResourceKind, Spending,
+};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+const MIB: usize = 1024 * 1024;
+const PREPARATION_BYTES: usize = 256 * 1024;
+pub const KDC_STREAM_CEILING: u64 = 32 * MIB as u64;
+pub const NN_STREAM_CEILING: u64 = 32 * MIB as u64;
+pub const NN_CALL_CEILING: u32 = 64;
+pub const KDC_EXCHANGE_CEILING: u32 = 73;
+const PHYSICAL_ATTEMPT_CEILING: u32 = 192;
+const NN_LOGICAL_CEILING: u64 = 64 * 8 * MIB as u64;
+const KDC_LOGICAL_CEILING: u64 = 16 * MIB as u64;
+const ARC_HEADER_BYTES: usize = 2 * std::mem::size_of::<usize>();
+
+// Rust 1.98.1 Darwin Mutex owns one lazily allocated pthread mutex. Account
+// for its 64-byte / alignment-8 layout; keep an alignment allowance as well.
+// Linux's selected futex Mutex has no separately allocated backend.
+#[cfg(target_vendor = "apple")]
+const MUTEX_BACKING_BYTES: usize = 64 + 8 - 1;
+#[cfg(not(target_vendor = "apple"))]
+const MUTEX_BACKING_BYTES: usize = 0;
+const GLOBAL_CONTROL: Live = Live {
+    bytes: MUTEX_BACKING_BYTES,
+    kerberos_bytes: 0,
+    retained_bytes: 0,
+    nn_channels: 0,
+    dn_attempts: 0,
+    queued_operations: 0,
+    tasks: 0,
+    readers: 0,
+    directories: 0,
+    entries: 0,
+    cursors: 0,
+};
+
+/// Construct only after the owning account's original payment is admitted.
+/// First lock happens before any aliases can race the platform OnceBox.
+struct OwnedMutex<T>(Option<Mutex<T>>);
+impl<T> OwnedMutex<T> {
+    fn new(value: T) -> Self {
+        let mutex = Mutex::new(value);
+        match mutex.lock() {
+            Ok(guard) => drop(guard),
+            Err(poison) => drop(poison.into_inner()),
+        }
+        Self(Some(mutex))
+    }
+    fn destroy(&mut self) {
+        drop(self.0.take());
+    }
+}
+impl<T> std::ops::Deref for OwnedMutex<T> {
+    type Target = Mutex<T>;
+    fn deref(&self) -> &Self::Target {
+        self.0
+            .as_ref()
+            .expect("account mutex is live until owner Drop")
+    }
+}
+
+/// All strong aliases of a paid account use this private wrapper. No Arc/Weak
+/// handle escapes. The last wrapper frees ArcInner before dropping the extracted
+/// account value, whose finalizer destroys the mutex and then retires payment.
+struct AccountArc<T>(Option<Arc<T>>);
+impl<T> AccountArc<T> {
+    /// Caller has already admitted the original complete control payment.
+    fn new(value: T) -> Self {
+        Self(Some(Arc::new(value)))
+    }
+}
+impl<T> Clone for AccountArc<T> {
+    fn clone(&self) -> Self {
+        Self(Some(Arc::clone(
+            self.0
+                .as_ref()
+                .expect("account Arc is live until wrapper Drop"),
+        )))
+    }
+}
+impl<T> std::ops::Deref for AccountArc<T> {
+    type Target = T;
+    fn deref(&self) -> &Self::Target {
+        self.0
+            .as_deref()
+            .expect("account Arc is live until wrapper Drop")
+    }
+}
+impl<T> Drop for AccountArc<T> {
+    fn drop(&mut self) {
+        if let Some(arc) = self.0.take() {
+            // Rust 1.98.1 into_inner reads the last T, releases the implicit Weak
+            // and deallocates ArcInner, then returns Some(T). This private owner
+            // creates no external Weak, so T's Drop runs after actual Arc free.
+            drop(Arc::into_inner(arc));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BudgetFailure {
+    Deadline,
+    Closed,
+    InvalidClaim,
+    Limit,
+    Accounting,
+}
+pub type BudgetResult<T> = Result<T, BudgetFailure>;
+
+/// Live owning obligations, not cumulative spending, allocator measurements or RSS.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Live {
+    pub bytes: usize,
+    pub kerberos_bytes: usize,
+    pub retained_bytes: usize,
+    pub nn_channels: usize,
+    pub dn_attempts: usize,
+    pub queued_operations: usize,
+    pub tasks: usize,
+    pub readers: usize,
+    pub directories: usize,
+    pub entries: usize,
+    pub cursors: usize,
+}
+impl Live {
+    fn values(self) -> [usize; 11] {
+        [
+            self.bytes,
+            self.kerberos_bytes,
+            self.retained_bytes,
+            self.nn_channels,
+            self.dn_attempts,
+            self.queued_operations,
+            self.tasks,
+            self.readers,
+            self.directories,
+            self.entries,
+            self.cursors,
+        ]
+    }
+    fn from_values(v: [usize; 11]) -> Self {
+        Self {
+            bytes: v[0],
+            kerberos_bytes: v[1],
+            retained_bytes: v[2],
+            nn_channels: v[3],
+            dn_attempts: v[4],
+            queued_operations: v[5],
+            tasks: v[6],
+            readers: v[7],
+            directories: v[8],
+            entries: v[9],
+            cursors: v[10],
+        }
+    }
+    fn add(self, other: Self) -> Option<Self> {
+        let mut values = self.values();
+        for (value, extra) in values.iter_mut().zip(other.values()) {
+            *value = value.checked_add(extra)?;
+        }
+        Some(Self::from_values(values))
+    }
+    fn subtract(self, other: Self) -> Option<Self> {
+        let mut values = self.values();
+        for (value, removed) in values.iter_mut().zip(other.values()) {
+            *value = value.checked_sub(removed)?;
+        }
+        Some(Self::from_values(values))
+    }
+    fn fits(self, ceiling: Self) -> bool {
+        self.values()
+            .into_iter()
+            .zip(ceiling.values())
+            .all(|(v, c)| v <= c)
+    }
+    fn maximum(self, other: Self) -> Self {
+        let mut values = self.values();
+        for (value, candidate) in values.iter_mut().zip(other.values()) {
+            *value = (*value).max(candidate);
+        }
+        Self::from_values(values)
+    }
+    fn root_projection(self) -> Self {
+        Self {
+            bytes: self.retained_bytes,
+            retained_bytes: self.retained_bytes,
+            directories: self.directories,
+            entries: self.entries,
+            cursors: self.cursors,
+            ..Self::default()
+        }
+    }
+}
+const AGGREGATE_LIMITS: Live = Live {
+    bytes: 256 * MIB,
+    // Each operation's stricter 16 MiB constraint remains independent.
+    kerberos_bytes: 256 * MIB,
+    retained_bytes: 32 * MIB,
+    nn_channels: 4,
+    dn_attempts: 8,
+    queued_operations: 32,
+    tasks: 64,
+    readers: 4,
+    directories: usize::MAX,
+    entries: usize::MAX,
+    cursors: usize::MAX,
+};
+const OPERATION_LIMITS: Live = Live {
+    bytes: 128 * MIB,
+    kerberos_bytes: 16 * MIB,
+    retained_bytes: 32 * MIB,
+    nn_channels: 1,
+    dn_attempts: 2,
+    queued_operations: 8,
+    tasks: 16,
+    readers: 1,
+    directories: 256,
+    entries: 20_000,
+    cursors: 1_024,
+};
+const ROOT_LIMITS: Live = Live {
+    bytes: 32 * MIB,
+    kerberos_bytes: 0,
+    retained_bytes: 32 * MIB,
+    nn_channels: 0,
+    dn_attempts: 0,
+    queued_operations: 0,
+    tasks: 0,
+    readers: 0,
+    directories: 256,
+    entries: 20_000,
+    cursors: 1_024,
+};
+
+/// Cumulative actual/admitted work. None of these values are ever refunded.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SpendingSnapshot {
+    pub kdc_sent: u64,
+    pub kdc_received: u64,
+    pub kdc_logical_request: u64,
+    pub kdc_logical_reply: u64,
+    pub nn_sent: u64,
+    pub nn_received: u64,
+    pub nn_calls: u64,
+    pub nn_logical_admitted: u64,
+    pub nn_logical_delivered: u64,
+    pub inspected_entries: u64,
+}
+#[derive(Clone, Copy)]
+enum Event {
+    KdcSent(u64),
+    KdcReceived(u64),
+    KdcLogicalRequest(u64),
+    KdcLogicalReply(u64),
+    Nn(Spending),
+}
+impl SpendingSnapshot {
+    fn record(&mut self, event: Event) -> bool {
+        let (counter, delta) = match event {
+            Event::KdcSent(n) => (&mut self.kdc_sent, n),
+            Event::KdcReceived(n) => (&mut self.kdc_received, n),
+            Event::KdcLogicalRequest(n) => (&mut self.kdc_logical_request, n),
+            Event::KdcLogicalReply(n) => (&mut self.kdc_logical_reply, n),
+            Event::Nn(Spending::StreamSent(n)) => (&mut self.nn_sent, n),
+            Event::Nn(Spending::StreamReceived(n)) => (&mut self.nn_received, n),
+            Event::Nn(Spending::RpcAdmitted) => (&mut self.nn_calls, 1),
+            Event::Nn(Spending::LogicalResponseAdmitted(n)) => (&mut self.nn_logical_admitted, n),
+            Event::Nn(Spending::LogicalResponseDelivered(n)) => (&mut self.nn_logical_delivered, n),
+            Event::Nn(Spending::InspectedEntry) => (&mut self.inspected_entries, 1),
+        };
+        match counter.checked_add(delta) {
+            Some(sum) => {
+                *counter = sum;
+                true
+            }
+            None => {
+                *counter = u64::MAX;
+                false
+            }
+        }
+    }
+}
+
+/// Assigned allowances are burned at admission, including unused portions.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AssignedSnapshot {
+    /// Shared original allowance: KDC and NN admissions both consume it.
+    pub physical_attempts: u32,
+    pub kdc_exchanges: u32,
+    pub kdc_stream_bytes: u64,
+    pub nn_connections: u32,
+    pub nn_calls: u32,
+    pub nn_stream_bytes: u64,
+    pub nn_logical_bytes: u64,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct OperationSnapshot {
+    pub live: Live,
+    pub peak: Live,
+    pub spent: SpendingSnapshot,
+    pub assigned: AssignedSnapshot,
+    pub admission_closed: bool,
+    pub accounting_fault: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct AggregateSnapshot {
+    pub live: Live,
+    pub peak: Live,
+    pub spent: SpendingSnapshot,
+    pub accounting_fault: bool,
+}
+#[derive(Default)]
+struct AggregateState {
+    live: Live,
+    peak: Live,
+    spent: SpendingSnapshot,
+    fault: bool,
+}
+#[derive(Default)]
+struct RootState {
+    live: Live,
+    fault: bool,
+}
+#[derive(Default)]
+struct OperationState {
+    live: Live,
+    peak: Live,
+    spent: SpendingSnapshot,
+    assigned: AssignedSnapshot,
+    preparation_issued: bool,
+    closed: bool,
+    fault: bool,
+}
+trait PoisonState {
+    fn mark_fault(&mut self);
+}
+impl PoisonState for AggregateState {
+    fn mark_fault(&mut self) {
+        self.fault = true;
+    }
+}
+impl PoisonState for RootState {
+    fn mark_fault(&mut self) {
+        self.fault = true;
+    }
+}
+impl PoisonState for OperationState {
+    fn mark_fault(&mut self) {
+        self.fault = true;
+    }
+}
+/// Recovery preserves existing ownership/counts. Poison never reopens admission.
+fn lock<T: PoisonState>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(state) => state,
+        Err(poison) => {
+            let mut state = poison.into_inner();
+            state.mark_fault();
+            state
+        }
+    }
+}
+fn remove(live: &mut Live, claim: Live) -> bool {
+    match live.subtract(claim) {
+        Some(remaining) => {
+            *live = remaining;
+            true
+        }
+        None => false, // Never turn an unresolved obligation into zero.
+    }
+}
+
+/// Exactly one in-process aggregate; there is no public independent constructor.
+/// Future Reader/Worker enforcement needs a Host-owned IPC debit protocol; creating
+/// this singleton in each process is expressly NOT a shared aggregate.
+pub struct HdfsAggregate {
+    state: OwnedMutex<AggregateState>,
+}
+impl HdfsAggregate {
+    pub fn global() -> &'static Self {
+        static GLOBAL: OnceLock<HdfsAggregate> = OnceLock::new();
+        GLOBAL.get_or_init(|| Self {
+            // Persistent aggregate baseline; per-operation retirement returns to
+            // this baseline rather than claiming a process-wide zero.
+            state: OwnedMutex::new(AggregateState {
+                live: GLOBAL_CONTROL,
+                peak: GLOBAL_CONTROL,
+                ..AggregateState::default()
+            }),
+        })
+    }
+    pub fn snapshot(&self) -> AggregateSnapshot {
+        let state = lock(&self.state);
+        AggregateSnapshot {
+            live: state.live,
+            peak: state.peak,
+            spent: state.spent,
+            accounting_fault: state.fault,
+        }
+    }
+    /// Native registry retains exactly one account for an original Root generation.
+    /// Root identity/authorization are independent caller obligations.
+    pub fn begin_root(&'static self) -> BudgetResult<RootAccount> {
+        let bytes = std::mem::size_of::<RootInner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES;
+        let control = Live {
+            bytes,
+            retained_bytes: bytes,
+            ..Live::default()
+        };
+        let mut aggregate = lock(&self.state);
+        if aggregate.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let live = aggregate
+            .live
+            .add(control)
+            .filter(|n| n.fits(AGGREGATE_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        aggregate.live = live;
+        aggregate.peak = aggregate.peak.maximum(live);
+        drop(aggregate);
+        // The fixed Arc allocation is paid before construction. No dynamic map.
+        Ok(RootAccount(AccountArc::new(RootInner {
+            aggregate: self,
+            control,
+            state: OwnedMutex::new(RootState {
+                live: control.root_projection(),
+                fault: false,
+            }),
+        })))
+    }
+    pub fn begin_host_operation(
+        &'static self,
+        deadline: Instant,
+    ) -> BudgetResult<OperationAccount> {
+        self.begin_operation(None, deadline)
+    }
+    pub fn begin_discovery_operation(
+        &'static self,
+        root: &RootAccount,
+        deadline: Instant,
+    ) -> BudgetResult<OperationAccount> {
+        self.begin_operation(Some(root.clone()), deadline)
+    }
+    fn begin_operation(
+        &'static self,
+        root: Option<RootAccount>,
+        deadline: Instant,
+    ) -> BudgetResult<OperationAccount> {
+        let now = Instant::now();
+        if deadline <= now
+            || now
+                .checked_add(Duration::from_secs(15))
+                .is_none_or(|cap| deadline > cap)
+        {
+            return Err(BudgetFailure::Deadline);
+        }
+        let bytes = std::mem::size_of::<OperationInner>() + ARC_HEADER_BYTES + MUTEX_BACKING_BYTES;
+        let control = Live {
+            bytes,
+            ..Live::default()
+        };
+        let mut aggregate = lock(&self.state);
+        if aggregate.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        if root.as_ref().is_some_and(|root| lock(&root.0.state).fault) {
+            return Err(BudgetFailure::Accounting);
+        }
+        let live = aggregate
+            .live
+            .add(control)
+            .filter(|n| n.fits(AGGREGATE_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        aggregate.live = live;
+        aggregate.peak = aggregate.peak.maximum(live);
+        drop(aggregate);
+        Ok(OperationAccount(AccountArc::new(OperationInner {
+            aggregate: self,
+            root,
+            deadline,
+            control,
+            state: OwnedMutex::new(OperationState {
+                live: control,
+                peak: control,
+                ..OperationState::default()
+            }),
+        })))
+    }
+}
+struct RootInner {
+    aggregate: &'static HdfsAggregate,
+    state: OwnedMutex<RootState>,
+    control: Live,
+}
+impl Drop for RootInner {
+    fn drop(&mut self) {
+        let mut aggregate = lock(&self.aggregate.state);
+        let valid = {
+            let root = lock(&self.state);
+            !root.fault && root.live == self.control.root_projection()
+        };
+        // The backend is actually deallocated before retiring its payment.
+        self.state.destroy();
+        if !valid {
+            aggregate.fault = true;
+            return;
+        }
+        if !remove(&mut aggregate.live, self.control) {
+            aggregate.fault = true;
+        }
+    }
+}
+#[derive(Clone)]
+pub struct RootAccount(AccountArc<RootInner>);
+impl RootAccount {
+    pub fn retained(&self) -> Live {
+        lock(&self.0.state).live
+    }
+}
+struct OperationInner {
+    aggregate: &'static HdfsAggregate,
+    root: Option<RootAccount>,
+    deadline: Instant,
+    control: Live,
+    state: OwnedMutex<OperationState>,
+}
+impl Drop for OperationInner {
+    fn drop(&mut self) {
+        let mut aggregate = lock(&self.aggregate.state);
+        let valid = {
+            let operation = lock(&self.state);
+            operation.live == self.control
+        };
+        // The backend is actually deallocated before retiring its payment.
+        self.state.destroy();
+        if !valid {
+            aggregate.fault = true;
+            return;
+        }
+        if !remove(&mut aggregate.live, self.control) {
+            aggregate.fault = true;
+        }
+    }
+}
+/// An external native owner retains this handle through outcome and actual drain.
+/// Dropping a future cannot discard counters while that owner/any Permit exists.
+#[derive(Clone)]
+pub struct OperationAccount(AccountArc<OperationInner>);
+impl OperationAccount {
+    pub fn deadline(&self) -> Instant {
+        self.0.deadline
+    }
+    pub fn snapshot(&self) -> OperationSnapshot {
+        let state = lock(&self.0.state);
+        OperationSnapshot {
+            live: state.live,
+            peak: state.peak,
+            spent: state.spent,
+            assigned: state.assigned,
+            admission_closed: state.closed,
+            accounting_fault: state.fault,
+        }
+    }
+    pub fn close_admission(&self) {
+        lock(&self.0.state).closed = true;
+    }
+    pub fn checkpoint(&self) -> BudgetResult<()> {
+        let aggregate = lock(&self.0.aggregate.state);
+        let root = self.0.root.as_ref().map(|root| lock(&root.0.state));
+        let state = lock(&self.0.state);
+        if aggregate.fault || root.as_ref().is_some_and(|root| root.fault) {
+            return Err(BudgetFailure::Accounting);
+        }
+        self.check_state(&state)
+    }
+    fn check_state(&self, state: &OperationState) -> BudgetResult<()> {
+        if state.fault {
+            Err(BudgetFailure::Accounting)
+        } else if state.closed {
+            Err(BudgetFailure::Closed)
+        } else if Instant::now() >= self.0.deadline {
+            Err(BudgetFailure::Deadline)
+        } else {
+            Ok(())
+        }
+    }
+    pub fn reserve_owned(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// Call before real task creation; retain until that actual producer is joined.
+    pub fn reserve_task(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                tasks: 1,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    pub fn reserve_queue(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                queued_operations: 1,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// Future local Reader admission only. Not cross-process funding or reap proof.
+    pub fn reserve_reader(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                readers: 1,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    pub fn reserve_dn_attempt(&self, bytes: usize) -> BudgetResult<Permit> {
+        self.reserve_live(
+            Live {
+                bytes,
+                dn_attempts: 1,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+    /// Use ONLY for `prisena_hdfs_auth::prepare`, not provider work. Its one exact
+    /// 256 KiB reservation is separate from the strict provider/GSS 16 MiB cap.
+    pub fn preparation_funding(&self) -> PreparationFunding {
+        PreparationFunding(self.clone())
+    }
+    pub fn reserve_kdc_exchange(&self, max_stream_bytes: u64) -> BudgetResult<KdcAllowance> {
+        if max_stream_bytes == 0 || max_stream_bytes > KDC_STREAM_CEILING {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let payment = self.reserve_live(
+            Live {
+                bytes: std::mem::size_of::<KdcAllowance>() + MUTEX_BACKING_BYTES,
+                ..Live::default()
+            },
+            Reservation::Kdc(max_stream_bytes),
+        )?;
+        Ok(KdcAllowance {
+            operation: self.clone(),
+            maximum: max_stream_bytes,
+            state: OwnedMutex::new(KdcState::default()),
+            _payment: payment,
+        })
+    }
+    pub fn begin_nn(&self, allowance: ConnectionAllowance) -> BudgetResult<NnFunding> {
+        if allowance.max_calls > NN_CALL_CEILING
+            || allowance.max_stream_bytes == 0
+            || allowance.max_stream_bytes > NN_STREAM_CEILING
+            || allowance.max_admitted_logical_bytes == 0
+            || allowance.max_admitted_logical_bytes > 64 * MIB as u64
+        {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        let payment = self.reserve_live(
+            Live {
+                bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
+                ..Live::default()
+            },
+            Reservation::Nn(allowance),
+        )?;
+        Ok(NnFunding {
+            operation: self.clone(),
+            allowance,
+            state: OwnedMutex::new(NnState::default()),
+            _payment: payment,
+        })
+    }
+    fn reserve_live(&self, mut claim: Live, reservation: Reservation) -> BudgetResult<Permit> {
+        // Inline permit bookkeeping is also paid, separately from provider bytes.
+        claim.bytes = claim
+            .bytes
+            .checked_add(std::mem::size_of::<Permit>())
+            .ok_or(BudgetFailure::Limit)?;
+        if claim.retained_bytes != 0 {
+            claim.retained_bytes = claim
+                .retained_bytes
+                .checked_add(std::mem::size_of::<Permit>())
+                .ok_or(BudgetFailure::Limit)?;
+        }
+        let mut aggregate = lock(&self.0.aggregate.state);
+        let mut root = self.0.root.as_ref().map(|root| lock(&root.0.state));
+        let mut operation = lock(&self.0.state);
+        self.check_state(&operation)?;
+        if aggregate.fault || root.as_ref().is_some_and(|r| r.fault) {
+            return Err(BudgetFailure::Accounting);
+        }
+        let global_next = aggregate
+            .live
+            .add(claim)
+            .filter(|n| n.fits(AGGREGATE_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        let op_next = operation
+            .live
+            .add(claim)
+            .filter(|n| n.fits(OPERATION_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        let root_claim = claim.root_projection();
+        let root_next = if root_claim != Live::default() {
+            Some(
+                root.as_ref()
+                    .ok_or(BudgetFailure::InvalidClaim)?
+                    .live
+                    .add(root_claim)
+                    .filter(|n| n.fits(ROOT_LIMITS))
+                    .ok_or(BudgetFailure::Limit)?,
+            )
+        } else {
+            None
+        };
+        let assigned = reservation.assign(operation.assigned, operation.preparation_issued)?;
+        // All fallible checks precede these commits; a refused admission spends none.
+        aggregate.live = global_next;
+        aggregate.peak = aggregate.peak.maximum(global_next);
+        operation.live = op_next;
+        operation.peak = operation.peak.maximum(op_next);
+        operation.assigned = assigned;
+        if matches!(reservation, Reservation::Preparation) {
+            operation.preparation_issued = true;
+        }
+        if let (Some(root), Some(next)) = (root.as_mut(), root_next) {
+            root.live = next;
+        }
+        Ok(Permit {
+            operation: self.clone(),
+            claim,
+        })
+    }
+    fn record(&self, event: Event, valid_attempt: bool) {
+        // Fixed lock ordering. No heap allocation, formatting, yield or panic.
+        let mut aggregate = lock(&self.0.aggregate.state);
+        let mut operation = lock(&self.0.state);
+        if !aggregate.spent.record(event) {
+            aggregate.fault = true;
+        }
+        if aggregate.fault {
+            operation.fault = true;
+        }
+        if !operation.spent.record(event) {
+            operation.fault = true;
+        }
+        let spent = operation.spent;
+        let stream_ok = spent
+            .kdc_sent
+            .checked_add(spent.kdc_received)
+            .is_some_and(|n| n <= operation.assigned.kdc_stream_bytes)
+            && spent
+                .nn_sent
+                .checked_add(spent.nn_received)
+                .is_some_and(|n| n <= operation.assigned.nn_stream_bytes);
+        let logical_ok = spent
+            .kdc_logical_request
+            .checked_add(spent.kdc_logical_reply)
+            .is_some_and(|n| n <= KDC_LOGICAL_CEILING);
+        if !valid_attempt
+            || !stream_ok
+            || !logical_ok
+            || spent.nn_calls > u64::from(operation.assigned.nn_calls)
+            || spent.nn_logical_admitted > operation.assigned.nn_logical_bytes
+            || spent.nn_logical_delivered > spent.nn_logical_admitted
+            || spent.inspected_entries > 10_000
+        {
+            operation.fault = true;
+        }
+    }
+}
+#[derive(Clone, Copy)]
+enum Reservation {
+    None,
+    Preparation,
+    Kdc(u64),
+    Nn(ConnectionAllowance),
+}
+impl Reservation {
+    fn assign(
+        self,
+        mut assigned: AssignedSnapshot,
+        preparation_issued: bool,
+    ) -> BudgetResult<AssignedSnapshot> {
+        // A physical attempt is pre-admitted before either protocol can create
+        // a socket. Unused assignments remain burned with the other allowances.
+        if matches!(self, Self::Kdc(_) | Self::Nn(_)) {
+            assigned.physical_attempts = assigned
+                .physical_attempts
+                .checked_add(1)
+                .filter(|n| *n <= PHYSICAL_ATTEMPT_CEILING)
+                .ok_or(BudgetFailure::Limit)?;
+        }
+        match self {
+            Self::None => {}
+            Self::Preparation => {
+                if preparation_issued {
+                    return Err(BudgetFailure::Closed);
+                }
+            }
+            Self::Kdc(bytes) => {
+                assigned.kdc_exchanges = assigned
+                    .kdc_exchanges
+                    .checked_add(1)
+                    .filter(|n| *n <= KDC_EXCHANGE_CEILING)
+                    .ok_or(BudgetFailure::Limit)?;
+                assigned.kdc_stream_bytes = assigned
+                    .kdc_stream_bytes
+                    .checked_add(bytes)
+                    .filter(|n| *n <= KDC_STREAM_CEILING)
+                    .ok_or(BudgetFailure::Limit)?;
+            }
+            Self::Nn(allowance) => {
+                assigned.nn_connections = assigned
+                    .nn_connections
+                    .checked_add(1)
+                    .filter(|n| *n <= 192)
+                    .ok_or(BudgetFailure::Limit)?;
+                assigned.nn_calls = assigned
+                    .nn_calls
+                    .checked_add(allowance.max_calls)
+                    .filter(|n| *n <= NN_CALL_CEILING)
+                    .ok_or(BudgetFailure::Limit)?;
+                assigned.nn_stream_bytes = assigned
+                    .nn_stream_bytes
+                    .checked_add(allowance.max_stream_bytes)
+                    .filter(|n| *n <= NN_STREAM_CEILING)
+                    .ok_or(BudgetFailure::Limit)?;
+                assigned.nn_logical_bytes = assigned
+                    .nn_logical_bytes
+                    .checked_add(allowance.max_admitted_logical_bytes)
+                    .filter(|n| *n <= NN_LOGICAL_CEILING)
+                    .ok_or(BudgetFailure::Limit)?;
+            }
+        }
+        Ok(assigned)
+    }
+}
+/// No Clone. Place this field after every dependent allocation/owner so it Drops
+/// last. Shared values must retain this original permit through their last Arc.
+#[must_use]
+pub struct Permit {
+    operation: OperationAccount,
+    claim: Live,
+}
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut aggregate = lock(&self.operation.0.aggregate.state);
+        let mut root = self
+            .operation
+            .0
+            .root
+            .as_ref()
+            .map(|root| lock(&root.0.state));
+        let mut operation = lock(&self.operation.0.state);
+        if !remove(&mut aggregate.live, self.claim) {
+            aggregate.fault = true;
+        }
+        if !remove(&mut operation.live, self.claim) {
+            operation.fault = true;
+        }
+        if let Some(root) = root.as_mut()
+            && !remove(&mut root.live, self.claim.root_projection())
+        {
+            root.fault = true;
+        }
+        // Assigned and spent are intentionally untouched, including unused shares.
+    }
+}
+impl HostFunding for OperationAccount {
+    type Permit = Permit;
+    fn reserve(&self, _kind: AllocationKind, bytes: usize) -> HostResult<Permit> {
+        if bytes == 0 {
+            return Err(HostFailure::Budget);
+        }
+        self.reserve_live(
+            Live {
+                bytes,
+                kerberos_bytes: bytes,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+        .map_err(host_failure)
+    }
+}
+pub struct PreparationFunding(OperationAccount);
+impl HostFunding for PreparationFunding {
+    type Permit = Permit;
+    fn reserve(&self, kind: AllocationKind, bytes: usize) -> HostResult<Permit> {
+        if kind != AllocationKind::Working || bytes != PREPARATION_BYTES {
+            return Err(HostFailure::Budget);
+        }
+        self.0
+            .reserve_live(
+                Live {
+                    bytes,
+                    ..Live::default()
+                },
+                Reservation::Preparation,
+            )
+            .map_err(host_failure)
+    }
+}
+fn host_failure(failure: BudgetFailure) -> HostFailure {
+    if failure == BudgetFailure::Deadline {
+        HostFailure::Deadline
+    } else {
+        HostFailure::Budget
+    }
+}
+fn nn_failure(failure: BudgetFailure) -> NnFailure {
+    if failure == BudgetFailure::Deadline {
+        NnFailure::Deadline
+    } else {
+        NnFailure::Funding
+    }
+}
+
+#[derive(Default)]
+struct KdcState {
+    sent: u64,
+    received: u64,
+    fault: bool,
+}
+impl PoisonState for KdcState {
+    fn mark_fault(&mut self) {
+        self.fault = true;
+    }
+}
+/// One owned exchange budget. No Clone, refund, retry or replacement authority.
+/// Check remaining_stream before each syscall; record its actual byte count before
+/// any subsequent cancellation/deadline/error check. Keep socket before payment.
+pub struct KdcAllowance {
+    operation: OperationAccount,
+    maximum: u64,
+    state: OwnedMutex<KdcState>,
+    _payment: Permit,
+}
+impl KdcAllowance {
+    pub fn remaining_stream(&self) -> BudgetResult<u64> {
+        self.operation.checkpoint()?;
+        let state = lock(&self.state);
+        if state.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        state
+            .sent
+            .checked_add(state.received)
+            .and_then(|used| self.maximum.checked_sub(used))
+            .ok_or(BudgetFailure::Accounting)
+    }
+    pub fn record_sent(&self, bytes: u64) {
+        self.record(bytes, true);
+    }
+    pub fn record_received(&self, bytes: u64) {
+        self.record(bytes, false);
+    }
+    pub fn record_logical_request(&self, bytes: u64) {
+        self.operation.record(Event::KdcLogicalRequest(bytes), true);
+    }
+    pub fn record_logical_reply(&self, bytes: u64) {
+        self.operation.record(Event::KdcLogicalReply(bytes), true);
+    }
+    fn record(&self, bytes: u64, sent: bool) {
+        let mut state = lock(&self.state);
+        let value = if sent { state.sent } else { state.received };
+        let sum = value.checked_add(bytes);
+        if sent {
+            state.sent = sum.unwrap_or(u64::MAX);
+        } else {
+            state.received = sum.unwrap_or(u64::MAX);
+        }
+        if sum.is_none()
+            || state
+                .sent
+                .checked_add(state.received)
+                .is_none_or(|n| n > self.maximum)
+        {
+            state.fault = true;
+        }
+        let valid = !state.fault;
+        self.operation.record(
+            if sent {
+                Event::KdcSent(bytes)
+            } else {
+                Event::KdcReceived(bytes)
+            },
+            valid,
+        );
+    }
+}
+#[derive(Default)]
+struct NnState {
+    connected: bool,
+    spent: SpendingSnapshot,
+    fault: bool,
+}
+impl PoisonState for NnState {
+    fn mark_fault(&mut self) {
+        self.fault = true;
+    }
+}
+/// One nonreusable attempt. The full share is assigned at begin_nn, before a
+/// socket can exist; reserve_connection verifies the exact share once.
+pub struct NnFunding {
+    operation: OperationAccount,
+    allowance: ConnectionAllowance,
+    state: OwnedMutex<NnState>,
+    _payment: Permit,
+}
+impl NnFunding {
+    pub fn allowance(&self) -> ConnectionAllowance {
+        self.allowance
+    }
+    fn claim(&self, claim: Claim) -> BudgetResult<Permit> {
+        let retained = matches!(
+            claim.kind,
+            ResourceKind::Directory | ResourceKind::Listing | ResourceKind::Cursor
+        );
+        let shape_ok = match claim.kind {
+            ResourceKind::Connection => {
+                claim.channels == 1
+                    && claim.directories == 0
+                    && claim.entries == 0
+                    && claim.cursors == 0
+            }
+            ResourceKind::Directory => {
+                claim.channels == 0
+                    && claim.directories == 1
+                    && claim.entries == 0
+                    && claim.cursors == 0
+            }
+            ResourceKind::Listing => {
+                claim.channels == 0
+                    && claim.directories == 0
+                    && claim.entries <= 4_096
+                    && claim.cursors == 0
+            }
+            ResourceKind::Cursor => {
+                claim.channels == 0
+                    && claim.directories == 0
+                    && claim.entries == 0
+                    && claim.cursors == 1
+            }
+            _ => {
+                claim.channels == 0
+                    && claim.directories == 0
+                    && claim.entries == 0
+                    && claim.cursors == 0
+            }
+        };
+        if !shape_ok || claim.bytes == 0 {
+            return Err(BudgetFailure::InvalidClaim);
+        }
+        self.operation.reserve_live(
+            Live {
+                bytes: claim.bytes,
+                kerberos_bytes: if claim.kind == ResourceKind::Context {
+                    claim.bytes
+                } else {
+                    0
+                },
+                retained_bytes: if retained { claim.bytes } else { 0 },
+                nn_channels: claim.channels,
+                directories: claim.directories,
+                entries: claim.entries,
+                cursors: claim.cursors,
+                ..Live::default()
+            },
+            Reservation::None,
+        )
+    }
+}
+impl Funding for NnFunding {
+    type Permit = Permit;
+    fn reserve_connection(
+        &self,
+        claim: Claim,
+        allowance: ConnectionAllowance,
+    ) -> prisena_hdfs_nn::Result<Permit> {
+        let mut state = lock(&self.state);
+        if state.fault
+            || state.connected
+            || allowance != self.allowance
+            || claim.kind != ResourceKind::Connection
+        {
+            return Err(NnFailure::Funding);
+        }
+        // One-use even when admission itself fails; no same-attempt reuse.
+        state.connected = true;
+        match self.claim(claim) {
+            Ok(permit) => Ok(permit),
+            Err(failure) => {
+                state.fault = true;
+                Err(nn_failure(failure))
+            }
+        }
+    }
+    fn reserve(&self, claim: Claim) -> prisena_hdfs_nn::Result<Permit> {
+        let state = lock(&self.state);
+        if state.fault || !state.connected || claim.kind == ResourceKind::Connection {
+            return Err(NnFailure::Funding);
+        }
+        self.claim(claim).map_err(nn_failure)
+    }
+    fn record(&self, spending: Spending) {
+        let mut state = lock(&self.state);
+        if !state.spent.record(Event::Nn(spending)) {
+            state.fault = true;
+        }
+        if !state.connected
+            || state
+                .spent
+                .nn_sent
+                .checked_add(state.spent.nn_received)
+                .is_none_or(|n| n > self.allowance.max_stream_bytes)
+            || state.spent.nn_calls > u64::from(self.allowance.max_calls)
+            || state.spent.nn_logical_admitted > self.allowance.max_admitted_logical_bytes
+            || state.spent.nn_logical_delivered > state.spent.nn_logical_admitted
+        {
+            state.fault = true;
+        }
+        self.operation.record(Event::Nn(spending), !state.fault);
+    }
+}

@@ -6,6 +6,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Install the native Host HDFS singleton resource account as an internal Core foundation, with owning permits and retained nonrefundable spending. No business IO or Reader caller is enabled; producer retirement, cross-role funding and native acceptance remain pending.
+
 - Add an internal pure Rust NameNode Check/directory metadata transport with bounded response/cursor owners and mandatory original funding/spending. Its production library and engine-free graph are checked; application Host/Reader callers and native protocol acceptance remain pending.
 
 - Correct the controlled HDFS provider's overlapping authentication quote while
