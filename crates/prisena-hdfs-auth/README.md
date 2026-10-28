@@ -1,0 +1,91 @@
+# Native HDFS authentication adapter
+
+This engine-free workspace leaf implements ADR-0232's pure Rust configuration
+and strict-keytab adapter over the exact controlled krb5 1.0.0 provider. The root
+manifest disables defaults and patches that release to `third_party/krb5`; its
+complete archive, original manifests/licenses, inventory and exact reviewed
+patch remain unchanged. Application Host/Worker callers are not connected in
+this increment. No HDFS action is enabled by adding this library.
+
+The leaf has no filesystem, socket, DNS, profile/cache, JVM, MIT/Heimdal or system
+Kerberos entry point. `confirm_keytab(client, raw)` borrows native-owned bytes
+and returns only safe selected-key facts. `prepare(config, raw, subset, funding)`
+validates the exact authorized service subset and reserves preparation ownership.
+`begin` creates one acquisition owner; its async `run` returns checked service
+credentials, retaining the immutable nonsecret configuration binding.
+
+## Identity, current key and output
+
+The complete keytab is validated before selection: at most 45 KiB, 64 live entries
+and 256 records, including entries unused by this client. Matching means exact
+structured realm/components and the ordinary client name type. Find the highest
+nonzero KVNO across all matching entries, then require exactly one enctype20 key
+of 32 bytes at that version. An older usable key never substitutes for the current
+version. Principal components construct provider identities directly; no joined
+text reparsing or implicit canonicalization occurs. Current provider/keytab
+components and realm are each limited to 255 decoded bytes.
+
+The private parser is the unchanged production prefix of the previously reviewed
+repository keytab leaf, with crate-only attributes and compile-fail documentation
+fences removed; no test tail is copied. `keytab-source.json` retains the exact
+origin, hashes and derivation. Its unused accessors stay private; this crate
+exports no long-term-key getter.
+
+A native caller must already authorize the original Connection Revision, Binding,
+Generation and selected services. Configuration membership grants no authority.
+At most 65 selected NN/DN bindings retain their original ordinals. Explicitly
+shared named service principals acquire one service credential, with a fixed
+ordinal map. There is no all-DN acquisition, endpoint discovery or implicit SPN.
+
+Preparation borrows raw keytab bytes rather than copying the selected key. The
+issued `AuthServiceSet` borrows only immutable configuration bindings; it does
+not borrow preparation or raw keytab storage. It exposes checked immutable
+service handles and safe actual dimensions, never raw Credentials, session keys
+or TGT. Creating a GSS context/token requires a separate caller payment through
+its actual final owner.
+
+## Ownership and caller obligations
+
+Validation precedes owned identity/list allocation. Preparation retains a separate
+256 KiB Working payment; provider acquisition separately reserves 16 MiB. These
+quotes do not replace original operation/application aggregate accounting,
+caller object/IO/reply ownership, allocator bounds or actual socket counters.
+Issued credentials retain their provider payments. Safe acquisition progress is
+logical provider progress, not socket bytes or process RSS.
+
+`begin(&mut self, ...)` is single-use, even if it fails. Its supplied monotonic
+deadline, remaining exchanges/logical bytes and finite nonrenewable lifetime come
+from the original authorized operation. The caller keeps the acquisition owner
+outside its cancellable future and performs real IO stop/join before releasing
+acquisition, preparation or the native raw-keytab owner. Dropping a future is
+not evidence that its external IO has retired. Fixed error variants do not expose
+raw principal, keytab, peer text or provider error chains.
+
+Native import/vault staging and compensation, safe committed principal metadata,
+OCC, lock/revocation, numeric endpoint authorization, Host aggregate funding,
+actual KDC transport and Reader private delivery remain caller integration work.
+The module does not grant a no-KDC sandbox, full secret erasure or account-zero
+claim. [HDFS Connections](../../docs/HDFS_CONNECTIONS.md) and
+[HDFS Reader](../../docs/HDFS_READER.md) own those application boundaries.
+
+## Source and compile gates
+
+The independent `checks/` workspace has its own locked graph and controlled
+provider patch. Its functions compile public preparation, acquisition, output
+lifetimes, keytab confirmation and checked GSS interfaces; they are not executed.
+The selected auth/provider package-feature tree must be checked against the
+application's actual selection, separately from all-platform lock entries and
+later combined Host or Docker features.
+
+```sh
+cargo +1.98.1 check -p krb5 -p prisena-hdfs-auth --lib --locked
+cargo +1.98.1 clippy -p krb5 -p prisena-hdfs-auth --lib --locked -- -D warnings
+cargo +1.98.1 check --manifest-path crates/prisena-hdfs-auth/checks/Cargo.toml --lib --locked
+cargo +1.98.1 clippy --manifest-path crates/prisena-hdfs-auth/checks/Cargo.toml -p krb5 -p prisena-hdfs-auth -p prisena-hdfs-auth-interface-checks --lib --locked -- -D warnings
+python3 third_party/krb5/verify-source.py --archive /absolute/krb5-1.0.0.crate
+```
+
+Keep provider checks production-library-only. Original upstream tests/testdata
+remain opaque inventory bytes; stopped authentication validation is not resumed.
+The independently recorded normal runtime cohort must bind this actual wrapper
+and dependency selection; earlier excluded-client success is not inherited.

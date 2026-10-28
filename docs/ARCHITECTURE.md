@@ -31,7 +31,7 @@ below retain their original uncompiled/metadata-only status as history.
 
 ## HDFS settings and planned source/Reader role
 
-[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source.
+[ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. No current app action invokes the leaf.
 
 The implemented settings layer uses local V6 / portable V5. `application_settings`
 owns strict versioned records and read-only legacy S3 wrapping; `hdfs_settings`

@@ -1,0 +1,12 @@
+[package]
+name = "prisena-hdfs-auth"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+authors = ["Prisena contributors"]
+description = "Native-only HDFS configuration and strict-keytab Host authentication adapter"
+
+[dependencies]
+prisena-hdfs-contract = { path = "../prisena-hdfs-contract" }
+krb5 = { workspace = true, features = ["prisena-host-acquisition"] }

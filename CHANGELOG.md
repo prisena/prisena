@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the pure Rust HDFS authentication leaf with exact controlled provider
+  selection, borrowed native keytab admission, current-KVNO enctype20 selection,
+  exact configured service subsets and paid service-only acquisition output.
+  An independent locked production harness checks its public ownership surface.
+  Existing package versions remain pinned; native callers and HDFS access are
+  still disabled.
+
 - Store protocol-qualified Connection access and mounted roots in local V6 /
   portable V5 settings. Legacy S3 migration preserves IDs, vault Bindings,
   preferences and cleanup obligations without rewriting settings at startup;

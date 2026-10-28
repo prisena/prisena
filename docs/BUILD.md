@@ -18,6 +18,13 @@ Arrow/Parquet 60 is a separate, incompatible engine migration. See
 
 ### HDFS pure Rust client route — staged implementation
 
+The root now selects exact controlled `krb5 =1.0.0` (defaults disabled) for
+the engine-free `prisena-hdfs-auth` workspace leaf. Its [guide](../crates/prisena-hdfs-auth/README.md)
+owns the strict current-key/subset interface and independent locked production
+harness. All existing dependency identities remain pinned; no core, Tauri or
+Format Worker caller selects this leaf yet. The source/provider selection does
+not enable native HDFS access or inherit the earlier Docker runtime evidence.
+
 [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) replaces ADR-0220's hdfs-native/MIT client direction with controlled pure Rust authentication and native read-only protocol modules. The complete earlier accepted record is preserved; its first-cohort and protection requirements survive. [ADR-0224](decisions/0224-use-service-only-gssapi-for-controlled-hdfs.md), accepted through the owner's direct reply on 2026-10-27, selects Host-acquired exact service credentials and an operator-installed, inventoried controlled Hadoop 3.5.0 DataNode cohort. It replaces ADR-0221's TOKEN-only delivery/cleanup route while retaining its keytab/vault and fixed-Generation constraints. Initial macOS Apple Silicon/one-NameNode/ordinary replicated single-Parquet scope and actual dual privacy remain.
 
 The engine-free `prisena-hdfs-contract` workspace leaf implements bounded non-secret identity, endpoint, configuration and literal-path contracts. It has no dependencies, network, credentials or activation authority. No application HDFS transport/crypto dependency or build selection is enabled by it. The exact Rust provider/server archives, complete source inventories, patches, locked checks, platform runtime closure, per-operation ownership and native artifacts remain application adoption gates. Existing engine and credential-vault pins are unchanged.
@@ -37,8 +44,9 @@ now includes the complete controlled `third_party/krb5` source, an independent
 locked production-interface harness and actual external AS/TGS/native-read
 Docker verification. Its [source guide](../third_party/krb5/README.prisena.md)
 and [commands](../spikes/hdfs-pure-rust-client/checked-host/README.md) own that
-component workflow. It is not selected by the root Cargo patch or app build;
-application dependency adoption and native integration remain separate.
+component workflow. That executable remains excluded; the root now selects
+its unchanged controlled provider for the auth leaf described above. The new
+wrapper/dependency cohort and native caller integration require their own evidence.
 
 [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) and [HDFS Reader](HDFS_READER.md) select an unimplemented explicit Reader role of the same selected `prisena-default-worker` executable: one process per reading Job, without plugin/Query assembly, receiving exact service credentials only after role-specific confinement/Hello. Normal Format Workers keep one process per plugin, the four lanes and one contract build identity; they receive no HDFS tickets/keys/block tokens. No second sidecar package, per-plugin artifact/receipt or caller library path is introduced. Qualify the exact Rust provider/source/feature and platform runtime closure; historical system Kerberos/MIT prototype linkage is outside the selected app client. The finite prototype does not qualify this new role or its actual app bundle. Preserve empty environments and no Reader keytab/TGT/KDC/default resolver grants; the ordinary S3 network profile remains unchanged. [Reader](https://github.com/prisena/prisena/issues/813), [Host acquisition](https://github.com/prisena/prisena/issues/814) and coherent source/native qualification remain open; the pure contract leaf and excluded Docker proof do not activate application HDFS.
 

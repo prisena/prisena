@@ -17,6 +17,7 @@ members = [
     "crates/prisena-delta",
     "crates/prisena-duckdb",
     "crates/prisena-generator",
+    "crates/prisena-hdfs-auth",
     "crates/prisena-hdfs-contract",
     "crates/prisena-hudi",
     "crates/prisena-json",
@@ -44,6 +45,8 @@ exclude = ["spikes", "third_party"]
 debug = 1
 
 [workspace.dependencies]
+# ADR-0232: exact controlled pure Rust provider; application runtime acceptance is separate.
+krb5 = { version = "=1.0.0", default-features = false }
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
 # engine-facing versions once so the concern crates cannot drift independently.
 datafusion = "55.1.0"
@@ -72,6 +75,8 @@ tower = { version = "=0.5.3", features = ["util"] }
 # ambient system SQLite. The maintained fork owns the exact reviewed adapter;
 # pin its immutable commit rather than a branch or an in-tree source copy.
 [patch.crates-io]
+# ADR-0232: complete published krb5 archive and exact inventoried checked patch.
+krb5 = { path = "third_party/krb5" }
 libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }
 # ADR-0186 admits only this inventoried snapshot's checked reader API for
 # application ORC rows. The engine/Arrow cohort remains registry-pinned.
