@@ -6,6 +6,21 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Bring Hudi's Inspection Document onto the page grammar (table-format
+  alignment S1):
+  - A final landing pass, run once every stage has appended its pages,
+    rewrites the head. The page reads "Hudi table" and opens with four
+    captioned figures: Table version, whose caption gives the declared type
+    and layout; Completed instants, linked to the timeline; Base files,
+    linked to the recipe or MOR associations; and Base-file bytes.
+  - The stage navigation lists the Outline already holds are removed. The
+    Properties caveat is one sentence.
+  - Pages name their kind: Properties, Captured properties, Active timeline,
+    Instant member, COW recipe, Partitions, File groups, File slices, Physical
+    inventory, Write transitions, Observed members, Base and log associations.
+  - Declared schema types are typed values with Data Type family marks.
+  - Recipe, catalog and schema scope paragraphs are removed.
+
 - Bring Delta's landing and retained pages onto the page grammar (table-format
   alignment S1, first Delta part):
   - The landing page reads "Delta Lake table". Its subject bar offers Preview

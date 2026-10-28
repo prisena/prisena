@@ -32,6 +32,15 @@ impl Catalog {
             Self::Transitions => "cow-transitions",
         }
     }
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Partitions => "Partitions",
+            Self::Groups => "File groups",
+            Self::Slices => "File slices",
+            Self::Inventory => "Physical inventory",
+            Self::Transitions => "Write transitions",
+        }
+    }
     fn title(self) -> &'static str {
         match self {
             Self::Partitions => "Selected partition declarations",
@@ -326,20 +335,12 @@ where
             tone: None,
             provenance: Some(BlockProvenance::DecoderNative),
         });
-        blocks.push(Block::Warnings {
-            scope: Some("Evidence boundary".into()),
-            items: vec![SCOPE.into()],
-            tool: None,
-            icon: None,
-            tone: None,
-            provenance: Some(BlockProvenance::DecoderNative),
-        });
         let mut result = page(
             page_id(catalog, offset),
             format!("{} · {offset}–{end}", catalog.title()),
             blocks,
         );
-        result.kind = Some(KIND.into());
+        result.kind = Some(catalog.kind().into());
         document.outline.push(OutlineNode {
             id: result.id.clone(),
             label: result.title.clone(),

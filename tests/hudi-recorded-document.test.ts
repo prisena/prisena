@@ -46,10 +46,25 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
   expect(snapshot.title).toBe("Snapshot rows");
   expect(snapshot.tool ?? "preview").toBe("preview");
   expect(snapshot.operation).toEqual(preview);
-  const scope = landing.blocks.flatMap((block) => block.type === "keyValues" ? block.rows : [])
-    .find((row) => row.label === "Evidence scope");
-  expect(text(scope?.value)).toBe("Frozen COW base-member recipe");
-  expect(scope?.detail).toBe("Snapshot rows read on Preview or Query");
+  // The landing page states the table in the page grammar: its kind, four
+  // captioned figures (three of them ways in), and no navigation lists.
+  expect(landing.kind).toBe("Hudi table");
+  expect(landing.breadcrumbs).toEqual([]);
+  const figures = landing.blocks.find((block) => block.type === "keyValues" && block.layout === "metrics");
+  if (figures?.type !== "keyValues") throw new Error("The landing page opens with its figures");
+  expect(figures.rows.map((row) => [row.label, row.value.kind === "link" ? row.value.label : row.value])).toEqual([
+    ["Table version", { kind: "number", value: 6 }],
+    ["Completed instants", "2"],
+    ["Base files", "1"],
+    ["Base-file bytes", {
+      kind: "bytes",
+      value: readFileSync(new URL("../crates/prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet", import.meta.url)).length,
+    }],
+  ]);
+  for (const row of figures.rows) expect(row.detail?.trim().length ?? 0).toBeGreaterThan(0);
+  expect(figures.rows[0]?.detail).toBe("COPY_ON_WRITE · layout 1");
+  expect(landing.blocks.filter((block) => block.type === "keyValues" && block.tool !== "properties")
+    .map((block) => block.type === "keyValues" ? block.title : "")).toEqual(["Table"]);
   // The landing page and the recipe both name the read on their subject bar;
   // no other page reads rows.
   expect(overview.document.pages.filter((entry) => previewActions(entry).length > 0).map((entry) => entry.id))

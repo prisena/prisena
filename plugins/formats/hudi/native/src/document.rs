@@ -82,6 +82,13 @@ fn page(id: String, title: String, blocks: Vec<Block>) -> Page {
     }
 }
 
+/// A page that names its own kind.
+fn kind(kind: &str, id: String, title: String, blocks: Vec<Block>) -> Page {
+    let mut page = page(id, title, blocks);
+    page.kind = Some(kind.into());
+    page
+}
+
 fn facts(title: &str, rows: Vec<KeyValueRow>, provenance: BlockProvenance) -> Block {
     Block::KeyValues {
         title: Some(title.into()),
@@ -112,6 +119,132 @@ fn metrics(rows: Vec<KeyValueRow>) -> Block {
 
 fn link(id: String, label: String) -> Value {
     Value::icon_link(label, LinkTarget::Page { page_id: id }, "dataFile")
+}
+
+/// The landing page's navigation lists, which the Outline already holds; the
+/// final landing pass removes them.
+const NAVIGATION: [&str; 6] = [
+    "Inspect",
+    "Active metadata",
+    "Frozen COW recipe",
+    "Inspect declared schema",
+    "Captured COW catalogs",
+    "Captured MOR candidate catalogs",
+];
+
+/// Storage the final landing pass adds: four figure rows, their labels,
+/// captions, link labels and icons, and the table's one-sentence caveat.
+pub(super) const LANDING_WORKING_QUOTE: u64 = 4 * 1024;
+
+/// What the landing page's figures read once every stage has appended its
+/// pages.
+pub(super) struct Landing {
+    /// Completed instants of the captured active timeline, when captured.
+    pub completed_instants: Option<usize>,
+    /// The base files a frozen recipe or MOR candidate holds, their observed
+    /// bytes and the page that lists them.
+    pub base_files: Option<(usize, u64, &'static str)>,
+    /// The table's one-sentence caveat for the Properties Tool.
+    pub caveat: &'static str,
+}
+
+/// Rewrites the landing page's head in the page grammar once every stage has
+/// appended its pages: the table's kind and four captioned figures, linked to
+/// the pages that hold their parts; the stage navigation lists the Outline
+/// already holds removed; and the Properties caveat cut to one sentence.
+pub(super) fn finish_landing(
+    document: &mut InspectionDocumentV1,
+    inspection: &PropertiesInspection,
+    landing: &Landing,
+) {
+    document.title = "Hudi table".into();
+    if let Some(node) = document.outline.first_mut() {
+        node.label = "Overview".into();
+    }
+    let Some(overview) = document.pages.first_mut() else {
+        return;
+    };
+    overview.title = "Overview".into();
+    overview.kind = Some("Hudi table".into());
+    overview.breadcrumbs = Vec::new();
+    overview.blocks.retain(|block| {
+        !matches!(block, Block::KeyValues { title: Some(title), .. }
+            if NAVIGATION.contains(&title.as_str()))
+    });
+    for block in &mut overview.blocks {
+        match block {
+            Block::KeyValues {
+                title,
+                rows,
+                layout: Some(KeyValuesLayout::Metrics),
+                ..
+            } => {
+                *title = Some("Table".into());
+                *rows = figures(inspection, landing);
+            }
+            Block::Warnings { items, scope, .. } => {
+                *scope = Some("Table".into());
+                *items = vec![landing.caveat.into()];
+            }
+            _ => {}
+        }
+    }
+}
+
+fn figures(inspection: &PropertiesInspection, landing: &Landing) -> Vec<KeyValueRow> {
+    let unheld = "No frozen recipe or MOR candidate was captured";
+    // The declared table version as a number; its type and layout, as
+    // declared, are its caption, which a long type name fits.
+    let version = inspection
+        .get("hoodie.table.version")
+        .and_then(|text| text.parse::<u64>().ok())
+        .filter(|version| *version <= prisena_model::document::MAX_EXACT_INTEGER)
+        .map_or_else(
+            || declared(inspection, "hoodie.table.version"),
+            Value::count,
+        );
+    let declared_or = |key: &str| {
+        inspection
+            .get(key)
+            .filter(|text| text.len() <= 64 && representable(text))
+            .unwrap_or("not declared")
+    };
+    vec![
+        KeyValueRow::new("Table version", version)
+            .with_icon("folder")
+            .with_detail(format!(
+                "{} · layout {}",
+                declared_or("hoodie.table.type"),
+                declared_or("hoodie.timeline.layout.version")
+            )),
+        KeyValueRow::new(
+            "Completed instants",
+            landing.completed_instants.map_or_else(
+                || Value::absent("The active timeline was not captured"),
+                |n| Value::link(n.to_string(), LinkTarget::page("timeline-0")),
+            ),
+        )
+        .with_icon("dataFile")
+        .with_detail("In the active timeline"),
+        KeyValueRow::new(
+            "Base files",
+            landing.base_files.map_or_else(
+                || Value::absent(unheld),
+                |(n, _, page)| Value::link(n.to_string(), LinkTarget::page(page)),
+            ),
+        )
+        .with_icon("dataFile")
+        .with_detail("Held for the snapshot"),
+        KeyValueRow::new(
+            "Base-file bytes",
+            landing.base_files.map_or_else(
+                || Value::absent(unheld),
+                |(_, bytes, _)| cow::observed_bytes(bytes),
+            ),
+        )
+        .with_icon("dataFile")
+        .with_detail("Observed at capture"),
+    ]
 }
 
 /// The Evidence scope caption once a frozen recipe offers its snapshot rows.
@@ -296,7 +429,8 @@ fn properties(inspection: &PropertiesInspection, offset: usize) -> Page {
             }
         }
     }
-    page(
+    kind(
+        "Properties",
         format!("properties-{offset}"),
         format!("Properties · occurrences {offset}–{end}"),
         blocks,
@@ -351,7 +485,8 @@ fn raw(bytes: &[u8], offset: usize) -> Page {
             provenance: Some(BlockProvenance::SourceArtifact),
         },
     ]);
-    page(
+    kind(
+        "Captured properties",
         format!("raw-{offset}"),
         format!("Captured properties · bytes {offset}–{end}"),
         blocks,

@@ -269,6 +269,13 @@ fn fact<'a>(page: &'a Page, label: &str) -> &'a Value {
         .map(|row| &row.value)
         .unwrap()
 }
+/// Whether a captured active timeline is the landing page's linked figure.
+fn active_timeline(open: &OpenDocumentResultV1) -> bool {
+    matches!(
+        fact(page(open, "overview"), "Completed instants"),
+        Value::Link { .. }
+    )
+}
 fn property_rows(open: &OpenDocumentResultV1) -> Vec<&Vec<Value>> {
     open.document
         .pages
@@ -348,8 +355,7 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
     let overview = serde_json::to_value(&open.overview).unwrap();
     assert!(overview.get("fileSize").is_none());
     assert!(overview.get("modifiedAt").is_none());
-    let active =
-        fact(page(open, "overview"), "Evidence scope") == &Value::text("Active metadata only");
+    let active = active_timeline(open);
     assert!(open.overview.source_revision.starts_with(if active {
         "hudi-metadata-sha256:"
     } else {
@@ -502,16 +508,10 @@ fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
         &[]
     };
     assert_eq!(offering, expected);
-    let caption = landing
-        .blocks
-        .iter()
-        .find_map(|block| match block {
-            Block::KeyValues { rows, .. } => rows.iter().find(|row| row.label == "Evidence scope"),
-            _ => None,
-        })
-        .and_then(|row| row.detail.as_deref());
+    // A nonempty frozen recipe's base files are the landing page's figure,
+    // a way into the recipe that holds them.
     assert_eq!(
-        caption == Some("Snapshot rows read on Preview or Query"),
+        matches!(fact(landing, "Base files"), Value::Link { .. }),
         nonempty_frozen
     );
 }
@@ -957,12 +957,15 @@ fn hudi_host_open_preserves_exact_properties_and_settles_then_releases_its_real_
         fact(page(&captured, "overview"), "Captured member"),
         &Value::text(MEMBER)
     );
+    assert!(matches!(
+        fact(page(&captured, "overview"), "Table version"),
+        Value::Number { .. } | Value::Absent { .. }
+    ));
     assert_eq!(
-        fact(page(&captured, "overview"), "Captured source bytes"),
-        &Value::bytes(SOURCE.len() as u64)
-    );
-    assert_eq!(
-        fact(page(&captured, "overview"), "Property occurrences"),
+        fact(
+            page(&captured, "properties-0"),
+            "Total property occurrences"
+        ),
         &Value::count(12)
     );
     assert_eq!(
@@ -1453,10 +1456,7 @@ fn hudi_host_active_v6_v8_v9_keep_nonempty_names_and_exact_inline_payloads_witho
         let inode = std::fs::metadata(directory.join(completed)).unwrap();
         let (session, captured) = open(&hosted, &source, &format!("active-v{version}"));
         no_timeline_row_authority(&captured);
-        assert_eq!(
-            fact(page(&captured, "overview"), "Evidence scope"),
-            &Value::text("Active metadata only")
-        );
+        assert!(active_timeline(&captured));
         assert_eq!(
             fact(page(&captured, "timeline-0"), "Captured canonical payloads"),
             &Value::count(2)

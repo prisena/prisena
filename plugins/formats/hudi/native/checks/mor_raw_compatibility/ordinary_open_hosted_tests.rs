@@ -70,10 +70,7 @@ fn actual_ordinary_open_v8_v9_layout2_mor_preserves_raw_active_metadata_without_
                 .source_revision
                 .starts_with("hudi-metadata-sha256:")
         );
-        assert_eq!(
-            fact(page(&captured, "overview"), "Evidence scope"),
-            &Value::text("Active metadata only")
-        );
+        assert!(active_timeline(&captured));
         assert_eq!(raw_bytes(&captured), properties);
         let rows = timeline_rows(&captured);
         let ordinal = rows
@@ -123,10 +120,7 @@ fn actual_ordinary_open_mor_missing_or_unsupported_version_layout_keeps_properti
                 .source_revision
                 .starts_with("hudi-properties-sha256:")
         );
-        assert_eq!(
-            fact(page(&captured, "overview"), "Evidence scope"),
-            &Value::text("Properties only")
-        );
+        assert!(!active_timeline(&captured));
         assert_eq!(raw_bytes(&captured), properties);
         assert!(
             !captured

@@ -153,21 +153,13 @@ pub(crate) fn append(
                 tone: None,
                 provenance: Some(BlockProvenance::DecoderNative),
             },
-            Block::Warnings {
-                scope: Some("Recipe scope".into()),
-                items: vec![crate::COW_WARNING.into()],
-                tool: None,
-                icon: None,
-                tone: None,
-                provenance: Some(BlockProvenance::DecoderNative),
-            },
         ],
     );
     // The landing page holds the snapshot's rows; the recipe offers the same read.
     if offers_rows {
         result.actions = vec![preview_action()];
     }
-    result.kind = Some("Hudi COW recipe".into());
+    result.kind = Some("COW recipe".into());
     document.outline.push(OutlineNode {
         id: result.id.clone(),
         label: result.title.clone(),
