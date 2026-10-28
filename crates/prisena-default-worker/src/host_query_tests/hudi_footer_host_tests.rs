@@ -226,7 +226,7 @@ fn hudi_held_footer_pages_read_only_metadata_of_the_held_base_file_and_lead_back
     let (hosted, observed) = hosted();
     let (session, open) = hudi_open(&hosted, &fixture, "hudi-footer");
     // The recipe lists the held base file with its footer, and the file's
-    // slice page offers the same read.
+    // slice page offers the same read after its own rows (S6d2).
     let footers = hudi_footers(&open);
     assert_eq!(footers.len(), 1);
     let slice = open
@@ -237,13 +237,17 @@ fn hudi_held_footer_pages_read_only_metadata_of_the_held_base_file_and_lead_back
         .expect("one file group gets its slice page");
     let [
         Value::Link {
+            target: LinkTarget::Rows { .. },
+            ..
+        },
+        Value::Link {
             label,
             target: LinkTarget::DeferredPage { page: action },
             ..
         },
     ] = slice.actions.as_slice()
     else {
-        panic!("the slice page offers its base file's footer");
+        panic!("the slice page offers its rows, then its base file's footer");
     };
     assert_eq!(label, "Parquet footer");
     assert_eq!(**action, footers[0]);
@@ -478,6 +482,27 @@ fn hudi_spawned_confined_worker_reads_the_held_base_file_footer_and_recovers() {
         &again,
         hudi_selected_rows(&fixture),
     );
+    // The file slice's own rows (S6d2): its one base file's, stating the
+    // slice and naming that footer page on every row.
+    let bytes = hosted
+        .live_read(
+            "hudi.preview.v1",
+            &session,
+            json!({ "request": { "slice": 0 }, "offset": 0, "limit": 100 }),
+        )
+        .unwrap();
+    let (header, _, batches) = decode_frame(&bytes);
+    let header: prisena_model::document::DocumentRowsHeaderV1 =
+        serde_json::from_value(header).unwrap();
+    header.validate().unwrap();
+    let rows = hudi_selected_rows(&fixture);
+    assert_eq!(header.retained_rows, rows);
+    assert_eq!(
+        batches.iter().map(RecordBatch::num_rows).sum::<usize>(),
+        rows as usize
+    );
+    assert_eq!(header.scope.len(), 1);
+    assert_eq!(header.annotations[0].targets[0].page, footers[0]);
     // The retained capture as SQL tables beside `data` (ADR-0234), through
     // the confined Worker's Query.
     #[cfg(feature = "query")]

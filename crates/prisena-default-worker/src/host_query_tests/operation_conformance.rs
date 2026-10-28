@@ -2536,6 +2536,10 @@ mod hudi_local_callback_tests;
 #[cfg(feature = "plugin-hudi")]
 #[path = "hudi_footer_host_tests.rs"]
 mod hudi_footer_host_tests;
+// A COW file slice's own rows (S6d2).
+#[cfg(feature = "plugin-hudi")]
+#[path = "hudi_slice_preview_tests.rs"]
+mod hudi_slice_preview_tests;
 
 // The retained capture as SQL tables beside `data` (ADR-0234).
 #[cfg(all(feature = "plugin-hudi", feature = "query"))]

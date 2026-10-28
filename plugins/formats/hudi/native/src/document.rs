@@ -1045,6 +1045,12 @@ pub(super) use evidence::{
     append as append_cow_evidence, working_quote as cow_evidence_working_quote,
 };
 
+#[path = "document_slice.rs"]
+mod slice;
+pub(crate) use slice::{
+    SliceRequest, SliceWindow, window as slice_window, window_bytes as slice_window_bytes,
+};
+
 #[path = "document_mor_evidence.rs"]
 mod mor_evidence;
 pub(super) use mor_evidence::{

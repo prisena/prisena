@@ -220,10 +220,14 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         size_of::<Vec<Value>>() + 4 * size_of::<Value>() + 2 * MAX_LABEL_BYTES + 128,
     )?;
     let entity_text = mul(ENTITY_GROUPS, 2 * PATH_BYTES + 2 * ID_BYTES + 512)?;
-    // Each slice page's footer action, made once: its action Vec and link.
+    // Each slice page's footer action, made once: its action Vec and link;
+    // and the slice's own rows block and Preview action.
     let entity_links = mul(
         ENTITY_GROUPS,
-        add(size_of::<Value>(), crate::footer::link_bytes())?,
+        add(
+            add(size_of::<Value>(), crate::footer::link_bytes())?,
+            super::slice::page_bytes(),
+        )?,
     )?;
     let entities = add(
         tree,
@@ -368,7 +372,7 @@ fn group_label(file_id: &str, ordinal: usize) -> String {
     }
 }
 /// A slice's label: its completed instant, else its ordinal.
-fn slice_label(instant: &str, ordinal: usize) -> String {
+pub(super) fn slice_label(instant: &str, ordinal: usize) -> String {
     if labelled(instant) {
         instant.into()
     } else {
@@ -696,6 +700,7 @@ fn entity_pages<C: FnMut() -> Result<(), AdapterFailure>>(
                     ),
                 ],
             ),
+            super::slice::rows(n),
         ];
         let mut slice_page = entity_page(
             entity_id("slice", n),
@@ -710,8 +715,12 @@ fn entity_pages<C: FnMut() -> Result<(), AdapterFailure>>(
             ],
             slice_blocks,
         );
-        // The slice's base file opens its Parquet footer.
-        slice_page.actions = vec![crate::footer::link(chosen.physical_ordinal, revision)?];
+        // The slice offers its own rows, and its base file opens its Parquet
+        // footer.
+        slice_page.actions = vec![
+            super::slice::action(n),
+            crate::footer::link(chosen.physical_ordinal, revision)?,
+        ];
         document.pages.push(slice_page);
     }
     Ok(())

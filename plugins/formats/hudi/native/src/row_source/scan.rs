@@ -123,6 +123,9 @@ struct Batches {
     working: QueryWorkingOwner,
     checkpoint: ScanCheckpoint,
     member_index: usize,
+    // The selected members this execution reads end here: every member for
+    // the whole snapshot, the next one alone for a file slice.
+    member_end: usize,
     batch_rows: usize,
     failed: bool,
     error: Option<WorkingLease>,
@@ -132,6 +135,9 @@ struct Batches {
 impl Batches {
     fn open_next(&mut self) -> std::result::Result<bool, Cause> {
         (self.checkpoint)().map_err(|e| Cause::Read(ReadError::Checkpoint(e)))?;
+        if self.member_index >= self.member_end {
+            return Ok(false);
+        }
         let Some(id) = member(&self.scope, self.member_index) else {
             return Ok(false);
         };
@@ -278,9 +284,11 @@ pub(crate) fn working_control_quote() -> std::result::Result<usize, FundingError
         .ok_or(FundingError::Arithmetic)
 }
 
+/// Reads the selected members in `members`, in recipe order.
 pub(super) fn start(
     scope: ReadAllocation<ReadState>,
     values: Values,
+    members: std::ops::Range<usize>,
     batch_rows: usize,
     checkpoint: ScanCheckpoint,
     working: QueryWorkingOwner,
@@ -328,7 +336,8 @@ pub(super) fn start(
         actual_task: Arc::downgrade(actual_task),
         working,
         checkpoint,
-        member_index: 0,
+        member_index: members.start,
+        member_end: members.end,
         batch_rows: batch_rows.min(PhysicalLimits::default().max_batch_rows),
         failed: false,
         error: Some(error),

@@ -5,6 +5,7 @@
 //! No new context/Task/runtime,
 //! source reopening, private SQL executor or replacement allowance is created.
 use crate::HudiAdapter;
+use crate::document::{SliceRequest, SliceWindow};
 use arrow_array::RecordBatch;
 use datafusion::physical_plan::{ExecutionPlan, SendableRecordBatchStream, execute_stream};
 use prisena_format_worker_runtime::{
@@ -53,9 +54,14 @@ pub(super) fn profile(operation: &str) -> Option<LocalLiveReadProfile> {
     })
 }
 
+/// The whole snapshot's rows, or one COW file slice's: the recipe's selected
+/// base file `slice` (S6d2).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {}
+struct Request {
+    #[serde(default)]
+    slice: Option<usize>,
+}
 
 fn refused(subject: &'static str) -> AdapterFailure {
     AdapterFailure::new("hudiPreviewRefused", subject)
@@ -95,6 +101,8 @@ struct Attempt {
     plan: Option<Arc<dyn ExecutionPlan>>,
     table: QueryTable,
     _values: RetainedValueOwner,
+    // A file slice's scope and annotation, paid from the same original P.
+    slice: Option<SliceWindow>,
     // Pure SAME original P, after every stream/provider/schema/value alias.
     original_planning: QueryPlanningOwner,
 }
@@ -109,6 +117,7 @@ impl Attempt {
             plan: None,
             table: binding.table,
             _values: values,
+            slice: binding.slice,
             original_planning: binding.original_planning,
         })
     }
@@ -329,8 +338,12 @@ pub(super) fn execute(
     if job.operation_key != OPERATION {
         return Err(refused("operation"));
     }
-    let (_request, window) = decode_rows_request::<Request>(&job.private_request, "hudi-preview")?;
+    let (request, window) = decode_rows_request::<Request>(&job.private_request, "hudi-preview")?;
     let (offset, limit) = checked_window(window.offset, window.limit, job.result_policy.rows)?;
+    let slice = request.slice.map(|ordinal| SliceRequest {
+        ordinal,
+        rows: limit,
+    });
     context.check_cancelled()?;
     actual
         .with_current_default_state(|_| ())
@@ -384,6 +397,7 @@ pub(super) fn execute(
             query_runtime: actual.runtime,
         },
         local,
+        slice,
     )?;
     let mut attempt = Attempt::new(binding)?;
     let frame = (|| -> Result<(), AdapterFailure> {
@@ -431,14 +445,21 @@ pub(super) fn execute(
         let stream = attempt.stream.as_mut().ok_or_else(|| refused("stream"))?;
         let schema = stream.schema();
         let columns = schema.fields().len() as u64;
+        // A slice's rows state the slice and their base file; the whole
+        // snapshot's state neither, since the engine's plan keeps no row's
+        // member.
+        let (scope, annotations) = match &attempt.slice {
+            Some(slice) => (&slice.scope[..], &slice.annotations[..]),
+            None => (&[][..], &[][..]),
+        };
         let rows_window = RowsWindow {
             offset: window.offset,
             limit: window.limit,
             total: None,
-            scope: &[],
+            scope,
             unavailable: None,
             total_columns: columns,
-            annotations: &[],
+            annotations,
             notes: &[],
             warnings: &[],
         };

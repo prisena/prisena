@@ -14,6 +14,8 @@ const metadata = new URL("../test-data/hudi-v6-cow/.hoodie/", import.meta.url);
 const properties = readFileSync(new URL("hoodie.properties", metadata));
 const commits = ["20240418173550988.commit", "20240418173551906.commit"] as const;
 const preview = { functionId: "hudi.preview", request: {} } as const;
+/** The composed table's one COW file slice's own rows (S6d2). */
+const slicePreview = { functionId: "hudi.preview", request: { slice: 0 } } as const;
 
 function page(id: string): DocumentPage {
   const found = overview.document.pages.find((entry) => entry.id === id);
@@ -75,7 +77,9 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
   // file's footer pages.
   expect(recording.index.classes).toEqual({ "hudi.physical": "liveRead", "hudi.preview": "liveRead" });
   expect(new Set(recording.index.projections.map((read) => read.functionId))).toEqual(new Set(["hudi.physical"]));
-  expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([["hudi.preview", {}]]);
+  expect(recording.index.rows.map((read) => [read.functionId, read.request])).toEqual([
+    ["hudi.preview", {}], ["hudi.preview", { slice: 0 }],
+  ]);
   expect(recording.index.query?.sql).toContain("FROM data ORDER BY id");
   // A row-admitted Query also registers the retained capture as SQL tables
   // (ADR-0234), and completion offers them and `data`'s columns: the stored
@@ -127,15 +131,15 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
   expect(groups.rows[0]?.link).toEqual({ kind: "page", pageId: "cow-recipe" });
   expect(landing.blocks.filter((block) => block.type === "keyValues" && block.tool !== "properties")
     .map((block) => block.type === "keyValues" ? block.title : "")).toEqual(["Table", "Base-file bytes per file group"]);
-  // The landing page and the recipe both name the read on their subject bar;
-  // no other page reads rows.
+  // The landing page and the recipe both name the snapshot's read on their
+  // subject bar, and the file slice's page its own; no other page reads rows.
   expect(overview.document.pages.filter((entry) => previewActions(entry).length > 0).map((entry) => entry.id))
-    .toEqual(["overview", "cow-recipe"]);
-  for (const entry of ["overview", "cow-recipe"]) {
+    .toEqual(["overview", "cow-recipe", "cow-slice-0"]);
+  for (const [entry, read] of [["overview", preview], ["cow-recipe", preview], ["cow-slice-0", slicePreview]] as const) {
     const [action] = previewActions(page(entry));
     if (action?.kind !== "link" || action.target.kind !== "rows") throw new Error("A rows link");
     expect(action.label).toBe("Preview data");
-    expect(action.target.operation).toEqual(preview);
+    expect(action.target.operation).toEqual(read);
   }
   expect(page("cow-recipe").blocks.some((block) => block.type === "rows")).toBe(false);
 });
@@ -194,6 +198,35 @@ test("real Hudi Preview and shared Query read the frozen snapshot's four rows", 
   }
 });
 
+test("a file slice's own rows state the slice and open its base file's footer", () => {
+  // The slice page holds the read its subject bar offers.
+  const slicePage = page("cow-slice-0");
+  const block = slicePage.blocks.at(-1);
+  if (block?.type !== "rows") throw new Error("The slice page holds its own rows");
+  expect(block.title).toBe("Rows of this file slice");
+  expect(block.operation).toEqual(slicePreview);
+  // Its one base file's rows are the whole snapshot's here, in its order.
+  const window = recordedRows(recording, slicePreview);
+  const whole = recordedRows(recording, preview);
+  expect(window.table.numRows).toBe(4);
+  const rows = (rowsWindow: typeof window) => JSON.stringify(
+    Array.from({ length: rowsWindow.table.numRows }, (_, row) => rowsWindow.table.get(row)?.toJSON()),
+    (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
+  );
+  expect(rows(window)).toBe(rows(whole));
+  expect(whole.scope).toEqual([]);
+  expect(whole.annotations).toEqual([]);
+  // The scope is the slice page's title, and every row names the base file
+  // whose footer page the slice page also opens.
+  expect(window.scope).toEqual([{ label: slicePage.title, icon: "fileSlice" }]);
+  const [annotation] = window.annotations;
+  expect([annotation?.id, annotation?.label]).toEqual(["baseFile", "Base file"]);
+  const footer = target((slicePage.actions ?? [])[1]);
+  const file = (footer.load.request as { file: number }).file;
+  expect(annotation?.values).toEqual([file, file, file, file]);
+  expect(annotation?.targets.map((entry) => [entry.value, entry.page.id])).toEqual([[file, footer.id]]);
+});
+
 test("the recorded Hudi Outline nests its sections and walks partitions to file slices", () => {
   const outline = overview.document.outline;
   expect(outline.map((node) => node.label)).toEqual([
@@ -240,7 +273,8 @@ test("the held base file reads like a Parquet footer from its recipe row and its
   const [row] = members.rows;
   const footer = target(row?.[3]);
   expect((page("cow-slice-0").actions ?? []).map((action) => action.kind === "link"
-    ? [action.label, target(action).id] : [])).toEqual([["Parquet footer", footer.id]]);
+    ? [action.label, action.target.kind === "deferredPage" ? action.target.page.id : action.target.kind]
+    : [])).toEqual([["Preview data", "rows"], ["Parquet footer", footer.id]]);
   const file = projected(footer.load);
   const path = text(row?.[0]);
   expect(file.kind).toBe("Data file");

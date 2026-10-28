@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preview one Hudi COW file slice's rows (table-format alignment S6d, part
+  two). Each file slice page now holds its own rows block and offers
+  "Preview data" beside its footer action. The Preview reads only the slice's
+  one base file, after the same whole-recipe checks. Its rows state the slice
+  they belong to, and a Base file column on every row opens that file's
+  footer page. MOR tables have no slice pages yet, so they offer no slice
+  rows.
+
 - Let funded Preview frames carry a scope and row annotations (table-format
   alignment S6d, part one). Both funded Rows encoders now admit a window's
   scope (what its rows are rows of) and its per-row annotations with their
