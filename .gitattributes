@@ -67,3 +67,11 @@ spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/reference/cache-blo
 spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/reference/cache-block/LICENSE.txt conflict-marker-size=32
 # The frozen review delta retains unified-diff blank context lines.
 spikes/hdfs-dn-coexistence/integration/dual-listener/overlap/authored/host/v1-to-v2.diff whitespace=-blank-at-eol
+
+# Exact controlled provider patches retain unified-diff context; published
+# klist fixtures remain opaque byte-identical archive material.
+third_party/krb5/checked-client.patch whitespace=-blank-at-eol
+third_party/krb5/history/*/checked-client.patch whitespace=-blank-at-eol
+third_party/krb5/testdata/ccache/mit-v*.klist whitespace=-blank-at-eol
+spikes/hdfs-pure-rust-client/checked-host/evidence/provider-*/checked-client.patch whitespace=-blank-at-eol
+spikes/hdfs-pure-rust-client/checked-host/evidence/*-client-from-v5.patch whitespace=-blank-at-eol,-blank-at-eof

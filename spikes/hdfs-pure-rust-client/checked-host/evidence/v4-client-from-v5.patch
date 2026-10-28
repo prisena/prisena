@@ -1,0 +1,22 @@
+--- a/spikes/hdfs-pure-rust-client/checked-host/docker/build_client.py
++++ b/spikes/hdfs-pure-rust-client/checked-host/docker/build_client.py
+@@ -25,7 +25,7 @@
+ BINARY = 'prisena-hdfs-checked-host-integration-client'
+ LABEL = 'prisena.hdfs.checked-host.build'
+ INSTALL = Path('spikes/hdfs-pure-rust-client/checked-host/docker/build_client.py')
+-PROVIDER_INVENTORY_SHA = '5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab'
++PROVIDER_INVENTORY_SHA = '1c32d40ea646f1c0e84d209176cb52b48aed8841a409b78ac6cd756804ead480'
+ MAX_LOG = 1024 * 1024
+ MAX_BINARY = 16 * 1024 * 1024
+ ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C'}
+--- a/spikes/hdfs-pure-rust-client/checked-host/docker/run_fixture.py
++++ b/spikes/hdfs-pure-rust-client/checked-host/docker/run_fixture.py
+@@ -13,7 +13,7 @@
+ import time
+ 
+ IMAGE = 'sha256:e888589115c85d741614a65db833d4730300023dac61e0d4b1ff925de5fff775'
+-PROVIDER_INVENTORY_SHA = '5a128c0594fb4c18f6bb3ac62e4d35125bb056b77c497fe2e616c7d681d53eab'
++PROVIDER_INVENTORY_SHA = '1c32d40ea646f1c0e84d209176cb52b48aed8841a409b78ac6cd756804ead480'
+ KINIT_SHA = '7fa197853379d66e817c0d4d0616d2734e82def61f9120ba24bac39c7f7687ab'
+ DOCKER_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C'}
+ 

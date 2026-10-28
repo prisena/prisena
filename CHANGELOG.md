@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the complete controlled pure Rust HDFS authentication source and verify its
+  externally driven Host acquisition and checked GSS entry in normal Docker.
+  The exact cohort reads the six-block Parquet file and five ranges over dual
+  privacy links; it retains the initial failures and RFC4120 inner-tag fix.
+  This excluded component does not enable application HDFS or select a root
+  crypto dependency.
+
 - Show a one-row Document table's row as soon as its page opens in a narrow
   pane (ADR-0079):
   - Since #514 a wrapper sat between the card's body and its collection, so
