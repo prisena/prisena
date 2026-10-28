@@ -1750,20 +1750,50 @@ fn hudi_host_active_listing_pages_and_empty_payloads_stay_inline_and_cross_refer
         );
         assert!(block.3.is_none() && block.4.is_none());
     }
-    assert_eq!(
-        captured.document.outline.len(),
-        captured.document.pages.len()
-    );
+    // The Outline nests each window family under its section row: every
+    // page is reached through it, and every row opens a listed page.
+    fn walk<'a>(
+        nodes: &'a [prisena_model::document::OutlineNode],
+        into: &mut Vec<&'a prisena_model::document::OutlineNode>,
+    ) {
+        for node in nodes {
+            into.push(node);
+            walk(&node.children, into);
+        }
+    }
+    let mut nodes = Vec::new();
+    walk(&captured.document.outline, &mut nodes);
     assert!(captured.document.pages.len() <= prisena_model::document::MAX_DOCUMENT_PAGES);
-    for node in &captured.document.outline {
+    for page in &captured.document.pages {
         assert!(
-            captured
-                .document
-                .pages
+            nodes
                 .iter()
-                .any(|page| Some(&page.id) == node.page_id.as_ref())
+                .any(|node| node.page_id.as_ref() == Some(&page.id)),
+            "{} is reached through the Outline",
+            page.id
         );
     }
+    for node in &nodes {
+        if let Some(id) = &node.page_id {
+            assert!(captured.document.pages.iter().any(|page| &page.id == id));
+        }
+    }
+    let timeline = captured
+        .document
+        .outline
+        .iter()
+        .find(|node| node.id == "timeline")
+        .unwrap();
+    assert_eq!(timeline.page_id.as_deref(), Some("timeline-0"));
+    assert_eq!(
+        timeline
+            .children
+            .iter()
+            .take(2)
+            .map(|node| node.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Entries 0–16", "Entries 16–17"]
+    );
     release(&hosted, &session);
 }
 

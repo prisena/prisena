@@ -151,3 +151,39 @@ test("real Hudi Preview and shared Query read the frozen snapshot's four rows", 
     expect(rows.map((row) => [row?.id, row?.name])).toEqual([[1, "Alice"], [2, "Bob"], [3, "Carol"], [4, "Diana"]]);
   }
 });
+
+test("the recorded Hudi Outline nests its sections and walks partitions to file slices", () => {
+  const outline = overview.document.outline;
+  expect(outline.map((node) => node.label)).toEqual([
+    "Overview", "Properties", "Captured properties", "Active timeline", "Frozen COW base members",
+    "Declared logical schema", "Partitions", "Captured COW evidence",
+  ]);
+  // The timeline lists its instant members; the catalogs sit under one row.
+  const timeline = outline.find((node) => node.id === "timeline");
+  expect(timeline?.pageId).toBe("timeline-0");
+  expect(timeline?.children?.map((node) => node.label)).toEqual(["Active member #0", "Active member #1"]);
+  const evidence = outline.find((node) => node.id === "cow-evidence");
+  expect(evidence?.pageId).toBeUndefined();
+  expect(evidence?.children?.map((node) => node.pageId)).toEqual([
+    "cow-partitions-0", "cow-groups-0", "cow-slices-0", "cow-inventory-0", "cow-transitions-0",
+  ]);
+  // Partitions → partition → file group → slice, each opening its own page.
+  const tree = outline.find((node) => node.id === "cow-tree");
+  expect(tree?.pageId).toBeUndefined();
+  const [partition] = tree?.children ?? [];
+  const [group] = partition?.children ?? [];
+  const [slice] = group?.children ?? [];
+  expect([partition?.label, slice?.label]).toEqual(["Non-partitioned", "20240418173551906"]);
+  expect([partition, group, slice].map((node) => node && page(node.pageId!).kind))
+    .toEqual(["Partition", "File group", "File slice"]);
+  const slicePage = page(slice!.pageId!);
+  expect(slicePage.breadcrumbs.map((crumb) => crumb.label)).toEqual([
+    "Partitions", "Non-partitioned", group!.label, "20240418173551906",
+  ]);
+  const figures = slicePage.blocks.find((block) => block.type === "keyValues" && block.layout === "metrics");
+  if (figures?.type !== "keyValues") throw new Error("A slice page opens with its figures");
+  expect(figures.rows[0]?.value).toEqual({
+    kind: "bytes",
+    value: readFileSync(new URL("../crates/prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet", import.meta.url)).length,
+  });
+});

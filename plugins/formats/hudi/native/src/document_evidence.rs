@@ -12,6 +12,12 @@ const ID_BYTES: usize = 256;
 const DOC_WORK: usize = 8 * 1024 * 1024;
 const DECIMAL_BYTES: usize = usize::MAX.ilog10() as usize + 1;
 const KIND: &str = "Captured COW evidence";
+/// File groups whose partitions, file groups and slices each get their own
+/// page; a larger recipe keeps the tree, whose rows then open the evidence
+/// windows that list them.
+pub(super) const ENTITY_GROUPS: usize = 32;
+/// The partition → file group → slice tree: a grouping row that opens no page.
+pub(super) const TREE: &str = "cow-tree";
 const SCOPE: &str = "Captured COW recipe only: partition and file-ID text is declared metadata; member kinds and lengths are native observations. No physical schema, row count, all-history slice inventory or MOR log evidence is supplied.";
 
 #[derive(Clone, Copy)]
@@ -88,6 +94,14 @@ impl Catalog {
         }
     }
 }
+/// The id prefixes of the catalogs' windows, which the Outline nests.
+pub(super) const CATALOG_PREFIXES: [&str; 5] = [
+    "cow-partitions",
+    "cow-groups",
+    "cow-slices",
+    "cow-inventory",
+    "cow-transitions",
+];
 const CATALOGS: [Catalog; 5] = [
     Catalog::Partitions,
     Catalog::Groups,
@@ -140,7 +154,8 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         )?,
         add(PATH_BYTES, size_of::<json::Node>())?,
     )?;
-    let indices = mul(selected, size_of::<usize>())?;
+    // Each group's partition ordinal, beside its selected-row index.
+    let indices = mul(selected, 2 * size_of::<usize>())?;
     let shells = add(
         mul(
             rows,
@@ -180,9 +195,38 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         page_count,
         8 * MAX_LABEL_BYTES + 8 * 128 + 4 * DECIMAL_BYTES + SCOPE.len() + KIND.len(),
     )?;
+    // The partition → file group → slice tree: one row per partition, file
+    // group and slice under one grouping row, each with its label and ids.
+    let tree = mul(
+        add(mul(selected, 3)?, 1)?,
+        add(size_of::<OutlineNode>(), add(MAX_LABEL_BYTES, 96)?)?,
+    )?;
+    // A recipe of at most ENTITY_GROUPS groups also gets a page per
+    // partition, file group and slice: their shells and crumbs, one table
+    // row per group on each, and the declared text and links they show.
+    let entity_pages = mul(ENTITY_GROUPS, 3)?;
+    let entity_shells = mul(
+        entity_pages,
+        size_of::<Page>()
+            + 4 * size_of::<Block>()
+            + 6 * size_of::<KeyValueRow>()
+            + 4 * size_of::<TableColumn>()
+            + 4 * size_of::<Breadcrumb>()
+            + 4 * MAX_LABEL_BYTES
+            + 1024,
+    )?;
+    let entity_rows = mul(
+        entity_pages,
+        size_of::<Vec<Value>>() + 4 * size_of::<Value>() + 2 * MAX_LABEL_BYTES + 128,
+    )?;
+    let entity_text = mul(ENTITY_GROUPS, 2 * PATH_BYTES + 2 * ID_BYTES + 512)?;
+    let entities = add(tree, add(entity_shells, add(entity_rows, entity_text)?)?)?;
     let bytes = add(
         add(decoded, indices)?,
-        add(mul(add(payload_text, fixed_text)?, 4)?, mul(shells, 4)?)?,
+        add(
+            mul(add(payload_text, fixed_text)?, 4)?,
+            add(mul(shells, 4)?, mul(entities, 4)?)?,
+        )?,
     )?;
     u64::try_from(bytes).map_err(|_| limited("arithmetic"))
 }
@@ -289,6 +333,373 @@ fn occurrence(ordinal: Option<usize>) -> Value {
             )
         },
     )
+}
+/// Whether declared text can stand as a row or crumb label as it is.
+fn labelled(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_LABEL_BYTES && !text.chars().any(char::is_control)
+}
+/// A partition's label: its declared text, else what it is.
+fn partition_label(partition: &str, ordinal: usize) -> String {
+    if partition.is_empty() {
+        "Non-partitioned".into()
+    } else if labelled(partition) {
+        partition.into()
+    } else {
+        format!("Partition #{ordinal}")
+    }
+}
+/// A file group's label: its declared file ID, else its ordinal.
+fn group_label(file_id: &str, ordinal: usize) -> String {
+    if labelled(file_id) {
+        file_id.into()
+    } else {
+        format!("File group #{ordinal}")
+    }
+}
+/// A slice's label: its completed instant, else its ordinal.
+fn slice_label(instant: &str, ordinal: usize) -> String {
+    if labelled(instant) {
+        instant.into()
+    } else {
+        format!("File slice #{ordinal}")
+    }
+}
+fn entity_id(kind: &str, ordinal: usize) -> String {
+    format!("cow-{kind}-{ordinal}")
+}
+/// The selected file groups as a partition → file group → slice tree under
+/// one grouping row. Each row opens its own page when `entity` holds, else
+/// the evidence window that lists it.
+fn tree<C: FnMut() -> Result<(), AdapterFailure>>(
+    recipe: &FrozenCowRecipe,
+    declared: &[Declared],
+    partitions: &[usize],
+    group_partition: &[usize],
+    entity: bool,
+    meter: &mut Meter<C>,
+) -> Result<OutlineNode, AdapterFailure> {
+    let target = |kind: &str, catalog: Catalog, ordinal: usize| {
+        if entity {
+            entity_id(kind, ordinal)
+        } else {
+            page_id(catalog, ordinal)
+        }
+    };
+    let mut rows = reserve(partitions.len())?;
+    for (k, &first) in partitions.iter().enumerate() {
+        meter.step(add(group_partition.len(), 1)?)?;
+        let members = group_partition.iter().filter(|&&p| p == k).count();
+        let mut groups = reserve(members)?;
+        for (n, _) in group_partition.iter().enumerate().filter(|(_, p)| **p == k) {
+            meter.step(1)?;
+            let instant = recipe.selection.selected()[n].instant.as_str();
+            let mut slices = reserve(1)?;
+            slices.push(OutlineNode {
+                id: format!("cow-tree-slice-{n}"),
+                label: slice_label(instant, n),
+                icon: Some(FILE_SLICE.into()),
+                page_id: Some(target("slice", Catalog::Slices, n)),
+                ..Default::default()
+            });
+            groups.push(OutlineNode {
+                id: format!("cow-tree-group-{n}"),
+                label: group_label(&declared[n].file_id, n),
+                icon: Some(FILE_GROUP.into()),
+                page_id: Some(target("group", Catalog::Groups, n)),
+                count: Some(1),
+                children: slices,
+                ..Default::default()
+            });
+        }
+        rows.push(OutlineNode {
+            id: format!("cow-tree-partition-{k}"),
+            label: partition_label(&declared[first].partition, k),
+            icon: Some(PARTITION.into()),
+            page_id: Some(target("partition", Catalog::Partitions, k)),
+            count: Some(members as u64),
+            children: groups,
+            ..Default::default()
+        });
+    }
+    Ok(OutlineNode {
+        id: TREE.into(),
+        label: "Partitions".into(),
+        icon: Some(PARTITION.into()),
+        count: Some(partitions.len() as u64),
+        children: rows,
+        ..Default::default()
+    })
+}
+/// Figures on an entity page, each with its caption.
+fn figures(title: &str, rows: Vec<KeyValueRow>) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: Some(KeyValuesLayout::Metrics),
+        tool: None,
+        icon: Some(DATA_FILE.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    }
+}
+fn listing(title: &str, icon: &str, columns: Vec<TableColumn>, rows: Vec<Vec<Value>>) -> Block {
+    let total = rows.len() as u64;
+    Block::Table {
+        title: Some(title.into()),
+        columns,
+        rows,
+        offset: Some(0),
+        total: Some(total),
+        more: None,
+        previous: None,
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    }
+}
+fn entity_page(
+    id: String,
+    title: String,
+    kind: &str,
+    icon: &str,
+    trail: Vec<Breadcrumb>,
+    blocks: Vec<Block>,
+) -> Page {
+    let mut result = page(id, title, blocks);
+    result.kind = Some(kind.into());
+    result.icon = Some(icon.into());
+    result.breadcrumbs = trail;
+    result
+}
+/// A page per partition, file group and slice of the selected file groups,
+/// each trailing under the tree and opening the next level.
+fn entity_pages<C: FnMut() -> Result<(), AdapterFailure>>(
+    document: &mut InspectionDocumentV1,
+    recipe: &FrozenCowRecipe,
+    declared: &[Declared],
+    partitions: &[usize],
+    group_partition: &[usize],
+    meter: &mut Meter<C>,
+) -> Result<(), AdapterFailure> {
+    let selected = recipe.selection.selected();
+    let bytes = |n: usize| {
+        recipe
+            .physical
+            .get(selected[n].physical_ordinal)
+            .map(|physical| physical.witness.length)
+            .ok_or_else(|| refused("physical-ordinal"))
+    };
+    let observed = |total: Option<u64>| {
+        total.map_or_else(
+            || Value::absent("A base file's observed length is past the exact range"),
+            super::cow::observed_bytes,
+        )
+    };
+    let partition_names = |k: usize| partition_label(&declared[partitions[k]].partition, k);
+    let crumb = |label: String, icon: &str| Breadcrumb::with_icon(label, icon);
+    for (k, &first) in partitions.iter().enumerate() {
+        meter.step(add(group_partition.len(), 1)?)?;
+        let label = partition_names(k);
+        let members = group_partition.iter().filter(|&&p| p == k).count();
+        let mut rows = reserve(members)?;
+        let mut total = Some(0u64);
+        for (n, _) in group_partition.iter().enumerate().filter(|(_, p)| **p == k) {
+            meter.step(1)?;
+            let length = bytes(n)?;
+            total = total.and_then(|sum| sum.checked_add(length));
+            rows.push(vec![
+                Value::icon_link(
+                    group_label(&declared[n].file_id, n),
+                    LinkTarget::page(entity_id("group", n)),
+                    FILE_GROUP,
+                ),
+                Value::icon_link(
+                    slice_label(selected[n].instant.as_str(), n),
+                    LinkTarget::page(entity_id("slice", n)),
+                    FILE_SLICE,
+                ),
+                super::cow::observed_bytes(length),
+            ]);
+        }
+        let partition = &declared[first].partition;
+        let blocks = vec![
+            figures(
+                "Partition",
+                vec![
+                    KeyValueRow::new("File groups", Value::count(members as u64))
+                        .with_icon(FILE_GROUP)
+                        .with_detail("Selected for the frozen recipe"),
+                    KeyValueRow::new("Base-file bytes", observed(total))
+                        .with_icon(DATA_FILE)
+                        .with_detail("Observed at capture"),
+                ],
+            ),
+            listing(
+                "File groups",
+                FILE_GROUP,
+                vec![
+                    column("group", "File group", ValueKind::Link),
+                    column("slice", "Selected slice", ValueKind::Link),
+                    column("bytes", "Base-file bytes", ValueKind::Bytes),
+                ],
+                rows,
+            ),
+            properties_facts(
+                "Declaration",
+                vec![
+                    KeyValueRow::new(
+                        "Declared partition",
+                        if partition.is_empty() {
+                            Value::absent("an empty partition path: the table is not partitioned")
+                        } else {
+                            cell(partition)
+                        },
+                    ),
+                    KeyValueRow::new("Original metadata", source_link(selected[first].partition)),
+                ],
+            ),
+        ];
+        document.pages.push(entity_page(
+            entity_id("partition", k),
+            label.clone(),
+            "Partition",
+            PARTITION,
+            vec![
+                crumb("Partitions".into(), PARTITION),
+                crumb(label, PARTITION),
+            ],
+            blocks,
+        ));
+    }
+    for (n, entry) in declared.iter().enumerate() {
+        meter.step(add(add(entry.partition.len(), entry.file_id.len())?, 1)?)?;
+        let chosen = &selected[n];
+        let length = bytes(n)?;
+        let physical = &recipe.physical[chosen.physical_ordinal];
+        let partition = partition_names(group_partition[n]);
+        let group = group_label(&entry.file_id, n);
+        let slice = slice_label(chosen.instant.as_str(), n);
+        let group_blocks = vec![
+            figures(
+                "File group",
+                vec![
+                    KeyValueRow::new("File slices", Value::count(1))
+                        .with_icon(FILE_SLICE)
+                        .with_detail("The recipe's selected slice"),
+                    KeyValueRow::new("Base-file bytes", super::cow::observed_bytes(length))
+                        .with_icon(DATA_FILE)
+                        .with_detail("Observed at capture"),
+                ],
+            ),
+            listing(
+                "File slices",
+                FILE_SLICE,
+                vec![
+                    column("slice", "File slice", ValueKind::Link),
+                    column("base", "Base member", ValueKind::Text),
+                    column("bytes", "Base-file bytes", ValueKind::Bytes),
+                ],
+                vec![vec![
+                    Value::icon_link(
+                        slice.clone(),
+                        LinkTarget::page(entity_id("slice", n)),
+                        FILE_SLICE,
+                    ),
+                    cell(&physical.relative),
+                    super::cow::observed_bytes(length),
+                ]],
+            ),
+            properties_facts(
+                "Declaration",
+                vec![
+                    KeyValueRow::new("Declared file ID", cell(&entry.file_id)),
+                    KeyValueRow::new(
+                        "Declared partition",
+                        Value::icon_link(
+                            partition.clone(),
+                            LinkTarget::page(entity_id("partition", group_partition[n])),
+                            PARTITION,
+                        ),
+                    ),
+                    KeyValueRow::new("Original metadata", source_link(chosen.file_id)),
+                ],
+            ),
+        ];
+        document.pages.push(entity_page(
+            entity_id("group", n),
+            group.clone(),
+            "File group",
+            FILE_GROUP,
+            vec![
+                crumb("Partitions".into(), PARTITION),
+                crumb(partition.clone(), PARTITION),
+                crumb(group.clone(), FILE_GROUP),
+            ],
+            group_blocks,
+        ));
+        let slice_blocks = vec![
+            figures(
+                "File slice",
+                vec![
+                    KeyValueRow::new("Base-file bytes", super::cow::observed_bytes(length))
+                        .with_icon(DATA_FILE)
+                        .with_detail("Observed at capture"),
+                    KeyValueRow::new("Completed instant", Value::text(chosen.instant.as_str()))
+                        .with_icon(COMMIT)
+                        .with_detail("The write that made this slice"),
+                ],
+            ),
+            listing(
+                "Members",
+                DATA_FILE,
+                vec![
+                    column("member", "Observed member", ValueKind::Text),
+                    column("role", "Role", ValueKind::Text),
+                    column("bytes", "Observed bytes", ValueKind::Bytes),
+                    column("inventory", "Inventory", ValueKind::Link),
+                ],
+                vec![vec![
+                    cell(&physical.relative),
+                    Value::text("Base file"),
+                    super::cow::observed_bytes(length),
+                    catalog_link(
+                        Catalog::Inventory,
+                        chosen.physical_ordinal,
+                        "Observed member",
+                    ),
+                ]],
+            ),
+            properties_facts(
+                "Declaration",
+                vec![
+                    KeyValueRow::new("Declared base path", source_link(chosen.path)),
+                    KeyValueRow::new(
+                        "File group",
+                        Value::icon_link(
+                            group.clone(),
+                            LinkTarget::page(entity_id("group", n)),
+                            FILE_GROUP,
+                        ),
+                    ),
+                ],
+            ),
+        ];
+        document.pages.push(entity_page(
+            entity_id("slice", n),
+            slice.clone(),
+            "File slice",
+            FILE_SLICE,
+            vec![
+                crumb("Partitions".into(), PARTITION),
+                crumb(partition, PARTITION),
+                crumb(group, FILE_GROUP),
+                crumb(slice, FILE_SLICE),
+            ],
+            slice_blocks,
+        ));
+    }
+    Ok(())
 }
 fn append_catalog<C, R>(
     document: &mut InspectionDocumentV1,
@@ -499,6 +910,47 @@ pub(crate) fn append<'a>(
         }
         declared.push(Declared { partition, file_id });
     }
+    // Each group's partition: the ordinal of the first group declaring it.
+    let mut group_partition = reserve(declared.len())?;
+    for entry in &declared {
+        let mut found = None;
+        for (ordinal, &row) in partitions.iter().enumerate() {
+            meter.step(add(
+                entry.partition.len().min(declared[row].partition.len()),
+                1,
+            )?)?;
+            if entry.partition == declared[row].partition {
+                found = Some(ordinal);
+                break;
+            }
+        }
+        group_partition.push(found.ok_or_else(|| refused("partition-index"))?);
+    }
+    // The tree comes first among the evidence rows. Its rows open their own
+    // pages while the document has room for them.
+    let entity = declared.len() <= ENTITY_GROUPS
+        && add(
+            add(document.pages.len(), maximum_pages)?,
+            add(partitions.len(), mul(declared.len(), 2)?)?,
+        )? <= MAX_DOCUMENT_PAGES;
+    document.outline.push(tree(
+        recipe,
+        &declared,
+        &partitions,
+        &group_partition,
+        entity,
+        &mut meter,
+    )?);
+    if entity {
+        entity_pages(
+            document,
+            recipe,
+            &declared,
+            &partitions,
+            &group_partition,
+            &mut meter,
+        )?;
+    }
     append_catalog(
         document,
         Catalog::Partitions,
@@ -520,29 +972,11 @@ pub(crate) fn append<'a>(
         declared.len(),
         &mut meter,
         |n, meter| {
-            let mut partition = None;
-            for (ordinal, &row) in partitions.iter().enumerate() {
-                meter.step(add(
-                    declared[n]
-                        .partition
-                        .len()
-                        .min(declared[row].partition.len()),
-                    1,
-                )?)?;
-                if declared[n].partition == declared[row].partition {
-                    partition = Some(ordinal);
-                    break;
-                }
-            }
             meter.step(add(declared[n].file_id.len(), 1)?)?;
             Ok(vec![
                 Value::count(n as u64),
                 Value::text(&declared[n].file_id),
-                catalog_link(
-                    Catalog::Partitions,
-                    partition.ok_or_else(|| refused("partition-index"))?,
-                    "Partition",
-                ),
+                catalog_link(Catalog::Partitions, group_partition[n], "Partition"),
                 catalog_link(Catalog::Slices, n, "Slice"),
                 source_link(recipe.selection.selected()[n].file_id),
             ])
