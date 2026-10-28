@@ -23,6 +23,7 @@ members = [
     "crates/prisena-iceberg",
     "crates/prisena-parquet",
     "crates/prisena-parquet-admission",
+    "crates/prisena-parquet-footer-document",
     "crates/prisena-plugin-sdk",
     "crates/prisena-query",
     "crates/prisena-schemas",

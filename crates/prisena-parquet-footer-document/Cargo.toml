@@ -1,0 +1,17 @@
+[package]
+name = "prisena-parquet-footer-document"
+version = "0.1.0"
+description = "Inspection Document pages for a held Parquet data file's checked footer (ADR-0233)"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+
+[dependencies]
+parquet = { workspace = true }
+prisena-model = { path = "../prisena-model" }
+prisena-parquet-admission = { path = "../prisena-parquet-admission", features = ["physical"] }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+bytes = "=1.12.1"
+serde_json = "1"

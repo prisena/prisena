@@ -1,11 +1,11 @@
 {
-  "workerJobId": "job-13",
+  "workerJobId": "job-21",
   "payloadKind": "binary",
   "payloadBytes": 51610,
   "publishesSession": false,
   "queryRun": {
     "schemaVersion": "prisena-query-run-envelope-v3",
-    "runId": "job-13",
+    "runId": "job-21",
     "functionId": "delta.query",
     "worker": {
       "workerGroupId": "prisena.plugin.delta.v1",
@@ -18,7 +18,7 @@
         "profileId": "target.delta.session.v1",
         "sha256": "ab5f04be5876d679065c5b3a25a19b056ff83d6788ceb7970b2e20a2b0960718"
       },
-      "revision": "revision-56510720cb91551eb2bbb958"
+      "revision": "revision-d6e7f476a358cac02561b138"
     },
     "engine": {
       "engineId": "datafusion",
@@ -107,7 +107,7 @@
       "outcome": "complete"
     },
     "evidenceSegment": {
-      "bytes": 311864,
+      "bytes": 311936,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,

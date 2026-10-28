@@ -120,6 +120,42 @@ test("the Delta landing page states the table in the page grammar", () => {
   expect(landing.blocks.filter((block) => block.type === "rows")).toHaveLength(1);
 });
 
+test("a held data file reads like a Parquet footer, down to one Column Chunk", () => {
+  // The landing page's footer action opens the first held Add's data file
+  // page (ADR-0233): figures, the bytes per column, and its declarations.
+  const landing = overview.document.pages[0]!;
+  const footer = target((landing.actions ?? []).find((action) => action.kind === "link"
+    && action.label === "Parquet footer"));
+  const file = projected(footer.load);
+  expect(file.kind).toBe("Data file");
+  expect(file.title).toBe(active[0].slice(active[0].lastIndexOf("/") + 1));
+  expect(file.breadcrumbs.map((crumb) => crumb.label)).toEqual([file.title]);
+  const figures = file.blocks[0];
+  if (figures?.type !== "keyValues" || figures.layout !== "metrics") throw new Error("Figures lead the data file");
+  expect(figures.rows.map((row) => row.label)).toEqual(["Rows", "Row Groups", "Leaf columns", "Compressed"]);
+  expect(picture(file).title).toBe("Compressed per column");
+  expect(file.blocks.find((block) => block.type === "keyValues" && block.title === "Footer")?.tool)
+    .toBe("properties");
+  expect(fact(file, "Data bytes read")).toEqual({ kind: "bytes", value: 0 });
+
+  // Row Groups → Row Group → Column Chunk, each with the trail above it.
+  const groups = projected(target(fact(file, "Row Groups")).load);
+  expect(groups.kind).toBe("Row Groups");
+  const listing = table(groups);
+  expect(listing.columns[0]?.level).toBe("rowGroup");
+  const group = projected(target(listing.rows[0]?.[0]).load);
+  expect(group.breadcrumbs.map((crumb) => crumb.label)).toEqual([file.title, "Row Groups", "Row Group #0"]);
+  expect(picture(group).title).toBe("Compressed per Column Chunk");
+  const chunks = table(group);
+  expect(chunks.columns[0]?.level).toBe("columnChunk");
+  const chunk = projected(target(chunks.rows[0]?.[0]).load);
+  expect(chunk.kind).toBe("Column Chunk");
+  expect(chunk.breadcrumbs.map((crumb) => crumb.label)).toEqual([
+    file.title, "Row Groups", "Row Group #0", chunk.title,
+  ]);
+  expect(fact(chunk, "Statistics")).toEqual({ kind: "absent", reason: "Statistics are not captured" });
+});
+
 test("recorded history and its raw windows reconstruct every tracked JSON commit", () => {
   const history = listed("history");
   // History opens with its picture: the actions each commit declares, one

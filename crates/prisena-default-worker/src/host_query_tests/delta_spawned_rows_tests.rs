@@ -2,7 +2,7 @@
 use super::*;
 use crate::host_query_tests::spawned_worker::{
     self,
-    table_rows::{Probe, assert_failed, assert_footer, assert_profile},
+    table_rows::{Probe, assert_data_file_page, assert_failed, assert_profile},
 };
 use datafusion::arrow::array::Int64Array;
 
@@ -59,9 +59,14 @@ fn query(hosted: &HostedPlugin, session: &str) {
     assert_profile(&result);
 }
 fn footer(hosted: &HostedPlugin, session: &str, revision: &str) -> Vec<u8> {
-    let bytes = hosted.live_read("delta.physical.v1", session,
-        json!({"activeFile":0,"section":"overview","offset":0,"rowGroup":null,"revision":revision})).unwrap();
-    assert_footer(&bytes, "601");
+    let bytes = hosted
+        .live_read(
+            "delta.physical.v1",
+            session,
+            json!({"activeFile":0,"section":"file","offset":0,"rowGroup":null,"revision":revision}),
+        )
+        .unwrap();
+    assert_data_file_page(&bytes, 601);
     bytes
 }
 #[test]
@@ -106,7 +111,7 @@ fn spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap() {
         .unwrap_err();
     assert_failed(&changed, "sourceChanged");
     let changed_footer = hosted.live_read("delta.physical.v1", &session,
-        json!({"activeFile":0,"section":"overview","offset":0,"rowGroup":null,"revision":open.overview.source_revision})).unwrap_err();
+        json!({"activeFile":0,"section":"file","offset":0,"rowGroup":null,"revision":open.overview.source_revision})).unwrap_err();
     assert_failed(&changed_footer, "sourceChanged");
     let changed =
         hosted.submit_function_query("delta.query", &session, "SELECT COUNT(*) FROM data");
@@ -119,7 +124,7 @@ fn spawned_delta_ordinary_rows_sql_profile_footer_revision_and_reap() {
             .unwrap()
     );
     probe.source_closed(&root);
-    assert_footer(&retained_footer, "601"); // already-claimed pure bytes, no source owner
+    assert_data_file_page(&retained_footer, 601); // already-claimed pure bytes, no source owner
     std::fs::write(root.join("part.parquet"), &original).unwrap();
     let (fresh, bytes) = open_table(&hosted, &root, "spawned-rows-reopen", b"{}").unwrap();
     let next: OpenDocumentResultV1 = serde_json::from_slice(&bytes).unwrap();

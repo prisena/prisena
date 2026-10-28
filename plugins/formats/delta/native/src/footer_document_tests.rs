@@ -1,7 +1,7 @@
 //! Trusted writer construction precedes the measured source-model operation.
 //! This memory-only unit fixture grants no native descriptor or Session authority.
 use super::*;
-use crate::checked_rows::query_validation::tests::{Requests, observed};
+use crate::checked_rows::query_validation::tests::observed;
 use bytes::Bytes;
 use deltalake_core::datafusion::execution::TaskContext;
 use deltalake_core::parquet::{
@@ -16,8 +16,8 @@ use deltalake_core::parquet::{
 use prisena_parquet_admission::physical::{
     self, ExactRangeSource, PhysicalControl, RangeLimits, RangePurpose,
 };
-use prisena_plugin_sdk::query_funding::{FundingError, QueryPlanningOwner};
 use std::{
+    cell::Cell,
     ops::Range,
     sync::{
         Arc,
@@ -107,17 +107,66 @@ fn fixture() -> Source {
         calls: Arc::new(AtomicUsize::new(0)),
     }
 }
-fn request(section: Section) -> Request {
+
+const NAME: &str = "part-00000-real-held-input.snappy.parquet";
+const PAGES: [FooterPage; 5] = [
+    FooterPage::File,
+    FooterPage::Schema { offset: 0 },
+    FooterPage::RowGroups { offset: 0 },
+    FooterPage::RowGroup {
+        row_group: 1,
+        offset: 0,
+    },
+    FooterPage::ColumnChunk {
+        row_group: 1,
+        column: 1,
+    },
+];
+
+fn request(page: FooterPage) -> Request {
     Request {
         active_file: 3,
-        section,
-        offset: 0,
-        row_group: (section == Section::Columns).then_some(1),
+        section: page.section(),
+        offset: page.offset(),
+        row_group: page.row_group(),
+        column: page.column(),
         revision: "rev-immutable-real-held-input".to_owned(),
     }
 }
+
+/// The same original P, with what each request paid added up.
+struct Recording<'a> {
+    funding: Funding<'a>,
+    paid: Cell<usize>,
+}
+impl Payer for Recording<'_> {
+    type Lease = PlanningLease;
+    type Error = AdapterFailure;
+    fn reserve(&self, kind: RequestKind, bytes: usize) -> Result<PlanningLease, AdapterFailure> {
+        let lease = self.funding.reserve(kind, bytes)?;
+        self.paid.set(self.paid.get() + bytes);
+        Ok(lease)
+    }
+    fn refused(&self, subject: &'static str) -> AdapterFailure {
+        refused(subject)
+    }
+}
+
+/// A payer with no budget, for pages whose cost is not under test.
+struct Free;
+impl Payer for Free {
+    type Lease = ();
+    type Error = AdapterFailure;
+    fn reserve(&self, _: RequestKind, _: usize) -> Result<(), AdapterFailure> {
+        Ok(())
+    }
+    fn refused(&self, subject: &'static str) -> AdapterFailure {
+        refused(subject)
+    }
+}
+
 #[test]
-fn footer_model_real_two_group_declarations_q_and_one_less_original_p() {
+fn footer_pages_pay_every_request_from_original_p_q_and_one_less() {
     let source = fixture();
     let prepared = physical::prepare_ranges(
         source.clone(),
@@ -128,67 +177,82 @@ fn footer_model_real_two_group_declarations_q_and_one_less_original_p() {
     .unwrap();
     let calls = source.calls.load(Ordering::Acquire);
     let task = TaskContext::default();
-    for section in [
-        Section::Overview,
-        Section::Schema,
-        Section::RowGroups,
-        Section::Columns,
-    ] {
-        let request = request(section);
-        let (q, sample) =
-            observed(|| quote(prepared.footer_evidence(), &request, [123, 0]).unwrap());
-        assert_eq!(
-            sample,
-            Requests::default(),
-            "pure borrowed quote has no lazy/model allocation"
-        );
-        let upper = upper_quote().unwrap();
-        assert!(q.model <= upper.model);
-        let short = QueryPlanningOwner::admit(
-            &task,
-            QueryPlanningOwner::control_bytes().unwrap() + q.model - 1,
-        )
-        .unwrap();
-        let (refused, requests) = observed(|| short.reserve(q.model));
-        assert!(matches!(refused, Err(FundingError::Capacity)));
-        assert_eq!(
-            requests,
-            Requests::default(),
-            "q-1 precedes the model and all its constructors"
-        );
-        drop(short);
-        let exact = QueryPlanningOwner::admit(
-            &task,
-            QueryPlanningOwner::control_bytes().unwrap() + q.model,
-        )
-        .unwrap();
-        let fee = exact.reserve(q.model).unwrap();
+    let control = QueryPlanningOwner::control_bytes().unwrap();
+    for page in PAGES {
+        let request = request(page);
+        let wide = QueryPlanningOwner::admit(&task, control + upper().unwrap()).unwrap();
+        let recording = Recording {
+            funding: Funding(&wide),
+            paid: Cell::new(0),
+        };
+        let mut model = Model::new(&recording, REQUESTS, largest(), error_bytes()).unwrap();
+        let controls = recording.paid.get();
         let (value, requests) = observed(|| {
-            let value = page(
+            super::page(
+                &mut model,
                 prepared.footer_evidence(),
                 &request,
-                q,
+                page,
+                NAME,
                 [None, None],
                 [123, 0],
             )
-            .unwrap();
-            value.validate().unwrap();
-            serde_json::to_writer(std::io::sink(), &value).unwrap();
-            value
+            .unwrap()
         });
+        let built = recording.paid.get() - controls;
         assert!(
-            requests.bytes <= q.model,
-            "{section:?}: {requests:?}, q={q:?}"
+            requests.bytes <= built,
+            "{page:?}: {requests:?} of {built} paid"
         );
-        // Values remain real owned model storage while the original fee is held.
-        assert!(exact.reserve(1).is_err());
-        let encoded = serde_json::to_value(&value).unwrap();
-        assert!(encoded.to_string().contains("NotCaptured") || section != Section::Columns);
-        drop(encoded);
+        model.validate(&value).unwrap();
+        assert!(encoded_len(&value).unwrap() <= serde_json::to_vec(&value).unwrap().len());
+        let total = recording.paid.get();
         drop(value);
-        drop(fee);
-        assert!(exact.reserve(q.model).is_ok());
+        drop(model);
+        drop(wide);
+
+        // Exactly that much original P builds the page; one byte less is
+        // refused at the request it cannot pay, before that request is made.
+        let exact = QueryPlanningOwner::admit(&task, control + total).unwrap();
+        let funding = Funding(&exact);
+        let mut model = Model::new(&funding, REQUESTS, largest(), error_bytes()).unwrap();
+        let value = super::page(
+            &mut model,
+            prepared.footer_evidence(),
+            &request,
+            page,
+            NAME,
+            [None, None],
+            [123, 0],
+        )
+        .unwrap();
+        // The leases stay paid while the page they bought is alive.
+        assert!(exact.reserve(1).is_err());
+        drop(value);
+        drop(model);
+        assert!(exact.reserve(total).is_ok());
         drop(exact);
+
+        let short = QueryPlanningOwner::admit(&task, control + total - 1).unwrap();
+        let funding = Funding(&short);
+        let refusal =
+            Model::new(&funding, REQUESTS, largest(), error_bytes()).and_then(|mut model| {
+                super::page(
+                    &mut model,
+                    prepared.footer_evidence(),
+                    &request,
+                    page,
+                    NAME,
+                    [None, None],
+                    [123, 0],
+                )
+                .map(drop)
+            });
+        assert_eq!(
+            refusal.unwrap_err().code,
+            "queryMemoryExhausted",
+            "{page:?}"
+        );
     }
     assert_eq!(
         source.calls.load(Ordering::Acquire),
@@ -196,29 +260,57 @@ fn footer_model_real_two_group_declarations_q_and_one_less_original_p() {
         "projection performs no new source call"
     );
 }
+
 #[test]
-fn footer_page_identity_includes_member_role_section_group_and_window() {
-    let a = request(Section::Columns);
-    let first = id(&a);
-    for other in [
-        Request {
-            active_file: 4,
-            ..request(Section::Columns)
-        },
-        Request {
-            offset: 8,
-            ..request(Section::Columns)
-        },
-        Request {
-            row_group: Some(0),
-            ..request(Section::Columns)
-        },
-        request(Section::Schema),
+fn footer_page_identity_names_member_section_group_column_and_window() {
+    let mut model = Model::new(&Free, 64, largest(), 0).unwrap();
+    let mut ids = Vec::new();
+    for (active, page) in [
+        (
+            3,
+            FooterPage::RowGroup {
+                row_group: 1,
+                offset: 32,
+            },
+        ),
+        (
+            4,
+            FooterPage::RowGroup {
+                row_group: 1,
+                offset: 32,
+            },
+        ),
+        (
+            3,
+            FooterPage::RowGroup {
+                row_group: 1,
+                offset: 0,
+            },
+        ),
+        (
+            3,
+            FooterPage::RowGroup {
+                row_group: 0,
+                offset: 32,
+            },
+        ),
+        (
+            3,
+            FooterPage::ColumnChunk {
+                row_group: 1,
+                column: 32,
+            },
+        ),
+        (3, FooterPage::Schema { offset: 32 }),
     ] {
-        assert_ne!(first, id(&other));
+        ids.push(id(&mut model, active, page).unwrap());
     }
-    assert!(first.contains("-data-3-columns-rg-1-window-0"));
+    assert!(ids[0].contains("-data-3-row-group-rg-1-col-4294967295-window-32"));
+    for (index, first) in ids.iter().enumerate() {
+        assert!(ids[index + 1..].iter().all(|other| other != first));
+    }
 }
+
 #[test]
 fn footer_request_is_closed_and_preserves_missing_ids_and_declarations() {
     for raw in [
@@ -227,17 +319,34 @@ fn footer_request_is_closed_and_preserves_missing_ids_and_declarations() {
         r#"{"activeFile":0,"revision":"r","offset":0,"offset":0}"#,
         r#"{"activeFile":0,"revision":"r","path":"other.parquet"}"#,
         r#"{"activeFile":0,"revision":"r","section":"logicalRows"}"#,
+        // The earlier section names are not this request's.
+        r#"{"activeFile":0,"revision":"r","section":"overview"}"#,
+        r#"{"activeFile":0,"revision":"r","section":"columns","rowGroup":0}"#,
+        r#"{"activeFile":0,"revision":"r","column":-1}"#,
         r#"{"activeFile":4294967296,"revision":"r"}"#,
     ] {
-        assert!(crate::request::<Request>(raw.as_bytes(), "footer").is_err());
+        assert!(
+            crate::request::<Request>(raw.as_bytes(), "footer").is_err(),
+            "{raw}"
+        );
     }
     let source = fixture();
     let prepared =
         physical::prepare_ranges(source, (), RangeLimits::bounded_columns(), &mut Control).unwrap();
-    let r = request(Section::Schema);
-    let q = quote(prepared.footer_evidence(), &r, [90, 0]).unwrap();
-    let page = page(prepared.footer_evidence(), &r, q, [None, None], [90, 0]).unwrap();
-    let json = serde_json::to_string(&page).unwrap();
+    let page = FooterPage::Schema { offset: 0 };
+    let mut model = Model::new(&Free, REQUESTS, largest(), error_bytes()).unwrap();
+    let value = super::page(
+        &mut model,
+        prepared.footer_evidence(),
+        &request(page),
+        page,
+        NAME,
+        [None, Some(4)],
+        [90, 0],
+    )
+    .unwrap();
+    model.validate(&value).unwrap();
+    let json = serde_json::to_string(&value).unwrap();
     assert!(
         json.contains("original_id")
             && json.contains("source_optional")
@@ -245,4 +354,73 @@ fn footer_request_is_closed_and_preserves_missing_ids_and_declarations() {
             && json.contains("92")
     );
     assert!(!json.contains("logicalRows"));
+}
+
+#[test]
+fn the_data_file_page_links_the_held_adds_beside_it() {
+    let source = fixture();
+    let prepared =
+        physical::prepare_ranges(source, (), RangeLimits::bounded_columns(), &mut Control).unwrap();
+    let mut model = Model::new(&Free, REQUESTS, largest(), error_bytes()).unwrap();
+    let value = super::page(
+        &mut model,
+        prepared.footer_evidence(),
+        &request(FooterPage::File),
+        FooterPage::File,
+        NAME,
+        [Some(2), Some(4)],
+        [90, 0],
+    )
+    .unwrap();
+    model.validate(&value).unwrap();
+    let neighbours = value
+        .page
+        .actions
+        .iter()
+        .map(|action| match action {
+            Value::Link {
+                label,
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } => (label.as_str(), page.load.request["activeFile"].clone()),
+            other => panic!("{other:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        neighbours,
+        [
+            ("Previous held Add", serde_json::json!(2)),
+            ("Next held Add", serde_json::json!(4)),
+        ]
+    );
+    assert_eq!(value.page.title, NAME);
+}
+
+#[test]
+fn the_longest_private_request_fits_its_operation_bound() {
+    let revision = "r".repeat(128);
+    let load = Load {
+        active_file: u32::MAX,
+        section: Section::ColumnChunk,
+        offset: u32::MAX,
+        row_group: Some(u32::MAX),
+        column: Some(u32::MAX),
+        revision: &revision,
+    };
+    assert!(serde_json::to_vec(&load).unwrap().len() <= MAX_OPERATION_JSON);
+}
+
+#[test]
+fn the_open_link_allocates_within_its_price() {
+    let revision = "r".repeat(128);
+    let (value, requests) = observed(|| navigation(u32::MAX, &revision).unwrap());
+    assert!(requests.bytes <= navigation_bytes(&revision, &[], 1).unwrap());
+    value.validate("page action").unwrap();
+    match value {
+        Value::Link {
+            target: LinkTarget::DeferredPage { page },
+            ..
+        } => assert_eq!(page.load.request["section"], "file"),
+        other => panic!("{other:?}"),
+    }
 }
