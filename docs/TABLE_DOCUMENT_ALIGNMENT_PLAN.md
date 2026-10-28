@@ -83,7 +83,7 @@ Mock beside Parquet.
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
-| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) proposes D12–D18 | S6a–S6e (below) | Planned; awaiting the owner's decisions |
+| S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Accepted; S6a in progress |
 
 ## Per-format targets (S1 and S3)
 
@@ -98,9 +98,10 @@ holds its parts. A declared value keeps its declaration provenance.
 
 ## S6 plan: SQL metadata tables and scoped Preview
 
-> **Proposed 2026-10-28, not yet accepted.** D9 deferred S6 until S5 landed
-> and asked for each metadata table's retained-bytes audit first. This
-> section is that audit and the decisions it needs.
+> **Owner decision (2026-10-28):** D12–D18 below were accepted as
+> recommended, in one reply. D9 deferred S6 until S5 landed and asked for
+> each metadata table's retained-bytes audit first; this section is that
+> audit and the decisions it led to.
 
 ### Parquet, the reference
 
@@ -157,7 +158,7 @@ Open states no `query_columns` for Hudi.
      the same funded readers.
    - None carries a row's file to the encoder today.
 
-### Proposed decisions
+### Decisions
 
 | # | Decision | Recommended choice |
 | --- | --- | --- |
@@ -390,3 +391,4 @@ Open states no `query_columns` for Hudi.
   rows encoder that refuses scope and annotations, and readers that read the
   whole table. The [S6 plan](#s6-plan-sql-metadata-tables-and-scoped-preview)
   proposes D12–D18 and five PRs, awaiting the owner's decisions.
+- 2026-10-28: the owner accepted D12–D18 as recommended. S6a starts.
