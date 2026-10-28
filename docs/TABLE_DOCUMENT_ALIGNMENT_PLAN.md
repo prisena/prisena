@@ -82,7 +82,7 @@ Mock beside Parquet.
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
-| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: implemented |
+| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
 ## Per-format targets (S1 and S3)
@@ -281,3 +281,10 @@ holds its parts. A declared value keeps its declaration provenance.
   - The [footer ledger](../plugins/formats/hudi/native/FOOTER_INSPECTION.md)
     has the numbers. COW has Host and confined checks; the MOR rows gate reads
     footers too but needs the hudi-rs archive and was not run.
+- 2026-10-28: Hudi merged as #872, so S5 is complete: Delta, Iceberg, Paimon
+  and Hudi draw every held Parquet data file's footer through the one leaf.
+  - Still owed: the owner's native click-through of the four formats' footer
+    pages (`docs/LOCAL_ACCEPTANCE.md` lists the Paimon and Hudi walks), and
+    a run of the Hudi MOR rows gate, whose footer reads need the hudi-rs
+    archive.
+  - S6 (D9) was deferred until S5 landed. It is now the only open stage.
