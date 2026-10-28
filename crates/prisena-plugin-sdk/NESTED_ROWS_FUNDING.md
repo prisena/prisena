@@ -79,6 +79,7 @@ source-derived upper products; no opaque private struct is mirrored.
 | Cell truncation | prisena-query retention::truncate_cells: only top Utf8/Binary are rebuilt. Pure scan counts actual marks and post-truncation bytes (4096 Unicode characters /4096 binary bytes). Rebuilt values pay Vec growth from1024; offsets pay(len+1)*4; lazy validity bitmap aligned64; three Buffer controls, array Arc, ArrayData buffers Vec and16B reset-offset Vec. Nested values remain unchanged. |
 | Retainer | actual batch count B: RetainedRows batch/byte Vec histories, per-batch four columns Vec histories (wrapper iter.clone, offer clone, truncate columns, unchanged clone), and outer mark Vec plus actual marked index Vecs. Source buffer backings remain paid by their original owners. |
 | Display/header | arrow-schema datatype_display: recursively priced nested field strings, List name/metadata strings, Struct Vec<String>/join, Map field string, stable-sorted metadata pair Vec+sort temporary. Debug escaping <=6*raw UTF8 bytes; actual root Display outputs and two exact header clones; three DocumentRowsColumn Vecs; two JSON Vec growth histories, 20-digit numeric maxima, keys/punctuation, family label max8 (`temporal`). No Display during quote. |
+| Scope/annotations | `rows_annotation_funding`, shared with the flat invoice. Each of the two header builds clones the scope's crumbs and copies each annotation's Strings, kept values and kept targets' pages. Each kept target's request is rebuilt entry by entry (`document_support::header_target`), so no spare map capacity is copied. A rebuilt map is priced as the larger of a BTreeMap's nodes and twice an IndexMap's final table and entry vector, which covers its growth. Validation's id and target BTreeSets charge every node as internal, at most 1+(k−1)/5 nodes. Each target request's `serde_json::to_vec` starts at 128 bytes. JSON is the window's own serialized scope and annotations. Counts, unique ids and targets, exact values and request bounds are checked before pricing, without allocating. |
 | Failure | actual destination adapter bounds Arrow IO stringification to WriteZero (27B); Arrow IoError descriptor + longest retention prefix, plus bounded model subject and fixed AdapterFailure strings. CountingSink measurements cannot fail their destination. Original source errors are not transformed. |
 
 Let B be actual nonempty staged batches, M the largest actual batch rows, and
@@ -111,3 +112,14 @@ metadata/Display, typed empty, exact staging+one-less encoder W refusal,
 unsupported/mismatch/work caps, and destination failure. No native checked
 source/worker/source admission, Some pool or last-alias-zero result is claimed.
 The original Hudi fixtures are not copied, reserialized or regenerated.
+
+2026-10-28 (table-format alignment S6d): the quote admits a window's scope and
+annotations within the model's caps; an unavailable record still refuses. The
+temporary validation error's subject is priced at 64 bytes, above every
+subject the header can name. New cases assert a zero-allocation quote, measured
+requests within the invoice, and the scope and annotations' measured addition
+within their priced addition, so the rest of the invoice's margin hides no
+shortfall of theirs. They also check canonical frame identity and refusal of
+each fault past the caps without allocating. A target request that keeps room
+for 4096 entries is copied within its price. SDK 183/0 and 185/0 with all
+features; strict Clippy in both modes.

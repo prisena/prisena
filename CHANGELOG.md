@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Let funded Preview frames carry a scope and row annotations (table-format
+  alignment S6d, part one). Both funded Rows encoders now admit a window's
+  scope (what its rows are rows of) and its per-row annotations with their
+  page targets: the flat one Delta, Iceberg and Paimon use, and the nested
+  one Hudi uses. Both price them by their actual lengths and counts within
+  the model's caps. No Preview states them yet; Hudi's file-slice Preview
+  comes next. A Rows header now rebuilds each annotation target's request
+  instead of cloning it, so its copy never keeps a map's spare capacity. The
+  frames are unchanged.
+
 - Query a row-admitted Hudi table's capture as SQL, and complete its columns
   (table-format alignment S6c, ADR-0234). Beside `data`, a Hudi Query now
   registers `timeline`, `properties` and `files`: each active timeline

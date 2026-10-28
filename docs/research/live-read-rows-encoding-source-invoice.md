@@ -69,3 +69,14 @@ ledger's writer-family label does not require it.
 Independent source audit identified two missing named families, not an observed whole-invoice budget overflow. The nine-field flat schema has outer collect requests (4+8+16)*8=224B plus nine exact 8B inner vec![self] requests=72B: 296B exceeds the old outer-only 288B price. The added inner-only term is exact 72B in that case; no other schema family supplies credit. Each real byte-array finish's two add_buffer pushes also starts its own Vec<Buffer> (std minimum capacity4), now charged separately per rebuilt Utf8/Binary array using the existing vector growth function. Counts, supported types, operational limits, scope/payment API, and source authority are unchanged. The offset-reset request is explicitly proved covered by the original offset family above; no duplicate offset charge is added.
 
 Three new tests isolate the real nine-field flattening and two-push Buffer vector request histories, execute real repeated Utf8/Binary finishes, and check zero/finite/overflow and the offset-history inequality. They are UNCOMPILED_UNRUN source regressions. The previous iterator-lifetime repair remains intact. Actual execution and independent artifact/source qualification remain required.
+
+## Follow-up 2026-10-28: scope and annotations (S6d)
+
+Item 7's empty-scope rule no longer holds. The quote now admits a window's
+scope and annotations within the model's caps, priced by the shared
+`rows_annotation_funding` module that the nested invoice uses too. Its
+families are listed in the
+[nested guide](../../crates/prisena-plugin-sdk/NESTED_ROWS_FUNDING.md)'s
+Scope/annotations row. The header rebuilds each kept target's request rather
+than cloning it, so no spare map capacity is copied. An unavailable record
+still refuses.

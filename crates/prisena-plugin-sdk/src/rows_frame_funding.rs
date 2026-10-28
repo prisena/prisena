@@ -29,6 +29,7 @@ use crate::document_support::{
     ROWS_CELL_CHARACTERS, RowsWindow, encode_rows_frame_from_iter_to_writer,
 };
 use crate::query_funding::{FundingError, QueryWorkingOwner, working_control_bytes};
+use crate::rows_annotation_funding;
 
 /// The shared first profile's maximum flat columns. This is an admission
 /// condition, not a charge multiplied by an unrelated guessed allowance.
@@ -64,27 +65,27 @@ impl FlatRowsFrameQuote {
         self.working_bytes
     }
 }
-fn add(a: usize, b: usize) -> Result<usize, FundingError> {
+pub(crate) fn add(a: usize, b: usize) -> Result<usize, FundingError> {
     a.checked_add(b)
         .filter(|n| *n <= isize::MAX as usize)
         .ok_or(FundingError::Arithmetic)
 }
-fn mul(a: usize, b: usize) -> Result<usize, FundingError> {
+pub(crate) fn mul(a: usize, b: usize) -> Result<usize, FundingError> {
     a.checked_mul(b)
         .filter(|n| *n <= isize::MAX as usize)
         .ok_or(FundingError::Arithmetic)
 }
-fn sum<const N: usize>(values: [usize; N]) -> Result<usize, FundingError> {
+pub(crate) fn sum<const N: usize>(values: [usize; N]) -> Result<usize, FundingError> {
     values.into_iter().try_fold(0, add)
 }
-fn round(n: usize, alignment: usize) -> Result<usize, FundingError> {
+pub(crate) fn round(n: usize, alignment: usize) -> Result<usize, FundingError> {
     Ok(add(n, alignment - 1)? & !(alignment - 1))
 }
 /// Selected std Vec starts at min(8 bytes / 4 small elements / 1 large
 /// element), doubles, and has no remove/shrink in the named histories. Four
 /// times the final element bound covers the SUM of every requested backing,
 /// including the minimum allocation; this is stronger than a live peak bound.
-fn vector(n: usize, item: Layout) -> Result<usize, FundingError> {
+pub(crate) fn vector(n: usize, item: Layout) -> Result<usize, FundingError> {
     if n == 0 || item.size() == 0 {
         return Ok(0);
     }
@@ -97,7 +98,7 @@ fn vector(n: usize, item: Layout) -> Result<usize, FundingError> {
     };
     mul(mul(n.max(minimum), item.size())?, 4)
 }
-fn bytes(n: usize) -> Result<usize, FundingError> {
+pub(crate) fn bytes(n: usize) -> Result<usize, FundingError> {
     vector(n, Layout::new::<u8>())
 }
 fn arc(t: Layout) -> Result<usize, FundingError> {
@@ -159,8 +160,7 @@ fn validate(schema: &Schema, window: &RowsWindow<'_>) -> Result<(), FundingError
     }
     if schema.fields().len() > MAX_FLAT_ROWS_COLUMNS
         || !(1..=MAX_FLAT_ROWS as u64).contains(&window.limit)
-        || !window.scope.is_empty()
-        || !window.annotations.is_empty()
+        || !rows_annotation_funding::admitted(window)
         || window.unavailable.is_some()
         || window.total_columns < schema.fields().len() as u64
         || window.total.is_some_and(|total| window.offset > total)
@@ -357,6 +357,9 @@ fn headers(schema: &Schema, window: &RowsWindow<'_>) -> Result<usize, FundingErr
         }
     }
     clones = add(clones, mul(DOCUMENT_ROWS_SCHEMA_V1.len(), 2)?)?;
+    // Each of the two header builds copies the scope and the annotations and
+    // validates them; their JSON is counted below from the borrowed window.
+    clones = add(clones, rows_annotation_funding::models(window)?)?;
     // Each scalar has <=20 decimal bytes (bool<=5, null<=4). Each actual key
     // contributes quoted name+colon+comma; array/object punctuation is included
     // explicitly. JSON string escaping emits at most SIX bytes per input byte.
@@ -382,8 +385,9 @@ fn headers(schema: &Schema, window: &RowsWindow<'_>) -> Result<usize, FundingErr
         wire = add(wire, add(key.len(), 4 + 20)?)?;
     }
     wire = add(wire, mul(string_wire, 6)?)?;
+    wire = add(wire, rows_annotation_funding::wire(window)?)?;
     // Per column: three keys, quotes/braces/commas, plus per string item in
-    // notes/warnings. Scope and annotations are empty in this first profile.
+    // notes/warnings.
     wire = add(
         wire,
         mul(n, "name".len() + "type".len() + "typeFamily".len() + 32)?,
@@ -406,14 +410,16 @@ fn errors() -> Result<usize, FundingError> {
     sum([
         bytes(io)?,
         bytes(sum([prefix, "Io error: ".len(), io])?)?,
-        "rows window".len(), // temporary DocumentError if total contradicts actual rows
+        // A temporary DocumentError if the header fails its validation.
+        rows_annotation_funding::VALIDATION_SUBJECT_BYTES,
     ])
 }
 /// Price the existing RowRetainer/trim/default IPC implementation by source,
 /// without constructing Arrow data, cloning schema or allocating. The first
 /// profile is the whole source's flat Bool/I32/I64/F64/UTF8/Binary window, <=16 columns
-/// and <=100 rows; empty scope/annotations and no unavailable record. Arbitrary
-/// borrowed Arrow field/schema metadata is included by actual lengths/counts.
+/// and <=100 rows, with no unavailable record. Its scope and annotations, with
+/// their targets, are priced by their actual lengths and counts within the
+/// model's caps, as is arbitrary borrowed Arrow field/schema metadata.
 /// Notes/warnings retain the existing model limits and multiline semantics.
 /// This function neither admits an account nor grants row/source authority.
 pub fn flat_rows_frame_quote(

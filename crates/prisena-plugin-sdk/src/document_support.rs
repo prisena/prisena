@@ -22,12 +22,13 @@ use prisena_model::document::{
     Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentBytesRequestV1, DocumentBytesWindowV1,
     DocumentError, DocumentOutlineResultV1, DocumentOverviewV1, DocumentPageResultV1,
     DocumentQueryCatalogTableV1, DocumentQueryCatalogV1, DocumentQueryTableV1,
-    DocumentRowsAnnotation, DocumentRowsColumn, DocumentRowsHeaderV1, DocumentRowsRequestV1,
-    DocumentRowsUnavailable, InspectionDocumentV1, MAX_COLUMNS_HINT, MAX_LABEL_BYTES,
-    MAX_QUERY_CATALOG_COLUMNS, MAX_QUERY_CATALOG_HINT_BYTES, MAX_QUERY_CATALOG_TABLES,
-    MAX_QUERY_COLUMN_PATH_SEGMENTS, MAX_QUERY_TABLES, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS,
-    MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
-    QueryColumnPathV1, QueryRelationV1, valid_query_identifier,
+    DocumentRowsAnnotation, DocumentRowsAnnotationTarget, DocumentRowsColumn, DocumentRowsHeaderV1,
+    DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1, MAX_COLUMNS_HINT,
+    MAX_LABEL_BYTES, MAX_QUERY_CATALOG_COLUMNS, MAX_QUERY_CATALOG_HINT_BYTES,
+    MAX_QUERY_CATALOG_TABLES, MAX_QUERY_COLUMN_PATH_SEGMENTS, MAX_QUERY_TABLES,
+    MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
+    OperationRef, OutlineNode, Page, PageDescriptor, QueryColumnPathV1, QueryRelationV1,
+    valid_query_identifier,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -480,7 +481,7 @@ fn prepare_rows_frame(
                             .targets
                             .iter()
                             .filter(|target| values.contains(&Some(target.value)))
-                            .cloned()
+                            .map(header_target)
                             .collect(),
                     })
                     .ok_or_else(|| AdapterFailure::new("privateResult", "rows-annotations"))
@@ -519,6 +520,44 @@ fn prepare_rows_frame(
     }
     let header = header(&retained)?;
     Ok((header, retained, maximum))
+}
+
+/// A kept annotation target as the header states it. Its request is rebuilt
+/// entry by entry rather than cloned: a clone keeps whatever spare capacity
+/// the plugin's maps hold, which no quote can see, while a rebuilt map holds
+/// only the tables its entries need (`rows_annotation_funding` prices it so).
+fn header_target(target: &DocumentRowsAnnotationTarget) -> DocumentRowsAnnotationTarget {
+    let page = &target.page;
+    DocumentRowsAnnotationTarget {
+        value: target.value,
+        page: PageDescriptor {
+            id: page.id.clone(),
+            title: page.title.clone(),
+            icon: page.icon.clone(),
+            kind: page.kind.clone(),
+            breadcrumbs: page.breadcrumbs.clone(),
+            load: OperationRef {
+                function_id: page.load.function_id.clone(),
+                request: rebuilt(&page.load.request),
+            },
+        },
+    }
+}
+
+/// `value` with every map rebuilt by insertion, in its own order.
+pub(crate) fn rebuilt(value: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(rebuilt).collect()),
+        Value::Object(map) => {
+            let mut copy = serde_json::Map::new();
+            for (key, item) in map {
+                copy.insert(key.clone(), rebuilt(item));
+            }
+            Value::Object(copy)
+        }
+        scalar => scalar.clone(),
+    }
 }
 
 /// What an adapter's tests check a document's drawing against: every icon it

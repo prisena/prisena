@@ -6,6 +6,7 @@
 use crate::{
     document_support::{ROWS_CELL_CHARACTERS, RowsWindow, encode_rows_frame_from_iter_to_writer},
     query_funding::{FundingError, QueryWorkingOwner, working_control_bytes},
+    rows_annotation_funding,
 };
 use datafusion::arrow::{
     array::{
@@ -701,6 +702,9 @@ fn header(schema: &Schema, shape: &Shape, window: &RowsWindow<'_>) -> Result<usi
         mul(shape.display, 2)?,
         shape.display_temp,
         mul(DOCUMENT_ROWS_SCHEMA_V1.len(), 2)?,
+        // Each header build's copies of the scope and annotations, and its
+        // validation of them.
+        rows_annotation_funding::models(window)?,
     ])?;
     let mut text = sum([
         DOCUMENT_ROWS_SCHEMA_V1.len(),
@@ -744,11 +748,15 @@ fn header(schema: &Schema, shape: &Shape, window: &RowsWindow<'_>) -> Result<usi
         mul(text, 6)?,
         mul(n, "name".len() + "type".len() + "typeFamily".len() + 32)?,
         mul(window.notes.len() + window.warnings.len(), 3)?,
+        rows_annotation_funding::wire(window)?,
     ])?;
     add(models, mul(bytes(wire.max(128))?, 2)?)
 }
 /// Pure borrowing invoice for already staged nonempty batches. Schema/array
 /// preflight is bounded and allocates ZERO; no source grant follows from it.
+/// The window's scope and annotations, with their targets, are priced by
+/// their actual lengths and counts within the model's caps; an unavailable
+/// record refuses.
 pub fn staged_rows_frame_quote(
     schema: &Schema,
     batches: &[RecordBatch],
@@ -762,8 +770,7 @@ pub fn staged_rows_frame_quote(
         || schema.fields().len() > bounds.columns
         || batches.len() > MAX_ROWS_WINDOW as usize
         || !(1..=MAX_ROWS_WINDOW).contains(&window.limit)
-        || !window.scope.is_empty()
-        || !window.annotations.is_empty()
+        || !rows_annotation_funding::admitted(window)
         || window.unavailable.is_some()
         || window.total_columns < schema.fields().len() as u64
         || window.total.is_some_and(|n| window.offset > n)
@@ -845,7 +852,7 @@ pub fn staged_rows_frame_quote(
         retained,
         header(schema, &shape, window)?,
         errors,
-        "rows window".len(),
+        rows_annotation_funding::VALIDATION_SUBJECT_BYTES,
     ])?;
     Ok(RowsFrameQuote {
         scratch,
