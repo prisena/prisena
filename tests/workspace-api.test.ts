@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { inspectorApi, loadBrowserMockSeed } from "../src/api";
+import { inspectorApi, loadBrowserMockSeed, type ConnectionProjection } from "../src/api";
+import { cloneBrowserConnectionRegistry, replaceBrowserConnectionRegistry } from "../src/api/browserFixtures";
 import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
 import { mockOverview } from "./documentFixtures";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
@@ -331,7 +332,12 @@ describe("Workspace discovery browser adapter", () => {
       (candidate) => candidate.connectionId === createdConnection.connectionId,
     );
     expect(connection).toEqual({
-      ...settings,
+      displayName: settings.displayName,
+      presentationOrder: settings.presentationOrder,
+      credentialSource: settings.credentialSource,
+      access: { protocol: "s3", config: {
+        endpoint: settings.endpoint, addressing: settings.addressing, transport: settings.transport,
+      } },
       connectionId: createdConnection.connectionId,
       connectionRevision: createdConnection.connectionRevision,
       credentialBindingId: created.target.credentialBindingId,
@@ -373,9 +379,9 @@ describe("Workspace discovery browser adapter", () => {
         mountId: mountedRoot.mountId,
         connectionId: connection!.connectionId,
         displayName: "Warehouse",
-        bucket: "warehouse",
-        prefix: "tables/orders",
-        regionBinding: { kind: "connectionDefault" },
+        root: { protocol: "s3", config: {
+          bucket: "warehouse", prefix: "tables/orders", regionBinding: { kind: "connectionDefault" },
+        } },
       });
 
     await expect(inspectorApi.revokePreviousConnectionRevisions({
@@ -579,4 +585,48 @@ describe("Workspace discovery browser adapter", () => {
     const afterReopen = await activate(childCandidate.entryId, "focusOrOpen", "open-request-6");
     expect(afterReopen.kind).toBe("existing");
   });
+});
+
+test("restored HDFS settings cannot publish S3 mock success or request an AWS sheet", async () => {
+  const previous = cloneBrowserConnectionRegistry();
+  const connection: ConnectionProjection = {
+    connectionId: "connection.hdfs.consumer", connectionRevision: "revision.hdfs.consumer",
+    displayName: "HDFS", presentationOrder: 0, credentialBindingId: "binding.hdfs.consumer",
+    credentialSource: { kind: "vaultStatic" }, availability: "unchecked",
+    access: { protocol: "hdfs", config: {
+      schemaVersion: 1, realm: "EXAMPLE.COM", clientPrincipal: "viewer@EXAMPLE.COM",
+      kdcEndpoints: [{ host: "kdc.example", port: 88 }],
+      nameNode: { endpoint: { host: "nn.example", port: 8020 }, servicePrincipal: "nn/nn.example@EXAMPLE.COM" },
+      dataNodeMappings: [{ advertisedEndpoint: { host: "dn.example", port: 9866 },
+        connectEndpoint: { host: "dn.example", port: 9868 }, servicePrincipal: "dn/dn.example@EXAMPLE.COM" }],
+      protection: "aes256Sha2GssapiPrivacyV1",
+    } },
+  };
+  replaceBrowserConnectionRegistry({
+    ...previous, connections: [connection], mountedRoots: [{
+      mountId: "mount.hdfs.consumer", connectionId: connection.connectionId, displayName: "Data",
+      root: { protocol: "hdfs", config: { absolutePath: "/data" } },
+    }],
+  });
+  const request = {
+    connectionId: connection.connectionId, connectionRevision: connection.connectionRevision,
+    requestId: "request.hdfs.consumer", taskId: "task.hdfs.consumer",
+  };
+  try {
+    await expect(inspectorApi.checkConnection(request)).rejects.toThrow("HDFS operations are not implemented");
+    await expect(inspectorApi.openMountedRoot("mount.hdfs.consumer")).rejects.toThrow("HDFS operations are not implemented");
+    await expect(inspectorApi.discoverBuckets({ ...request, pageSize: 10 })).rejects.toThrow("HDFS operations are not implemented");
+    await expect(inspectorApi.resolveAwsBucketRegion({ ...request, bucket: "bucket" })).rejects.toThrow("HDFS operations are not implemented");
+    await expect(inspectorApi.checkMountedRoot({ ...request, mountId: "mount.hdfs.consumer" })).rejects.toThrow("HDFS operations are not implemented");
+    await expect(inspectorApi.applyConnectionMutation({
+      kind: "replaceConnectionAccess", expectedDocumentRevision: previous.documentRevision,
+      connectionId: connection.connectionId, expectedConnectionRevision: connection.connectionRevision,
+      endpoint: { kind: "awsRegional", region: "us-east-1" }, addressing: "pathStyle", transport: "httpsSystemTrust",
+      credential: { kind: "replace", source: { kind: "vaultStatic" } },
+    })).rejects.toThrow("HDFS operations are not implemented");
+    const current = await inspectorApi.getConnectionRegistry();
+    expect(current.status === "ready" && current.registry.connections[0]?.availability).toBe("unchecked");
+  } finally {
+    replaceBrowserConnectionRegistry(previous);
+  }
 });

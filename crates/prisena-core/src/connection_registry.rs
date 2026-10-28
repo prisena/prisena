@@ -13,9 +13,10 @@ use crate::application_preferences::{
     WorkerJobSetting,
 };
 use crate::application_settings::{
-    Addressing, ConnectionEndpoint, ConnectionRecord, CredentialBinding, CredentialSource,
-    MountedRootRecord, NativeSettings, PortablePreferenceSections, PortableSettingsError,
-    RegionBinding, SettingsApplyError, SettingsMutation, TransportSecurity,
+    Addressing, ConnectionAccessV1, ConnectionEndpoint, ConnectionRecord, CredentialBinding,
+    CredentialSource, MountedRootRecord, MountedRootScopeV1, NativeSettings,
+    PortablePreferenceSections, PortableSettingsError, RegionBinding, S3ConnectionAccessV1,
+    S3MountedRootV1, SettingsApplyError, SettingsMutation, TransportSecurity,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -101,9 +102,7 @@ pub struct ConnectionProjection {
     pub presentation_order: u32,
     #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_revision: String,
-    pub endpoint: ConnectionEndpoint,
-    pub addressing: Addressing,
-    pub transport: TransportSecurity,
+    pub access: ConnectionAccessV1,
     #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub credential_binding_id: String,
     pub credential_source: CredentialSource,
@@ -120,10 +119,7 @@ pub struct MountedRootProjection {
     pub connection_id: String,
     #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub display_name: String,
-    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
-    pub bucket: String,
-    pub prefix: String,
-    pub region_binding: RegionBinding,
+    pub root: MountedRootScopeV1,
 }
 
 /// Sanitized current-source availability. Restored records begin unchecked.
@@ -594,6 +590,8 @@ pub enum ConnectionAuthorityError {
     },
     UnknownConnection,
     UnknownMountedRoot,
+    /// Stored configuration is valid, but this operation is still S3-only.
+    UnsupportedProtocol,
     StaleConnectionRevision {
         expected: String,
         actual: String,
@@ -798,9 +796,7 @@ impl ConnectionAuthority {
                     mount_id: native_identity("mount")?,
                     connection_id: connection_id.clone(),
                     display_name: mounted.display_name,
-                    bucket: mounted.bucket,
-                    prefix: mounted.prefix,
-                    region_binding: mounted.region_binding,
+                    root: mounted.root,
                 });
             }
             connections.push(ConnectionRecord {
@@ -808,9 +804,7 @@ impl ConnectionAuthority {
                 display_name: desired.display_name,
                 presentation_order: desired.presentation_order,
                 connection_revision,
-                endpoint: desired.endpoint,
-                addressing: desired.addressing,
-                transport: desired.transport,
+                access: desired.access,
                 credential_binding: CredentialBinding {
                     binding_id,
                     source: CredentialSource::VaultStatic {},
@@ -918,9 +912,11 @@ impl ConnectionAuthority {
                             display_name,
                             presentation_order,
                             connection_revision: connection_revision.clone(),
-                            endpoint,
-                            addressing,
-                            transport,
+                            access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                                endpoint,
+                                addressing,
+                                transport,
+                            }),
                             credential_binding: CredentialBinding {
                                 binding_id: credential_binding_id.clone(),
                                 source,
@@ -966,6 +962,7 @@ impl ConnectionAuthority {
             } => {
                 let current = self.require_connection(&connection_id)?.clone();
                 ensure_connection_revision(&current, &expected_connection_revision)?;
+                require_s3_connection(&current)?;
                 let credential_binding = match credential {
                     CredentialChangeIntent::KeepCurrent => current.credential_binding.clone(),
                     CredentialChangeIntent::Replace(source) => {
@@ -987,9 +984,11 @@ impl ConnectionAuthority {
                         connection_id: connection_id.clone(),
                         expected_connection_revision,
                         connection_revision: candidate_revision,
-                        endpoint,
-                        addressing,
-                        transport,
+                        access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                            endpoint,
+                            addressing,
+                            transport,
+                        }),
                         credential_binding,
                     },
                 )?;
@@ -1038,7 +1037,7 @@ impl ConnectionAuthority {
                 prefix,
                 region_binding,
             } => {
-                self.require_connection(&connection_id)?;
+                require_s3_connection(self.require_connection(&connection_id)?)?;
                 let mount_id = native_identity("mount")?;
                 let receipt = self.settings.apply(
                     expected_document_revision,
@@ -1047,9 +1046,11 @@ impl ConnectionAuthority {
                             mount_id: mount_id.clone(),
                             connection_id: connection_id.clone(),
                             display_name,
-                            bucket,
-                            prefix,
-                            region_binding,
+                            root: MountedRootScopeV1::S3(S3MountedRootV1 {
+                                bucket,
+                                prefix,
+                                region_binding,
+                            }),
                         },
                     },
                 )?;
@@ -1069,15 +1070,20 @@ impl ConnectionAuthority {
                 prefix,
                 region_binding,
             } => {
-                let connection_id = self.require_mounted_root(&mount_id)?.connection_id.clone();
+                let mounted = self.require_mounted_root(&mount_id)?;
+                require_s3_root(mounted)?;
+                let connection_id = mounted.connection_id.clone();
+                require_s3_connection(self.require_connection(&connection_id)?)?;
                 let receipt = self.settings.apply(
                     expected_document_revision,
                     SettingsMutation::UpdateMountedRoot {
                         mount_id: mount_id.clone(),
                         display_name,
-                        bucket,
-                        prefix,
-                        region_binding,
+                        root: MountedRootScopeV1::S3(S3MountedRootV1 {
+                            bucket,
+                            prefix,
+                            region_binding,
+                        }),
                     },
                 )?;
                 Ok(applied(
@@ -1133,9 +1139,11 @@ impl ConnectionAuthority {
                         display_name,
                         presentation_order,
                         connection_revision: connection_revision.clone(),
-                        endpoint,
-                        addressing,
-                        transport,
+                        access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                            endpoint,
+                            addressing,
+                            transport,
+                        }),
                         credential_binding: CredentialBinding {
                             binding_id: credential_binding_id.clone(),
                             source: CredentialSource::VaultStatic {},
@@ -1164,15 +1172,18 @@ impl ConnectionAuthority {
             } => {
                 let current = self.require_connection(&connection_id)?;
                 ensure_connection_revision(current, &expected_connection_revision)?;
+                require_s3_connection(current)?;
                 let connection_revision = native_identity("revision")?;
                 let credential_binding_id = native_identity("binding")?;
                 let mutation = SettingsMutation::ReplaceConnectionAccess {
                     connection_id: connection_id.clone(),
                     expected_connection_revision,
                     connection_revision: connection_revision.clone(),
-                    endpoint,
-                    addressing,
-                    transport,
+                    access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                        endpoint,
+                        addressing,
+                        transport,
+                    }),
                     credential_binding: CredentialBinding {
                         binding_id: credential_binding_id.clone(),
                         source: CredentialSource::VaultStatic {},
@@ -1304,6 +1315,7 @@ impl ConnectionAuthority {
     ) -> Result<ConnectionCheckOutcome, ConnectionAuthorityError> {
         let connection = self.require_connection(connection_id)?;
         ensure_connection_revision(connection, connection_revision)?;
+        require_s3_connection(connection)?;
         let source = connection.credential_binding.source.clone();
         let binding_id = connection.credential_binding.binding_id.clone();
         let availability = match self.resolve_generation(&source, &binding_id).await {
@@ -1333,6 +1345,8 @@ impl ConnectionAuthority {
         if mounted_root.connection_id != connection.connection_id {
             return Err(ConnectionAuthorityError::UnknownMountedRoot);
         }
+        let s3_access = require_s3_connection(&connection)?.clone();
+        let s3_root = require_s3_root(&mounted_root)?.clone();
         let gate = self.revision_gate(&connection);
         if gate.revoked.load(Ordering::Acquire) {
             return Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
@@ -1346,17 +1360,17 @@ impl ConnectionAuthority {
                 _connection_id: connection.connection_id,
                 _display_name: connection.display_name,
                 _connection_revision: connection.connection_revision,
-                _endpoint: connection.endpoint,
-                _addressing: connection.addressing,
-                _transport: connection.transport,
+                _endpoint: s3_access.endpoint,
+                _addressing: s3_access.addressing,
+                _transport: s3_access.transport,
                 _credential_binding_id: connection.credential_binding.binding_id,
                 _credential_source: connection.credential_binding.source,
             },
             target: BoundTarget {
                 _mount_id: mounted_root.mount_id,
-                _bucket: mounted_root.bucket,
-                _prefix: mounted_root.prefix,
-                _region_binding: mounted_root.region_binding,
+                _bucket: s3_root.bucket,
+                _prefix: s3_root.prefix,
+                _region_binding: s3_root.region_binding,
             },
         })
     }
@@ -1374,6 +1388,8 @@ impl ConnectionAuthority {
         if mounted_root.connection_id != connection.connection_id {
             return Err(ConnectionAuthorityError::UnknownMountedRoot);
         }
+        let s3_access = require_s3_connection(&connection)?.clone();
+        let s3_root = require_s3_root(&mounted_root)?.clone();
         let generation =
             self.resolve_generation(
                 &connection.credential_binding.source,
@@ -1397,17 +1413,17 @@ impl ConnectionAuthority {
                 _connection_id: connection.connection_id,
                 _display_name: connection.display_name,
                 _connection_revision: connection.connection_revision,
-                _endpoint: connection.endpoint,
-                _addressing: connection.addressing,
-                _transport: connection.transport,
+                _endpoint: s3_access.endpoint,
+                _addressing: s3_access.addressing,
+                _transport: s3_access.transport,
                 _credential_binding_id: connection.credential_binding.binding_id,
                 _credential_source: connection.credential_binding.source,
             },
             _target: BoundTarget {
                 _mount_id: mounted_root.mount_id,
-                _bucket: mounted_root.bucket,
-                _prefix: mounted_root.prefix,
-                _region_binding: mounted_root.region_binding,
+                _bucket: s3_root.bucket,
+                _prefix: s3_root.prefix,
+                _region_binding: s3_root.region_binding,
             },
             _generation: generation,
             credential_now: Arc::clone(&self.credential_now),
@@ -1424,6 +1440,7 @@ impl ConnectionAuthority {
     ) -> Result<ConnectionDiscoveryLease, ConnectionAuthorityError> {
         let connection = self.require_connection(connection_id)?.clone();
         ensure_connection_revision(&connection, connection_revision)?;
+        let s3_access = require_s3_connection(&connection)?.clone();
         let generation =
             self.resolve_generation(
                 &connection.credential_binding.source,
@@ -1447,9 +1464,9 @@ impl ConnectionAuthority {
                 _connection_id: connection.connection_id,
                 _display_name: connection.display_name,
                 _connection_revision: connection.connection_revision,
-                _endpoint: connection.endpoint,
-                _addressing: connection.addressing,
-                _transport: connection.transport,
+                _endpoint: s3_access.endpoint,
+                _addressing: s3_access.addressing,
+                _transport: s3_access.transport,
                 _credential_binding_id: connection.credential_binding.binding_id,
                 _credential_source: connection.credential_binding.source,
             },
@@ -2424,9 +2441,7 @@ impl From<&ConnectionRecord> for ConnectionProjection {
             display_name: connection.display_name.clone(),
             presentation_order: connection.presentation_order,
             connection_revision: connection.connection_revision.clone(),
-            endpoint: connection.endpoint.clone(),
-            addressing: connection.addressing,
-            transport: connection.transport,
+            access: connection.access.clone(),
             credential_binding_id: connection.credential_binding.binding_id.clone(),
             credential_source: connection.credential_binding.source.clone(),
             availability: ConnectionAvailability::Unchecked,
@@ -2440,9 +2455,7 @@ impl From<&MountedRootRecord> for MountedRootProjection {
             mount_id: mounted_root.mount_id.clone(),
             connection_id: mounted_root.connection_id.clone(),
             display_name: mounted_root.display_name.clone(),
-            bucket: mounted_root.bucket.clone(),
-            prefix: mounted_root.prefix.clone(),
-            region_binding: mounted_root.region_binding.clone(),
+            root: mounted_root.root.clone(),
         }
     }
 }
@@ -2473,6 +2486,7 @@ impl fmt::Display for ConnectionAuthorityError {
             ),
             Self::UnknownConnection => formatter.write_str("unknown Connection"),
             Self::UnknownMountedRoot => formatter.write_str("unknown Mounted Root Specification"),
+            Self::UnsupportedProtocol => formatter.write_str("HDFS operations are not implemented"),
             Self::StaleConnectionRevision { expected, actual } => write!(
                 formatter,
                 "stale Connection Revision: expected {expected}, actual {actual}"
@@ -2514,6 +2528,7 @@ impl std::error::Error for ConnectionAuthorityError {
             Self::StaleDocumentRevision { .. }
             | Self::UnknownConnection
             | Self::UnknownMountedRoot
+            | Self::UnsupportedProtocol
             | Self::StaleConnectionRevision { .. }
             | Self::CredentialResolutionUnavailable { .. }
             | Self::InvalidSessionAccessIntent
@@ -2570,6 +2585,21 @@ fn applied(
         changed: receipt.changed(),
         target,
     })
+}
+
+fn require_s3_connection(
+    connection: &ConnectionRecord,
+) -> Result<&S3ConnectionAccessV1, ConnectionAuthorityError> {
+    connection
+        .access
+        .s3()
+        .ok_or(ConnectionAuthorityError::UnsupportedProtocol)
+}
+
+fn require_s3_root(root: &MountedRootRecord) -> Result<&S3MountedRootV1, ConnectionAuthorityError> {
+    root.root
+        .s3()
+        .ok_or(ConnectionAuthorityError::UnsupportedProtocol)
 }
 
 #[cfg(test)]
@@ -2704,9 +2734,11 @@ mod tests {
                         display_name: "Source".to_owned(),
                         presentation_order: 0,
                         connection_revision: "revision.source.1".to_owned(),
-                        endpoint: test_custom_endpoint(),
-                        addressing: Addressing::PathStyle,
-                        transport: TransportSecurity::HttpCleartext,
+                        access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                            endpoint: test_custom_endpoint(),
+                            addressing: Addressing::PathStyle,
+                            transport: TransportSecurity::HttpCleartext,
+                        }),
                         credential_binding: CredentialBinding {
                             binding_id: "binding.source.1".to_owned(),
                             source,
@@ -3152,9 +3184,11 @@ mod tests {
                         mount_id: "mount.source".to_owned(),
                         connection_id: "connection.source".to_owned(),
                         display_name: "Warehouse".to_owned(),
-                        bucket: "warehouse".to_owned(),
-                        prefix: "tables".to_owned(),
-                        region_binding: RegionBinding::ConnectionDefault,
+                        root: MountedRootScopeV1::S3(S3MountedRootV1 {
+                            bucket: "warehouse".to_owned(),
+                            prefix: "tables".to_owned(),
+                            region_binding: RegionBinding::ConnectionDefault,
+                        }),
                     },
                 },
             )
@@ -3740,7 +3774,7 @@ mod tests {
     }
 
     #[test]
-    fn high_refresh_rate_round_trips_in_portable_v4_without_runtime_state() {
+    fn high_refresh_rate_round_trips_in_portable_v5_without_runtime_state() {
         let source_directory = tempfile::tempdir().unwrap();
         let mut source = first_run_authority(source_directory.path());
         source
@@ -3752,7 +3786,7 @@ mod tests {
             .unwrap();
         let portable = source.export_portable_settings().unwrap();
         let serialized: serde_json::Value = serde_json::from_slice(&portable).unwrap();
-        assert_eq!(serialized["schemaVersion"], 4);
+        assert_eq!(serialized["schemaVersion"], 5);
         assert_eq!(
             serialized["appearance"],
             serde_json::json!({"highRefreshRate": true})

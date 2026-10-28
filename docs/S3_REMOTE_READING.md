@@ -1,6 +1,7 @@
 # Connection-based S3-compatible remote reading
 
-This is the current remote authority and data-access contract as of 2026-09-26.
+This is the current remote authority and data-access contract, with the durable
+settings envelope updated on 2026-10-28.
 The supported product remains **local Parquet**. Remote Connections, discovery
 and guarded Worker readers are implemented development paths; other formats
 require explicit development builds. Remote release, broader provider behavior
@@ -8,8 +9,8 @@ and distribution are not accepted by the local Parquet SDK work.
 
 Current credentials are `vaultStatic` and `anonymous`, governed by
 [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
-and [Credential Vault](CREDENTIAL_VAULT.md). Local settings are V5 and portable
-settings are V4. Historical Keychain/environment/profile contracts, the original
+and [Credential Vault](CREDENTIAL_VAULT.md). Local settings are V6 and portable
+settings are V5. Historical Keychain/environment/profile contracts, the original
 core-owned transport, implementation phases and dated Silo/native reports are
 preserved in the [pre-consolidation archive](research/s3-remote-reading-pre-contract-consolidation-20260926.md).
 They are not proof of the present vault-plus-Worker composition.
@@ -52,7 +53,7 @@ owner Window / React Workbench
 
 | Owner | Responsibility |
 | --- | --- |
-| `prisena-core::application_settings` | V5 non-secret records, strict validation, durable OCC/mirrors, migration/recovery and portable V4 exchange. |
+| `prisena-core::application_settings` | V6 protocol-qualified non-secret records, strict validation, durable OCC/mirrors, migration/recovery and portable V5 exchange. |
 | `prisena-core::connection_registry` | Connection/Mount identity, current and retained Revisions, vault Binding lifecycle, leases, staging/compensation, revocation and cleanup/deletion obligations. |
 | `prisena-credential-vault` + Tauri native adapter | Encrypted records, process-wide protection and native secret/setup/unlock sheets. Neither plaintext nor master key enters WebView state. |
 | `prisena-core::remote_discovery` | Engine-free signed bucket discovery, region resolution, Mounted Root check and bounded directory/recognition listings. It reads no object bodies and holds no range cache. |
@@ -71,57 +72,111 @@ source checks are not an OS sandbox.
 
 ## Durable Connection and Mount records
 
-[Application Settings](APPLICATION_SETTINGS.md) owns local V5 storage and
-portable V4 migration/commit rules. The local discriminator is
+[Application Settings](APPLICATION_SETTINGS.md) owns local V6 storage and
+portable V5 migration/commit rules. The local discriminator is
 `prisena.application-settings`; every full object rejects unknown fields. This
-representative current document fixes credential and tombstone field spelling:
+current document uses the non-secret Rust migration fixture after its explicit
+rename commit. Binding IDs are metadata, not credential material:
 
 ```json
 {
   "format": "prisena.application-settings",
-  "schemaVersion": 5,
-  "documentRevision": 30,
+  "schemaVersion": 6,
+  "documentRevision": 8,
   "connections": [
     {
-      "connectionId": "connection.analytics",
-      "displayName": "Analytics",
-      "presentationOrder": 0,
-      "connectionRevision": "revision.analytics.1",
-      "endpoint": {
-        "kind": "custom",
-        "baseUrl": "https://storage.example.test",
-        "signingRegion": "us-east-1",
-        "defaultBucketRegion": "us-east-1"
-      },
-      "addressing": "pathStyle",
-      "transport": "httpsSystemTrust",
+      "connectionId": "connection.keep",
+      "displayName": "Renamed",
+      "presentationOrder": 11,
+      "connectionRevision": "revision.keep",
       "credentialBinding": {
-        "bindingId": "binding.analytics.1",
-        "source": { "kind": "vaultStatic" }
+        "bindingId": "binding.keep",
+        "source": {
+          "kind": "vaultStatic"
+        }
+      },
+      "access": {
+        "protocol": "s3",
+        "config": {
+          "endpoint": {
+            "kind": "custom",
+            "baseUrl": "https://storage.example",
+            "signingRegion": "us-east-1",
+            "defaultBucketRegion": "us-east-1"
+          },
+          "addressing": "pathStyle",
+          "transport": "httpsSystemTrust"
+        }
       }
     }
   ],
   "mountedRoots": [
     {
-      "mountId": "mount.analytics.warehouse",
-      "connectionId": "connection.analytics",
-      "displayName": "Warehouse",
-      "bucket": "warehouse",
-      "prefix": "data/orders",
-      "regionBinding": { "kind": "connectionDefault" }
+      "mountId": "mount.keep",
+      "connectionId": "connection.keep",
+      "displayName": "Orders",
+      "root": {
+        "protocol": "s3",
+        "config": {
+          "bucket": "warehouse",
+          "prefix": "tables/orders",
+          "regionBinding": {
+            "kind": "connectionDefault"
+          }
+        }
+      }
     }
   ],
-  "connectionDeletionTombstones": [],
-  "credentialCleanupTombstones": []
+  "connectionDeletionTombstones": [
+    {
+      "connectionId": "connection.deleted"
+    }
+  ],
+  "credentialCleanupTombstones": [
+    {
+      "connectionId": "connection.keep",
+      "vaultBindingId": "binding.old"
+    },
+    {
+      "connectionId": "connection.deleted",
+      "vaultBindingId": "binding.deleted"
+    }
+  ],
+  "appearance": {
+    "mode": "dark"
+  },
+  "queryEngine": {
+    "executorThreads": 2
+  },
+  "openBudget": {
+    "openDeadlineSeconds": 30
+  },
+  "evidence": {
+    "windowRows": 123
+  },
+  "workerJobs": {
+    "openConcurrency": 2
+  },
+  "pluginDefaults": {
+    "parquet": "parquet"
+  }
 }
 ```
 
-The other current union forms are
+These fields describe the S3 variant. The other S3 endpoint, credential-source
+and region-binding forms are
 `{"kind":"awsRegional","region":"us-east-1"}`,
 `{"kind":"anonymous"}` and `{"kind":"fixed","region":"us-west-2"}`.
 Addressing is `pathStyle` or `virtualHostedStyle`; transport is
 `httpsSystemTrust` or explicitly warned `httpCleartext`. Vault material is stored
 separately, keyed by the opaque Binding, not embedded in this document.
+
+Local V5 S3 records are wrapped into `access`/`root` without changing their
+existing IDs, Binding, fields, preferences or tombstones; startup does not
+rewrite the mirror. HDFS has a separate validated variant described in
+[HDFS Connections](HDFS_CONNECTIONS.md). Stored HDFS stays unchecked and current
+access commands refuse it before AWS credentials or S3 operations. No HDFS
+endpoint, path or protection policy enters this S3 transport.
 
 Validation precedes snapshot publication:
 
@@ -231,7 +286,7 @@ operations resolve it only from committed native identities.
 | `resolve_aws_bucket_region` | AWS Regional Connection plus validated bucket; bounded HeadBucket region evidence without following redirects or claiming bucket access. Only a validated fixed region is later persisted. |
 | `check_mounted_root` | Exact committed Mount and current Connection Revision; reports the selected bucket check, not object/prefix readability. |
 | `open_mounted_root` | Mount ID and focus/new-Window intent only; native code resolves authority and path ownership. |
-| `export_connection_settings` / `import_connection_settings` | Native-picker-owned credential-free portable V4 exchange; expected revision, fresh local identities and later credential binding. |
+| `export_connection_settings` / `import_connection_settings` | Native-picker-owned credential-free portable V5 exchange; expected revision, fresh local identities and later credential binding. |
 | `recover_connection_registry` / `reset_application_settings` | Explicit typed actions, no renderer-selected storage path or silent reset. |
 
 Each owning Window has zero or one local or remote path. Opening an already-owned

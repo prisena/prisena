@@ -15,6 +15,16 @@ interfaces are still experimental.
   Hudi's larger footer profile, pays every request from its own original P,
   and refuses a changed file or Required member as `sourceChanged`.
 
+- Store protocol-qualified Connection access and mounted roots in local V6 /
+  portable V5 settings. Legacy S3 migration preserves IDs, vault Bindings,
+  preferences and cleanup obligations without rewriting settings at startup;
+  portable import still creates fresh local identities and requires native
+  credential re-entry. Restored HDFS metadata shows its unchecked protocol
+  summary, while access refuses before AWS credential or S3 work. HDFS editing,
+  keytab input, authentication Check, browsing and application Parquet access
+  remain unavailable. The scoped native migration/display and local Parquet
+  regression are recorded in `docs/research/hdfs-settings-migration-verification-20261028.md`.
+
 - Keep a page's reads inside its pane. Wrapped under the page's name, a row
   of reads wider than the bar ran past the pane's edge, because every button
   takes the widest label's width and the row never shrank: a Paimon data

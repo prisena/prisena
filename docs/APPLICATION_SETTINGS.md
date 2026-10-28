@@ -1,7 +1,7 @@
 # Application Settings contract
 
-This is the current non-secret settings contract as of 2026-09-26. The native
-writer uses local schema **V5** and portable schema **V4**. Settings ownership,
+This is the current non-secret settings contract as of 2026-10-28. The native
+writer uses local schema **V6** and portable schema **V5**. Settings ownership,
 validation, commit and effect timing are implemented; the native full engine-option
 inventory remains unavailable, as distinguished below. Historical schema-v2/v3
 execution steps, window acceptance and the earlier plan are preserved in the
@@ -15,17 +15,23 @@ owns engine-specific handoff; the current [plugin guide](PLUGINS.md), under
 plugin-default resolution. [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
 replaces legacy credential sources while preserving non-secret configuration.
 
-## Planned HDFS settings extension
+## Implemented protocol-qualified settings
 
 [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
-and [HDFS Connections](HDFS_CONNECTIONS.md) select explicit protocol-qualified
-Connection/mount variants and versioned migration beside preserved S3 data.
-Current settings remain the implemented S3 versions described below; no HDFS
-variant/migration or keytab importer is implemented by that decision. Local
-restore preserves valid vault Bindings; portable import requires native
-credential re-entry. Neither restore nor import starts remote access. Coordinate
-planned next version numbers before implementation if another change allocates
-them first; never reinterpret existing S3 fields or reset future documents.
+and [HDFS Connections](HDFS_CONNECTIONS.md) now have a non-secret settings slice.
+Each Connection has an `access` value and each Mount has a `root` value. Both
+closed unions carry explicit `protocol` (`s3` or `hdfs`) and `config` fields. S3 keeps its
+endpoint/addressing/transport and bucket/prefix/region fields inside its own
+variant. HDFS uses validated explicit realm/principal/endpoint mappings and a
+literal absolute path; no S3 field is reinterpreted as an HDFS path.
+
+Local V5 and portable V4 S3 data migrate structurally to these variants. Local
+restore preserves valid vault Bindings; portable import mints fresh local
+identities and requires native credential re-entry. Neither starts remote access.
+Stored HDFS projects `unchecked`; current access commands refuse it before AWS
+credential acquisition or S3 operations. There is no HDFS editor, native keytab
+entry, authentication Check, directory browser or application Parquet reader yet.
+This settings implementation creates no new native acceptance claim.
 
 ## Scope, domains and timing
 
@@ -286,8 +292,9 @@ usage, operation class/permits, mixed Job sizes and the other admission limits;
 64 MiB / 8 MiB does not promise eight concurrent Queries.
 
 Missing resource keys in older local/portable documents resolve to null without
-writing a migration; committing null removes their override. Local V5/portable
-V4 remain unchanged. The verified Worker Job catalog and build identity change;
+writing a migration; committing null removes their override. Those resource keys
+did not change the then-current local V5/portable V4 envelope. Current V6/V5
+protocol wrapping preserves their values. The Worker Job catalog and build identity change;
 new/old Worker declarations do not interoperate merely because keys default.
 
 ## Whole-plugin default
@@ -321,17 +328,20 @@ that format's compiled plugins, and its capability matrix shows Open, Metadata
 Preview, Data Preview, Query and Generate for each; absent capability controls
 stay explained.
 
-## Local V5 document and storage
+## Local V6 document and storage
 
 `prisena-core::application_settings::NativeSettings` owns the strict JSON document
 in the application-config directory. Its envelope is `prisena.application-settings`
-with `schemaVersion: 5`, monotonic `documentRevision`, `connections`,
+with `schemaVersion: 6`, monotonic `documentRevision`, `connections`,
 `mountedRoots`, `connectionDeletionTombstones`, `credentialCleanupTombstones`
 and optional `appearance`, `queryEngine`, `openBudget`, `evidence`, `workerJobs`
 and `pluginDefaults` sections. Objects reject unknown fields, except
 `pluginDefaults`, a map keyed by format identity. Connection/Mount
 field grammars and tombstone referential constraints are specified in
-[S3 remote reading](S3_REMOTE_READING.md#durable-connection-and-mount-records).
+[S3 remote reading](S3_REMOTE_READING.md#durable-connection-and-mount-records)
+and [HDFS Connections](HDFS_CONNECTIONS.md#configuration-and-durable-identity).
+The common Connection IDs/Revisions/Binding and Mount IDs stay outside the
+protocol-specific `access`/`root` config. A Mount must use its Connection's protocol.
 
 The document has an 8 MiB serialized bound, at most 256 Connections, 32 Mounts per
 Connection, 1024 total Mounts and 256 combined tombstones. Native storage owns:
@@ -347,7 +357,7 @@ Connection, 1024 total Mounts and 256 combined tombstones. Native storage owns:
   recovery-required and commit-indeterminate states.
 
 Two absent mirrors mean first run. A readable supported older schema is migrated
-in memory; V5 is written at the next durable mutation, not automatically on read.
+in memory; V6 is written at the next durable mutation, not automatically on read.
 Recovery preserves the selected revision, verifies that the primary identity has
 not changed, quarantines an unreadable primary and restores the verified backup.
 An indeterminate post-commit failure freezes later writes and remote authority
@@ -359,27 +369,30 @@ per-domain reset is one typed mutation. Explicit whole-document reset uses
 ConnectionAuthority's replacement/revocation/tombstone workflow, not deletion of
 files or uncoordinated credential destruction.
 
-## Migration and portable V4 exchange
+## Migration and portable V5 exchange
 
 | Read schema | Current migration behavior |
 | --- | --- |
-| Local V1 | Validate its strict registry-only shape, add preference sections through V2 and Worker Job fields through V3, then apply legacy-credential retirement into V5. |
+| Local V1 | Validate its strict registry-only shape, add preference sections through V2 and Worker Job fields through V3, retain the existing legacy-credential retirement and wrap S3 records into V6. |
 | Local V2/V3 | Preserve non-secret configuration and preferences; convert retired credential sources through the vault migration. |
-| Local V4 | Vault/anonymous records and cleanup obligations migrate to V5 with their IDs/settings preserved. The explicit legacy debug-V4 shape instead takes the legacy-credential path while preserving its plugin default. |
-| Local V5 | Read the current strict shape. |
+| Local V4 | Preserve vault/anonymous records, IDs, Bindings, preferences and cleanup obligations while wrapping S3 access/roots into V6. The explicit legacy debug-V4 shape retains its legacy-credential path and plugin default. |
+| Local V5 | Wrap the strict flat S3 records into V6; preserve every ID, existing Binding, preference section and tombstone. Do not rerun credential retirement. |
+| Local V6 | Read the current strict protocol-qualified shape. |
 | Future/invalid local schema | Preserve bytes and report unsupported/damaged state. Never reinterpret as an older document. |
-| Portable V1–V3 | Validate and add the newer optional preference sections through portable V4. |
-| Portable V4 | Read the current credential-free desired configuration. |
+| Portable V1–V3 | Validate, retain the existing preference migration, and wrap S3 access/roots into portable V5. |
+| Portable V4 | Structurally wrap flat S3 access/roots into V5, preserving desired configuration and preferences. |
+| Portable V5 | Read current credential-free desired configuration; validate each Mount's protocol against its Connection. |
 
-Legacy Keychain/environment/profile Connections retain their non-secret settings
+The pre-vault legacy Keychain/environment/profile Connections retain their non-secret settings
 but receive new missing vault Bindings and require credential re-entry. Anonymous
 remains anonymous. Old references and bounds are validated before retiring their
 old cleanup/deletion obligations. Migration never reads, transfers or deletes
 actual Keychain items or external AWS files. This is deliberately not a
 byte-for-byte credential-record migration. [Credential Vault](CREDENTIAL_VAULT.md)
 owns the replacement backend and its independent protection/recovery behavior.
+The new structural V5-to-V6 migration leaves valid local vault Bindings intact.
 
-Portable export uses `prisena.portable-connection-settings`, `schemaVersion: 4`.
+Portable export uses `prisena.portable-connection-settings`, `schemaVersion: 5`.
 It includes non-secret desired Connection/Mount configuration and preference
 sections, but excludes local IDs/Revisions, credential sources/Bindings,
 tombstones and every secret/runtime identity. Import is an atomic desired-state
@@ -475,8 +488,8 @@ single-window broadcast is not native persistence or cross-Window evidence.
 ## Validation, acceptance and rollback
 
 Required automated coverage includes strict current/legacy/future documents,
-real V1 migration, legacy credential retirement, V4→V5 preservation, portable
-V1–V4 exchange, default/reset rules, OCC conflicts, mirror failure/recovery,
+real V1 migration, legacy credential retirement, V4/V5→V6 preservation, portable
+V1–V5 exchange, protocol/root coherence, default/reset rules, OCC conflicts, mirror failure/recovery,
 Connection/Mount/tombstone limits, every Worker setting boundary and cross-field
 constraint, a saved Run Evidence pair the current constraint refuses,
 per-producer acknowledgements and drain-down, frozen Job/call/Run

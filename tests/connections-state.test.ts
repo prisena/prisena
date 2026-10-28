@@ -24,9 +24,10 @@ function connection(
     connectionRevision,
     displayName: connectionId,
     presentationOrder: 0,
-    endpoint: { kind: "awsRegional", region: "us-east-1" },
-    addressing: "virtualHostedStyle",
-    transport: "httpsSystemTrust",
+    access: { protocol: "s3", config: {
+      endpoint: { kind: "awsRegional", region: "us-east-1" },
+      addressing: "virtualHostedStyle", transport: "httpsSystemTrust",
+    } },
     credentialBindingId: `${connectionId}-binding`,
     credentialSource: { kind: "vaultStatic" },
     availability: "unchecked",
@@ -38,10 +39,10 @@ function mount(mountId: string, connectionId: string): MountedRootProjection {
     mountId,
     connectionId,
     displayName: mountId,
-    bucket: "bucket",
-    prefix: "",
-    regionBinding: { kind: "connectionDefault" },
-  } as MountedRootProjection;
+    root: { protocol: "s3", config: {
+      bucket: "bucket", prefix: "", regionBinding: { kind: "connectionDefault" },
+    } },
+  };
 }
 
 function snapshot(

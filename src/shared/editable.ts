@@ -6,11 +6,11 @@
  * Browser Mock's in-memory registry, a test fixture — edits one, and says so
  * with this type.
  */
-export type Editable<T> = T extends readonly (infer Item)[]
-  ? Editable<Item>[]
-  : T extends object
-    ? { -readonly [Key in keyof T]: Editable<T[Key]> }
-    : T;
+// A homomorphic mapped type retains tuple positions and nonempty/rest bounds.
+// Rebuilding an array from its element union would erase those wire constraints.
+export type Editable<T> = T extends object
+  ? { -readonly [Key in keyof T]: Editable<T[Key]> }
+  : T;
 
 /** A deep copy of a value its caller now owns and may edit. */
 export function editableCopy<T>(value: T): Editable<T> {

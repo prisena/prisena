@@ -29,9 +29,22 @@ The full feature matrix passes by explicit 4d6/0bf source composition; final
 PR review/publication remains pending. Dated source checkpoints
 below retain their original uncompiled/metadata-only status as history.
 
-## Planned HDFS source and Reader role
+## HDFS settings and planned source/Reader role
 
 [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source.
+
+The implemented settings layer uses local V6 / portable V5. `application_settings`
+owns strict versioned records and read-only legacy S3 wrapping; `hdfs_settings`
+adapts immutable validated HDFS values to serde/schema. Connection `access` and
+Mount `root` are closed protocol/config unions. Common IDs, original local
+Bindings, six preference sections and tombstones survive the structural migration;
+portable import mints fresh local identities without acquiring credentials.
+`connection_registry` projects saved HDFS unchecked and refuses it at S3 Check/
+lease/Session/discovery entry points. Native preflight refuses it before the
+AWS credential sheet or S3 transport. The UI exposes its non-secret summary;
+HDFS editor/keytab/authentication Check/directory/Parquet access is not enabled.
+Existing S3 private lease/material and Worker source wire remain S3-specific.
+See [Application Settings](APPLICATION_SETTINGS.md) and [HDFS Connections](HDFS_CONNECTIONS.md).
 
 [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md)
 and [HDFS remote reading](HDFS_REMOTE_READING.md) retain ordinary closed-file
@@ -63,8 +76,8 @@ and final-control drain/fences, native owner retirement, Host-confirmed Reader
 exit/reap and copy cleanup, and a correlated Host receipt before publication.
 Returned values stay paid after reap; source quiescence, last-value release
 and account-zero remain separate. Role/Host acquisition, source/GSS,
-Connection/native flows and integration acceptance remain open; no new Format
-Plugin, second sidecar package, root dependency or current capability follows.
+Native keytab/access flows and integration acceptance remain open. These planned
+role contracts add no Format Plugin, second sidecar or working HDFS reader.
 
 ## Composition and ownership
 

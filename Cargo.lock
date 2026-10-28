@@ -5296,6 +5296,7 @@ dependencies = [
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
+ "prisena-hdfs-contract",
  "prisena-model",
  "quick-xml 0.39.4",
  "reqsign-aws-core",

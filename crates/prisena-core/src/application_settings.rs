@@ -5,8 +5,9 @@
 //! Connection, Mount, and tombstone records together with its typed preference
 //! sections. Typed Connection, Mount, cleanup, and preference mutations use one
 //! optimistic-concurrency and atomic current-mirror commit boundary. A V1
-//! document migrates through V2/V3/V4 to V5 on read. Non-secret configuration
-//! survives while legacy credentials are retired; V5 is written at the next commit.
+//! document migrates through its legacy versions to V6 on read. Non-secret
+//! configuration survives while legacy credentials are retired; V6 is written
+//! at the next explicit commit.
 
 use crate::application_preferences::{
     AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, EvidenceSection,
@@ -14,6 +15,7 @@ use crate::application_preferences::{
     PluginDefaultsSection, PreferenceValidationError, QueryEngineSection, QueryEngineSetting,
     SettingsDomain, WorkerJobSetting, WorkerJobsSection,
 };
+use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,13 +35,14 @@ const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
 pub const PORTABLE_SETTINGS_MAX_BYTES: u64 = MAX_SETTINGS_BYTES;
 const SETTINGS_FORMAT: &str = "prisena.application-settings";
-const CURRENT_SCHEMA_VERSION: u64 = 5;
+const CURRENT_SCHEMA_VERSION: u64 = 6;
+const V5_SCHEMA_VERSION: u64 = 5;
 const V4_SCHEMA_VERSION: u64 = 4;
 const V3_SCHEMA_VERSION: u64 = 3;
 const V2_SCHEMA_VERSION: u64 = 2;
 const LEGACY_SCHEMA_VERSION: u64 = 1;
 const PORTABLE_SETTINGS_FORMAT: &str = "prisena.portable-connection-settings";
-const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 4;
+const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 5;
 const MAX_CONNECTIONS: usize = 256;
 const MAX_MOUNTS_PER_CONNECTION: usize = 32;
 const MAX_MOUNTED_ROOTS: usize = 1_024;
@@ -123,9 +126,7 @@ pub enum SettingsMutation {
         connection_id: String,
         expected_connection_revision: String,
         connection_revision: String,
-        endpoint: ConnectionEndpoint,
-        addressing: Addressing,
-        transport: TransportSecurity,
+        access: ConnectionAccessV1,
         credential_binding: CredentialBinding,
     },
     /// Removes one Connection and all of its Mounted Root Specifications.
@@ -139,9 +140,7 @@ pub enum SettingsMutation {
     UpdateMountedRoot {
         mount_id: String,
         display_name: String,
-        bucket: String,
-        prefix: String,
-        region_binding: RegionBinding,
+        root: MountedRootScopeV1,
     },
     /// Removes discovery configuration without touching a Connection or Session.
     ForgetMountedRoot { mount_id: String },
@@ -268,7 +267,7 @@ struct SettingsDocumentV1 {
     schema_version: u64,
     document_revision: u64,
     connections: Vec<LegacyConnectionRecord>,
-    mounted_roots: Vec<MountedRootRecord>,
+    mounted_roots: Vec<MountedRootRecordV5>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
 }
@@ -283,7 +282,7 @@ struct SettingsDocumentV2 {
     schema_version: u64,
     document_revision: u64,
     connections: Vec<LegacyConnectionRecord>,
-    mounted_roots: Vec<MountedRootRecord>,
+    mounted_roots: Vec<MountedRootRecordV5>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -304,7 +303,7 @@ struct SettingsDocumentV3 {
     schema_version: u64,
     document_revision: u64,
     connections: Vec<LegacyConnectionRecord>,
-    mounted_roots: Vec<MountedRootRecord>,
+    mounted_roots: Vec<MountedRootRecordV5>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -326,8 +325,8 @@ struct SettingsDocumentV4 {
     format: String,
     schema_version: u64,
     document_revision: u64,
-    connections: Vec<ConnectionRecord>,
-    mounted_roots: Vec<MountedRootRecord>,
+    connections: Vec<ConnectionRecordV5>,
+    mounted_roots: Vec<MountedRootRecordV5>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV4>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -344,10 +343,10 @@ struct SettingsDocumentV4 {
     plugin_defaults: Option<PluginDefaultsSection>,
 }
 
-/// V5 commits the whole-plugin default after the vault migration of V4.
+/// V6 stores protocol-qualified access/root records after the V5 plugin default.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SettingsDocumentV5 {
+struct SettingsDocumentV6 {
     format: String,
     schema_version: u64,
     document_revision: u64,
@@ -377,7 +376,7 @@ struct SettingsDocumentV4Legacy {
     schema_version: u64,
     document_revision: u64,
     connections: Vec<LegacyConnectionRecord>,
-    mounted_roots: Vec<MountedRootRecord>,
+    mounted_roots: Vec<MountedRootRecordV5>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
     #[serde(default)]
@@ -473,7 +472,7 @@ struct LegacyCredentialCleanupTombstone {
 }
 
 impl SettingsDocumentV3 {
-    fn migrate(self) -> io::Result<Option<SettingsDocumentV5>> {
+    fn migrate(self) -> io::Result<Option<SettingsDocumentV6>> {
         if self.schema_version != V3_SCHEMA_VERSION {
             return Ok(None);
         }
@@ -495,21 +494,27 @@ impl SettingsDocumentV3 {
                 display_name: connection.display_name,
                 presentation_order: connection.presentation_order,
                 connection_revision: connection.connection_revision,
-                endpoint: connection.endpoint,
-                addressing: connection.addressing,
-                transport: connection.transport,
+                access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                    endpoint: connection.endpoint,
+                    addressing: connection.addressing,
+                    transport: connection.transport,
+                }),
                 credential_binding: CredentialBinding {
                     binding_id: connection.credential_binding.binding_id,
                     source,
                 },
             });
         }
-        let mut document = SettingsDocumentV5 {
+        let mut document = SettingsDocumentV6 {
             format: self.format,
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
             connections,
-            mounted_roots: self.mounted_roots,
+            mounted_roots: self
+                .mounted_roots
+                .into_iter()
+                .map(MountedRootRecord::from)
+                .collect(),
             connection_deletion_tombstones: self.connection_deletion_tombstones,
             credential_cleanup_tombstones: self
                 .credential_cleanup_tombstones
@@ -551,13 +556,21 @@ impl SettingsDocumentV3 {
 }
 
 impl SettingsDocumentV4 {
-    fn migrate(self) -> SettingsDocumentV5 {
-        SettingsDocumentV5 {
+    fn migrate(self) -> SettingsDocumentV6 {
+        SettingsDocumentV6 {
             format: self.format,
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
-            connections: self.connections,
-            mounted_roots: self.mounted_roots,
+            connections: self
+                .connections
+                .into_iter()
+                .map(ConnectionRecord::from)
+                .collect(),
+            mounted_roots: self
+                .mounted_roots
+                .into_iter()
+                .map(MountedRootRecord::from)
+                .collect(),
             connection_deletion_tombstones: self.connection_deletion_tombstones,
             credential_cleanup_tombstones: self.credential_cleanup_tombstones,
             appearance: self.appearance,
@@ -571,7 +584,7 @@ impl SettingsDocumentV4 {
 }
 
 impl SettingsDocumentV4Legacy {
-    fn migrate(self) -> io::Result<Option<SettingsDocumentV5>> {
+    fn migrate(self) -> io::Result<Option<SettingsDocumentV6>> {
         if self.schema_version != V4_SCHEMA_VERSION {
             return Ok(None);
         }
@@ -624,10 +637,10 @@ struct PortableSettingsDocumentV2 {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PortableSettingsDocumentV4 {
+pub(crate) struct PortableSettingsDocumentV5 {
     format: String,
     schema_version: u64,
-    pub(crate) connections: Vec<PortableConnectionV1>,
+    pub(crate) connections: Vec<PortableConnectionV5>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) appearance: Option<AppearanceSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -705,11 +718,15 @@ impl PortableSettingsDocumentV2 {
 }
 
 impl PortableSettingsDocumentV3 {
-    fn migrate(self) -> PortableSettingsDocumentV4 {
-        PortableSettingsDocumentV4 {
+    fn migrate(self) -> PortableSettingsDocumentV5 {
+        PortableSettingsDocumentV5 {
             format: self.format,
             schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
-            connections: self.connections,
+            connections: self
+                .connections
+                .into_iter()
+                .map(PortableConnectionV5::from)
+                .collect(),
             appearance: self.appearance,
             query_engine: self.query_engine,
             open_budget: self.open_budget,
@@ -743,6 +760,17 @@ pub(crate) struct PortableMountedRootV1 {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionRecord {
+    pub connection_id: String,
+    pub display_name: String,
+    pub presentation_order: u32,
+    pub connection_revision: String,
+    pub access: ConnectionAccessV1,
+    pub credential_binding: CredentialBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConnectionRecordV5 {
     pub connection_id: String,
     pub display_name: String,
     pub presentation_order: u32,
@@ -804,6 +832,15 @@ pub enum CredentialSource {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MountedRootRecord {
+    pub mount_id: String,
+    pub connection_id: String,
+    pub display_name: String,
+    pub root: MountedRootScopeV1,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MountedRootRecordV5 {
     pub mount_id: String,
     pub connection_id: String,
     pub display_name: String,
@@ -998,25 +1035,21 @@ impl NativeSettings {
                     .filter(|mounted| mounted.connection_id == connection.connection_id)
                     .collect::<Vec<_>>();
                 mounted_roots.sort_by(|left, right| left.mount_id.cmp(&right.mount_id));
-                PortableConnectionV1 {
+                PortableConnectionV5 {
                     display_name: connection.display_name.clone(),
                     presentation_order: connection.presentation_order,
-                    endpoint: connection.endpoint.clone(),
-                    addressing: connection.addressing,
-                    transport: connection.transport,
+                    access: connection.access.clone(),
                     mounted_roots: mounted_roots
                         .into_iter()
-                        .map(|mounted| PortableMountedRootV1 {
+                        .map(|mounted| PortableMountedRootV5 {
                             display_name: mounted.display_name.clone(),
-                            bucket: mounted.bucket.clone(),
-                            prefix: mounted.prefix.clone(),
-                            region_binding: mounted.region_binding.clone(),
+                            root: mounted.root.clone(),
                         })
                         .collect(),
                 }
             })
             .collect();
-        let document = PortableSettingsDocumentV4 {
+        let document = PortableSettingsDocumentV5 {
             format: PORTABLE_SETTINGS_FORMAT.to_owned(),
             schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
             connections,
@@ -1042,7 +1075,7 @@ impl NativeSettings {
 
     pub(crate) fn decode_portable_settings(
         bytes: &[u8],
-    ) -> Result<PortableSettingsDocumentV4, PortableSettingsError> {
+    ) -> Result<PortableSettingsDocumentV5, PortableSettingsError> {
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
             return Err(PortableSettingsError::TooLarge);
         }
@@ -1057,6 +1090,9 @@ impl NativeSettings {
             PORTABLE_SETTINGS_SCHEMA_VERSION => {
                 serde_json::from_slice(bytes).map_err(|_| PortableSettingsError::Invalid)?
             }
+            4 => serde_json::from_slice::<PortableSettingsDocumentV4>(bytes)
+                .map_err(|_| PortableSettingsError::Invalid)?
+                .migrate(),
             3 => serde_json::from_slice::<PortableSettingsDocumentV3>(bytes)
                 .map_err(|_| PortableSettingsError::Invalid)?
                 .migrate(),
@@ -1390,7 +1426,7 @@ fn quarantine_unreadable_primary(app_config_directory: &File) -> io::Result<()> 
 }
 
 fn apply_settings_mutation(
-    document: &mut SettingsDocumentV5,
+    document: &mut SettingsDocumentV6,
     mutation: SettingsMutation,
 ) -> Result<bool, SettingsApplyError> {
     match mutation {
@@ -1433,17 +1469,14 @@ fn apply_settings_mutation(
             connection_id,
             expected_connection_revision,
             connection_revision,
-            endpoint,
-            addressing,
-            transport,
+            access,
             credential_binding,
         } => {
             if !is_valid_registry_id(&connection_id)
                 || !is_valid_registry_id(&expected_connection_revision)
                 || !is_valid_registry_id(&connection_revision)
                 || !is_valid_registry_id(&credential_binding.binding_id)
-                || !is_valid_credential_source(&credential_binding.source)
-                || !is_valid_endpoint(&endpoint, transport)
+                || !is_valid_connection_access(&access, &credential_binding.source)
             {
                 return Err(SettingsApplyError::InvalidMutation);
             }
@@ -1457,10 +1490,11 @@ fn apply_settings_mutation(
             if connection.connection_revision != expected_connection_revision {
                 return Err(SettingsApplyError::InvalidMutation);
             }
-            let access_is_unchanged = connection.endpoint == endpoint
-                && connection.addressing == addressing
-                && connection.transport == transport
-                && connection.credential_binding == credential_binding;
+            if !connection.access.same_protocol(&access) {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let access_is_unchanged =
+                connection.access == access && connection.credential_binding == credential_binding;
             if access_is_unchanged {
                 return Ok(false);
             }
@@ -1481,9 +1515,7 @@ fn apply_settings_mutation(
                     });
             }
             connection.connection_revision = connection_revision;
-            connection.endpoint = endpoint;
-            connection.addressing = addressing;
-            connection.transport = transport;
+            connection.access = access;
             connection.credential_binding = credential_binding;
             Ok(true)
         }
@@ -1548,50 +1580,32 @@ fn apply_settings_mutation(
         SettingsMutation::UpdateMountedRoot {
             mount_id,
             display_name,
-            bucket,
-            prefix,
-            region_binding,
+            root,
         } => {
-            if !is_valid_registry_id(&mount_id)
-                || !is_valid_display_name(&display_name)
-                || !is_valid_prefix(&prefix)
-                || !is_valid_region_binding(&region_binding)
-            {
+            if !is_valid_registry_id(&mount_id) || !is_valid_display_name(&display_name) {
                 return Err(SettingsApplyError::InvalidMutation);
             }
-            let Some(mounted_root_index) = document
+            let Some(index) = document
                 .mounted_roots
                 .iter()
-                .position(|mounted_root| mounted_root.mount_id == mount_id)
+                .position(|item| item.mount_id == mount_id)
             else {
                 return Err(SettingsApplyError::InvalidMutation);
             };
-            let Some(addressing) = document
-                .connections
-                .iter()
-                .find(|connection| {
-                    connection.connection_id
-                        == document.mounted_roots[mounted_root_index].connection_id
-                })
-                .map(|connection| connection.addressing)
-            else {
+            let Some(connection) = document.connections.iter().find(|connection| {
+                connection.connection_id == document.mounted_roots[index].connection_id
+            }) else {
                 return Err(SettingsApplyError::InvalidMutation);
             };
-            if !is_valid_bucket(&bucket, addressing) {
+            if !is_valid_mounted_scope(&root, &connection.access) {
                 return Err(SettingsApplyError::InvalidMutation);
             }
-            let mounted_root = &mut document.mounted_roots[mounted_root_index];
-            if mounted_root.display_name == display_name
-                && mounted_root.bucket == bucket
-                && mounted_root.prefix == prefix
-                && mounted_root.region_binding == region_binding
-            {
+            let mounted = &mut document.mounted_roots[index];
+            if mounted.display_name == display_name && mounted.root == root {
                 return Ok(false);
             }
-            mounted_root.display_name = display_name;
-            mounted_root.bucket = bucket;
-            mounted_root.prefix = prefix;
-            mounted_root.region_binding = region_binding;
+            mounted.display_name = display_name;
+            mounted.root = root;
             Ok(true)
         }
         SettingsMutation::ForgetMountedRoot { mount_id } => {
@@ -2017,10 +2031,16 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     }
     let document = match probe.schema_version {
         CURRENT_SCHEMA_VERSION => {
-            let Ok(document) = serde_json::from_slice::<SettingsDocumentV5>(&bytes) else {
+            let Ok(document) = serde_json::from_slice::<SettingsDocumentV6>(&bytes) else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
             document
+        }
+        V5_SCHEMA_VERSION => {
+            let Ok(document) = serde_json::from_slice::<SettingsDocumentV5>(&bytes) else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            document.migrate()
         }
         V4_SCHEMA_VERSION => {
             let migrated = if let Ok(document) =
@@ -2084,7 +2104,7 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     )))
 }
 
-fn is_valid_settings_document(document: &SettingsDocumentV5) -> bool {
+fn is_valid_settings_document(document: &SettingsDocumentV6) -> bool {
     if !are_valid_preference_sections(document) {
         return false;
     }
@@ -2109,10 +2129,12 @@ fn is_valid_settings_document(document: &SettingsDocumentV5) -> bool {
             || !revisions.insert(connection.connection_revision.as_str())
             || !is_valid_registry_id(&connection.credential_binding.binding_id)
             || !current_bindings.insert(connection.credential_binding.binding_id.as_str())
-            || !is_valid_endpoint(&connection.endpoint, connection.transport)
-            || !is_valid_credential_source(&connection.credential_binding.source)
+            || !is_valid_connection_access(
+                &connection.access,
+                &connection.credential_binding.source,
+            )
             || connections
-                .insert(connection.connection_id.as_str(), connection.addressing)
+                .insert(connection.connection_id.as_str(), &connection.access)
                 .is_some()
         {
             return false;
@@ -2133,7 +2155,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV5) -> bool {
     let mut mounts = HashSet::new();
     let mut mount_counts = HashMap::new();
     for mounted_root in &document.mounted_roots {
-        let Some(addressing) = connections.get(mounted_root.connection_id.as_str()) else {
+        let Some(access) = connections.get(mounted_root.connection_id.as_str()) else {
             return false;
         };
         let mount_count = mount_counts
@@ -2144,9 +2166,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV5) -> bool {
             || !is_valid_registry_id(&mounted_root.mount_id)
             || !mounts.insert(mounted_root.mount_id.as_str())
             || !is_valid_display_name(&mounted_root.display_name)
-            || !is_valid_bucket(&mounted_root.bucket, *addressing)
-            || !is_valid_prefix(&mounted_root.prefix)
-            || !is_valid_region_binding(&mounted_root.region_binding)
+            || !is_valid_mounted_scope(&mounted_root.root, access)
         {
             return false;
         }
@@ -2170,7 +2190,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV5) -> bool {
 
 /// Rejects any preference section whose stored fields fall outside the
 /// registered schema. Absent sections are always valid.
-fn are_valid_preference_sections(document: &SettingsDocumentV5) -> bool {
+fn are_valid_preference_sections(document: &SettingsDocumentV6) -> bool {
     if let Some(query_engine) = &document.query_engine
         && query_engine.validate().is_err()
     {
@@ -2199,7 +2219,7 @@ fn are_valid_preference_sections(document: &SettingsDocumentV5) -> bool {
 
 /// Drops a section that carries no field, so an emptied section never persists
 /// as a redundant empty object.
-fn prune_empty_preference_sections(document: &mut SettingsDocumentV5) {
+fn prune_empty_preference_sections(document: &mut SettingsDocumentV6) {
     if document
         .appearance
         .as_ref()
@@ -2244,7 +2264,7 @@ fn prune_empty_preference_sections(document: &mut SettingsDocumentV5) {
     }
 }
 
-fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV4) -> bool {
+fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV5) -> bool {
     if document
         .plugin_defaults
         .as_ref()
@@ -2280,7 +2300,12 @@ fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV4) ->
     let mut total_mounted_roots = 0usize;
     for connection in &document.connections {
         if !is_valid_display_name(&connection.display_name)
-            || !is_valid_endpoint(&connection.endpoint, connection.transport)
+            || !match &connection.access {
+                ConnectionAccessV1::S3(config) => {
+                    is_valid_endpoint(&config.endpoint, config.transport)
+                }
+                ConnectionAccessV1::Hdfs(_) => true,
+            }
             || connection.mounted_roots.len() > MAX_MOUNTS_PER_CONNECTION
         {
             return false;
@@ -2292,9 +2317,7 @@ fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV4) ->
         };
         for mounted_root in &connection.mounted_roots {
             if !is_valid_display_name(&mounted_root.display_name)
-                || !is_valid_bucket(&mounted_root.bucket, connection.addressing)
-                || !is_valid_prefix(&mounted_root.prefix)
-                || !is_valid_region_binding(&mounted_root.region_binding)
+                || !is_valid_mounted_scope(&mounted_root.root, &connection.access)
             {
                 return false;
             }
@@ -2507,7 +2530,7 @@ impl SettingsSnapshot {
         }
     }
 
-    fn from_document(document: SettingsDocumentV5) -> Self {
+    fn from_document(document: SettingsDocumentV6) -> Self {
         Self {
             document_revision: document.document_revision,
             connections: document.connections,
@@ -2523,8 +2546,8 @@ impl SettingsSnapshot {
         }
     }
 
-    fn into_document(self) -> SettingsDocumentV5 {
-        SettingsDocumentV5 {
+    fn into_document(self) -> SettingsDocumentV6 {
+        SettingsDocumentV6 {
             format: SETTINGS_FORMAT.to_owned(),
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
@@ -2643,6 +2666,258 @@ impl SettingsSnapshot {
         self.connection_deletion_tombstones
             .iter()
             .any(|tombstone| tombstone.connection_id == connection_id)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(
+    tag = "protocol",
+    content = "config",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ConnectionAccessV1 {
+    S3(S3ConnectionAccessV1),
+    Hdfs(HdfsConnectionSettingsV1),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct S3ConnectionAccessV1 {
+    pub endpoint: ConnectionEndpoint,
+    pub addressing: Addressing,
+    pub transport: TransportSecurity,
+}
+
+impl ConnectionAccessV1 {
+    pub fn s3(&self) -> Option<&S3ConnectionAccessV1> {
+        match self {
+            Self::S3(access) => Some(access),
+            Self::Hdfs(_) => None,
+        }
+    }
+
+    fn same_protocol(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::S3(_), Self::S3(_)) | (Self::Hdfs(_), Self::Hdfs(_))
+        )
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(
+    tag = "protocol",
+    content = "config",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum MountedRootScopeV1 {
+    S3(S3MountedRootV1),
+    Hdfs(HdfsMountedRootSettingsV1),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct S3MountedRootV1 {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
+    pub bucket: String,
+    pub prefix: String,
+    pub region_binding: RegionBinding,
+}
+
+impl MountedRootScopeV1 {
+    pub fn s3(&self) -> Option<&S3MountedRootV1> {
+        match self {
+            Self::S3(root) => Some(root),
+            Self::Hdfs(_) => None,
+        }
+    }
+}
+
+impl From<ConnectionRecordV5> for ConnectionRecord {
+    fn from(old: ConnectionRecordV5) -> Self {
+        Self {
+            connection_id: old.connection_id,
+            display_name: old.display_name,
+            presentation_order: old.presentation_order,
+            connection_revision: old.connection_revision,
+            access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                endpoint: old.endpoint,
+                addressing: old.addressing,
+                transport: old.transport,
+            }),
+            credential_binding: old.credential_binding,
+        }
+    }
+}
+
+impl From<MountedRootRecordV5> for MountedRootRecord {
+    fn from(old: MountedRootRecordV5) -> Self {
+        Self {
+            mount_id: old.mount_id,
+            connection_id: old.connection_id,
+            display_name: old.display_name,
+            root: MountedRootScopeV1::S3(S3MountedRootV1 {
+                bucket: old.bucket,
+                prefix: old.prefix,
+                region_binding: old.region_binding,
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsDocumentV5 {
+    format: String,
+    schema_version: u64,
+    document_revision: u64,
+    connections: Vec<ConnectionRecordV5>,
+    mounted_roots: Vec<MountedRootRecordV5>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV4>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<AppearanceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    query_engine: Option<QueryEngineSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    open_budget: Option<OpenBudgetSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    worker_jobs: Option<WorkerJobsSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plugin_defaults: Option<PluginDefaultsSection>,
+}
+impl SettingsDocumentV5 {
+    fn migrate(self) -> SettingsDocumentV6 {
+        SettingsDocumentV6 {
+            format: self.format,
+            schema_version: CURRENT_SCHEMA_VERSION,
+            document_revision: self.document_revision,
+            connections: self
+                .connections
+                .into_iter()
+                .map(ConnectionRecord::from)
+                .collect(),
+            mounted_roots: self
+                .mounted_roots
+                .into_iter()
+                .map(MountedRootRecord::from)
+                .collect(),
+            connection_deletion_tombstones: self.connection_deletion_tombstones,
+            credential_cleanup_tombstones: self.credential_cleanup_tombstones,
+            appearance: self.appearance,
+            query_engine: self.query_engine,
+            open_budget: self.open_budget,
+            evidence: self.evidence,
+            worker_jobs: self.worker_jobs,
+            plugin_defaults: self.plugin_defaults,
+        }
+    }
+}
+
+fn is_valid_connection_access(access: &ConnectionAccessV1, source: &CredentialSource) -> bool {
+    match access {
+        ConnectionAccessV1::S3(config) => {
+            is_valid_endpoint(&config.endpoint, config.transport)
+                && is_valid_credential_source(source)
+        }
+        ConnectionAccessV1::Hdfs(_) => matches!(source, CredentialSource::VaultStatic {}),
+    }
+}
+
+fn is_valid_mounted_scope(root: &MountedRootScopeV1, access: &ConnectionAccessV1) -> bool {
+    match (root, access) {
+        (MountedRootScopeV1::S3(root), ConnectionAccessV1::S3(access)) => {
+            is_valid_bucket(&root.bucket, access.addressing)
+                && is_valid_prefix(&root.prefix)
+                && is_valid_region_binding(&root.region_binding)
+        }
+        (MountedRootScopeV1::Hdfs(_), ConnectionAccessV1::Hdfs(_)) => true,
+        _ => false,
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableSettingsDocumentV4 {
+    format: String,
+    schema_version: u64,
+    pub(crate) connections: Vec<PortableConnectionV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) appearance: Option<AppearanceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) query_engine: Option<QueryEngineSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) open_budget: Option<OpenBudgetSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) evidence: Option<EvidenceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) worker_jobs: Option<WorkerJobsSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) plugin_defaults: Option<PluginDefaultsSection>,
+}
+impl PortableSettingsDocumentV4 {
+    fn migrate(self) -> PortableSettingsDocumentV5 {
+        PortableSettingsDocumentV5 {
+            format: self.format,
+            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
+            connections: self
+                .connections
+                .into_iter()
+                .map(PortableConnectionV5::from)
+                .collect(),
+            appearance: self.appearance,
+            query_engine: self.query_engine,
+            open_budget: self.open_budget,
+            evidence: self.evidence,
+            worker_jobs: self.worker_jobs,
+            plugin_defaults: self.plugin_defaults,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableConnectionV5 {
+    pub(crate) display_name: String,
+    pub(crate) presentation_order: u32,
+    pub(crate) access: ConnectionAccessV1,
+    pub(crate) mounted_roots: Vec<PortableMountedRootV5>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableMountedRootV5 {
+    pub(crate) display_name: String,
+    pub(crate) root: MountedRootScopeV1,
+}
+
+impl From<PortableConnectionV1> for PortableConnectionV5 {
+    fn from(old: PortableConnectionV1) -> Self {
+        Self {
+            display_name: old.display_name,
+            presentation_order: old.presentation_order,
+            access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
+                endpoint: old.endpoint,
+                addressing: old.addressing,
+                transport: old.transport,
+            }),
+            mounted_roots: old
+                .mounted_roots
+                .into_iter()
+                .map(|root| PortableMountedRootV5 {
+                    display_name: root.display_name,
+                    root: MountedRootScopeV1::S3(S3MountedRootV1 {
+                        bucket: root.bucket,
+                        prefix: root.prefix,
+                        region_binding: root.region_binding,
+                    }),
+                })
+                .collect(),
+        }
     }
 }
 
@@ -2842,7 +3117,7 @@ mod tests {
             )
             .unwrap();
         let stored = primary_json(directory.path());
-        assert_eq!(stored["schemaVersion"], 5);
+        assert_eq!(stored["schemaVersion"], 6);
         assert_eq!(stored["documentRevision"], 5);
         assert_eq!(
             stored["appearance"],
@@ -3047,7 +3322,7 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_document_chains_to_v5_and_writes_only_on_commit() {
+    fn a_legacy_document_chains_to_v6_and_writes_only_on_commit() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(directory.path().join(PRIMARY_FILE_NAME), LEGACY_DOCUMENT)
             .expect("commit a legacy document");
@@ -3072,13 +3347,13 @@ mod tests {
             )
             .expect("commit one appearance change");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 5);
+        assert_eq!(committed["schemaVersion"], 6);
         assert_eq!(committed["documentRevision"], 5);
         assert_eq!(committed["appearance"]["mode"], "dark");
     }
 
     #[test]
-    fn a_v2_document_migrates_retiring_legacy_credentials_to_v5() {
+    fn a_v2_document_migrates_retiring_legacy_credentials_to_v6() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         let v2 = r#"{
           "format": "prisena.application-settings",
@@ -3133,7 +3408,7 @@ mod tests {
             )
             .expect("commit a worker setting");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 5);
+        assert_eq!(committed["schemaVersion"], 6);
         assert_eq!(committed["appearance"]["mode"], "dark");
         assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
         assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
@@ -3211,9 +3486,21 @@ mod tests {
                 )
                 .unwrap();
             let committed = primary_json(directory.path());
-            assert_eq!(committed["schemaVersion"], 5);
+            assert_eq!(committed["schemaVersion"], 6);
             assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
-            assert_eq!(committed["mountedRoots"], document["mountedRoots"]);
+            assert_eq!(committed["mountedRoots"][0]["root"]["protocol"], "s3");
+            for key in ["mountId", "connectionId", "displayName"] {
+                assert_eq!(
+                    committed["mountedRoots"][0][key],
+                    document["mountedRoots"][0][key]
+                );
+            }
+            for key in ["bucket", "prefix", "regionBinding"] {
+                assert_eq!(
+                    committed["mountedRoots"][0]["root"]["config"][key],
+                    document["mountedRoots"][0][key]
+                );
+            }
         }
     }
 
@@ -3253,7 +3540,7 @@ mod tests {
         );
         let settings = recovery.recover().expect("restore the supported v2 backup");
         assert_eq!(settings.snapshot().document_revision(), 4);
-        assert_eq!(primary_json(directory.path())["schemaVersion"], 5);
+        assert_eq!(primary_json(directory.path())["schemaVersion"], 6);
     }
 
     #[test]
@@ -3289,13 +3576,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(
             directory.path().join(PRIMARY_FILE_NAME),
-            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 6"),
+            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 7"),
         )
         .expect("commit a future document");
 
         match NativeSettings::open(directory.path()).expect("classify the mirror") {
             SettingsStartup::UnsupportedVersion(unsupported) => {
-                assert_eq!(unsupported.schema_version(), 6);
+                assert_eq!(unsupported.schema_version(), 7);
             }
             other => panic!("expected an unsupported version, got {other:?}"),
         }
