@@ -4,6 +4,38 @@ Fixed source35082dc87c8f9bacc22334bce634944a5b304b7c. This is implemented source
 **UNCOMPILED_UNRUN**. It does not qualify ordinary row/native behavior or finish
 P7-B/P7/P8. No dependency, pin, vendor source, SDK issuer or account is added.
 
+## 2026-10-28: shared footer pages (ADR-0233)
+
+The page model below is replaced by the shared
+`prisena-parquet-footer-document` leaf
+([ADR-0233](../../../../docs/decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)).
+Funding, source authority, read limits, Required verification and drain are
+unchanged. Where the sections below give the eight-record model's numbers,
+these supersede them:
+
+- **Pages.** The data file, the physical schema, the Row Groups, each Row
+  Group with its Column Chunks, and each Column Chunk, in windows of 32
+  records. Page ids also name the Column Chunk.
+- **Request.** The private request gains `column`, and its sections are
+  `file`, `schema`, `rowGroups`, `rowGroup` and `columnChunk`; the earlier
+  names are refused. Request decoding prices eight expected keys.
+- **Requests.** A page makes at most 512 builder requests and 68 links of
+  eight requests each, plus its id and envelope: 1,058 requests in all. The
+  model control is `Layout::array<PlanningLease>(1058)`. The P admission is
+  that control, the first error's storage, and 1,058 times the largest one
+  request (the leaf's 9,216-byte bound, an eight-field request map, the
+  validator's scratch or a descriptor).
+- **Request maps.** Each link's map has at most eight fields: one BTree leaf,
+  or an IndexMap entry Vec of capacity eight and sixteen raw buckets. Its
+  eight key Strings, role, section and revision Strings and five possible
+  decimal Strings are paid with it. The landing link's map has six fields,
+  within the Complete Document's existing seven-field price.
+- **Validation.** Each page's one table pays its column-id BTree leaf when
+  it is made, beside each link's request scratch.
+- **Observation.** `Kind` maps one to one from the leaf's `RequestKind`; the
+  leaf brackets every request through `Payer::construct`, and its
+  `checkpoint` is the same zero-byte reserve, called in every footer walk.
+
 `iceberg.physical` is a metadata LiveRead over an already captured row-eligible
 Parquet `BoundMember`. Its selector is occurrence + entry + exact data,
 position-delete or equality-delete role; every descriptor/Page ID also includes

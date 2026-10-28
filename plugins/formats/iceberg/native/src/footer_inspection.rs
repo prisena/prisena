@@ -11,6 +11,7 @@ use crate::row_runtime::MemberRole;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, PayloadMemoryError,
 };
+use prisena_parquet_footer_document::{FooterPage, Model, Payer, Section};
 use prisena_plugin_sdk::{adapter::LocalLiveReadContext, query_funding::QueryPlanningOwner};
 use serde::{Deserialize, Serialize};
 use std::mem::size_of;
@@ -45,25 +46,6 @@ impl Role {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Section {
-    #[default]
-    Overview,
-    Schema,
-    RowGroups,
-    Columns,
-}
-impl Section {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Overview => "overview",
-            Self::Schema => "schema",
-            Self::RowGroups => "rowGroups",
-            Self::Columns => "columns",
-        }
-    }
-}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
@@ -76,6 +58,8 @@ struct Request {
     offset: u32,
     #[serde(default)]
     row_group: Option<u32>,
+    #[serde(default)]
+    column: Option<u32>,
     revision: String,
 }
 fn refused(subject: &'static str) -> AdapterFailure {
@@ -174,6 +158,7 @@ fn decode_quote(n: usize) -> Result<usize, AdapterFailure> {
         "section",
         "offset",
         "rowGroup",
+        "column",
         "revision",
     ];
     let fixed = "unknown field ``, expected one of ".len()
@@ -261,12 +246,13 @@ pub(crate) fn execute(
             "iceberg-footer-revision",
         ));
     }
-    if !(request.offset as usize).is_multiple_of(document::WINDOW)
-        || (request.section == Section::Overview && request.offset != 0)
-        || (request.section == Section::Columns) != request.row_group.is_some()
-    {
-        return Err(refused("selector"));
-    }
+    let selected = FooterPage::from_parts(
+        request.section,
+        request.offset,
+        request.row_group,
+        request.column,
+    )
+    .ok_or_else(|| refused("selector"))?;
     let member = session
         .row_members()
         .and_then(|all| {
@@ -300,15 +286,22 @@ pub(crate) fn execute(
         if reads.data_delivered != 0 {
             return Err(refused("data-read"));
         }
-        let mut model = document::Model::new(&scope)?;
+        let funding = document::Funding(&scope);
+        let mut model = Model::new(
+            &funding,
+            document::REQUESTS,
+            document::largest()?,
+            document::error_bytes(),
+        )?;
         let value = document::page(
+            &mut model,
             prepared.footer_evidence(),
             &request,
+            selected,
             [reads.metadata_delivered, reads.data_delivered],
-            &mut model,
         )?;
         drop(prepared);
-        model.checkpoint()?;
+        funding.checkpoint()?;
         model.validate(&value)?;
         let size = document::encoded_size(&value)?;
         #[cfg(feature = "test-support")]
@@ -330,7 +323,7 @@ pub(crate) fn execute(
         if let Some(e) = writer.failure() {
             return Err(memory(e));
         }
-        model.checkpoint()?;
+        funding.checkpoint()?;
         drop(value);
         drop(model);
         Ok::<_, AdapterFailure>(writer)

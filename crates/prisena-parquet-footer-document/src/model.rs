@@ -47,6 +47,13 @@ pub trait Payer {
         make()
     }
 
+    /// Whether the read may go on. A consumer that observes cancellation
+    /// checks it here; the builder calls it before each step of every walk
+    /// over the footer.
+    fn checkpoint(&self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     /// The failure for a request the builder refuses: a selector off the
     /// footer, a footer past the builder's bounds, a request past the model's.
     fn refused(&self, subject: &'static str) -> Self::Error;

@@ -3733,3 +3733,21 @@ window of its Column Chunks, and each Column Chunk, 32 records to a window.
 
 Iceberg's footer keeps its own model until it switches. Checks are recorded in
 the [alignment plan](TABLE_DOCUMENT_ALIGNMENT_PLAN.md#ledger) ledger.
+
+### 2026-10-28: held Iceberg footer pages through the shared leaf (ADR-0233)
+
+`iceberg.physical` pages now come from the same leaf as Delta's: the data
+file, its physical schema, its Row Groups, each Row Group with its Column
+Chunks, and each Column Chunk, 32 records to a window.
+- The source Scope still pays every request first, each bracketed for
+  observation. The leaf's checkpoint is the same zero-byte reserve.
+- The request gains `column` and the new section names; the earlier names
+  are refused.
+- The model's numbers (1,058 requests, eight-field maps, table validation
+  scratch) are in the plugin's
+  [footer ledger](../plugins/formats/iceberg/native/FOOTER_INSPECTION.md).
+- Source authority, member resolution, read limits, Required verification
+  and drain are unchanged.
+
+Checks are recorded in the
+[alignment plan](TABLE_DOCUMENT_ALIGNMENT_PLAN.md#ledger) ledger.

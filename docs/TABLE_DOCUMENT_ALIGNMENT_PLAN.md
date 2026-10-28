@@ -82,7 +82,7 @@ Mock beside Parquet.
 | S2 | Fresh target marks (D6), shared structure glyphs (D5), Workbench bindings, `levels` (D4) and `open.icon` | 1 | Merged ([#858](https://github.com/prisena/prisena/pull/858)) |
 | S3 | One picture per layer page (ADR-0177), following the ORC and Avro `bars`/`series` precedent | 3, one per format | Delta: merged ([#860](https://github.com/prisena/prisena/pull/860)). Paimon: merged ([#861](https://github.com/prisena/prisena/pull/861)). Hudi: merged ([#862](https://github.com/prisena/prisena/pull/862)) |
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
-| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: implemented |
+| S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: implemented |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9) | Later | Deferred |
 
 ## Per-format targets (S1 and S3)
@@ -239,3 +239,13 @@ holds its parts. A declared value keeps its declaration provenance.
     a column selector and new section names, and its windows grow from 8 to
     32 records.
   - S5 now takes four PRs: the leaf with Delta, then Iceberg, Paimon and Hudi.
+- 2026-10-28: S5's first PR merged as #866. Iceberg moved onto the leaf:
+  - Its source Scope pays each request; observation brackets every request
+    and the leaf's checkpoint keeps Iceberg's zero-byte cancellation reserve
+    in every footer walk.
+  - Its request gains a column selector and the new section names, and its
+    request maps grow to eight fields, priced as such.
+  - Its landing link keeps its title and icon; its map now has six fields,
+    within the Complete Document's existing price.
+  - All nine boundary tests pass under the five-format selection, including
+    the per-constructor allocator trace now taken over all five page kinds.

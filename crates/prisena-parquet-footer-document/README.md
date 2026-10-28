@@ -34,7 +34,9 @@ or funding authority. It never reaches a table provider or a format leaf.
 ## Contract with a consumer
 
 - **`Payer`** pays each request from the consumer's original P before it is
-  made. It may bracket each request (`construct`) to trace allocations.
+  made. It may bracket each request (`construct`) to trace allocations, and
+  may refuse to go on (`checkpoint`), which the builder asks before each step
+  of every walk over the footer.
 - **`Model`** makes every String and Vec at exactly the size it paid. It
   refuses a request past its lease list or past the largest request it was
   given.

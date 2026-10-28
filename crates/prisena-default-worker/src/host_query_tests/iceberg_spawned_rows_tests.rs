@@ -2,7 +2,7 @@
 use super::*;
 use crate::host_query_tests::spawned_worker::{
     self,
-    table_rows::{Probe, assert_failed, assert_footer, assert_profile},
+    table_rows::{Probe, assert_data_file_page, assert_failed, assert_profile},
 };
 use datafusion::arrow::array::Array;
 use prisena_model::document::{
@@ -131,7 +131,7 @@ fn spawned_iceberg_ordinary_rows_sql_profile_footer_revision_and_reap() {
     let retained_footer = hosted
         .live_read("iceberg.physical.v1", &session, request.clone())
         .unwrap();
-    assert_footer(&retained_footer, "257");
+    assert_data_file_page(&retained_footer, 257);
     let readonly = hosted.submit_function_query("iceberg.query", &session, "DELETE FROM data");
     assert_failed(&hosted.wait_terminal(&readonly), "queryPlanningFailed");
     probe.query_idle(&hosted);
@@ -164,7 +164,7 @@ fn spawned_iceberg_ordinary_rows_sql_profile_footer_revision_and_reap() {
             .unwrap()
     );
     probe.source_closed(&source.root);
-    assert_footer(&retained_footer, "257");
+    assert_data_file_page(&retained_footer, 257);
     std::fs::write(source.root.join("data/part-0.parquet"), &original).unwrap();
     let (fresh, reopened) = open_source(&hosted, &source, "spawned-icb-reopen");
     // Iceberg's parent digest is metadata-only; unchanged metadata need not get a new digest.
@@ -177,11 +177,11 @@ fn spawned_iceberg_ordinary_rows_sql_profile_footer_revision_and_reap() {
     query(&hosted, &fresh);
     probe.query_idle(&hosted);
     let request = footer_request(&hosted, &fresh);
-    assert_footer(
+    assert_data_file_page(
         &hosted
             .live_read("iceberg.physical.v1", &fresh, request)
             .unwrap(),
-        "257",
+        257,
     );
     assert!(
         hosted
