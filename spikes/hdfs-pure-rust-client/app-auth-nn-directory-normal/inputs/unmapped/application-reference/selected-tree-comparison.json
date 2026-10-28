@@ -1,0 +1,132 @@
+{
+  "buildOrClientExecuted": false,
+  "commands": [
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-apple-darwin",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "--no-dedupe",
+        "-p",
+        "prisena-core",
+        "-p",
+        "prisena-hdfs-auth",
+        "-p",
+        "prisena-hdfs-nn",
+        "-p",
+        "prisena-hdfs-file-observation",
+        "-p",
+        "prisena-hdfs-mapped-storage"
+      ],
+      "exit": 0,
+      "side": "application",
+      "target": "aarch64-apple-darwin",
+      "treeSha256": "2eab8283d2fe3c36a08bddb827d8d582adc6654f7dfc36564f18688f24f42771"
+    },
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-apple-darwin",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "--no-dedupe",
+        "-p",
+        "prisena-hdfs-nn-normal-adapter-draft"
+      ],
+      "exit": 0,
+      "side": "normal",
+      "target": "aarch64-apple-darwin",
+      "treeSha256": "8d9a687d192a9f440881171e341f6ebf36d3988a43967d8485089b68e7fb96d9"
+    },
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "--no-dedupe",
+        "-p",
+        "prisena-core",
+        "-p",
+        "prisena-hdfs-auth",
+        "-p",
+        "prisena-hdfs-nn",
+        "-p",
+        "prisena-hdfs-file-observation",
+        "-p",
+        "prisena-hdfs-mapped-storage"
+      ],
+      "exit": 0,
+      "side": "application",
+      "target": "aarch64-unknown-linux-gnu",
+      "treeSha256": "581881a59e81c057cd6b4ab9c32ed9ee77eb12aa7139be40a27abedfa44dfc93"
+    },
+    {
+      "argv": [
+        "cargo",
+        "tree",
+        "--locked",
+        "--offline",
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--edges",
+        "normal",
+        "--prefix",
+        "depth",
+        "--format",
+        "{p} [{f}]",
+        "--no-dedupe",
+        "-p",
+        "prisena-hdfs-nn-normal-adapter-draft"
+      ],
+      "exit": 0,
+      "side": "normal",
+      "target": "aarch64-unknown-linux-gnu",
+      "treeSha256": "e2fb43e3e4fa1825e19042ba222d4d6a6e5f75ed4959fabf2bd920a25e1b40a9"
+    }
+  ],
+  "lockBeforeAfterEqual": true,
+  "schema": "prisena-app-auth-nn-directory-normal-selected-tree-v1",
+  "scope": "Selected actual application Core account funding edges, NN, auth and mapped-storage leaves versus the finite adapter; not full app/Worker/native artifact qualification.",
+  "targets": {
+    "linux": {
+      "applicationProviderTreeSha256": "709224ac0bfa018c33d82d9dc205f598084524af7cd3bf29135f001e1ccfb617",
+      "diff": "",
+      "normalProviderTreeSha256": "709224ac0bfa018c33d82d9dc205f598084524af7cd3bf29135f001e1ccfb617",
+      "providerPackageFeatureTreeIdentical": true,
+      "target": "aarch64-unknown-linux-gnu"
+    },
+    "macos": {
+      "applicationProviderTreeSha256": "6f4edf420a594ca18d64db76c277938ea4fce4ce4a1954b5c724d017b19ac397",
+      "diff": "",
+      "normalProviderTreeSha256": "6f4edf420a594ca18d64db76c277938ea4fce4ce4a1954b5c724d017b19ac397",
+      "providerPackageFeatureTreeIdentical": true,
+      "target": "aarch64-apple-darwin"
+    }
+  }
+}

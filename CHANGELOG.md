@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Record a real pure Rust HDFS directory normal cohort using the installed NN
+  library and original Core account. Check and directory listing, protected IO,
+  owner retirement and owned Docker cleanup pass; a subsequently identified
+  caller-allocation classification gap remains explicit and requires a new
+  corrected cohort. Application HDFS actions remain disabled.
+
 - Install the native Host HDFS singleton resource account as an internal Core foundation, with owning permits and retained nonrefundable spending. No business IO or Reader caller is enabled; producer retirement, cross-role funding and native acceptance remain pending.
 
 - Add an internal pure Rust NameNode Check/directory metadata transport with bounded response/cursor owners and mandatory original funding/spending. Its production library and engine-free graph are checked; application Host/Reader callers and native protocol acceptance remain pending.

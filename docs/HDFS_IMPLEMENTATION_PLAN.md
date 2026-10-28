@@ -52,6 +52,13 @@ creating one ledger per process or treating a wire budget as payment is not
 cross-role accounting. Its current operation deadline is at most 15 seconds;
 full reading-Job lifecycle remains subsequent source/implementation work.
 
+The [new directory normal cohort](research/hdfs-nn-directory-normal-verification-20261029.md)
+now executes the installed NN leaf and exact Core account source with genuine
+Rust authentication, zero-RPC Check and two directory RPCs. Its finite normal
+retirement passes; a later caller-classification audit found a Kerberos
+subcounter gap, which must be corrected and verified separately. Native
+registry/vault/Root/Reader/application activation remains unfinished.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

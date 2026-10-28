@@ -1,0 +1,23 @@
+{
+  "actualHostProcMacroDifference": {
+    "missingFeatures": [
+      "fold",
+      "visit"
+    ],
+    "package": "syn",
+    "version": "2.0.119"
+  },
+  "actualMetadataProcessExitCode": 2,
+  "actualRootCommit": "7a9f43fabbfaae901d295825e66903f36f494bc8",
+  "bootstrapSourceIndexSha256": "93edd0557855f5e90ec97851202f6ea2c73e98eeaad925c34a5a5ccb3c766a80",
+  "deduplicatedChronoDisplayWasNotFeatureDifference": true,
+  "finalFreezeNotPerformedOnThisResult": true,
+  "noBuildOrBinaryOrAuthOrServicesExecuted": true,
+  "observedProviderTreeIdentical": {
+    "linux": false,
+    "macos": false
+  },
+  "producerAtFirstRunSha256": "3e6d797c444e2c879295554efd9cca3f67f1c142a4593aee5077cc20dd851f72",
+  "reportSha256": "53b42bb1c3e5495db57055a72328b1efdba0dd8db4967b574b0f1d39ab5777b0",
+  "schema": "prisena-nn-directory-pre-alignment-observation-v1"
+}

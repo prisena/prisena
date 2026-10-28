@@ -1,0 +1,89 @@
+{
+  "actualCoreAccountSha256": "6832e23324b2e3f13a6c0e930d9b963e236ffff2ae9b5c41b0f181a0b454d7c9",
+  "actualRootBindings": 209,
+  "actualRootBindingsBeforeAfterEqual": true,
+  "actualRootStatusClean": true,
+  "applicationProductionCommit": "7a9f43fabbfaae901d295825e66903f36f494bc8",
+  "applicationSelectedPackages": [
+    "prisena-core",
+    "prisena-hdfs-auth",
+    "prisena-hdfs-nn",
+    "prisena-hdfs-file-observation",
+    "prisena-hdfs-mapped-storage"
+  ],
+  "completeNoDedupeSelectedGraphsStored": {
+    "application-linux": {
+      "bytes": 740692,
+      "mode": "0o644",
+      "sha256": "581881a59e81c057cd6b4ab9c32ed9ee77eb12aa7139be40a27abedfa44dfc93"
+    },
+    "application-macos": {
+      "bytes": 741605,
+      "mode": "0o644",
+      "sha256": "2eab8283d2fe3c36a08bddb827d8d582adc6654f7dfc36564f18688f24f42771"
+    },
+    "normal-linux": {
+      "bytes": 14446,
+      "mode": "0o644",
+      "sha256": "e2fb43e3e4fa1825e19042ba222d4d6a6e5f75ed4959fabf2bd920a25e1b40a9"
+    },
+    "normal-macos": {
+      "bytes": 14575,
+      "mode": "0o644",
+      "sha256": "8d9a687d192a9f440881171e341f6ebf36d3988a43967d8485089b68e7fb96d9"
+    }
+  },
+  "dockerBuildOrBinaryOrAuthOrServicesExecuted": false,
+  "firstComparisonReport": {
+    "bytes": 6425,
+    "mode": "0o644",
+    "sha256": "53b42bb1c3e5495db57055a72328b1efdba0dd8db4967b574b0f1d39ab5777b0"
+  },
+  "firstComparisonRetainedInFinalInputs": true,
+  "firstCoreComparisonActualExit": 2,
+  "frozenProducerInputs": {
+    "cohort_metadata.py": {
+      "bytes": 6132,
+      "mode": "0o644",
+      "sha256": "46934d513360dd0b075af764dc0321b9747384f2663570625a2d12dccca3aa32"
+    },
+    "freeze_source.py": {
+      "bytes": 11060,
+      "mode": "0o644",
+      "sha256": "7cce4957005f7dc820bdb4acd0bf588e6f48e289758010d1bda4085d1bfe5712"
+    }
+  },
+  "inputBytes": 7058812,
+  "inputFiles": 235,
+  "noFullAppOrWorkerArtifactClaim": true,
+  "normalPackages": 78,
+  "oldCandidateF0Modified": false,
+  "passed": true,
+  "previous9354PackageSupersededNoBuild": true,
+  "providerInventorySha256": "2e8fcae49b2c8f9de53926e43eb10baa9005f60e22deacecdf481191857594ca",
+  "reconstructedSource": "/private/tmp/prisena-app-nn-source-final-7a9f-b",
+  "registryPackagesMatched": 71,
+  "schema": "prisena-nn-directory-final-source-assembly-v1",
+  "selectedProviderFeaturesIdenticalBothTargets": true,
+  "sourceByteLimit": 8388608,
+  "sourceByteLimitRaised": false,
+  "sourceIndexSha256": "295b6e305e7910b0788ea5d533d8cd372ec1521e85e6808783b58079da9391c3",
+  "sourceOnly": true,
+  "sourcePackage": "/private/tmp/prisena-app-nn-package-final-7a9f-b",
+  "sourceReconstructionExact": true,
+  "storedUnmappedInputs": 26,
+  "synAlignment": {
+    "emptyBuildScript": {
+      "bytes": 91,
+      "mode": "0o644",
+      "sha256": "ea40249fe3cc9f767a16336760406ef25376f5b8a7f032a5711f4016dec69836"
+    },
+    "existingRegistryVersion": "2.0.119",
+    "hostBuildFeatures": [
+      "fold",
+      "visit"
+    ],
+    "noCryptoRuntimeFeatureAdded": true,
+    "rootDependenciesOrLockChanged": false
+  }
+}
