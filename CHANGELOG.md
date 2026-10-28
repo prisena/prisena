@@ -6,6 +6,8 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an internal pure Rust NameNode Check/directory metadata transport with bounded response/cursor owners and mandatory original funding/spending. Its production library and engine-free graph are checked; application Host/Reader callers and native protocol acceptance remain pending.
+
 - Correct the controlled HDFS provider's overlapping authentication quote while
   retaining the original 16 MiB Kerberos-owner cap. The new source-bound normal
   Docker cohort uses the installed auth/file-observation/mapped-storage leaves,

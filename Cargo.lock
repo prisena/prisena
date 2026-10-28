@@ -5555,6 +5555,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-hdfs-nn"
+version = "0.1.0"
+dependencies = [
+ "krb5",
+ "prisena-hdfs-contract",
+ "rand 0.8.8",
+ "tokio",
+]
+
+[[package]]
 name = "prisena-hudi"
 version = "0.1.0"
 dependencies = [

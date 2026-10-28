@@ -35,6 +35,14 @@ protected native file/range reads and selected-payment retirement within that
 16 MiB cap. These internal implementations do not enable HDFS app actions;
 actual Host/Reader, source/native and credential acceptance remain required.
 
+The [NN transport installation](research/hdfs-nn-install-verification-20261029.md)
+adds an internal engine-free pure Rust Check/directory leaf with actual socket
+owners, mandatory original funding/spending and bounded one-use listing cursors.
+Its production sources compile and lint against the current provider/root lock.
+No application caller or HDFS action is enabled. Host admission of the precise
+basic getFileInfo/getListing pair, real registry/Root/controller, bounded DNS and
+normal async/native protocol qualification remain subsequent increments.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.
