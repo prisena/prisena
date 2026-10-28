@@ -74,7 +74,7 @@ fn driver(plugin: &str) -> Driver {
             source: "paimon-standard-v1/append",
             rows: 4,
             open: "paimon.open.v1",
-            query_tables: &[],
+            query_tables: &["snapshots", "schemas", "manifests", "files"],
             cases: vec![
                 case("paimon.page.v1", RetainedProjection, paimon_page),
                 case("paimon.physical.v1", LiveRead, paimon_held_footer),

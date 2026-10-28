@@ -162,6 +162,16 @@ fn data_files(source: &Source) -> Vec<PathBuf> {
     paths.sort();
     paths
 }
+/// How many active data-file declarations the Data files page lists.
+fn listed_files(page: &Page) -> usize {
+    page.blocks
+        .iter()
+        .find_map(|block| match block {
+            prisena_model::document::Block::Table { rows, .. } => Some(rows.len()),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
 fn oracle(table: &str) -> Vec<Vec<JsonValue>> {
     let report: JsonValue = serde_json::from_slice(
         &std::fs::read(fixture("paimon-append-read-v1/oracle.json")).unwrap(),
@@ -726,6 +736,23 @@ fn paimon_spawned_confined_query_rows_required_data_refusal_and_same_process_rec
                 0
             );
         }
+        // The retained recipe as SQL tables (ADR-0234), through the child:
+        // an empty variant has no Snapshot row.
+        let tables = hosted.claim_function_query_with(
+            "paimon.query",
+            &session,
+            "SELECT (SELECT COUNT(*) FROM snapshots) AS snapshots, \
+             (SELECT COUNT(*) FROM files) AS files",
+            "off",
+        );
+        let (header, _, _) = decode_frame(&tables.frame);
+        assert_eq!(header["tables"], json!(["snapshots", "files"]));
+        let files = listed_files(&projected(&hosted, &session, json!({"section":"files"})));
+        assert_eq!(
+            result_rows(&tables),
+            vec![vec![json!(usize::from(!expected.is_empty())), json!(files)]],
+            "{profile}"
+        );
         let presentation = hosted.workbench.session_presentation(&session).unwrap();
         for _ in 0..presentation.run_references {
             hosted
@@ -863,3 +890,7 @@ mod pk_query_tests;
 // Actual-Job Preview observations use the ordinary generated factory/profile.
 #[path = "paimon_preview_tests.rs"]
 mod preview_tests;
+
+// The retained recipe as SQL tables beside `data` (ADR-0234).
+#[path = "paimon_metadata_table_tests.rs"]
+mod metadata_table_tests;

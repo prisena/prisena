@@ -172,7 +172,7 @@ fn a_scan_pays_its_exact_quote_first_and_keeps_it_until_the_last_buffer_alias() 
     let p = planning(1 << 20);
     let (table, _hold) = provider(files(9), &p).unwrap();
     let bound = live(&p);
-    let quote = table.quote(4, 0).unwrap();
+    let quote = quote(&table.rows, 4, 0).unwrap();
     let (batches, stats) = measure(|| table.build(4, 0).unwrap());
     assert_eq!(live(&p) - bound, quote.bytes);
     // Everything is priced exactly but Arrow's buffer controls, whose price is
@@ -206,7 +206,7 @@ fn a_scan_that_p_cannot_cover_builds_nothing() {
     let bind = funded_metadata_table_bytes::<Files>(&COLUMNS).unwrap();
     let probe = planning(1 << 20);
     let (table, _hold) = provider(files(6), &probe).unwrap();
-    let quote = table.quote(8192, 0).unwrap().bytes;
+    let quote = quote(&table.rows, 8192, 0).unwrap().bytes;
     drop((table, _hold));
 
     let short = planning(bind + quote - 1);
@@ -291,7 +291,7 @@ fn cells_become_typed_columns_with_nulls_and_utc_timestamps() {
 fn an_empty_table_still_reads_one_empty_batch() {
     let p = planning(1 << 20);
     let (table, _hold) = provider(files(0), &p).unwrap();
-    let quote = table.quote(4, 0).unwrap();
+    let quote = quote(&table.rows, 4, 0).unwrap();
     let (batches, stats) = measure(|| table.build(4, 0).unwrap());
     assert!(stats.requested <= quote.bytes);
     assert_eq!(batches.len(), 1);
@@ -318,6 +318,24 @@ fn a_cell_that_differs_from_its_column_refuses_the_scan_and_returns_its_payment(
 }
 
 #[test]
+fn a_binder_prices_a_full_scan_from_the_rows_alone() {
+    let p = planning(1 << 20);
+    let rows = files(9);
+    let priced = metadata_scan_bytes(&rows, 4).unwrap();
+    let (table, _hold) = provider(rows, &p).unwrap();
+    assert_eq!(priced, quote(&table.rows, 4, COLUMNS.len()).unwrap().bytes);
+    // A batch size of zero reads as one row per batch, as a scan does.
+    assert_eq!(
+        metadata_scan_bytes(&table.rows, 0).unwrap(),
+        quote(&table.rows, 1, COLUMNS.len()).unwrap().bytes
+    );
+    assert_eq!(
+        metadata_scan_bytes(&Disagreeing(MetadataCell::Null), 4),
+        Err(MetadataTableError::Rows)
+    );
+}
+
+#[test]
 fn combined_value_owner_pays_its_own_storage() {
     let p = planning(1 << 20);
     let (first, second) = (
@@ -325,7 +343,7 @@ fn combined_value_owner_pays_its_own_storage() {
         RetainedValueOwner::from_arc(Arc::new(2_u8)),
     );
     let (owner, stats) = measure(|| combined_value_owner([first, second], &p).unwrap());
-    assert_eq!(stats.requested, arc_layout::<CombinedValues<2>>().unwrap());
+    assert_eq!(stats.requested, combined_value_owner_bytes::<2>().unwrap());
     assert_eq!(live(&p), stats.requested);
     drop(owner);
     assert_eq!(live(&p), 0);

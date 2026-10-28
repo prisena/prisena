@@ -409,6 +409,22 @@ source-bound App/Worker pair and disposable append, MOR and DV tables:
   with a new Open;
 - check System/Light/Dark and the 400×270 window.
 
+### Paimon SQL metadata tables (2026-10-28, not yet accepted)
+
+`snapshots`, `schemas`, `manifests` and `files` (ADR-0234) are outside the
+4719 acceptance. Rust, Host and Browser Mock checks cover them, and the
+spawned confined Query gate reads them on a branch-built Worker. A native run
+would, on a source-bound App/Worker pair and disposable append, MOR and DV
+tables:
+- check that SQL completion offers the four tables and their columns;
+- compare `SELECT * FROM files` and `SELECT * FROM manifests` with the Data
+  files and Manifests pages, and `snapshots` with the Snapshot page;
+- join `data` with `snapshots`, and check that closing the Run leaves the
+  Workers idle;
+- change a data file, see a statement over `files` alone fail as
+  `sourceChanged`, and recover with a new Open;
+- open a table whose rows are refused and see no tables offered.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

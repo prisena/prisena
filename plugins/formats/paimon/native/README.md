@@ -15,7 +15,11 @@ ordinary no-test-support Worker with2 Paimon/7 shared confined checks. The
 ordinary declaration then had four capabilities and five Functions, including
 `paimon.preview` with the512 MiB local operational profile. Since 2026-10-28 a
 sixth, `paimon.physical`, draws a held data file's Parquet footer pages; its
-[footer ledger](FOOTER_INSPECTION.md) owns its funding and checks. The
+[footer ledger](FOOTER_INSPECTION.md) owns its funding and checks. A
+row-admitted Query also registers `snapshots`, `schemas`, `manifests` and
+`files` beside `data` (`src/metadata_tables.rs`, ADR-0234), paid on the
+Query's exact P; the [plan](../../../../docs/PAIMON_PLUGIN_PLAN.md#sql-metadata-tables--2026-10-28)
+states their columns and bill. The
 [4719 finite native record](../../../../docs/research/paimon-finite-local-read-only-native-acceptance-20261027.md)
 closes the listed P4/P5/P6 Preview/Query/backend/lifecycle scope. Earlier append
 acceptance stays bound to `ed2a1203`; unlisted profiles and release remain separate.

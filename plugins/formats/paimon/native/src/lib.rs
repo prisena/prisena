@@ -43,6 +43,7 @@ mod declaration;
 mod document;
 mod footer;
 mod input;
+mod metadata_tables;
 mod pk_binding_audit;
 mod pk_cache;
 mod pk_dv;
@@ -217,9 +218,9 @@ fn row_refusal_subject(reason: append_sources::RowRefusal) -> &'static str {
 }
 
 fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
-    // Only data is registered. Column hints own exact name copies, audited
-    // below; metadata tables/catalogs need their own storage/coherence audit.
-    if !overview.query_tables.is_empty() || overview.query_catalog.is_some() {
+    // Column hints and the stated metadata tables own exact name copies,
+    // audited below; a database catalog needs its own audit.
+    if overview.query_catalog.is_some() {
         return None;
     }
     let mut bytes = size_of::<DocumentOverviewV1>()
@@ -252,7 +253,30 @@ fn overview_retained_bytes(overview: &DocumentOverviewV1) -> Option<u64> {
     for column in &overview.query_columns {
         bytes = bytes.checked_add(column.capacity())?;
     }
+    for table in &overview.query_tables {
+        bytes = bytes
+            .checked_add(table.name.capacity())?
+            .checked_add(table.columns.capacity().checked_mul(size_of::<String>())?)?;
+        for column in &table.columns {
+            bytes = bytes.checked_add(column.capacity())?;
+        }
+    }
     u64::try_from(bytes).ok()
+}
+
+/// The metadata tables a row-admitted Query registers (ADR-0234), as Open
+/// states them; none when no row source is admitted.
+fn query_table_hints(
+    rows: &append_sources::RowAdmission,
+) -> Result<Vec<prisena_model::document::DocumentQueryTableV1>, AdapterFailure> {
+    let mut tables = Vec::new();
+    if rows.bindings().is_some() {
+        tables
+            .try_reserve_exact(metadata_tables::TABLE_COUNT)
+            .map_err(|_| budget_failure("query-tables", "Query table hints were refused."))?;
+        tables.extend(metadata_tables::describe_all());
+    }
+    Ok(tables)
 }
 fn query_column_hints(
     rows: &append_sources::RowAdmission,
@@ -584,7 +608,7 @@ impl PaimonFunctions for PaimonAdapter {
             modified_at: None,
             warnings,
             query_columns: query_column_hints(&rows, &inspection)?,
-            query_tables: Vec::new(),
+            query_tables: query_table_hints(&rows)?,
             query_catalog: None,
         };
         let document = document::open(
@@ -739,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn retained_overview_audit_counts_owned_capacity_and_refuses_unaudited_query_tables() {
+    fn retained_overview_audit_counts_owned_capacity_and_the_stated_query_tables() {
         let mut overview = DocumentOverviewV1 {
             session_id: String::with_capacity(64),
             source_name: "fixture".into(),
@@ -766,13 +790,28 @@ mod tests {
             overview_retained_bytes(&overview),
             Some(path_grown + extra as u64)
         );
+        // A stated metadata table is retained with the overview: its vector
+        // slot, its name and its column names, at their capacities.
+        let with_columns = overview_retained_bytes(&overview).unwrap();
+        overview.query_tables = Vec::with_capacity(2);
+        let mut columns = Vec::with_capacity(3);
+        columns.push(String::with_capacity(40));
+        columns[0].push_str("snapshot_id");
         overview
             .query_tables
             .push(prisena_model::document::DocumentQueryTableV1 {
-                name: "unaudited".into(),
-                columns: vec![],
+                name: String::from("snapshots"),
+                columns,
             });
-        assert!(overview_retained_bytes(&overview).is_none());
+        let table = &overview.query_tables[0];
+        let stated = 2 * size_of::<prisena_model::document::DocumentQueryTableV1>()
+            + table.name.capacity()
+            + table.columns.capacity() * size_of::<String>()
+            + table.columns[0].capacity();
+        assert_eq!(
+            overview_retained_bytes(&overview),
+            Some(with_columns + stated as u64)
+        );
         overview.query_tables = Vec::new();
         overview.query_columns.clear();
         assert!(overview_retained_bytes(&overview).is_some());

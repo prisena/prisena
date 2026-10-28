@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Query a row-admitted Paimon table's recipe as SQL (table-format alignment
+  S6b, ADR-0234). Beside `data`, a Paimon Query now registers `snapshots`,
+  `schemas`, `manifests` and `files`: the selected Snapshot, each captured
+  schema, each manifest-list record and each active data-file declaration,
+  with the readings their pages state. They are read from what the Open
+  retained. Paimon's Query budget is exact, so the binder adds the tables'
+  own bill, including four full scans of each, before admitting it. Open
+  states the tables, so SQL completion offers them and their columns.
+
 - Query a row-admitted Delta table's log as SQL (table-format alignment S6a,
   ADR-0234). Beside `data`, a Delta Query now registers `files`,
   `tombstones` and `history`: one row per active Add, Remove tombstone and

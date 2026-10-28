@@ -135,7 +135,19 @@ impl FormatWorkerAdapter for Adapter {
                 .sessions
                 .get(result.published_session_id.as_ref().unwrap(), "test-open")
                 .unwrap();
-            assert!(session.overview.query_tables.is_empty());
+            // A row-admitted Session states its metadata tables (ADR-0234);
+            // a metadata-only one states none.
+            let stated = session
+                .overview
+                .query_tables
+                .iter()
+                .map(|table| table.name.as_str())
+                .collect::<Vec<_>>();
+            if matches!(self.mode, Mode::MetadataOpen) {
+                assert!(stated.is_empty());
+            } else {
+                assert_eq!(stated, ["snapshots", "schemas", "manifests", "files"]);
+            }
             if matches!(self.mode, Mode::MetadataOpen) {
                 assert!(session.overview.query_columns.is_empty());
                 assert!(matches!(
@@ -757,7 +769,7 @@ fn normal_open_holds_supported_data_and_missing_member_aborts_then_recovers() {
                 .starts_with("rev·paimon-append-held-v1·")
         );
         assert_eq!(open.overview.query_columns, ["id", "flag", "big", "text"]);
-        assert!(open.overview.query_tables.is_empty());
+        assert_eq!(open.overview.query_tables.len(), 4);
         job.acknowledge_result(reference).unwrap();
         hosted
             .connection
@@ -928,7 +940,7 @@ fn private_pk_open_uses_original_capture_ids_and_distinct_paid_retained_closure(
             .starts_with("rev·paimon-pk-held-v1·")
     );
     assert_eq!(open.overview.query_columns, ["id", "value"]);
-    assert!(open.overview.query_tables.is_empty());
+    assert_eq!(open.overview.query_tables.len(), 4);
     job.acknowledge_result(reference).unwrap();
     hosted
         .connection
