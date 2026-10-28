@@ -1,0 +1,141 @@
+{
+  "schema": "prisena-pure-rust-mechanism-verification-v1",
+  "date": "2026-10-28",
+  "scope": "Finite normal RFC4752 mechanism source/typecheck; no protocol execution",
+  "target": "aarch64-apple-darwin",
+  "sourceBeforeAndAfter": {
+    "Cargo.toml": {
+      "sha256": "1c83a94c5752ef2310d6023899c8fdcd1c8879515f30f3c86eea478c472c47c1",
+      "bytes": 193
+    },
+    "Cargo.lock": {
+      "sha256": "665c6bbcfa157e7664ff2d4a35c6df7911e6a00588c5acc5598033e9cbd49b72",
+      "bytes": 15811
+    },
+    "src/lib.rs": {
+      "sha256": "9bd9f2b1fa1a1392bc705699ba3b54b6d94fd4c623fbf00fd8cdc81d97cf2417",
+      "bytes": 20588
+    },
+    "README.md": {
+      "sha256": "543ef20d728394bc7895baafb649251af86340f028644834625d3ac6e4d4bc4f",
+      "bytes": 6539
+    }
+  },
+  "registryGraphSameAsExternalApiProbe": true,
+  "compilerTools": {
+    "cargo": {
+      "sha256": "6e17e865f3a20dd55a1d212f849f58b77124179f0de7c52973096d84ba34118d",
+      "bytes": 31960040
+    },
+    "rustc": {
+      "sha256": "766eda9d8f53afd6fc7f27b3cd2e444dd22afacb5afa710a5625fc8e45b8c941",
+      "bytes": 412504
+    },
+    "cargo-clippy": {
+      "sha256": "8d552a240180cecf00971a870f5fee443249389d39c0667d37f29676d868f18b",
+      "bytes": 1148064
+    },
+    "clippy-driver": {
+      "sha256": "3e43a13a5b341ce6ceaf90addfd94bd7958c0e1988cf44d357fe07c6383ce3e9",
+      "bytes": 13065024
+    }
+  },
+  "sourceReviews": {
+    "spec": {
+      "sha256": "c76b05a95fd5f5293eff07ddeef2794cd915e80d22e0386515773b1e944642a9",
+      "P1": 0,
+      "P2": 0
+    },
+    "standards": {
+      "sha256": "23709022882f47e43cde9b4c28efb953cc37c48c897e458bdddfa2261fde3a81",
+      "P1": 0,
+      "P2": 0
+    }
+  },
+  "checks": {
+    "cargoCheck": {
+      "arguments": [
+        "check",
+        "--manifest-path",
+        "spikes/hdfs-pure-rust-client/mechanism/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--lib",
+        "--target",
+        "aarch64-apple-darwin"
+      ],
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "elapsedMillis": 212,
+      "sourceStable": true,
+      "timedOut": false,
+      "terminationSent": false,
+      "killSent": false,
+      "streams": {
+        "stdout.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stderr.log": {
+          "sha256": "66b9254602ae6ddb6bcdcdc28c59648a37b5570b5765433e3ace67e569726d88",
+          "bytes": 236
+        }
+      }
+    },
+    "clippyWarningsDenied": {
+      "arguments": [
+        "clippy",
+        "--manifest-path",
+        "spikes/hdfs-pure-rust-client/mechanism/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--lib",
+        "--target",
+        "aarch64-apple-darwin",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "actualWaitReturned": true,
+      "elapsedMillis": 309,
+      "sourceStable": true,
+      "timedOut": false,
+      "terminationSent": false,
+      "killSent": false,
+      "streams": {
+        "stdout.log": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "stderr.log": {
+          "sha256": "b81c8b0f32f9db4f6b20bd2ec13eda899902b0b5ff8774fd0f67907e4942de2f",
+          "bytes": 236
+        }
+      }
+    }
+  },
+  "qualification": {
+    "sourceImplemented": true,
+    "apiTypecheckObserved": true,
+    "candidateAuthenticationExecuted": false,
+    "credentialImportImplemented": false,
+    "secretZeroizationQualified": false,
+    "preDerivationAllRoles20Qualified": false,
+    "hdfsReadObserved": false,
+    "transportImplemented": false,
+    "aggregateFundingQualified": false,
+    "applicationHdfsEnabled": false,
+    "productionDependencyAdopted": false
+  },
+  "executionLimits": {
+    "offline": true,
+    "jobs": 1,
+    "outerSeconds": 180,
+    "streamBytesObservedBelowEach": 1048576,
+    "buildScriptsAndMacrosExecuteAtCompileTime": true,
+    "candidateRuntimeNonExecutionBasis": "Reviewed library-only source and command, not a syscall trace",
+    "directWaitScope": "Actual Cargo child only",
+    "outputBoundScope": "Polling and final sizes; no universal no-overshoot or allocator proof"
+  }
+}
