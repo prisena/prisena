@@ -15,6 +15,23 @@ interfaces are still experimental.
   keytab input, authentication Check, browsing and application Parquet access
   remain unavailable; native acceptance is separate.
 
+- Draw a held Iceberg data or delete file's footer like Parquet's own pages
+  (table-format alignment S5, ADR-0233). Iceberg now uses the same footer
+  leaf as Delta: data file, physical schema, Row Groups, Row Group and Column
+  Chunk pages in place of "Footer record" cards. Every request is still paid
+  from the read's original P, and still traced in tests.
+
+- Draw a held Delta data file's footer like Parquet's own pages (table-format
+  alignment S5, ADR-0233):
+  - The new `prisena-parquet-footer-document` leaf builds the data file, its
+    physical schema, its Row Groups, each Row Group and each Column Chunk,
+    with figures, one picture and typed values. Footer declarations and the
+    read's counters sit in the Properties Tool.
+  - Delta's "Footer record" cards of debug text are gone. Its footer pages
+    now pay every request from the read's original P, and page through 32
+    records at a time.
+  - Iceberg, Paimon and Hudi follow in their own PRs.
+
 - Add the complete controlled pure Rust HDFS authentication source and verify its
   externally driven Host acquisition and checked GSS entry in normal Docker.
   The exact cohort reads the six-block Parquet file and five ranges over dual

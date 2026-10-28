@@ -654,14 +654,15 @@ fn data_only_typed_route_shares_original_selection_with_only_explicit_typed_scan
 }
 #[test]
 fn original_182_byte_delete_declarations_and_independent_sql_leave_five_keys() {
-    const LOG: &[u8] = include_bytes!("../checks/log_framing/fixtures/03.hudi-log");
+    // Compare against the same input reference, not a second const promotion.
+    let log: &[u8] = include_bytes!("../checks/log_framing/fixtures/03.hudi-log");
     const SQL: &str = include_str!("../checks/typed_delete/fixture.sql");
     assert!(
         SQL.contains("DELETE FROM v6_trips_8i3d WHERE rider in ('rider-A', 'rider-C', 'rider-D');")
     );
     let mut frame = None;
     log_framing::visit(
-        LOG,
+        log,
         &log_framing::Limits::default(),
         || Ok::<_, ()>(()),
         |f| {
@@ -686,7 +687,7 @@ fn original_182_byte_delete_declarations_and_independent_sql_leave_five_keys() {
             );
             let key = d.key().value().unwrap();
             let partition = d.partition().value().unwrap();
-            assert_eq!(key.value().as_ptr(), LOG[key.span().range()].as_ptr());
+            assert_eq!(key.value().as_ptr(), log[key.span().range()].as_ptr());
             deletes.push(tombstone(key.value(), partition.value(), 0, d.ordering()));
             Ok(())
         },

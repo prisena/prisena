@@ -14,6 +14,7 @@ test-support = []
 bytes = "=1.12.1"
 datafusion.workspace = true
 prisena-parquet-admission = { path = "../../../../crates/prisena-parquet-admission", features = ["physical"] }
+prisena-parquet-footer-document = { path = "../../../../crates/prisena-parquet-footer-document" }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 iceberg.workspace = true

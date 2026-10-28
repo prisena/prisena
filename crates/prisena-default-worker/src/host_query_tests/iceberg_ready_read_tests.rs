@@ -176,13 +176,14 @@ pub(super) fn ordinary_conformance(hosted: &HostedPlugin, function: &str) {
                         title: Some(t),
                         rows,
                         ..
-                    } if t == "Source read counters" => Some(rows),
+                    } if t == "Source reads" => Some(rows),
                     _ => None,
                 })
                 .unwrap();
-            assert!(rows.iter().any(|r| r.label == "Metadata bytes returned" && matches!(&r.value, Value::Text { value, .. } if value.parse::<u64>().unwrap() > 0)));
-            assert!(rows.iter().any(|r| r.label == "Data bytes returned"
-                && matches!(&r.value, Value::Text { value, .. } if value == "0")));
+            assert!(rows.iter().any(|r| r.label == "Metadata bytes read"
+                && matches!(&r.value, Value::Bytes { value, .. } if *value > 0)));
+            assert!(rows.iter().any(|r| r.label == "Data bytes read"
+                && matches!(&r.value, Value::Bytes { value: 0, .. })));
         }
         "iceberg.preview" => {
             let frame = hosted

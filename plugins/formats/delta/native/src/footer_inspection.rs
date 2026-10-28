@@ -6,33 +6,15 @@ mod document;
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
 };
+use prisena_parquet_footer_document::{FooterPage, Model, Section};
 use prisena_plugin_sdk::{
     adapter::LocalLiveReadContext,
     local_table::query_reads::{QueryReadLimits, TableReadError, TableReadRefusal},
     query_funding::QueryPlanningOwner,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::mem::size_of;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum Section {
-    #[default]
-    Overview,
-    Schema,
-    RowGroups,
-    Columns,
-}
-impl Section {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Overview => "overview",
-            Self::Schema => "schema",
-            Self::RowGroups => "row-groups",
-            Self::Columns => "columns",
-        }
-    }
-}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Request {
@@ -43,6 +25,8 @@ pub(super) struct Request {
     offset: u32,
     #[serde(default)]
     row_group: Option<u32>,
+    #[serde(default)]
+    column: Option<u32>,
     revision: String,
 }
 fn refused(subject: &'static str) -> AdapterFailure {
@@ -102,7 +86,14 @@ fn decode_bytes(n: usize) -> Result<usize, AdapterFailure> {
     // Serde's Unexpected::Str may debug-escape to<=6n; geometric formatting
     // plus into_boxed_str shrinking is<=5*(6n+static). Thus36n covers the
     // three named dynamic families, rather than a free1024B scratch allowance.
-    let keys = ["activeFile", "section", "offset", "rowGroup", "revision"];
+    let keys = [
+        "activeFile",
+        "section",
+        "offset",
+        "rowGroup",
+        "column",
+        "revision",
+    ];
     let static_error = "unknown field ``, expected one of ".len()
         + keys.iter().map(|key| key.len() + 4).sum::<usize>();
     // ErrorImpl: max Message fat pointer/IO payload, tag,line,column and four
@@ -176,15 +167,16 @@ pub(crate) fn execute(
         .with_current_default_state(|_| ())
         .map_err(|_| refused("actual-origin"))?;
     // Ceiling derived from the inherited helper joint bound, current exact
-    // source-control/Required quote, finite8-record model upper and raw request.
-    // This number is an actual P admission, not the invoice for a constructor.
-    // Every following original-P request reserves its separate concrete subtotal.
+    // source-control/Required quote, the shared footer page's finite model
+    // upper (ADR-0233) and raw request. This number is an actual P admission,
+    // not the invoice for a constructor. Every following original-P request
+    // reserves its separate concrete subtotal.
     let held = HeldTableInput {
         session: session.clone(),
         #[cfg(feature = "test-support")]
         root: None,
     };
-    let upper = document::upper_quote()?;
+    let upper = document::upper()?;
     let total = plus(
         plus(
             plus(
@@ -195,7 +187,7 @@ pub(crate) fn execute(
             prisena_parquet_admission::physical::PhysicalLimits::default().max_working_bytes
                 as usize,
         )?,
-        plus(upper.model, decode_bytes(job.private_request.len())?)?,
+        plus(upper, decode_bytes(job.private_request.len())?)?,
     )?;
     let funding = held
         .footer_funding(&actual, &job, &context, total)
@@ -212,12 +204,13 @@ pub(crate) fn execute(
             "delta-physical-revision",
         ));
     }
-    if (request.section == Section::Overview && request.offset != 0)
-        || (request.section == Section::Columns) != request.row_group.is_some()
-        || !(request.offset as usize).is_multiple_of(document::WINDOW)
-    {
-        return Err(refused("selector"));
-    }
+    let selected = FooterPage::from_parts(
+        request.section,
+        request.offset,
+        request.row_group,
+        request.column,
+    )
+    .ok_or_else(|| refused("selector"))?;
     let active = request.active_file as usize;
     let member = bound
         .adds
@@ -270,20 +263,21 @@ pub(crate) fn execute(
         }
         context.check_cancelled()?;
         let delivered = [reads.metadata_delivered, reads.data_delivered];
-        let quote = document::quote(prepared.footer_evidence(), &request, delivered)?;
-        if quote.model > upper.model
-            || quote.encoded as u64 > receiver.frozen_bounds().payload_bytes
-        {
-            return Err(refused("page-invoice-or-result-bound"));
-        }
-        let payment = scope
-            .footer_planning()
-            .reserve(quote.model)
-            .map_err(|e| source_failure(&e))?;
+        // Every request of the page pays its own bytes from this read's
+        // original planning P before it is made (ADR-0233).
+        let funding = document::Funding(scope.footer_planning());
+        let mut model = Model::new(
+            &funding,
+            document::REQUESTS,
+            document::largest(),
+            document::error_bytes(),
+        )?;
         let value = document::page(
+            &mut model,
             prepared.footer_evidence(),
             &request,
-            quote,
+            selected,
+            &add.relative_path,
             members,
             delivered,
         )?;
@@ -291,17 +285,19 @@ pub(crate) fn execute(
         // input owner is still alive independently until the final fence.
         drop(prepared);
         context.check_cancelled()?;
-        value
-            .validate()
-            .map_err(|_| refused("document-validation"))?;
+        model.validate(&value)?;
+        let length = document::encoded_len(&value)?;
+        if length as u64 > receiver.frozen_bounds().payload_bytes {
+            return Err(refused("result-bound"));
+        }
         let encoded = receiver
-            .encoded_bytes_quote(quote.encoded)
+            .encoded_bytes_quote(length)
             .map_err(crate::document_rows::receiver_failure)?;
         let permit = receiver
             .reserve(encoded)
             .map_err(crate::document_rows::receiver_failure)?;
         let mut writer = receiver
-            .writer(&context, permit, quote.encoded)
+            .writer(&context, permit, length)
             .map_err(|e| crate::document_rows::receiver_failure(e.error()))?;
         serde_json::to_writer(&mut writer, &value).map_err(|_| match writer.failure() {
             Some(prisena_format_worker_runtime::PayloadMemoryError::Canceled) => {
@@ -309,8 +305,9 @@ pub(crate) fn execute(
             }
             _ => refused("encode"),
         })?;
+        // The model's leases outlive every value they paid for.
         drop(value);
-        drop(payment);
+        drop(model);
         Ok::<_, AdapterFailure>(writer)
     })();
     scope.request_close();

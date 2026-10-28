@@ -57,12 +57,46 @@ fn counters(page: &DocumentPageResultV1) -> [u64; 2] {
             _ => None,
         })
         .unwrap();
-    ["Metadata bytes returned", "Data bytes returned"].map(|name| {
+    ["Metadata bytes read", "Data bytes read"].map(|name| {
         match &rows.iter().find(|r| r.label == name).unwrap().value {
-            Value::Text { value, .. } => value.parse().unwrap(),
+            Value::Bytes { value, .. } => *value,
             _ => panic!("real observed counter"),
         }
     })
+}
+/// The page a fact's value opens, such as a figure's count.
+fn value_link(page: &DocumentPageResultV1, label: &str) -> PageDescriptor {
+    page.page
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::KeyValues { rows, .. } => rows.iter().find_map(|r| match &r.value {
+                Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } if r.label == label => Some((**page).clone()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .unwrap()
+}
+/// The first listed record's page in a page's table, by its section.
+fn listed(page: &DocumentPageResultV1, section: &str) -> PageDescriptor {
+    page.page
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Table { rows, .. } => rows.iter().flatten().find_map(|v| match v {
+                Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } if page.load.request["section"] == section => Some((**page).clone()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .unwrap()
 }
 fn action(page: &DocumentPageResultV1, label: &str) -> PageDescriptor {
     page.page
@@ -90,32 +124,19 @@ fn ordinary_footer_uses_real_held_data_schema_groups_columns_and_only_metadata_p
     let overview = load(&hosted, &session, &members[0]);
     assert!(counters(&overview)[0] > 0);
     assert_eq!(counters(&overview)[1], 0);
-    let schema = load(&hosted, &session, &action(&overview, "Physical schema"));
+    let schema = load(&hosted, &session, &value_link(&overview, "Leaf columns"));
     let text = serde_json::to_string(&schema).unwrap();
     assert!(text.contains("region"));
-    assert!(text.contains("Declared field ID"));
-    assert!(text.contains("Some(2)"));
-    let groups = load(&hosted, &session, &action(&overview, "Row Groups"));
-    let column = groups
-        .page
-        .blocks
-        .iter()
-        .find_map(|b| match b {
-            Block::KeyValues { rows, .. } => rows.iter().find_map(|r| match &r.value {
-                Value::Link {
-                    target: LinkTarget::DeferredPage { page },
-                    ..
-                } if page.load.request["section"] == "columns" => Some((**page).clone()),
-                _ => None,
-            }),
-            _ => None,
-        })
-        .unwrap();
-    let columns = load(&hosted, &session, &column);
+    assert!(text.contains("Field ID"));
+    let groups = load(&hosted, &session, &value_link(&overview, "Row Groups"));
+    let columns = load(&hosted, &session, &listed(&groups, "rowGroup"));
     let text = serde_json::to_string(&columns).unwrap();
-    assert!(text.contains("NotCaptured"));
-    assert!(text.contains("Declared Data Page offset"));
-    for page in [&schema, &groups, &columns] {
+    assert!(text.contains("Column Chunks") && text.contains("Data offset"));
+    let chunk = load(&hosted, &session, &listed(&columns, "columnChunk"));
+    let text = serde_json::to_string(&chunk).unwrap();
+    assert!(text.contains("Statistics are not captured"));
+    assert!(text.contains("Data Page offset"));
+    for page in [&schema, &groups, &columns, &chunk] {
         assert!(counters(page)[0] > 0);
         assert_eq!(counters(page)[1], 0);
     }
@@ -298,10 +319,13 @@ fn ordinary_footer_canceled_actual_callback_has_no_result_and_same_host_recovers
 }
 
 #[test]
-fn ordinary_footer_repeated_parent_occurrences_and_real_eight_item_windows_have_distinct_echoes() {
+fn ordinary_footer_repeated_parent_occurrences_and_real_thirty_two_item_windows_have_distinct_echoes()
+ {
     use datafusion::arrow::array::ArrayRef;
     use prisena_plugin_iceberg::capture_probe::RowFixtureProfile;
-    let fields = (0..9)
+    // Forty columns page the schema and each Row Group's Column Chunks
+    // through two windows of 32.
+    let fields = (0..40)
         .map(|id| {
             Field::new(
                 if id == 0 {
@@ -322,7 +346,7 @@ fn ordinary_footer_repeated_parent_occurrences_and_real_eight_item_windows_have_
         })
         .collect::<Vec<_>>();
     let schema = Arc::new(Schema::new(fields));
-    let columns = (0..9)
+    let columns = (0..40)
         .map(|id| {
             if id == 1 {
                 Arc::new(StringArray::from(vec![Some("east"); 18])) as ArrayRef
@@ -391,9 +415,9 @@ fn ordinary_footer_repeated_parent_occurrences_and_real_eight_item_windows_have_
     let b = load(&hosted, &session, repeated);
     assert_eq!(counters(&a)[1], 0);
     assert_eq!(counters(&b)[1], 0);
-    let schema = load(&hosted, &session, &action(&a, "Physical schema"));
+    let schema = load(&hosted, &session, &value_link(&a, "Leaf columns"));
     let schema_next = action(&schema, "Next window");
-    assert_eq!(schema_next.load.request["offset"], 8);
+    assert_eq!(schema_next.load.request["offset"], 32);
     let last = load(&hosted, &session, &schema_next);
     assert_ne!(schema.page.id, last.page.id);
     assert_eq!(action(&last, "Previous window").id, schema.page.id);
@@ -402,34 +426,17 @@ fn ordinary_footer_repeated_parent_occurrences_and_real_eight_item_windows_have_
             .unwrap()
             .contains("physical_region")
     );
-    let groups = load(&hosted, &session, &action(&a, "Row Groups"));
-    let next = action(&groups, "Next window");
-    assert_eq!(next.load.request["offset"], 8);
-    let end = load(&hosted, &session, &next);
-    assert_ne!(groups.page.id, end.page.id);
-    assert_eq!(action(&end, "Previous window").id, groups.page.id);
-    let column = groups
-        .page
-        .blocks
-        .iter()
-        .find_map(|b| match b {
-            Block::KeyValues { rows, .. } => rows.iter().find_map(|r| match &r.value {
-                Value::Link {
-                    target: LinkTarget::DeferredPage { page },
-                    ..
-                } => Some((**page).clone()),
-                _ => None,
-            }),
-            _ => None,
-        })
-        .unwrap();
-    let columns = load(&hosted, &session, &column);
+    // Nine Row Groups fit one window: the helper admits at most 32.
+    let groups = load(&hosted, &session, &value_link(&a, "Row Groups"));
+    assert_eq!(groups.page.actions.len(), 1, "only the way back");
+    let columns = load(&hosted, &session, &listed(&groups, "rowGroup"));
     let col_next = action(&columns, "Next window");
     let col_end = load(&hosted, &session, &col_next);
     assert_ne!(columns.page.id, col_end.page.id);
     assert_eq!(col_next.load.request["rowGroup"], 0);
-    assert_eq!(col_next.load.request["offset"], 8);
-    for page in [&schema, &last, &groups, &end, &columns, &col_end] {
+    assert_eq!(col_next.load.request["offset"], 32);
+    assert_eq!(action(&col_end, "Previous window").id, columns.page.id);
+    for page in [&schema, &last, &groups, &columns, &col_end] {
         assert!(counters(page)[0] > 0);
         assert_eq!(counters(page)[1], 0);
     }

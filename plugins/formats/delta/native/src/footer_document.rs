@@ -1,633 +1,332 @@
-//! One finite physical-footer page. All evidence is borrowed before one prior
-//! source-P invoice; final bytes belong to the distinct actual LiveRead ledger.
-use super::{Request, Section};
+//! One held active Add's physical footer page, built by the shared footer
+//! leaf (ADR-0233). Every request is paid from this read's original planning
+//! P before it is made; final bytes belong to the distinct LiveRead receiver.
+use super::Request;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::document::{
-    Block, BlockProvenance, DocumentPageResultV1, KeyValueRow, LinkTarget, MAX_TEXT_BYTES,
-    OperationRef, Page, PageDescriptor, Value,
+    DocumentPageResultV1, LinkTarget, OperationRef, PageDescriptor, Value,
 };
-use prisena_parquet_admission::physical::{FooterColumn, FooterEvidence, FooterSchemaNode};
+use prisena_parquet_admission::physical::FooterEvidence;
+use prisena_parquet_footer_document::{
+    self as footer, FooterPage, Model, Navigator, Payer, RequestKind, Section, Subject,
+};
+use prisena_plugin_sdk::query_funding::{PlanningLease, QueryPlanningOwner};
 use serde::Serialize;
-use std::{alloc::Layout, fmt, mem::size_of};
+use std::{alloc::Layout, io, mem::size_of};
 
-pub(super) const WINDOW: usize = 8;
-const ENTITY_ROWS: usize = 20;
-/// A page's actions (the model's bound): the overview's previous and next held
-/// Add, or a section's way back to the footer, the Row Groups a Column Chunk
-/// window belongs to, and its previous and next window.
-const MAX_ACTIONS: usize = prisena_model::document::MAX_PAGE_TAGS;
-const SHORT: &str = "Source value exceeds this text window; full value is not represented here.";
-const SCOPE: &str = "Physical Parquet footer declarations from this held active Add. Historical CDF rows and table-member Page detail, Bytes and physical Preview are unavailable in this local plugin. No table-logical rows, DV application or Page boundaries are inferred. Encoding/column/size statistics are NotCaptured.";
+/// The requests one link makes: its request map, that map's validation
+/// scratch, id, title, kind, icon, function and the descriptor's Box, and a
+/// member link's own label and icon.
+const LINK_REQUESTS: usize = 10;
+/// A page's requests: the builder's own, its links', its id and its envelope.
+pub(super) const REQUESTS: usize = footer::MAX_REQUESTS + footer::MAX_LINKS * LINK_REQUESTS + 2;
+/// The longest private request, every selector at u32 max and a 128-byte
+/// revision; a test holds it.
 const MAX_OPERATION_JSON: usize = 256;
+const FUNCTION: &str = "delta.physical";
+const KEYS: [&str; 6] = [
+    "activeFile",
+    "section",
+    "offset",
+    "rowGroup",
+    "column",
+    "revision",
+];
+const KIND: &str = "Data file";
+const ICON: &str = "tableDataFile";
+const NAVIGATION: &str = "Parquet footer";
 
-pub(super) fn refused() -> AdapterFailure {
-    AdapterFailure::new("deltaPhysicalFooterRefused", "document")
+pub(super) fn refused(subject: &'static str) -> AdapterFailure {
+    AdapterFailure::new("deltaPhysicalFooterRefused", subject)
 }
-fn add(a: usize, b: usize) -> Result<usize, AdapterFailure> {
-    a.checked_add(b)
-        .filter(|v| *v <= isize::MAX as usize)
-        .ok_or_else(refused)
+
+/// One request map: serde's SerializeStruct of at most six fields, either one
+/// BTree leaf (the full internal-node upper also covers it) or an IndexMap
+/// of six entries and eight raw buckets. Its six key Strings, the section
+/// and revision Strings, and the four decimal Strings an arbitrary-precision
+/// Number would make are separate.
+fn map_bytes(revision: usize) -> usize {
+    let a = Layout::new::<serde_json::Value>()
+        .align()
+        .max(Layout::new::<String>().align())
+        .max(8);
+    let entry = size_of::<String>() + size_of::<serde_json::Value>() + 8 + 4 * (a - 1);
+    let tree = 12 + 12 * size_of::<usize>() + 4 * (a - 1) + 11 * entry;
+    let ordered = 6 * entry + 8 * (size_of::<usize>() + 1) + 16 + 2 * (a - 1);
+    let keys = KEYS.iter().map(|key| key.len()).sum::<usize>();
+    tree.max(ordered) + keys + "columnChunk".len() + revision + 4 * 10
 }
-fn mul(a: usize, b: usize) -> Result<usize, AdapterFailure> {
-    a.checked_mul(b)
-        .filter(|v| *v <= isize::MAX as usize)
-        .ok_or_else(refused)
+
+/// The first error's storage: one model, JSON or IO classification, its
+/// native copy and its message Box. No source text or error chain is kept.
+pub(super) fn error_bytes() -> usize {
+    size_of::<prisena_model::document::DocumentError>()
+        + 4 * (96 + 128 + 32)
+        + size_of::<io::Error>()
+        + size_of::<Box<str>>()
+        + size_of::<[usize; 8]>()
 }
-#[derive(Default)]
-struct Count(usize);
-impl fmt::Write for Count {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.0 = self.0.checked_add(text.len()).ok_or(fmt::Error)?;
-        Ok(())
+
+/// The largest one request: the builder's, a request map at the longest
+/// revision, the validator's scratch or a descriptor.
+pub(super) fn largest() -> usize {
+    footer::MAX_REQUEST_BYTES
+        .max(map_bytes(128))
+        .max(4 * MAX_OPERATION_JSON)
+        .max(size_of::<PageDescriptor>())
+}
+
+/// The page's prior P admission: a ceiling to admit, never credit to spend.
+pub(super) fn upper() -> Result<usize, AdapterFailure> {
+    footer::upper_bytes::<PlanningLease>(REQUESTS, largest(), error_bytes())
+        .ok_or_else(|| refused("arithmetic"))
+}
+
+/// This read's original planning P, one request at a time.
+pub(super) struct Funding<'a>(pub(super) &'a QueryPlanningOwner);
+
+impl Payer for Funding<'_> {
+    type Lease = PlanningLease;
+    type Error = AdapterFailure;
+
+    fn reserve(&self, _: RequestKind, bytes: usize) -> Result<PlanningLease, AdapterFailure> {
+        self.0
+            .reserve(bytes)
+            .map_err(|error| super::source_failure(&error))
+    }
+
+    fn refused(&self, subject: &'static str) -> AdapterFailure {
+        refused(subject)
     }
 }
-fn formatted_bytes(value: &dyn fmt::Debug) -> Result<usize, AdapterFailure> {
-    let mut count = Count::default();
-    fmt::write(&mut count, format_args!("{value:?}")).map_err(|_| refused())?;
-    Ok(count.0)
-}
-fn clean(text: &str) -> bool {
-    text.len() <= MAX_TEXT_BYTES
-        && !text
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-}
-fn rendered_bytes(text: &str) -> usize {
-    if clean(text) { text.len() } else { SHORT.len() }
-}
-fn text(text: &str) -> Value {
-    if clean(text) {
-        Value::text(text)
-    } else {
-        Value::absent(SHORT)
-    }
-}
-fn formatted(value: &dyn fmt::Debug) -> Result<Value, AdapterFailure> {
-    let n = formatted_bytes(value)?;
-    if n > MAX_TEXT_BYTES {
-        return Ok(Value::absent(SHORT));
-    }
-    let mut out = String::with_capacity(n);
-    fmt::write(&mut out, format_args!("{value:?}")).map_err(|_| refused())?;
-    Ok(Value::text(out))
-}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Load<'a> {
     active_file: u32,
     section: Section,
     offset: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     row_group: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    column: Option<u32>,
     revision: &'a str,
 }
-fn id(r: &Request) -> String {
-    // Includes the real member selector/role, section, group and window. It is
-    // deliberately independent of a logical table schema's names/positions.
-    format!(
-        "delta-held-data-{}-{}-rg-{}-window-{}",
-        r.active_file,
-        r.section.name(),
-        r.row_group.unwrap_or(u32::MAX),
-        r.offset
-    )
-}
-fn link(
-    r: &Request,
-    section: Section,
-    offset: u32,
-    group: Option<u32>,
-    label: &str,
-) -> Result<Value, AdapterFailure> {
-    let target = Request {
-        active_file: r.active_file,
-        section,
-        offset,
-        row_group: group,
-        revision: String::new(),
-    };
-    let request = serde_json::to_value(Load {
-        active_file: r.active_file,
-        section,
-        offset,
-        row_group: group,
-        revision: &r.revision,
-    })
-    .map_err(|_| refused())?;
-    let descriptor = PageDescriptor {
-        id: id(&target),
-        title: label.to_owned(),
-        kind: None,
-        icon: Some("dataFile".to_owned()),
-        breadcrumbs: Vec::new(),
-        load: OperationRef::with_request("delta.physical", request),
-    };
-    Ok(Value::icon_link(
-        label,
-        LinkTarget::DeferredPage {
-            page: Box::new(descriptor),
-        },
-        "dataFile",
+
+/// The page id names the held Add, the section, the Row Group, the Column
+/// Chunk and the window, so one window never replaces another.
+fn id<P: Payer>(
+    model: &mut Model<'_, P>,
+    active: u32,
+    page: FooterPage,
+) -> Result<String, P::Error> {
+    model.format(format_args!(
+        "delta-held-data-{active}-{}-rg-{}-col-{}-window-{}",
+        page.section().name(),
+        page.row_group().unwrap_or(u32::MAX),
+        page.column().unwrap_or(u32::MAX),
+        page.offset()
     ))
 }
 
-trait Sink {
-    fn begin(&mut self, ordinal: usize) -> Result<(), AdapterFailure>;
-    fn text(&mut self, label: &'static str, value: &str) -> Result<(), AdapterFailure>;
-    fn debug(&mut self, label: &'static str, value: &dyn fmt::Debug) -> Result<(), AdapterFailure>;
-    fn missing(&mut self, label: &'static str) -> Result<(), AdapterFailure> {
-        self.text(label, "not declared")
-    }
-    fn link(
-        &mut self,
-        label: &'static str,
-        r: &Request,
-        section: Section,
-        group: Option<u32>,
-    ) -> Result<(), AdapterFailure>;
-}
-struct Encodings<'a>(FooterColumn<'a>);
-impl fmt::Debug for Encodings<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.0.encodings()).finish()
-    }
-}
-fn schema_walk<S: Sink>(
-    node: FooterSchemaNode<'_>,
-    depth: usize,
-    ordinal: &mut usize,
-    request: &Request,
-    sink: &mut S,
-) -> Result<(), AdapterFailure> {
-    if depth > 32 {
-        return Err(refused());
-    }
-    let current = *ordinal;
-    *ordinal = add(*ordinal, 1)?;
-    let start = request.offset as usize;
-    if current >= start && current < start + WINDOW {
-        sink.begin(current)?;
-        sink.text("Physical source name", node.name())?;
-        sink.debug("Physical schema depth", &depth)?;
-        sink.debug("Physical type", &node.physical_type())?;
-        match node.field_id() {
-            Some(id) => sink.debug("Declared field ID", &id)?,
-            None => sink.missing("Declared field ID")?,
-        }
-        match node.repetition() {
-            Some(value) => sink.debug("Repetition", &value)?,
-            None => sink.missing("Repetition")?,
-        }
-        sink.debug("Published converted annotation", &node.converted_type())?;
-        match node.logical_type() {
-            Some(value) => sink.debug("Published logical annotation", value)?,
-            None => sink.missing("Published logical annotation")?,
-        }
-    }
-    for index in 0..node.child_count() {
-        schema_walk(
-            node.child(index).ok_or_else(refused)?,
-            depth + 1,
-            ordinal,
-            request,
-            sink,
-        )?;
-    }
-    Ok(())
-}
-fn describe<S: Sink>(
-    footer: FooterEvidence<'_>,
-    request: &Request,
-    sink: &mut S,
-    delivered: [u64; 2],
-) -> Result<usize, AdapterFailure> {
-    sink.begin(usize::MAX)?;
-    sink.debug("Metadata bytes returned", &delivered[0])?;
-    sink.debug("Data bytes returned", &delivered[1])?;
-    let start = request.offset as usize;
-    let total = match request.section {
-        Section::Overview => {
-            if start != 0 {
-                return Err(refused());
-            }
-            sink.begin(0)?;
-            sink.text("Evidence scope", SCOPE)?;
-            sink.debug("Active Add ordinal", &request.active_file)?;
-            sink.text("Parent source revision", &request.revision)?;
-            sink.debug("Member extent", &footer.source_length())?;
-            sink.debug("Framing footer body", &footer.footer_body_range())?;
-            sink.debug("Declared Parquet version", &footer.version())?;
-            sink.debug("Declared physical rows", &footer.declared_rows())?;
-            sink.debug("Footer Row Group records", &footer.row_group_count())?;
-            match footer.created_by() {
-                Some(value) => sink.text("Created by", value)?,
-                None => sink.missing("Created by")?,
-            }
-            sink.text("Statistics coverage", "NotCaptured")?;
-            sink.link("Physical schema", request, Section::Schema, None)?;
-            sink.link("Row Groups", request, Section::RowGroups, None)?;
-            1
-        }
-        Section::Schema => {
-            let mut count = 0;
-            schema_walk(footer.schema(), 0, &mut count, request, sink)?;
-            count
-        }
-        Section::RowGroups => {
-            let total = footer.row_group_count();
-            for index in start..(start + WINDOW).min(total) {
-                let group = footer.row_group(index).ok_or_else(refused)?;
-                sink.begin(index)?;
-                sink.debug("Declared physical rows", &group.declared_rows())?;
-                sink.debug(
-                    "Declared uncompressed bytes",
-                    &group.declared_uncompressed_bytes(),
-                )?;
-                sink.debug(
-                    "Sum of declared chunk compressed bytes",
-                    &group.sum_declared_compressed_bytes(),
-                )?;
-                match group.ordinal() {
-                    Some(value) => sink.debug("Declared ordinal", &value)?,
-                    None => sink.missing("Declared ordinal")?,
-                }
-                match group.declared_file_offset() {
-                    Some(value) => sink.debug("Declared file offset", &value)?,
-                    None => sink.missing("Declared file offset")?,
-                }
-                sink.debug("Column Chunk records", &group.column_count())?;
-                sink.link(
-                    "Column Chunks",
-                    request,
-                    Section::Columns,
-                    Some(index as u32),
-                )?;
-            }
-            total
-        }
-        Section::Columns => {
-            let group = footer
-                .row_group(request.row_group.ok_or_else(refused)? as usize)
-                .ok_or_else(refused)?;
-            let total = group.column_count();
-            for index in start..(start + WINDOW).min(total) {
-                let column = group.column(index).ok_or_else(refused)?;
-                sink.begin(index)?;
-                sink.debug("Physical path components (quoted)", &column.path())?;
-                sink.debug("Physical type", &column.physical_type())?;
-                sink.debug("Declared codec", &column.codec())?;
-                sink.debug("Declared encoding set", &Encodings(column))?;
-                sink.debug("Declared values", &column.declared_values())?;
-                sink.debug(
-                    "Declared compressed bytes",
-                    &column.declared_compressed_bytes(),
-                )?;
-                sink.debug(
-                    "Declared uncompressed bytes",
-                    &column.declared_uncompressed_bytes(),
-                )?;
-                sink.debug(
-                    "Declared Data Page offset",
-                    &column.declared_data_page_offset(),
-                )?;
-                match column.declared_dictionary_page_offset() {
-                    Some(value) => sink.debug("Declared dictionary offset", &value)?,
-                    None => sink.missing("Declared dictionary offset")?,
-                }
-                sink.debug(
-                    "Deprecated declared metadata offset",
-                    &column.declared_metadata_offset(),
-                )?;
-                sink.debug("Statistics coverage", &column.statistics_coverage())?;
-            }
-            total
-        }
-    };
-    if start > total || (total != 0 && start == total) || !start.is_multiple_of(WINDOW) {
-        return Err(refused());
-    }
-    Ok(total)
+/// Page ids and `delta.physical` links of one held Add, and the data file
+/// page's links to the held Adds before and after it.
+pub(super) struct Links<'r> {
+    pub(super) request: &'r Request,
+    pub(super) members: [Option<u32>; 2],
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Quote {
-    pub model: usize,
-    pub encoded: usize,
-    pub entities: usize,
-}
-#[derive(Default)]
-struct Budget {
-    model: usize,
-    json: usize,
-    entities: usize,
-    rows: usize,
-    operations: usize,
-}
-impl Budget {
-    fn storage<T>(&mut self, n: usize) -> Result<(), AdapterFailure> {
-        self.model = add(
-            self.model,
-            Layout::array::<T>(n).map_err(|_| refused())?.size(),
-        )?;
-        Ok(())
-    }
-    fn string(&mut self, n: usize) -> Result<(), AdapterFailure> {
-        self.model = add(self.model, mul(4, n.max(8))?)?;
-        self.json = add(self.json, mul(6, n)?)?;
-        Ok(())
-    }
-    fn operation(&mut self, revision: usize) -> Result<(), AdapterFailure> {
-        // One SerializeStruct of5 fields. serde_json's selected Map uses either
-        // one BTree leaf or IndexMap with entry Vec5/raw8 buckets. The full
-        // BTree internal-node upper also covers the leaf; actual public Json
-        // Layout and alignment are used, not a private enum mirror.
-        let a = Layout::new::<serde_json::Value>().align().max(8);
-        let entry = add(
-            add(size_of::<String>(), size_of::<serde_json::Value>())?,
-            add(8, 4 * (a - 1))?,
-        )?;
-        let btree = add(12 + 12 * size_of::<usize>() + 4 * (a - 1), mul(11, entry)?)?;
-        let index = add(
-            mul(5, entry)?,
-            8 * (size_of::<usize>() + 1) + 16 + 2 * (a - 1),
-        )?;
-        self.model = add(self.model, btree.max(index))?;
-        self.storage::<PageDescriptor>(1)?;
-        self.string(96)?;
-        self.string(64)?;
-        self.string(2 * "dataFile".len() + "delta.physical".len())?;
-        self.string(64 + revision)?;
-        // If this actual Json Number selects arbitrary_precision, the three
-        // u32 slots also request decimal Strings (at most10B each). Paying
-        // this named branch does not qualify any wider constructor cohort.
-        self.string(3 * 10)?;
-        // Model OperationRef::validate calls encoded_len -> serde_json::to_vec.
-        // Exact private request is <=256B at u32 max/revision<=128; request
-        // serializer's geometric sum <=4*256, paid per actual invocation.
-        self.model = add(self.model, 4 * MAX_OPERATION_JSON)?;
-        self.operations = add(self.operations, 1)?;
-        Ok(())
-    }
-    fn finish(mut self) -> Result<Quote, AdapterFailure> {
-        self.storage::<Block>(self.entities)?;
-        self.storage::<KeyValueRow>(mul(self.entities, ENTITY_ROWS)?)?;
-        self.storage::<Value>(MAX_ACTIONS)?; // exact Page actions capacity
-        for n in [96, 128, 32, 16, 32] {
-            self.string(n)?;
-        }
-        // Frame/node punctuation: every private used model node has <=16
-        // fields, ASCII keys<=32 bytes and each scalar<=20 decimal bytes.
-        let nodes = add(
-            add(self.rows, self.entities)?,
-            add(mul(self.operations, 8)?, 8)?,
-        )?;
-        let encoded = add(self.json, mul(nodes, 16 * (32 + 4 + 20) + 2)?)?;
-        // One first model/JSON/IO classification, native DTO copy and ErrorImpl
-        // Box. No rendered source/SQL or arbitrary error chain is constructed.
-        self.model = add(
-            self.model,
-            size_of::<prisena_model::document::DocumentError>()
-                + 4 * (96 + 128 + 32)
-                + size_of::<std::io::Error>()
-                + size_of::<Box<str>>()
-                + size_of::<[usize; 8]>(),
-        )?;
-        Ok(Quote {
-            model: self.model,
-            encoded,
-            entities: self.entities,
+impl Links<'_> {
+    fn member<P: Payer<Error = AdapterFailure>>(
+        &self,
+        model: &mut Model<'_, P>,
+        active: u32,
+        page: FooterPage,
+        title: &str,
+        kind: &str,
+        icon: &str,
+    ) -> Result<LinkTarget, AdapterFailure> {
+        let map = map_bytes(self.request.revision.len());
+        model.pay(RequestKind::Map, map)?;
+        // The validator serializes this request once.
+        model.validation(4 * MAX_OPERATION_JSON)?;
+        let load = Load {
+            active_file: active,
+            section: page.section(),
+            offset: page.offset(),
+            row_group: page.row_group(),
+            column: page.column(),
+            revision: &self.request.revision,
+        };
+        let request = model.construct(RequestKind::Map, map, || {
+            serde_json::to_value(load).map_err(|_| refused("request"))
+        })?;
+        let descriptor = PageDescriptor {
+            id: id(model, active, page)?,
+            title: model.text(title)?,
+            kind: Some(model.text(kind)?),
+            icon: Some(model.text(icon)?),
+            breadcrumbs: Vec::new(),
+            load: OperationRef::with_request(model.text(FUNCTION)?, request),
+        };
+        Ok(LinkTarget::DeferredPage {
+            page: model.boxed(descriptor)?,
         })
     }
 }
-impl Sink for Budget {
-    fn begin(&mut self, _: usize) -> Result<(), AdapterFailure> {
-        self.entities = add(self.entities, 1)?;
-        self.string(64)
+
+impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
+    fn page_id(
+        &self,
+        model: &mut Model<'_, P>,
+        page: FooterPage,
+    ) -> Result<String, AdapterFailure> {
+        id(model, self.request.active_file, page)
     }
-    fn text(&mut self, label: &'static str, value: &str) -> Result<(), AdapterFailure> {
-        self.rows = add(self.rows, 1)?;
-        self.string(label.len())?;
-        self.string(rendered_bytes(value))
+
+    fn target(
+        &self,
+        model: &mut Model<'_, P>,
+        page: FooterPage,
+        title: &str,
+        kind: &str,
+        icon: &str,
+    ) -> Result<LinkTarget, AdapterFailure> {
+        self.member(model, self.request.active_file, page, title, kind, icon)
     }
-    fn debug(&mut self, label: &'static str, value: &dyn fmt::Debug) -> Result<(), AdapterFailure> {
-        self.rows = add(self.rows, 1)?;
-        self.string(label.len())?;
-        let n = formatted_bytes(value)?;
-        self.string(if n > MAX_TEXT_BYTES { SHORT.len() } else { n })
-    }
-    fn link(
-        &mut self,
-        label: &'static str,
-        r: &Request,
-        _: Section,
-        _: Option<u32>,
+
+    fn member_links(
+        &self,
+        model: &mut Model<'_, P>,
+        room: usize,
+        actions: &mut Vec<Value>,
     ) -> Result<(), AdapterFailure> {
-        self.rows = add(self.rows, 1)?;
-        self.string(label.len())?;
-        self.string(label.len())?;
-        self.operation(r.revision.len())
-    }
-}
-struct Builder {
-    blocks: Vec<Block>,
-    rows: Vec<KeyValueRow>,
-    ordinal: usize,
-}
-impl Builder {
-    fn flush(&mut self) {
-        if self.rows.is_empty() {
-            return;
-        }
-        let rows = std::mem::take(&mut self.rows);
-        self.blocks.push(Block::KeyValues {
-            title: Some(if self.ordinal == usize::MAX {
-                "Source read counters".to_owned()
-            } else {
-                format!("Footer record #{}", self.ordinal)
-            }),
-            rows,
-            layout: None,
-            tool: None,
-            icon: None,
-            tone: None,
-            provenance: Some(if self.ordinal == usize::MAX {
-                BlockProvenance::ObservedRead
-            } else {
-                BlockProvenance::SourceArtifact
-            }),
-        });
-    }
-    fn push(&mut self, label: &'static str, value: Value) -> Result<(), AdapterFailure> {
-        if self.rows.len() == self.rows.capacity() {
-            return Err(refused());
-        }
-        self.rows.push(KeyValueRow::new(label, value));
-        Ok(())
-    }
-}
-impl Sink for Builder {
-    fn missing(&mut self, label: &'static str) -> Result<(), AdapterFailure> {
-        self.push(label, Value::absent("not declared"))
-    }
-    fn begin(&mut self, ordinal: usize) -> Result<(), AdapterFailure> {
-        self.flush();
-        self.ordinal = ordinal;
-        self.rows = Vec::with_capacity(ENTITY_ROWS);
-        Ok(())
-    }
-    fn text(&mut self, label: &'static str, value: &str) -> Result<(), AdapterFailure> {
-        self.push(label, text(value))
-    }
-    fn debug(&mut self, label: &'static str, value: &dyn fmt::Debug) -> Result<(), AdapterFailure> {
-        self.push(label, formatted(value)?)
-    }
-    fn link(
-        &mut self,
-        label: &'static str,
-        r: &Request,
-        section: Section,
-        group: Option<u32>,
-    ) -> Result<(), AdapterFailure> {
-        self.push(label, link(r, section, 0, group, label)?)
-    }
-}
-pub(super) fn quote(
-    footer: FooterEvidence<'_>,
-    request: &Request,
-    delivered: [u64; 2],
-) -> Result<Quote, AdapterFailure> {
-    let mut b = Budget::default();
-    describe(footer, request, &mut b, delivered)?;
-    for _ in 0..MAX_ACTIONS {
-        b.operation(request.revision.len())?;
-    }
-    b.string(2 * request.revision.len())?;
-    b.finish()
-}
-pub(super) fn upper_quote() -> Result<Quote, AdapterFailure> {
-    let mut b = Budget::default();
-    for index in 0..WINDOW + 1 {
-        b.begin(index)?;
-    }
-    for _ in 0..(WINDOW + 1) * ENTITY_ROWS {
-        b.rows = add(b.rows, 1)?;
-        b.string(64)?;
-        b.string(MAX_TEXT_BYTES)?;
-    }
-    for _ in 0..WINDOW + MAX_ACTIONS {
-        b.operation(128)?;
-    }
-    b.string(2 * 128)?;
-    b.finish()
-}
-pub(super) fn page(
-    footer: FooterEvidence<'_>,
-    request: &Request,
-    q: Quote,
-    members: [Option<u32>; 2],
-    delivered: [u64; 2],
-) -> Result<DocumentPageResultV1, AdapterFailure> {
-    let mut b = Builder {
-        blocks: Vec::with_capacity(q.entities),
-        rows: Vec::new(),
-        ordinal: 0,
-    };
-    let total = describe(footer, request, &mut b, delivered)?;
-    b.flush();
-    let mut actions = Vec::with_capacity(MAX_ACTIONS);
-    if request.section == Section::Overview {
-        // The footer record already links its schema and Row Groups; the bar
-        // moves between held Adds.
-        for (member, label) in members
+        for (member, label) in self
+            .members
             .into_iter()
             .zip(["Previous held Add", "Next held Add"])
         {
-            if let Some(active_file) = member {
-                let member_request = Request {
-                    active_file,
-                    section: Section::Overview,
-                    offset: 0,
-                    row_group: None,
-                    revision: request.revision.clone(),
-                };
-                actions.push(link(&member_request, Section::Overview, 0, None, label)?);
+            let Some(active) = member else { continue };
+            if actions.len() == room.min(actions.capacity()) {
+                break;
             }
+            let target = self.member(model, active, FooterPage::File, label, KIND, ICON)?;
+            actions.push(Value::icon_link(
+                model.text(label)?,
+                target,
+                model.text(ICON)?,
+            ));
         }
-    } else {
-        actions.push(link(
-            request,
-            Section::Overview,
-            0,
-            None,
-            "Physical footer",
-        )?);
-        if request.section == Section::Columns {
-            actions.push(link(request, Section::RowGroups, 0, None, "Row Groups")?);
-        }
-        if request.offset != 0 {
-            actions.push(link(
-                request,
-                request.section,
-                request.offset - WINDOW as u32,
-                request.row_group,
-                "Previous window",
-            )?);
-        }
-        if request.offset as usize + WINDOW < total {
-            actions.push(link(
-                request,
-                request.section,
-                request.offset + WINDOW as u32,
-                request.row_group,
-                "Next window",
-            )?);
-        }
+        Ok(())
     }
-    debug_assert!(actions.len() <= MAX_ACTIONS);
-    Ok(DocumentPageResultV1::new(Page {
-        id: id(request),
-        title: format!(
-            "Held physical Parquet · Add #{} · {} · #{}",
-            request.active_file,
-            request.section.name(),
-            request.offset
-        ),
-        kind: Some("Parquet footer".to_owned()),
-        icon: Some("dataFile".to_owned()),
-        breadcrumbs: Vec::new(),
-        tags: Vec::new(),
-        actions,
-        blocks: b.blocks,
-        load: None,
-        detail: None,
-    }))
 }
 
+/// `page` of the held Add `name`, every request paid from `model`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn page<P: Payer<Error = AdapterFailure>>(
+    model: &mut Model<'_, P>,
+    footer: FooterEvidence<'_>,
+    request: &Request,
+    page: FooterPage,
+    name: &str,
+    members: [Option<u32>; 2],
+    read: [u64; 2],
+) -> Result<DocumentPageResultV1, AdapterFailure> {
+    let links = Links { request, members };
+    let subject = Subject {
+        name,
+        kind: KIND,
+        read,
+    };
+    let built = footer::build(model, &links, footer, &subject, page)?;
+    model.envelope(built)
+}
+
+struct Count(usize);
+impl io::Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::Other))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The page result's encoded length, counted on serde's direct write path
+/// without allocating, for the receiver's exact output quote.
+pub(super) fn encoded_len(value: &DocumentPageResultV1) -> Result<usize, AdapterFailure> {
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, value).map_err(|_| refused("encode"))?;
+    Ok(count.0)
+}
+
+/// What [`navigation`] allocates, for the Open model that pays for it: its
+/// request map and descriptor, each String at four times its length to cover
+/// formatter growth, its validation scratch and the actions Vec's growth.
 pub(super) fn navigation_bytes(
     revision: &str,
     actions: &[Value],
     capacity: usize,
 ) -> Result<usize, AdapterFailure> {
     if revision.len() > 128 {
-        return Err(refused());
+        return Err(refused("revision"));
     }
-    let mut b = Budget::default();
-    b.operation(revision.len())?;
-    b.string("Parquet footer".len())?;
-    b.string("Parquet footer".len())?;
+    let strings = [
+        96,
+        NAVIGATION.len(),
+        KIND.len(),
+        ICON.len(),
+        FUNCTION.len(),
+        NAVIGATION.len(),
+        ICON.len(),
+    ];
+    let mut bytes =
+        map_bytes(revision.len()) + size_of::<PageDescriptor>() + 4 * MAX_OPERATION_JSON;
+    for length in strings {
+        bytes += 4 * length.max(8);
+    }
     if actions.len() == capacity {
-        b.storage::<Value>(add(actions.len(), 1)?)?;
+        bytes += Layout::array::<Value>(actions.len() + 1)
+            .map_err(|_| refused("arithmetic"))?
+            .size();
     }
-    Ok(b.model)
+    Ok(bytes)
 }
+
+/// The Open landing page's link to a held Add's data file page.
 pub(super) fn navigation(active: u32, revision: &str) -> Result<Value, AdapterFailure> {
-    let request = Request {
+    let request = serde_json::to_value(Load {
         active_file: active,
-        section: Section::Overview,
+        section: Section::File,
         offset: 0,
         row_group: None,
-        revision: revision.to_owned(),
+        column: None,
+        revision,
+    })
+    .map_err(|_| refused("request"))?;
+    let descriptor = PageDescriptor {
+        id: format!(
+            "delta-held-data-{active}-file-rg-{}-col-{}-window-0",
+            u32::MAX,
+            u32::MAX
+        ),
+        title: NAVIGATION.to_owned(),
+        kind: Some(KIND.to_owned()),
+        icon: Some(ICON.to_owned()),
+        breadcrumbs: Vec::new(),
+        load: OperationRef::with_request(FUNCTION, request),
     };
-    link(&request, Section::Overview, 0, None, "Parquet footer")
+    Ok(Value::icon_link(
+        NAVIGATION,
+        LinkTarget::DeferredPage {
+            page: Box::new(descriptor),
+        },
+        ICON,
+    ))
 }
 
 #[cfg(test)]

@@ -194,26 +194,26 @@ pub(crate) fn assert_failed(snapshot: &JobSnapshot, code: &str) {
         Some(code)
     );
 }
-pub(crate) fn assert_footer(bytes: &[u8], rows: &str) {
+/// A held data file page from the shared footer builder (ADR-0233): its
+/// declared rows, statistics not captured, and a metadata-only read.
+pub(crate) fn assert_data_file_page(bytes: &[u8], rows: u64) {
     use prisena_model::document::{Block, BlockProvenance, DocumentPageResultV1, Value};
     let value: DocumentPageResultV1 = serde_json::from_slice(bytes).unwrap();
     value.validate().unwrap();
-    let text = |name: &str| {
+    let find = |name: &str| {
         value
             .page
             .blocks
             .iter()
             .find_map(|b| match b {
-                Block::KeyValues { rows, .. } => rows.iter().find_map(|r| match &r.value {
-                    Value::Text { value, .. } if r.label == name => Some(value.as_str()),
-                    _ => None,
-                }),
+                Block::KeyValues { rows, .. } => rows.iter().find(|r| r.label == name),
                 _ => None,
             })
+            .map(|r| &r.value)
             .unwrap()
     };
-    assert_eq!(text("Declared physical rows"), rows);
-    assert_eq!(text("Statistics coverage"), "NotCaptured");
+    assert_eq!(find("Rows"), &Value::count(rows));
+    assert!(matches!(find("Statistics"), Value::Absent { .. }));
     let observed = value
         .page
         .blocks
@@ -227,9 +227,9 @@ pub(crate) fn assert_footer(bytes: &[u8], rows: &str) {
             _ => None,
         })
         .unwrap();
-    let counters = ["Metadata bytes returned", "Data bytes returned"].map(|name| {
+    let counters = ["Metadata bytes read", "Data bytes read"].map(|name| {
         match &observed.iter().find(|r| r.label == name).unwrap().value {
-            Value::Text { value, .. } => value.parse::<u64>().unwrap(),
+            Value::Bytes { value, .. } => *value,
             _ => panic!("actual source counter"),
         }
     });

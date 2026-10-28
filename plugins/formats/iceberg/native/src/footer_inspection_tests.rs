@@ -1,7 +1,7 @@
 use super::*;
 use prisena_model::document::{LinkTarget, Value};
 #[test]
-fn actual_seven_field_navigation_request_preserves_all_identity_and_fits_validator_bound() {
+fn actual_navigation_request_preserves_all_identity_and_fits_validator_bound() {
     for role in [Role::Data, Role::PositionDelete, Role::EqualityDelete] {
         let value = document::navigation(u32::MAX, u32::MAX, role, [0xff; 32]);
         let Value::Link {
@@ -12,11 +12,16 @@ fn actual_seven_field_navigation_request_preserves_all_identity_and_fits_validat
             panic!("actual deferred navigation")
         };
         assert_eq!(page.load.function_id, "iceberg.physical");
-        assert_eq!(page.load.request.as_object().unwrap().len(), 7);
+        // The data file page names no Row Group or column.
+        assert_eq!(page.load.request.as_object().unwrap().len(), 6);
+        assert_eq!(page.load.request["section"], "file");
+        // The widest request a footer page links: every selector at its
+        // largest, with the longest section name.
         let mut request = page.load.request.clone();
         request["offset"] = serde_json::json!(u32::MAX);
         request["rowGroup"] = serde_json::json!(u32::MAX);
-        request["section"] = serde_json::json!("rowGroups");
+        request["column"] = serde_json::json!(u32::MAX);
+        request["section"] = serde_json::json!("columnChunk");
         assert!(serde_json::to_vec(&request).unwrap().len() <= 256);
         let parsed: Request = serde_json::from_value(request).unwrap();
         assert_eq!(parsed.role, role);
@@ -46,6 +51,10 @@ fn request_rejects_unknown_fields_roles_and_noninteger_selectors_without_a_decod
         ("role", serde_json::json!("unknown")),
         ("entry", serde_json::json!(-1)),
         ("offset", serde_json::json!(1.5)),
+        ("column", serde_json::json!(-1)),
+        // The earlier section names are not this request's.
+        ("section", serde_json::json!("overview")),
+        ("section", serde_json::json!("columns")),
     ] {
         let mut input = valid.clone();
         input[key] = value;
