@@ -111,7 +111,8 @@ finite P4/P5/P6 scope. The engine-free wire crate owns Open, retained projection
 and the closed empty Preview request; window fields remain shared.
 
 The Hudi development source now declares Open, Data Preview and read-only
-Query. Open retains a bounded SDK table capture and, for its narrow v6 COW
+Query, and a metadata read of each held base file's Parquet footer
+(`hudi.physical`, ADR-0233) on the Preview's local profile. Open retains a bounded SDK table capture and, for its narrow v6 COW
 profile, an owned selected-member recipe; no Parquet rows are read during Open.
 Raw 6/1, 8/2 and 9/2 inspection keeps its original metadata scope. Actual Required
 descriptors, complete Discovery witnesses and an empty Required archive close

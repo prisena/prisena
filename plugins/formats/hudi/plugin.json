@@ -6,11 +6,13 @@
   "targetShape": "directory",
   "capabilities": [
     "open",
+    "metadataPreview",
     "dataPreview",
     "query"
   ],
   "functions": {
     "hudi.open": "open",
+    "hudi.physical": "liveRead",
     "hudi.preview": "liveRead",
     "hudi.query": "engineExecution",
     "hudi.recognize": "control"

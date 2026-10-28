@@ -69,7 +69,7 @@ its SQL defaults. Changing a plugin means rebuilding the application.
 | `paimon` | Open, Metadata Preview, finite logical Data Preview/Query, held Parquet footer pages; no frontend module | Local development (`build-configs/paimon-development.json`); five Functions and the 512 MiB/K1 Preview operational profile have [finite native acceptance at4719](research/paimon-finite-local-read-only-native-acceptance-20261027.md). The sixth, `paimon.physical` (held data-file footer pages, ADR-0233, 2026-10-28), shares that profile and has Rust, Host and spawned confined checks only. Source-labelled Rust/wire/confined results remain separate. Query-disabled selection keeps five Functions including Preview; unlisted profiles retain explicit shortfalls. |
 | `delta` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`build-configs/delta-development.json`); finite local read-only workflow natively verified at f985; matrix passes by explicit source composition; final review/publication pending |
 | `iceberg` | Open, Metadata Preview, finite logical Preview/Query and held Parquet footer inspection; no frontend module | Local development (`iceberg-development.json`); finite Complete/ordinary local workflows have scoped native verification at f985. Labelled JSON compatibility remains. [Current migration gates](TABLE_FORMAT_PLUGIN_PLAN.md#current-integration-status--2026-10-27) precede adoption |
-| `hudi` | Open, finite local v6 COW/MOR Preview and Query; no frontend module | Development (`hudi-development.json`); [currentc0/f7 qualification](research/hudi-mainf7-integration-verification-20261028.md) has passed current checks and scoped final review. Prior main66f acceptance stays source-labelled; writes/Generate unavailable |
+| `hudi` | Open, held base-file Parquet footer pages, finite local v6 COW/MOR Preview and Query; no frontend module | Development (`hudi-development.json`); [currentc0/f7 qualification](research/hudi-mainf7-integration-verification-20261028.md) has passed current checks and scoped final review. The later footer read (`hudi.physical`, ADR-0233, with the `metadataPreview` capability) has Rust, Host and confined COW checks only. Prior main66f acceptance stays source-labelled; writes/Generate unavailable |
 | `duckdb` | Open, retained Metadata Preview, selected-table Data Preview and schema-qualified shared Query; no frontend module | Explicit local-development scope at `cf2f1997b94702d893e80ba73150305c37620d65` under ADR-0218; [separate source/artifact records](research/duckdb-local-readonly-development-verification-20261027.md). Native C++ funding exception only; managed/source/Job rules preserved. No writes/Generate/remote/native SQL; no RSS or Intel runtime/release claim. |
 
 Delta/Iceberg normal factories opt Preview and physical callbacks into Some local
@@ -192,8 +192,10 @@ projection and one whole-result count-before-encode pass within the existing
 files with independent audit0 and scoped native presentation/lifecycle evidence.
 The source94 Properties route repair has its own matched-pair native delta.
 
-Only `hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
-Job, one thread/partition and batch size 1,024. It uses the actual context/Task/runtime
+`hudi.preview.v1` selects a candidate local Some profile: 512 MiB, one active
+Job, one thread/partition and batch size 1,024. The held footer read
+`hudi.physical.v1` shares it; its [footer ledger](../plugins/formats/hudi/native/FOOTER_INSPECTION.md)
+states its own funding. It uses the actual context/Task/runtime
 and ordinary read_table Snapshot. Rows windows accept limit 1–100 within the Job
 allowance, with offset+limit at most 2,097,152 and total None; the actual reader,
 work or result bound can refuse earlier. A nonempty recipe page offers the Rows
@@ -3833,8 +3835,9 @@ qualified for that finite plugin scope, not allocator internals or RSS. This
 per-plugin operational adoption is owned by ADR-0214 and the plan under the
 accepted ADR-0204 capacity mechanism. ADR-0206's historical Proposed status/body
 remain unchanged; that earlier None checkpoint is not the current Paimon status.
-Hudi's development candidate selects Some only for `hudi.preview.v1`
-(512 MiB, one active Job, one thread/partition, batch size1,024). Its real
+Hudi's development candidate selects Some for `hudi.preview.v1`
+(512 MiB, one active Job, one thread/partition, batch size1,024), and the later
+held footer read `hudi.physical.v1` shares that profile. Its real
 in-process callback gate passes success, typed empty, checked-data failure and
 recovery with original-account/Task/pool retirement. Later actual source752c
 Some/closed-Worker and matched-App/native evidence qualifies the finite scope;

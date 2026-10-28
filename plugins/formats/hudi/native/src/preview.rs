@@ -30,7 +30,7 @@ use serde::Deserialize;
 use std::future::poll_fn;
 use std::sync::Arc;
 
-const OPERATION: &str = "hudi.preview.v1";
+pub(super) const OPERATION: &str = "hudi.preview.v1";
 const LOCAL_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Explicit first Hudi local profile. This is a compiled source policy, not a

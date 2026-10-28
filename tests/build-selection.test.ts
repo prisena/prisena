@@ -104,15 +104,15 @@ describe("build selection and the Query test controls", () => {
     expect(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS).plugins).toEqual(["parquet"]);
   });
 
-  test("Hudi Preview and Query follow the selected engine feature; Generate stays Parquet-only", () => {
+  test("Hudi Preview, Query and held footer pages follow the selected engine feature; Generate stays Parquet-only", () => {
     const selection = parseBuildSelection(config("hudi-development.json"), PLUGIN_MANIFESTS);
     expect(selection.plugins).toEqual(["parquet", "hudi"]);
     expect(workerFeatures(selection, PLUGIN_MANIFESTS))
       .toEqual(["generate", "plugin-hudi", "plugin-parquet", "query", "query-test-controls"]);
     const hudi = PLUGIN_MANIFESTS.find((plugin) => plugin.id === "hudi");
-    expect(hudi?.capabilities).toEqual(["open", "dataPreview", "query"]);
+    expect(hudi?.capabilities).toEqual(["open", "metadataPreview", "dataPreview", "query"]);
     expect(hudi?.open.picker).toBe("directory");
-    expect(hudi?.functions).toEqual(["hudi.open", "hudi.preview", "hudi.query", "hudi.recognize"]);
+    expect(hudi?.functions).toEqual(["hudi.open", "hudi.physical", "hudi.preview", "hudi.query", "hudi.recognize"]);
     const onlyHudi = parseBuildSelection({
       ...config("hudi-development.json"), plugins: ["hudi"], generate: [],
     }, PLUGIN_MANIFESTS);

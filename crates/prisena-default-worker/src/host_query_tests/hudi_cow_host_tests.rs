@@ -50,9 +50,20 @@ fn recipe(open: &OpenDocumentResultV1, instant: &str, path: &str) {
         })
         .unwrap();
     assert_eq!(
-        rows[0],
-        vec![Value::text(path), Value::bytes(4), Value::text(instant)]
+        rows[0][..3],
+        [Value::text(path), Value::bytes(4), Value::text(instant)]
     );
+    // The held base file opens its Parquet footer under this Open's Revision.
+    assert!(matches!(
+        &rows[0][3],
+        Value::Link {
+            label,
+            target: prisena_model::document::LinkTarget::DeferredPage { page },
+            ..
+        } if label == "Parquet footer"
+            && page.load.function_id == "hudi.physical"
+            && page.load.request["revision"] == open.overview.source_revision
+    ));
     assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
     hudi_preview_links(open, true);
     assert!(matches!(

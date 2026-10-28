@@ -394,11 +394,13 @@ export const PLUGIN_MANIFEST_HUDI = Object.freeze({
   "targetShape": "directory",
   "capabilities": [
     "open",
+    "metadataPreview",
     "dataPreview",
     "query"
   ],
   "functions": [
     "hudi.open",
+    "hudi.physical",
     "hudi.preview",
     "hudi.query",
     "hudi.recognize"

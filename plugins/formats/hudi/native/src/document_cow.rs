@@ -23,17 +23,24 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         + size_of::<OutlineNode>()
         + 8 * size_of::<Block>()
         + 24 * size_of::<KeyValueRow>()
-        + 3 * size_of::<TableColumn>())
-    .checked_add(cow_capture::MAX_SELECTED * (3 * size_of::<Value>() + size_of::<Vec<Value>>()))
+        + 4 * size_of::<TableColumn>())
+    .checked_add(cow_capture::MAX_SELECTED * (4 * size_of::<Value>() + size_of::<Vec<Value>>()))
     .ok_or_else(quote_failure)?;
+    // Each selected base file's footer link, made once.
+    let links = cow_capture::MAX_SELECTED
+        .checked_mul(crate::footer::link_bytes())
+        .ok_or_else(quote_failure)?;
     text.checked_mul(24)
         .and_then(|n| n.checked_add(shells.checked_mul(4)?))
+        .and_then(|n| n.checked_add(links))
         .and_then(|n| u64::try_from(n).ok())
         .ok_or_else(quote_failure)
 }
+/// `revision` is the Open's, which each base file's footer link echoes.
 pub(crate) fn append(
     document: &mut InspectionDocumentV1,
     scope: &CowScope,
+    revision: &str,
     mut check: impl FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<(), AdapterFailure> {
     check()?;
@@ -96,6 +103,7 @@ pub(crate) fn append(
             Value::text(&physical.relative),
             observed_bytes(physical.witness.length),
             Value::text(selected.instant.as_str()),
+            crate::footer::link(selected.physical_ordinal, revision)?,
         ]);
     }
     let mut result = page(
@@ -142,6 +150,7 @@ pub(crate) fn append(
                     column("path", "Captured relative path", ValueKind::Text),
                     column("bytes", "Observed bytes", ValueKind::Bytes),
                     column("instant", "Completed requested instant", ValueKind::Text),
+                    column("footer", "Footer", ValueKind::Link),
                 ],
                 rows,
                 offset: Some(0),

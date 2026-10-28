@@ -384,6 +384,67 @@ fn mor_open(
     assert!(open.overview.query_columns.is_empty() && open.overview.query_tables.is_empty());
     (session, open)
 }
+/// Each held base file's footer, from its association row's link: a base row
+/// opens the file's footer pages, a log row says why it has none. Reads only
+/// footer metadata through the confined Worker.
+fn base_footers(hosted: &HostedPlugin, session: &str, open: &OpenDocumentResultV1) {
+    let mut bases = 0;
+    for page in open
+        .document
+        .pages
+        .iter()
+        .filter(|page| page.id.starts_with("mor-associated-"))
+    {
+        for block in &page.blocks {
+            let Block::Table { rows, .. } = block else {
+                continue;
+            };
+            for row in rows {
+                match (&row[1], row.last().unwrap()) {
+                    (
+                        Value::Text { value, .. },
+                        Value::Link {
+                            target: prisena_model::document::LinkTarget::DeferredPage { page },
+                            ..
+                        },
+                    ) if value == "Base" => {
+                        assert_eq!(page.load.function_id, "hudi.physical");
+                        let bytes = hosted
+                            .live_read("hudi.physical.v1", session, page.load.request.clone())
+                            .unwrap();
+                        let footer: prisena_model::document::DocumentPageResultV1 =
+                            serde_json::from_slice(&bytes).unwrap();
+                        footer.validate().unwrap();
+                        assert_eq!(footer.page.id, page.id);
+                        assert_eq!(footer.page.kind.as_deref(), Some("Data file"));
+                        let read = |label: &str| {
+                            footer
+                                .page
+                                .blocks
+                                .iter()
+                                .find_map(|block| match block {
+                                    Block::KeyValues { rows, .. } => {
+                                        rows.iter().find(|row| row.label == label)
+                                    }
+                                    _ => None,
+                                })
+                                .map(|row| row.value.clone())
+                                .unwrap()
+                        };
+                        assert!(
+                            matches!(read("Metadata bytes read"), Value::Bytes { value, .. } if value > 0)
+                        );
+                        assert_eq!(read("Data bytes read"), Value::bytes(0));
+                        bases += 1;
+                    }
+                    (Value::Text { value, .. }, Value::Absent { .. }) if value == "Log" => {}
+                    other => panic!("unexpected association footer cell {other:?}"),
+                }
+            }
+        }
+    }
+    assert!(bases > 0, "a MOR candidate holds its base files");
+}
 fn full_and_preview(hosted: &HostedPlugin, session: &str, oracle: &mut Oracle) {
     let all = query(hosted, session, ALL, 100);
     let (_, schema, batches) = decode_frame(&all.frame);
@@ -940,6 +1001,7 @@ fn hudi_mor_spawned_factory_reads_updates_deletes_full_rows_and_recovers() {
         assert!(held(&worker_fds(pid), &initial_base, "REG", None) > 0);
         assert!(held(&worker_fds(pid), &initial_log, "REG", None) > 0);
         full_and_preview(&hosted, &initial, &mut oracle);
+        base_footers(&hosted, &initial, &opened);
         match case {
             Case::Update => alice_after_merge(&hosted, &initial),
             Case::Delete => explicit_trip_six_fields(&hosted, &initial),
