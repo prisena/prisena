@@ -704,6 +704,22 @@ impl HudiFunctions for HudiAdapter {
                 )),
                 _ => None,
             },
+            base_parts: match (&captured_sources.mor, &captured_sources.cow) {
+                (Some(candidate), _) => document::held_parts(
+                    candidate
+                        .origins
+                        .iter()
+                        .filter_map(|origin| candidate.physical.get(origin.physical_ordinal)),
+                )?,
+                (None, cow_capture::CowScope::Frozen(recipe)) => document::held_parts(
+                    recipe
+                        .selection
+                        .selected()
+                        .iter()
+                        .filter_map(|selected| recipe.physical.get(selected.physical_ordinal)),
+                )?,
+                _ => Vec::new(),
+            },
             caveat: match (&captured_sources.mor, &captured_sources.cow, timeline.scope) {
                 (Some(_), _, _) | (_, cow_capture::CowScope::Frozen(_), _) => {
                     "Frozen at the captured instant; later commits need a new Open."
@@ -714,7 +730,7 @@ impl HudiFunctions for HudiAdapter {
                 _ => "Only the active timeline was read; no snapshot is admitted.",
             },
         };
-        document::finish_landing(&mut document, &inspection, &landing);
+        document::finish_landing(&mut document, &inspection, &landing)?;
         let private_result = result_payload(
             document::encode_open_bounded(
                 overview,

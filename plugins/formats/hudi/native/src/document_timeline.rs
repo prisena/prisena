@@ -3,12 +3,36 @@
 use super::*;
 use crate::timeline_capture::{self, ActiveTimeline, Scope};
 use prisena_format_worker_runtime::{AdapterFailure, LocalSourceEntryKind};
-use prisena_hudi::timeline::{CompletionDeclaration, InstantState, TimelineNameDeclaration};
+use prisena_hudi::timeline::{
+    CompletionDeclaration, InstantAction, InstantState, TimelineNameDeclaration,
+};
 use prisena_plugin_sdk::local_table::TableMemberId;
 
 const WINDOW: usize = 16;
 const COLUMNS: usize = 8;
 const MAX_HEADER_TEXT_VALUES: usize = 12;
+/// The bars of the timeline's picture: each instant action Hudi names, in its
+/// own order, and one for every action it does not.
+const ACTIONS: [&str; 13] = [
+    "commit",
+    "deltacommit",
+    "replacecommit",
+    "clean",
+    "compaction",
+    "logcompaction",
+    "clustering",
+    "rollback",
+    "restore",
+    "savepoint",
+    "indexing",
+    "schemacommit",
+    "Other actions",
+];
+/// The picture's storage: one row per bar, two caption parts and their text,
+/// and room for its block on the first page.
+const ACTION_PICTURE: usize = ACTIONS.len()
+    * (size_of::<KeyValueRow>() + 2 * size_of::<DetailPart>() + 64)
+    + 2 * size_of::<Block>();
 
 /// Conservative closed-producer component: at most eight bounded Text values
 /// per listing row and twelve large-value envelopes per page header, plus
@@ -47,8 +71,60 @@ pub(crate) fn working_quote(entries: usize, bytes: usize) -> Result<u64, Adapter
         .checked_mul(6 * 4)
         .and_then(|n| n.checked_add(shells.checked_mul(4)?))
         .and_then(|n| n.checked_add(pages.checked_mul(size_of::<String>() * 4 + 1024)?))
+        .and_then(|n| n.checked_add(ACTION_PICTURE.checked_mul(6 * 4)?))
         .ok_or_else(quote_failure)?;
     u64::try_from(total).map_err(|_| quote_failure())
+}
+
+/// The first timeline page's picture (ADR-0177): the instants each action
+/// names, captioned with how many are completed. No instant, no picture.
+fn action_picture<'a>(
+    declarations: impl Iterator<Item = TimelineNameDeclaration<'a>>,
+) -> Result<Option<Block>, AdapterFailure> {
+    let mut counts = [(0u64, 0u64); ACTIONS.len()];
+    for declaration in declarations {
+        let TimelineNameDeclaration::Instant(instant) = declaration else {
+            continue;
+        };
+        let bar = match instant.action() {
+            InstantAction::Unknown(_) => ACTIONS.len() - 1,
+            known => ACTIONS
+                .iter()
+                .position(|action| *action == known.as_str())
+                .unwrap_or(ACTIONS.len() - 1),
+        };
+        counts[bar].0 += 1;
+        if instant.state() == InstantState::Completed {
+            counts[bar].1 += 1;
+        }
+    }
+    let bars = counts.iter().filter(|(instants, _)| *instants > 0).count();
+    if bars == 0 {
+        return Ok(None);
+    }
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(bars).map_err(|_| quote_failure())?;
+    for (action, (instants, completed)) in ACTIONS.iter().zip(counts) {
+        if instants > 0 {
+            rows.push(
+                KeyValueRow::new(*action, Value::count(instants))
+                    .with_icon(COMMIT)
+                    .with_detail_parts(vec![
+                        DetailPart::number(completed as f64),
+                        DetailPart::text(" completed"),
+                    ]),
+            );
+        }
+    }
+    Ok(Some(Block::KeyValues {
+        title: Some("Instants per action".into()),
+        rows,
+        layout: Some(KeyValuesLayout::Bars),
+        tool: None,
+        icon: Some(COMMIT.into()),
+        tone: None,
+        provenance: None,
+    }))
 }
 
 fn completion(value: CompletionDeclaration<'_>) -> Value {
@@ -224,6 +300,7 @@ pub(crate) fn append<'a>(
         ));
     }
     let parsed = timeline_capture::view(timeline, &mut check)?;
+    let mut picture = action_picture(parsed.entries().iter().map(|entry| entry.declaration()))?;
     for offset in (0..timeline.entries.len().max(1)).step_by(WINDOW) {
         check()?;
         let end = offset.saturating_add(WINDOW).min(timeline.entries.len());
@@ -260,6 +337,11 @@ pub(crate) fn append<'a>(
                 ),
             ],
         )];
+        // The first page opens with the timeline's picture.
+        if let Some(block) = picture.take() {
+            blocks.try_reserve(1).map_err(|_| quote_failure())?;
+            blocks.insert(0, block);
+        }
         if let Some(browse) = navigation("timeline", offset, timeline.entries.len(), WINDOW) {
             blocks.push(browse);
         }

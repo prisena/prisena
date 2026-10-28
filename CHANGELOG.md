@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Give Hudi's pages their pictures (table-format alignment S3, Hudi;
+  ADR-0177):
+  - The landing page draws each held base file's observed bytes after its
+    figures. Each bar is labelled `Group #n`, captioned with the file ID its
+    name declares, and opens the page that lists the files.
+  - The first active-timeline page opens with the instants each action names,
+    captioned with how many are completed. Unknown actions share one bar.
+  - The landing pass and the timeline producer raise their working quotes by
+    each picture's bound. Tests measure both at their largest.
+
 - Give Paimon's pages their pictures (table-format alignment S3, Paimon;
   ADR-0177):
   - The landing page draws the active data files at each LSM level after its

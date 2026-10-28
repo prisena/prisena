@@ -318,3 +318,77 @@ fn unknown_member_lengths_outside_exact_json_numeric_range_stay_exact_labelled_e
         }
     }
 }
+
+#[test]
+fn the_first_timeline_page_draws_instants_per_action_within_its_quote() {
+    let witness = timeline(1).entries[0].witness;
+    let names = [
+        "20240418173550988.commit",
+        "20240418173551906.commit.requested",
+        "20240418173551906.inflight",
+        "20240418173552000.clean.requested",
+        "20240418173552000.clean",
+        "hoodie.properties",
+    ];
+    let mut active = timeline(0);
+    active.entries = names
+        .iter()
+        .enumerate()
+        .map(|(ordinal, name)| Entry {
+            ordinal,
+            name: (*name).into(),
+            kind: LocalSourceEntryKind::File,
+            witness,
+            canonical: true,
+            completed: false,
+            payload: None,
+        })
+        .collect();
+    let document = project(&active, || Ok(())).unwrap();
+    document.validate().unwrap();
+    let first = document
+        .pages
+        .iter()
+        .find(|page| page.id == "timeline-0")
+        .unwrap();
+    let Some(Block::KeyValues {
+        rows,
+        layout: Some(KeyValuesLayout::Bars),
+        ..
+    }) = first.blocks.first()
+    else {
+        panic!("the first timeline page opens with its picture")
+    };
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row.label.as_str(), row.value.clone()))
+            .collect::<Vec<_>>(),
+        [("commit", Value::count(3)), ("clean", Value::count(2))]
+    );
+    assert_eq!(
+        rows[0].detail_parts,
+        vec![DetailPart::number(1.0), DetailPart::text(" completed")]
+    );
+    // Only the first page draws it.
+    let pictures = document
+        .pages
+        .iter()
+        .flat_map(|page| &page.blocks)
+        .filter(|block| matches!(block, Block::KeyValues { layout: Some(layout), .. } if layout.draws_bars()))
+        .count();
+    assert_eq!(pictures, 1);
+    let base = open_working_quote(8, 24, 0, 0, 0).unwrap();
+    let quote =
+        base + working_quote(names.len(), 0).unwrap() + timeline_capture::working_quote().unwrap();
+    let (_, peak, _) = test_alloc::measure(|| project(&active, || Ok(())).unwrap());
+    assert!(peak as u64 <= quote, "requested {peak} > {quote}");
+    // No instant name, no picture.
+    let plain = project(&timeline(3), || Ok(())).unwrap();
+    assert!(
+        plain
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .all(|block| !matches!(block, Block::KeyValues { layout: Some(layout), .. } if layout.draws_bars()))
+    );
+}

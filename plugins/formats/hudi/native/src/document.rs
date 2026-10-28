@@ -5,7 +5,7 @@ use std::mem::size_of;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_hudi::PropertiesInspection;
 use prisena_model::document::{
-    Block, BlockProvenance, BlockTool, Breadcrumb, ByteView, DocumentOverviewV1,
+    Block, BlockProvenance, BlockTool, Breadcrumb, ByteView, DetailPart, DocumentOverviewV1,
     InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
     MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, TableColumn, Value,
     ValueKind, hex_of,
@@ -149,18 +149,54 @@ const NAVIGATION: [&str; 6] = [
     "Captured MOR candidate catalogs",
 ];
 
+/// Bars the landing picture may draw: a frozen recipe's selected base files
+/// or a MOR candidate's file groups, whichever bound is larger.
+pub(super) const LANDING_BARS: usize =
+    if crate::cow_capture::MAX_SELECTED > crate::cow_capture::mor::MAX_GROUPS {
+        crate::cow_capture::MAX_SELECTED
+    } else {
+        crate::cow_capture::mor::MAX_GROUPS
+    };
+const _: () = assert!(LANDING_BARS <= prisena_model::document::MAX_KEY_VALUE_ROWS);
+/// Text one landing bar holds: its label, its file-ID caption (at most
+/// [`FILE_ID_CAPTION`] bytes), its icon and the page its link opens.
+const LANDING_BAR_TEXT: usize = 24 + FILE_ID_CAPTION + 16 + 24;
+const FILE_ID_CAPTION: usize = 128;
 /// Storage the final landing pass adds: four figure rows, their labels,
-/// captions, link labels and icons, and the table's one-sentence caveat.
-pub(super) const LANDING_WORKING_QUOTE: u64 = 4 * 1024;
+/// captions, link labels and icons, the table's one-sentence caveat, and the
+/// picture of its base files (their borrowed names and bytes, one row and its
+/// text each, and room for one more block).
+pub(super) const LANDING_WORKING_QUOTE: u64 = (4 * 1024
+    + LANDING_BARS * (size_of::<KeyValueRow>() + size_of::<(&str, u64)>() + LANDING_BAR_TEXT)
+    + 16 * size_of::<Block>()) as u64;
+
+/// The held base files' captured relative paths and observed bytes, for the
+/// landing page's picture, within its quote.
+pub(super) fn held_parts<'a>(
+    held: impl Iterator<Item = &'a crate::cow_capture::PhysicalEvidence>,
+) -> Result<Vec<(&'a str, u64)>, AdapterFailure> {
+    let mut parts = Vec::new();
+    parts
+        .try_reserve_exact(LANDING_BARS)
+        .map_err(|_| AdapterFailure::new("hudiBudgetExceeded", "document-quote"))?;
+    parts.extend(
+        held.take(LANDING_BARS)
+            .map(|physical| (physical.relative.as_str(), physical.witness.length)),
+    );
+    Ok(parts)
+}
 
 /// What the landing page's figures read once every stage has appended its
 /// pages.
-pub(super) struct Landing {
+pub(super) struct Landing<'a> {
     /// Completed instants of the captured active timeline, when captured.
     pub completed_instants: Option<usize>,
     /// The base files a frozen recipe or MOR candidate holds, their observed
     /// bytes and the page that lists them.
     pub base_files: Option<(usize, u64, &'static str)>,
+    /// Each of those base files' captured relative path and observed bytes,
+    /// at most [`LANDING_BARS`]: the landing page's picture.
+    pub base_parts: Vec<(&'a str, u64)>,
     /// The table's one-sentence caveat for the Properties Tool.
     pub caveat: &'static str,
 }
@@ -172,15 +208,15 @@ pub(super) struct Landing {
 pub(super) fn finish_landing(
     document: &mut InspectionDocumentV1,
     inspection: &PropertiesInspection,
-    landing: &Landing,
-) {
+    landing: &Landing<'_>,
+) -> Result<(), AdapterFailure> {
     document.title = "Hudi table".into();
     if let Some(node) = document.outline.first_mut() {
         node.label = "Overview".into();
         node.icon = Some(TARGET.into());
     }
     let Some(overview) = document.pages.first_mut() else {
-        return;
+        return Ok(());
     };
     overview.title = "Overview".into();
     overview.kind = Some("Hudi table".into());
@@ -210,9 +246,74 @@ pub(super) fn finish_landing(
             _ => {}
         }
     }
+    // The picture follows the figures (ADR-0177).
+    if let Some(picture) = base_file_picture(landing)? {
+        let at = overview
+            .blocks
+            .iter()
+            .position(|block| {
+                matches!(
+                    block,
+                    Block::KeyValues {
+                        layout: Some(KeyValuesLayout::Metrics),
+                        ..
+                    }
+                )
+            })
+            .map_or(0, |figures| figures + 1);
+        overview
+            .blocks
+            .try_reserve(1)
+            .map_err(|_| quote_failure())?;
+        overview.blocks.insert(at, picture);
+    }
+    Ok(())
 }
 
-fn figures(inspection: &PropertiesInspection, landing: &Landing) -> Vec<KeyValueRow> {
+/// The landing page's picture: each held base file's observed bytes,
+/// labelled `Group #n` and captioned with the file ID its name
+/// declares, opening the page that lists them. A few are bars; more are a
+/// series.
+fn base_file_picture(landing: &Landing<'_>) -> Result<Option<Block>, AdapterFailure> {
+    let Some((_, _, listing)) = landing.base_files else {
+        return Ok(None);
+    };
+    if landing.base_parts.is_empty() {
+        return Ok(None);
+    }
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(landing.base_parts.len())
+        .map_err(|_| quote_failure())?;
+    for (group, (path, bytes)) in landing.base_parts.iter().take(LANDING_BARS).enumerate() {
+        let row = KeyValueRow::new(format!("Group #{group}"), cow::observed_bytes(*bytes))
+            .with_icon(DATA_FILE)
+            .with_link(LinkTarget::page(listing));
+        // A base file is named `<file ID>_<write token>_<instant>.<extension>`.
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let file_id = name.split('_').next().unwrap_or(name);
+        rows.push(if file_id.len() <= FILE_ID_CAPTION {
+            row.with_detail(file_id)
+        } else {
+            row
+        });
+    }
+    let layout = if rows.len() <= 16 {
+        KeyValuesLayout::Bars
+    } else {
+        KeyValuesLayout::Series
+    };
+    Ok(Some(Block::KeyValues {
+        title: Some("Base-file bytes per file group".into()),
+        rows,
+        layout: Some(layout),
+        tool: None,
+        icon: Some(DATA_FILE.into()),
+        tone: None,
+        provenance: None,
+    }))
+}
+
+fn figures(inspection: &PropertiesInspection, landing: &Landing<'_>) -> Vec<KeyValueRow> {
     let unheld = "No frozen recipe or MOR candidate was captured";
     // The declared table version as a number; its type and layout, as
     // declared, are its caption, which a long type name fits.
@@ -695,3 +796,7 @@ mod mor_evidence;
 pub(super) use mor_evidence::{
     append as append_mor_evidence, working_quote as mor_evidence_working_quote,
 };
+
+#[cfg(test)]
+#[path = "document_landing_tests.rs"]
+mod landing_tests;

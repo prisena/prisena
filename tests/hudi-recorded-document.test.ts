@@ -23,6 +23,16 @@ function text(value: DocumentValue | undefined): string {
   return value.value;
 }
 
+/** A page's one picture (ADR-0177): its bars or series. */
+function picture(entry: DocumentPage) {
+  const pictures = entry.blocks.filter((block) => block.type === "keyValues"
+    && (block.layout === "bars" || block.layout === "series"));
+  expect(pictures).toHaveLength(1);
+  const [drawn] = pictures;
+  if (drawn?.type !== "keyValues") throw new Error(`The real Hudi page ${entry.id} draws its picture`);
+  return drawn;
+}
+
 function previewActions(entry: DocumentPage) {
   return (entry.actions ?? []).filter((value) => value.kind === "link" && value.target.kind === "rows");
 }
@@ -63,8 +73,18 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
   ]);
   for (const row of figures.rows) expect(row.detail?.trim().length ?? 0).toBeGreaterThan(0);
   expect(figures.rows[0]?.detail).toBe("COPY_ON_WRITE · layout 1");
+  // The picture follows the figures: the frozen recipe's one base file,
+  // labelled by its file group and opening the recipe.
+  const groups = picture(landing);
+  expect(landing.blocks.indexOf(groups)).toBe(landing.blocks.indexOf(figures) + 1);
+  expect(groups.layout).toBe("bars");
+  expect(groups.rows.map((row) => [row.label, row.value])).toEqual([["Group #0", {
+    kind: "bytes",
+    value: readFileSync(new URL("../crates/prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet", import.meta.url)).length,
+  }]]);
+  expect(groups.rows[0]?.link).toEqual({ kind: "page", pageId: "cow-recipe" });
   expect(landing.blocks.filter((block) => block.type === "keyValues" && block.tool !== "properties")
-    .map((block) => block.type === "keyValues" ? block.title : "")).toEqual(["Table"]);
+    .map((block) => block.type === "keyValues" ? block.title : "")).toEqual(["Table", "Base-file bytes per file group"]);
   // The landing page and the recipe both name the read on their subject bar;
   // no other page reads rows.
   expect(overview.document.pages.filter((entry) => previewActions(entry).length > 0).map((entry) => entry.id))
@@ -86,6 +106,10 @@ test("recorded properties and active instants reconstruct the tracked timeline m
   const bytes = raw.blocks.find((block) => block.type === "bytes");
   if (bytes?.type !== "bytes") throw new Error("Hudi records the captured properties window");
   expect(Array.from(hexBytes(bytes.views[0]?.firstWindow ?? ""))).toEqual(Array.from(properties));
+  // The first timeline page opens with its instants per action: both
+  // tracked commits, completed.
+  const actions = picture(page("timeline-0"));
+  expect(actions.rows.map((row) => [row.label, row.value])).toEqual([["commit", { kind: "number", value: commits.length }]]);
   const namespace = page("timeline-0").blocks.find((block) => block.type === "table");
   if (namespace?.type !== "table") throw new Error("Hudi lists its active namespace");
   expect(namespace.rows.map((row) => [text(row[0]), row[5]])).toEqual([
