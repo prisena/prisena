@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add internal same-binary HDFS Reader startup and source-neutral range
+  foundations with exact correlation, bounded framing and retained native/process
+  ownership. They remain unconnected to app actions, credentials and Parquet;
+  real startup/source funding and native acceptance are still required.
+
 - Verify a separately frozen pure Rust HDFS directory normal cohort after the
   selected caller-account correction. Genuine authentication, zero-RPC Check,
   bounded listing and original payment/owned Docker retirement pass with the

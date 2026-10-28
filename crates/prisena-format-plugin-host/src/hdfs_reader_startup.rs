@@ -1,0 +1,609 @@
+//! Host-owned startup and actual reap of the selected same-binary Reader role.
+//!
+//! This increment admits no private credential/read operation. It exercises the
+//! real non-secret bootstrap, post-confinement Hello and normal Stop/exit path.
+//! The returned receipt is deliberately not a source/publication receipt.
+
+use prisena_format_plugin_contract::hdfs_reader::{BootstrapSpec, Correlation};
+
+#[cfg(target_os = "macos")]
+use {
+    prisena_format_plugin_contract::hdfs_reader::{
+        Bootstrap, HELLO_FRAME_BYTES, MAX_BOOTSTRAP_FRAME_BYTES, READER_BOOTSTRAP_FD,
+        READER_PRIVATE_FD, READER_RANGE_FD, STARTUP_STOP_FRAME_BYTES,
+    },
+    std::{
+        ffi::CString,
+        io::{self, Read, Write},
+        os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd},
+            unix::{ffi::OsStrExt, net::UnixStream},
+        },
+        ptr,
+        time::Duration,
+    },
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReaderStartupError {
+    Authority,
+    Funding,
+    Protocol,
+    Deadline,
+    Executable,
+    Transport,
+    Spawn,
+    Reap,
+    UnsupportedPlatform,
+}
+
+impl std::fmt::Display for ReaderStartupError {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::Authority => "hdfsReaderStartup:authority",
+            Self::Funding => "hdfsReaderStartup:funding",
+            Self::Protocol => "hdfsReaderStartup:protocol",
+            Self::Deadline => "hdfsReaderStartup:deadline",
+            Self::Executable => "hdfsReaderStartup:executable",
+            Self::Transport => "hdfsReaderStartup:transport",
+            Self::Spawn => "hdfsReaderStartup:spawn",
+            Self::Reap => "hdfsReaderStartup:reap",
+            Self::UnsupportedPlatform => "hdfsReaderStartup:unsupportedPlatform",
+        })
+    }
+}
+impl std::error::Error for ReaderStartupError {}
+type Result<T> = std::result::Result<T, ReaderStartupError>;
+
+/// Native original-owner admission. No default/mock implementation is provided.
+///
+/// The concrete core implementation must reserve from its singleton original
+/// local/aggregate account before this module creates any socket or process:
+/// one Reader, all six socket ends plus three temporary spawn-source duplicates,
+/// original-control/task ownership and complete native startup/buffer/storage
+/// quote. Payment includes the child's fixed startup/profile state, Host copies,
+/// actual socket/control backing and hidden allocator costs, never just the
+/// visible Rust struct size. `Budget` is only a wire descriptor. This trait does
+/// not turn its declaration into allocator or cross-process qualification.
+///
+/// The native caller must create and register fresh launch_nonce/reader_epoch
+/// under its original paid control owner before this call, and pass that final
+/// correlation unchanged. All checkpoints, the reservation and actual wire
+/// messages must refer to that same complete tuple. This module generates only
+/// the later shutdown challenge; it never rewrites an admitted identity.
+pub trait ReaderStartupAuthority {
+    /// An independently owning original payment. Forgetting it must retain the
+    /// underlying debit; borrowed guards/references do not satisfy this contract.
+    type Permit: Send + 'static;
+    fn reserve_startup(&self, correlation: &Correlation) -> Result<Self::Permit>;
+    /// Checks original deadline, revocation, Binding, Generation, source, Job,
+    /// Worker epoch/readiness and native source liveness; never refreshes them.
+    fn checkpoint(&self, correlation: &Correlation) -> Result<()>;
+    /// Report an actual unresolved owned pid/group. The supervisor retains the
+    /// original permit if kill/reap cannot be established; it never asserts zero.
+    fn record_unresolved_process(&self, process_id: i32);
+}
+
+/// Ordinary source-free startup completion. Only the real supervisor can create
+/// this receipt; it supplies no read, credential or final publication authority.
+pub struct ReaderStartupReap {
+    correlation: Correlation,
+    bootstrap_digest: [u8; 32],
+}
+impl ReaderStartupReap {
+    pub fn correlation(&self) -> &Correlation {
+        &self.correlation
+    }
+    pub fn bootstrap_digest(&self) -> [u8; 32] {
+        self.bootstrap_digest
+    }
+}
+
+/// Locate the existing Worker only beside the running native Host, launch its
+/// explicit Reader role, prove its exact confined Hello, stop it and observe
+/// actual success exit/reap plus process-group absence. No caller path, PATH,
+/// environment, scratch, source secret or extra executable is accepted.
+///
+/// This synchronous lifecycle must be driven on an owned blocking worker and
+/// actually joined by the application supervisor. Dropping an outer async future
+/// is not a completed native operation. This increment starts no background task.
+#[cfg(target_os = "macos")]
+pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
+    spec: &BootstrapSpec<'_>,
+    authority: &A,
+) -> Result<ReaderStartupReap> {
+    authority.checkpoint(&spec.correlation)?;
+    let permit = authority.reserve_startup(&spec.correlation)?;
+    let host = std::env::current_exe().map_err(|_| ReaderStartupError::Executable)?;
+    let executable =
+        crate::worker_executable_beside(&host).ok_or(ReaderStartupError::Executable)?;
+    // Native admission has already generated, registered and paid the unique
+    // immutable launch/Reader correlation. Never change it after checkpoint or
+    // reserve: the original owner validates the same complete tuple throughout.
+    let correlation = spec.correlation;
+    authority.checkpoint(&correlation)?;
+    let spec = BootstrapSpec {
+        correlation,
+        operation_deadline_ns: spec.operation_deadline_ns,
+        generation_deadline_ns: spec.generation_deadline_ns,
+        budget: spec.budget,
+        endpoints: spec.endpoints,
+    };
+    let original_deadline = spec.operation_deadline_ns.min(spec.generation_deadline_ns);
+    let startup_deadline = monotonic_ns()?
+        .checked_add(5_000_000_000)
+        .ok_or(ReaderStartupError::Deadline)?
+        .min(original_deadline);
+    let mut frame = [0; MAX_BOOTSTRAP_FRAME_BYTES];
+    let encoded = spec
+        .encode(&mut frame)
+        .map_err(|_| ReaderStartupError::Protocol)?;
+    let bootstrap =
+        Bootstrap::decode(encoded, monotonic_ns()?).map_err(|_| ReaderStartupError::Protocol)?;
+    let (control, child_control) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
+    let (private, child_private) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
+    let (range, child_range) = UnixStream::pair().map_err(|_| ReaderStartupError::Transport)?;
+    control
+        .set_nonblocking(true)
+        .map_err(|_| ReaderStartupError::Transport)?;
+    authority.checkpoint(&correlation)?;
+    let pid = spawn_reader(&executable, [&child_control, &child_private, &child_range])?;
+    // The guard takes the original permit immediately after successful spawn.
+    // Every later early return closes channels and kills/reaps before payment.
+    let mut process = ReaderProcess {
+        pid: Some(pid),
+        group: Some(pid),
+        wait_ownership_lost: false,
+        parent_ends: Some([control, private, range]),
+        permit: Some(permit),
+        authority,
+    };
+    drop((child_control, child_private, child_range));
+    drop((executable, host));
+    write_all_until(
+        process.control_mut()?,
+        encoded,
+        startup_deadline,
+        authority,
+        &correlation,
+    )?;
+    let mut handshake = [0; STARTUP_STOP_FRAME_BYTES];
+    read_exact_until(
+        process.control_mut()?,
+        &mut handshake[..HELLO_FRAME_BYTES],
+        startup_deadline,
+        authority,
+        &correlation,
+    )?;
+    bootstrap
+        .verify_confined_hello(&handshake[..HELLO_FRAME_BYTES])
+        .map_err(|_| ReaderStartupError::Protocol)?;
+    if process.try_wait()?.is_some() {
+        return Err(ReaderStartupError::Reap);
+    }
+    authority.checkpoint(&correlation)?;
+    let mut shutdown_nonce = [0; 32];
+    getrandom::fill(&mut shutdown_nonce).map_err(|_| ReaderStartupError::Spawn)?;
+    let stop = bootstrap
+        .encode_startup_stop(&shutdown_nonce, &mut handshake)
+        .map_err(|_| ReaderStartupError::Protocol)?;
+    write_all_until(
+        process.control_mut()?,
+        stop,
+        original_deadline,
+        authority,
+        &correlation,
+    )?;
+    read_exact_until(
+        process.control_mut()?,
+        &mut handshake,
+        original_deadline,
+        authority,
+        &correlation,
+    )?;
+    bootstrap
+        .verify_startup_stopped(&shutdown_nonce, &handshake)
+        .map_err(|_| ReaderStartupError::Protocol)?;
+    process.close_parent_ends();
+    let status = process.wait_until(original_deadline, &correlation)?;
+    if !libc::WIFEXITED(status) || libc::WEXITSTATUS(status) != 0 || !process.group_is_empty() {
+        return Err(ReaderStartupError::Reap);
+    }
+    authority.checkpoint(&correlation)?;
+    let receipt = ReaderStartupReap {
+        correlation,
+        bootstrap_digest: bootstrap.digest(),
+    };
+    // All child/Host ends are closed; actual waitpid and group absence succeeded.
+    // This retires only the startup's permit, not any future source/range alias.
+    drop(process);
+    Ok(receipt)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn verify_hdfs_reader_startup<A: ReaderStartupAuthority>(
+    _spec: &BootstrapSpec<'_>,
+    _authority: &A,
+) -> Result<ReaderStartupReap> {
+    Err(ReaderStartupError::UnsupportedPlatform)
+}
+
+#[cfg(target_os = "macos")]
+struct ReaderProcess<'a, A: ReaderStartupAuthority> {
+    pid: Option<libc::pid_t>,
+    group: Option<libc::pid_t>,
+    wait_ownership_lost: bool,
+    parent_ends: Option<[UnixStream; 3]>,
+    permit: Option<A::Permit>,
+    authority: &'a A,
+}
+#[cfg(target_os = "macos")]
+impl<A: ReaderStartupAuthority> ReaderProcess<'_, A> {
+    fn control_mut(&mut self) -> Result<&mut UnixStream> {
+        self.parent_ends
+            .as_mut()
+            .map(|ends| &mut ends[0])
+            .ok_or(ReaderStartupError::Transport)
+    }
+    fn close_parent_ends(&mut self) {
+        if let Some(ends) = self.parent_ends.take() {
+            for stream in &ends {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            drop(ends);
+        }
+    }
+    fn try_wait(&mut self) -> Result<Option<i32>> {
+        if self.wait_ownership_lost {
+            return Err(ReaderStartupError::Reap);
+        }
+        let pid = self.pid.ok_or(ReaderStartupError::Reap)?;
+        let mut status = 0;
+        loop {
+            let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+            if result == pid {
+                self.pid = None;
+                return Ok(Some(status));
+            }
+            if result == 0 {
+                return Ok(None);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                if error.raw_os_error() == Some(libc::ECHILD) {
+                    self.wait_ownership_lost = true;
+                }
+                return Err(ReaderStartupError::Reap);
+            }
+        }
+    }
+    fn wait_until(&mut self, deadline: u64, correlation: &Correlation) -> Result<i32> {
+        loop {
+            self.authority.checkpoint(correlation)?;
+            if let Some(status) = self.try_wait()? {
+                return Ok(status);
+            }
+            checkpoint(deadline)?;
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    fn group_is_empty(&mut self) -> bool {
+        let Some(group) = self.group else {
+            return true;
+        };
+        if unsafe { libc::kill(-group, 0) } < 0
+            && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+        {
+            self.group = None;
+            true
+        } else {
+            false
+        }
+    }
+    fn abort_and_reap(&mut self) -> bool {
+        // Once waitpid has reaped the child, the numeric PID/PGID may be reused.
+        // An unresolved group then remains an obligation; it is not authority
+        // to signal a potentially unrelated replacement process group.
+        if self.wait_ownership_lost {
+            return false;
+        }
+        if self.pid.is_none() {
+            return self.group_is_empty();
+        }
+        // The native supervisor is the sole waiter. First detect an observed
+        // ownership loss; ECHILD is never permission to signal the old number.
+        match self.try_wait() {
+            Ok(Some(_)) => return self.group_is_empty(),
+            Ok(None) => {}
+            Err(_) => return false,
+        }
+        if let Some(group) = self.group {
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        if let Some(pid) = self.pid {
+            let mut status = 0;
+            loop {
+                let result = unsafe { libc::waitpid(pid, &mut status, 0) };
+                if result == pid {
+                    self.pid = None;
+                    break;
+                }
+                if result < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                // ECHILD alone is not our observed actual wait; keep obligation.
+                if io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+                    self.wait_ownership_lost = true;
+                }
+                return false;
+            }
+        }
+        self.group_is_empty()
+    }
+}
+#[cfg(target_os = "macos")]
+impl<A: ReaderStartupAuthority> Drop for ReaderProcess<'_, A> {
+    fn drop(&mut self) {
+        self.close_parent_ends();
+        if self.pid.is_none() && self.group.is_none() {
+            return;
+        }
+        if !self.abort_and_reap() {
+            // Retain the original payment before invoking the mandatory report;
+            // even a panicking report must not release an unresolved obligation.
+            if let Some(permit) = self.permit.take() {
+                std::mem::forget(permit);
+            }
+            self.authority
+                .record_unresolved_process(self.pid.or(self.group).unwrap_or(0));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_reader(path: &std::path::Path, streams: [&UnixStream; 3]) -> Result<libc::pid_t> {
+    // Sources live above all fixed targets before any dup2 can overwrite one.
+    let sources = streams.map(|stream| {
+        let fd = unsafe {
+            libc::fcntl(
+                stream.as_raw_fd(),
+                libc::F_DUPFD_CLOEXEC,
+                READER_RANGE_FD + 1,
+            )
+        };
+        if fd < 0 {
+            Err(ReaderStartupError::Spawn)
+        } else {
+            Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+        }
+    });
+    let [first, second, third] = sources;
+    let sources = [first?, second?, third?];
+    let executable =
+        CString::new(path.as_os_str().as_bytes()).map_err(|_| ReaderStartupError::Executable)?;
+    let role = c"--hdfs-reader";
+    let mut actions = SpawnActions::new()?;
+    for (fd, flags) in [
+        (0, libc::O_RDONLY),
+        (1, libc::O_WRONLY),
+        (2, libc::O_WRONLY),
+    ] {
+        spawn_result(unsafe {
+            libc::posix_spawn_file_actions_addopen(
+                &mut actions.value,
+                fd,
+                c"/dev/null".as_ptr(),
+                flags,
+                0,
+            )
+        })?;
+    }
+    for (source, target) in
+        sources
+            .iter()
+            .zip([READER_BOOTSTRAP_FD, READER_PRIVATE_FD, READER_RANGE_FD])
+    {
+        spawn_result(unsafe {
+            libc::posix_spawn_file_actions_adddup2(&mut actions.value, source.as_raw_fd(), target)
+        })?;
+        spawn_result(unsafe {
+            libc::posix_spawn_file_actions_addclose(&mut actions.value, source.as_raw_fd())
+        })?;
+    }
+    unsafe extern "C" {
+        fn posix_spawn_file_actions_addchdir_np(
+            actions: *mut libc::posix_spawn_file_actions_t,
+            path: *const libc::c_char,
+        ) -> libc::c_int;
+    }
+    spawn_result(unsafe {
+        posix_spawn_file_actions_addchdir_np(&mut actions.value, c"/".as_ptr())
+    })?;
+    let mut attributes = SpawnAttributes::new()?;
+    spawn_result(unsafe {
+        libc::posix_spawnattr_setflags(
+            &mut attributes.value,
+            (libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETPGROUP) as libc::c_short,
+        )
+    })?;
+    spawn_result(unsafe { libc::posix_spawnattr_setpgroup(&mut attributes.value, 0) })?;
+    let mut argv = [
+        executable.as_ptr().cast_mut(),
+        role.as_ptr().cast_mut(),
+        ptr::null_mut(),
+    ];
+    let mut envp = [ptr::null_mut()];
+    let mut pid = 0;
+    spawn_result(unsafe {
+        libc::posix_spawn(
+            &mut pid,
+            executable.as_ptr(),
+            &actions.value,
+            &attributes.value,
+            argv.as_mut_ptr(),
+            envp.as_mut_ptr(),
+        )
+    })?;
+    Ok(pid)
+}
+
+#[cfg(target_os = "macos")]
+struct SpawnActions {
+    value: libc::posix_spawn_file_actions_t,
+}
+#[cfg(target_os = "macos")]
+impl SpawnActions {
+    fn new() -> Result<Self> {
+        let mut value = std::mem::MaybeUninit::uninit();
+        spawn_result(unsafe { libc::posix_spawn_file_actions_init(value.as_mut_ptr()) })?;
+        Ok(Self {
+            value: unsafe { value.assume_init() },
+        })
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for SpawnActions {
+    fn drop(&mut self) {
+        unsafe { libc::posix_spawn_file_actions_destroy(&mut self.value) };
+    }
+}
+#[cfg(target_os = "macos")]
+struct SpawnAttributes {
+    value: libc::posix_spawnattr_t,
+}
+#[cfg(target_os = "macos")]
+impl SpawnAttributes {
+    fn new() -> Result<Self> {
+        let mut value = std::mem::MaybeUninit::uninit();
+        spawn_result(unsafe { libc::posix_spawnattr_init(value.as_mut_ptr()) })?;
+        Ok(Self {
+            value: unsafe { value.assume_init() },
+        })
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for SpawnAttributes {
+    fn drop(&mut self) {
+        unsafe { libc::posix_spawnattr_destroy(&mut self.value) };
+    }
+}
+#[cfg(target_os = "macos")]
+fn spawn_result(result: i32) -> Result<()> {
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(ReaderStartupError::Spawn)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn monotonic_ns() -> Result<u64> {
+    let mut value = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, value.as_mut_ptr()) } != 0 {
+        return Err(ReaderStartupError::Deadline);
+    }
+    let value = unsafe { value.assume_init() };
+    u64::try_from(value.tv_sec)
+        .ok()
+        .and_then(|seconds| seconds.checked_mul(1_000_000_000))
+        .and_then(|seconds| {
+            u64::try_from(value.tv_nsec)
+                .ok()
+                .filter(|nanos| *nanos < 1_000_000_000)
+                .and_then(|nanos| seconds.checked_add(nanos))
+        })
+        .ok_or(ReaderStartupError::Deadline)
+}
+#[cfg(target_os = "macos")]
+fn checkpoint(deadline: u64) -> Result<()> {
+    if monotonic_ns()? < deadline {
+        Ok(())
+    } else {
+        Err(ReaderStartupError::Deadline)
+    }
+}
+#[cfg(target_os = "macos")]
+fn wait<A: ReaderStartupAuthority>(
+    stream: &UnixStream,
+    events: i16,
+    deadline: u64,
+    authority: &A,
+    correlation: &Correlation,
+) -> Result<()> {
+    loop {
+        authority.checkpoint(correlation)?;
+        let remaining = deadline
+            .checked_sub(monotonic_ns()?)
+            .filter(|remaining| *remaining != 0)
+            .ok_or(ReaderStartupError::Deadline)?;
+        let mut item = libc::pollfd {
+            fd: stream.as_raw_fd(),
+            events,
+            revents: 0,
+        };
+        let result =
+            unsafe { libc::poll(&mut item, 1, remaining.div_ceil(1_000_000).min(250) as i32) };
+        if result > 0 {
+            return if item.revents & events != 0 {
+                Ok(())
+            } else {
+                Err(ReaderStartupError::Transport)
+            };
+        }
+        if result < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return Err(ReaderStartupError::Transport);
+        }
+    }
+}
+#[cfg(target_os = "macos")]
+fn read_exact_until<A: ReaderStartupAuthority>(
+    stream: &mut UnixStream,
+    mut bytes: &mut [u8],
+    deadline: u64,
+    authority: &A,
+    correlation: &Correlation,
+) -> Result<()> {
+    while !bytes.is_empty() {
+        authority.checkpoint(correlation)?;
+        checkpoint(deadline)?;
+        match stream.read(bytes) {
+            Ok(0) => return Err(ReaderStartupError::Transport),
+            Ok(length) => {
+                bytes = &mut bytes[length..];
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait(stream, libc::POLLIN, deadline, authority, correlation)?
+            }
+            Err(_) => return Err(ReaderStartupError::Transport),
+        }
+    }
+    authority.checkpoint(correlation)?;
+    checkpoint(deadline)
+}
+#[cfg(target_os = "macos")]
+fn write_all_until<A: ReaderStartupAuthority>(
+    stream: &mut UnixStream,
+    mut bytes: &[u8],
+    deadline: u64,
+    authority: &A,
+    correlation: &Correlation,
+) -> Result<()> {
+    while !bytes.is_empty() {
+        authority.checkpoint(correlation)?;
+        checkpoint(deadline)?;
+        match stream.write(bytes) {
+            Ok(0) => return Err(ReaderStartupError::Transport),
+            Ok(length) => {
+                bytes = &bytes[length..];
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait(stream, libc::POLLOUT, deadline, authority, correlation)?
+            }
+            Err(_) => return Err(ReaderStartupError::Transport),
+        }
+    }
+    authority.checkpoint(correlation)?;
+    checkpoint(deadline)
+}
