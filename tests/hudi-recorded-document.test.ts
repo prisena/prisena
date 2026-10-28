@@ -224,7 +224,7 @@ test("a file slice's own rows state the slice and open its base file's footer", 
   const footer = target((slicePage.actions ?? [])[1]);
   const file = (footer.load.request as { file: number }).file;
   expect(annotation?.values).toEqual([file, file, file, file]);
-  expect(annotation?.targets.map((entry) => [entry.value, entry.page.id])).toEqual([[file, footer.id]]);
+  expect((annotation?.targets ?? []).map((entry) => [entry.value, entry.page.id])).toEqual([[file, footer.id]]);
 });
 
 test("the recorded Hudi Outline nests its sections and walks partitions to file slices", () => {

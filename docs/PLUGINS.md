@@ -202,8 +202,9 @@ work or result bound can refuse earlier. A nonempty recipe page offers the Rows
 operation without fabricated columns/counts. Each COW file slice page offers its
 own rows (S6d2): the request names the slice (`{ "slice": n }`), the scan reads
 that one base file, and the rows header states the slice as its scope and
-annotates each row with the base file whose footer page it opens. Query uses the shared read-only
-SQL/Run path and `data` binding. The private Preview binding returns the same
+annotates each row with the base file whose footer page it opens. Query uses
+the shared read-only SQL/Run path and `data` binding. The private Preview
+binding returns the same
 original P. Two once-only W scopes on that P/task/account separately prepay the
 bounded staging Vec (at most 100 rows/nonempty batches) and new encoder scratch.
 The latter invoice borrows the actual staged typed graph before constructors;
