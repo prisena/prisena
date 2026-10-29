@@ -1,6 +1,6 @@
-//! All parser/result/continuation aliases retain the original preparation
-//! reservation. Settlement can watch its real last Drop without keeping an
-//! otherwise idle reservation alive forever or declaring account-zero early.
+//! Parser/results share their preparation reservation. Each checkpoint gets
+//! its own small original-account reservation; it never pins the whole Slice.
+//! Settlement watches the actual last Drop of transferred observation data.
 
 use super::*;
 use std::sync::{Mutex, atomic::AtomicUsize};
@@ -17,6 +17,9 @@ pub(super) struct Paid(Arc<Funding>);
 pub(super) struct PaymentWatch(Arc<Funding>);
 
 impl Paid {
+    pub fn owner_bytes() -> usize {
+        size_of::<Funding>() + 2 * size_of::<usize>() + size_of::<Paid>()
+    }
     pub fn new(original: Box<dyn RetainedOwnership>) -> Self {
         Self(Arc::new(Funding {
             original: Mutex::new(Some(original)),

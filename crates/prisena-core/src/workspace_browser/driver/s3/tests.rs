@@ -1,3 +1,5 @@
+mod native;
+
 use super::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{
@@ -127,7 +129,7 @@ fn parse(
     for chunk in body.chunks(chunk_size) {
         parser.feed(chunk)?;
     }
-    parser.finish()
+    parser.finish().map_err(|page| page.failure)
 }
 
 #[test]
@@ -145,7 +147,7 @@ fn streaming_xml_preserves_exact_keys_metadata_and_object_prefix_facets() {
             policy().xml(500, 1024 * 1024, 4 * 1024 * 1024),
         )
         .unwrap();
-        assert_eq!(parsed.entries[0].key.name.bytes(), b"a%++\0\x01\xff\xfe");
+        assert_eq!(parsed.entries[0].key.name.bytes(), b"a% +\0\x01\xff\xfe");
         assert_eq!(parsed.entries[0].size, Some(42));
         assert_eq!(parsed.entries[0].etag.as_deref(), Some("\"validator\""));
         assert!(parsed.entries[0].identity.is_none());
@@ -162,6 +164,20 @@ fn streaming_xml_preserves_exact_keys_metadata_and_object_prefix_facets() {
         assert_ne!(parsed.entries[1].key.facet, parsed.entries[2].key.facet);
         assert_eq!(parsed.omissions, OmissionCounts::default());
     }
+}
+
+#[test]
+fn url_encoded_names_distinguish_spaces_from_literal_plus() {
+    let body = page(
+        &(object("tables/a+b")
+            + &object("tables/a%2Bb")
+            + "<CommonPrefixes><Prefix>tables/my+folder/</Prefix></CommonPrefixes>"),
+        None,
+    );
+    let parsed = parse(body.as_bytes(), 1, policy().xml(10, 8192, 65536)).unwrap();
+    assert_eq!(parsed.entries[0].key.name.bytes(), b"a b");
+    assert_eq!(parsed.entries[1].key.name.bytes(), b"a+b");
+    assert_eq!(parsed.entries[2].key.name.bytes(), b"my folder/");
 }
 
 #[test]
@@ -648,7 +664,7 @@ async fn http_200_invalid_xml_returns_protocol_and_settles_the_attempt() {
 }
 
 #[tokio::test]
-async fn ordered_relisting_uses_start_after_and_signed_raw_bytes() {
+async fn ordered_relisting_preserves_unsigned_key_order() {
     let harness = Harness::new(
         vec![Answer::xml(page(
             &(object("tables/a-")
@@ -698,7 +714,7 @@ async fn ordered_relisting_uses_start_after_and_signed_raw_bytes() {
     let settlement = operation.finish(FinishReason::End).await;
     assert_eq!(
         settlement.settlement.facts.resources,
-        ResourceSettlement::Draining
+        ResourceSettlement::TransferredToObservation
     );
     let remaining = settlement.settlement.remaining.unwrap();
     assert!(remaining.live_resources().bytes > 0);
@@ -792,6 +808,14 @@ async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
         BrowserQualificationState::NotQualified
     );
     assert_eq!(
+        traits.enumeration.qualification.client,
+        BrowserQualificationState::Unsupported
+    );
+    assert_eq!(
+        traits.enumeration.qualification.configuration,
+        BrowserQualificationState::NotQualified
+    );
+    assert_eq!(
         traits.comparator.value,
         Some(BrowserComparator::NoGlobalOrder)
     );
@@ -815,8 +839,8 @@ async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
         "",
     );
     assert_eq!(
-        client.browser_endpoint_kind(),
-        EndpointKind::S3DirectoryBucket
+        client.bucket_kind(),
+        crate::remote_discovery::S3BucketKind::AwsDirectory
     );
 
     let harness = Harness::new(
@@ -828,6 +852,14 @@ async fn directory_buckets_are_not_qualified_and_compatible_order_is_unknown() {
         BrowserLeaseAcquisition::FreshPerOperation,
     );
     let traits = harness.driver.source_traits(&directory()).unwrap();
+    assert_eq!(
+        traits.enumeration.qualification.client,
+        BrowserQualificationState::Supported
+    );
+    assert_eq!(
+        traits.enumeration.qualification.configuration,
+        BrowserQualificationState::Supported
+    );
     assert!(traits.comparator.value.is_none());
     assert_eq!(traits.consistency.value, Some(PageConsistency::Unknown));
     let mut operation = harness.operation().await;
@@ -1071,128 +1103,17 @@ async fn d8_fake_http_measures_native_batches_separately_from_ui_windows() {
 
 #[tokio::test]
 async fn actual_access_leases_keep_original_revision_across_edit_and_revoke() {
-    use crate::application_settings::*;
-    use crate::connection_registry::*;
+    use crate::application_settings::{Addressing, ConnectionEndpoint, TransportSecurity};
+    use crate::connection_registry::{ConnectionChangeIntent, CredentialChangeIntent};
     for acquisition in [
         BrowserLeaseAcquisition::MountedRootGeneration,
         BrowserLeaseAcquisition::FreshPerOperation,
     ] {
-        let directory =
-            tempfile::tempdir_in(std::env::current_dir().unwrap().join("../../target")).unwrap();
-        let mut settings = match NativeSettings::open(directory.path()).unwrap() {
-            SettingsStartup::FirstRun(settings) => settings,
-            _ => panic!("fresh settings"),
-        };
-        settings
-            .apply(
-                0,
-                SettingsMutation::CreateConnection {
-                    connection: ConnectionRecord {
-                        connection_id: "connection".into(),
-                        display_name: "Fake S3".into(),
-                        presentation_order: 0,
-                        connection_revision: "revision-test".into(),
-                        access: ConnectionAccessV1::S3(S3ConnectionAccessV1 {
-                            endpoint: ConnectionEndpoint::AwsRegional {
-                                region: "us-east-1".into(),
-                            },
-                            addressing: Addressing::PathStyle,
-                            transport: TransportSecurity::HttpsSystemTrust,
-                        }),
-                        credential_binding: CredentialBinding {
-                            binding_id: "binding".into(),
-                            source: CredentialSource::VaultStatic {},
-                        },
-                    },
-                },
-            )
-            .unwrap();
-        settings
-            .apply(
-                1,
-                SettingsMutation::CreateMountedRoot {
-                    mounted_root: MountedRootRecord {
-                        mount_id: "mount".into(),
-                        connection_id: "connection".into(),
-                        display_name: "Fake mount".into(),
-                        root: MountedRootScopeV1::S3(S3MountedRootV1 {
-                            bucket: "warehouse".into(),
-                            prefix: "tables".into(),
-                            region_binding: RegionBinding::ConnectionDefault,
-                        }),
-                    },
-                },
-            )
-            .unwrap();
-        let locked = Arc::new(AtomicBool::new(false));
-        let read_locked = Arc::clone(&locked);
-        let reads = Arc::new(AtomicU64::new(0));
-        let count = Arc::clone(&reads);
-        let store = NativeCredentialStore::new(
-            |_, _| async { Ok(()) },
-            move |_| {
-                let locked = Arc::clone(&read_locked);
-                let count = Arc::clone(&count);
-                async move {
-                    count.fetch_add(1, Ordering::AcqRel);
-                    if locked.load(Ordering::Acquire) {
-                        return Err(NativeCredentialStoreError::Locked);
-                    }
-                    // Version 2 native vault envelope, entirely synthetic.
-                    // The sheet serializer remains registry-private.
-                    let mut payload = b"PSKC\x02".to_vec();
-                    payload.extend_from_slice(&11_u32.to_be_bytes());
-                    payload.extend_from_slice(&11_u32.to_be_bytes());
-                    payload.extend_from_slice(&u32::MAX.to_be_bytes());
-                    payload.extend_from_slice(&u64::MAX.to_be_bytes());
-                    payload.extend_from_slice(&0_u32.to_be_bytes());
-                    payload.extend_from_slice(b"fake-accessfake-secret");
-                    Ok(NativeCredentialPayload::new(payload).unwrap())
-                }
-            },
-            |_| async { Ok(()) },
-        );
-        let mut registry = ConnectionAuthority::new_with_native_credential_store(settings, store);
-        let lease = Arc::new(
-            registry
-                .acquire(AccessIntent {
-                    connection_id: "connection".into(),
-                    connection_revision: "revision-test".into(),
-                    target: RegistryDerivedTarget::MountedRoot {
-                        mount_id: "mount".into(),
-                    },
-                })
-                .await
-                .unwrap(),
-        );
-        let registry = Arc::new(Mutex::new(registry));
-        let resolving_registry = Arc::clone(&registry);
-        let source = access::AccessLeaseSource::new(
-            lease,
-            binding(),
-            Arc::new(|| Tick(1)),
-            Arc::new(move |intent| {
-                let resolution = resolving_registry
-                    .lock()
-                    .unwrap()
-                    .begin_reacquire_session(intent);
-                Box::pin(async move {
-                    let map = |error| match error {
-                        ConnectionAuthorityError::CredentialResolutionUnavailable {
-                            availability: ConnectionAvailability::Revoked,
-                        } => failure(BrowserErrorCode::Revoked),
-                        _ => failure(BrowserErrorCode::CredentialUnavailable),
-                    };
-                    resolution.map_err(map)?.resolve().await.map_err(map)
-                })
-            }),
-            if acquisition == BrowserLeaseAcquisition::FreshPerOperation {
-                None
-            } else {
-                Some(acquisition)
-            },
-        )
-        .unwrap();
+        let fixture = native::AccessFixture::new(None, "warehouse").await;
+        let source = fixture.source(acquisition);
+        let registry = &fixture.registry;
+        let locked = &fixture.locked;
+        let reads = &fixture.reads;
         assert_eq!(source.acquisition(), acquisition);
         let first = source.acquire().await.unwrap();
         let second = source.acquire().await.unwrap();
@@ -1666,4 +1587,288 @@ async fn all_retained_range_and_qualified_scope_copies_fit_original_reservation(
         .unwrap();
     drop(batches);
     assert_eq!(remaining.live_resources(), LiveResources::default());
+}
+
+#[tokio::test]
+async fn decoded_spaces_drive_child_prefix_and_start_after_without_plus_collisions() {
+    for endpoint in [EndpointKind::S3GeneralBucket, EndpointKind::S3Compatible] {
+        let harness = Harness::new(
+            vec![
+                Answer::xml(page(
+                    &(object("tables/a+b")
+                        + &object("tables/a%2Bb")
+                        + "<CommonPrefixes><Prefix>tables/my+folder/</Prefix></CommonPrefixes>"),
+                    None,
+                )),
+                Answer::xml(page(&object("tables/my+folder/child"), None)),
+                Answer::xml(page(&object("tables/a%2Bb"), None)),
+            ],
+            endpoint,
+            BrowserLeaseAcquisition::FreshPerOperation,
+        );
+        let mut root = harness.operation().await;
+        let DriverStep::Batch(batch) = root.next(demand()).await else {
+            panic!("distinct raw keys")
+        };
+        assert_eq!(batch.entries[0].key.name.bytes(), b"a b");
+        assert_eq!(batch.entries[1].key.name.bytes(), b"a+b");
+        let mut child_request = request(2, harness.driver.lease_acquisition());
+        child_request.directory.locator = batch.entries[2].key.name.bytes().to_vec();
+        child_request.directory.directory_epoch = DirectoryBindingEpoch::after(1).unwrap();
+        let mut child = harness
+            .begin(
+                child_request,
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            )
+            .await
+            .unwrap();
+        let DriverStep::Batch(children) = child.next(demand()).await else {
+            panic!("nonempty space-named directory")
+        };
+        assert_eq!(children.entries.len(), 1);
+        assert_eq!(children.entries[0].key.name.bytes(), b"child");
+        assert!(
+            harness.http.requests.lock().unwrap()[1].contains("prefix=tables%2Fmy%20folder%2F")
+        );
+        if endpoint == EndpointKind::S3GeneralBucket {
+            let after = batch.entries[0].key.clone();
+            let mut window = request(3, harness.driver.lease_acquisition());
+            window.scope = NativeScope::KeyRange {
+                after: Some(after.clone()),
+                through: None,
+            };
+            let mut operation = harness
+                .begin(
+                    window,
+                    NamespaceWork::Enumerate(EnumerationStart::StartAfter(after)),
+                )
+                .await
+                .unwrap();
+            let DriverStep::Batch(next) = operation.next(demand()).await else {
+                panic!("ordered window after a space")
+            };
+            assert_eq!(next.entries[0].key.name.bytes(), b"a+b");
+            assert!(
+                harness.http.requests.lock().unwrap()[2].contains("start-after=tables%2Fa%20b")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn idle_continuation_keeps_only_its_small_reservation_and_transferred_state() {
+    let harness = Harness::new(
+        vec![Answer::xml(page(&object("tables/a"), Some("next")))],
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let DriverStep::Batch(batch) = operation.next(demand()).await else {
+        panic!("batch")
+    };
+    let large = batch.ownership.live_resources().bytes;
+    assert!(large > 1024 * 1024);
+    let allocation = operation.paid.watch();
+    drop(batch);
+    let finished = operation
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::Entries,
+            restart_required: false,
+        })
+        .await;
+    assert_eq!(allocation.live_resources(), LiveResources::default());
+    assert_eq!(
+        finished.settlement.facts.resources,
+        ResourceSettlement::TransferredToObservation
+    );
+    assert!(finished.settlement.facts.live.bytes < 4096);
+    let cursor = finished.continuation.unwrap();
+    assert_eq!(cursor.token, "next");
+    let remaining = finished.settlement.remaining.unwrap();
+    assert_eq!(
+        remaining.live_resources().bytes,
+        cursor._paid.live_resources().bytes
+    );
+    drop(cursor);
+    assert_eq!(remaining.live_resources(), LiveResources::default());
+}
+
+#[tokio::test]
+async fn checkpoint_capacity_failure_preserves_the_previous_native_position() {
+    let mut harness = Harness::new(
+        vec![
+            Answer::xml(page(&object("tables/a"), Some("one"))),
+            Answer::xml(page(&object("tables/b"), Some("two"))),
+        ],
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let reserve_calls = Arc::new(AtomicU64::new(0));
+    let calls = Arc::clone(&reserve_calls);
+    harness.driver.reserve = Arc::new(move |bytes| {
+        if calls.fetch_add(1, Ordering::AcqRel) == 2 {
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
+        }
+        Ok(Box::new(Reserved(bytes)))
+    });
+    let mut operation = harness.operation().await;
+    assert!(matches!(
+        operation.next(demand()).await,
+        DriverStep::Batch(_)
+    ));
+    assert!(matches!(
+        operation.next(demand()).await,
+        DriverStep::Failed(BrowserFailure {
+            code: BrowserErrorCode::Limit,
+            ..
+        })
+    ));
+    let cursor = operation
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::ResourceCapacity,
+            restart_required: false,
+        })
+        .await
+        .continuation
+        .unwrap();
+    assert_eq!(cursor.token, "one");
+    assert_eq!(cursor.last_key.unwrap().name.bytes(), b"a");
+}
+
+#[tokio::test]
+async fn failed_retry_omissions_are_separate_from_published_omissions() {
+    let partial = page(&object("tables/%GG"), None).replace("</ListBucketResult>", "");
+    let harness = Harness::new(
+        vec![
+            Answer {
+                fail_after: Some(partial.len()),
+                ..Answer::xml(partial)
+            },
+            Answer::xml(page(&object("tables/%GG"), None)),
+        ],
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    let DriverStep::Batch(batch) = operation.next(demand()).await else {
+        panic!("retry publishes one omission")
+    };
+    assert_eq!(batch.omissions.unrepresentable, 1);
+    assert_eq!(operation.diagnostics().omissions.unrepresentable, 1);
+    assert_eq!(
+        operation
+            .diagnostics()
+            .failed_attempt_omissions
+            .unrepresentable,
+        1
+    );
+    assert_eq!(operation.diagnostics().cost.entries, 2);
+    let DriverStep::End(end) = operation.next(demand()).await else {
+        panic!("end")
+    };
+    assert_eq!(end.omissions.unrepresentable, 1);
+}
+
+#[tokio::test]
+async fn failed_attempt_keeps_omissions_detected_only_at_xml_eof() {
+    let harness = Harness::new(
+        vec![Answer::xml(
+            "<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>tables/\u{1}".into(),
+        )],
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    assert!(matches!(
+        operation.next(demand()).await,
+        DriverStep::Failed(BrowserFailure {
+            code: BrowserErrorCode::Protocol,
+            ..
+        })
+    ));
+    assert_eq!(operation.diagnostics().native_batches, 0);
+    assert_eq!(operation.diagnostics().omissions.unrepresentable, 0);
+    assert_eq!(
+        operation
+            .diagnostics()
+            .failed_attempt_omissions
+            .unrepresentable,
+        1
+    );
+}
+
+#[tokio::test]
+async fn invalid_preparation_intent_is_not_reported_as_credential_revocation() {
+    let harness = Harness::new(
+        Vec::new(),
+        EndpointKind::S3GeneralBucket,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    for case in 0..6 {
+        let mut req = request(case + 1, harness.driver.lease_acquisition());
+        let expected = match case {
+            0 => {
+                req.owner.window = OwnerId(77);
+                BrowserErrorCode::UnsupportedPath
+            }
+            1 => {
+                req.capability_epoch = CapabilityEpoch(77);
+                BrowserErrorCode::ContinuationInvalid
+            }
+            2 => {
+                req.policy_epoch = PolicyEpoch(77);
+                BrowserErrorCode::ContinuationInvalid
+            }
+            3 => {
+                req.acquisition = BrowserLeaseAcquisition::MountedRootGeneration;
+                BrowserErrorCode::UnsupportedPath
+            }
+            4 => {
+                req.query.name_filter = Some("x".repeat(MAX_BROWSER_TEXT_BYTES + 1));
+                BrowserErrorCode::Limit
+            }
+            _ => {
+                req.binding.as_mut().unwrap().binding = "other".into();
+                BrowserErrorCode::UnsupportedPath
+            }
+        };
+        let error = harness
+            .begin(req, NamespaceWork::Enumerate(EnumerationStart::Beginning))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.code, expected);
+        assert_ne!(error.code.recovery(), BrowserRecovery::AwaitUserActivation);
+    }
+    assert_eq!(harness.gates.acquired.load(Ordering::Acquire), 0);
+}
+
+#[tokio::test]
+async fn compatible_response_without_encoding_echo_fails_closed() {
+    let response =
+        page(&object("tables/a+b"), None).replace("<EncodingType>url</EncodingType>", "");
+    let harness = Harness::new(
+        vec![Answer::xml(response)],
+        EndpointKind::S3Compatible,
+        BrowserLeaseAcquisition::FreshPerOperation,
+    );
+    let mut operation = harness.operation().await;
+    assert!(matches!(
+        operation.next(demand()).await,
+        DriverStep::Failed(BrowserFailure {
+            code: BrowserErrorCode::Protocol,
+            ..
+        })
+    ));
+    assert_eq!(operation.diagnostics().native_batches, 0);
+}
+
+#[test]
+fn retry_jitter_is_bounded_by_the_original_attempt_policy() {
+    for attempt in 1..REQUEST_ATTEMPTS {
+        for _ in 0..32 {
+            let delay = retry_delay(attempt).unwrap().as_millis();
+            assert!((75 * u128::from(attempt)..=150 * u128::from(attempt)).contains(&delay));
+        }
+    }
 }

@@ -1339,20 +1339,30 @@ decoded bytes instead of substituting UTF-8 replacement characters.
 and Binding, a monotonic clock, and an original-account reservation callback.
 There are no runnable D8 policy defaults. Preparation reserves the entire Slice,
 including sparse batches' unused Vec capacity, both copies of range evidence,
-parser working space and native checkpoint/correlation copies. Transferred
-batches and continuations retain that reservation; settlement retains both the
-authority's unfinished owner and a watcher of actual final payload release.
+parser working space and correlation copies. A checkpoint separately reserves
+its actual token capacity, last key and scope before copying them; the Slice
+also admits the bounded overlap of old/new checkpoints. An idle continuation
+therefore retains its small original-account reservation, not the entire Slice.
+Transferred batches retain their preparation reservation. When only observation
+data/checkpoints remain, settlement reports `TransferredToObservation`; after
+their actual final Drop it can report zero live ownership. `Released` requires
+no remaining payload owner. Neither state claims pending I/O is draining.
+The authority's own unfinished owner is preserved alongside these data owners.
 Every attempt, including retries, obtains an `OperationAuthority` ticket and
 passes the original AccessLease gate. Every outcome consumes its ticket, and
 publication additionally checks WP3's `admit_completion`. Stop drains the issued
 attempt and prevents another dispatch. Explicit revocation rejects late results;
 natural credential expiry blocks subsequent attempts without recalling an
 already dispatched result. The finite operation deadline still applies.
+Retries use bounded equal jitter within the existing attempt policy; every
+retry still rechecks stop, lease, budget and the original deadline.
 
 `access::AccessLeaseSource` defaults to `FreshPerOperation` (D2), resolving from
 the original `SessionAccessIntent`, never mutable current Connection settings.
 The Host resolver must call `begin_reacquire_session` under its short registry
-lock and await resolution outside that lock. The explicit transitional
+lock and await resolution outside that lock. Fresh Generations reuse the Root's
+HTTP/TLS connection pool while installing new signing material and gates;
+original Binding/target and transport facts must still match. The explicit transitional
 `MountedRootGeneration` mode retains the mount's AccessLease. The Driver exposes
 `lease_acquisition()` for the existing `BrowserFreshness.lease_acquisition`
 Status field, so WP7/WP9 can disclose mount-generation reuse. A vault lock blocks
@@ -1365,20 +1375,33 @@ ListObjectsV2 always requests `encoding-type=url` and delimiter `/`. The
 incremental parser uses the already selected `quick-xml` **0.39.4**, with a
 bounded lexical-unit buffer and structural stack; body, element, aggregate text,
 depth, collection, raw-name, metadata and token growth are checked before
-application allocation. There is no response-body collect. Percent decoding is
-byte-exact (`+` is literal), including encoded controls and non-UTF-8 bytes.
+application allocation. There is no response-body collect. URL decoding follows
+the AWS SDK's form semantics: `+` becomes space and `%2B` becomes literal `+`,
+while percent escapes retain exact bytes, including controls and non-UTF-8.
 `CommonPrefixes` names retain their trailing `/`, including the raw name `/`
 for an empty path segment, so batches, StartAfter and the frozen unsigned-byte
 comparator agree. Size, LastModified and ETag remain optional source metadata;
 ETag supplies no object identity. Invalid key encoding or names beyond the
 accepted bound increment unrepresentable counts and degrade completeness.
 Malformed XML, including invalid XML characters in a key, rejects the entire
-200 response as `Protocol`; diagnostics retain detected unrepresentable counts
-without publishing an empty directory. The frozen generic failure/settlement
-types have no omission field: WP7 must capture the private
+200 response as `Protocol`, without publishing an empty directory.
+`S3Diagnostics.omissions` counts only batches published by the Driver;
+`failed_attempt_omissions` separately counts rejected/failed attempts, so a
+retried page cannot inflate published coverage omissions. Actual work costs
+still include all attempts. The frozen generic failure/settlement types have
+no failed-attempt omission field: WP7 must capture the private
 `S3Operation::diagnostics()` before consuming `finish`, or request that field
 from the contract owner. DTDs, extension entities, non-UTF-8 XML
 documents and timestamps outside the frozen time representation are refused.
+
+**WP7 parity limit:** this Driver requires an explicit `EncodingType=url`
+response, including from compatible endpoints. The current Root path does not
+request URL encoding. A compatible endpoint that omits the echo will therefore
+fail with `Protocol` after migration. Treating that response as unencoded is
+unsafe: `a+b` could mean a literal plus or an encoded space, and lowering
+completeness would not prevent selecting the wrong object. Such endpoints need
+an explicitly qualified decoding profile before admission; there is no implicit
+fallback or qualified empty-directory result.
 
 AWS general buckets use unsigned raw-byte ordering, bounded StartAfter windows,
 and move-only native tokens bound to owner, directory, Binding, query, Pass and
@@ -1388,9 +1411,16 @@ is legal end evidence for the declared AWS general-bucket profile. An ordered
 window whose upper boundary has been reached uses `BoundedResponseEnd` for that
 range only. Omissions degrade either basis to `KnownTruncated`. Unqualified
 compatible endpoints keep ordering and consistency Unknown and can report at
-most `ServerReported`. Directory buckets are `NotQualified` and are refused
+most `ServerReported`. AWS directory buckets have client `Unsupported` and
+configuration `NotQualified`, distinguishing their v1 exclusion from ordinary
+AWS buckets whose client/configuration are `Supported` while application
+acceptance remains `NotQualified`. AWS directory buckets are refused
 before credential acquisition or HTTP: their unordered listings, lack of
 StartAfter and multipart-upload CommonPrefixes are not admitted as this profile.
+Endpoint classification happens before the `--x-s3` suffix check: custom
+endpoints with similarly named buckets remain compatible/Unknown. S3 transport
+facts are mapped into browser capability types inside the Driver, keeping the
+discovery module independent of the browser contract.
 Exact-name probes and application qualification remain separate; the Driver
 does not add a body-read path.
 
@@ -1410,6 +1440,10 @@ stack, entry Vec, raw names and ETags at lexical-unit boundaries. It excludes
 short-lived allocation overlap, allocator overhead and HTTP/TLS buffers; it is
 not a measured allocation/RSS peak. Source-byte accounting counts delivered body
 chunks, including late chunks, rather than socket/TLS/header read volume.
+Local fake HTTP servers additionally exercise NativeHttp chunk delivery,
+Content-Length refusal, header/body timeout mapping and keep-alive across fresh
+Generations with changed signing material. A test combining real AccessLeaseSource,
+S3Driver and injected HTTP proves revocation after dispatch refuses a late page.
 Request, scope, omission, stop/revoke/expiry and resource tests provide Driver
 design/protocol evidence for B16/B24. Live endpoint and native application
 acceptance belong to WP7/WP9 and remain unclaimed.

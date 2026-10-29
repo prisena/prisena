@@ -31,7 +31,7 @@ impl XmlLimits {
             .checked_add(self.text)?
             .checked_add(self.depth.checked_mul(size_of::<Tag>())?)?
             .checked_add(self.token.checked_mul(2)?)?
-            .checked_add(1024 * 3)
+            .checked_add(MAX_KEY_BYTES * 3)
     }
 }
 
@@ -82,6 +82,12 @@ pub(super) struct Page {
     pub peak_capacity: usize,
 }
 
+pub(super) struct RejectedPage {
+    pub failure: BrowserFailure,
+    pub omissions: OmissionCounts,
+    pub peak_capacity: usize,
+}
+
 pub(super) struct ListParser {
     limits: XmlLimits,
     prefix: Vec<u8>,
@@ -115,10 +121,10 @@ impl ListParser {
             || limits.depth > 32
             || limits.element == 0
             || limits.text == 0
-            || prefix.len() > 1024
+            || prefix.len() > MAX_KEY_BYTES
             || limits.name == 0
-            || limits.name > 1024
-            || limits.token > 2048
+            || limits.name > MAX_KEY_BYTES
+            || limits.token > MAX_TOKEN_BYTES
             || limits
                 .reservation()
                 .is_none_or(|bytes| bytes > limits.retained)
@@ -486,7 +492,7 @@ impl ListParser {
             return Err(failure(BrowserErrorCode::Protocol));
         }
         self.item.key_seen = true;
-        self.item.key = decode_key(&self.text, 1024);
+        self.item.key = decode_key(&self.text, MAX_KEY_BYTES);
         self.item.invalid_key = self.item.key.is_none();
         Ok(())
     }
@@ -566,7 +572,7 @@ impl ListParser {
         self.peak_capacity = self.peak_capacity.max(bytes);
     }
 
-    pub fn finish(mut self) -> Result<Page, BrowserFailure> {
+    fn end_document(&mut self) -> Result<(), BrowserFailure> {
         if self.markup {
             return Err(failure(BrowserErrorCode::Protocol));
         }
@@ -578,6 +584,17 @@ impl ListParser {
             || (self.truncated == Some(true)) != self.token.is_some()
         {
             return Err(failure(BrowserErrorCode::Protocol));
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<Page, RejectedPage> {
+        if let Err(failure) = self.end_document() {
+            return Err(RejectedPage {
+                failure,
+                omissions: self.omissions,
+                peak_capacity: self.peak_capacity,
+            });
         }
         Ok(Page {
             entries: self.entries,
@@ -648,14 +665,15 @@ fn validate_declaration(
     Ok(())
 }
 
-/// URI percent decoding, not application/x-www-form-urlencoded: '+' is a
-/// literal plus. Preflight computes the exact length before allocating.
+/// S3 encoding-type=url follows the SDK's form-style decoding: '+' is a
+/// space, while '%2B' is a literal plus. Both passes use the same byte decoder;
+/// preflight computes the exact length before allocating without UTF-8 loss.
 fn decode_key(text: &[u8], maximum: usize) -> Option<Vec<u8>> {
     fn byte(text: &[u8], i: &mut usize) -> Option<u8> {
         let value = *text.get(*i)?;
         *i += 1;
         if value != b'%' {
-            return Some(value);
+            return Some(if value == b'+' { b' ' } else { value });
         }
         let high = char::from(*text.get(*i)?).to_digit(16)?;
         let low = char::from(*text.get(*i + 1)?).to_digit(16)?;

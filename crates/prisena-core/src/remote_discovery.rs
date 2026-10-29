@@ -28,14 +28,22 @@ use url::Url;
 pub const REMOTE_DISCOVERY_POLICY_VERSION: u32 = 3;
 pub const MAX_BUCKET_DISCOVERY_PAGE_SIZE: usize = 500;
 pub const MAX_DIRECTORY_PAGE_SIZE: usize = 500;
-const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_TOKEN_BYTES: usize = 2_048;
-const MAX_KEY_BYTES: usize = 1_024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_TOKEN_BYTES: usize = 2_048;
+pub(crate) const MAX_KEY_BYTES: usize = 1_024;
 const MAX_LIST_ITEMS: usize = 20_000;
 const MAX_BUCKETS: usize = 10_000;
-const REQUEST_ATTEMPTS: u32 = 3;
+pub(crate) const REQUEST_ATTEMPTS: u32 = 3;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// S3 transport facts, independent of any browser's capability vocabulary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum S3BucketKind {
+    AwsGeneral,
+    AwsDirectory,
+    Compatible,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -262,6 +270,7 @@ struct SigningCredential {
 /// know no bucket; Mounted Root clients are scoped to one bucket and prefix.
 pub struct S3DiscoveryClient {
     http: reqwest::Client,
+    transport: TransportSecurity,
     endpoint: Url,
     addressing: Addressing,
     signing_region: String,
@@ -356,6 +365,7 @@ impl S3DiscoveryClient {
             endpoint_of(&material.endpoint, material.transport)?;
         Ok(Self {
             http: build_http(material.transport)?,
+            transport: material.transport,
             endpoint,
             addressing: material.addressing,
             signing_region,
@@ -376,6 +386,36 @@ impl S3DiscoveryClient {
     pub fn from_access_lease(
         lease: std::sync::Arc<AccessLease>,
     ) -> Result<Self, RemoteDiscoveryError> {
+        Self::access_lease_client(lease, None)
+    }
+
+    /// Retains the exact Root's HTTP/TLS pool while installing only the newly
+    /// issued signing material and gates. The caller validates original
+    /// Binding/target identity; transport facts are checked again here.
+    pub(crate) fn with_access_lease(
+        &self,
+        lease: std::sync::Arc<AccessLease>,
+    ) -> Result<Self, RemoteDiscoveryError> {
+        let client = Self::access_lease_client(lease, Some(self.http.clone()))?;
+        if client.connection_revision != self.connection_revision
+            || client.endpoint != self.endpoint
+            || client.transport != self.transport
+            || client.addressing != self.addressing
+            || client.signing_region != self.signing_region
+            || client.bucket != self.bucket
+            || client.prefix != self.prefix
+        {
+            return Err(RemoteDiscoveryError::new(
+                RemoteDiscoveryErrorCode::InvalidRequest,
+            ));
+        }
+        Ok(client)
+    }
+
+    fn access_lease_client(
+        lease: std::sync::Arc<AccessLease>,
+        http: Option<reqwest::Client>,
+    ) -> Result<Self, RemoteDiscoveryError> {
         lease.authorize_request().map_err(map_lease_error)?;
         let material = lease.remote_material();
         let (endpoint, signing_region, aws_regional) =
@@ -393,7 +433,11 @@ impl S3DiscoveryClient {
         }
         let prefix = normalize_prefix(&material.prefix)?;
         Ok(Self {
-            http: build_http(material.transport)?,
+            http: match http {
+                Some(client) => client,
+                None => build_http(material.transport)?,
+            },
+            transport: material.transport,
             endpoint,
             addressing: material.addressing,
             signing_region,
@@ -413,6 +457,7 @@ impl S3DiscoveryClient {
     #[cfg(test)]
     pub(crate) fn for_test(endpoint: Url, bucket: Option<&str>, prefix: &str) -> Self {
         Self {
+            transport: TransportSecurity::HttpCleartext,
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .no_proxy()
@@ -461,18 +506,17 @@ impl S3DiscoveryClient {
         (self.authorize)().map_err(map_lease_error)
     }
 
-    pub(crate) fn browser_endpoint_kind(&self) -> crate::workspace_browser::contract::EndpointKind {
-        use crate::workspace_browser::contract::EndpointKind;
-        if self
+    pub(crate) fn bucket_kind(&self) -> S3BucketKind {
+        if !self.aws_regional {
+            S3BucketKind::Compatible
+        } else if self
             .bucket
             .as_deref()
             .is_some_and(|bucket| bucket.ends_with("--x-s3"))
         {
-            EndpointKind::S3DirectoryBucket
-        } else if self.aws_regional {
-            EndpointKind::S3GeneralBucket
+            S3BucketKind::AwsDirectory
         } else {
-            EndpointKind::S3Compatible
+            S3BucketKind::AwsGeneral
         }
     }
 
@@ -512,6 +556,11 @@ impl S3DiscoveryClient {
         self.signed_request(http::Method::GET, &url)
     }
 
+    /// Executes one already-admitted physical attempt. This deliberately does
+    /// not issue a second authorization decision: the Driver must check its
+    /// stop/deadline, register a DispatchTicket and call
+    /// authorize_browser_attempt immediately before entering this future.
+    /// Every success/failure must consume that ticket, then check completion.
     pub(crate) async fn execute_browser_attempt(
         &self,
         request: reqwest::Request,

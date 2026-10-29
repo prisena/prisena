@@ -64,7 +64,7 @@ impl AccessLeaseSource {
             || binding.revision != material.connection_revision
             || binding.binding != material.credential_binding_id
         {
-            return Err(failure(BrowserErrorCode::Revoked));
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
         let generation = freeze_generation(material.credential_expires_at, clock())?;
         let client = Arc::new(
@@ -110,7 +110,11 @@ impl LeaseSource for AccessLeaseSource {
         &self.binding
     }
     fn endpoint(&self) -> EndpointKind {
-        self.client.browser_endpoint_kind()
+        match self.client.bucket_kind() {
+            crate::remote_discovery::S3BucketKind::AwsGeneral => EndpointKind::S3GeneralBucket,
+            crate::remote_discovery::S3BucketKind::AwsDirectory => EndpointKind::S3DirectoryBucket,
+            crate::remote_discovery::S3BucketKind::Compatible => EndpointKind::S3Compatible,
+        }
     }
     fn prefix(&self) -> &[u8] {
         self.client.prefix().as_bytes()
@@ -140,11 +144,13 @@ impl LeaseSource for AccessLeaseSource {
             || original.transport != fresh.transport
             || original.region_binding != fresh.region_binding
         {
-            return Err(failure(BrowserErrorCode::Revoked));
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
         }
         let generation = freeze_generation(fresh.credential_expires_at, (self.clock)())?;
         let client = Arc::new(
-            S3DiscoveryClient::from_access_lease(Arc::new(lease)).map_err(remote_failure)?,
+            self.client
+                .with_access_lease(Arc::new(lease))
+                .map_err(remote_failure)?,
         );
         Ok(AcquiredLease { client, generation })
     }

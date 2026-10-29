@@ -11,8 +11,11 @@ interfaces are still experimental.
   continuation/StartAfter, and per-attempt/late-result fences. Support fresh
   per-operation credentials by default plus explicit mount-generation reuse;
   reject directory buckets and retain Unknown compatible-endpoint guarantees.
-  Add fake HTTP and original-AccessLease tests and record D8 prototype request
-  and parser-capacity observations. Existing Root browsing stays on its current
+  Decode URL-encoded `+` as space and `%2B` as plus, retain only a small separate
+  continuation reservation, separate failed-attempt omissions, and preserve the
+  Root's connection pool across fresh Generations. Add fake HTTP, real-AccessLease
+  and reqwest transport tests; record D8 observations and the missing-EncodingType
+  compatibility limit. Existing Root browsing stays on its current
   path; application integration and automatic refresh await WP7/WP9.
 
 - Add the Storage Browser WebView projection for WP6 (ADR-0235): a pure
