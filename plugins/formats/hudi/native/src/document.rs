@@ -46,7 +46,8 @@ pub(super) fn open_working_quote(
         .and_then(|n| n.checked_add(source_bytes.checked_mul(4)?))
         .and_then(|n| n.checked_add(root_bytes.checked_mul(6)?))
         .and_then(|n| n.checked_add(job_bytes.checked_mul(3)?))
-        .and_then(|n| n.checked_add(4 * MAX_TEXT_BYTES))
+        // The landing's eight declared table properties (D24).
+        .and_then(|n| n.checked_add(8 * MAX_TEXT_BYTES))
         .and_then(|n| n.checked_add(pages.checked_mul(8192)?))
         .ok_or_else(quote_failure)?;
     let values = occurrences
@@ -738,6 +739,26 @@ fn preview_action() -> Value {
     )
 }
 
+/// Names the columns the landing page's snapshot rows carry, once Open has
+/// stated them (D23). Only the landing page reads the whole snapshot; a
+/// slice's rows, like a Parquet Row Group's, state none.
+pub(super) fn hint_snapshot_rows(
+    document: &mut InspectionDocumentV1,
+    hint: Option<Vec<TableColumn>>,
+) {
+    let Some(hint) = hint else {
+        return;
+    };
+    let rows = document.pages.first_mut().and_then(|landing| {
+        landing.blocks.iter_mut().find(|block| {
+            matches!(block, Block::Rows { operation, .. } if operation.function_id == "hudi.preview")
+        })
+    });
+    if let Some(Block::Rows { columns_hint, .. }) = rows {
+        *columns_hint = Some(hint);
+    }
+}
+
 /// The landing page's snapshot rows, read by the Preview Tool.
 fn snapshot_rows() -> Block {
     Block::Rows {
@@ -1018,6 +1039,23 @@ pub(super) fn open(
                         "Declared timeline layout",
                         declared(inspection, "hoodie.timeline.layout.version"),
                     ),
+                    // What keys, orders and stores the table's records (D24).
+                    KeyValueRow::new(
+                        "Declared record key fields",
+                        declared(inspection, "hoodie.table.recordkey.fields"),
+                    ),
+                    KeyValueRow::new(
+                        "Declared partition fields",
+                        declared(inspection, "hoodie.table.partition.fields"),
+                    ),
+                    KeyValueRow::new(
+                        "Declared precombine field",
+                        declared(inspection, "hoodie.table.precombine.field"),
+                    ),
+                    KeyValueRow::new(
+                        "Declared base file format",
+                        declared(inspection, "hoodie.table.base.file.format"),
+                    ),
                     KeyValueRow::new(
                         "Checksum",
                         Value::absent("not verified; any checksum is a declaration only"),
@@ -1026,10 +1064,8 @@ pub(super) fn open(
                         "Snapshot",
                         Value::absent("timeline and file slices have not been captured"),
                     ),
-                    KeyValueRow::new(
-                        "Selected source revision",
-                        Value::text(&overview.source_revision),
-                    ),
+                    KeyValueRow::new("Revision", Value::revision(&overview.source_revision))
+                        .trace(),
                 ],
             ),
             facts(
@@ -1124,7 +1160,7 @@ pub(super) fn append_mor(
 mod schema;
 pub(super) use schema::{
     append as append_schema, names_working_quote as schema_names_working_quote,
-    top_level_names as schema_top_level_names, working_quote as schema_working_quote,
+    top_level_fields as schema_top_level_fields, working_quote as schema_working_quote,
 };
 
 #[path = "document_encoding.rs"]

@@ -6,6 +6,16 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Name each table's columns before its rows are read, and state what kind of
+  table it is (table-format alignment S7d). The landing Rows blocks of
+  Delta, Paimon and Hudi list the columns their Preview reads, as Parquet's
+  does. A Session's first Query draft lists the columns its Open states
+  instead of `SELECT *`, for every plugin without a draft of its own.
+  Paimon's landing now states its table kind, keys, bucket, file format,
+  merge engine and deletion vectors. Hudi's states its record key,
+  partition, precombine and base-file-format properties, and its Revision as
+  a revision.
+
 - Title table pages by what they show, and make their breadcrumbs full
   trails (table-format alignment S7c, part two). Delta's file and tombstone
   pages are titled by the file's name, transactions by their application

@@ -138,6 +138,31 @@ fn hudi_metadata_tables_state_the_retained_capture_and_open_states_the_data_colu
             .collect::<Vec<_>>()
     );
     assert_eq!(open.overview.query_columns[0], "_hoodie_commit_time");
+    // The landing page's snapshot rows name the same columns, each of the
+    // kind `data` reads it as (D23).
+    let hint = open.document.pages[0]
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            prisena_model::document::Block::Rows { columns_hint, .. } => columns_hint.as_ref(),
+            _ => None,
+        })
+        .expect("the snapshot rows hint their columns");
+    assert_eq!(
+        hint.iter()
+            .map(|column| (column.id.clone(), column.kind))
+            .collect::<Vec<_>>(),
+        schema
+            .fields()
+            .iter()
+            .map(|field| (
+                field.name().clone(),
+                prisena_plugin_sdk::document_support::hint_kind(
+                    prisena_model::DataTypeFamily::of_arrow(field.data_type())
+                )
+            ))
+            .collect::<Vec<_>>()
+    );
 
     // The active timeline, as its first page lists it.
     let timeline = page(&open, "timeline-0");

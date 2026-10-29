@@ -773,6 +773,28 @@ fn normal_open_holds_supported_data_and_missing_member_aborts_then_recovers() {
         );
         assert_eq!(open.overview.query_columns, ["id", "flag", "big", "text"]);
         assert_eq!(open.overview.query_tables.len(), 4);
+        // The landing page's Rows block names the columns Preview binds,
+        // each of its scalar kind (D23).
+        use prisena_model::document::{Block, ValueKind};
+        let hint = open.document.pages[0]
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Rows { columns_hint, .. } => columns_hint.as_ref(),
+                _ => None,
+            })
+            .expect("the admitted table's Rows block hints its columns");
+        assert_eq!(
+            hint.iter()
+                .map(|column| (column.id.as_str(), column.kind))
+                .collect::<Vec<_>>(),
+            [
+                ("id", ValueKind::Number),
+                ("flag", ValueKind::Boolean),
+                ("big", ValueKind::Number),
+                ("text", ValueKind::Text)
+            ]
+        );
         job.acknowledge_result(reference).unwrap();
         hosted
             .connection

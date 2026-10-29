@@ -20,6 +20,9 @@ use serde_json::json;
 use std::{borrow::Cow, io::Write};
 
 pub(super) const WINDOW: usize = 100;
+/// The columns Preview reads, as the landing page's Rows block names them
+/// (D23); why it is withheld when it is.
+pub(super) type Preview<'a> = Result<&'a [TableColumn], Withheld>;
 const CELL_BYTES: usize = 256;
 const RAW_BYTES: usize = 8 * 1024;
 const _: () = assert!(RAW_BYTES * 2 <= MAX_CODE_BYTES);
@@ -866,10 +869,59 @@ fn manifest_counts(i: &Inspection) -> Option<Block> {
         rows,
     ))
 }
+/// What kind of table the selected schema declares and how it keys, buckets
+/// and stores its records (D24): declared values only, as Delta's declared
+/// table states its own. A primary-key table also states its keys and merge
+/// engine; an append table has neither.
+fn declared_table(schema: &Schema) -> Block {
+    let option = |name: &str| {
+        schema
+            .options
+            .get(name)
+            .map_or_else(|| Value::absent("not declared"), |value| cell(value))
+    };
+    let keys = |keys: &[String]| cell(&keys.join(", "));
+    let primary = !schema.primary_keys.is_empty();
+    let mut rows = vec![
+        key(
+            "Table kind",
+            Value::text(if primary { "Primary key" } else { "Append" }),
+        )
+        .lead(),
+    ];
+    if primary {
+        rows.push(key("Primary keys", keys(&schema.primary_keys)));
+    }
+    rows.push(key(
+        "Partition keys",
+        if schema.partition_keys.is_empty() {
+            Value::absent("not partitioned")
+        } else {
+            keys(&schema.partition_keys)
+        },
+    ));
+    rows.push(key("Bucket", option("bucket")));
+    rows.push(key("File format", option("file.format")));
+    if primary {
+        rows.push(key("Merge engine", option("merge-engine")));
+    }
+    rows.push(key("Deletion vectors", option("deletion-vectors.enabled")));
+    let mut block = facts(
+        "Declared table",
+        rows,
+        false,
+        BlockProvenance::DecoderNative,
+    );
+    if let Block::KeyValues { tool, .. } = &mut block {
+        *tool = Some(BlockTool::Properties);
+    }
+    block
+}
+
 pub(super) fn overview(
     i: &Inspection,
     overview: &DocumentOverviewV1,
-    preview: Result<(), Withheld>,
+    preview: Preview<'_>,
 ) -> Page {
     let r = request(Section::Overview);
     let metadata_bytes = i
@@ -957,6 +1009,7 @@ pub(super) fn overview(
                     key("Revision", Value::revision(&overview.source_revision)).trace(),
                 ],
             ),
+            declared_table(schema),
             properties(
                 "Open account",
                 vec![
@@ -975,7 +1028,7 @@ pub(super) fn overview(
     // states it with the table's other properties (D19).
     result.blocks.extend(open_caveats(&overview.warnings));
     match preview {
-        Ok(()) => {
+        Ok(columns) => {
             let operation = OperationRef::with_request("paimon.preview", json!({}));
             result.actions.push(Value::icon_link(
                 "Preview data",
@@ -985,7 +1038,7 @@ pub(super) fn overview(
             result.blocks.push(Block::Rows {
                 title: Some("Logical table rows".into()),
                 operation,
-                columns_hint: None,
+                columns_hint: (!columns.is_empty()).then(|| columns.to_vec()),
                 tool: None,
                 icon: Some(PREVIEW.into()),
                 tone: None,
@@ -1013,7 +1066,7 @@ pub(super) fn overview(
 pub(super) fn open(
     i: &Inspection,
     overview: &DocumentOverviewV1,
-    preview: Result<(), Withheld>,
+    preview: Preview<'_>,
 ) -> Result<InspectionDocumentV1, AdapterFailure> {
     let mut pages = vec![self::overview(i, overview, preview)];
     let mut nodes = vec![OutlineNode {
@@ -1126,7 +1179,7 @@ pub(super) fn project(
     i: &Inspection,
     overview: &DocumentOverviewV1,
     request: &PageRequest,
-    preview: Result<(), Withheld>,
+    preview: Preview<'_>,
     footer: &dyn Fn(usize) -> Option<Value>,
     file_rows: bool,
 ) -> Result<Page, AdapterFailure> {
@@ -1497,7 +1550,7 @@ fn schema_options(
 fn snapshot_page(
     i: &Inspection,
     request: &PageRequest,
-    preview: Result<(), Withheld>,
+    preview: Preview<'_>,
 ) -> Result<Page, AdapterFailure> {
     if request.member.is_some() || request.item.is_some() || request.offset != 0 {
         return Err(failure("paimon-snapshot-request"));
@@ -1581,7 +1634,7 @@ fn snapshot_page(
         // Open counts no logical rows (D2); Preview reads them when it can.
         key(
             "Logical table rows",
-            Value::absent(preview.map_or_else(Withheld::reason, |()| {
+            Value::absent(preview.map_or_else(Withheld::reason, |_| {
                 "Not counted; Preview reads them".to_owned()
             })),
         ),

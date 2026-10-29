@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)); S7c2 implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 merged ([#899](https://github.com/prisena/prisena/pull/899)); S7d implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -723,3 +723,27 @@ every new allocation paid as its plugin's rules require.
     above it and end with its own title. The pass is priced in the nesting
     quote (`TRAIL_WORKING_QUOTE`), which the nesting test measures. Window
     titles and paging stay for S7e.
+- 2026-10-29: S7c2 merged as #899. S7d implemented: column hints and landing
+  Properties (D23, D24).
+  - Each table's landing Rows block names the columns its Preview reads, as
+    Parquet's names its file's: Delta's top-level fields, Paimon's bound
+    columns and Hudi's stated `data` columns. Kinds follow Parquet's: number,
+    boolean, else text. Host tests check each hint against the columns the
+    read returns. A file's or slice's Rows block states none, as a Parquet
+    Row Group's does; Hudi's slice pages would otherwise repeat the hint in
+    up to 32 inline pages.
+  - The SDK's `columns_hint` gives no hint when a name could not be a label
+    or repeats, rather than a misstated one. Delta prices the hint in its
+    row install, and Hudi in its Query-hints quote, which a test measures
+    at the widest declaration.
+  - The generic first Query draft lists the top-level `query_columns` an
+    Open states, as Parquet's lists its file's. CSV, ORC, Avro and Iceberg
+    use it too, so their drafts now list columns as well.
+  - Paimon's landing states its declared table in the Properties Tool: table
+    kind, primary keys and merge engine (primary-key tables), partition
+    keys, bucket, file format and deletion vectors. Values are declared
+    only; an undeclared option says so.
+  - Hudi's landing states its declared record key, partition, precombine and
+    base-file-format properties, and its Revision as a revision value.
+    Hudi's Open quote counts eight declared values; its test measures them
+    at the text bound.

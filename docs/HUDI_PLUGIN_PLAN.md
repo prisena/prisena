@@ -609,6 +609,10 @@ base origins):
   schema's top-level fields, parsed again under their own working quote. A
   Host test checks them against `data`'s actual columns. Open keeps no
   overview in the Session, so nothing new is retained.
+- **Rows hint.** The landing's snapshot Rows block names the same columns,
+  each kind by its declared family (S7d, D23), priced in the same Query-hints
+  quote. A declared name the hints leave out leaves the block with no hint.
+  The Host test checks the hint's names and kinds against `data`'s.
 - **Funding.** The Query's P is a composed quote, so the binder adds the
   tables' bill to it: each provider and schema, four full scans of each table
   at the Query's batch size, their vector, and the value owner joining their

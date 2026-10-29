@@ -10,6 +10,7 @@ use prisena_model::document::{
     Block, BlockProvenance, BlockTool, DocumentOverviewV1, DocumentQueryTableV1,
     InspectionDocumentV1, KeyValueRow, LinkTarget, OperationRef, Value,
 };
+use prisena_plugin_sdk::document_support::{columns_hint, columns_hint_bytes, hint_kind};
 use std::{alloc::Layout, mem::size_of, sync::Arc};
 
 const ROWS_TITLE: &str = "Logical table rows";
@@ -68,6 +69,21 @@ pub(super) fn install(
             .skip(1)
             .try_fold(0usize, |n, node| n.checked_add(node.name.len()))
             .ok_or_else(failure)?
+    } else {
+        0
+    };
+    // The Rows block names the columns its read carries: the table's
+    // top-level fields, as Parquet's names a file's (D23).
+    let top_level = || {
+        inspection
+            .metadata
+            .schema
+            .nodes
+            .iter()
+            .filter(|node| node.parent == Some(0))
+    };
+    let hint_bytes = if admitted {
+        columns_hint_bytes(top_level().map(|node| node.name.as_str())).ok_or_else(failure)?
     } else {
         0
     };
@@ -131,6 +147,7 @@ pub(super) fn install(
     };
     let bytes = sum([
         columns_bytes,
+        hint_bytes,
         tables_bytes,
         footer_navigation,
         new_blocks,
@@ -178,10 +195,16 @@ pub(super) fn install(
                 PREVIEW_ICON,
             ),
         );
+        let hint = top_level().map(|node| {
+            (
+                node.name.as_str(),
+                hint_kind(super::document::type_family(&node.data_type)),
+            )
+        });
         first.blocks.push(Block::Rows {
             title: Some(ROWS_TITLE.to_owned()),
             operation: OperationRef::new(PREVIEW_FUNCTION),
-            columns_hint: None,
+            columns_hint: columns_hint(hint),
             tool: None,
             icon: Some(PREVIEW_ICON.to_owned()),
             tone: None,

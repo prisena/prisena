@@ -1,5 +1,6 @@
 import { validateGenerationRequest } from "../../api/generatorDecode";
 import { catalogDefaultQuery } from "../../queryCatalog";
+import { defaultQueryForColumns } from "../../queryDraftBase";
 import { DeferredGenerationTabPage } from "../../components/generator/DeferredGenerationTabPage";
 import {
   validateBlockRenderers,
@@ -32,8 +33,38 @@ export interface DocumentPluginFrontend {
   readonly query?: DocumentQueryContribution;
 }
 
-/** The first draft of a document Session's Query without plugin defaults. */
+/** The first draft of a document Session's Query that states no columns. */
 export const DOCUMENT_DEFAULT_QUERY = "SELECT * FROM data LIMIT 100";
+
+/**
+ * The Query table's top-level columns among those its Open stated: each
+ * struct's members, listed as `parent.member` after their parent, are left
+ * out.
+ */
+export function topLevelQueryColumns(columns: readonly string[]): readonly string[] {
+  const stated = new Set<string>();
+  const topLevel: string[] = [];
+  for (const name of columns) {
+    let member = false;
+    for (let dot = name.indexOf("."); dot > 0 && !member; dot = name.indexOf(".", dot + 1)) {
+      member = stated.has(name.slice(0, dot));
+    }
+    stated.add(name);
+    if (!member) topLevel.push(name);
+  }
+  return topLevel;
+}
+
+/**
+ * The first draft of a document Session's Query without plugin defaults:
+ * the database catalog's, else the top-level columns Open stated, as
+ * Parquet's draft lists its file's, else every column of the first rows.
+ */
+function genericDefaultQuery(overview: DocumentOverview): string {
+  if (overview.queryCatalog) return catalogDefaultQuery(overview.queryCatalog);
+  const columns = topLevelQueryColumns(overview.queryColumns ?? []);
+  return columns.length > 0 ? defaultQueryForColumns(columns) : DOCUMENT_DEFAULT_QUERY;
+}
 
 /**
  * Field names a Session has stated so far: the Query table's columns its Open
@@ -59,7 +90,7 @@ export function documentCompletionFields(view: DocumentSessionView): readonly st
 }
 
 const GENERIC_QUERY: DocumentQueryContribution = Object.freeze({
-  defaultQuery: (overview: DocumentOverview) => overview.queryCatalog ? catalogDefaultQuery(overview.queryCatalog) : DOCUMENT_DEFAULT_QUERY,
+  defaultQuery: genericDefaultQuery,
   queryCompletionFields: documentCompletionFields,
 });
 

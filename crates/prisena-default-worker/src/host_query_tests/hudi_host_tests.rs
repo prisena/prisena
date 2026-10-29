@@ -545,14 +545,24 @@ fn hudi_preview_links(open: &OpenDocumentResultV1, nonempty_frozen: bool) {
                 continue;
             };
             assert_eq!(operation.function_id, "hudi.preview");
-            assert!(
-                columns_hint.is_none(),
-                "Open does not materialize a row schema"
-            );
             match slice_read(page) {
-                Some(request) => assert_eq!(operation.request, request),
+                // A slice's rows state no columns, as a Parquet Row Group's.
+                Some(request) => {
+                    assert_eq!(operation.request, request);
+                    assert!(columns_hint.is_none());
+                }
+                // The snapshot's rows name the `data` columns Open states,
+                // and only those (D23).
                 None => {
                     assert_eq!(operation.request, serde_json::json!({}));
+                    assert_eq!(
+                        columns_hint
+                            .iter()
+                            .flatten()
+                            .map(|column| column.id.as_str())
+                            .collect::<Vec<_>>(),
+                        open.overview.query_columns
+                    );
                     snapshot_reads += 1;
                 }
             }

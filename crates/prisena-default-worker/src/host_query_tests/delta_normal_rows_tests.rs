@@ -271,6 +271,32 @@ fn delta_normal_generated_document_preview_sql_default_bounds_and_retained_run()
         zero(&o);
     }
     let (_, _, batches) = decode_frame(&preview(&h, &session, 0, 6));
+    // The landing page's Rows block named these very columns before the read,
+    // each of the kind Preview reads it as (D23).
+    let hint = document.document.pages[0]
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Rows { columns_hint, .. } => columns_hint.as_ref(),
+            _ => None,
+        })
+        .expect("the landing Rows block hints its columns");
+    assert_eq!(
+        hint.iter()
+            .map(|column| (column.id.clone(), column.kind))
+            .collect::<Vec<_>>(),
+        batches[0]
+            .schema()
+            .fields()
+            .iter()
+            .map(|field| (
+                field.name().clone(),
+                prisena_plugin_sdk::document_support::hint_kind(
+                    prisena_model::DataTypeFamily::of_arrow(field.data_type())
+                )
+            ))
+            .collect::<Vec<_>>()
+    );
     let first = &batches[0];
     let binary = first
         .column(2)

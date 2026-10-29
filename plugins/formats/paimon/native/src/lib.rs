@@ -622,7 +622,8 @@ impl PaimonFunctions for PaimonAdapter {
             query_tables: query_table_hints(&rows)?,
             query_catalog: None,
         };
-        let document = document::open(&inspection, &overview, preview)?;
+        let hint = append_preview::columns_hint(&rows, &inspection);
+        let document = document::open(&inspection, &overview, preview.map(|()| hint.as_slice()))?;
         let private_result = encode_open_document(overview.clone(), document)?;
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "paimon-document"));
@@ -726,11 +727,13 @@ impl PaimonFunctions for PaimonAdapter {
             let (nodes, more) = document::outline(&session.inspection, &own)?;
             encode_outline_children(nodes, more)?
         } else {
+            let hint = append_preview::columns_hint(&session.rows, &session.inspection);
             encode_document_page(document::project(
                 &session.inspection,
                 &session.overview,
                 &own,
-                append_preview::withheld(&session.rows, &session.inspection),
+                append_preview::withheld(&session.rows, &session.inspection)
+                    .map(|()| hint.as_slice()),
                 &|entry| footer::navigation(&session, entry),
                 append_preview::file_rows(&session.rows, &session.inspection),
             )?)?

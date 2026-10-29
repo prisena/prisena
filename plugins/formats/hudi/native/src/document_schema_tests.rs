@@ -801,8 +801,12 @@ fn query_column_names_are_the_schema_pages_top_level_fields_within_their_quote()
         },
     )
     .unwrap();
-    let (names, peak, _) =
-        test_alloc::measure(|| mor_names(LATEST, LATEST_INSTANT, &mut || Ok(())).unwrap());
+    let (fields, peak, _) =
+        test_alloc::measure(|| mor_fields(LATEST, LATEST_INSTANT, &mut || Ok(())).unwrap());
+    let names = fields
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
     assert_eq!(names, top_level_rows(&out));
     assert!(names.iter().any(|name| name == "id"));
     assert!(peak as u64 <= names_working_quote().unwrap());
@@ -817,8 +821,21 @@ fn query_column_names_are_the_schema_pages_top_level_fields_within_their_quote()
         end: bytes.len(),
         decoded_len: index.text(0).unwrap().decoded_len(),
     };
-    let (names, peak, _) = test_alloc::measure(|| cow_names(&bytes, span, &mut || Ok(())).unwrap());
-    assert_eq!(names, ["a", "nested", "z"]);
+    let (fields, peak, _) =
+        test_alloc::measure(|| cow_fields(&bytes, span, &mut || Ok(())).unwrap());
+    // Each field's family, as its schema row's type mark reads it.
+    assert_eq!(
+        fields,
+        [
+            ("a".to_owned(), DataTypeFamily::Number),
+            ("nested".to_owned(), DataTypeFamily::Nested),
+            ("z".to_owned(), DataTypeFamily::Text)
+        ]
+    );
+    let names = fields
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
     assert_eq!(names, top_level_rows(&out));
     assert!(peak as u64 <= names_working_quote().unwrap());
 }

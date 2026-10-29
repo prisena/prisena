@@ -28,7 +28,7 @@ use prisena_model::document::{
     MAX_QUERY_CATALOG_TABLES, MAX_QUERY_COLUMN_PATH_SEGMENTS, MAX_QUERY_TABLES,
     MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
     OperationRef, OutlineNode, Page, PageDescriptor, QueryColumnPathV1, QueryRelationV1,
-    valid_query_identifier,
+    TableColumn, ValueKind, valid_query_identifier,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -253,6 +253,61 @@ pub fn source_title(name: &str, fallback: &str) -> String {
     } else {
         bounded_utf8(&clean, MAX_LABEL_BYTES)
     }
+}
+
+/// The kind a Rows hint states for a column of `family`, as Parquet's does:
+/// numbers and booleans as such, every other value as text.
+pub fn hint_kind(family: DataTypeFamily) -> ValueKind {
+    match family {
+        DataTypeFamily::Number => ValueKind::Number,
+        DataTypeFamily::Boolean => ValueKind::Boolean,
+        _ => ValueKind::Text,
+    }
+}
+
+/// A Rows block's column hint: the columns its read carries, in order, each
+/// name as the column's id and label, as Parquet hints a file's top-level
+/// columns. None when there are none, more than [`MAX_COLUMNS_HINT`], or a
+/// name cannot serve as a label or repeats, since a relabelled or missing
+/// column would misstate the read. It requests [`columns_hint_bytes`].
+pub fn columns_hint<'a, I>(columns: I) -> Option<Vec<TableColumn>>
+where
+    I: IntoIterator<Item = (&'a str, ValueKind)>,
+    I::IntoIter: Clone,
+{
+    let columns = columns.into_iter();
+    let count = columns.clone().take(MAX_COLUMNS_HINT + 1).count();
+    if count == 0 || count > MAX_COLUMNS_HINT {
+        return None;
+    }
+    let mut hint = Vec::with_capacity(count);
+    for (name, kind) in columns {
+        if name.is_empty()
+            || name.len() > MAX_LABEL_BYTES
+            || name.chars().any(char::is_control)
+            || hint.iter().any(|column: &TableColumn| column.id == name)
+        {
+            return None;
+        }
+        hint.push(TableColumn {
+            id: name.to_owned(),
+            label: name.to_owned(),
+            kind,
+            tone: None,
+            level: None,
+        });
+    }
+    Some(hint)
+}
+
+/// What [`columns_hint`] requests for columns of these names: one Vec slot
+/// each, and each name twice, as its id and its label.
+pub fn columns_hint_bytes<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<usize> {
+    names.into_iter().try_fold(0usize, |bytes, name| {
+        bytes
+            .checked_add(size_of::<TableColumn>())?
+            .checked_add(name.len().checked_mul(2)?)
+    })
 }
 
 /// An ordered prefix of JSON table rows within both count and encoded-byte
@@ -959,6 +1014,75 @@ mod tests {
             let title = source_title(name, "Table");
             assert!(!title.is_empty() && title.len() <= MAX_LABEL_BYTES);
             assert!(!title.chars().any(char::is_control));
+        }
+    }
+
+    #[test]
+    fn a_columns_hint_names_each_read_column_or_states_none() {
+        let hint = columns_hint([
+            ("id", ValueKind::Number),
+            ("flag", ValueKind::Boolean),
+            ("name", ValueKind::Text),
+        ])
+        .unwrap();
+        assert_eq!(
+            hint.iter()
+                .map(|column| (column.id.as_str(), column.label.as_str(), column.kind))
+                .collect::<Vec<_>>(),
+            [
+                ("id", "id", ValueKind::Number),
+                ("flag", "flag", ValueKind::Boolean),
+                ("name", "name", ValueKind::Text)
+            ]
+        );
+        assert!(
+            hint.iter()
+                .all(|column| column.tone.is_none() && column.level.is_none())
+        );
+        assert_eq!(hint.capacity(), 3);
+        // Exactly its Vec slots and each name twice.
+        assert_eq!(
+            columns_hint_bytes(["id", "flag", "name"]),
+            Some(3 * size_of::<TableColumn>() + 2 * 10)
+        );
+        // A name that cannot be a label, a repeat, no column or too many give
+        // no hint rather than a misstated one.
+        let long = "x".repeat(MAX_LABEL_BYTES + 1);
+        for names in [
+            vec!["id", ""],
+            vec!["id", "a\nb"],
+            vec!["id", long.as_str()],
+            vec!["id", "id"],
+            vec![],
+        ] {
+            assert!(
+                columns_hint(names.iter().map(|name| (*name, ValueKind::Text))).is_none(),
+                "{names:?}"
+            );
+        }
+        let wide = (0..=MAX_COLUMNS_HINT)
+            .map(|index| format!("c{index}"))
+            .collect::<Vec<_>>();
+        assert!(columns_hint(wide.iter().map(|name| (name.as_str(), ValueKind::Text))).is_none());
+        assert!(
+            columns_hint(
+                wide[..MAX_COLUMNS_HINT]
+                    .iter()
+                    .map(|name| (name.as_str(), ValueKind::Text))
+            )
+            .is_some()
+        );
+        // Kinds follow Parquet's: numbers and booleans, everything else text.
+        assert_eq!(hint_kind(DataTypeFamily::Number), ValueKind::Number);
+        assert_eq!(hint_kind(DataTypeFamily::Boolean), ValueKind::Boolean);
+        for family in [
+            DataTypeFamily::Text,
+            DataTypeFamily::Binary,
+            DataTypeFamily::Temporal,
+            DataTypeFamily::Nested,
+            DataTypeFamily::Other,
+        ] {
+            assert_eq!(hint_kind(family), ValueKind::Text);
         }
     }
 
