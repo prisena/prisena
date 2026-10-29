@@ -28,8 +28,9 @@
  *   reducer's applied view boundary, sent after the reducer applied it, one
  *   in flight per lease and never beyond what was received.
  * - **A cursor leaves once.** An advance stays busy from the moment it is
- *   queued until native has moved past the cursor or anchor it spent — a new
- *   cursor, a new committed view — or refused it.
+ *   asked for — waiting for room in the channel if it must — until native has
+ *   moved past the cursor or anchor it spent (a new cursor, a new committed
+ *   view) or refused it.
  * - **Bounded retention.** Projections hold exactly native's retained window;
  *   events for a lease whose receipt has not arrived wait in a small buffer;
  *   released leases' late events are dropped; at most
@@ -262,9 +263,12 @@ interface DirectoryRecord {
   /** The parent version a stale-view refusal answered; a newer one retries. */
   failedAgainst: BrowserViewVersion | null;
   /**
-   * An observe whose receipt was lost twice. A retry re-sends it unchanged
-   * under its original sequence, so a lease native did create is adopted
-   * rather than orphaned by a second observation.
+   * An observe whose receipt was lost twice. The next retry re-sends it
+   * unchanged under its original sequence, so a lease native did create is
+   * adopted rather than orphaned by a second observation. Any answer but
+   * another lost reply ends it: RetryWindowExpired or PayloadConflict means
+   * the receipt is gone or the request never arrived, and observing anew
+   * follows; every other answer is that request's own outcome.
    */
   lostObserve: SentCommand | null;
   /** The pins and interest last sent, as a comparable key. */
@@ -278,6 +282,8 @@ interface DirectoryRecord {
   advancing: boolean;
   /** What a sent advance spent, and the view it was read from: busy until native moves past it. */
   advanceSent: { readonly direction: "next" | "earlier"; readonly token: string; readonly version: BrowserViewVersion | null } | null;
+  /** An advance the channel had no room for: kept, shown busy, sent with the next room. */
+  advanceWaiting: "next" | "earlier" | null;
   navigationFailure: StorageBrowserFailure | null;
   acknowledging: boolean;
   /** `${epoch}:${sequence}` of an ACK that failed; it is not sent again. */
@@ -473,6 +479,7 @@ export function createStorageBrowserController(options: StorageBrowserController
       ensureUpdate(record);
       ensureAcknowledgement(record);
       ensureReset(record);
+      ensureWaitingAdvance(record);
     }
     for (const key of [...recoveries.keys()]) if (!desired.has(key)) recoveries.delete(key);
     for (const key of [...recoveryTotals.keys()]) if (!desired.has(key)) recoveryTotals.delete(key);
@@ -504,6 +511,7 @@ export function createStorageBrowserController(options: StorageBrowserController
     updateFailure: null,
     advancing: false,
     advanceSent: null,
+    advanceWaiting: null,
     navigationFailure: null,
     acknowledging: false,
     acknowledgementFailed: null,
@@ -618,10 +626,13 @@ export function createStorageBrowserController(options: StorageBrowserController
     if (result.kind === "exhausted") return halt("sequenceExhausted");
     if (result.kind === "failed") {
       // Twice lost: native may hold a lease under this sequence. A retry asks
-      // its replay window with the same request before observing anew.
+      // its replay window with the same request first.
       if (sent) record.lostObserve = sent;
       return fail(record, { kind: "transport" });
     }
+    // Any answer but another lost reply settles the replay: the original
+    // request's fate is now known, so it is never re-sent again.
+    record.lostObserve = null;
     if (outcome?.kind === "observed") {
       if (leases.has(outcome.view.lease)) {
         // One lease never backs two directories.
@@ -629,7 +640,6 @@ export function createStorageBrowserController(options: StorageBrowserController
       }
       record.phase = "observed";
       record.failure = null;
-      record.lostObserve = null;
       record.lease = outcome.view.lease;
       record.projection = createBrowserProjection(outcome.view);
       // The observation itself expressed this interest with no pins.
@@ -638,10 +648,12 @@ export function createStorageBrowserController(options: StorageBrowserController
       claimUnclaimed(record);
     } else if (outcome?.kind === "refused") {
       if (outcome.refusal.kind === "ownerEpochGone") return halt("ownerEpochGone");
-      if (replayed && outcome.refusal.kind === "retryWindowExpired") {
-        // The lost receipt is no longer kept: observe anew, as the gesture
-        // that asked for the retry. A lease the lost request did create is
-        // native's to retire with its owner (WP7).
+      if (replayed && (outcome.refusal.kind === "retryWindowExpired" || outcome.refusal.kind === "payloadConflict")) {
+        // Native no longer keeps that receipt, or the sequence carried another
+        // request (the lost one never arrived, and a later command was aligned
+        // onto its number): observe anew, as the gesture that asked for the
+        // retry. A lease the lost request may still have created is native's
+        // to retire with its owner (WP7).
         records.delete(record.key);
         gestures.add(record.key);
         return;
@@ -1129,24 +1141,45 @@ export function createStorageBrowserController(options: StorageBrowserController
   const endAdvance = (record: DirectoryRecord) => {
     record.advancing = false;
     record.advanceSent = null;
+    record.advanceWaiting = null;
+  };
+
+  /** The cursor or anchor a listing would advance with now, if its committed content offers one. */
+  const advanceToken = (record: DirectoryRecord, direction: "next" | "earlier") => {
+    const projection = record.projection;
+    const navigation = projection?.view ? projection.status?.navigation : undefined;
+    return (direction === "next" ? navigation?.next : navigation?.anchor) ?? null;
   };
 
   const advance = (directoryKey: StorageBrowserDirectoryKey, direction: "next" | "earlier") => {
     const record = records.get(directoryKey);
-    const projection = record?.projection;
-    const navigation = projection?.view ? projection.status?.navigation : undefined;
-    if (!record || record.advancing || record.lease === null || !navigation) return;
-    if (direction === "next" ? !navigation.next : !navigation.anchor) return;
+    if (!record || record.advancing || record.lease === null || advanceToken(record, direction) === null) return;
     record.advancing = true;
     record.navigationFailure = null;
-    const queued = enqueue({
+    // Refused for room, the request is kept and shown busy, and it leaves
+    // once the channel has room — never silently dropped.
+    if (!enqueueAdvance(record, direction)) record.advanceWaiting = direction;
+  };
+
+  /** An advance kept for room: sent when it can be, given up if its cursor went away. */
+  const ensureWaitingAdvance = (record: DirectoryRecord) => {
+    const direction = record.advanceWaiting;
+    if (direction === null) return;
+    if (advanceToken(record, direction) === null) {
+      endAdvance(record);
+      return;
+    }
+    if (enqueueAdvance(record, direction)) record.advanceWaiting = null;
+  };
+
+  const enqueueAdvance = (record: DirectoryRecord, direction: "next" | "earlier"): boolean => {
+    return enqueue({
       kind: "advance",
       control: false,
       build: (requestSequence) => {
         const now = record.projection;
-        const nowNavigation = now?.view ? now.status?.navigation : undefined;
-        const token = direction === "next" ? nowNavigation?.next : nowNavigation?.anchor;
-        if (!current(record) || !now || record.lease === null || !token) {
+        const token = advanceToken(record, direction);
+        if (!current(record) || !now || record.lease === null || token === null) {
           endAdvance(record);
           changed();
           return null;
@@ -1186,7 +1219,6 @@ export function createStorageBrowserController(options: StorageBrowserController
       stale: () => !current(record),
       discard: () => endAdvance(record),
     });
-    if (!queued) endAdvance(record);
   };
 
   const select = (directoryKey: StorageBrowserDirectoryKey, displayId: BrowserDisplayId, mode: StorageBrowserSelectMode) => {

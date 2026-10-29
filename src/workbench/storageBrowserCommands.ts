@@ -42,6 +42,12 @@ export interface StorageBrowserPort {
   reset(request: BrowserResetRequest): Promise<unknown>;
   /** Returns the unsubscribe. */
   subscribe(listener: (payload: unknown) => void): () => void;
+  /**
+   * Where a failing owner callback (a build, settle, wake-up or discard) is
+   * reported; the stream itself carries on. Without it the error is
+   * re-thrown on its own turn, as an uncaught error the developer sees.
+   */
+  reportError?(error: unknown): void;
 }
 
 export type CommandRequest =
@@ -130,6 +136,31 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
     return command;
   };
 
+  const report = (error: unknown) => {
+    if (port.reportError) {
+      try {
+        port.reportError(error);
+        return;
+      } catch {
+        // The port's own reporter failed: fall back to the default below.
+      }
+    }
+    queueMicrotask(() => { throw error; });
+  };
+
+  /**
+   * Run an owner's callback. Its failure is reported and never stops the
+   * stream, a wake-up or a prune that every other owner of the port relies on.
+   */
+  const guarded = <T>(callback: () => T, fallback: T): T => {
+    try {
+      return callback();
+    } catch (error) {
+      report(error);
+      return fallback;
+    }
+  };
+
   /** Room appeared in one class: its waiters run on a later turn, never inside a caller. */
   const wake = (control: boolean) => {
     const kind = classOf(control);
@@ -139,7 +170,8 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
       wakeScheduled[kind] = false;
       const ready = [...waiters[kind]];
       waiters[kind].clear();
-      for (const waiter of ready) waiter();
+      // One waiter's failure must not leave the others blocked for good.
+      for (const waiter of ready) guarded(waiter, undefined);
     });
   };
 
@@ -147,9 +179,10 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
   const prune = (control: boolean) => {
     const dropped: QueuedCommand[] = [];
     for (let index = queue.length - 1; index >= 0; index -= 1) {
-      if (queue[index].control === control && queue[index].stale()) dropped.push(take(index));
+      const command = queue[index];
+      if (command.control === control && guarded(() => command.stale(), false)) dropped.push(take(index));
     }
-    for (const command of dropped) command.discard();
+    for (const command of dropped) guarded(() => command.discard(), undefined);
   };
 
   const transmit = async (command: CommandRequest, sequence: number): Promise<CommandResult> => {
@@ -169,12 +202,7 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
   };
 
   const settle = (command: QueuedCommand, result: CommandResult, sent: SentCommand | null) => {
-    try {
-      command.settle(result, sent);
-    } catch (error) {
-      // An owner's failure must not stop the stream every other owner shares.
-      queueMicrotask(() => { throw error; });
-    }
+    guarded(() => command.settle(result, sent), undefined);
   };
 
   const sendOne = async (command: QueuedCommand) => {
@@ -186,7 +214,16 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
     let sent: SentCommand;
     if (command.replay) sent = command.replay;
     else {
-      const request = command.build(next);
+      let request: CommandRequest | null;
+      try {
+        request = command.build(next);
+      } catch (error) {
+        // A build that throws sends nothing and spends no sequence; its owner
+        // undoes what marked it queued, as for a command dropped unsent.
+        report(error);
+        guarded(() => command.discard(), undefined);
+        return;
+      }
       if (request === null) return;
       sent = { sequence: next, request };
       next += 1;
@@ -217,7 +254,12 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
       while (queue.length > 0) {
         const command = take(0);
         wake(command.control);
-        await sendOne(command);
+        try {
+          await sendOne(command);
+        } catch (error) {
+          // Nothing one command does may leave the rest of the queue unsent.
+          report(error);
+        }
       }
     } finally {
       sending = false;
@@ -228,7 +270,11 @@ function createCommandChannel(port: StorageBrowserPort): CommandChannel {
     enqueue(command) {
       if (exhausted) return "exhausted";
       if (!room(command.control)) prune(command.control);
-      if (!room(command.control)) return "full";
+      if (!room(command.control)) {
+        // A full queue must be draining: if the stream ever stopped, restart it.
+        void pump();
+        return "full";
+      }
       queue.push(command);
       counts[classOf(command.control)] += 1;
       void pump();

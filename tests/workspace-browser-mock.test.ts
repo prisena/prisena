@@ -141,3 +141,54 @@ describe("the Browser Mock's Storage Browser", () => {
     controller.dispose();
   });
 });
+
+describe("a lost observation replayed against the mock's request ledger", () => {
+  test("recovers when a later command was aligned onto the lost request's number", async () => {
+    const queue: (() => void)[] = [];
+    const mock = createStorageBrowserMockPort({ schedule: (run) => { queue.push(run); }, now: () => 1_700_000_000_000 });
+    // The bridge loses the first child observation on both attempts, before
+    // it reaches native: native never sees that sequence.
+    let drops = 2;
+    const refusals: string[] = [];
+    const port: StorageBrowserPort = {
+      observe: async (request) => {
+        if (request.directory.kind === "entry" && drops > 0) {
+          drops -= 1;
+          throw new Error("the bridge lost the request");
+        }
+        const receipt = await mock.observe(request) as BrowserCommandReceipt;
+        if (receipt.kind === "sequenced" && receipt.outcome.kind === "refused") refusals.push(receipt.outcome.refusal.kind);
+        return receipt;
+      },
+      advance: (request) => mock.advance(request),
+      release: (request) => mock.release(request),
+      acknowledge: (request) => mock.acknowledge(request),
+      reset: (request) => mock.reset(request),
+      subscribe: (listener) => mock.subscribe(listener),
+    };
+    const controller = createStorageBrowserController({ port, rootId: "mock-root-7dd4", windowRows: 50 });
+    const run = async () => {
+      await settle();
+      for (let step = 0; step < 200 && queue.length > 0; step += 1) {
+        queue.shift()!();
+        await settle();
+      }
+    };
+    controller.start();
+    await run();
+    const archive = idOf(controller, "archive");
+    const key = childDirectoryKey(STORAGE_BROWSER_ROOT, archive);
+    controller.toggleDirectory(STORAGE_BROWSER_ROOT, archive);
+    await run();
+    // The child failed; the Root's pin update was realigned onto its number.
+    expect(controller.getSnapshot().directories.get(key)?.failure).toEqual({ kind: "transport" });
+    expect(refusals).toEqual(["sequenceOutOfOrder"]);
+    controller.retry(key);
+    await run();
+    // The replay meets that other request (PayloadConflict) and observes anew.
+    expect(refusals).toEqual(["sequenceOutOfOrder", "payloadConflict"]);
+    expect(controller.getSnapshot().directories.get(key)?.phase).toBe("observed");
+    expect(names(controller, key)).toEqual(["2025", "README.txt"]);
+    controller.dispose();
+  });
+});

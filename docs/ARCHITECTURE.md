@@ -1529,13 +1529,20 @@ Status applies only to the committed version it names. Begin, Chunk and a
 Status during a pending or aborted snapshot are never acknowledgeable; ACKs
 follow application, one in flight per lease. One monotonic request sequence
 per port orders all commands, sent one at a time; a lost reply is replayed once
-with the identical request, SequenceOutOfOrder realigns once, and a retry of
-an observe lost twice re-sends it under its original sequence before observing
-anew. The queue holds 256 data commands (observe, update, advance) and,
+with the identical request, and SequenceOutOfOrder realigns once. A retry of
+an observe whose reply was lost twice first re-sends it under its original
+sequence; any answer but another lost reply ends that replay. An observed
+receipt adopts the lease; RetryWindowExpired or PayloadConflict (the receipt
+is gone, or the request never arrived and its number now holds another)
+leads to a fresh observation; any other answer is that request's own outcome.
+The queue holds 256 data commands (observe, update, advance) and,
 reserved apart, 192 delivery-control commands (ACK, reset, release); a full
 class refuses without settling, drops commands no longer needed and wakes
-refused owners once room appears. An advance stays busy until native moves
-past the cursor or anchor it spent, or refuses it. Expansion, focus and
+refused owners once room appears. A failing owner callback is reported
+through the port and never stops the stream or another owner's wake-up. An
+advance refused for room stays visibly busy and leaves once there is room;
+it stays busy until native moves past the cursor or anchor it spent, or
+refuses it. Expansion, focus and
 selection are keyed by display IDs and pinned through observe updates; when
 their row leaves, they close with a stated reason. Ordered sources select an
 anchor plus a key range in the source's byte order; unordered windows select

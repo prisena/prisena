@@ -3,6 +3,7 @@ import {
   commandChannel,
   MAX_QUEUED_COMMANDS,
   MAX_QUEUED_CONTROL_COMMANDS,
+  type QueuedCommand,
   type StorageBrowserPort,
 } from "../src/workbench/storageBrowserCommands";
 import {
@@ -82,6 +83,74 @@ describe("the Storage Browser command channel under backpressure (P1-1)", () => 
   });
 });
 
+describe("owner failures never stall the stream", () => {
+  function reporting() {
+    const native = scriptedPort();
+    const errors: string[] = [];
+    const port: StorageBrowserPort = {
+      ...native.port,
+      reportError: (error) => { errors.push(error instanceof Error ? error.message : String(error)); },
+    };
+    return { native, port, errors, channel: commandChannel(port) };
+  }
+
+  function release(build: QueuedCommand["build"], log: string[]): QueuedCommand {
+    return {
+      kind: "release",
+      control: true,
+      build,
+      settle: (result) => { log.push(`settled:${result.kind}`); },
+      stale: () => false,
+      discard: () => { log.push("discarded"); },
+    };
+  }
+
+  test("a waiter that throws does not leave the others blocked (P2-1)", async () => {
+    const { channel, errors } = reporting();
+    const woken: string[] = [];
+    channel.whenRoom(false, () => { throw new Error("first waiter failed"); });
+    channel.whenRoom(false, () => { woken.push("second"); });
+    await settle();
+    expect(woken).toEqual(["second"]);
+    expect(errors).toEqual(["first waiter failed"]);
+  });
+
+  test("a build that throws spends no sequence, is discarded and the stream goes on (P2-2)", async () => {
+    const { native, channel, errors } = reporting();
+    const log: string[] = [];
+    channel.enqueue(release(() => { throw new Error("build failed"); }, log));
+    channel.enqueue(release((requestSequence) => ({
+      kind: "release",
+      request: { requestSequence, view: { lease: "lease-1", epoch: 1 } },
+    }), log));
+    await drain();
+    expect(native.of("release").map((call) => call.request.requestSequence)).toEqual([1]);
+    expect(log).toEqual(["discarded", "settled:receipt"]);
+    expect(errors).toEqual(["build failed"]);
+    expect(channel.nextSequence()).toBe(2);
+  });
+});
+
+describe("a Show more the channel has no room for (P2-4)", () => {
+  test("stays visibly busy and leaves once there is room", async () => {
+    const native = scriptedPort();
+    const transport = gatedPort(native.port);
+    const browser = controllerOn(transport.port, "root-a");
+    await settle();
+    native.emit(event("lease-1", 1, 1, complete([entry("f1")], withNavigation(status(), { next: "cursor-1" }))));
+    await drain();
+    transport.close();
+    const others = Array.from({ length: MAX_QUEUED_COMMANDS + 5 }, (_, index) => controllerOn(transport.port, `root-${index}`));
+    browser.showMore(STORAGE_BROWSER_ROOT);
+    await settle();
+    expect(browser.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.advancing).toBe(true);
+    transport.open();
+    await drain();
+    expect(native.of("advance").map((call) => call.request.intent)).toEqual([{ kind: "next", cursor: "cursor-1" }]);
+    for (const controller of [browser, ...others]) controller.dispose();
+  });
+});
+
 describe("advances whose request never leaves (P2-9)", () => {
   test("an advance whose cursor vanished before its turn clears its busy state at once", async () => {
     const native = scriptedPort();
@@ -131,6 +200,44 @@ describe("an observation whose receipt was lost twice (P2-3)", () => {
     native.emit(event("lease-7", 1, 1, complete([entry("f1")])));
     await drain();
     expect(root()?.projection?.lease).toBe("lease-7");
+    browser.dispose();
+  });
+
+  test("a replay answered PayloadConflict observes anew instead of failing for good", async () => {
+    const native = scriptedPort();
+    native.script("observe", () => { throw new Error("lost"); });
+    native.script("observe", () => { throw new Error("lost again"); });
+    const browser = controllerOn(native.port, "root-a");
+    await drain();
+    // The lost request never arrived; its number now holds another request.
+    native.script("observe", (call) => native.sequenced(call.request.requestSequence,
+      { kind: "refused", refusal: { kind: "payloadConflict" } }));
+    browser.retry(STORAGE_BROWSER_ROOT);
+    await drain();
+    const observes = native.of("observe").map((call) => call.request);
+    expect(observes.map((request) => request.requestSequence)).toEqual([1, 1, 1, 2]);
+    expect(observes[3].activation).toBe("activateForBrowsing");
+    expect(browser.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.phase).toBe("observed");
+    browser.dispose();
+  });
+
+  test("any other answer settles the replay: the request is never re-sent, the next retry observes anew", async () => {
+    const native = scriptedPort();
+    native.script("observe", () => { throw new Error("lost"); });
+    native.script("observe", () => { throw new Error("lost again"); });
+    const browser = controllerOn(native.port, "root-a");
+    await drain();
+    native.script("observe", (call) => native.sequenced(call.request.requestSequence,
+      { kind: "refused", refusal: { kind: "invalidRequest" } }));
+    browser.retry(STORAGE_BROWSER_ROOT);
+    await drain();
+    const root = () => browser.getSnapshot().directories.get(STORAGE_BROWSER_ROOT);
+    expect(root()?.failure).toEqual({ kind: "refused", refusal: { kind: "invalidRequest" } });
+    browser.retry(STORAGE_BROWSER_ROOT);
+    await drain();
+    const observes = native.of("observe").map((call) => call.request);
+    expect(observes.map((request) => request.requestSequence)).toEqual([1, 1, 1, 2]);
+    expect(root()?.phase).toBe("observed");
     browser.dispose();
   });
 
