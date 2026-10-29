@@ -1358,41 +1358,93 @@ without another request. Java signed-byte order applies within and across
 batches. SourceTraits declares `RestartOnly`/`ForwardOnly`, `ServerReported`
 evidence and `NotQualified` interval re-listing. This is the current HDFS
 contract; the complete design's §§6.1/8.1 cross-operation assumptions await
-HDFS owner revision. No cursor escapes a Slice. Reaching a finite coverage
-limit blocks ordinary restart loops; only separately budgeted limited-scope
-requalification can start over. No single-name/marker probe, disk index or
-persisted discovery reference is implemented.
+HDFS owner revision. No cursor escapes a Slice. Only exhausted traversal
+request/batch, entry or source-byte ceilings, or a wall deadline with actually
+observed server remaining entries, limit ordinary restarts. Generation expiry,
+UI backpressure, funding and projection-capacity failures do not establish an
+unreachable directory: explicit retry can acquire fresh same-Revision
+authorization. Limited-scope requalification can start over, and any legally
+completed traversal clears the limit, including an already-admitted ordinary
+operation. No single-name/marker probe, disk index or persisted discovery
+reference is implemented.
 
-The NN seam exposes only the leaf's existing location-free `getFileInfo` kind
-check and `getListing(needLocation=false)`. Host admission of `getFileInfo`
-remains pending. Null/missing paths produce absence observations; typed
-`NotDirectory` produces replacement. The leaf collapses both an empty-name
-file listing and `UnresolvedPath` into `UnsupportedPath`, so both are refused,
-never empty-name children or completed empty directories. A leaf change request
-is needed for their distinct typed results. Child entries retain nonzero fileId;
-`observe_child_identity` advances a bound child's epoch using the process-wide
-allocator. WP2/WP-H2 must call it under the sole committer and atomically retire
-old descendants/cursors. A zero/missing fileId supplies no identity proof.
+The locations prohibition is structural: `NameNode` exposes only open/list/
+retire, and the unchanged leaf fixes `getListing(needLocation=false)` and uses
+location-free `getFileInfo` for its initial kind check. A mock's constant flag
+would not prove actual RPC behavior. Host admission of `getFileInfo` remains
+pending. Its `NotDirectory` result means replacement; null/missing means
+absence. All special directory observations have `Unknown` completeness basis
+and never establish an empty directory. `InvalidScope`/`InvalidBinding` refuse
+the operation's scope, without marking the whole Binding revoked.
+
+The leaf's `UnsupportedPath` conflates empty-name file listings, empty or
+invalid child names (slash/control/dot/dotdot), child depth beyond 128 and
+paths beyond 4096 bytes, rejected child-path construction, and RPC
+UnresolvedPath/UnresolvedLink. Its direct getFileInfo kind check also collapses
+Unsupported kinds (symlink, foreign namespace, encrypted/EC file hints).
+Listed Unsupported kinds, including reserved children, remain typed entries;
+they are not all whole-list failures. Direct reserved paths are refused before
+RPC by HdfsAbsolutePath, and a nonempty direct status name is Protocol. A leaf
+change request must separate these reasons before
+the browser can distinguish replacement, unsupported path/profile and policy
+limits. Likewise `Funding` is temporary resource pressure, but opaque leaf
+`Limit` may mean traversal counts, framing/protobuf, connection allowance or
+retained quote. Original counters at an actual known ceiling, and the private
+`NnError::Traversal` seam for verified counter facts, identify reachability;
+otherwise the browser reports `ProtocolInput`, without a sticky coverage limit.
+Precise internal leaf limit reasons remain a leaf change request.
+
+Child entries retain nonzero fileId; `observe_child_identity` advances a bound
+child directory's epoch using the process-wide allocator. Replacement by a
+file returns `ReplacedByNonDirectory`; unsupported/unknown targets return
+`RefusedPath`. WP2/WP-H2 must retire that binding and its descendants/cursors
+under the sole committer, not retain a directory identity for the replacement.
+A zero/missing fileId on a directory supplies no identity-change proof.
 
 `Runtime::reserve` requires the existing aggregate's child-account interface:
 background calibration across Windows holds at most one NN channel, never the
 last free channel, and yields to Activation/preparation/Readers. The current
 in-process `hdfs_account` has no browser priority-reservation adapter; that
-adapter and real cross-role funding remain Stage E work. Mock channel payments
-prove the scheduling rules, not actual native allocation bounds. A shared
-`BindingBudget` applies the BrowserPolicy acquisition count/rate window and
-backoff; pending D3 values refuse acquisition rather than invent defaults.
-KDC network failures permit only budgeted later operations after backoff;
-preauthentication/key-version/principal failures pause the Binding, including
-late failures. NN permission refusal pauses the directory. No automatic
-calibration timer is enabled; its cadence and native acceptance remain WP-H2.
+adapter and real cross-role funding remain Stage E work. The mock simulates
+these scheduling rules and payments; production scheduling and native
+allocation are not proved by that simulation. `Runtime::Nn: 'static` can be an
+owned actor handle: the task owns config/Control/Funding, constructs the borrowed
+`NnClient` internally and receives bounded typed commands. Stop uses the same
+Control; retirement joins or retains the actual task/payment in quarantine.
+No lifetime extension, leaked owner or detached task is required or admitted.
+
+A shared `BindingBudget` preflights pause/backoff/rate without spending before
+channel reservation, then checks and debits automatic acquisition after the
+wait. Native explicit gestures, including expansion, use `ForegroundDirect`
+and spend no automatic quota. Pending D3 values disable automatic acquisition
+only. Automatic requests are spaced by ceil(interval/count), a constant-space
+no-burst rate that cannot double the allowance at window boundaries. Network
+backoff applies to every class: its ceiling doubles from max/32 up to max,
+with random half-to-full-ceiling jitter. Without a decided backoff ceiling,
+explicit work uses the existing 15 s discovery retry-window ceiling; this is
+a failure cooldown, not an automatic acquisition count or polling cadence.
+Preauthentication/key-version/principal failures pause the Binding, including
+late failures. NN permission refusal pauses automatic discovery of its scope;
+foreground retry remains available, and `Reconcile` can recheck after the
+configured permission interval under the same automatic acquisition budget.
+A successful complete traversal clears that permission pause only if no newer
+refusal occurred since its source request. Binding recovery instead freezes its
+failure epoch before fresh credential acquisition: an old Generation's later
+NN success cannot clear a newer KDC outage or another directory's network
+failure. No automatic timer is enabled; D3 count/cadence and native acceptance
+remain WP-H2.
 
 The mock tests cover B25/B26/B27/B28/B30, including charged retained remainders,
 foreground contention, expiry/no new dispatch and no successful End on late
 results. They provide design-correctness evidence and the inputs for a Partial
-projection. Leaf preflight tests remain separate protocol-component evidence;
-actual WP2-to-wire Partial projection, Hadoop interoperability, NN audit/atime,
-no-DN native execution and performance acceptance remain unverified here.
+projection. A test-only fixture compiles the unchanged leaf sources and the
+same `leaf_pages.rs` adapter against the running Core test's exact Cargo
+dependency fingerprints. It constructs synthetic responses through the real
+preflight/materializer and exercises 4096-entry paging, one-use cursors,
+payment retirement and locations-field refusal. These are separate protocol-
+component checks, not a live authenticated transport. Actual WP2-to-wire Partial
+projection, Hadoop interoperability, NN audit/atime, no-DN native execution and
+performance acceptance remain unverified here.
 
 ### SFTP
 

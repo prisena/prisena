@@ -3,9 +3,23 @@ use super::*;
 type Cursor<R> = <<<R as Runtime>::Nn as NameNode>::Listing as Listing>::Cursor;
 type Directory<R> = <<R as Runtime>::Nn as NameNode>::Directory;
 
+#[derive(Clone, Copy)]
+struct RecoveryEpochs {
+    binding: Option<u64>,
+    permission: Option<u64>,
+}
+
+struct Dispatch {
+    ticket: DispatchTicket,
+    attempt: Attempt,
+    before: WorkCost,
+    recovery: RecoveryEpochs,
+}
+
 pub(crate) struct HdfsOperation<R: Runtime> {
     runtime: Arc<R>,
     binding: Arc<BindingBudget>,
+    binding_recovery: Option<u64>,
     state: Arc<Mutex<DirectoryState>>,
     expected_file_id: Option<NonZeroU64>,
     slice: OperationSlice,
@@ -23,11 +37,13 @@ pub(crate) struct HdfsOperation<R: Runtime> {
     previous: [u8; 255],
     previous_len: usize,
     evidence: Option<ObservationEvidence>,
+    recovery: Option<RecoveryEpochs>,
     first_observation: Option<Tick>,
     end: Option<EnumerationEndEvidence>,
     terminal: Option<BrowserFailure>,
     opened: bool,
     server_end: bool,
+    server_remaining: u32,
     payment: Box<dyn RetainedOwnership>,
 }
 
@@ -42,6 +58,7 @@ impl<R: Runtime> HdfsOperation<R> {
         Self {
             runtime: Arc::clone(&driver.runtime),
             binding: Arc::clone(&driver.binding),
+            binding_recovery: prepared.grant.recovery_epoch,
             state: Arc::clone(&driver.state),
             expected_file_id: driver.file_id,
             slice: prepared.slice,
@@ -58,11 +75,13 @@ impl<R: Runtime> HdfsOperation<R> {
             previous: [0; 255],
             previous_len: 0,
             evidence: None,
+            recovery: None,
             first_observation: None,
             end: None,
             terminal: None,
             opened: false,
             server_end: false,
+            server_remaining: 0,
             payment,
         }
     }
@@ -72,28 +91,42 @@ impl<R: Runtime> HdfsOperation<R> {
             return Err(failure(BrowserErrorCode::Cancelled));
         }
         let now = self.runtime.now();
-        if now >= self.slice.deadline {
-            return Err(BrowserFailure {
-                code: BrowserErrorCode::OperationExpired,
-                limiting_axis: Some(BrowserLimitReason::Deadline),
-            });
-        }
+        // Attribute a late observation to the earlier frozen deadline. A
+        // Generation that expired first must not become a directory wall limit
+        // merely because completion arrived after BOTH deadlines.
         if self
             .slice
             .generation
             .and_then(|g| g.expires)
-            .is_none_or(|expiry| now >= expiry)
+            .is_none_or(|expiry| expiry <= self.slice.deadline && now >= expiry)
         {
             return Err(BrowserFailure {
                 code: BrowserErrorCode::Expired,
                 limiting_axis: Some(BrowserLimitReason::Authorization),
             });
         }
+        if now >= self.slice.deadline {
+            return Err(BrowserFailure {
+                code: BrowserErrorCode::OperationExpired,
+                limiting_axis: Some(BrowserLimitReason::Deadline),
+            });
+        }
         Ok(())
     }
 
-    fn dispatch(&self) -> Result<(DispatchTicket, Attempt, WorkCost), BrowserFailure> {
+    fn dispatch(&self) -> Result<Dispatch, BrowserFailure> {
         self.checkpoint()?;
+        let recovery = RecoveryEpochs {
+            // Only a new credential acquisition after the last Binding failure
+            // can establish recovery. An old Generation's NN success says
+            // nothing about a newer KDC outage.
+            binding: self.binding_recovery,
+            permission: self
+                .state
+                .lock()
+                .map_err(|_| failure(BrowserErrorCode::Protocol))?
+                .permission_epoch,
+        };
         let cost = self.account.cost();
         if cost.physical_attempts >= self.slice.limits.physical_attempts
             || cost.logical_requests >= self.slice.limits.logical_requests
@@ -132,23 +165,61 @@ impl<R: Runtime> HdfsOperation<R> {
             physical_attempts: 1,
             ..WorkCost::default()
         });
-        Ok((ticket, attempt, cost))
+        Ok(Dispatch {
+            ticket,
+            attempt,
+            before: cost,
+            recovery,
+        })
+    }
+
+    fn nn_error(&self, error: NnError) -> BrowserFailure {
+        if error == NnError::Leaf(prisena_hdfs_nn::Failure::Limit) {
+            // Classify only bounds that the original ledger actually reached.
+            // Smaller internal frame/quote/visible-count bounds still need a
+            // typed leaf reason; their generic Limit is not reachability proof.
+            let cost = self.account.cost();
+            if cost.source_bytes >= self.slice.limits.source_bytes {
+                return limited(BrowserLimitReason::Bytes);
+            }
+            if cost.logical_requests >= self.slice.limits.logical_requests
+                || cost.physical_attempts >= self.slice.limits.physical_attempts
+                || self.batches >= self.slice.limits.batches
+            {
+                return limited(BrowserLimitReason::Requests);
+            }
+            if cost.entries >= HDFS_DISCOVERY_CEILINGS.inspected_per_traversal as u64 {
+                return limited(BrowserLimitReason::Entries);
+            }
+        }
+        error.browser()
     }
 
     fn completed(
         &mut self,
-        ticket: DispatchTicket,
-        attempt: Attempt,
-        before: WorkCost,
+        dispatch: Dispatch,
         result: Result<(), BrowserFailure>,
     ) -> Result<ObservationEvidence, BrowserFailure> {
+        let Dispatch {
+            ticket,
+            attempt,
+            before,
+            recovery,
+        } = dispatch;
         let now = self.runtime.now();
+        let source_failed = result.is_err();
         if let Err(error) = &result {
             self.binding.failed(error, now);
             if error.code == BrowserErrorCode::PermissionDenied
                 && let Ok(mut state) = self.state.lock()
             {
-                state.permission = Some(error.clone());
+                state.permission_epoch = state
+                    .permission_epoch
+                    .and_then(|epoch| epoch.checked_add(1));
+                state.permission = Some(PermissionPause {
+                    failure: error.clone(),
+                    recheck_after: self.binding.permission_retry_after(now),
+                });
             }
         }
         let gate = self.checkpoint().and_then(|()| {
@@ -178,6 +249,9 @@ impl<R: Runtime> HdfsOperation<R> {
                 cost: difference(self.account.cost(), before),
             },
         );
+        if !source_failed && let Err(error) = &gate {
+            self.binding.failed(error, now);
+        }
         // A local refusal wins even if a test/future authority admits the ticket.
         gate?;
         match decision {
@@ -185,23 +259,28 @@ impl<R: Runtime> HdfsOperation<R> {
                 self.first_observation
                     .get_or_insert(observed.evidence.interval.start);
                 self.evidence = Some(observed.evidence.clone());
+                self.recovery = Some(recovery);
                 Ok(observed.evidence)
             }
-            CompletionDecision::Refused(refused) => Err(refused.failure),
+            CompletionDecision::Refused(refused) => {
+                self.binding.failed(&refused.failure, now);
+                Err(refused.failure)
+            }
             CompletionDecision::InvalidTicket(_) => Err(failure(BrowserErrorCode::Protocol)),
         }
     }
 
     fn failed(&mut self, error: BrowserFailure) -> DriverStep {
-        self.binding.failed(&error, self.runtime.now());
-        if let Ok(mut state) = self.state.lock() {
-            match error.code {
-                BrowserErrorCode::Limit
-                | BrowserErrorCode::OperationExpired
-                | BrowserErrorCode::Expired => state.limited = Some(error.clone()),
-                BrowserErrorCode::PermissionDenied => state.permission = Some(error.clone()),
-                _ => {}
-            }
+        if let Ok(mut state) = self.state.lock()
+            && matches!(
+                error.code,
+                BrowserErrorCode::Limit | BrowserErrorCode::OperationExpired
+            )
+            && error
+                .limiting_axis
+                .is_some_and(|axis| reachability_axis(axis, self.server_remaining > 0))
+        {
+            state.limited = Some(error.clone());
         }
         self.terminal = Some(error.clone());
         if error.code == BrowserErrorCode::Cancelled {
@@ -222,14 +301,14 @@ impl<R: Runtime> HdfsOperation<R> {
             .reserve_projection(std::mem::size_of::<NativeBatch>())
         {
             Ok(owner) => owner,
-            Err(error) => return self.failed(error),
+            Err(error) => return self.failed(projection_failure(error)),
         };
         self.terminal = Some(error);
         DriverStep::Batch(NativeBatch {
             entries: Vec::new(),
             scope: NativeScope::Directory,
             evidence,
-            basis: CompletenessBasis::ServerReported,
+            basis: CompletenessBasis::Unknown,
             omissions: OmissionCounts::default(),
             directory: observation,
             ownership,
@@ -274,7 +353,7 @@ impl<R: Runtime> HdfsOperation<R> {
             .min(demand.entries)
             .min(HDFS_DISCOVERY_CEILINGS.public_page_rows);
         if count == 0 && !available.is_empty() {
-            return Err(limited(BrowserLimitReason::Entries));
+            return Err(limited(BrowserLimitReason::Backpressure));
         }
         let entries = &available[..count];
         // Both range boundaries are owned copies in NativeBatch, not aliases
@@ -290,13 +369,16 @@ impl<R: Runtime> HdfsOperation<R> {
             |quote, entry| {
                 quote
                     .checked_add(entry.name.len())
-                    .ok_or_else(|| limited(BrowserLimitReason::Bytes))
+                    .ok_or_else(|| limited(BrowserLimitReason::ResourceCapacity))
             },
         )?;
         if bytes > demand.retained_bytes || bytes as u64 > self.slice.limits.retained_bytes {
-            return Err(limited(BrowserLimitReason::Bytes));
+            return Err(limited(BrowserLimitReason::ResourceCapacity));
         }
-        let payment = self.account.reserve_projection(bytes)?;
+        let payment = self
+            .account
+            .reserve_projection(bytes)
+            .map_err(projection_failure)?;
         let mut projected = Vec::new();
         projected
             .try_reserve_exact(count)
@@ -362,14 +444,24 @@ impl<R: Runtime> HdfsOperation<R> {
     }
 }
 
-fn special(error: prisena_hdfs_nn::Failure) -> Option<DirectoryObservation> {
+fn projection_failure(error: BrowserFailure) -> BrowserFailure {
+    if error.code == BrowserErrorCode::Limit {
+        limited(BrowserLimitReason::ResourceCapacity)
+    } else {
+        error
+    }
+}
+
+fn special(error: NnError, directory_check: bool) -> Option<DirectoryObservation> {
     use prisena_hdfs_nn::Failure as N;
     match error {
-        N::NotFound => Some(DirectoryObservation::AbsentInAuthorizedView),
-        N::NotDirectory => Some(DirectoryObservation::ReplacedByNonDirectory),
+        NnError::Leaf(N::NotFound) => Some(DirectoryObservation::AbsentInAuthorizedView),
+        NnError::Leaf(N::NotDirectory) if directory_check => {
+            Some(DirectoryObservation::ReplacedByNonDirectory)
+        }
         // Empty-name file and UnresolvedPath are indistinguishable in the
         // current leaf. Never invent a child or upgrade refusal to replacement.
-        N::UnsupportedPath => Some(DirectoryObservation::RefusedPath),
+        NnError::Leaf(N::UnsupportedPath) => Some(DirectoryObservation::RefusedPath),
         _ => None,
     }
 }
@@ -399,20 +491,25 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                 Some(path) => path,
                 None => return self.failed(failure(BrowserErrorCode::UnsupportedPath)),
             };
-            let (ticket, attempt, before) = match self.dispatch() {
+            let dispatch = match self.dispatch() {
                 Ok(v) => v,
                 Err(e) => return self.failed(e),
             };
-            let result = self.nn.open_directory(&path, attempt, &self.stop).await;
-            let observation = result.as_ref().err().copied().and_then(special);
+            let result = self
+                .nn
+                .open_directory(&path, dispatch.attempt, &self.stop)
+                .await;
+            let observation = result
+                .as_ref()
+                .err()
+                .copied()
+                .and_then(|error| special(error, true));
             let outcome = result
                 .as_ref()
                 .map(|_| ())
-                .map_err(|error| nn_failure(*error));
+                .map_err(|error| self.nn_error(*error));
             let evidence = match self.completed(
-                ticket,
-                attempt,
-                before,
+                dispatch,
                 if observation.is_some() {
                     Ok(())
                 } else {
@@ -443,7 +540,7 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                     return self.directory_observation(
                         observation.unwrap_or(DirectoryObservation::RefusedPath),
                         evidence,
-                        nn_failure(error),
+                        error.browser(),
                     );
                 }
             }
@@ -455,24 +552,26 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
             if self.entries >= self.slice.limits.entries {
                 return self.failed(limited(BrowserLimitReason::Entries));
             }
-            let (ticket, attempt, before) = match self.dispatch() {
-                Ok(v) => v,
-                Err(e) => return self.failed(e),
-            };
             let Some(input) = self.input.take() else {
                 return self.failed(failure(BrowserErrorCode::Protocol));
             };
+            let dispatch = match self.dispatch() {
+                Ok(v) => v,
+                Err(e) => return self.failed(e),
+            };
             self.batches += 1;
-            let result = self.nn.list(input, attempt, &self.stop).await;
-            let observation = result.as_ref().err().copied().and_then(special);
+            let result = self.nn.list(input, dispatch.attempt, &self.stop).await;
+            let observation = result
+                .as_ref()
+                .err()
+                .copied()
+                .and_then(|error| special(error, false));
             let outcome = result
                 .as_ref()
                 .map(|_| ())
-                .map_err(|error| nn_failure(*error));
+                .map_err(|error| self.nn_error(*error));
             let evidence = match self.completed(
-                ticket,
-                attempt,
-                before,
+                dispatch,
                 if observation.is_some() {
                     Ok(())
                 } else {
@@ -500,13 +599,14 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                         return self.failed(limited(BrowserLimitReason::Entries));
                     };
                     self.entries = total;
+                    self.server_remaining = listing.remaining();
                     self.listing = Some(listing);
                 }
                 Err(error) => {
                     return self.directory_observation(
                         observation.unwrap_or(DirectoryObservation::RefusedPath),
                         evidence,
-                        nn_failure(error),
+                        error.browser(),
                     );
                 }
             }
@@ -524,17 +624,25 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
 
     async fn finish(self, reason: FinishReason) -> DriverSettlement<Self::Continuation> {
         if let FinishReason::Partial { reason, .. } = reason
+            && reachability_axis(reason, self.server_remaining > 0)
             && let Ok(mut state) = self.state.lock()
         {
             state.limited = Some(limited(reason));
         }
         let legal =
             matches!(reason, FinishReason::End) && self.end.is_some() && self.terminal.is_none();
-        if legal
-            && self.slice.purpose == OperationPurpose::RequalifyLimitedScope
-            && let Ok(mut state) = self.state.lock()
-        {
-            state.limited = None;
+        if legal {
+            if let Ok(mut state) = self.state.lock() {
+                state.limited = None;
+                if self.recovery.is_some_and(|epoch| {
+                    epoch.permission.is_some() && epoch.permission == state.permission_epoch
+                }) {
+                    state.permission = None;
+                }
+            }
+            if let Some(recovery) = self.recovery {
+                self.binding.succeeded(recovery.binding);
+            }
         }
         let enumeration = self.end_evidence(legal);
         let ticket = self

@@ -1,62 +1,8 @@
 use std::num::NonZeroU64;
 
-use prisena_hdfs_nn::{EntryKind, Funding, ListingBatch, ListingEntry, ListingPages, ServerCursor};
+use prisena_hdfs_nn::{EntryKind, ListingEntry};
 
 use super::*;
-
-/// Admitted leaf batch, not a second NameNode decoder. Implementations must
-/// retain the original Directory/Listing/Cursor payments through all pages.
-pub(crate) trait Listing: Send {
-    type Cursor: Send;
-    fn entries(&self) -> &[ListingEntry];
-    fn total_entries(&self) -> usize;
-    fn remaining(&self) -> u32;
-    fn next_page(&mut self) -> bool;
-    fn take_server_cursor(&mut self) -> Option<Self::Cursor>;
-}
-
-pub(crate) struct LeafListing<P> {
-    pages: ListingPages<P>,
-    count: usize,
-}
-
-impl<P> LeafListing<P> {
-    pub fn from_batch<F: Funding<Permit = P>>(
-        batch: ListingBatch<P>,
-        funding: &F,
-    ) -> prisena_hdfs_nn::Result<Self> {
-        let count = batch.entry_count();
-        Ok(Self {
-            pages: batch.into_pages(funding)?,
-            count,
-        })
-    }
-}
-
-impl<P: Send + Sync> Listing for LeafListing<P> {
-    type Cursor = ServerCursor<P>;
-    fn entries(&self) -> &[ListingEntry] {
-        self.pages.page.entries()
-    }
-    fn total_entries(&self) -> usize {
-        self.count
-    }
-    fn remaining(&self) -> u32 {
-        self.pages.page.server_remaining_entries()
-    }
-    fn next_page(&mut self) -> bool {
-        let Some(cursor) = self.pages.next_page.take() else {
-            return false;
-        };
-        let (page, next) = cursor.next_page();
-        self.pages.page = page;
-        self.pages.next_page = next;
-        true
-    }
-    fn take_server_cursor(&mut self) -> Option<Self::Cursor> {
-        self.pages.next_server.take()
-    }
-}
 
 pub(super) fn project(entry: &ListingEntry) -> Result<NativeEntry, BrowserFailure> {
     // Defense at the native seam. Wire preflight/locations rejection still
@@ -101,6 +47,9 @@ pub(super) fn project(entry: &ListingEntry) -> Result<NativeEntry, BrowserFailur
 /// already-bound child. Allocation uses the process registry (ADR-0235), not
 /// `old_directory_epoch + 1`, which could collide with another directory.
 /// WP2/WP-H2 must retire descendants/cursors atomically with this transition.
+/// ReplacedByNonDirectory and RefusedPath require retiring the binding itself
+/// and all its descendants/cursors; no epoch transfers to a file or an
+/// unsupported/unknown target. Unsupported does not prove a physical file kind.
 pub(crate) fn observe_child_identity(
     binding: &mut DirectoryBinding,
     previous: &mut NonZeroU64,
@@ -108,7 +57,16 @@ pub(crate) fn observe_child_identity(
     allocate: impl FnOnce() -> Option<DirectoryBindingEpoch>,
 ) -> Result<DirectoryObservation, BrowserFailure> {
     if child.kind != BrowserEntryKind::Directory {
-        return Ok(DirectoryObservation::Unchanged);
+        return Ok(
+            if matches!(
+                child.kind,
+                BrowserEntryKind::File | BrowserEntryKind::Symlink
+            ) {
+                DirectoryObservation::ReplacedByNonDirectory
+            } else {
+                DirectoryObservation::RefusedPath
+            },
+        );
     }
     let Some(NativeObjectIdentity::Hdfs { file_id }) = child.identity else {
         return Ok(DirectoryObservation::Unchanged);

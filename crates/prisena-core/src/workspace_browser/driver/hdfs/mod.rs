@@ -2,9 +2,10 @@
 //! only. Stage E supplies the original Host acquisition/aggregate/transport
 //! caller; there is deliberately no production Runtime implementation.
 
+pub(crate) mod leaf_pages;
 pub(crate) mod listing;
 mod operation;
-mod policy;
+pub(crate) mod policy;
 #[cfg(test)]
 mod tests;
 
@@ -19,9 +20,11 @@ use tokio::sync::Notify;
 
 use super::super::contract::*;
 use super::super::wire::*;
-use listing::Listing;
-pub(crate) use policy::{AcquisitionError, BindingBudget};
-use policy::{add, clamp_limits, failure, limited, nn_failure};
+use leaf_pages::Listing;
+#[cfg(test)]
+use policy::nn_failure;
+pub(crate) use policy::{AcquisitionError, BindingBudget, NnError};
+use policy::{add, automatic, clamp_limits, failure, limited, reachability_axis};
 
 struct StopState {
     stopped: AtomicBool,
@@ -99,6 +102,14 @@ pub(crate) struct AcquisitionFailure {
 /// caller must qualify those layouts under the existing aggregate. No ambient
 /// credential or automatic timer.
 /// acquire polls stopped work to completion; it must not detach a login task.
+///
+/// Nn: 'static names the owned operation handle, not a 'static NnClient borrow.
+/// Stage E can spawn one owned actor task holding configuration, Control and
+/// Funding, then construct NnClient<'_, C, F> INSIDE that task. Bounded typed
+/// commands move original Directory/ServerCursor values to it; replies return
+/// LeafListing. The handle owns the task/credential payments and join handle.
+/// Stop wakes the same Control; retire closes and joins, or returns that real
+/// owner to quarantine. Do not leak owners, transmute lifetimes or detach tasks.
 pub(crate) trait Runtime: Send + Sync + 'static {
     type Account: DiscoveryAccount;
     type Nn: NameNode + 'static;
@@ -131,13 +142,13 @@ pub(crate) trait NameNode: Send {
         path: &HdfsAbsolutePath,
         attempt: Attempt,
         stop: &HdfsStop,
-    ) -> impl Future<Output = prisena_hdfs_nn::Result<Opened<Self::Directory>>> + Send;
+    ) -> impl Future<Output = Result<Opened<Self::Directory>, NnError>> + Send;
     fn list(
         &mut self,
         input: ListInput<Self::Directory, <Self::Listing as Listing>::Cursor>,
         attempt: Attempt,
         stop: &HdfsStop,
-    ) -> impl Future<Output = prisena_hdfs_nn::Result<Self::Listing>> + Send;
+    ) -> impl Future<Output = Result<Self::Listing, NnError>> + Send;
     /// Close/join actual owned work. Return its owner if still unjoined;
     /// credentials and permits may not be released by a cleanup timer.
     fn retire(self) -> impl Future<Output = Option<Box<dyn RetainedOwnership>>> + Send;
@@ -160,10 +171,33 @@ pub(crate) struct Attempt {
     pub remaining_attempts: u64,
 }
 
-#[derive(Default)]
 struct DirectoryState {
     limited: Option<BrowserFailure>,
-    permission: Option<BrowserFailure>,
+    permission: Option<PermissionPause>,
+    permission_epoch: Option<u64>,
+}
+
+impl Default for DirectoryState {
+    fn default() -> Self {
+        Self {
+            limited: None,
+            permission: None,
+            permission_epoch: Some(0),
+        }
+    }
+}
+
+struct PermissionPause {
+    failure: BrowserFailure,
+    recheck_after: Option<Tick>,
+}
+
+impl PermissionPause {
+    fn permits(&self, request: &PreparationRequest, now: Tick) -> bool {
+        !automatic(request.scheduling_class)
+            || (request.purpose == OperationPurpose::Reconcile
+                && self.recheck_after.is_some_and(|next| now >= next))
+    }
 }
 
 /// One directory binding. Bounded resident ownership belongs to the Browser;
@@ -183,6 +217,7 @@ pub(crate) struct HdfsGrant<R: Runtime> {
     account: Arc<R::Account>,
     request: PreparationRequest,
     generation: Generation,
+    recovery_epoch: Option<u64>,
     deadline: Tick,
     stop: HdfsStop,
 }
@@ -239,12 +274,25 @@ impl<R: Runtime> HdfsDriver<R> {
         if stop.is_stopped() {
             return Err(failure(BrowserErrorCode::Cancelled));
         }
+        Ok(())
+    }
+
+    fn preflight(
+        &self,
+        request: &PreparationRequest,
+        stop: &HdfsStop,
+    ) -> Result<(), BrowserFailure> {
+        self.validate(request, stop)?;
+        self.binding
+            .preflight(self.runtime.now(), request.scheduling_class)?;
         let state = self
             .state
             .lock()
             .map_err(|_| failure(BrowserErrorCode::Protocol))?;
-        if let Some(error) = &state.permission {
-            return Err(error.clone());
+        if let Some(pause) = &state.permission
+            && !pause.permits(request, self.runtime.now())
+        {
+            return Err(pause.failure.clone());
         }
         // Limited directories do not spin through prefix-only scans. Only the
         // core's separately budgeted explicit requalification may try again.
@@ -252,6 +300,26 @@ impl<R: Runtime> HdfsDriver<R> {
             && let Some(error) = &state.limited
         {
             return Err(error.clone());
+        }
+        Ok(())
+    }
+
+    fn claim_permission_recheck(
+        &self,
+        request: &PreparationRequest,
+        now: Tick,
+    ) -> Result<(), BrowserFailure> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| failure(BrowserErrorCode::Protocol))?;
+        if let Some(pause) = &mut state.permission {
+            if !pause.permits(request, now) {
+                return Err(pause.failure.clone());
+            }
+            if automatic(request.scheduling_class) {
+                pause.recheck_after = self.binding.permission_retry_after(now);
+            }
         }
         Ok(())
     }
@@ -361,7 +429,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         mut request: PreparationRequest,
         stop: HdfsStop,
     ) -> PreparationResult<Prepared<Self::Grant>> {
-        self.validate(&request, &stop)
+        self.preflight(&request, &stop)
             .map_err(|error| preparation_failure(&request, error, WorkCost::default(), None))?;
         clamp_limits(&mut request.limits);
         request.cleanup.grace = request
@@ -387,7 +455,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
         let reservation = self.runtime.reserve(&request, &stop).await?;
         let account = reservation.account;
         let started_at = self.runtime.now();
-        let checked = self.validate(&request, &stop).and_then(|()| {
+        let checked = self.preflight(&request, &stop).and_then(|()| {
             if started_at >= request.reservation_deadline {
                 return Err(limited(BrowserLimitReason::Deadline));
             }
@@ -395,11 +463,12 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
             if started_at >= deadline {
                 return Err(limited(BrowserLimitReason::Deadline));
             }
-            self.binding.admit(started_at)?;
-            Ok(deadline)
+            self.binding.admit(started_at, request.scheduling_class)?;
+            self.claim_permission_recheck(&request, started_at)?;
+            Ok((deadline, self.binding.recovery_epoch()?))
         });
-        let deadline = match checked {
-            Ok(deadline) => deadline,
+        let (deadline, recovery_epoch) = match checked {
+            Ok(ready) => ready,
             Err(error) => {
                 drop(reservation.ownership);
                 return Err(preparation_failure(&request, error, account.cost(), None));
@@ -435,7 +504,6 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
                 } else {
                     error.error.browser()
                 };
-                self.binding.failed(&failure, self.runtime.now());
                 let retained = if let Some(owner) = error.retained {
                     Some(Box::new(Owners(vec![owner, reservation.ownership]))
                         as Box<dyn RetainedOwnership>)
@@ -487,6 +555,7 @@ impl<R: Runtime> NamespaceDriver for HdfsDriver<R> {
                 account: Arc::clone(&account),
                 request: request.clone(),
                 generation,
+                recovery_epoch,
                 deadline,
                 stop,
             },

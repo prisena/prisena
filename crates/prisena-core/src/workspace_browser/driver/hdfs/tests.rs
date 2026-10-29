@@ -9,6 +9,9 @@ use prisena_hdfs_nn::{EntryKind, Failure as NnFailure, ListingEntry, Unsupported
 
 use super::*;
 
+mod leaf_fixture;
+mod review_tests;
+
 #[derive(Default)]
 struct Clock {
     now: AtomicU64,
@@ -41,6 +44,7 @@ struct AccountState {
     cost: WorkCost,
     live: LiveResources,
     peak_bytes: u64,
+    refuse_projection: bool,
 }
 #[derive(Default, Clone)]
 struct Account(Arc<Mutex<AccountState>>);
@@ -100,6 +104,9 @@ impl DiscoveryAccount for Account {
         &self,
         bytes: usize,
     ) -> Result<Box<dyn RetainedOwnership>, BrowserFailure> {
+        if self.0.lock().unwrap().refuse_projection {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
         if self.live_resources().bytes + bytes as u64
             > HDFS_DISCOVERY_CEILINGS.retained_host_discovery_bytes as u64
         {
@@ -141,6 +148,7 @@ enum Event {
         bytes: u64,
     },
     Error(NnFailure),
+    TraversalError(policy::TraversalLimit),
 }
 enum Login {
     Ready { life: u64, delay: u64 },
@@ -151,10 +159,7 @@ enum Login {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Rpc {
     GetFileInfo,
-    GetListing {
-        need_location: bool,
-        marker: Vec<u8>,
-    },
+    GetListing { marker: Vec<u8> },
 }
 #[derive(Default)]
 struct Fixture {
@@ -341,7 +346,7 @@ impl NameNode for MockNn {
         _: &HdfsAbsolutePath,
         attempt: Attempt,
         _: &HdfsStop,
-    ) -> prisena_hdfs_nn::Result<Opened<()>> {
+    ) -> Result<Opened<()>, NnError> {
         self.fixture
             .calls
             .lock()
@@ -352,10 +357,12 @@ impl NameNode for MockNn {
             ..WorkCost::default()
         });
         match self.fixture.events.lock().unwrap().pop_front().unwrap() {
-            Event::Open(result) => result.map(|file_id| Opened {
-                directory: (),
-                file_id,
-            }),
+            Event::Open(result) => result
+                .map(|file_id| Opened {
+                    directory: (),
+                    file_id,
+                })
+                .map_err(NnError::from),
             _ => panic!("fixture expected existing leaf getFileInfo"),
         }
     }
@@ -364,7 +371,7 @@ impl NameNode for MockNn {
         input: ListInput<(), MockCursor>,
         attempt: Attempt,
         _: &HdfsStop,
-    ) -> prisena_hdfs_nn::Result<MockListing> {
+    ) -> Result<MockListing, NnError> {
         let marker = match input {
             ListInput::First(()) => Vec::new(),
             ListInput::Continue(cursor) => {
@@ -373,21 +380,20 @@ impl NameNode for MockNn {
             }
         };
         assert!(attempt.remaining_attempts > 0);
-        self.fixture.calls.lock().unwrap().push((
-            Rpc::GetListing {
-                need_location: false,
-                marker,
-            },
-            attempt.deadline,
-        ));
+        self.fixture
+            .calls
+            .lock()
+            .unwrap()
+            .push((Rpc::GetListing { marker }, attempt.deadline));
         match self.fixture.events.lock().unwrap().pop_front().unwrap() {
             Event::Error(error) => {
                 self.account.record(WorkCost {
                     source_bytes: 100,
                     ..WorkCost::default()
                 });
-                Err(error)
+                Err(error.into())
             }
+            Event::TraversalError(limit) => Err(NnError::Traversal(limit)),
             Event::Batch {
                 entries,
                 remaining,
@@ -745,16 +751,11 @@ async fn b25_mixed_signed_order_in_batches_and_across_server_cursors() {
         calls.iter().map(|call| &call.0).collect::<Vec<_>>(),
         vec![
             &Rpc::GetFileInfo,
+            &Rpc::GetListing { marker: vec![] },
             &Rpc::GetListing {
-                need_location: false,
-                marker: vec![]
-            },
-            &Rpc::GetListing {
-                need_location: false,
                 marker: "数据".as_bytes().to_vec()
             },
             &Rpc::GetListing {
-                need_location: false,
                 marker: "a中".as_bytes().to_vec()
             },
         ]
@@ -842,13 +843,19 @@ async fn b26_special_results_are_observations_never_empty_directories() {
             DirectoryObservation::ReplacedByNonDirectory,
         ), // existing kind check
     ] {
-        let h = harness(vec![opened(), Event::Error(error)]);
+        let events = if error == NnFailure::NotDirectory {
+            vec![Event::Open(Err(error))]
+        } else {
+            vec![opened(), Event::Error(error)]
+        };
+        let h = harness(events);
         let mut op = start(&h, request(1)).await;
         let DriverStep::Batch(batch) = op.next(demand()).await else {
             panic!("directory observation");
         };
         assert!(batch.entries.is_empty());
         assert_eq!(batch.directory, expected);
+        assert_eq!(batch.basis, CompletenessBasis::Unknown);
         drop(batch);
         assert!(matches!(op.next(demand()).await, DriverStep::Failed(_)));
         let result = op.finish(FinishReason::Failed(nn_failure(error))).await;
@@ -898,7 +905,13 @@ fn b26_child_file_id_rebind_uses_global_epoch_and_keeps_symlinks_unsupported() {
 
 #[tokio::test]
 async fn b27_reservation_precedes_slice_and_background_never_takes_last_channel() {
-    let h = harness(vec![]);
+    let mut h = harness(vec![]);
+    h.driver.binding = Arc::new(BindingBudget::for_fixture(
+        binding(),
+        3,
+        Duration::from_millis(3),
+        Duration::from_secs(1),
+    ));
     h.runtime.pool.state.lock().unwrap().channels = 3; // Reader/Activation/preparation
     let mut req = request(1);
     req.scheduling_class = BrowserInterest::BackgroundCalibration;
@@ -919,6 +932,7 @@ async fn b27_reservation_precedes_slice_and_background_never_takes_last_channel(
     let prepared = prepared.into_operation().unwrap();
     assert_eq!(prepared.slice.deadline, Tick(45_000));
     assert_eq!(h.runtime.pool.state.lock().unwrap().background, 1);
+    h.runtime.clock.advance(1);
     let mut second = request(2);
     second.scheduling_class = BrowserInterest::BackgroundCalibration;
     let stop2 = h.driver.new_stop_handle(second.id);
@@ -953,10 +967,14 @@ async fn b28_timeout_backoff_and_per_binding_acquisition_budget() {
         .lock()
         .unwrap()
         .extend((0..5).map(|_| Login::Fail(AcquisitionError::Timeout)));
+    let automatic = |id| PreparationRequest {
+        scheduling_class: BrowserInterest::BackgroundCalibration,
+        ..request(id)
+    };
     for id in 1..=3 {
         let error = h
             .driver
-            .prepare(request(id), h.driver.new_stop_handle(OperationId(id)))
+            .prepare(automatic(id), h.driver.new_stop_handle(OperationId(id)))
             .await
             .err()
             .unwrap();
@@ -966,18 +984,18 @@ async fn b28_timeout_backoff_and_per_binding_acquisition_budget() {
         let blocked = h
             .driver
             .prepare(
-                request(10 + id),
+                automatic(10 + id),
                 h.driver.new_stop_handle(OperationId(10 + id)),
             )
             .await
             .err()
             .unwrap();
         assert_eq!(blocked.cost.authentications, 0);
-        h.runtime.clock.advance(1000);
+        h.runtime.clock.advance(if id < 3 { 20_000 } else { 1000 });
     }
     let limit = h
         .driver
-        .prepare(request(20), h.driver.new_stop_handle(OperationId(20)))
+        .prepare(automatic(20), h.driver.new_stop_handle(OperationId(20)))
         .await
         .err()
         .unwrap();
@@ -1029,9 +1047,13 @@ async fn b28_authentication_pauses_across_new_slices_and_permission_pauses_scope
     ));
     op.finish(FinishReason::Failed(nn_failure(NnFailure::AccessDenied)))
         .await;
+    let automatic = PreparationRequest {
+        scheduling_class: BrowserInterest::BackgroundCalibration,
+        ..request(2)
+    };
     assert_eq!(
         h.driver
-            .prepare(request(2), h.driver.new_stop_handle(OperationId(2)))
+            .prepare(automatic, h.driver.new_stop_handle(OperationId(2)))
             .await
             .err()
             .unwrap()
@@ -1107,14 +1129,16 @@ async fn b30_expiry_stops_dispatch_and_late_batch_cannot_complete_projection() {
             result.settlement.facts.resources,
             ResourceSettlement::Released
         );
-        // Ordinary new Slices cannot loop over the same unreachable prefix.
-        assert!(
-            h.driver
-                .prepare(request(2), h.driver.new_stop_handle(OperationId(2)))
-                .await
-                .is_err()
-        );
-        assert_eq!(h.runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
+        // Expiry is authorization loss, not a directory reachability fact.
+        // Explicit retry acquires a fresh Generation from the same Revision.
+        let prepared = h
+            .driver
+            .prepare(request(2), h.driver.new_stop_handle(OperationId(2)))
+            .await
+            .unwrap();
+        assert_eq!(prepared.generation.unwrap().id, GenerationId(2));
+        drop(prepared);
+        assert_eq!(h.runtime.fixture.acquisitions.load(Ordering::SeqCst), 2);
         // The fixture's unused responses are not a second cursor authority.
         h.runtime.fixture.events.lock().unwrap().clear();
     }
@@ -1186,7 +1210,10 @@ fn d3_pending_values_are_not_defaults_or_unlimited_acquisition() {
     let policy = BrowserPolicy::pending_d8(PolicyEpoch(1));
     let budget = BindingBudget::from_browser(binding(), &policy);
     assert_eq!(
-        budget.admit(Tick(0)).unwrap_err().limiting_axis,
+        budget
+            .admit(Tick(0), BrowserInterest::BackgroundCalibration)
+            .unwrap_err()
+            .limiting_axis,
         Some(BrowserLimitReason::Authorization)
     );
 }

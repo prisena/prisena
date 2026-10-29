@@ -55,27 +55,76 @@ pub(super) fn nn_failure(error: prisena_hdfs_nn::Failure) -> BrowserFailure {
         N::NotFound => BrowserErrorCode::NotFound,
         N::NotDirectory | N::UnsupportedPath => BrowserErrorCode::UnsupportedPath,
         N::Canceled => BrowserErrorCode::Cancelled,
-        N::Revoked | N::InvalidBinding | N::InvalidScope => BrowserErrorCode::Revoked,
+        N::Revoked => BrowserErrorCode::Revoked,
+        N::InvalidBinding | N::InvalidScope => BrowserErrorCode::UnsupportedPath,
         N::Expired => BrowserErrorCode::Expired,
         N::WrongCredential => BrowserErrorCode::Unauthorized,
         N::Protection => BrowserErrorCode::TrustChanged,
-        N::Funding | N::Limit => return limited(BrowserLimitReason::ResourceCapacity),
+        N::Funding => return limited(BrowserLimitReason::ResourceCapacity),
+        // The leaf also uses Limit for framing, protobuf and quote bounds.
+        // Without a typed cause it proves neither capacity pressure nor an
+        // unreachable directory. Known traversal bounds use NnError below.
+        N::Limit => return limited(BrowserLimitReason::ProtocolInput),
         N::WrongOperation | N::Clock | N::Entropy | N::Protocol | N::Remote | N::Terminal => {
             BrowserErrorCode::Protocol
         }
     })
 }
 
+/// Only facts established by original traversal counters, never a guess from
+/// the leaf's ambiguous Failure::Limit. Stage E must retain the same counters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TraversalLimit {
+    Entries,
+    Batches,
+    SourceBytes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NnError {
+    Leaf(prisena_hdfs_nn::Failure),
+    Traversal(TraversalLimit),
+}
+
+impl From<prisena_hdfs_nn::Failure> for NnError {
+    fn from(error: prisena_hdfs_nn::Failure) -> Self {
+        Self::Leaf(error)
+    }
+}
+
+impl NnError {
+    pub fn browser(self) -> BrowserFailure {
+        match self {
+            Self::Leaf(error) => nn_failure(error),
+            Self::Traversal(TraversalLimit::Entries) => limited(BrowserLimitReason::Entries),
+            Self::Traversal(TraversalLimit::Batches) => limited(BrowserLimitReason::Requests),
+            Self::Traversal(TraversalLimit::SourceBytes) => limited(BrowserLimitReason::Bytes),
+        }
+    }
+}
+
+/// The core tags explicit gestures (including expansion) ForegroundDirect.
+/// Visible/expanded interests and reconciliation timers are automatic work.
+pub(super) fn automatic(class: BrowserInterest) -> bool {
+    class != BrowserInterest::ForegroundDirect
+}
+
+pub(super) fn reachability_axis(axis: BrowserLimitReason, server_remaining: bool) -> bool {
+    matches!(
+        axis,
+        BrowserLimitReason::Requests | BrowserLimitReason::Entries | BrowserLimitReason::Bytes
+    ) || (axis == BrowserLimitReason::Deadline && server_remaining)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct AcquisitionPolicy {
     pub count: u32,
     pub interval: Duration,
-    pub backoff: Duration,
 }
 
 impl AcquisitionPolicy {
-    /// D3 numbers remain placeholders in BrowserPolicy. Pending is refusal,
-    /// never an unlimited budget or an invented default. WP-H2 owns activation.
+    /// D3 numbers constrain automatic acquisition only. Explicit activation
+    /// remains available while the automatic policy is pending.
     pub fn from_browser(policy: &BrowserPolicy) -> Option<Self> {
         let (PolicyValue::Decided(scheduler), PolicyValue::Decided(calibration)) =
             (&policy.scheduler, &policy.calibration)
@@ -83,22 +132,33 @@ impl AcquisitionPolicy {
             return None;
         };
         (scheduler.credential_acquisitions_per_binding > 0
-            && !scheduler.rate_interval.is_zero()
-            && !calibration.backoff_max.is_zero())
-        .then_some(Self {
-            count: scheduler.credential_acquisitions_per_binding,
-            interval: scheduler.rate_interval,
-            backoff: calibration.backoff_max,
-        })
+            && scheduler.rate_interval.as_millis() > 0
+            && calibration.backoff_max.as_millis() > 0)
+            .then_some(Self {
+                count: scheduler.credential_acquisitions_per_binding,
+                interval: scheduler.rate_interval,
+            })
     }
 }
 
-#[derive(Default)]
 struct Acquisitions {
-    window: Option<Tick>,
-    count: u32,
+    next_automatic: Option<Tick>,
     retry_after: Option<Tick>,
+    consecutive_failures: u32,
     paused: Option<BrowserFailure>,
+    failure_epoch: Option<u64>,
+}
+
+impl Default for Acquisitions {
+    fn default() -> Self {
+        Self {
+            next_automatic: None,
+            retry_after: None,
+            consecutive_failures: 0,
+            paused: None,
+            failure_epoch: Some(0),
+        }
+    }
 }
 
 /// One original Binding, shared by all of its directory Drivers/Windows.
@@ -106,6 +166,8 @@ struct Acquisitions {
 pub(crate) struct BindingBudget {
     pub(super) binding: BindingRevision,
     policy: Option<AcquisitionPolicy>,
+    backoff_max: Duration,
+    permission_recheck: Option<Duration>,
     state: Mutex<Acquisitions>,
 }
 
@@ -119,53 +181,105 @@ impl BindingBudget {
     ) -> Self {
         Self {
             binding,
-            policy: Some(AcquisitionPolicy {
-                count,
-                interval,
-                backoff,
-            }),
+            policy: Some(AcquisitionPolicy { count, interval }),
+            backoff_max: backoff,
+            permission_recheck: Some(interval),
             state: Mutex::default(),
         }
     }
 
     pub fn from_browser(binding: BindingRevision, policy: &BrowserPolicy) -> Self {
+        let calibration = match &policy.calibration {
+            PolicyValue::Decided(value) => Some(value),
+            PolicyValue::PendingD8 => None,
+        };
         Self {
             binding,
             policy: AcquisitionPolicy::from_browser(policy),
+            // A finite failure cooldown, not a D3 polling cadence or automatic
+            // acquisition allowance. Pending explicit work uses the existing
+            // discovery retry-window ceiling until a calibration policy exists.
+            backoff_max: calibration
+                .filter(|value| value.backoff_max.as_millis() > 0)
+                .map_or(HDFS_DISCOVERY_CEILINGS.wall, |value| value.backoff_max),
+            permission_recheck: calibration
+                .filter(|value| value.permission_recheck_interval.as_millis() > 0)
+                .map(|value| value.permission_recheck_interval),
             state: Mutex::default(),
         }
     }
 
-    pub(super) fn admit(&self, now: Tick) -> Result<(), BrowserFailure> {
-        let policy = self
-            .policy
-            .ok_or_else(|| limited(BrowserLimitReason::Authorization))?;
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| failure(BrowserErrorCode::Protocol))?;
+    fn check(
+        &self,
+        state: &Acquisitions,
+        now: Tick,
+        class: BrowserInterest,
+    ) -> Result<(), BrowserFailure> {
         if let Some(failure) = &state.paused {
             return Err(failure.clone());
         }
         if state.retry_after.is_some_and(|until| now < until) {
             return Err(failure(BrowserErrorCode::EndpointUnavailable));
         }
-        let interval = millis(policy.interval)?;
-        if state
-            .window
-            .is_none_or(|start| now.0.saturating_sub(start.0) >= interval)
+        if automatic(class)
+            && (self.policy.is_none() || state.next_automatic.is_some_and(|next| now < next))
         {
-            state.window = Some(now);
-            state.count = 0;
-        }
-        if state.count >= policy.count {
             return Err(limited(BrowserLimitReason::Authorization));
         }
-        state.count += 1;
         Ok(())
     }
 
+    /// Pure preflight BEFORE a channel wait; no acquisition debit or reservation.
+    pub(super) fn preflight(
+        &self,
+        now: Tick,
+        class: BrowserInterest,
+    ) -> Result<(), BrowserFailure> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| failure(BrowserErrorCode::Protocol))?;
+        self.check(&state, now, class)
+    }
+
+    pub(super) fn admit(&self, now: Tick, class: BrowserInterest) -> Result<(), BrowserFailure> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| failure(BrowserErrorCode::Protocol))?;
+        self.check(&state, now, class)?;
+        if automatic(class) {
+            let policy = self
+                .policy
+                .ok_or_else(|| limited(BrowserLimitReason::Authorization))?;
+            // A constant-space, no-burst rate: at most count in ANY half-open
+            // interval, including across fixed-window boundaries. No token
+            // refill can admit two adjacent bursts; explicit gestures use none.
+            let spacing = millis(policy.interval)?.div_ceil(u64::from(policy.count));
+            state.next_automatic = Some(add(now, Duration::from_millis(spacing))?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn permission_retry_after(&self, now: Tick) -> Option<Tick> {
+        self.permission_recheck
+            .map(|interval| add(now, interval).unwrap_or(Tick(u64::MAX)))
+    }
+
     pub(super) fn failed(&self, error: &BrowserFailure, now: Tick) {
+        let mut entropy = [0; 8];
+        if error.code == BrowserErrorCode::EndpointUnavailable
+            && getrandom::fill(&mut entropy).is_err()
+        {
+            if let Ok(mut state) = self.state.lock() {
+                state.paused = Some(failure(BrowserErrorCode::Protocol));
+            }
+            return;
+        }
+        self.failed_with_sample(error, now, u64::from_ne_bytes(entropy));
+    }
+
+    pub(super) fn failed_with_sample(&self, error: &BrowserFailure, now: Tick, sample: u64) {
         if let Ok(mut state) = self.state.lock() {
             match error.code {
                 BrowserErrorCode::Unauthorized
@@ -174,11 +288,43 @@ impl BindingBudget {
                     state.paused = Some(error.clone());
                 }
                 BrowserErrorCode::EndpointUnavailable => {
+                    state.failure_epoch =
+                        state.failure_epoch.and_then(|epoch| epoch.checked_add(1));
+                    let maximum = millis(self.backoff_max).unwrap_or(u64::MAX).max(1);
+                    let exponent = state.consecutive_failures.min(5);
+                    let cap = maximum
+                        .div_ceil(32)
+                        .saturating_mul(1 << exponent)
+                        .min(maximum);
+                    let low = cap.div_ceil(2);
+                    let delay = low + sample % (cap - low + 1);
                     state.retry_after =
-                        self.policy.and_then(|policy| add(now, policy.backoff).ok());
+                        Some(add(now, Duration::from_millis(delay)).unwrap_or(Tick(u64::MAX)));
+                    state.consecutive_failures = state.consecutive_failures.saturating_add(1);
                 }
                 _ => {}
             }
+        }
+    }
+
+    pub(super) fn recovery_epoch(&self) -> Result<Option<u64>, BrowserFailure> {
+        Ok(self
+            .state
+            .lock()
+            .map_err(|_| failure(BrowserErrorCode::Protocol))?
+            .failure_epoch)
+    }
+
+    pub(super) fn succeeded(&self, observed_epoch: Option<u64>) {
+        // A delayed finish of an older successful traversal cannot erase
+        // another directory's newer network failure. Exhaustion fails shut.
+        if let Ok(mut state) = self.state.lock()
+            && observed_epoch.is_some()
+            && observed_epoch == state.failure_epoch
+        {
+            state.consecutive_failures = 0;
+            state.retry_after = None;
+            // Never clear a hard authentication/revocation pause here.
         }
     }
 }
