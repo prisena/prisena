@@ -107,8 +107,12 @@ fn descriptor(i: &DeltaInspection, section: StateSection, entry: u32) -> PageDes
 }
 /// The File page's way to its declared values: a short action label, since
 /// the page title already names the file (D22).
+/// A file's declared-values page, which lists every partition value and tag.
+pub(super) fn file_fields_descriptor(i: &DeltaInspection, file: u32) -> PageDescriptor {
+    descriptor(i, StateSection::FileFields, file)
+}
 pub(super) fn file_fields_link(i: &DeltaInspection, file: u32) -> Value {
-    let d = descriptor(i, StateSection::FileFields, file);
+    let d = file_fields_descriptor(i, file);
     Value::icon_link(
         "Declared values",
         LinkTarget::DeferredPage { page: Box::new(d) },

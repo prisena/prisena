@@ -49,31 +49,10 @@ pub(super) fn install(
 ) -> Result<CaptureReservation, AdapterFailure> {
     let admitted = row_live && rows.admitted();
     let first = document.pages.first().ok_or_else(failure)?;
-    let columns = if admitted {
-        inspection
-            .metadata
-            .schema
-            .nodes
-            .len()
-            .checked_sub(1)
-            .ok_or_else(failure)?
-    } else {
-        0
-    };
-    let names = if admitted {
-        inspection
-            .metadata
-            .schema
-            .nodes
-            .iter()
-            .skip(1)
-            .try_fold(0usize, |n, node| n.checked_add(node.name.len()))
-            .ok_or_else(failure)?
-    } else {
-        0
-    };
-    // The Rows block names the columns its read carries: the table's
-    // top-level fields, as Parquet's names a file's (D23).
+    // The Query table's columns and the Rows block's are the table's
+    // top-level fields, as the SDK's top-level rule names a flat schema's;
+    // the leaf's synthetic root and any nested node are not columns (D27,
+    // D23).
     let top_level = || {
         inspection
             .metadata
@@ -81,6 +60,14 @@ pub(super) fn install(
             .nodes
             .iter()
             .filter(|node| node.parent == Some(0))
+    };
+    let columns = if admitted { top_level().count() } else { 0 };
+    let names = if admitted {
+        top_level()
+            .try_fold(0usize, |n, node| n.checked_add(node.name.len()))
+            .ok_or_else(failure)?
+    } else {
+        0
     };
     let hint_bytes = if admitted {
         columns_hint_bytes(top_level().map(|node| node.name.as_str())).ok_or_else(failure)?
@@ -170,7 +157,7 @@ pub(super) fn install(
             .query_columns
             .try_reserve_exact(columns)
             .map_err(|_| failure())?;
-        for node in inspection.metadata.schema.nodes.iter().skip(1) {
+        for node in top_level() {
             overview.query_columns.push(node.name.clone());
         }
         overview

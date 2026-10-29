@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 merged ([#899](https://github.com/prisena/prisena/pull/899)), S7d merged ([#901](https://github.com/prisena/prisena/pull/901)), S7e merged ([#903](https://github.com/prisena/prisena/pull/903)), S7f Delta merged ([#905](https://github.com/prisena/prisena/pull/905)), S7f Paimon merged ([#907](https://github.com/prisena/prisena/pull/907)); S7f Hudi implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 merged ([#899](https://github.com/prisena/prisena/pull/899)), S7d merged ([#901](https://github.com/prisena/prisena/pull/901)), S7e merged ([#903](https://github.com/prisena/prisena/pull/903)), S7f Delta merged ([#905](https://github.com/prisena/prisena/pull/905)), S7f Paimon merged ([#907](https://github.com/prisena/prisena/pull/907)), S7f Hudi merged ([#908](https://github.com/prisena/prisena/pull/908)); S7g implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -824,3 +824,23 @@ every new allocation paid as its plugin's rules require.
   - The page-composition test now checks the Hudi recording too, so all
     three table recordings are held to Parquet's page grammar. S7f is
     complete.
+- 2026-10-29: S7f Hudi merged as #908. S7g implemented: Delta's schema and
+  statistics (D27).
+  - The schema starts at its top-level fields: the leaf's synthetic root
+    struct is neither listed nor counted. A top-level field has no parent
+    row and depth 1. A window's nested field still brings its struct as
+    context, and the Outline counts the declared nodes.
+  - `query_columns` and the landing Rows hint now share one source: the
+    table's top-level fields. That is what the SDK's top-level rule names
+    for a flat schema. The admitted row profile is flat, so the stated
+    columns are unchanged; a nested node is no longer stated as a column.
+    The Open has no Arrow schema at install, so it reads the schema's
+    top-level nodes.
+  - A File page lists the Add's declared column statistics, one row per
+    top-level column: declared minimum, maximum and null count, keyed by
+    physical name under column mapping. They are never summed (D2). The
+    file's partition values left the page for its declared-values page,
+    which its "Partition values" figure now opens; this keeps one deep
+    listing per page.
+  - A test reads statistics the leaf itself parsed from an Add. The
+    recording's Adds declare none, so its File page draws no table.

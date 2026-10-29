@@ -220,12 +220,19 @@ test("the recorded Delta schema types each field with its Data Type family", () 
   const schema = listed("schema");
   const tree = schema.blocks.find((block) => block.type === "treeTable");
   if (tree?.type !== "treeTable") throw new Error("Delta declares its schema as a tree");
+  // The schema starts at its top-level fields: the leaf's synthetic root
+  // struct is neither listed nor counted (D27).
   expect(tree.rows.map((row) => row.cells[2])).toEqual([
-    { kind: "type", value: "struct", family: "nested", layer: "logical" },
     { kind: "type", value: "long", family: "number", layer: "logical" },
     { kind: "type", value: "string", family: "text", layer: "logical" },
     { kind: "type", value: "string", family: "text", layer: "logical" },
   ]);
+  expect(tree.rows.every((row) => row.depth === 1 && row.parentId === undefined)).toBe(true);
+  expect(tree.total).toBe(3);
+  // The Outline counts the same fields, and the Query columns are the
+  // table's top-level fields.
+  expect(overview.document.outline.find((node) => node.pageId === "schema")?.count).toBe(3);
+  expect(overview.queryColumns).toEqual(["id", "label", "region"]);
 });
 
 test("real Delta Preview and shared Query read the two active files' forty rows", () => {
