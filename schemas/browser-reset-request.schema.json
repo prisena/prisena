@@ -5,13 +5,13 @@
     "BrowserLeaseId": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserResetId": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserResetReason": {
@@ -31,7 +31,7 @@
         "epoch": {
           "format": "uint64",
           "maximum": 9007199254740991,
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "lease": {
@@ -47,6 +47,7 @@
   },
   "properties": {
     "lastAppliedSequence": {
+      "description": "Zero means no view has yet been applied; all other sequences start at one.",
       "format": "uint64",
       "maximum": 9007199254740991,
       "minimum": 0,

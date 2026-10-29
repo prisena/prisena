@@ -38,7 +38,7 @@
             "viewEpoch": {
               "format": "uint64",
               "maximum": 9007199254740991,
-              "minimum": 0,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -54,19 +54,19 @@
     "BrowserLeaseId": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserProjectionAnchor": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserViewCursor": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserViewRef": {
@@ -76,7 +76,7 @@
         "epoch": {
           "format": "uint64",
           "maximum": 9007199254740991,
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "lease": {

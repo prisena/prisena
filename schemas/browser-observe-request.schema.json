@@ -57,9 +57,10 @@
           "additionalProperties": false,
           "properties": {
             "directoryBindingEpoch": {
+              "description": "Echo the Entry's optional child binding. None remains expressible but validation refuses navigation; native never invents a binding.",
               "format": "uint64",
               "maximum": 9007199254740991,
-              "minimum": 0,
+              "minimum": 1,
               "type": "integer"
             },
             "displayId": {
@@ -77,7 +78,6 @@
             }
           },
           "required": [
-            "directoryBindingEpoch",
             "displayId",
             "kind",
             "view"
@@ -89,7 +89,7 @@
     "BrowserDisplayId": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserFreshnessDemand": {
@@ -113,7 +113,7 @@
     "BrowserLeaseId": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserPins": {
@@ -150,7 +150,7 @@
     "BrowserProjectionAnchor": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserQuery": {
@@ -190,7 +190,7 @@
             "viewEpoch": {
               "format": "uint64",
               "maximum": 9007199254740991,
-              "minimum": 0,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -220,7 +220,7 @@
             "viewEpoch": {
               "format": "uint64",
               "maximum": 9007199254740991,
-              "minimum": 0,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -237,7 +237,7 @@
     "BrowserRootId": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$",
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
       "type": "string"
     },
     "BrowserSort": {
@@ -255,7 +255,7 @@
         "epoch": {
           "format": "uint64",
           "maximum": 9007199254740991,
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "lease": {

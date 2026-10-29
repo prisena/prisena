@@ -1,4 +1,4 @@
-//! Bounded projection protocol; proposed ADR-0235, complete design §§4, 6–9, 14.
+//! Bounded projection protocol; accepted ADR-0235, complete design §§4, 6–9, 14.
 //!
 //! These are structural wire ceilings, NOT chosen BrowserPolicy values or D8
 //! acceptance targets. Runtime policy must fit inside them and admit encoded
@@ -7,11 +7,15 @@
 //! name native records within one owner/lease/query, never provider state.
 //! Native obtains the owner AND document generation from the calling context.
 //! Deserialization alone does not authorize a request or prove cross-fields.
+//! Generated validators cover OUTPUT roots only. Native calls each input
+//! root's `validate` before accepting it, then checks live authority/correlation.
+//! The receiving facade must bound encoded input before serde allocation.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub const BROWSER_WIRE_VERSION: u32 = 1;
+pub const MAX_BROWSER_SEQUENCE: u64 = (1 << 53) - 1;
 pub const MAX_BROWSER_REFERENCE_BYTES: usize = 128;
 pub const MAX_BROWSER_RAW_NAME_BYTES: usize = 4_096;
 pub const MAX_BROWSER_RAW_NAME_HEX_CHARS: usize = 2 * MAX_BROWSER_RAW_NAME_BYTES;
@@ -23,14 +27,32 @@ pub const MAX_BROWSER_PIN_INTENTS: usize = 500;
 pub const MAX_BROWSER_CANDIDATES: usize = 64;
 pub const MAX_BROWSER_EVENT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_BROWSER_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
-const REFERENCE_PATTERN: &str = "^[A-Za-z0-9_-]+$";
-const HEX_PATTERN: &str = "^(?:[0-9a-f]{2})+$";
+// JSON Schema uses ECMAScript regexes, where $ alone also matches before a
+// final newline. The final assertion makes the byte alphabet exact.
+const REFERENCE_PATTERN: &str = r"^[A-Za-z0-9_-]+$(?![\s\S])";
+const HEX_PATTERN: &str = r"^(?:[0-9a-f]{2})+$(?![\s\S])";
 
 macro_rules! reference {
     ($name:ident) => {
         #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
         #[serde(transparent)]
         pub struct $name(pub String);
+
+        impl $name {
+            pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+                if self.0.is_empty()
+                    || self.0.len() > MAX_BROWSER_REFERENCE_BYTES
+                    || !self
+                        .0
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    Err(BrowserCommandRefusal::InvalidRequest)
+                } else {
+                    Ok(())
+                }
+            }
+        }
 
         // schemars 0.8 ignores field validation on a transparent newtype.
         // Define its scalar schema explicitly so every use retains the bound.
@@ -69,6 +91,7 @@ reference!(BrowserResetId);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserViewRef {
     pub lease: BrowserLeaseId,
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub epoch: u64,
 }
 
@@ -175,8 +198,12 @@ pub struct BrowserEntry {
     pub name: BrowserName,
     pub facet: BrowserFacet,
     pub kind: BrowserEntryKind,
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub observation_generation: u64,
+    /// Some only when native has retained a navigable child-directory binding.
+    /// None is unresolved/non-navigable; it is not a zero or a parent epoch.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub directory_binding_epoch: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
@@ -315,22 +342,43 @@ pub struct BrowserCoverage {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BrowserErrorCode {
+    /// New credential acquisition is unavailable/locked; await availability.
     CredentialUnavailable,
+    /// Authentication rejected (including KDC preauth/key version/principal);
+    /// pause authentication, with no automatic retry.
     Unauthorized,
+    /// Original Binding explicitly revoked; await authorized user activation.
     Revoked,
+    /// Generation expired; await a separately authorized fresh operation.
     Expired,
+    /// Authenticated scope access denied; only budgeted permission rechecks.
     PermissionDenied,
+    /// Connection, individual request or KDC exchange timeout/unavailability;
+    /// bounded backoff subject to the operation wall deadline and source policy.
     EndpointUnavailable,
+    /// Peer throttling; bounded backoff within the original operation budget.
     Throttled,
+    /// ONLY the finite operation's wall deadline exhausted; explicit retry as
+    /// a new operation. WP5/WP7 must remap the old remote_discovery.rs encoding:
+    /// an individual request/KDC timeout is EndpointUnavailable, not this code.
     OperationExpired,
+    /// Host key/certificate/trust changed or rejected; await explicit repair.
     TrustChanged,
+    /// Malformed/incoherent protocol; explicit retry, never a network loop.
     Protocol,
+    /// Finite capacity/work bound reached; await capacity or scope change.
     Limit,
+    /// Path/profile cannot be safely represented or admitted; terminal refusal.
     UnsupportedPath,
+    /// Confirmed absence at the observed scope; terminal for this operation.
     NotFound,
+    /// Explicit stop/owner release; terminal, with actual cleanup still owed.
     Cancelled,
+    /// Native enumeration continuation invalid; rebuild under source policy.
     ContinuationInvalid,
+    /// Hint/checkpoint continuity lost; rebuild the affected observation.
     FeedGap,
+    /// Ambiguous peer refusal, not proven absence; budgeted recheck only.
     UnknownCause,
 }
 
@@ -380,8 +428,10 @@ pub enum BrowserFreshnessState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BrowserLeaseAcquisition {
-    /// D2 undecided default; Status must disclose this mode.
+    /// Transitional S3 behavior until WP9 enables D2; Status discloses it.
     MountedRootGeneration,
+    /// D2 selects fresh acquisition for each finite S3 operation; HDFS also
+    /// requires fresh original-Binding NN credentials for every Slice.
     FreshPerOperation,
     NoCredential,
 }
@@ -389,8 +439,10 @@ pub enum BrowserLeaseAcquisition {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BrowserCalibrationMode {
-    /// D3 undecided default for HDFS.
+    /// HDFS stays here until WP-H2 passes native acceptance and owner values
+    /// exist for the per-Binding KDC budget and calibration cadence.
     ExplicitAndManualOnly,
+    /// D3's selected HDFS behavior, gated by those implementation/acceptance steps.
     BudgetedWhileActivated,
 }
 
@@ -470,7 +522,11 @@ pub enum BrowserDirectoryRef {
         /// Parent view that retained this entry; not a transferable grant.
         view: BrowserViewRef,
         display_id: BrowserDisplayId,
-        directory_binding_epoch: u64,
+        /// Echo the Entry's optional child binding. None remains expressible
+        /// but validation refuses navigation; native never invents a binding.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
+        directory_binding_epoch: Option<u64>,
     },
 }
 
@@ -527,12 +583,14 @@ pub struct BrowserQuery {
 pub enum BrowserRangeSelection {
     #[serde(rename_all = "camelCase")]
     OrderedKeys {
+        #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
         view_epoch: u64,
         anchor: BrowserProjectionAnchor,
         focus: BrowserProjectionAnchor,
     },
     #[serde(rename_all = "camelCase")]
     ResidentRows {
+        #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
         view_epoch: u64,
         first: BrowserDisplayId,
         last: BrowserDisplayId,
@@ -568,6 +626,7 @@ pub enum BrowserOpenSelection {
     SameObservedObject {
         view: BrowserViewRef,
         display_id: BrowserDisplayId,
+        #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
         observation_generation: u64,
     },
 }
@@ -575,7 +634,7 @@ pub enum BrowserOpenSelection {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserObserveRequest {
-    #[schemars(range(min = 1))]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub request_sequence: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub existing: Option<BrowserViewRef>,
@@ -600,6 +659,7 @@ pub enum BrowserAdvanceIntent {
     },
     #[serde(rename_all = "camelCase")]
     AtAnchor {
+        #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
         view_epoch: u64,
         anchor: BrowserProjectionAnchor,
     },
@@ -608,7 +668,7 @@ pub enum BrowserAdvanceIntent {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserAdvanceRequest {
-    #[schemars(range(min = 1))]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub request_sequence: u64,
     pub view: BrowserViewRef,
     pub intent: BrowserAdvanceIntent,
@@ -617,7 +677,7 @@ pub struct BrowserAdvanceRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserReleaseRequest {
-    #[schemars(range(min = 1))]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub request_sequence: u64,
     pub view: BrowserViewRef,
 }
@@ -625,9 +685,10 @@ pub struct BrowserReleaseRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserAckRequest {
-    #[schemars(range(min = 1))]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub request_sequence: u64,
     pub view: BrowserViewRef,
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub sequence: u64,
 }
 
@@ -644,9 +705,11 @@ pub enum BrowserResetReason {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserResetRequest {
-    #[schemars(range(min = 1))]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub request_sequence: u64,
     pub view: BrowserViewRef,
+    /// Zero means no view has yet been applied; all other sequences start at one.
+    #[schemars(range(max = "MAX_BROWSER_SEQUENCE"))]
     pub last_applied_sequence: u64,
     pub reason: BrowserResetReason,
     /// Echo a native ResetRequired latch when one was delivered; a gap can
@@ -659,6 +722,7 @@ pub struct BrowserResetRequest {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum BrowserCommandRefusal {
     RetryWindowExpired,
+    SequenceExhausted,
     OwnerEpochGone,
     PayloadConflict,
     #[serde(rename_all = "camelCase")]
@@ -731,6 +795,31 @@ pub struct BrowserViewStatus {
     pub coverage: BrowserCoverage,
     pub freshness: BrowserFreshness,
     pub navigation: BrowserNavigation,
+}
+
+/// Identity of committed projection content, distinct from the event stream's
+/// last sequence (which also includes Status and uncommitted snapshot chunks).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserViewVersion {
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
+    pub epoch: u64,
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
+    pub sequence: u64,
+}
+
+/// A standalone Status describes exactly the committed content named here.
+/// During a segmented snapshot it may update only the old retained view, even
+/// if a reset has begun a new event epoch. It cannot mutate staged snapshot
+/// status. None is allowed only before any view has committed. End atomically
+/// replaces content and status; later Status must name End (or a later Patch)
+/// and have a later event sequence. A delayed old-view Status is refused.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserStatus {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub committed_view: Option<BrowserViewVersion>,
+    pub state: BrowserViewStatus,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -808,7 +897,7 @@ pub struct BrowserResetRequired {
 pub enum BrowserEventBody {
     Snapshot { snapshot: BrowserSnapshot },
     Patch { patch: BrowserPatch },
-    Status { status: BrowserViewStatus },
+    Status { status: BrowserStatus },
     ResetRequired { reset: BrowserResetRequired },
 }
 
@@ -820,7 +909,543 @@ pub enum BrowserEventBody {
 pub struct BrowserEvent {
     pub lease: BrowserLeaseId,
     pub epoch: u64,
-    #[schemars(range(min = 1))]
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub sequence: u64,
     pub body: BrowserEventBody,
+}
+
+fn validate_integer(value: u64, allow_zero: bool) -> Result<(), BrowserCommandRefusal> {
+    if value > MAX_BROWSER_SEQUENCE || (!allow_zero && value == 0) {
+        Err(BrowserCommandRefusal::InvalidRequest)
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_request_sequence(value: u64) -> Result<(), BrowserCommandRefusal> {
+    if value > MAX_BROWSER_SEQUENCE {
+        Err(BrowserCommandRefusal::SequenceExhausted)
+    } else {
+        validate_integer(value, false)
+    }
+}
+
+impl BrowserViewRef {
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        self.lease.validate()?;
+        validate_integer(self.epoch, false)
+    }
+}
+
+impl BrowserDirectoryRef {
+    fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        if let Self::Entry {
+            view,
+            display_id,
+            directory_binding_epoch,
+        } = self
+        {
+            view.validate()?;
+            display_id.validate()?;
+            // Absent in the Entry and request alike means not yet navigable.
+            // Never replace missing evidence with an implicit current binding.
+            let epoch =
+                directory_binding_epoch.ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
+            validate_integer(epoch, false)?;
+        }
+        Ok(())
+    }
+}
+
+impl BrowserPins {
+    fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        if self.selected.len() > MAX_BROWSER_PIN_INTENTS
+            || self.expanded.len() > MAX_BROWSER_PIN_INTENTS
+        {
+            return Err(BrowserCommandRefusal::PinLimit);
+        }
+        if let Some(focus) = &self.focus {
+            focus.validate()?;
+        }
+        for id in self.selected.iter().chain(&self.expanded) {
+            id.validate()?;
+        }
+        match &self.range {
+            Some(BrowserRangeSelection::OrderedKeys {
+                view_epoch,
+                anchor,
+                focus,
+            }) => {
+                validate_integer(*view_epoch, false)?;
+                anchor.validate()?;
+                focus.validate()?;
+            }
+            Some(BrowserRangeSelection::ResidentRows {
+                view_epoch,
+                first,
+                last,
+            }) => {
+                validate_integer(*view_epoch, false)?;
+                first.validate()?;
+                last.validate()?;
+            }
+            None => {}
+        }
+        Ok(())
+    }
+}
+
+impl BrowserObserveRequest {
+    /// Bounded input and shape only; accepting a lease still needs the native
+    /// owner/document, Root, binding, query, resource and live-reference gates.
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        validate_request_sequence(self.request_sequence)?;
+        self.root.validate()?;
+        self.directory.validate()?;
+        self.pins.validate()?;
+        if !(1..=MAX_BROWSER_EVENT_ROWS).contains(&(self.window_rows as usize))
+            || self
+                .query
+                .name_filter
+                .as_ref()
+                .is_some_and(|text| text.len() > MAX_BROWSER_TEXT_BYTES)
+        {
+            return Err(BrowserCommandRefusal::InvalidRequest);
+        }
+        let pins = &self.pins;
+        match (&self.existing, &self.directory) {
+            (None, BrowserDirectoryRef::ExistingObservation) => {
+                Err(BrowserCommandRefusal::InvalidRequest)
+            }
+            (None, _)
+                if pins.focus.is_some()
+                    || !pins.selected.is_empty()
+                    || !pins.expanded.is_empty()
+                    || pins.range.is_some() =>
+            {
+                Err(BrowserCommandRefusal::InvalidRequest)
+            }
+            (None, _) => Ok(()),
+            (Some(view), BrowserDirectoryRef::ExistingObservation) => {
+                view.validate()?;
+                let range_epoch = match &pins.range {
+                    Some(
+                        BrowserRangeSelection::OrderedKeys { view_epoch, .. }
+                        | BrowserRangeSelection::ResidentRows { view_epoch, .. },
+                    ) => Some(*view_epoch),
+                    None => None,
+                };
+                if range_epoch.is_some_and(|epoch| epoch != view.epoch) {
+                    Err(BrowserCommandRefusal::StaleViewEpoch)
+                } else {
+                    Ok(())
+                }
+            }
+            (Some(_), _) => Err(BrowserCommandRefusal::InvalidRequest),
+        }
+    }
+}
+
+impl BrowserAdvanceRequest {
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        validate_request_sequence(self.request_sequence)?;
+        self.view.validate()?;
+        match &self.intent {
+            BrowserAdvanceIntent::Next { cursor } => cursor.validate(),
+            BrowserAdvanceIntent::AtAnchor { view_epoch, anchor } => {
+                validate_integer(*view_epoch, false)?;
+                anchor.validate()?;
+                if *view_epoch != self.view.epoch {
+                    Err(BrowserCommandRefusal::StaleViewEpoch)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+impl BrowserReleaseRequest {
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        validate_request_sequence(self.request_sequence)?;
+        self.view.validate()
+    }
+}
+
+impl BrowserAckRequest {
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        validate_request_sequence(self.request_sequence)?;
+        self.view.validate()?;
+        validate_integer(self.sequence, false)
+    }
+}
+
+impl BrowserResetRequest {
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        validate_request_sequence(self.request_sequence)?;
+        self.view.validate()?;
+        validate_integer(self.last_applied_sequence, true)?;
+        if let Some(reset_id) = &self.reset_id {
+            reset_id.validate()?;
+        }
+        Ok(())
+    }
+}
+
+impl BrowserOpenSelection {
+    pub fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        let (view, display_id) = match self {
+            Self::CurrentNameBinding { view, display_id } => (view, display_id),
+            Self::SameObservedObject {
+                view,
+                display_id,
+                observation_generation,
+            } => {
+                validate_integer(*observation_generation, false)?;
+                (view, display_id)
+            }
+        };
+        view.validate()?;
+        display_id.validate()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view() -> BrowserViewRef {
+        BrowserViewRef {
+            lease: BrowserLeaseId("lease_1".into()),
+            epoch: 1,
+        }
+    }
+
+    fn observe() -> BrowserObserveRequest {
+        BrowserObserveRequest {
+            request_sequence: 1,
+            existing: Some(view()),
+            root: BrowserRootId("root-1".into()),
+            directory: BrowserDirectoryRef::ExistingObservation,
+            interest: BrowserInterest::VisibleDirectory,
+            activation: BrowserActivationIntent::PreserveActivation,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            freshness: BrowserFreshnessDemand::CachedAllowed,
+            window_rows: 50,
+            pins: BrowserPins {
+                focus: None,
+                selected: vec![],
+                expanded: vec![],
+                range: None,
+            },
+        }
+    }
+
+    #[test]
+    fn references_enforce_the_schema_ascii_alphabet_and_byte_ceiling() {
+        assert!(BrowserRootId("A_z-09".into()).validate().is_ok());
+        assert!(
+            BrowserRootId("a".repeat(MAX_BROWSER_REFERENCE_BYTES))
+                .validate()
+                .is_ok()
+        );
+        for name in [
+            String::new(),
+            "中".into(),
+            "a/b".into(),
+            "a\n".into(),
+            "a".repeat(MAX_BROWSER_REFERENCE_BYTES + 1),
+        ] {
+            assert!(BrowserRootId(name.clone()).validate().is_err());
+            assert!(BrowserLeaseId(name.clone()).validate().is_err());
+            assert!(BrowserDisplayId(name.clone()).validate().is_err());
+            assert!(BrowserViewCursor(name.clone()).validate().is_err());
+            assert!(BrowserProjectionAnchor(name.clone()).validate().is_err());
+            assert!(BrowserResetId(name.clone()).validate().is_err());
+            assert!(BrowserSnapshotId(name).validate().is_err());
+        }
+    }
+
+    #[test]
+    fn observe_checks_window_pins_and_utf8_bytes_before_acceptance() {
+        let mut request = observe();
+        assert!(request.validate().is_ok());
+        for rows in [0, MAX_BROWSER_EVENT_ROWS as u32 + 1] {
+            request.window_rows = rows;
+            assert!(request.validate().is_err());
+        }
+        request.window_rows = MAX_BROWSER_EVENT_ROWS as u32;
+        request.query.name_filter = Some("x".repeat(MAX_BROWSER_TEXT_BYTES));
+        request.pins.selected = vec![BrowserDisplayId("entry".into()); MAX_BROWSER_PIN_INTENTS];
+        assert!(request.validate().is_ok());
+        request.query.name_filter = Some("中".repeat(MAX_BROWSER_TEXT_BYTES / 3 + 1));
+        assert!(request.validate().is_err());
+        request.query.name_filter = None;
+        request.pins.selected.push(BrowserDisplayId("extra".into()));
+        assert_eq!(request.validate(), Err(BrowserCommandRefusal::PinLimit));
+        request.pins.selected.clear();
+        request.pins.expanded = vec![BrowserDisplayId("entry".into()); MAX_BROWSER_PIN_INTENTS + 1];
+        assert_eq!(request.validate(), Err(BrowserCommandRefusal::PinLimit));
+        request.pins.expanded.clear();
+        request.pins.focus = Some(BrowserDisplayId("invalid/path".into()));
+        assert!(request.validate().is_err());
+    }
+
+    #[test]
+    fn every_control_input_rejects_zero_and_unsafe_request_sequences() {
+        for sequence in [0, MAX_BROWSER_SEQUENCE + 1] {
+            let mut request = observe();
+            request.request_sequence = sequence;
+            assert!(request.validate().is_err());
+            assert!(
+                BrowserAdvanceRequest {
+                    request_sequence: sequence,
+                    view: view(),
+                    intent: BrowserAdvanceIntent::Next {
+                        cursor: BrowserViewCursor("cursor".into())
+                    }
+                }
+                .validate()
+                .is_err()
+            );
+            assert!(
+                BrowserReleaseRequest {
+                    request_sequence: sequence,
+                    view: view()
+                }
+                .validate()
+                .is_err()
+            );
+            assert!(
+                BrowserAckRequest {
+                    request_sequence: sequence,
+                    view: view(),
+                    sequence: 1
+                }
+                .validate()
+                .is_err()
+            );
+            assert!(
+                BrowserResetRequest {
+                    request_sequence: sequence,
+                    view: view(),
+                    last_applied_sequence: 0,
+                    reason: BrowserResetReason::SequenceGap,
+                    reset_id: None
+                }
+                .validate()
+                .is_err()
+            );
+        }
+        let mut request = observe();
+        request.request_sequence = MAX_BROWSER_SEQUENCE;
+        assert!(request.validate().is_ok());
+        request.request_sequence += 1;
+        assert_eq!(
+            request.validate(),
+            Err(BrowserCommandRefusal::SequenceExhausted)
+        );
+    }
+
+    #[test]
+    fn every_input_root_accepts_its_boundary_valid_values() {
+        let view = BrowserViewRef {
+            lease: BrowserLeaseId("a".repeat(MAX_BROWSER_REFERENCE_BYTES)),
+            epoch: MAX_BROWSER_SEQUENCE,
+        };
+        let id = BrowserDisplayId("b".repeat(MAX_BROWSER_REFERENCE_BYTES));
+        let mut observe = observe();
+        observe.request_sequence = MAX_BROWSER_SEQUENCE;
+        observe.existing = Some(view.clone());
+        assert!(observe.validate().is_ok());
+        for intent in [
+            BrowserAdvanceIntent::Next {
+                cursor: BrowserViewCursor("c".repeat(MAX_BROWSER_REFERENCE_BYTES)),
+            },
+            BrowserAdvanceIntent::AtAnchor {
+                view_epoch: MAX_BROWSER_SEQUENCE,
+                anchor: BrowserProjectionAnchor("d".repeat(MAX_BROWSER_REFERENCE_BYTES)),
+            },
+        ] {
+            assert!(
+                BrowserAdvanceRequest {
+                    request_sequence: MAX_BROWSER_SEQUENCE,
+                    view: view.clone(),
+                    intent
+                }
+                .validate()
+                .is_ok()
+            );
+        }
+        assert!(
+            BrowserReleaseRequest {
+                request_sequence: MAX_BROWSER_SEQUENCE,
+                view: view.clone()
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            BrowserAckRequest {
+                request_sequence: MAX_BROWSER_SEQUENCE,
+                view: view.clone(),
+                sequence: MAX_BROWSER_SEQUENCE
+            }
+            .validate()
+            .is_ok()
+        );
+        for sequence in [0, MAX_BROWSER_SEQUENCE] {
+            assert!(
+                BrowserResetRequest {
+                    request_sequence: MAX_BROWSER_SEQUENCE,
+                    view: view.clone(),
+                    last_applied_sequence: sequence,
+                    reason: BrowserResetReason::SequenceGap,
+                    reset_id: Some(BrowserResetId("e".repeat(MAX_BROWSER_REFERENCE_BYTES)))
+                }
+                .validate()
+                .is_ok()
+            );
+        }
+        assert!(
+            BrowserOpenSelection::CurrentNameBinding {
+                view: view.clone(),
+                display_id: id.clone()
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            BrowserOpenSelection::SameObservedObject {
+                view,
+                display_id: id,
+                observation_generation: MAX_BROWSER_SEQUENCE
+            }
+            .validate()
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn input_roots_validate_nested_references_and_sequences() {
+        let bad_view = BrowserViewRef {
+            lease: BrowserLeaseId("bad/path".into()),
+            epoch: 1,
+        };
+        assert!(
+            BrowserReleaseRequest {
+                request_sequence: 1,
+                view: bad_view.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            BrowserAckRequest {
+                request_sequence: 1,
+                view: view(),
+                sequence: 0
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            BrowserAckRequest {
+                request_sequence: 1,
+                view: view(),
+                sequence: MAX_BROWSER_SEQUENCE + 1
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            BrowserAdvanceRequest {
+                request_sequence: 1,
+                view: view(),
+                intent: BrowserAdvanceIntent::Next {
+                    cursor: BrowserViewCursor("bad/path".into())
+                }
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            BrowserAdvanceRequest {
+                request_sequence: 1,
+                view: view(),
+                intent: BrowserAdvanceIntent::AtAnchor {
+                    view_epoch: 1,
+                    anchor: BrowserProjectionAnchor("bad/path".into())
+                }
+            }
+            .validate()
+            .is_err()
+        );
+        let mut reset = BrowserResetRequest {
+            request_sequence: 1,
+            view: view(),
+            last_applied_sequence: 0,
+            reason: BrowserResetReason::SequenceGap,
+            reset_id: Some(BrowserResetId("reset".into())),
+        };
+        assert!(reset.validate().is_ok());
+        reset.last_applied_sequence = MAX_BROWSER_SEQUENCE + 1;
+        assert!(reset.validate().is_err());
+        reset.last_applied_sequence = 0;
+        reset.reset_id = Some(BrowserResetId("bad/path".into()));
+        assert!(reset.validate().is_err());
+        assert!(
+            BrowserOpenSelection::CurrentNameBinding {
+                view: bad_view,
+                display_id: BrowserDisplayId("entry".into())
+            }
+            .validate()
+            .is_err()
+        );
+        for generation in [0, MAX_BROWSER_SEQUENCE + 1] {
+            assert!(
+                BrowserOpenSelection::SameObservedObject {
+                    view: view(),
+                    display_id: BrowserDisplayId("entry".into()),
+                    observation_generation: generation
+                }
+                .validate()
+                .is_err()
+            );
+        }
+        assert!(
+            BrowserOpenSelection::CurrentNameBinding {
+                view: view(),
+                display_id: BrowserDisplayId("bad/path".into())
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn absent_directory_binding_cannot_become_implicit_navigation() {
+        let mut request = observe();
+        request.existing = None;
+        request.directory = BrowserDirectoryRef::Entry {
+            view: view(),
+            display_id: BrowserDisplayId("entry".into()),
+            directory_binding_epoch: None,
+        };
+        assert_eq!(
+            request.validate(),
+            Err(BrowserCommandRefusal::StaleDirectoryBinding)
+        );
+        if let BrowserDirectoryRef::Entry {
+            directory_binding_epoch,
+            ..
+        } = &mut request.directory
+        {
+            *directory_binding_epoch = Some(1);
+        }
+        assert!(request.validate().is_ok());
+    }
 }

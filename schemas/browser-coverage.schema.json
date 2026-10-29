@@ -213,7 +213,7 @@
           "description": "Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.",
           "maxLength": 8192,
           "minLength": 2,
-          "pattern": "^(?:[0-9a-f]{2})+$",
+          "pattern": "^(?:[0-9a-f]{2})+$(?![\\s\\S])",
           "type": "string"
         }
       },

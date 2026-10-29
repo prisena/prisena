@@ -18,27 +18,50 @@ The current `workspace_root.rs` owns Local directory streams and S3 listing
 tokens directly. Storage Browser's dependent work packages need one frozen
 contract before they implement observation, adapters and the frontend in
 parallel. A common page token would erase the differences between ordered
-S3/HDFS continuation, SFTP connection handles and FTP/Local streams. Ordinary
-protocol termination also cannot prove that a server omitted no entries.
+S3 continuation, HDFS traversal-owned cursors, SFTP connection handles and
+FTP/Local streams. Ordinary protocol termination also cannot prove that a server omitted no entries.
 
 ## Decision
 
-1. Freeze `workspace_browser/mod.rs` exports, `contract.rs`, `wire.rs` and
-   their `prisena-schemas` roots as one contract. After WP0 merges, changes
-   use the execution plan §5.2 CR process, with downstream impact and migration
+1. Freeze `workspace_browser/contract.rs`, `wire.rs` and their registered
+   `prisena-schemas` roots as one contract. The module lists in `mod.rs` and
+   `driver/mod.rs` are not frozen: wave-1 WPs append their own declarations,
+   and the coordinator merges those conflicts without a CR. After WP0 merges,
+   changes use the execution plan §5.2 CR process, with downstream impact and migration
    recorded by the contract owner. Generated files are regenerated together.
    This implementation contains types, traits and pure rules only; it
    installs no runtime, command, Driver or callable placeholder.
 2. Keep the native contract crate-private. `NamespaceDriver` statically
    selects a source-specific operation and continuation type; it is not a
-   dynamic plugin interface. `begin` creates state without I/O, `next` owns
-   bounded batches, and `finish` drains/settles even failures. Async futures
-   admit S3/HDFS networking; Local uses an owned blocking worker. An independent
+   dynamic plugin interface. `prepare(request, stop)` returns native-only
+   `Prepared<Grant>` with the obtained Generation, exact original intent,
+   reservations and preparation cost. Remote Grant is move-only, has no serde,
+   and either has no Debug or redacts secrets; Local can use `()`. S3 carries
+   its exact AccessLease/signing material under the selected acquisition mode,
+   HDFS fresh original-Binding NN service credentials, and SFTP/FTP approved
+   vault-static material. Preparation is on the Driver because protocol-specific
+   acquisition/material and reservation ownership must reach that same adapter;
+   a second authorizer trait would leave that handoff unspecified.
+   HDFS reserves an NN channel before starting the finite Slice clock, then
+   charges KDC acquisition and subsequent queueing to it. The pre-Slice channel
+   wait has a separate bounded deadline. The stop handle exists before either
+   stage; failed preparation joins or transfers still-paid work to quarantine.
+   `Prepared::into_operation` freezes Generation/deadlines without renewing time
+   and moves grant/reservations into `PreparedOperation`, consumed by `begin`.
+   `begin` creates state without I/O, `next` owns bounded batches, and `finish`
+   drains/settles even failures; begin cannot replace the Generation. Async
+   futures admit S3/HDFS networking; Local uses an owned blocking worker. An independent
    cloneable `StopHandle` can stop dispatch while `next` exclusively borrows
    protocol state. Body reads are absent. Continuations retain their source,
-   directory/query/capability and original resource ownership.
-3. Freeze multi-axis `SourceTraits` in a capability epoch. Client, server,
-   configuration/authorization and application qualification are separate;
+   directory/query/capability and original resource ownership. Neither prepare
+   nor next is cancel-safe: the core signals StopHandle and keeps polling the
+   future to completion/terminal steps before finish, rather than dropping a
+   future through timeout/select. Optional `ChangeHintSource`/subscription/control
+   expose bounded paid batches, overflow/RootChanged/checkpoint-loss reasons and
+   correlated flush completion. Flush does not prove caught-up or a source barrier.
+3. Freeze multi-axis `SourceTraits` for each directory/volume in a capability
+   epoch; `source_traits(directory)` preserves Local cross-volume lookup rules.
+   Client, server, configuration/authorization and application qualification are separate;
    Unknown, Unsupported and NotQualified remain distinct. Source order is
    separate from lookup semantics. HDFS uses signed-byte lexical order
    (`DFSUtilClient.compareBytes`, vendored Hadoop source lines 334–341), S3
@@ -50,6 +73,10 @@ protocol termination also cannot prove that a server omitted no entries.
    limits, deadline, Generation, capability/policy epochs and cleanup allowance.
    `admit_request` mints a non-cloneable DispatchTicket for each dispatch;
    `complete_request` consumes it and returns ObservedResult or RefusedResult;
+   an unregistered, consumed or mismatched ticket returns InvalidTicket.
+   Both dispatch and cleanup tickets carry authority-assigned unique identities.
+   The authority registry atomically checks every frozen fact and consumes each
+   ticket once; visible fields/non-Clone alone do not prove authenticity.
    `settle_operation` records real work and retained owners. HDFS attempts
    clamp to operation and Generation deadlines; S3 rejects revoked late
    results without retroactively invalidating dispatched work at natural
@@ -58,7 +85,11 @@ protocol termination also cannot prove that a server omitted no entries.
    read user data. Quarantine retains payment and permits until actual release,
    first pausing the affected Connection/endpoint at its limit.
 5. Resident identity is `(directory binding epoch, complete raw name, facet)`;
-   Unknown→File does not change it. S3 object/prefix facets remain distinct.
+   `ResidentKey::of` ignores kind, native object identity, size, mtime and ETag.
+   DirectoryBindingEpoch is process-global, strictly monotonic and never reused,
+   including across Roots/owners; exhaustion refuses new bindings instead of
+   wrapping. Unknown→File does not change the ResidentKey. S3 object/prefix
+   facets remain distinct.
    Identity is stable only while resident/pinned and grants no source access.
    Cross-operation identity can detect Local dev+ino+birthtime or HDFS fileId
    replacement; unsupported sources cannot detect every same-name ABA.
@@ -75,8 +106,21 @@ protocol termination also cannot prove that a server omitted no entries.
    Partial, CoverageLimited and ProgressLimited retain their reason and restart
    semantics. A timer/network recovery alone cannot clear a capacity limit.
    NameBinding probes carry their kind, observation interval and evidence
-   generation; old object handles do not prove current name presence. HDFS
-   uses range re-listing only and preserves its special directory returns.
+   generation; old object handles do not prove current name presence. Batch/range
+   evidence has no entry generation; probe/entry evidence has Some of the exact
+   entry generation, and absence checks reject batch-level evidence.
+   One finite operation may carry a bounded paid batch of NameBinding probes
+   in one directory, with per-operation count/bytes in BrowserPolicy.
+   HDFS preserves its special directory returns but currently has no per-name
+   probe, caller marker or cross-Slice continuation. Its declaration is
+   RestartOnly, ForwardOnly, RestartTraversal and RangeRelisting NotQualified;
+   begin rejects StartAfter and continuations from another Slice. One Slice
+   lists one directory; another Slice starts a new traversal. Qualified interval
+   re-listing also needs an HDFS-owner-approved native cursor form. The leaf's
+   location-free getFileInfo directory-kind check precedes getListing; Host
+   admission of that existing leaf call remains pending. #915's current
+   [discovery contract](../HDFS_REMOTE_READING.md#discovery-and-cursor-ownership)
+   governs these refinements of the earlier research design.
 7. WebView controls are observe, advance(Next/AtAnchor), release, ack and
    controlled reset, all with monotonically sequenced bounded receipts. Native
    derives owner and document epoch; WebView supplies neither as authority.
@@ -90,11 +134,25 @@ protocol termination also cannot prove that a server omitted no entries.
    New observations carry Root/parent-view entry references with no pins;
    updates use ExistingObservation to resolve their own retained directory,
    independent of a parent's later view reset/release. Pins stay in that view.
-   One receipt union distinguishes all accepted commands and typed refusals.
+   Each input root has a native pure `validate` method: references, UTF-8 bytes,
+   array counts, window rows and JavaScript-safe integers are checked before
+   accepting it. SequenceExhausted is a distinct refusal. The facade bounds
+   encoded input before serde and applies live authority checks afterwards.
+   Entry and Entry-directory-reference both use an optional child binding epoch:
+   None means non-navigable and is refused, never replaced with an implicit
+   current binding. One receipt union distinguishes accepted commands/refusals.
 8. Snapshot, Patch, Status and ResetRequired share lease/epoch/sequence.
    Segmented snapshots declare totals and ordered chunks with begin/end/abort;
    old views remain until atomic commit. Patch declares exact base and complete
-   retained window order. ACK only follows reducer application at a sent atomic
+   retained window order. Standalone Status carries the `(epoch, sequence)` of
+   the committed content it describes, independently of its event envelope's
+   stream sequence. Between Begin and End it applies only to the old retained
+   view (which may be in the previous epoch during reset), never to staging.
+   None is valid only before the first committed view. End atomically publishes
+   content and embedded status; subsequent Status must name End or a later
+   committed Patch and have a later event sequence. Delayed old-view Status is
+   refused. Status during a pending snapshot does not advance ACK eligibility.
+   ACK only follows reducer application at a sent atomic
    view boundary, never a partial snapshot or sequence beyond last-sent.
    Reset latches once with reserved control capacity and replaces the projection
    without automatically restarting a valid Pass. ViewCursor/anchor reference
@@ -105,24 +163,30 @@ protocol termination also cannot prove that a server omitted no entries.
    operation deadline, trust, protocol, capacity, path, absence and cancellation.
    Recovery categories distinguish bounded network backoff, authentication
    pause, trust repair, budgeted permission recheck and explicit activation.
-   WP7 will replace the old error collapse; WP0 does not modify that path.
+   OperationExpired means only exhaustion of the finite operation wall deadline.
+   Individual request and KDC timeouts are EndpointUnavailable (bounded backoff);
+   authentication rejection is Unauthorized (no automatic retry). WP5/WP7 must
+   remap the old remote_discovery/workspace_root classifications accordingly;
+   WP0 does not modify those paths.
 
 ## Decision gates and numerical limits
 
 - **D1:** Accepted on 2026-10-29 with the owner's selection above.
-- **D2:** FreshPerOperation is selected for S3 background reconciliation;
+- **D2:** FreshPerOperation is selected for each finite S3 operation;
   WP9 enables it and updates the S3 and Credential Vault guides. Until then S3
   keeps mounted-root lease semantics and discloses them in Freshness, so both
   MountedRootGeneration and FreshPerOperation stay representable.
 - **D3:** BudgetedWhileActivated, under the complete design's §5 rules, is
   selected for HDFS. It is not current behavior: WP-H2 implements it, and the
   per-Binding KDC acquisition budget and calibration cadence still need HDFS
-  owner values. Until then HDFS uses ExplicitAndManualOnly, and KDC/NN errors
+  owner values. Until those values exist and WP-H2 passes native acceptance,
+  HDFS uses ExplicitAndManualOnly, and KDC/NN errors
   stay classified.
 - **D4:** Rebinding(AwaitingActivation) is selected: a later browsing gesture
   activates the new generation. ReactivatePreviouslyVisible stays representable
   but is not selected. Existing Session/Run bindings do not migrate with a
   Browser Root.
+- **D5:** Hand-written minimal FSEvents FFI is selected for WP4; no crate is adopted.
 - **D8:** `BrowserPolicy::pending_d8` has a version/epoch and explicit
   PendingD8 sections, not runnable numerical defaults. Projection, native batch,
   protocol input, locators, Slice/cleanup, IPC, queues, resources/quarantine,
@@ -136,18 +200,27 @@ segmented snapshot/order, 500 pin intents per collection and 64 recognition
 candidates. Encoded event/snapshot ceilings are 8/64 MiB. These are structural
 encoding envelopes, not new operational/acceptance budgets; D8 must choose
 values inside them or request a CR. Producers enforce byte and aggregate
-limits before allocation; generated validators enforce collection and character
-bounds. Native authority and cross-field checks remain required.
+limits before allocation. Generated validators cover output roots only and
+check collection/character bounds; native input roots' `validate` methods check
+the same constants plus UTF-8 bytes and shape coherence. Native authority and
+live-reference checks remain required; neither validation nor schema grants access.
 
 Historical baselines remain labelled in `contract::baseline` with source
 references: Host omitted limit 100; `src/evidenceWindow.ts` default 50/max 500;
-Root 20,000; Local scanned 10,000/visible 5,000. HDFS ceilings are copied from
+Root 20,000 entries/1,024 cursors/256 cached directories; Local scanned
+10,000/visible 5,000. HDFS ceilings are copied from
 [HDFS remote reading](../HDFS_REMOTE_READING.md#first-policy-ceilings): 15 s,
 64 NN batches, 192 attempts, 64 MiB, 4,096 statuses/batch, 8 MiB frame/16 MiB
 decoded, public page 500, connect 5 s/NN attempt 15 s and cleanup grace 5 s.
+The same guide's Retries row fixes 3 attempts per logical NN call; its
+Application aggregate row reserves 32 MiB for retained Host discovery. Its
+“Discovery and cursor ownership” section keeps 10,000 inspected/traversal,
+5,000 visible/directory, 1,024 cursors/Root, 256 cached directories/Root and
+20,000 entries/Root in force until an owner-approved measured revision.
 They remain original aggregate-account sublimits, not extra Browser credits.
-HDFS background reservation and any multi-directory Slice await the HDFS
-owner's gates; the conservative unit is one directory per Slice.
+HDFS background reservation uses at most one NN channel and never the last
+free one, with foreground precedence. Multi-directory Slices and cross-Slice
+resumption are not admitted; a revision of the HDFS guide is required for either.
 
 ## Consequences and alternatives
 
@@ -167,7 +240,9 @@ Cross-owner network pooling and permanent identity maps are outside v1.
 WP0's pure tests cover signed/unsigned order and markers (B25), identity
 facets (B02), end/omission semantics (B04/B06/B21), ACK and patch bases (B09),
 receipt windows (B10), completion deadlines (B11/B30), state/evidence ordering
-(B05/B12) and recovery categories (B14/B28). Schema tests cover explicit bounds,
+(B05/B12), grant/reservation transfer, ticket registration, bounded probe/hint
+batches, input-root validation and Status/snapshot targeting, and recovery
+categories (B14/B28). Schema tests cover explicit bounds,
 native-only field exclusion and drift (B16's contract portion). These are
 **design-correctness** evidence only, not completed scenario acceptance.
 

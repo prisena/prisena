@@ -31,15 +31,16 @@
     "BrowserCalibrationMode": {
       "oneOf": [
         {
+          "description": "HDFS stays here until WP-H2 passes native acceptance and owner values exist for the per-Binding KDC budget and calibration cadence.",
           "enum": [
-            "budgetedWhileActivated"
+            "explicitAndManualOnly"
           ],
           "type": "string"
         },
         {
-          "description": "D3 undecided default for HDFS.",
+          "description": "D3's selected HDFS behavior, gated by those implementation/acceptance steps.",
           "enum": [
-            "explicitAndManualOnly"
+            "budgetedWhileActivated"
           ],
           "type": "string"
         }
@@ -114,26 +115,127 @@
       ]
     },
     "BrowserErrorCode": {
-      "enum": [
-        "credentialUnavailable",
-        "unauthorized",
-        "revoked",
-        "expired",
-        "permissionDenied",
-        "endpointUnavailable",
-        "throttled",
-        "operationExpired",
-        "trustChanged",
-        "protocol",
-        "limit",
-        "unsupportedPath",
-        "notFound",
-        "cancelled",
-        "continuationInvalid",
-        "feedGap",
-        "unknownCause"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "description": "New credential acquisition is unavailable/locked; await availability.",
+          "enum": [
+            "credentialUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authentication rejected (including KDC preauth/key version/principal); pause authentication, with no automatic retry.",
+          "enum": [
+            "unauthorized"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Original Binding explicitly revoked; await authorized user activation.",
+          "enum": [
+            "revoked"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Generation expired; await a separately authorized fresh operation.",
+          "enum": [
+            "expired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authenticated scope access denied; only budgeted permission rechecks.",
+          "enum": [
+            "permissionDenied"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Connection, individual request or KDC exchange timeout/unavailability; bounded backoff subject to the operation wall deadline and source policy.",
+          "enum": [
+            "endpointUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Peer throttling; bounded backoff within the original operation budget.",
+          "enum": [
+            "throttled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "ONLY the finite operation's wall deadline exhausted; explicit retry as a new operation. WP5/WP7 must remap the old remote_discovery.rs encoding: an individual request/KDC timeout is EndpointUnavailable, not this code.",
+          "enum": [
+            "operationExpired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Host key/certificate/trust changed or rejected; await explicit repair.",
+          "enum": [
+            "trustChanged"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Malformed/incoherent protocol; explicit retry, never a network loop.",
+          "enum": [
+            "protocol"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Finite capacity/work bound reached; await capacity or scope change.",
+          "enum": [
+            "limit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Path/profile cannot be safely represented or admitted; terminal refusal.",
+          "enum": [
+            "unsupportedPath"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Confirmed absence at the observed scope; terminal for this operation.",
+          "enum": [
+            "notFound"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Explicit stop/owner release; terminal, with actual cleanup still owed.",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Native enumeration continuation invalid; rebuild under source policy.",
+          "enum": [
+            "continuationInvalid"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Hint/checkpoint continuity lost; rebuild the affected observation.",
+          "enum": [
+            "feedGap"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ambiguous peer refusal, not proven absence; budgeted recheck only.",
+          "enum": [
+            "unknownCause"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "BrowserFacet": {
       "oneOf": [
@@ -280,15 +382,21 @@
       "oneOf": [
         {
           "enum": [
-            "freshPerOperation",
             "noCredential"
           ],
           "type": "string"
         },
         {
-          "description": "D2 undecided default; Status must disclose this mode.",
+          "description": "Transitional S3 behavior until WP9 enables D2; Status discloses it.",
           "enum": [
             "mountedRootGeneration"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "D2 selects fresh acquisition for each finite S3 operation; HDFS also requires fresh original-Binding NN credentials for every Slice.",
+          "enum": [
+            "freshPerOperation"
           ],
           "type": "string"
         }
@@ -305,7 +413,7 @@
           "description": "Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.",
           "maxLength": 8192,
           "minLength": 2,
-          "pattern": "^(?:[0-9a-f]{2})+$",
+          "pattern": "^(?:[0-9a-f]{2})+$(?![\\s\\S])",
           "type": "string"
         }
       },

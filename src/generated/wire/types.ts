@@ -19,9 +19,11 @@ export type BrowserAdvanceIntent = ({
     readonly kind: "atAnchor";
     readonly viewEpoch: number;
 });
-export type BrowserCalibrationMode = ("budgetedWhileActivated" | "explicitAndManualOnly");
+export type BrowserCalibrationMode = ("explicitAndManualOnly" | "budgetedWhileActivated");
 export type BrowserCommandRefusal = ({
     readonly kind: "retryWindowExpired";
+} | {
+    readonly kind: "sequenceExhausted";
 } | {
     readonly kind: "ownerEpochGone";
 } | {
@@ -95,7 +97,10 @@ export type BrowserDirectoryRef = ({
 } | {
     readonly kind: "existingObservation";
 } | {
-    readonly directoryBindingEpoch: number;
+    /**
+     * Echo the Entry's optional child binding. None remains expressible but validation refuses navigation; native never invents a binding.
+     */
+    readonly directoryBindingEpoch?: number;
     readonly displayId: BrowserDisplayId;
     readonly kind: "entry";
     /**
@@ -114,7 +119,7 @@ export type BrowserEventBody = ({
     readonly patch: BrowserPatch;
 } | {
     readonly kind: "status";
-    readonly status: BrowserViewStatus;
+    readonly status: BrowserStatus;
 } | {
     readonly kind: "resetRequired";
     readonly reset: BrowserResetRequired;
@@ -134,7 +139,7 @@ export type BrowserFreshnessState = ({
     readonly kind: "paused";
 });
 export type BrowserInterest = ("foregroundDirect" | "visibleDirectory" | "expandedDirectory" | "backgroundCalibration" | "backgroundRecognition");
-export type BrowserLeaseAcquisition = (("freshPerOperation" | "noCredential") | "mountedRootGeneration");
+export type BrowserLeaseAcquisition = ("noCredential" | "mountedRootGeneration" | "freshPerOperation");
 export type BrowserLeaseId = string;
 export type BrowserLimitReason = ("entries" | "bytes" | "deadline" | "requests" | "residentCapacity" | "pinCapacity" | "directoryCapacity" | "protocolInput" | "unrepresentableEntries" | "serverTruncation" | "continuationLost" | "backpressure" | "authorization" | "resourceCapacity" | "quarantineCapacity" | "repeatedNoProgress" | "cancelled" | "sourceFailure");
 /**
@@ -2312,6 +2317,9 @@ export interface BrowserCoverage {
  * via the `definition` "BrowserEntry".
  */
 export interface BrowserEntry {
+    /**
+     * Some only when native has retained a navigable child-directory binding. None is unresolved/non-navigable; it is not a zero or a parent epoch.
+     */
     readonly directoryBindingEpoch?: number;
     readonly displayId: BrowserDisplayId;
     readonly etag?: string;
@@ -2504,6 +2512,9 @@ export interface BrowserRemoval {
     readonly reason: BrowserRemovalReason;
 }
 export interface BrowserResetRequest {
+    /**
+     * Zero means no view has yet been applied; all other sequences start at one.
+     */
     readonly lastAppliedSequence: number;
     readonly reason: BrowserResetReason;
     readonly requestSequence: number;
@@ -2525,6 +2536,16 @@ export interface BrowserSnapshotWindow {
     readonly status: BrowserViewStatus;
 }
 /**
+ * A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserStatus".
+ */
+export interface BrowserStatus {
+    readonly committedView?: BrowserViewVersion;
+    readonly state: BrowserViewStatus;
+}
+/**
  * Only the exact retained window of this lease may interpret these values.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2539,6 +2560,16 @@ export interface BrowserViewStatus {
     readonly freshness: BrowserFreshness;
     readonly navigation: BrowserNavigation;
     readonly root: BrowserRootState;
+}
+/**
+ * Identity of committed projection content, distinct from the event stream's last sequence (which also includes Status and uncommitted snapshot chunks).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserViewVersion".
+ */
+export interface BrowserViewVersion {
+    readonly epoch: number;
+    readonly sequence: number;
 }
 export interface BucketCandidate {
     readonly name: string;

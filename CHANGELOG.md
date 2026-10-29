@@ -7,9 +7,11 @@ interfaces are still experimental.
 ## Unreleased
 
 - Define the Storage Browser native Driver/observation contract and generated
-  bounded wire protocol for WP0 (ADR-0235, accepted). Add pure contract checks;
-  runtime integration and BrowserPolicy values remain pending, with existing
-  Root browsing behavior unchanged.
+  bounded wire protocol for WP0 (ADR-0235, accepted), including stopped Grant
+  preparation, paid reservations, native input validation, registered tickets,
+  scoped capabilities and bounded probe/hint batches. Align HDFS cursor rules
+  with #915 and define Status during segmented snapshots. Runtime integration
+  and measured BrowserPolicy values remain pending; Root behavior is unchanged.
 
 - Move Workspace Root listing, recognition and source validation outside state
   locks; keep Root snapshots and other Windows responsive during slow discovery.

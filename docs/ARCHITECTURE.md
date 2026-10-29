@@ -1305,7 +1305,8 @@ Q2).
 
 WP0 freezes definitions under `prisena-core/src/workspace_browser/{contract,wire}.rs`
 and their schema roots for downstream development; modifications after merge
-require a CR. [ADR-0235](decisions/0235-freeze-storage-browser-observation-contract.md)
+require a CR. Module lists in `workspace_browser/mod.rs` and `driver/mod.rs`
+are outside that freeze; each source WP adds its declaration. [ADR-0235](decisions/0235-freeze-storage-browser-observation-contract.md)
 is accepted (owner D1, 2026-10-29), and the
 [complete design](research/storage-browser-complete-design-20261029.md) owns
 the planned behavior. Only types, traits and pure validation rules exist here;
@@ -1315,8 +1316,9 @@ the application still uses `workspace_root.rs`'s existing `RootSource` path.
 
 Current `RootSource::Local` retains a bounded directory iterator. The frozen
 Driver contract represents observation-owned forward streams, raw name/facet
-identity and exact-name probes; descriptor-relative RootHandle and FSEvents
-implementation await WP4, integration WP7, and automatic calibration WP8/D5/D8.
+identity, per-directory/volume capabilities, bounded exact-name probe batches
+and a stop/flush hint-source seam; RootHandle and D5's hand-written FSEvents FFI
+await WP4, integration WP7 and automatic calibration WP8/measured D8 values.
 
 ### S3
 
@@ -1329,8 +1331,11 @@ lease acquisition once D8 values exist.
 ### HDFS
 
 The current RootSource has no HDFS browsing path; settings and source foundations
-do not enable it. The frozen contract preserves signed-byte order, range
-re-listing and original HDFS ceilings; WP-H1 implements the Driver and WP-H2
+do not enable it. The frozen contract preserves signed-byte order and original
+HDFS ceilings: one directory per Slice, no caller marker or cross-Slice cursor,
+and a new traversal on the next Slice; interval re-listing needs qualification
+and an owner-approved native cursor form. The leaf's existing location-free
+getFileInfo kind check still awaits Host admission; WP-H1 implements the Driver and WP-H2
 integrates it. D3 selects budgeted discovery while activated, but until WP-H2
 passes native acceptance HDFS calibration stays explicit and manual.
 
@@ -1353,14 +1358,17 @@ WP0 defines generated observe/advance/release/ack/reset requests, typed receipts
 and lease/epoch/sequence events; WP6 implements projection, WP7 native owner and
 document-generation fencing. Wire ceilings are encoding envelopes documented in
 ADR-0235, not D8 policy defaults; segmented snapshots/ACK/reset have no runtime
-implementation yet. Rebinding(AwaitingActivation) represents D4's selected
-rule.
+implementation yet. Native input-root validators enforce bytes/counts/safe
+integers; generated validators cover output roots. Status names its committed
+view version, so a segmented snapshot retains old-view status until End, after
+which old-view Status is refused. Rebinding(AwaitingActivation) is D4's rule.
 
 ### Scheduler
 
 The current RootSource owns direct finite operations, with no Storage Browser
-calibration scheduler. WP2 will implement the frozen Slice/Ticket accounting,
-fairness, independent watermarks and paid quarantine; BrowserPolicy sections
+calibration scheduler. WP2 will implement stopped authorization preparation,
+original-account reservations transferred with native Grants into finite Slices,
+registered one-use tickets, fairness, independent watermarks and paid quarantine; BrowserPolicy sections
 remain explicitly PendingD8, and HDFS consumes its original aggregate subaccount.
 
 ## Workspace, Session and Run lifetime

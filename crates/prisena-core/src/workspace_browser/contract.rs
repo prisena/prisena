@@ -1,4 +1,4 @@
-//! Native-only contract, proposed ADR-0235. No serde/Schema on authority,
+//! Native-only contract, accepted ADR-0235. No serde/Schema on authority,
 //! continuation, source checkpoint or resource owners. See complete design
 //! §§3–11, 14 and its B01–B31 acceptance matrix; WP0 proves rules only.
 
@@ -21,7 +21,6 @@ native_id!(
     OwnerId,
     OwnerDocumentEpoch,
     MountAuthorityEpoch,
-    DirectoryBindingEpoch,
     CapabilityEpoch,
     PolicyEpoch,
     ObservationGeneration,
@@ -31,7 +30,34 @@ native_id!(
     DispatchId,
     NativeObservationSequence,
     HandleIncarnation,
+    AuthorityId,
+    CleanupDispatchId,
+    FlushId,
 );
+
+/// Process-global, strictly increasing directory incarnation, never a
+/// per-directory counter. Native allocates under one process-wide registry;
+/// every directory/rebinding gets a fresh value, including across Roots and
+/// owners. Do not reuse after release or wrap. Thus comparing this epoch alone
+/// cannot confuse siblings in ResidentKey or negative-evidence checks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(crate) struct DirectoryBindingEpoch(NonZeroU64);
+
+impl DirectoryBindingEpoch {
+    /// Pure allocation arithmetic; the process registry commits the returned
+    /// value atomically with the binding. Exhaustion refuses new bindings.
+    pub fn after(last_issued: u64) -> Option<Self> {
+        let next = last_issued.checked_add(1)?;
+        if next > MAX_BROWSER_SEQUENCE {
+            return None;
+        }
+        NonZeroU64::new(next).map(Self)
+    }
+
+    pub fn get(self) -> u64 {
+        self.0.get()
+    }
+}
 
 /// Monotonic clock-domain ticks, in milliseconds. The clock is injected by
 /// WP1/WP2; UTC display timestamps never decide authority or evidence order.
@@ -123,6 +149,16 @@ pub(crate) struct ResidentKey {
     pub facet: BrowserFacet,
 }
 
+impl ResidentKey {
+    pub fn of(epoch: DirectoryBindingEpoch, entry: &NativeEntry) -> Self {
+        Self {
+            directory_epoch: epoch,
+            name: entry.key.name.clone(),
+            facet: entry.key.facet,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum EndpointKind {
     LocalVolume,
@@ -153,6 +189,8 @@ pub(crate) enum EnumerationMode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CrossOperationContinuation {
     ValidatedToken,
+    /// For sources separately admitted to name-based cross-operation seek;
+    /// the current HDFS contract explicitly selects RestartOnly instead.
     NameStartAfter,
     /// Local may retain the original forward stream for this observation,
     /// funded as an FD; this does not mint a replayable server token.
@@ -198,8 +236,10 @@ pub(crate) enum ProbeKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProbeSupport {
     Name(ProbeKind),
-    /// HDFS: re-list an admitted signed-key range. Never add stat or request
-    /// locations; getListing(needLocation=false) is its only browser RPC.
+    /// HDFS is NotQualified until a cohort and owner-approved native cursor
+    /// form admit interval re-listing. No caller marker or per-name probe.
+    /// Child listing uses getListing(needLocation=false); the leaf's existing
+    /// location-free getFileInfo kind check still awaits Host RPC admission.
     RangeRelisting,
     None,
 }
@@ -241,7 +281,9 @@ pub(crate) struct NaturalMetadata {
     pub native_identity: bool,
 }
 
-/// Frozen together for one capability epoch and exact endpoint/Revision.
+/// Frozen together for one directory/volume, capability epoch and exact
+/// endpoint/Revision, not once per Driver. Crossing a Local mount point must
+/// obtain that directory's lookup/capability facts before using them.
 /// S3 directory buckets are NotQualified in v1; compatible endpoint order
 /// and consistency default Unknown. These facts never confer read authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -304,6 +346,11 @@ pub(crate) enum NativeScope {
     },
     NameBinding {
         key: RawKey,
+    },
+    /// Exact keys of an admitted NameBindingProbeBatch; count/bytes are paid
+    /// under BrowserPolicy.probes before building this frozen copy.
+    NameBindings {
+        keys: Vec<RawKey>,
     },
 }
 
@@ -372,6 +419,108 @@ pub(crate) struct CleanupLimits {
     pub bytes: u64,
     pub tasks: u32,
     pub grace: Duration,
+}
+
+/// Original non-secret preparation intent; no Generation exists yet. A
+/// reservation wait has its own finite deadline. HDFS reserves an NN channel
+/// before starting its 15 s Slice wall, then charges KDC/NN setup and subsequent
+/// queueing/retries to that same Slice. One request names exactly one directory.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PreparationRequest {
+    pub id: OperationId,
+    pub owner: NativeOwner,
+    pub pass: PassId,
+    pub binding: Option<BindingRevision>,
+    pub directory: DirectoryBinding,
+    pub scope: NativeScope,
+    pub query: BrowserQuery,
+    pub purpose: OperationPurpose,
+    pub limits: SliceLimits,
+    pub cleanup: CleanupLimits,
+    pub capability_epoch: CapabilityEpoch,
+    pub policy_epoch: PolicyEpoch,
+    pub completion_rule: CompletionRule,
+    pub acquisition: BrowserLeaseAcquisition,
+    pub scheduling_class: BrowserInterest,
+    pub reservation_deadline: Tick,
+}
+
+/// Native-only, move-only envelope: deliberately no Clone/Debug/serde.
+/// Remote G must itself be move-only, non-serializable, and either omit Debug
+/// or redact all secrets. Local G may be (). S3 G owns the exact AccessLease
+/// and signing material under the selected fresh/root policy; HDFS G owns
+/// this Slice's original-Binding NN credential; SFTP/FTP G owns vault-static
+/// material. A grant supplies no body-read authority.
+pub(crate) struct Prepared<G> {
+    pub request: PreparationRequest,
+    /// Set after pre-Slice reservations, BEFORE credential acquisition.
+    pub started_at: Tick,
+    pub generation: Option<Generation>,
+    pub grant: G,
+    /// Includes HDFS NN channel/permit and original aggregate-account owners.
+    /// Transfer into begin and settlement; never release on a timer or hide
+    /// pending work behind Drop. A pending task retains its payment until join.
+    pub reservations: Box<dyn RetainedOwnership>,
+    pub preparation_cost: WorkCost,
+}
+
+/// The single ownership transfer to begin. Generation is frozen in slice;
+/// no method on the running operation may acquire/substitute another one.
+pub(crate) struct PreparedOperation<G> {
+    pub slice: OperationSlice,
+    pub grant: G,
+    pub reservations: Box<dyn RetainedOwnership>,
+    pub preparation_cost: WorkCost,
+}
+
+impl<G> Prepared<G> {
+    /// Freezes the original clock/budgets without renewing time after login.
+    /// The caller/Driver still verifies now < deadline and the grant's exact
+    /// Binding/Generation correlation before beginning actual source work.
+    pub fn into_operation(self) -> Result<PreparedOperation<G>, BrowserFailure> {
+        let deadline = self
+            .started_at
+            .0
+            .checked_add(
+                u64::try_from(self.request.limits.wall.as_millis())
+                    .map_err(|_| failure(BrowserErrorCode::Limit))?,
+            )
+            .ok_or_else(|| failure(BrowserErrorCode::Limit))?;
+        let cleanup_deadline = deadline
+            .checked_add(
+                u64::try_from(self.request.cleanup.grace.as_millis())
+                    .map_err(|_| failure(BrowserErrorCode::Limit))?,
+            )
+            .ok_or_else(|| failure(BrowserErrorCode::Limit))?;
+        let request = self.request;
+        Ok(PreparedOperation {
+            slice: OperationSlice {
+                id: request.id,
+                owner: request.owner,
+                pass: request.pass,
+                binding: request.binding,
+                directory: request.directory,
+                scope: request.scope,
+                query: request.query,
+                purpose: request.purpose,
+                limits: request.limits,
+                deadline: Tick(deadline),
+                generation: self.generation,
+                capability_epoch: request.capability_epoch,
+                policy_epoch: request.policy_epoch,
+                completion_rule: request.completion_rule,
+                cleanup: CleanupAllowance {
+                    calls: request.cleanup.calls,
+                    bytes: request.cleanup.bytes,
+                    tasks: request.cleanup.tasks,
+                    deadline: Tick(cleanup_deadline),
+                },
+            },
+            grant: self.grant,
+            reservations: self.reservations,
+            preparation_cost: self.preparation_cost,
+        })
+    }
 }
 
 /// Moved into a Driver operation before work starts. All fields are frozen;
@@ -452,9 +601,13 @@ pub(crate) struct RequestIntent {
 /// Deliberately neither Clone nor Serialize. admit_request mints one for
 /// EACH physical dispatch/retry; complete_request consumes it even on failure.
 /// A Ticket is correlation/accounting, not a reusable credential or dispatch.
-#[derive(Debug)]
+/// Authority allocates a unique id and registers all frozen facts before
+/// returning it. Field visibility does not make a fabricated ticket valid:
+/// completion atomically verifies the registry entry and consumes it once.
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct DispatchTicket {
     pub id: DispatchId,
+    pub authority: AuthorityId,
     pub operation: OperationId,
     pub owner: NativeOwner,
     pub directory_epoch: DirectoryBindingEpoch,
@@ -483,7 +636,10 @@ impl ObservationInterval {
 pub(crate) struct ObservationEvidence {
     pub interval: ObservationInterval,
     pub native_sequence: NativeObservationSequence,
-    pub entry_generation: ObservationGeneration,
+    /// None for batch/range evidence before per-entry projection. A probe or
+    /// committed entry witness has Some of that entry's current generation;
+    /// a batch never assigns one shared incarnation to all its entries.
+    pub entry_generation: Option<ObservationGeneration>,
     pub directory_epoch: DirectoryBindingEpoch,
     pub capability_epoch: CapabilityEpoch,
 }
@@ -509,9 +665,17 @@ pub(crate) struct BrowserFailure {
     pub limiting_axis: Option<BrowserLimitReason>,
 }
 
+fn failure(code: BrowserErrorCode) -> BrowserFailure {
+    BrowserFailure {
+        code,
+        limiting_axis: None,
+    }
+}
+
 impl BrowserErrorCode {
-    /// Conservative category, not a retry authorization. D3's explicit-only
-    /// mode and frozen source gates can further restrict this recommendation.
+    /// Fixed recovery category, not retry authorization. Until WP-H2 native
+    /// acceptance HDFS stays explicit/manual; source gates can further restrict
+    /// it. OperationExpired is ONLY the Slice wall, not an attempt/KDC timeout.
     pub(crate) fn recovery(self) -> BrowserRecovery {
         match self {
             Self::CredentialUnavailable => BrowserRecovery::AwaitCredentialAvailability,
@@ -556,6 +720,7 @@ pub(crate) struct RefusedResult {
 pub(crate) enum CompletionDecision {
     Observed(ObservedResult),
     Refused(RefusedResult),
+    InvalidTicket(TicketRefusal),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -570,11 +735,46 @@ pub(crate) enum CleanupAction {
 
 /// Separate authority for cleanup of already owned resources, even after
 /// revoke/expiry. No fresh credentials, new endpoints or user-data reads.
-#[derive(Debug)]
+/// A distinct authority-assigned id and frozen-facts registry prevent forged
+/// or duplicate completion. Non-Clone and visible fields alone do not do so.
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct CleanupTicket {
+    pub id: CleanupDispatchId,
+    pub authority: AuthorityId,
     pub operation: OperationId,
     pub action: CleanupAction,
     pub allowance: CleanupAllowance,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TicketRefusal {
+    UnknownOrRetired,
+    AlreadyConsumed,
+    FrozenFactsMismatch,
+}
+
+/// Authority's private bounded ledger stores the originally registered facts;
+/// it does not trust facts received back from a caller. Access and cleanup
+/// use distinct id spaces. Retired ids are never reused in this process.
+pub(crate) struct RegisteredTicket<T> {
+    pub facts: T,
+    pub consumed: bool,
+}
+
+/// Run under the authority lock, then mark consumed in the SAME critical
+/// section. This pure check alone does not consume or release any ownership.
+pub(crate) fn validate_registered_ticket<T: PartialEq>(
+    registered: Option<&RegisteredTicket<T>>,
+    presented: &T,
+) -> Result<(), TicketRefusal> {
+    let registered = registered.ok_or(TicketRefusal::UnknownOrRetired)?;
+    if registered.facts != *presented {
+        return Err(TicketRefusal::FrozenFactsMismatch);
+    }
+    if registered.consumed {
+        return Err(TicketRefusal::AlreadyConsumed);
+    }
+    Ok(())
 }
 
 /// A short synchronous accounting seam; implementations lock only to reserve
@@ -596,7 +796,10 @@ pub(crate) trait OperationAuthority: Send + Sync {
         operation: OperationId,
         action: CleanupAction,
     ) -> Result<CleanupTicket, BrowserFailure>;
-    fn complete_cleanup(&self, ticket: CleanupTicket, cost: WorkCost);
+    /// Both completion methods validate authority/id/all frozen facts and
+    /// consume the registered ticket atomically; invalid tickets never debit
+    /// work twice, authorize publication or release the real pending owner.
+    fn complete_cleanup(&self, ticket: CleanupTicket, cost: WorkCost) -> Result<(), TicketRefusal>;
     fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement;
 }
 
@@ -755,6 +958,55 @@ pub(crate) struct NameBindingProbe {
     pub expected_observation: ObservationGeneration,
 }
 
+/// One finite operation may probe several retained names in ONE directory.
+/// Construct only after funding the input capacity/bytes under Policy.probes;
+/// this count/identity check is not an allocator or a payment proof.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct NameBindingProbeBatch {
+    probes: Vec<NameBindingProbe>,
+}
+
+impl NameBindingProbeBatch {
+    pub fn new(probes: Vec<NameBindingProbe>, limits: ProbeLimits) -> Result<Self, BrowserFailure> {
+        if probes.is_empty() || probes.len() > limits.per_operation.count {
+            return Err(failure(BrowserErrorCode::Limit));
+        }
+        if probes
+            .iter()
+            .any(|probe| probe.directory != probes[0].directory)
+        {
+            return Err(failure(BrowserErrorCode::UnsupportedPath));
+        }
+        let bytes = probes
+            .capacity()
+            .checked_mul(std::mem::size_of::<NameBindingProbe>())
+            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<Self>()))
+            .and_then(|bytes| {
+                probes.iter().try_fold(bytes, |bytes, probe| {
+                    bytes
+                        .checked_add(probe.directory.root.0.capacity())?
+                        .checked_add(probe.directory.locator.capacity())?
+                        .checked_add(probe.key.name.0.capacity())
+                })
+            })
+            .ok_or_else(|| failure(BrowserErrorCode::Limit))?;
+        if bytes > limits.per_operation.bytes {
+            return Err(failure(BrowserErrorCode::Limit));
+        }
+        Ok(Self { probes })
+    }
+
+    pub fn probes(&self) -> &[NameBindingProbe] {
+        &self.probes
+    }
+
+    pub fn scope(&self) -> NativeScope {
+        NativeScope::NameBindings {
+            keys: self.probes.iter().map(|probe| probe.key.clone()).collect(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProbeFinding {
     PresentAt {
@@ -782,7 +1034,7 @@ impl NameBindingProbeResult {
     pub fn proves_name_absence(&self, current: &ObservationEvidence) -> bool {
         self.probe.kind == ProbeKind::ExactName
             && matches!(self.finding, ProbeFinding::AbsentInAuthorizedViewAt)
-            && self.probe.expected_observation == current.entry_generation
+            && Some(self.probe.expected_observation) == current.entry_generation
             && self.evidence.entry_generation == current.entry_generation
             && self.probe.directory.directory_epoch == current.directory_epoch
             && self.evidence.directory_epoch == current.directory_epoch
@@ -793,6 +1045,8 @@ impl NameBindingProbeResult {
 
 /// HDFS adapter maps null, empty-name file status and UnresolvedPath here;
 /// none is an empty directory. Child fileId changes invalidate descendants.
+/// Its merged leaf first checks directory kind using location-free getFileInfo;
+/// Host admission of that existing leaf call remains pending (#915).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum DirectoryObservation {
     Unchanged,
@@ -827,18 +1081,59 @@ pub(crate) struct BatchDemand {
 pub(crate) enum EnumerationStart<C> {
     Beginning,
     Continuation(C),
-    /// Only admitted when the specific endpoint supports it (S3/HDFS).
+    /// S3 only when the endpoint supports it. HDFS never accepts caller raw
+    /// markers; future interval re-listing needs an owner-approved native cursor.
     StartAfter(RawKey),
 }
 
 pub(crate) enum NamespaceWork<C> {
     Enumerate(EnumerationStart<C>),
-    Probe(NameBindingProbe),
+    Probes(NameBindingProbeBatch),
+}
+
+/// HDFS begin must call this gate. The original traversal's one-use leaf
+/// cursors stay INSIDE the operation (next); no continuation escapes finish
+/// into another Slice. A new Slice starts again, for exactly one directory.
+pub(crate) fn validate_hdfs_begin<C>(
+    scope: &NativeScope,
+    work: &NamespaceWork<C>,
+) -> Result<(), BrowserFailure> {
+    if scope != &NativeScope::Directory {
+        return Err(failure(BrowserErrorCode::UnsupportedPath));
+    }
+    match work {
+        NamespaceWork::Enumerate(EnumerationStart::Beginning) => Ok(()),
+        _ => Err(failure(BrowserErrorCode::UnsupportedPath)),
+    }
+}
+
+/// Required HDFS declaration until cohort qualification AND an owner-approved
+/// cursor revision change its guide. This grants no Host RPC admission.
+pub(crate) fn validate_hdfs_capabilities(
+    traits: &SourceTraits,
+    relocation: BrowserRelocation,
+) -> Result<(), BrowserFailure> {
+    if traits.endpoint != EndpointKind::Hdfs
+        || traits.comparator.value != Some(BrowserComparator::JavaSignedBytes)
+        || traits.completion_rule != CompletionRule::HdfsGenerationClamped
+        || traits.continuation.value != Some(CrossOperationContinuation::RestartOnly)
+        || traits.positioning.value != Some(Positioning::ForwardOnly)
+        || traits.probe.value != Some(ProbeSupport::RangeRelisting)
+        || traits.probe.qualification.application != BrowserQualificationState::NotQualified
+        || relocation != BrowserRelocation::RestartTraversal
+    {
+        return Err(failure(BrowserErrorCode::UnsupportedPath));
+    }
+    Ok(())
 }
 
 pub(crate) enum DriverStep {
     Batch(NativeBatch),
     Probe(NameBindingProbeResult),
+    /// Terminal for a probe batch; not EnumerationEndEvidence or completeness.
+    ProbesFinished {
+        completed: usize,
+    },
     End(EnumerationEndEvidence),
     Failed(BrowserFailure),
     Stopped,
@@ -881,20 +1176,39 @@ pub(crate) trait StopHandle: Clone + Send + Sync + 'static {
 /// Static dispatch, intentionally NOT object-safe: first-stage private enum
 /// adapters need no dynamic plugin/boxed-future API. Owned batches and a
 /// source-specific Continuation preserve token/handle/stream distinctions.
-/// begin only creates finite owned state; it performs no blocking syscall or
-/// network work. The operation owner supervises credential preparation during
-/// Authorizing, charges the original deadline/account and freezes the obtained
-/// Generation before begin. Protocol handshakes and listing I/O occur in next
-/// with the stop handle ready; next cannot replace that Generation.
-pub(crate) trait NamespaceDriver: Send {
+/// prepare owns authorization preparation, using the same original Binding and
+/// stopped/paid lifecycle as source work. HDFS reserves an NN channel FIRST
+/// (background at most one, never the last free), starts the Slice clock, then
+/// gets fresh NN credentials; KDC timeout is EndpointUnavailable, authentication
+/// rejection Unauthorized. S3 honors FreshPerOperation (D2) or its transitional
+/// MountedRootGeneration. SFTP/FTP use only approved vault-static material;
+/// Local needs no credential. Preparation failure stops/joins or transfers
+/// still-paid work into quarantine BEFORE returning its sanitized failure.
+/// Never drop a pending prepare future: signal stop and poll to completion.
+/// prepare rejects an inadmissible scope before acquisition. begin does no I/O,
+/// verifies grant/Slice correlation and takes both grant and
+/// reservations from PreparedOperation, using a clone of the SAME stop handle
+/// used for prepare. next cannot replace the Generation.
+pub(crate) trait NamespaceDriver: Send + Sync {
+    type Grant: Send + 'static;
+    type Stop: StopHandle;
     type Continuation: Send + 'static;
-    type Operation: NamespaceOperation<Continuation = Self::Continuation>;
+    type Operation: NamespaceOperation<Continuation = Self::Continuation, Stop = Self::Stop>;
 
-    fn source_traits(&self) -> &SourceTraits;
+    /// Cached facts scoped to this directory/volume; unknown facts stay Unknown.
+    fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure>;
+    /// Create before reserving a channel or beginning credential/KDC work.
+    fn new_stop_handle(&self, operation: OperationId) -> Self::Stop;
+    fn prepare(
+        &self,
+        request: PreparationRequest,
+        stop: Self::Stop,
+    ) -> impl Future<Output = Result<Prepared<Self::Grant>, BrowserFailure>> + Send;
     fn begin(
         &mut self,
-        slice: OperationSlice,
+        prepared: PreparedOperation<Self::Grant>,
         work: NamespaceWork<Self::Continuation>,
+        stop: Self::Stop,
         authority: Arc<dyn OperationAuthority>,
     ) -> Result<Self::Operation, BrowserFailure>;
 }
@@ -903,6 +1217,10 @@ pub(crate) trait NamespaceDriver: Send {
 /// an owned blocking worker. Its join/payment survives cancellation. Polling
 /// next exclusively borrows protocol state; the separately cloned stop handle
 /// never borrows this operation. Every terminal step still requires finish.
+/// next is NOT cancel-safe: the core must never discard a pending future
+/// (including through select/timeout). Request stop through StopHandle, continue
+/// polling it and any bounded follow-up next steps to End/ProbesFinished/
+/// Failed/Stopped, THEN call finish. Draining/quarantine retain original owners.
 pub(crate) trait NamespaceOperation: Send + Sized {
     type Continuation: Send + 'static;
     type Stop: StopHandle;
@@ -942,6 +1260,76 @@ pub(crate) struct SourceInvalidation {
     pub scope: NativeScope,
     pub reason: InvalidationReason,
     pub checkpoint: SourceCheckpoint,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ChangeHintRequest {
+    pub watch: OperationId,
+    pub directory: DirectoryBinding,
+    pub capability_epoch: CapabilityEpoch,
+    pub limits: ChangeHintLimits,
+    pub startup_deadline: Tick,
+}
+
+/// Already funded capacity; overflow is coalesced into a bounded scope
+/// invalidation (Overflow), never silently discarded. RootChanged and
+/// CheckpointExpired are explicit SourceInvalidation reasons.
+pub(crate) struct ChangeHintBatch {
+    pub hints: Vec<SourceInvalidation>,
+    pub ownership: Box<dyn RetainedOwnership>,
+}
+
+impl ChangeHintBatch {
+    pub fn validate(&self, limits: ChangeHintLimits) -> Result<(), BrowserFailure> {
+        if self.hints.len() > limits.batch.count
+            || self.ownership.live_resources().bytes > limits.batch.bytes as u64
+        {
+            return Err(failure(BrowserErrorCode::Limit));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) enum ChangeHintStep {
+    Batch(ChangeHintBatch),
+    /// Flush only drains the source's latency buffer. It neither covers
+    /// not-yet-delivered/dropped kernel events nor proves caught-up or a barrier.
+    FlushCompleted {
+        id: FlushId,
+        receipt: SourceCheckpoint,
+    },
+    Failed(BrowserFailure),
+    Stopped,
+}
+
+pub(crate) trait ChangeHintControl: StopHandle {
+    /// Nonblocking bounded control queue, callable while next is borrowed.
+    /// At most ChangeHintLimits.pending_flushes requests may be outstanding.
+    fn request_flush(&self, id: FlushId) -> Result<(), BrowserFailure>;
+}
+
+/// Optional source of hints only, with no source-read or credential authority.
+/// Local subscribe returns only after FSEventStreamStart succeeds; SinceNow
+/// supplies no HistoryDone sentinel. Stop/flush control exists during startup.
+/// Like Driver preparation, startup must be stopped and polled to completion,
+/// never cancelled by dropping its future. WP1 can implement the same seam.
+pub(crate) trait ChangeHintSource: Send + Sync {
+    type Control: ChangeHintControl;
+    type Subscription: ChangeHintSubscription<Control = Self::Control>;
+    fn new_control(&self, watch: OperationId) -> Self::Control;
+    fn subscribe(
+        &self,
+        request: ChangeHintRequest,
+        control: Self::Control,
+    ) -> impl Future<Output = Result<Self::Subscription, BrowserFailure>> + Send;
+}
+
+pub(crate) trait ChangeHintSubscription: Send + Sized {
+    type Control: ChangeHintControl;
+    fn control(&self) -> Self::Control;
+    /// Same non-cancel-safe polling rule as NamespaceOperation::next.
+    fn next(&mut self) -> impl Future<Output = ChangeHintStep> + Send;
+    fn finish(self) -> impl Future<Output = Settlement> + Send;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1023,6 +1411,40 @@ pub(crate) fn validate_patch_base(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct StatusDeliveryState {
+    pub stream_epoch: u64,
+    pub last_event: u64,
+    /// Unchanged between Begin and End/Complete; may name the retained old
+    /// epoch during reset. Status never advances this content version.
+    pub committed_view: Option<BrowserViewVersion>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StatusRefusal {
+    WrongEpoch,
+    SequenceGap,
+    WrongCommittedView,
+}
+
+pub(crate) fn validate_status_target(
+    state: StatusDeliveryState,
+    event_epoch: u64,
+    sequence: u64,
+    described_view: Option<BrowserViewVersion>,
+) -> Result<(), StatusRefusal> {
+    if event_epoch != state.stream_epoch {
+        return Err(StatusRefusal::WrongEpoch);
+    }
+    if sequence > MAX_BROWSER_SEQUENCE || state.last_event.checked_add(1) != Some(sequence) {
+        return Err(StatusRefusal::SequenceGap);
+    }
+    if described_view != state.committed_view {
+        return Err(StatusRefusal::WrongCommittedView);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RequestSequenceDecision {
     Accept,
     Replay,
@@ -1030,6 +1452,21 @@ pub(crate) enum RequestSequenceDecision {
     RetryWindowExpired,
     OutOfOrder { expected: u64 },
     SequenceExhausted,
+}
+
+impl RequestSequenceDecision {
+    /// One exhaustive wire mapping; acceptance/replay are not refusals.
+    pub fn refusal(self) -> Option<BrowserCommandRefusal> {
+        match self {
+            Self::Accept | Self::Replay => None,
+            Self::PayloadConflict => Some(BrowserCommandRefusal::PayloadConflict),
+            Self::RetryWindowExpired => Some(BrowserCommandRefusal::RetryWindowExpired),
+            Self::OutOfOrder { expected } => Some(BrowserCommandRefusal::SequenceOutOfOrder {
+                expected_sequence: expected,
+            }),
+            Self::SequenceExhausted => Some(BrowserCommandRefusal::SequenceExhausted),
+        }
+    }
 }
 
 /// Pure finite-window classification. `retained_payload_matches` is computed
@@ -1043,7 +1480,7 @@ pub(crate) fn classify_request_sequence(
     retained_payload_matches: Option<bool>,
 ) -> RequestSequenceDecision {
     // The wire schema caps integers at JavaScript's exact integer ceiling.
-    if request > 9_007_199_254_740_991 {
+    if request > MAX_BROWSER_SEQUENCE {
         return RequestSequenceDecision::SequenceExhausted;
     }
     if request <= high_water {
@@ -1060,44 +1497,7 @@ pub(crate) fn classify_request_sequence(
     }
 }
 
-/// Shape coherence only. Native still resolves owner/document, Root, lease,
-/// directory binding, query, pins and anchors before accepting an observation.
-pub(crate) fn validate_observe_shape(
-    request: &BrowserObserveRequest,
-) -> Result<(), BrowserCommandRefusal> {
-    let pins = &request.pins;
-    match (&request.existing, &request.directory) {
-        (None, BrowserDirectoryRef::ExistingObservation) => {
-            Err(BrowserCommandRefusal::InvalidRequest)
-        }
-        (None, _)
-            if pins.focus.is_some()
-                || !pins.selected.is_empty()
-                || !pins.expanded.is_empty()
-                || pins.range.is_some() =>
-        {
-            Err(BrowserCommandRefusal::InvalidRequest)
-        }
-        (None, _) => Ok(()),
-        (Some(view), BrowserDirectoryRef::ExistingObservation) => {
-            let range_epoch = match &pins.range {
-                Some(
-                    BrowserRangeSelection::OrderedKeys { view_epoch, .. }
-                    | BrowserRangeSelection::ResidentRows { view_epoch, .. },
-                ) => Some(*view_epoch),
-                None => None,
-            };
-            if range_epoch.is_some_and(|epoch| epoch != view.epoch) {
-                Err(BrowserCommandRefusal::StaleViewEpoch)
-            } else {
-                Ok(())
-            }
-        }
-        (Some(_), _) => Err(BrowserCommandRefusal::InvalidRequest),
-    }
-}
-
-/// D4 undecided default is AwaitGesture, including roots still visible when
+/// D4 selects AwaitGesture, including roots still visible when
 /// edited. Configuration restore is NotActivated; native document reload
 /// retires leases but does not un-activate an already active process Root.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1174,6 +1574,17 @@ pub(crate) struct QueueLimits {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ProbeLimits {
+    pub per_operation: CountAndBytes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ChangeHintLimits {
+    pub batch: CountAndBytes,
+    pub pending_flushes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct QuarantineLimits {
     /// First pause this Connection/endpoint; global is only a final backstop.
     pub per_endpoint: LiveResources,
@@ -1230,6 +1641,8 @@ pub(crate) struct BrowserPolicy {
     pub cleanup: PolicyValue<CleanupLimits>,
     pub ipc: PolicyValue<IpcLimits>,
     pub queues: PolicyValue<QueueLimits>,
+    pub probes: PolicyValue<ProbeLimits>,
+    pub change_hints: PolicyValue<ChangeHintLimits>,
     pub quarantine: PolicyValue<QuarantineLimits>,
     pub scheduler: PolicyValue<SchedulerLimits>,
     pub calibration: PolicyValue<CalibrationLimits>,
@@ -1247,6 +1660,8 @@ impl BrowserPolicy {
             cleanup: PolicyValue::PendingD8,
             ipc: PolicyValue::PendingD8,
             queues: PolicyValue::PendingD8,
+            probes: PolicyValue::PendingD8,
+            change_hints: PolicyValue::PendingD8,
             quarantine: PolicyValue::PendingD8,
             scheduler: PolicyValue::PendingD8,
             calibration: PolicyValue::PendingD8,
@@ -1261,6 +1676,8 @@ pub(crate) mod baseline {
     pub const UI_DEFAULT_ROWS: usize = 50;
     pub const UI_MAX_ROWS: usize = 500;
     pub const ROOT_ENTRIES: usize = 20_000;
+    pub const ROOT_CURSORS: usize = 1_024;
+    pub const ROOT_CACHED_DIRECTORIES: usize = 256;
     pub const LOCAL_SCANNED_PER_DIRECTORY: usize = 10_000;
     pub const LOCAL_VISIBLE_PER_DIRECTORY: usize = 5_000;
 }
@@ -1270,6 +1687,7 @@ pub(crate) struct HdfsDiscoveryCeilings {
     pub wall: Duration,
     pub batches: u32,
     pub attempts: u32,
+    pub attempts_per_logical_call: u32,
     pub socket_bytes: u64,
     pub statuses_per_batch: usize,
     pub frame_bytes: usize,
@@ -1278,10 +1696,18 @@ pub(crate) struct HdfsDiscoveryCeilings {
     pub connect: Duration,
     pub attempt: Duration,
     pub cleanup_grace: Duration,
+    pub inspected_per_traversal: usize,
+    pub visible_per_directory: usize,
+    pub cursors_per_root: usize,
+    pub cached_directories_per_root: usize,
+    pub entries_per_root: usize,
+    pub retained_host_discovery_bytes: usize,
 }
 
 /// Verbatim ceilings from docs/HDFS_REMOTE_READING.md §§First policy ceilings,
-/// Discovery and UI bounds (2026-10-29). No DN access; queued time/auth/retries
+/// Discovery and cursor ownership (2026-10-29, #915). The retry row supplies
+/// 3 attempts/logical call; the Application aggregate row supplies retained
+/// Host discovery's 32 MiB share. No DN access; queued time/auth/retries
 /// are inside wall. The browser scheduler reserves before Slice creation;
 /// actual work still uses the original HDFS aggregate child account. Background
 /// uses at most one NN channel and never the last; these are not extra credits.
@@ -1289,6 +1715,7 @@ pub(crate) const HDFS_DISCOVERY_CEILINGS: HdfsDiscoveryCeilings = HdfsDiscoveryC
     wall: Duration::from_secs(15),
     batches: 64,
     attempts: 192,
+    attempts_per_logical_call: 3,
     socket_bytes: 64 * 1024 * 1024,
     statuses_per_batch: 4_096,
     frame_bytes: 8 * 1024 * 1024,
@@ -1297,11 +1724,458 @@ pub(crate) const HDFS_DISCOVERY_CEILINGS: HdfsDiscoveryCeilings = HdfsDiscoveryC
     connect: Duration::from_secs(5),
     attempt: Duration::from_secs(15),
     cleanup_grace: Duration::from_secs(5),
+    inspected_per_traversal: 10_000,
+    visible_per_directory: 5_000,
+    cursors_per_root: 1_024,
+    cached_directories_per_root: 256,
+    entries_per_root: 20_000,
+    retained_host_discovery_bytes: 32 * 1024 * 1024,
 };
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+    fn fixture_directory() -> DirectoryBinding {
+        DirectoryBinding {
+            owner: NativeOwner {
+                window: OwnerId(1),
+                document: OwnerDocumentEpoch(1),
+            },
+            root: BrowserRootId("root".into()),
+            mount_epoch: MountAuthorityEpoch(1),
+            directory_epoch: DirectoryBindingEpoch::after(0).unwrap(),
+            locator: b"directory".to_vec(),
+        }
+    }
+
+    fn fixture_probe(name: &[u8]) -> NameBindingProbe {
+        NameBindingProbe {
+            directory: fixture_directory(),
+            key: RawKey {
+                name: RawName::new(name.to_vec(), 20).unwrap(),
+                comparator: BrowserComparator::NoGlobalOrder,
+                facet: BrowserFacet::Name,
+            },
+            kind: ProbeKind::ExactName,
+            expected_observation: ObservationGeneration(1),
+        }
+    }
+
+    struct TestOwnership {
+        bytes: u64,
+        drops: Arc<AtomicUsize>,
+    }
+
+    impl RetainedOwnership for TestOwnership {
+        fn live_resources(&self) -> LiveResources {
+            LiveResources {
+                bytes: self.bytes,
+                permits: 1,
+                ..LiveResources::default()
+            }
+        }
+    }
+
+    impl Drop for TestOwnership {
+        fn drop(&mut self) {
+            self.drops.fetch_add(1, AtomicOrdering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn preparation_freezes_time_and_moves_grant_and_original_reservation() {
+        struct Grant(u64); // intentionally neither Clone nor Debug/serde
+        let drops = Arc::new(AtomicUsize::new(0));
+        let prepared = Prepared {
+            request: PreparationRequest {
+                id: OperationId(1),
+                owner: fixture_directory().owner,
+                pass: PassId(1),
+                binding: None,
+                directory: fixture_directory(),
+                scope: NativeScope::Directory,
+                query: BrowserQuery {
+                    sort: BrowserSort::SourceOrder,
+                    name_filter: None,
+                },
+                purpose: OperationPurpose::InitialEnumeration,
+                limits: SliceLimits {
+                    logical_requests: 64,
+                    physical_attempts: 192,
+                    batches: 64,
+                    entries: 10_000,
+                    source_bytes: 64 * 1024 * 1024,
+                    retained_bytes: 32 * 1024 * 1024,
+                    wall: HDFS_DISCOVERY_CEILINGS.wall,
+                },
+                // Fixture cleanup quote, not a D8 selection.
+                cleanup: CleanupLimits {
+                    calls: 1,
+                    bytes: 64,
+                    tasks: 1,
+                    grace: Duration::from_secs(5),
+                },
+                capability_epoch: CapabilityEpoch(1),
+                policy_epoch: PolicyEpoch(1),
+                completion_rule: CompletionRule::HdfsGenerationClamped,
+                acquisition: BrowserLeaseAcquisition::FreshPerOperation,
+                scheduling_class: BrowserInterest::VisibleDirectory,
+                reservation_deadline: Tick(1_000),
+            },
+            started_at: Tick(100),
+            generation: Some(Generation {
+                id: GenerationId(7),
+                expires: Some(Tick(10_000)),
+            }),
+            grant: Grant(7),
+            reservations: Box::new(TestOwnership {
+                bytes: 64,
+                drops: Arc::clone(&drops),
+            }),
+            preparation_cost: WorkCost {
+                authentications: 1,
+                source_bytes: 12,
+                ..WorkCost::default()
+            },
+        };
+        let operation = prepared.into_operation().unwrap();
+        assert_eq!(operation.slice.deadline, Tick(15_100));
+        assert_eq!(operation.slice.cleanup.deadline, Tick(20_100));
+        assert_eq!(
+            operation.slice.generation.unwrap().id,
+            GenerationId(operation.grant.0)
+        );
+        assert_eq!(operation.preparation_cost.authentications, 1);
+        assert_eq!(operation.reservations.live_resources().permits, 1);
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 0);
+        drop(operation);
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[test]
+    fn directory_incarnations_are_global_nonzero_and_never_wrap() {
+        let first = DirectoryBindingEpoch::after(0).unwrap();
+        let sibling = DirectoryBindingEpoch::after(first.get()).unwrap();
+        let rebound = DirectoryBindingEpoch::after(sibling.get()).unwrap();
+        assert_eq!((first.get(), sibling.get(), rebound.get()), (1, 2, 3));
+        let entry = NativeEntry {
+            key: fixture_probe(b"same").key,
+            kind: BrowserEntryKind::Unknown,
+            identity: None,
+            size: None,
+            modified: None,
+            etag: None,
+        };
+        assert_ne!(
+            ResidentKey::of(first, &entry),
+            ResidentKey::of(sibling, &entry)
+        );
+        assert!(DirectoryBindingEpoch::after(MAX_BROWSER_SEQUENCE).is_none());
+        assert!(DirectoryBindingEpoch::after(u64::MAX).is_none());
+    }
+
+    #[test]
+    fn probe_batches_bound_count_bytes_and_one_directory_scope() {
+        let limits = ProbeLimits {
+            per_operation: CountAndBytes {
+                count: 2,
+                bytes: 4_096,
+            },
+        };
+        let batch =
+            NameBindingProbeBatch::new(vec![fixture_probe(b"a"), fixture_probe(b"b")], limits)
+                .unwrap();
+        assert_eq!(batch.probes().len(), 2);
+        assert!(matches!(batch.scope(), NativeScope::NameBindings { keys } if keys.len() == 2));
+        assert!(NameBindingProbeBatch::new(vec![], limits).is_err());
+        assert!(NameBindingProbeBatch::new(vec![fixture_probe(b"a"); 3], limits).is_err());
+        assert!(
+            NameBindingProbeBatch::new(
+                vec![fixture_probe(b"a")],
+                ProbeLimits {
+                    per_operation: CountAndBytes { count: 1, bytes: 1 },
+                }
+            )
+            .is_err()
+        );
+        let mut foreign = fixture_probe(b"b");
+        foreign.directory.directory_epoch = DirectoryBindingEpoch::after(1).unwrap();
+        assert!(NameBindingProbeBatch::new(vec![fixture_probe(b"a"), foreign], limits).is_err());
+    }
+
+    fn supported<T>(value: T) -> Capability<T> {
+        Capability {
+            value: Some(value),
+            qualification: BrowserQualification {
+                client: BrowserQualificationState::Supported,
+                server: BrowserQualificationState::Supported,
+                configuration: BrowserQualificationState::Supported,
+                application: BrowserQualificationState::Supported,
+            },
+        }
+    }
+
+    fn hdfs_traits() -> SourceTraits {
+        let mut probe = supported(ProbeSupport::RangeRelisting);
+        probe.qualification.application = BrowserQualificationState::NotQualified;
+        SourceTraits {
+            epoch: CapabilityEpoch(1),
+            endpoint: EndpointKind::Hdfs,
+            binding: None,
+            enumeration: supported(EnumerationMode::NameStartAfter),
+            comparator: supported(BrowserComparator::JavaSignedBytes),
+            continuation: supported(CrossOperationContinuation::RestartOnly),
+            positioning: supported(Positioning::ForwardOnly),
+            consistency: supported(PageConsistency::NamespaceConsistentRange),
+            completion: supported(CompletionSignal::RemainingEntriesZero),
+            probe,
+            identity: supported(CrossOperationIdentity::HdfsFileId),
+            lookup: supported(NameLookup::ByteExact),
+            hints: supported(ChangeHints::None),
+            containment: supported(NamespaceContainment::Unknown),
+            metadata: supported(NaturalMetadata {
+                size: true,
+                modified: true,
+                etag: false,
+                native_identity: true,
+            }),
+            completion_rule: CompletionRule::HdfsGenerationClamped,
+        }
+    }
+
+    #[test]
+    fn hdfs_rejects_raw_markers_cross_slice_continuation_and_unqualified_relocation() {
+        assert!(
+            validate_hdfs_begin::<()>(
+                &NativeScope::KeyRange {
+                    after: Some(fixture_probe(b"raw").key),
+                    through: None
+                },
+                &NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_hdfs_begin::<()>(
+                &NativeScope::Directory,
+                &NamespaceWork::Enumerate(EnumerationStart::Beginning)
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_hdfs_begin(
+                &NativeScope::Directory,
+                &NamespaceWork::Enumerate(EnumerationStart::Continuation(()))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_hdfs_begin::<()>(
+                &NativeScope::Directory,
+                &NamespaceWork::Enumerate(EnumerationStart::StartAfter(
+                    fixture_probe(b"marker").key
+                ))
+            )
+            .is_err()
+        );
+        let mut traits = hdfs_traits();
+        assert!(validate_hdfs_capabilities(&traits, BrowserRelocation::RestartTraversal).is_ok());
+        assert!(validate_hdfs_capabilities(&traits, BrowserRelocation::SourceKeySeek).is_err());
+        traits.continuation = supported(CrossOperationContinuation::NameStartAfter);
+        assert!(validate_hdfs_capabilities(&traits, BrowserRelocation::RestartTraversal).is_err());
+        traits.continuation = supported(CrossOperationContinuation::RestartOnly);
+        traits.probe.qualification.application = BrowserQualificationState::Supported;
+        assert!(validate_hdfs_capabilities(&traits, BrowserRelocation::RestartTraversal).is_err());
+        let caps = HDFS_DISCOVERY_CEILINGS;
+        assert_eq!(
+            (caps.inspected_per_traversal, caps.visible_per_directory),
+            (10_000, 5_000)
+        );
+        assert_eq!(
+            (
+                caps.cursors_per_root,
+                caps.cached_directories_per_root,
+                caps.entries_per_root
+            ),
+            (1_024, 256, 20_000)
+        );
+        assert_eq!(
+            (
+                caps.attempts_per_logical_call,
+                caps.retained_host_discovery_bytes
+            ),
+            (3, 32 * 1024 * 1024)
+        );
+    }
+
+    #[test]
+    fn hint_batches_bound_paid_retention_and_preserve_overflow_root_and_checkpoint_loss() {
+        let limits = ChangeHintLimits {
+            batch: CountAndBytes {
+                count: 1,
+                bytes: 64,
+            },
+            pending_flushes: 1,
+        };
+        for reason in [
+            InvalidationReason::Overflow,
+            InvalidationReason::RootChanged,
+            InvalidationReason::CheckpointExpired,
+        ] {
+            let mut batch = ChangeHintBatch {
+                hints: vec![SourceInvalidation {
+                    directory: fixture_directory(),
+                    scope: NativeScope::Directory,
+                    reason,
+                    checkpoint: SourceCheckpoint::None,
+                }],
+                ownership: Box::new(TestOwnership {
+                    bytes: 64,
+                    drops: Arc::new(AtomicUsize::new(0)),
+                }),
+            };
+            assert!(batch.validate(limits).is_ok());
+            batch.hints.push(batch.hints[0].clone());
+            assert!(batch.validate(limits).is_err());
+            batch.hints.pop();
+            assert!(
+                batch
+                    .validate(ChangeHintLimits {
+                        batch: CountAndBytes {
+                            count: 1,
+                            bytes: 63
+                        },
+                        ..limits
+                    })
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn status_targets_old_content_until_snapshot_end_and_new_content_afterwards() {
+        let old = Some(BrowserViewVersion {
+            epoch: 1,
+            sequence: 4,
+        });
+        // Reset has started a new event epoch, while old content stays visible.
+        let during = StatusDeliveryState {
+            stream_epoch: 2,
+            last_event: 2,
+            committed_view: old,
+        };
+        assert_eq!(validate_status_target(during, 2, 3, old), Ok(()));
+        let new = Some(BrowserViewVersion {
+            epoch: 2,
+            sequence: 5,
+        });
+        assert_eq!(
+            validate_status_target(during, 2, 3, new),
+            Err(StatusRefusal::WrongCommittedView)
+        );
+        let after_end = StatusDeliveryState {
+            stream_epoch: 2,
+            last_event: 5,
+            committed_view: new,
+        };
+        assert_eq!(
+            validate_status_target(after_end, 2, 6, old),
+            Err(StatusRefusal::WrongCommittedView)
+        );
+        assert_eq!(validate_status_target(after_end, 2, 6, new), Ok(()));
+        assert_eq!(
+            validate_status_target(after_end, 1, 6, old),
+            Err(StatusRefusal::WrongEpoch)
+        );
+        assert_eq!(
+            validate_status_target(after_end, 2, 7, new),
+            Err(StatusRefusal::SequenceGap)
+        );
+    }
+
+    fn dispatch_ticket(authority: u64) -> DispatchTicket {
+        DispatchTicket {
+            id: DispatchId(1),
+            authority: AuthorityId(authority),
+            operation: OperationId(1),
+            owner: fixture_directory().owner,
+            directory_epoch: fixture_directory().directory_epoch,
+            capability_epoch: CapabilityEpoch(1),
+            generation: None,
+            dispatched_at: Tick(1),
+            deadline: Tick(10),
+            rule: CompletionRule::LocalOperationDeadline,
+        }
+    }
+
+    #[test]
+    fn both_ticket_kinds_require_registered_exact_facts_and_single_consumption() {
+        let mut registered = RegisteredTicket {
+            facts: dispatch_ticket(1),
+            consumed: false,
+        };
+        assert_eq!(
+            validate_registered_ticket(None, &dispatch_ticket(1)),
+            Err(TicketRefusal::UnknownOrRetired)
+        );
+        assert_eq!(
+            validate_registered_ticket(Some(&registered), &dispatch_ticket(1)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_registered_ticket(Some(&registered), &dispatch_ticket(2)),
+            Err(TicketRefusal::FrozenFactsMismatch)
+        );
+        let mut forged = dispatch_ticket(1);
+        forged.deadline = Tick(20);
+        assert_eq!(
+            validate_registered_ticket(Some(&registered), &forged),
+            Err(TicketRefusal::FrozenFactsMismatch)
+        );
+        registered.consumed = true;
+        assert_eq!(
+            validate_registered_ticket(Some(&registered), &dispatch_ticket(1)),
+            Err(TicketRefusal::AlreadyConsumed)
+        );
+        let cleanup = || CleanupTicket {
+            id: CleanupDispatchId(1),
+            authority: AuthorityId(1),
+            operation: OperationId(1),
+            action: CleanupAction::CloseOwnedHandle,
+            allowance: CleanupAllowance {
+                calls: 1,
+                bytes: 0,
+                tasks: 1,
+                deadline: Tick(20),
+            },
+        };
+        let mut registered = RegisteredTicket {
+            facts: cleanup(),
+            consumed: false,
+        };
+        assert!(validate_registered_ticket(Some(&registered), &cleanup()).is_ok());
+        let mut forged = cleanup();
+        forged.operation = OperationId(2);
+        assert!(validate_registered_ticket(Some(&registered), &forged).is_err());
+        registered.consumed = true;
+        assert_eq!(
+            validate_registered_ticket(Some(&registered), &cleanup()),
+            Err(TicketRefusal::AlreadyConsumed)
+        );
+    }
+
+    #[test]
+    fn sequence_exhaustion_is_a_wire_refusal() {
+        assert_eq!(
+            classify_request_sequence(MAX_BROWSER_SEQUENCE, MAX_BROWSER_SEQUENCE + 1, None)
+                .refusal(),
+            Some(BrowserCommandRefusal::SequenceExhausted)
+        );
+        assert_eq!(RequestSequenceDecision::Accept.refusal(), None);
+        assert_eq!(RequestSequenceDecision::Replay.refusal(), None);
+    }
 
     #[test]
     fn source_comparators_cover_first_diverging_bytes_prefixes_and_markers() {
@@ -1339,9 +2213,14 @@ mod tests {
     }
 
     #[test]
-    fn names_are_bounded_and_kind_is_not_resident_identity() {
+    fn raw_names_reject_empty_and_oversized_buffers() {
         assert!(RawName::new(vec![], 10).is_err());
         assert!(RawName::new(vec![0xff; 11], 10).is_err());
+        assert_eq!(RawName::new(vec![0xff], 10).unwrap().bytes(), &[0xff]);
+    }
+
+    #[test]
+    fn resident_key_ignores_kind_identity_and_metadata_but_separates_facets() {
         let name = RawName::new(vec![0xff], 10).unwrap();
         let key = RawKey {
             name,
@@ -1349,23 +2228,42 @@ mod tests {
             facet: BrowserFacet::Name,
         };
         let mut entry = NativeEntry {
-            key: key.clone(),
+            key,
             kind: BrowserEntryKind::Unknown,
             identity: None,
             size: None,
             modified: None,
             etag: None,
         };
+        let epoch = DirectoryBindingEpoch::after(0).unwrap();
+        let original = ResidentKey::of(epoch, &entry);
         entry.kind = BrowserEntryKind::File;
-        assert_eq!(entry.key, key);
+        assert_eq!(ResidentKey::of(epoch, &entry), original);
+        entry.identity = Some(NativeObjectIdentity::Hdfs {
+            file_id: NonZeroU64::new(7).unwrap(),
+        });
+        assert_eq!(ResidentKey::of(epoch, &entry), original);
+        entry.size = Some(0);
+        assert_eq!(ResidentKey::of(epoch, &entry), original);
+        entry.etag = Some("validator".into());
+        assert_eq!(ResidentKey::of(epoch, &entry), original);
+        entry.modified = Some(BrowserModifiedTime {
+            unix_seconds: 10,
+            nanoseconds: 0,
+            precision: BrowserTimePrecision::Seconds,
+        });
+        assert_eq!(ResidentKey::of(epoch, &entry), original);
         entry.key.facet = BrowserFacet::Object;
-        assert_ne!(entry.key, key);
+        let object = ResidentKey::of(epoch, &entry);
+        assert_ne!(object, original);
+        entry.key.facet = BrowserFacet::Prefix;
+        assert_ne!(ResidentKey::of(epoch, &entry), object);
     }
 
     fn end(basis: CompletenessBasis) -> EnumerationEndEvidence {
         EnumerationEndEvidence {
             pass: PassId(1),
-            directory_epoch: DirectoryBindingEpoch(1),
+            directory_epoch: DirectoryBindingEpoch::after(0).unwrap(),
             capability_epoch: CapabilityEpoch(1),
             scope: NativeScope::Directory,
             interval: ObservationInterval {
@@ -1484,7 +2382,7 @@ mod tests {
     }
 
     #[test]
-    fn observation_update_uses_its_own_binding_after_parent_view_retires() {
+    fn observe_shape_distinguishes_creation_update_and_range_epoch() {
         let mut request = BrowserObserveRequest {
             request_sequence: 1,
             existing: None,
@@ -1505,30 +2403,30 @@ mod tests {
                 range: None,
             },
         };
-        assert_eq!(validate_observe_shape(&request), Ok(()));
+        assert_eq!(request.validate(), Ok(()));
         request.pins.focus = Some(BrowserDisplayId("foreign".into()));
         assert_eq!(
-            validate_observe_shape(&request),
+            request.validate(),
             Err(BrowserCommandRefusal::InvalidRequest)
         );
         request.pins.focus = None;
         request.directory = BrowserDirectoryRef::ExistingObservation;
         assert_eq!(
-            validate_observe_shape(&request),
+            request.validate(),
             Err(BrowserCommandRefusal::InvalidRequest)
         );
         request.existing = Some(BrowserViewRef {
             lease: BrowserLeaseId("child".into()),
             epoch: 2,
         });
-        assert_eq!(validate_observe_shape(&request), Ok(()));
+        assert_eq!(request.validate(), Ok(()));
         request.pins.range = Some(BrowserRangeSelection::OrderedKeys {
             view_epoch: 1,
             anchor: BrowserProjectionAnchor("a".into()),
             focus: BrowserProjectionAnchor("b".into()),
         });
         assert_eq!(
-            validate_observe_shape(&request),
+            request.validate(),
             Err(BrowserCommandRefusal::StaleViewEpoch)
         );
     }
@@ -1573,19 +2471,30 @@ mod tests {
     }
 
     #[test]
-    fn authentication_and_trust_failures_are_not_network_retries() {
-        assert_eq!(
-            BrowserErrorCode::Unauthorized.recovery(),
-            BrowserRecovery::AuthenticationPaused
-        );
-        assert_eq!(
-            BrowserErrorCode::TrustChanged.recovery(),
-            BrowserRecovery::AwaitTrustRepair
-        );
-        assert_eq!(
-            BrowserErrorCode::EndpointUnavailable.recovery(),
-            BrowserRecovery::BoundedBackoff
-        );
+    fn every_error_has_its_frozen_recovery_category() {
+        use BrowserErrorCode::*;
+        use BrowserRecovery::*;
+        for (code, expected) in [
+            (CredentialUnavailable, AwaitCredentialAvailability),
+            (Unauthorized, AuthenticationPaused),
+            (Revoked, AwaitUserActivation),
+            (Expired, AwaitUserActivation),
+            (PermissionDenied, BudgetedPermissionRecheck),
+            (EndpointUnavailable, BoundedBackoff),
+            (Throttled, BoundedBackoff),
+            (OperationExpired, ExplicitRetry),
+            (TrustChanged, AwaitTrustRepair),
+            (Protocol, ExplicitRetry),
+            (Limit, AwaitCapacityOrScopeChange),
+            (UnsupportedPath, Terminal),
+            (NotFound, Terminal),
+            (Cancelled, Terminal),
+            (ContinuationInvalid, RebuildPass),
+            (FeedGap, RebuildPass),
+            (UnknownCause, BudgetedPermissionRecheck),
+        ] {
+            assert_eq!(code.recovery(), expected, "{code:?}");
+        }
         assert!(matches!(
             BrowserPolicy::pending_d8(PolicyEpoch(1)).slice,
             PolicyValue::PendingD8
@@ -1600,8 +2509,8 @@ mod tests {
                 end: Tick(2),
             },
             native_sequence: NativeObservationSequence(1),
-            entry_generation: ObservationGeneration(1),
-            directory_epoch: DirectoryBindingEpoch(1),
+            entry_generation: Some(ObservationGeneration(1)),
+            directory_epoch: DirectoryBindingEpoch::after(0).unwrap(),
             capability_epoch: CapabilityEpoch(1),
         };
         let mut probe = NameBindingProbeResult {
@@ -1613,7 +2522,7 @@ mod tests {
                     },
                     root: BrowserRootId("fixture".into()),
                     mount_epoch: MountAuthorityEpoch(1),
-                    directory_epoch: DirectoryBindingEpoch(1),
+                    directory_epoch: DirectoryBindingEpoch::after(0).unwrap(),
                     locator: b"fixture".to_vec(),
                 },
                 key: RawKey {
@@ -1635,8 +2544,13 @@ mod tests {
             finding: ProbeFinding::AbsentInAuthorizedViewAt,
         };
         assert!(probe.proves_name_absence(&current));
+        let batch_evidence = ObservationEvidence {
+            entry_generation: None,
+            ..current.clone()
+        };
+        assert!(!probe.proves_name_absence(&batch_evidence));
         let replacement = ObservationEvidence {
-            entry_generation: ObservationGeneration(2),
+            entry_generation: Some(ObservationGeneration(2)),
             ..current.clone()
         };
         assert!(!probe.proves_name_absence(&replacement));

@@ -107,7 +107,7 @@ pub fn roots() -> Vec<Root> {
         Root::output::<WorkspaceRootSummary>(),
         Root::output::<WorkspaceEntryPage>(),
         Root::output::<WorkspaceEntryRecognitionBatch>(),
-        // Proposed Storage Browser contract (ADR-0235, WP0); no commands wired yet.
+        // Accepted Storage Browser contract (ADR-0235, WP0); no commands wired yet.
         Root::input::<BrowserObserveRequest>(),
         Root::input::<BrowserAdvanceRequest>(),
         Root::input::<BrowserReleaseRequest>(),
