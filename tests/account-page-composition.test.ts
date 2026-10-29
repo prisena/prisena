@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { documentBlockBodyKind, documentBlockIsStrip } from "../src/components/document/DocumentRenderer";
 import { accountBodyDepth, type AccountBodyKind } from "../src/components/primitives/accountEvidence";
-import type { DocumentPage } from "../src/types";
+import type { DocumentPage, TargetKind } from "../src/types";
 import {
   parquetDocument,
+  recordedDocument,
   recordedOverview,
   recordedPage,
   type RecordedDocument,
@@ -104,7 +105,7 @@ function readCompositions(): PageComposition[] {
  * `documentBlockBodyKind` declares. A plugin composes its pages in its
  * adapter, so the grammar is checked on what the adapter actually returned.
  */
-function recordedDocumentPages(recorded: RecordedDocument, targetKind: "parquetFile"): DocumentPage[] {
+function recordedDocumentPages(recorded: RecordedDocument, targetKind: TargetKind): DocumentPage[] {
   const overview = recordedOverview(recorded, targetKind);
   const listed = overview.document.pages.filter((page) => page.load === undefined);
   const projected = recorded.index.projections.flatMap((entry) => {
@@ -115,18 +116,28 @@ function recordedDocumentPages(recorded: RecordedDocument, targetKind: "parquetF
   return [...listed, ...projected];
 }
 
+/**
+ * The recorded documents held to this grammar: the shipping plugin's and the
+ * table plugins' as each passes its alignment (D26). The development CSV
+ * document's Schema and Sample pages still open on a bare table, a known
+ * follow-up, so it is not held to it yet.
+ */
+const COMPOSED_DOCUMENTS: readonly { readonly module: string; readonly recorded: RecordedDocument; readonly targetKind: TargetKind }[] = [
+  { module: "document:parquet", recorded: parquetDocument, targetKind: "parquetFile" },
+  { module: "document:delta", recorded: recordedDocument("delta"), targetKind: "deltaTable" },
+];
+
 function documentCompositions(): PageComposition[] {
-  // The shipping plugin's pages. The development CSV document's Schema and
-  // Sample pages still open on a bare table, a known follow-up, so it is not
-  // held to this grammar yet.
-  return recordedDocumentPages(parquetDocument, "parquetFile").map((page) => ({
-    module: "document:parquet",
-    page: page.id,
-    kinds: page.blocks.map(documentBlockBodyKind).filter((kind) => kind !== "none"),
-    // A document page's figures are its claims band; its facts blocks are
-    // claims too.
-    claims: page.blocks.some((block) => documentBlockIsStrip(block) || documentBlockBodyKind(block) === "facts"),
-  })).filter((composition) => composition.kinds.length > 0);
+  return COMPOSED_DOCUMENTS.flatMap(({ module, recorded, targetKind }) => (
+    recordedDocumentPages(recorded, targetKind).map((page) => ({
+      module,
+      page: page.id,
+      kinds: page.blocks.map(documentBlockBodyKind).filter((kind) => kind !== "none"),
+      // A document page's figures are its claims band; its facts blocks are
+      // claims too.
+      claims: page.blocks.some((block) => documentBlockIsStrip(block) || documentBlockBodyKind(block) === "facts"),
+    }))
+  )).filter((composition) => composition.kinds.length > 0);
 }
 
 /**
@@ -154,6 +165,7 @@ describe("middle-page composition", () => {
     const modules = new Set(compositions.map((item) => item.module));
     for (const module of MODULES) expect(modules.has(module)).toBe(true);
     expect(modules.has("document:parquet")).toBe(true);
+    expect(modules.has("document:delta")).toBe(true);
     // The Parquet walk's deep pages are all here, not just its landing page.
     expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
       .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",
@@ -162,6 +174,17 @@ describe("middle-page composition", () => {
     // (ADR-0160): both open with its figures and draw its bytes (ADR-0177),
     // while its facts stay the Properties Tool's (ADR-0158).
     expect(compositions.filter((item) => item.page === "page:0:0:1")).toHaveLength(2);
+  });
+
+  test("opens every recorded table page with its figures", () => {
+    // A table's deeper pages read as Parquet's layer pages do (D26): each
+    // opens with a few figures, whatever its picture and details.
+    for (const { module, recorded, targetKind } of COMPOSED_DOCUMENTS.filter((entry) => entry.module !== "document:parquet")) {
+      const pages = recordedDocumentPages(recorded, targetKind);
+      expect(pages.length).toBeGreaterThan(8);
+      const bare = pages.filter((page) => !page.blocks.some(documentBlockIsStrip)).map((page) => `${page.id} (${module})`);
+      expect(bare).toEqual([]);
+    }
   });
 
   test("opens every layer page with figures, then one picture, then its details", () => {

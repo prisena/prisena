@@ -327,9 +327,11 @@ fn delta_host_checkpoint_state_never_fabricates_original_json_actions_or_cdf_his
         let p = projected(&hosted, &session, "delta.actions.v1", json!({}));
         assert_eq!(rows(&p).is_empty(), !tail);
         assert!(rows(&p).iter().all(|r| r[0] == Value::text("9")));
-        assert!(
-            matches!(value(&p,"History coverage"),Value::Text{value,..}if value.contains("does not establish earlier commits"))
-        );
+        // The listing's commits figure says the checkpoint's state holds no
+        // earlier commit.
+        assert!(p.blocks.iter().any(|b| matches!(b,
+            Block::KeyValues { rows, .. } if rows.iter().any(|r| r.label == "JSON commits"
+                && r.detail.as_deref() == Some("After checkpoint Version 8")))));
         let e = hosted
             .workbench
             .project_retained(

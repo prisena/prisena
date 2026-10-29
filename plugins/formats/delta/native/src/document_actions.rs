@@ -5,8 +5,9 @@ use super::{document_projection::Model, log_version::LogVersion};
 use prisena_delta::{DeltaActionKind, DeltaCdfEnablement, DeltaCommit, DeltaInspection};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::document::{
-    Block, BlockProvenance, Breadcrumb, InspectionDocumentV1, KeyValueRow, LinkTarget,
-    MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, Value, ValueKind,
+    Block, BlockProvenance, BlockTool, Breadcrumb, InspectionDocumentV1, KeyValueRow,
+    KeyValuesLayout, LinkTarget, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page, PageDescriptor,
+    TableColumn, Value, ValueKind,
 };
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -207,6 +208,39 @@ fn facts(m: &mut Model<'_>, title: &str, rows: Vec<KeyValueRow>) -> Result<Block
 fn fact(m: &mut Model<'_>, label: &str, value: Value) -> Result<KeyValueRow, AdapterFailure> {
     Ok(KeyValueRow::new(m.text(label)?, value))
 }
+/// A page's subject facts, which the Properties Tool states (ADR-0158).
+fn properties(
+    m: &mut Model<'_>,
+    title: &str,
+    rows: Vec<KeyValueRow>,
+) -> Result<Block, AdapterFailure> {
+    let mut block = facts(m, title, rows)?;
+    if let Block::KeyValues { tool, .. } = &mut block {
+        *tool = Some(BlockTool::Properties);
+    }
+    Ok(block)
+}
+/// A page's figures, which open it (D26, ADR-0177).
+fn figures(
+    m: &mut Model<'_>,
+    title: &str,
+    rows: Vec<KeyValueRow>,
+) -> Result<Block, AdapterFailure> {
+    let mut block = facts(m, title, rows)?;
+    if let Block::KeyValues { layout, .. } = &mut block {
+        *layout = Some(KeyValuesLayout::Metrics);
+    }
+    Ok(block)
+}
+/// One figure: its reading and the caption that says what it counts.
+fn figure(
+    m: &mut Model<'_>,
+    label: &str,
+    value: Value,
+    detail: &str,
+) -> Result<KeyValueRow, AdapterFailure> {
+    Ok(fact(m, label, value)?.with_detail(m.text(detail)?))
+}
 /// The position of one page in its original captured collection.
 struct TablePosition {
     offset: usize,
@@ -268,27 +302,6 @@ fn history(
         .iter()
         .filter(move |c| version.is_none_or(|v| c.version == v)))
 }
-fn coverage(m: &mut Model<'_>, i: &DeltaInspection) -> Result<Block, AdapterFailure> {
-    let mut rows = m.vec(2)?;
-    let value = text(
-        m,
-        "Only actual captured JSON actions; ordinals are zero based and physical lines are one based",
-    )?;
-    rows.push(fact(m, "Action identity", value)?);
-    let value = if i.recipe.base.is_some() {
-        text(
-            m,
-            "Checkpoint state does not establish earlier commits or original Add versions; only its captured JSON tail is indexed here",
-        )?
-    } else {
-        text(
-            m,
-            "Complete captured JSON replay from Version 0 through the selected version",
-        )?
-    };
-    rows.push(fact(m, "History coverage", value)?);
-    facts(m, "Captured evidence", rows)
-}
 /// Pure index: no new JSON decoder, source read or reconstructed action bodies.
 pub(super) fn actions(
     i: &DeltaInspection,
@@ -338,8 +351,23 @@ pub(super) fn actions(
             ("action", "Original action", ValueKind::Link),
         ],
     )?;
+    let commits = history(i, version)?.count();
+    let mut figure_rows = m.vec(2)?;
+    figure_rows.push(figure(
+        m,
+        "Captured actions",
+        count(total),
+        "In the listed JSON commits",
+    )?);
+    // A checkpoint's state holds no earlier commit, so the listing starts
+    // after it.
+    let coverage = match &i.recipe.base {
+        Some(base) => m.formatted(format_args!("After checkpoint Version {}", base.version))?,
+        None => m.text("From Version 0")?,
+    };
+    figure_rows.push(fact(m, "JSON commits", count(commits))?.with_detail(coverage));
     let mut blocks = m.vec(2)?;
-    blocks.push(coverage(m, i)?);
+    blocks.push(figures(m, "Actions", figure_rows)?);
     blocks.push(table(
         m,
         "Captured JSON actions",
@@ -433,8 +461,17 @@ fn detail(
         let v = text(m, enabled_text(c.cdf_enabled))?;
         rows.push(fact(m, "Effective CDF state after commit", v)?);
     }
+    let mut figure_rows = m.vec(2)?;
+    figure_rows.push(figure(
+        m,
+        "Action bytes",
+        count(bytes.len()),
+        "Of its captured JSON line",
+    )?);
+    figure_rows.push(figure(m, "Physical line", count(a.line), "In its commit")?);
     let mut blocks = m.vec(3)?;
-    blocks.push(facts(m, "Original action", rows)?);
+    blocks.push(figures(m, "Action", figure_rows)?);
+    blocks.push(properties(m, "Original action", rows)?);
     let (language, body) = match std::str::from_utf8(window) {
         Ok(s) => ("json", m.text(s)?),
         Err(_) => ("text", m.hex(window)?),
@@ -640,9 +677,22 @@ pub(super) fn cdf(
             ("action", "Original declaration", ValueKind::Link),
         ],
     )?;
+    let mut figure_rows = m.vec(2)?;
+    figure_rows.push(figure(
+        m,
+        "Declared CDC actions",
+        count(total),
+        "In the captured JSON commits",
+    )?);
+    figure_rows.push(figure(
+        m,
+        "JSON commits",
+        count(i.history.len()),
+        "Captured for this Version",
+    )?);
     let mut blocks = m.vec(3)?;
-    blocks.push(facts(m, "Change data feed", facts_rows)?);
-    blocks.push(coverage(m, i)?);
+    blocks.push(figures(m, "Change data feed", figure_rows)?);
+    blocks.push(properties(m, "Change data feed", facts_rows)?);
     blocks.push(table(
         m,
         "Declared CDC members",

@@ -192,31 +192,66 @@ fn tombstones(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> 
             ]
         })
         .collect();
+    // Figures, then the listing (D26).
+    let declared = i
+        .tombstones
+        .iter()
+        .try_fold(0u64, |sum, t| sum.checked_add(t.size?))
+        .filter(|sum| *sum <= MAX_EXACT_INTEGER);
+    let deletion_vectors = i
+        .tombstones
+        .iter()
+        .filter(|t| t.deletion_vector.is_some())
+        .count();
     Ok(page(
         "tombstones",
         "Tombstones",
         TOMBSTONE,
-        vec![state_table(
-            "Retained Remove declarations",
-            vec![
-                column("entry", "Tombstone", ValueKind::Link),
-                column("path", "Decoded relative reference", ValueKind::Text),
-                column(
-                    "timestamp",
-                    "Declared deletion timestamp",
-                    ValueKind::Timestamp,
-                ),
-                column("change", "dataChange", ValueKind::Boolean),
-                column("size", "Declared file bytes", ValueKind::Bytes),
-                column("dv", "DV declaration", ValueKind::Boolean),
-                column("origin", "Action origin", ValueKind::Link),
-            ],
-            rows,
-            offset,
-            i.tombstones.len(),
-            StateSection::Tombstones,
-            None,
-        )],
+        vec![
+            facts(
+                "Tombstones",
+                vec![
+                    key("Tombstones", Value::count(i.tombstones.len() as u64))
+                        .with_icon(TOMBSTONE)
+                        .with_detail(format!("Retained at Version {}", i.version)),
+                    key(
+                        "Declared file bytes",
+                        declared.map_or_else(
+                            || Value::absent("A Remove declares no size"),
+                            Value::bytes,
+                        ),
+                    )
+                    .with_icon(TOMBSTONE)
+                    .with_detail("Of the removed files"),
+                    key("Deletion vectors", Value::count(deletion_vectors as u64))
+                        .with_icon(TOMBSTONE)
+                        .with_detail("Removes that declare one"),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            state_table(
+                "Retained Remove declarations",
+                vec![
+                    column("entry", "Tombstone", ValueKind::Link),
+                    column("path", "Decoded relative reference", ValueKind::Text),
+                    column(
+                        "timestamp",
+                        "Declared deletion timestamp",
+                        ValueKind::Timestamp,
+                    ),
+                    column("change", "dataChange", ValueKind::Boolean),
+                    column("size", "Declared file bytes", ValueKind::Bytes),
+                    column("dv", "DV declaration", ValueKind::Boolean),
+                    column("origin", "Action origin", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.tombstones.len(),
+                StateSection::Tombstones,
+                None,
+            ),
+        ],
     ))
 }
 fn transactions(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
@@ -241,21 +276,33 @@ fn transactions(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure
         "transactions",
         "Transactions",
         FILE,
-        vec![state_table(
-            "Latest application transactions",
-            vec![
-                column("entry", "Transaction", ValueKind::Link),
-                column("app", "Application ID", ValueKind::Text),
-                column("version", "Signed application version", ValueKind::Text),
-                column("updated", "Declared last updated", ValueKind::Timestamp),
-                column("origin", "Action origin", ValueKind::Link),
-            ],
-            rows,
-            offset,
-            i.transactions.len(),
-            StateSection::Transactions,
-            None,
-        )],
+        vec![
+            facts(
+                "Transactions",
+                vec![
+                    key("Transactions", Value::count(i.transactions.len() as u64))
+                        .with_icon(COMMIT)
+                        .with_detail("Latest per application"),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            state_table(
+                "Latest application transactions",
+                vec![
+                    column("entry", "Transaction", ValueKind::Link),
+                    column("app", "Application ID", ValueKind::Text),
+                    column("version", "Signed application version", ValueKind::Text),
+                    column("updated", "Declared last updated", ValueKind::Timestamp),
+                    column("origin", "Action origin", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.transactions.len(),
+                StateSection::Transactions,
+                None,
+            ),
+        ],
     ))
 }
 fn domains(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
@@ -283,25 +330,41 @@ fn domains(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
             ]
         })
         .collect();
+    let removed = i.domains.iter().filter(|d| d.removed).count();
     Ok(page(
         "domains",
         "Domain actions",
         FILE,
-        vec![state_table(
-            "Latest domain actions",
-            vec![
-                column("entry", "Domain action", ValueKind::Link),
-                column("domain", "Domain", ValueKind::Text),
-                column("removed", "Removed", ValueKind::Boolean),
-                column("configuration", "Complete configuration", ValueKind::Link),
-                column("origin", "Action origin", ValueKind::Link),
-            ],
-            rows,
-            offset,
-            i.domains.len(),
-            StateSection::Domains,
-            None,
-        )],
+        vec![
+            facts(
+                "Domain actions",
+                vec![
+                    key("Domain actions", Value::count(i.domains.len() as u64))
+                        .with_icon(COMMIT)
+                        .with_detail("Latest per domain"),
+                    key("Removed", Value::count(removed as u64))
+                        .with_icon(COMMIT)
+                        .with_detail("Domains whose latest action removes them"),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            state_table(
+                "Latest domain actions",
+                vec![
+                    column("entry", "Domain action", ValueKind::Link),
+                    column("domain", "Domain", ValueKind::Text),
+                    column("removed", "Removed", ValueKind::Boolean),
+                    column("configuration", "Complete configuration", ValueKind::Link),
+                    column("origin", "Action origin", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.domains.len(),
+                StateSection::Domains,
+                None,
+            ),
+        ],
     ))
 }
 fn transaction(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
@@ -314,19 +377,34 @@ fn transaction(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> 
         d.id,
         d.title,
         FILE,
-        vec![properties(
-            "Declared transaction",
-            vec![
-                key("Application ID", cell(&t.app_id)),
-                key(
-                    "Signed application version",
-                    Value::text(t.version.to_string()),
-                ),
-                key("Declared last updated", timestamp(t.last_updated)),
-                key("Action origin", checkpoint::origin(i, &t.origin)),
-            ],
-            BlockProvenance::SourceArtifact,
-        )],
+        vec![
+            facts(
+                "Transaction",
+                vec![
+                    key("Application version", Value::text(t.version.to_string()))
+                        .with_icon(COMMIT)
+                        .with_detail("Signed, as declared"),
+                    key("Last updated", timestamp(t.last_updated))
+                        .with_icon(COMMIT)
+                        .with_detail("Declared by the application"),
+                ],
+                true,
+                BlockProvenance::SourceArtifact,
+            ),
+            properties(
+                "Declared transaction",
+                vec![
+                    key("Application ID", cell(&t.app_id)),
+                    key(
+                        "Signed application version",
+                        Value::text(t.version.to_string()),
+                    ),
+                    key("Declared last updated", timestamp(t.last_updated)),
+                    key("Action origin", checkpoint::origin(i, &t.origin)),
+                ],
+                BlockProvenance::SourceArtifact,
+            ),
+        ],
     );
     p.actions.push(link(value::descriptor(
         i,
@@ -345,19 +423,37 @@ fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
         descriptor.id,
         descriptor.title,
         FILE,
-        vec![properties(
-            "Declared domain action",
-            vec![
-                key("Domain", cell(&d.domain)),
-                key("Removed", Value::boolean(d.removed)),
-                key(
-                    "Configuration bytes",
-                    byte_value(d.configuration.len() as u64),
-                ),
-                key("Action origin", checkpoint::origin(i, &d.origin)),
-            ],
-            BlockProvenance::SourceArtifact,
-        )],
+        vec![
+            facts(
+                "Domain action",
+                vec![
+                    key(
+                        "Configuration bytes",
+                        byte_value(d.configuration.len() as u64),
+                    )
+                    .with_icon(COMMIT)
+                    .with_detail("Declared by its latest action"),
+                    key("Removed", Value::boolean(d.removed))
+                        .with_icon(COMMIT)
+                        .with_detail("By its latest action"),
+                ],
+                true,
+                BlockProvenance::SourceArtifact,
+            ),
+            properties(
+                "Declared domain action",
+                vec![
+                    key("Domain", cell(&d.domain)),
+                    key("Removed", Value::boolean(d.removed)),
+                    key(
+                        "Configuration bytes",
+                        byte_value(d.configuration.len() as u64),
+                    ),
+                    key("Action origin", checkpoint::origin(i, &d.origin)),
+                ],
+                BlockProvenance::SourceArtifact,
+            ),
+        ],
     );
     p.actions.push(link(value::descriptor(
         i,
@@ -400,6 +496,28 @@ fn declared_values(
             ]
         })
         .collect()
+}
+/// A declared-values page's figures: its partition values and tags.
+fn values_figures(partitions: usize, tags: Option<usize>, icon: &str) -> Block {
+    facts(
+        "Declared values",
+        vec![
+            key("Partition values", Value::count(partitions as u64))
+                .with_icon(SCHEMA)
+                .with_detail("Declared by the action"),
+            key(
+                "Tags",
+                tags.map_or_else(
+                    || Value::absent("not declared or null"),
+                    |tags| Value::count(tags as u64),
+                ),
+            )
+            .with_icon(icon)
+            .with_detail("Declared by the action"),
+        ],
+        true,
+        BlockProvenance::SourceArtifact,
+    )
 }
 fn declared_columns() -> Vec<TableColumn> {
     vec![
@@ -446,15 +564,22 @@ fn file_fields(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Ada
         d.id,
         d.title,
         DATA_FILE,
-        vec![state_table(
-            "Declared partition values and tags",
-            declared_columns(),
-            rows,
-            offset,
-            total,
-            StateSection::FileFields,
-            Some(entry),
-        )],
+        vec![
+            values_figures(
+                f.partition_values.len(),
+                f.tags.as_ref().map(std::collections::BTreeMap::len),
+                DATA_FILE,
+            ),
+            state_table(
+                "Declared partition values and tags",
+                declared_columns(),
+                rows,
+                offset,
+                total,
+                StateSection::FileFields,
+                Some(entry),
+            ),
+        ],
     );
     p.actions.push(link(file_descriptor(i, entry)));
     p.actions.push(checkpoint::origin(i, &f.origin));
@@ -496,6 +621,29 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
         d.title,
         TOMBSTONE,
         vec![
+            facts(
+                "Tombstone",
+                vec![
+                    key(
+                        "Declared file bytes",
+                        t.size
+                            .map_or_else(|| Value::absent("not declared"), byte_value),
+                    )
+                    .with_icon(TOMBSTONE)
+                    .with_detail("Of the removed file"),
+                    key("Deleted at", timestamp(t.deletion_timestamp))
+                        .with_icon(TOMBSTONE)
+                        .with_detail("Declared by the Remove"),
+                    key(
+                        "Partition values",
+                        Value::count(t.partition_values.len() as u64),
+                    )
+                    .with_icon(SCHEMA)
+                    .with_detail("Declared by the Remove"),
+                ],
+                true,
+                BlockProvenance::SourceArtifact,
+            ),
             properties(
                 "Declared Remove",
                 vec![
@@ -551,7 +699,7 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
         ],
     );
     if let Some(dv) = &t.deletion_vector {
-        p.blocks.push(facts(
+        p.blocks.push(properties(
             "Deletion vector declaration",
             vec![
                 key(
@@ -572,7 +720,6 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
                 key("Declared cardinality", exact_integer(dv.cardinality)),
                 key("Payload", Value::absent("not read")),
             ],
-            false,
             BlockProvenance::SourceArtifact,
         ));
         p.actions.push(link(value::descriptor(

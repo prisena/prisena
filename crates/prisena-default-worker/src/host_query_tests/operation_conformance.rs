@@ -1502,9 +1502,16 @@ fn delta_actions(
 #[cfg(feature = "plugin-delta")]
 fn delta_cdf(hosted: &HostedPlugin, session: &str, operation: &OperationDeclarationV1, _: &Driver) {
     let cdf = page(hosted, session, operation, json!({}), "cdf");
-    let Block::KeyValues { rows, .. } = &cdf.blocks[0] else {
-        panic!("CDF declaration facts")
-    };
+    // Its declarations are the Properties Tool's, after its figures (D26).
+    let rows = cdf
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::KeyValues { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .collect::<Vec<_>>();
     assert!(
         rows.iter()
             .any(|r| r.label == "Current CDF configuration" && r.value == Value::text("Disabled"))
@@ -1523,7 +1530,7 @@ fn delta_schema(
 ) {
     let schema = page(hosted, session, operation, json!({}), "schema");
     assert!(
-        matches!(&schema.blocks[0], Block::TreeTable { total: Some(5), rows, .. }
+        matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(), Block::TreeTable { total: Some(5), rows, .. }
         if rows.iter().any(|row| row.cells[0] == Value::text("score")))
     );
 }
@@ -1556,7 +1563,7 @@ fn delta_files(
 ) {
     let inventory = page(hosted, session, operation, json!({}), "files");
     assert!(
-        matches!(&inventory.blocks[0], Block::Table { total: Some(1), rows, .. }
+        matches!(inventory.blocks.iter().find(|b| matches!(b, Block::Table { .. })).unwrap(), Block::Table { total: Some(1), rows, .. }
         if rows[0][1] == Value::text("region=west/part-00001.parquet")
         && rows[0][4] == Value::count(3))
     );
@@ -1566,7 +1573,7 @@ fn delta_files(
         file.blocks
             .iter()
             .any(|block| matches!(block, Block::KeyValues { rows, .. }
-        if rows.iter().any(|row| row.label == "Physical records" && row.value == Value::count(3))))
+        if rows.iter().any(|row| row.label == "Declared physical records" && row.value == Value::count(3))))
     );
     outline(
         hosted,
@@ -1678,7 +1685,7 @@ fn delta_state(
         "tombstones",
     );
     assert!(
-        matches!(&state.blocks[0], Block::Table { total: Some(1), rows, .. }
+        matches!(state.blocks.iter().find(|b| matches!(b, Block::Table { .. })).unwrap(), Block::Table { total: Some(1), rows, .. }
         if rows[0][1] == Value::text("region=east/part-00000.parquet"))
     );
 }

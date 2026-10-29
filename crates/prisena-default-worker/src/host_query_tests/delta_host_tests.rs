@@ -482,12 +482,20 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     }
     let schema = projected(&hosted, &session, "delta.schema.v1", json!({}));
     assert!(
-        matches!(&schema.blocks[0],Block::TreeTable { total:Some(5),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")))
+        matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(),Block::TreeTable { total:Some(5),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")))
     );
     let history = projected(&hosted, &session, "delta.history.v1", json!({}));
-    // The page's picture draws each real commit's actions; its listing follows.
+    // The page opens with its figures (D26); its picture draws each real
+    // commit's actions, and its listing follows.
     assert!(matches!(
         &history.blocks[0],
+        Block::KeyValues {
+            layout: Some(prisena_model::document::KeyValuesLayout::Metrics),
+            ..
+        }
+    ));
+    assert!(matches!(
+        &history.blocks[1],
         Block::KeyValues { layout: Some(layout), rows, .. }
             if *layout == prisena_model::document::KeyValuesLayout::Series && rows.len() == 2
     ));
@@ -504,7 +512,7 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     assert_eq!(rows[1][3], Value::text("MERGE"));
     let files = projected(&hosted, &session, "delta.files.v1", json!({}));
     assert!(
-        matches!(&files.blocks[0],Block::Table{total:Some(1),rows,..} if rows[0][1]==Value::text("region=west/part-00001.parquet") && rows[0][4]==Value::count(3))
+        matches!(files.blocks.iter().find(|b| matches!(b, Block::Table { .. })).unwrap(),Block::Table{total:Some(1),rows,..} if rows[0][1]==Value::text("region=west/part-00001.parquet") && rows[0][4]==Value::count(3))
     );
     let _: Page = projected(&hosted, &session, "delta.files.v1", json!({"file":0}));
     let outline: DocumentOutlineResultV1 =
