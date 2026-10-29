@@ -108,10 +108,15 @@ peak heap delta.
    belongs to WP11b's i18n catalog. Budgeted requalification may retry it.
    Each published batch is its own authority window. Stop and the Slice wall
    are checked before every dispatch, before buffered lines are parsed and
-   before a window is published, so nothing follows a stop or expiry, and a
-   window whose transfer failed publishes nothing. Every data read is capped
-   by what remains of the window quote and the Slice's source bytes, and
-   control reads by the Slice's remaining bytes.
+   before a window is published, so nothing follows a stop or expiry. A
+   window cut by the Slice's entry or byte limit publishes the entries read
+   within that limit, then fails with it. A window whose transfer failed (an
+   unauthenticated end, a failure reply such as 426, no completion reply)
+   publishes nothing: a conservative choice, since the failure leaves unknown
+   how far its lines describe the listing. Batches already published stand,
+   and no End follows either way. Every data read is capped by what remains
+   of the window quote and the Slice's source bytes, and control reads by the
+   Slice's remaining bytes.
 7. **Cancellation and connection lifetime.** A stop closes the data
    connection first (no `close_notify`), then sends ABOR, reads replies until
    a 2xx/5xx (at most four) and requires a NOOP→200 sentinel (at most four
@@ -148,8 +153,12 @@ peak heap delta.
 - A configured host name resolves on a blocking task the operation owns.
   The system resolver cannot be interrupted, so a stop leaves the task
   running: `finish` joins it within the cleanup allowance or settles it as
-  Quarantined, keeping the connection permit until the task exits. WP11b may
-  still choose to resolve configured hosts ahead of a Slice.
+  Quarantined. The running resolver then takes over the connection permit
+  and releases it itself as it exits, so the quarantine's live resources
+  reach zero on their own, and only then may the owner be released. An owner
+  the authority returns at settlement is kept beside the quarantine, never
+  replaced. WP11b may still choose to resolve configured hosts ahead of a
+  Slice.
 - Server name verification and pins live in the Driver; their persistence,
   confirmation UI and change notices are WP11b's, and native acceptance of
   B14 remains WP11b's gate.
@@ -173,10 +182,12 @@ Ed25519 test PKI (no certificate crate, nothing committed): refused
 `AUTH TLS`/`PROT P` with no credentials sent, injected plaintext, CA/name/pin
 failures, foreign PASV hosts, FIN without `close_notify`, 426/451/225 after a
 clean data end (B06), truncation notices and client skips (B21), every
-observed ABOR order, unanswered ABOR, Slice limits and read quotes, a stop or
-expired wall with lines already buffered, unusable demands, backpressure,
-revocation, cleanup allowances, a quarantined host-name resolution and
-redaction (a refused PASS included). Those are design-correctness evidence. The container harness
+observed ABOR order, unanswered ABOR, Slice limits (publishing what was read
+within them) and read quotes, a stop or expired wall with lines already
+buffered, unusable demands, backpressure, revocation, cleanup allowances, a
+quarantined host-name resolution whose live resources reach zero by
+themselves beside an authority-kept owner, and redaction (a refused PASS
+included). Those are design-correctness evidence. The container harness
 `spikes/storage-browser-ftp/run.sh` drives this Driver against the WP11a-0
 server cohort and records protocol-library evidence; it is not native
 application acceptance, which remains with WP11b.

@@ -216,8 +216,9 @@ pub(crate) enum FtpQualificationFinding {
 }
 
 /// Resolves a configured host name off the async runtime. The system
-/// resolver cannot be interrupted, so an operation owns its task and
-/// quarantines it, with its connection permit, until it actually exits.
+/// resolver cannot be interrupted, so an operation owns its task; one still
+/// running at settlement is quarantined and takes over the connection
+/// permit, which it releases itself as it exits.
 pub(crate) type ResolveFn = fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
 
 fn system_resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {

@@ -1721,9 +1721,11 @@ records, Browser wiring and native acceptance are WP11b.
   and completed with the authority before more of the stream is read; only
   the opening window reports the MLSD request and data-connection attempt.
   Stop and the Slice wall are checked before each dispatch, before buffered
-  lines are parsed and before publication; a failed window publishes
-  nothing. Data reads are capped by the remaining window quote and Slice
-  source bytes, control reads by the remaining Slice bytes.
+  lines are parsed and before publication. A window cut by the Slice's
+  entry or byte limit publishes the entries read within it and then fails
+  with that limit; a window whose transfer failed publishes nothing (a
+  conservative choice). Data reads are capped by the remaining window quote
+  and Slice source bytes, control reads by the remaining Slice bytes.
   End requires the data connection's TLS `close_notify` plus a 226/250
   reply and is ServerReported (mirror semantics) or KnownTruncated (Pure-FTPd
   notice, client skips, unrepresentable names); a bare FIN or 426/451 after
@@ -1734,10 +1736,13 @@ records, Browser wiring and native acceptance are WP11b.
   sentinel; each step spends no more commands or reply bytes than its
   cleanup ticket and the Slice's remaining allowance permit. Only an in-step
   connection gets QUIT, others are retired. A resolver task still running
-  is joined within the allowance or settled as Quarantined together with the
-  connection permit, which otherwise returns once both sockets close. Protocol input limits are the prototype's structural
-  ceilings until D8, and the application qualification axis stays
-  NotQualified until WP11b's native acceptance. The
+  is joined within the allowance or settled as Quarantined: it takes over
+  the connection permit and releases it itself as it exits, so the
+  quarantine's live resources reach zero on their own; an owner the
+  authority returns at settlement is kept beside it. Otherwise the permit
+  returns once both sockets close. Protocol input limits are the
+  prototype's structural ceilings until D8, and the application
+  qualification axis stays NotQualified until WP11b's native acceptance. The
   [container harness](../spikes/storage-browser-ftp/README.md) drives this
   Driver against vsftpd, Pure-FTPd and ProFTPD as protocol-library evidence.
 

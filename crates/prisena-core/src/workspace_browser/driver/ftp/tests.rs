@@ -3,7 +3,7 @@
 //! adapter; server interoperability is the container harness.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -162,7 +162,27 @@ pub(super) struct AuthorityState {
     pub settled: Vec<SettlementFacts>,
     pub refuse_completions_after: Option<usize>,
     pub refuse_cleanup: bool,
+    /// An owner the authority itself keeps through the next settlement.
+    pub retain_on_settle: Option<AuthorityRetained>,
     sequence: u64,
+}
+
+/// An owner the authority returns as its own `remaining`; records its drop.
+pub(super) struct AuthorityRetained {
+    pub live: LiveResources,
+    pub dropped: Arc<AtomicBool>,
+}
+
+impl RetainedOwnership for AuthorityRetained {
+    fn live_resources(&self) -> LiveResources {
+        self.live
+    }
+}
+
+impl Drop for AuthorityRetained {
+    fn drop(&mut self) {
+        self.dropped.store(true, AtomicOrdering::SeqCst);
+    }
 }
 
 /// A registry-backed authority: unique ids, exact frozen facts and single
@@ -328,11 +348,16 @@ impl OperationAuthority for TestAuthority {
     }
 
     fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
-        self.state().settled.push(facts.clone());
+        let mut state = self.state();
+        state.settled.push(facts.clone());
+        let remaining = state
+            .retain_on_settle
+            .take()
+            .map(|owner| Box::new(owner) as Box<dyn RetainedOwnership>);
         Settlement {
             operation,
             facts,
-            remaining: None,
+            remaining,
         }
     }
 }
@@ -508,6 +533,13 @@ async fn list(fixture: &Fixture, id: u64) -> Run {
 
 fn names(entries: &[NativeEntry]) -> Vec<&[u8]> {
     entries.iter().map(|entry| entry.key.name.bytes()).collect()
+}
+
+/// The first `count` names of `large_listing`, in order.
+fn listing_prefix(count: usize) -> Vec<Vec<u8>> {
+    (0..count)
+        .map(|index| format!("f{index:08}").into_bytes())
+        .collect()
 }
 
 fn large_listing(entries: usize) -> Vec<u8> {
@@ -1238,13 +1270,17 @@ async fn slice_entry_and_byte_limits_stop_and_settle_the_transfer() {
     let mut limits = slice_limits();
     limits.entries = 3_000;
     let run = drive(&fixture, preparation(1, b"/big", epoch, limits), 1024, None).await;
-    // Two full windows; the window that met the limit publishes nothing.
-    assert_eq!(run.entries.len(), 2_048);
+    // Two full windows, then the window that met the limit publishes the
+    // entries it read within it; only then does the operation fail.
+    assert_eq!(run.batches, 3);
+    assert_eq!(names(&run.entries), listing_prefix(3_000));
     assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::Limit));
     let Terminal::Failed(failure) = &run.terminal else {
         unreachable!()
     };
     assert_eq!(failure.limiting_axis, Some(BrowserLimitReason::Entries));
+    // A failed operation never claims an End.
+    assert!(run.settlement.facts.enumeration.is_none());
     assert!(run.facts.cleanup.abort.abort_sent);
     assert_released(&fixture, &run).await;
 
@@ -1266,6 +1302,13 @@ async fn slice_entry_and_byte_limits_stop_and_settle_the_transfer() {
     };
     assert_eq!(failure.limiting_axis, Some(BrowserLimitReason::Bytes));
     assert!(run.settlement.facts.cost.source_bytes <= 64 * 1024);
+    // Every complete line read within the byte limit is published, in
+    // order; the cut line after them is not.
+    assert!(!run.entries.is_empty());
+    assert_eq!(run.entries.len() as u64, run.facts.counters.entries);
+    assert_eq!(names(&run.entries), listing_prefix(run.entries.len()));
+    assert!(run.settlement.facts.enumeration.is_none());
+    assert_released(&fixture, &run).await;
 }
 
 #[tokio::test]
@@ -1486,10 +1529,11 @@ async fn a_host_name_resolves_on_an_owned_task_before_connecting() {
     assert_released(&fixture, &run).await;
 }
 
-#[tokio::test]
-async fn an_unfinished_resolution_is_quarantined_with_its_permit() {
-    let server = fake_server::start(Script::default()).await;
-    let fixture = named_fixture(server, slow_resolver);
+/// Starts a listing whose host-name resolution outlives a stop and settles
+/// it while the resolver still runs.
+async fn settle_during_resolution(
+    fixture: &Fixture,
+) -> (Settlement, Arc<Mutex<FtpOperationFacts>>) {
     let epoch = fixture.driver.capability_epoch();
     let mut request = preparation(1, b"/dir", epoch, slice_limits());
     request.limits.wall = Duration::from_millis(300);
@@ -1516,26 +1560,89 @@ async fn an_unfinished_resolution_is_quarantined_with_its_permit() {
         .finish(FinishReason::Stopped(StopReason::Cancelled))
         .await
         .settlement;
+    (settlement, diagnostics)
+}
+
+/// The quarantine rule: an owner may be released only once its live
+/// resources are zero, and nobody drops it before, so it must get there by
+/// itself. Waits up to three seconds for `live` to read `target`.
+async fn reaches(owner: &dyn RetainedOwnership, target: LiveResources) -> bool {
+    for _ in 0..300 {
+        if owner.live_resources() == target {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn an_unfinished_resolution_releases_its_quarantined_permit_as_it_exits() {
+    let server = fake_server::start(Script::default()).await;
+    let fixture = named_fixture(server, slow_resolver);
+    let (settlement, diagnostics) = settle_during_resolution(&fixture).await;
     assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
-    assert_eq!(settlement.facts.live.tasks, 1);
-    assert_eq!(settlement.facts.live.permits, 1);
+    assert_eq!(
+        settlement.facts.live,
+        LiveResources {
+            tasks: 1,
+            permits: 1,
+            ..LiveResources::default()
+        }
+    );
     assert!(diagnostics.lock().unwrap().cleanup.resolver_quarantined);
     let remaining = settlement.remaining.expect("quarantined owner");
     // The permit stays paid while the resolver runs.
     assert_eq!(fixture.driver.shared.permits.available_permits(), 1);
-    let mut exited = false;
-    for _ in 0..300 {
-        if remaining.live_resources().tasks == 0 {
-            exited = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(exited, "the resolver task never exited");
-    assert_eq!(remaining.live_resources().permits, 1);
+    assert!(
+        reaches(&*remaining, LiveResources::default()).await,
+        "the quarantine never reached zero: {:?}",
+        remaining.live_resources()
+    );
+    // The permit came back by itself, before anyone released the owner.
+    assert_eq!(fixture.driver.shared.permits.available_permits(), 2);
     drop(remaining);
     assert_eq!(fixture.driver.shared.permits.available_permits(), 2);
     assert_eq!(fixture.server.connections.load(AtomicOrdering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_quarantine_joins_the_authoritys_own_remaining_owner() {
+    let server = fake_server::start(Script::default()).await;
+    let fixture = named_fixture(server, slow_resolver);
+    let kept = LiveResources {
+        bytes: 7,
+        ..LiveResources::default()
+    };
+    let dropped = Arc::new(AtomicBool::new(false));
+    fixture.authority.state().retain_on_settle = Some(AuthorityRetained {
+        live: kept,
+        dropped: Arc::clone(&dropped),
+    });
+    let (settlement, _) = settle_during_resolution(&fixture).await;
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+    let remaining = settlement.remaining.expect("merged owner");
+    // Neither owner replaced the other: their live resources add up.
+    assert_eq!(
+        remaining.live_resources(),
+        LiveResources {
+            bytes: 7,
+            tasks: 1,
+            permits: 1,
+            ..LiveResources::default()
+        }
+    );
+    assert!(!dropped.load(AtomicOrdering::SeqCst));
+    // The quarantine's part reaches zero by itself; the authority's stays.
+    assert!(
+        reaches(&*remaining, kept).await,
+        "{:?}",
+        remaining.live_resources()
+    );
+    assert_eq!(fixture.driver.shared.permits.available_permits(), 2);
+    assert!(!dropped.load(AtomicOrdering::SeqCst));
+    drop(remaining);
+    assert!(dropped.load(AtomicOrdering::SeqCst));
 }
 
 #[tokio::test]

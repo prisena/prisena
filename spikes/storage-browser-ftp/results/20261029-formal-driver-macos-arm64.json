@@ -1,7 +1,7 @@
 {
   "routes": "formal",
   "environment": {
-    "recorded_at_utc": "2026-10-29T18:00:53.419387+00:00",
+    "recorded_at_utc": "2026-10-29T22:36:02.118752+00:00",
     "macos": "27.0.1",
     "machine": "arm64",
     "cpu": "Apple M2 Max",
@@ -60,12 +60,12 @@
       "crates/prisena-core/src/workspace_browser/driver/ftp/harness.rs": "65da049868c1acd8c87c608c32b35055ec3acd6f5b41441910ca8ffc017d0b3a",
       "crates/prisena-core/src/workspace_browser/driver/ftp/limits.rs": "794b61b0fdb760934bd0aaba8d705a4fbb57a02b8218f0594faa365d017a78cf",
       "crates/prisena-core/src/workspace_browser/driver/ftp/mlsd.rs": "def3aed1e353201d08e8cb07648d03e4cf2de3398ffcbeb9b684b85ff65b5b47",
-      "crates/prisena-core/src/workspace_browser/driver/ftp/mod.rs": "3b3e135c61b0f01402319b43af62b25c73097648903373efe2a12a54a18d4a44",
-      "crates/prisena-core/src/workspace_browser/driver/ftp/operation.rs": "a65b5d5374191a108c4c08df57061c9a781d12c7533b2eb0f9ee7f761e0f38b6",
+      "crates/prisena-core/src/workspace_browser/driver/ftp/mod.rs": "85984934e521a1c93f486ca8e8f0a7d065e4215af9e28dc4fc3bde2da23deeff",
+      "crates/prisena-core/src/workspace_browser/driver/ftp/operation.rs": "61096de618399683ac171e6115cc4c8bf6e00d5f6decff675395e9268b28dfe3",
       "crates/prisena-core/src/workspace_browser/driver/ftp/reply.rs": "8ab4fd57cae5c4bc8592eb2354204dad3345eea72556e7f466014c45bbd95e5d",
       "crates/prisena-core/src/workspace_browser/driver/ftp/stop.rs": "b3a964229b6116d70e34ba2413e34fa86cc0a63c049aa602b4be7f3649cb0427",
       "crates/prisena-core/src/workspace_browser/driver/ftp/test_pki.rs": "8e0c7b3ac4d6a675cbca0884027b4b70b00d3b6553217ff4753e4a1795c0bbee",
-      "crates/prisena-core/src/workspace_browser/driver/ftp/tests.rs": "df5505ecf6b4cb9da9dcf685036d1019358c84085505ce2e94227d0ade263d84",
+      "crates/prisena-core/src/workspace_browser/driver/ftp/tests.rs": "b5a399d974acea89fe6e481d83b62eca63070fca7042fec8aa49b635302d3e28",
       "crates/prisena-core/src/workspace_browser/driver/ftp/tls.rs": "d9d48a04b34fc7ce684452e3919052cc9712497158fcee74045420d31ae4adc3",
       "crates/prisena-core/src/workspace_browser/driver/ftp/transfer.rs": "b528f1e98c7172ba329a6de794751f322455a81caf292add727685588e517a6d"
     },
@@ -101,11 +101,11 @@
         }
       },
       "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-      "elapsed_ms": 1.065083,
+      "elapsed_ms": 1.939042,
       "entries": 0,
       "establish": "EstablishRecord { connected: true, tls_established: false, data_protection_accepted: false, user_sent: false, password_sent: false, commands: 1, source_bytes: 58 }",
       "failure_detail": "UnsupportedPath: Reply { step: AuthTls, code: 530 }",
-      "finish_ms": 0.001458,
+      "finish_ms": 0.001959,
       "first_batch_ms": null,
       "legal_end": "None",
       "max_batch_retained": 0,
@@ -175,7 +175,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 9.148417,
+            "finish_ms": 10.059375000000001,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -198,7 +198,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 9.189708,
+            "finish_ms": 9.759792,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -221,7 +221,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 8.946333000000001,
+            "finish_ms": 10.143332999999998,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -244,7 +244,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 8.822875000000002,
+            "finish_ms": 11.102667,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -267,7 +267,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 8.616292,
+            "finish_ms": 11.44025,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -298,12 +298,12 @@
             }
           },
           "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-          "elapsed_ms": 19.320125,
+          "elapsed_ms": 19.153707999999998,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 4, source_bytes: 149 }",
           "failure_detail": null,
-          "finish_ms": 1.587167,
-          "first_batch_ms": 19.300749999999997,
+          "finish_ms": 0.871458,
+          "first_batch_ms": 19.148124999999997,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
           "max_batch_retained": 2468,
           "permits_available_after": 1,
@@ -347,7 +347,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30055) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30056) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -378,12 +378,12 @@
             }
           },
           "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 2793.262542,
+          "elapsed_ms": 3062.547708,
           "entries": 100000,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
           "failure_detail": null,
-          "finish_ms": 0.429291,
-          "first_batch_ms": 58.628208,
+          "finish_ms": 0.339083,
+          "first_batch_ms": 65.372875,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
           "max_batch_retained": 207872,
           "permits_available_after": 1,
@@ -412,7 +412,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 2781,
+            "interval_ms": 3047,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -457,12 +457,12 @@
             }
           },
           "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-          "elapsed_ms": 18.466583,
+          "elapsed_ms": 22.023792,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
           "failure_detail": null,
-          "finish_ms": 0.309083,
-          "first_batch_ms": 18.459042,
+          "finish_ms": 0.20225,
+          "first_batch_ms": 22.018709,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
           "max_batch_retained": 2468,
           "permits_available_after": 1,
@@ -506,7 +506,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Pasv), epsv_reply: None, pasv_advertised: Some(127.0.0.2), advertised_differs_from_peer: true, data_address: Some(127.0.0.1:30040) }",
+            "passive": "PassiveFacts { mode: Some(Pasv), epsv_reply: None, pasv_advertised: Some(127.0.0.2), advertised_differs_from_peer: true, data_address: Some(127.0.0.1:30042) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -537,11 +537,11 @@
               }
             },
             "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-            "elapsed_ms": 17.65925,
+            "elapsed_ms": 19.790625,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 1.524292,
+            "finish_ms": 1.513791,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -583,7 +583,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_3"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30040) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30047) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -613,11 +613,11 @@
               }
             },
             "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-            "elapsed_ms": 17.278416,
+            "elapsed_ms": 16.582625,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 0.43124999999999997,
+            "finish_ms": 0.324417,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -659,7 +659,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_2"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30048) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30040) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -689,11 +689,11 @@
               }
             },
             "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-            "elapsed_ms": 16.894208000000003,
+            "elapsed_ms": 17.060083,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 4, source_bytes: 149 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 0.9888340000000001,
+            "finish_ms": 0.752417,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -735,7 +735,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_3"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30057) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30052) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -766,12 +766,12 @@
             }
           },
           "counters": "ParseCounters { lines: 5, entries: 3, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 15.955791,
+          "elapsed_ms": 19.134625,
           "entries": 3,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
           "failure_detail": null,
-          "finish_ms": 0.26645800000000003,
-          "first_batch_ms": 15.948332999999998,
+          "finish_ms": 0.53,
+          "first_batch_ms": 19.128459,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
           "manifest": {
             "ground_truth_entries": 5,
@@ -823,7 +823,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 2,
+            "interval_ms": 5,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -838,7 +838,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30042) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30043) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -868,12 +868,12 @@
             }
           },
           "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-          "elapsed_ms": 33.982875,
+          "elapsed_ms": 20.027916,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
           "failure_detail": null,
-          "finish_ms": 0.431375,
-          "first_batch_ms": 33.947541,
+          "finish_ms": 0.300208,
+          "first_batch_ms": 20.020916,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
           "manifest": {
             "ground_truth_entries": 16,
@@ -972,7 +972,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(KnownTruncated)",
-            "interval_ms": 4,
+            "interval_ms": 3,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 1, server_skipped: None, known_truncated: false }",
@@ -987,7 +987,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30043) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30045) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1017,12 +1017,12 @@
             }
           },
           "counters": "ParseCounters { lines: 17, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 1, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 1 }",
-          "elapsed_ms": 22.152959,
+          "elapsed_ms": 16.268583,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
           "failure_detail": null,
-          "finish_ms": 0.335292,
-          "first_batch_ms": 22.144292,
+          "finish_ms": 0.321958,
+          "first_batch_ms": 16.262917,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
           "max_batch_retained": 2468,
           "permits_available_after": 1,
@@ -1066,7 +1066,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_2"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30047) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30040) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1096,11 +1096,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 18.822917,
+          "elapsed_ms": 16.379333,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
           "failure_detail": "EndpointUnavailable: Reply { step: Completion, code: 425 }",
-          "finish_ms": 0.28200000000000003,
+          "finish_ms": 1.3677920000000001,
           "first_batch_ms": null,
           "legal_end": "None",
           "max_batch_retained": 0,
@@ -1142,7 +1142,7 @@
               "handshake": "Full",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30043) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30045) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1163,7 +1163,7 @@
               "synced": false
             },
             "entries_before_stop": 1998,
-            "finish_ms": 0.45933399999999996,
+            "finish_ms": 0.738792,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "End"
@@ -1181,7 +1181,7 @@
               "synced": false
             },
             "entries_before_stop": 1998,
-            "finish_ms": 0.625333,
+            "finish_ms": 0.512542,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "End"
@@ -1199,7 +1199,7 @@
               "synced": false
             },
             "entries_before_stop": 1998,
-            "finish_ms": 0.443,
+            "finish_ms": 0.589417,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "End"
@@ -1217,7 +1217,7 @@
               "synced": false
             },
             "entries_before_stop": 1998,
-            "finish_ms": 0.662959,
+            "finish_ms": 0.429917,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "End"
@@ -1235,7 +1235,7 @@
               "synced": false
             },
             "entries_before_stop": 1998,
-            "finish_ms": 0.5928749999999999,
+            "finish_ms": 0.45237499999999997,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "End"
@@ -1267,12 +1267,12 @@
             }
           },
           "counters": "ParseCounters { lines: 2000, entries: 1998, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 71.129166,
+          "elapsed_ms": 76.727541,
           "entries": 1998,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.524875,
-          "first_batch_ms": 28.11725,
+          "finish_ms": 0.592458,
+          "first_batch_ms": 29.826375,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: true, truncation_limit: Some(2000), reported_total: None })",
           "max_batch_retained": 207872,
           "permits_available_after": 1,
@@ -1301,7 +1301,7 @@
           "terminal": {
             "basis": "KnownTruncated",
             "completed_basis": "Some(KnownTruncated)",
-            "interval_ms": 53,
+            "interval_ms": 58,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: true }",
@@ -1316,7 +1316,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30023) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30025) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1346,12 +1346,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 64.31645800000001,
+          "elapsed_ms": 57.013,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.571125,
-          "first_batch_ms": 64.297875,
+          "finish_ms": 0.5601659999999999,
+          "first_batch_ms": 57.005874999999996,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "max_batch_retained": 2483,
           "permits_available_after": 1,
@@ -1380,7 +1380,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 48,
+            "interval_ms": 46,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -1395,7 +1395,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Pasv), epsv_reply: None, pasv_advertised: Some(127.0.0.2), advertised_differs_from_peer: true, data_address: Some(127.0.0.1:30021) }",
+            "passive": "PassiveFacts { mode: Some(Pasv), epsv_reply: None, pasv_advertised: Some(127.0.0.2), advertised_differs_from_peer: true, data_address: Some(127.0.0.1:30027) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1426,11 +1426,11 @@
               }
             },
             "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-            "elapsed_ms": 365.188583,
+            "elapsed_ms": 373.625667,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 0.822208,
+            "finish_ms": 6.720625,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -1472,7 +1472,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_3"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30021) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30022) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -1502,11 +1502,11 @@
               }
             },
             "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-            "elapsed_ms": 369.007334,
+            "elapsed_ms": 370.34916699999997,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 1.017542,
+            "finish_ms": 1.290292,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -1548,7 +1548,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_2"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30028) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30029) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -1579,12 +1579,12 @@
             }
           },
           "counters": "ParseCounters { lines: 7, entries: 5, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 61.032292000000005,
+          "elapsed_ms": 61.262417,
           "entries": 5,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.6459159999999999,
-          "first_batch_ms": 61.008083,
+          "finish_ms": 0.6695829999999999,
+          "first_batch_ms": 61.234167,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(7) })",
           "manifest": {
             "ground_truth_entries": 5,
@@ -1686,12 +1686,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 68.570916,
+          "elapsed_ms": 65.726833,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.706458,
-          "first_batch_ms": 68.545041,
+          "finish_ms": 0.712667,
+          "first_batch_ms": 65.69979099999999,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "manifest": {
             "ground_truth_entries": 16,
@@ -1787,7 +1787,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 49,
+            "interval_ms": 46,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -1832,12 +1832,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 65.48462500000001,
+          "elapsed_ms": 66.22087499999999,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.842083,
-          "first_batch_ms": 65.467709,
+          "finish_ms": 0.54075,
+          "first_batch_ms": 66.211292,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "max_batch_retained": 2483,
           "permits_available_after": 1,
@@ -1881,7 +1881,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_2"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30021) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30023) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1911,12 +1911,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 62.982459000000006,
+          "elapsed_ms": 57.82275,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.6395419999999999,
-          "first_batch_ms": 62.966499999999996,
+          "finish_ms": 0.5379160000000001,
+          "first_batch_ms": 57.810958,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "max_batch_retained": 2483,
           "permits_available_after": 1,
@@ -1945,7 +1945,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 47,
+            "interval_ms": 48,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -1960,7 +1960,7 @@
               "handshake": "Full",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30028) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30026) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -1986,7 +1986,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 2734.568625,
+            "finish_ms": 2899.316375,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -2009,7 +2009,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 2756.438916,
+            "finish_ms": 2996.634292,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -2032,7 +2032,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 2731.733,
+            "finish_ms": 2992.343292,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -2055,7 +2055,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 2729.169625,
+            "finish_ms": 2969.400083,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -2078,7 +2078,7 @@
               "synced": true
             },
             "entries_before_stop": 5120,
-            "finish_ms": 2746.527208,
+            "finish_ms": 3067.98925,
             "permits_available_after": 1,
             "settlement": "Released",
             "terminal": "Stopped"
@@ -2110,12 +2110,12 @@
             }
           },
           "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 206.663917,
+          "elapsed_ms": 232.226084,
           "entries": 100000,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.763041,
-          "first_batch_ms": 30.801334,
+          "finish_ms": 0.5436249999999999,
+          "first_batch_ms": 38.153875,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(100002) })",
           "max_batch_retained": 207872,
           "permits_available_after": 1,
@@ -2144,7 +2144,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 191,
+            "interval_ms": 214,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -2159,7 +2159,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30033) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30034) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -2189,12 +2189,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 70.474541,
+          "elapsed_ms": 62.612500000000004,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.66025,
-          "first_batch_ms": 70.45541600000001,
+          "finish_ms": 0.606083,
+          "first_batch_ms": 62.5865,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "max_batch_retained": 2483,
           "permits_available_after": 1,
@@ -2223,7 +2223,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 54,
+            "interval_ms": 45,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -2269,11 +2269,11 @@
               }
             },
             "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-            "elapsed_ms": 362.075208,
+            "elapsed_ms": 355.865083,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 1.092958,
+            "finish_ms": 0.6115419999999999,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -2315,7 +2315,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_3"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30038) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30039) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -2345,11 +2345,11 @@
               }
             },
             "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-            "elapsed_ms": 365.172334,
+            "elapsed_ms": 359.263291,
             "entries": 0,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
             "failure_detail": "Protocol: DataEnd(UnauthenticatedEof)",
-            "finish_ms": 1.416791,
+            "finish_ms": 0.706667,
             "first_batch_ms": null,
             "legal_end": "None",
             "max_batch_retained": 0,
@@ -2391,7 +2391,7 @@
                 "handshake": "Resumed",
                 "version": "TLSv1_2"
               },
-              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30034) }",
+              "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30039) }",
               "preliminary": 150,
               "tls_before_preliminary": false
             }
@@ -2422,12 +2422,12 @@
             }
           },
           "counters": "ParseCounters { lines: 7, entries: 5, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 60.461708,
+          "elapsed_ms": 71.38075,
           "entries": 5,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.484625,
-          "first_batch_ms": 60.45158300000001,
+          "finish_ms": 0.511542,
+          "first_batch_ms": 71.359625,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(7) })",
           "manifest": {
             "ground_truth_entries": 5,
@@ -2484,7 +2484,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 45,
+            "interval_ms": 52,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -2499,7 +2499,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30032) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30038) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -2529,12 +2529,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 66.014625,
+          "elapsed_ms": 64.456875,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.657709,
-          "first_batch_ms": 65.976875,
+          "finish_ms": 0.644208,
+          "first_batch_ms": 64.43120900000001,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "manifest": {
             "ground_truth_entries": 16,
@@ -2630,7 +2630,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 49,
+            "interval_ms": 45,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -2645,7 +2645,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30033) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30031) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -2675,12 +2675,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 71.17266599999999,
+          "elapsed_ms": 62.55425,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.659583,
-          "first_batch_ms": 71.14979100000001,
+          "finish_ms": 2.022208,
+          "first_batch_ms": 62.53429200000001,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "max_batch_retained": 2483,
           "permits_available_after": 1,
@@ -2709,7 +2709,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 52,
+            "interval_ms": 46,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -2724,7 +2724,7 @@
               "handshake": "Resumed",
               "version": "TLSv1_2"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30033) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30036) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -2754,12 +2754,12 @@
             }
           },
           "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-          "elapsed_ms": 66.89658399999999,
+          "elapsed_ms": 64.243375,
           "entries": 14,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
           "failure_detail": null,
-          "finish_ms": 0.672292,
-          "first_batch_ms": 66.877792,
+          "finish_ms": 0.6538750000000001,
+          "first_batch_ms": 64.219541,
           "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
           "max_batch_retained": 2483,
           "permits_available_after": 1,
@@ -2788,7 +2788,7 @@
           "terminal": {
             "basis": "ServerReported",
             "completed_basis": "Some(ServerReported)",
-            "interval_ms": 49,
+            "interval_ms": 46,
             "kind": "End",
             "legal_protocol_end": true,
             "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -2803,7 +2803,7 @@
               "handshake": "Full",
               "version": "TLSv1_3"
             },
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30031) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30030) }",
             "preliminary": 150,
             "tls_before_preliminary": false
           }
@@ -2835,11 +2835,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 35.643958000000005,
+          "elapsed_ms": 35.920415999999996,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 4, source_bytes: 120 }",
           "failure_detail": "UnsupportedPath: MachineListingNotAdvertised",
-          "finish_ms": 0.38283300000000003,
+          "finish_ms": 0.385208,
           "first_batch_ms": null,
           "legal_end": "None",
           "max_batch_retained": 0,
@@ -2908,11 +2908,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 33.668625,
+          "elapsed_ms": 59.628417000000006,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
           "failure_detail": "UnsupportedPath: MachineListingNotAdvertised",
-          "finish_ms": 0.35562499999999997,
+          "finish_ms": 0.402,
           "first_batch_ms": null,
           "legal_end": "None",
           "max_batch_retained": 0,
@@ -2974,15 +2974,15 @@
               "version": "TLSv1_3"
             },
             "discarded_read_ahead": 48,
-            "elapsed_ms": 344.199416,
+            "elapsed_ms": 368.58837500000004,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30000) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30008) }",
             "preliminary": 150,
             "quit": 221,
             "sentinel_replies": [
               200
             ],
-            "settle_ms": 13.3185,
+            "settle_ms": 14.883125,
             "synced": true
           },
           {
@@ -3003,15 +3003,15 @@
               "version": "TLSv1_3"
             },
             "discarded_read_ahead": 48,
-            "elapsed_ms": 346.035875,
+            "elapsed_ms": 361.108208,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30004) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30009) }",
             "preliminary": 150,
             "quit": 221,
             "sentinel_replies": [
               200
             ],
-            "settle_ms": 13.179167,
+            "settle_ms": 15.507375,
             "synced": true
           },
           {
@@ -3032,15 +3032,15 @@
               "version": "TLSv1_3"
             },
             "discarded_read_ahead": 48,
-            "elapsed_ms": 346.056708,
+            "elapsed_ms": 368.386916,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30006) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30001) }",
             "preliminary": 150,
             "quit": 221,
             "sentinel_replies": [
               200
             ],
-            "settle_ms": 13.021583,
+            "settle_ms": 15.278084000000002,
             "synced": true
           },
           {
@@ -3061,15 +3061,15 @@
               "version": "TLSv1_3"
             },
             "discarded_read_ahead": 48,
-            "elapsed_ms": 345.701916,
+            "elapsed_ms": 358.51629099999997,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30003) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30008) }",
             "preliminary": 150,
             "quit": 221,
             "sentinel_replies": [
               200
             ],
-            "settle_ms": 13.090541,
+            "settle_ms": 21.127209,
             "synced": true
           },
           {
@@ -3090,15 +3090,15 @@
               "version": "TLSv1_3"
             },
             "discarded_read_ahead": 48,
-            "elapsed_ms": 345.704,
+            "elapsed_ms": 390.902375,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30007) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30002) }",
             "preliminary": 150,
             "quit": 221,
             "sentinel_replies": [
               200
             ],
-            "settle_ms": 12.999749999999999,
+            "settle_ms": 14.732042,
             "synced": true
           }
         ],
@@ -3118,9 +3118,9 @@
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "elapsed_ms": 34.991375,
+          "elapsed_ms": 37.61083300000001,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30004) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30000) }",
           "preliminary": 150,
           "quit": 221
         },
@@ -3140,7 +3140,7 @@
             "handshake": "FullWithHelloRetryRequest",
             "version": "TLSv1_3"
           },
-          "elapsed_ms": 33.974625,
+          "elapsed_ms": 39.220749999999995,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
           "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30009) }",
           "preliminary": 150,
@@ -3163,9 +3163,9 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "elapsed_ms": 344.847667,
+            "elapsed_ms": 346.118334,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30004) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30005) }",
             "preliminary": 150,
             "quit": 221
           },
@@ -3185,9 +3185,9 @@
               "handshake": "Resumed",
               "version": "TLSv1_2"
             },
-            "elapsed_ms": 364.882833,
+            "elapsed_ms": 370.94925,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30009) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30007) }",
             "preliminary": 150,
             "quit": 221
           },
@@ -3207,9 +3207,9 @@
               "handshake": "Resumed",
               "version": "TLSv1_3"
             },
-            "elapsed_ms": 367.796958,
+            "elapsed_ms": 354.43658300000004,
             "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 4, source_bytes: 120 }",
-            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30013) }",
+            "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some([::1]:30014) }",
             "preliminary": 150,
             "quit": 221
           }
@@ -3239,11 +3239,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 33.749333,
+          "elapsed_ms": 35.777916,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
           "failure_detail": "UnsupportedPath: MachineListingNotAdvertised",
-          "finish_ms": 0.336167,
+          "finish_ms": 0.34125,
           "first_batch_ms": null,
           "legal_end": "None",
           "manifest": {
@@ -3324,11 +3324,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 43.088167,
+          "elapsed_ms": 37.879917,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
           "failure_detail": "UnsupportedPath: MachineListingNotAdvertised",
-          "finish_ms": 0.358333,
+          "finish_ms": 0.412333,
           "first_batch_ms": null,
           "legal_end": "None",
           "manifest": {
@@ -3420,11 +3420,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 32.45166699999999,
+          "elapsed_ms": 35.851791,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
           "failure_detail": "UnsupportedPath: MachineListingNotAdvertised",
-          "finish_ms": 0.466625,
+          "finish_ms": 0.424,
           "first_batch_ms": null,
           "legal_end": "None",
           "max_batch_retained": 0,
@@ -3492,11 +3492,11 @@
             }
           },
           "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-          "elapsed_ms": 34.147042,
+          "elapsed_ms": 41.396584,
           "entries": 0,
           "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 151 }",
           "failure_detail": "UnsupportedPath: MachineListingNotAdvertised",
-          "finish_ms": 0.2965,
+          "finish_ms": 0.371583,
           "first_batch_ms": null,
           "legal_end": "None",
           "max_batch_retained": 0,
@@ -3567,12 +3567,12 @@
           }
         },
         "counters": "ParseCounters { lines: 16, entries: 14, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 1, control_byte_names: 0 }",
-        "elapsed_ms": 50.163167,
+        "elapsed_ms": 50.670792,
         "entries": 14,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
         "failure_detail": null,
-        "finish_ms": 0.289667,
-        "first_batch_ms": 50.152875,
+        "finish_ms": 1.866,
+        "first_batch_ms": 50.662208,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(16) })",
         "max_batch_retained": 2483,
         "permits_available_after": 1,
@@ -3601,7 +3601,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 42,
+          "interval_ms": 43,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -3616,7 +3616,7 @@
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30028) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30029) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         }
@@ -3647,11 +3647,11 @@
           }
         },
         "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 1.8807500000000001,
+        "elapsed_ms": 3.37725,
         "entries": 0,
         "establish": "EstablishRecord { connected: true, tls_established: false, data_protection_accepted: false, user_sent: false, password_sent: false, commands: 1, source_bytes: 337 }",
         "failure_detail": "TrustChanged: Certificate(ControlTls)",
-        "finish_ms": 0.001666,
+        "finish_ms": 0.002,
         "first_batch_ms": null,
         "legal_end": "None",
         "max_batch_retained": 0,
@@ -3719,11 +3719,11 @@
           }
         },
         "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 1.974333,
+        "elapsed_ms": 1.638,
         "entries": 0,
         "establish": "EstablishRecord { connected: true, tls_established: false, data_protection_accepted: false, user_sent: false, password_sent: false, commands: 1, source_bytes: 337 }",
         "failure_detail": "TrustChanged: Certificate(ControlTls)",
-        "finish_ms": 0.001792,
+        "finish_ms": 0.001167,
         "first_batch_ms": null,
         "legal_end": "None",
         "max_batch_retained": 0,
@@ -3791,11 +3791,11 @@
           }
         },
         "counters": "ParseCounters { lines: 0, entries: 0, self_references: 0, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 1.7675,
+        "elapsed_ms": 1.635167,
         "entries": 0,
         "establish": "EstablishRecord { connected: true, tls_established: false, data_protection_accepted: false, user_sent: false, password_sent: false, commands: 1, source_bytes: 337 }",
         "failure_detail": "TrustChanged: Certificate(ControlTls)",
-        "finish_ms": 0.001667,
+        "finish_ms": 0.000834,
         "first_batch_ms": null,
         "legal_end": "None",
         "max_batch_retained": 0,
@@ -3839,7 +3839,7 @@
         }
       }
     },
-    "wall_seconds": 24.073328917,
+    "wall_seconds": 25.809281042,
     "test_exit": 0,
     "relay": {
       "control_connections": 10,
@@ -3903,7 +3903,7 @@
       "pure-ftpd-raised": 0,
       "proftpd": 0
     },
-    "harness_wall_seconds": 26.892980250064284
+    "harness_wall_seconds": 28.584491667104885
   },
   "driver_perf": {
     "rows": [
@@ -3934,12 +3934,12 @@
           }
         },
         "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 245.74312500000002,
+        "elapsed_ms": 244.52083399999998,
         "entries": 100000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
         "failure_detail": null,
-        "finish_ms": 0.435625,
-        "first_batch_ms": 16.917375,
+        "finish_ms": 0.340459,
+        "first_batch_ms": 14.966709,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(100002) })",
         "max_batch_retained": 207872,
         "path": "/n100k",
@@ -3971,7 +3971,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 234,
+          "interval_ms": 235,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -3986,13 +3986,13 @@
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30039) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30031) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
         "repetition": 0,
         "exit": 0,
-        "max_rss_bytes": 10403840
+        "max_rss_bytes": 10469376
       },
       {
         "batches": 98,
@@ -4021,12 +4021,12 @@
           }
         },
         "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 261.32220900000004,
+        "elapsed_ms": 245.91987500000002,
         "entries": 100000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
         "failure_detail": null,
-        "finish_ms": 0.39191699999999996,
-        "first_batch_ms": 17.395334,
+        "finish_ms": 0.35750000000000004,
+        "first_batch_ms": 19.067500000000003,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(100002) })",
         "max_batch_retained": 207872,
         "path": "/n100k",
@@ -4058,7 +4058,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 248,
+          "interval_ms": 231,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4073,13 +4073,13 @@
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30039) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30033) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
         "repetition": 1,
         "exit": 0,
-        "max_rss_bytes": 10305536
+        "max_rss_bytes": 10649600
       },
       {
         "batches": 98,
@@ -4108,12 +4108,12 @@
           }
         },
         "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 271.31908300000003,
+        "elapsed_ms": 252.43316700000003,
         "entries": 100000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
         "failure_detail": null,
-        "finish_ms": 0.33345800000000003,
-        "first_batch_ms": 24.545208,
+        "finish_ms": 0.367333,
+        "first_batch_ms": 18.16525,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(100002) })",
         "max_batch_retained": 207872,
         "path": "/n100k",
@@ -4145,7 +4145,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 255,
+          "interval_ms": 239,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4166,7 +4166,7 @@
         },
         "repetition": 2,
         "exit": 0,
-        "max_rss_bytes": 10469376
+        "max_rss_bytes": 10584064
       },
       {
         "batches": 977,
@@ -4195,12 +4195,12 @@
           }
         },
         "counters": "ParseCounters { lines: 1000002, entries: 1000000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 1986.204,
+        "elapsed_ms": 2096.377625,
         "entries": 1000000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
         "failure_detail": null,
-        "finish_ms": 0.470458,
-        "first_batch_ms": 29.179833,
+        "finish_ms": 0.284666,
+        "first_batch_ms": 21.975375,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(1000002) })",
         "max_batch_retained": 208886,
         "path": "/n1m",
@@ -4218,12 +4218,12 @@
             "authentications": 1,
             "cleanup_bytes": 67,
             "cleanup_calls": 1,
-            "decoded_bytes": 203975542,
+            "decoded_bytes": 203975496,
             "entries": 1000000,
             "logical_requests": 2,
             "physical_attempts": 2,
             "read_ahead": 0,
-            "source_bytes": 154976555
+            "source_bytes": 154976509
           },
           "enumeration_recorded": true,
           "live": "LiveResources { bytes: 0, file_descriptors: 0, sockets: 0, tasks: 0, permits: 0 }",
@@ -4232,7 +4232,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 1967,
+          "interval_ms": 2080,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4240,20 +4240,20 @@
         },
         "transfer": {
           "completion": 226,
-          "data_bytes": 154975749,
+          "data_bytes": 154975703,
           "data_end": "Some(TlsCloseNotify)",
           "data_tls": {
             "cipher": "TLS13_AES_256_GCM_SHA384",
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30033) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30037) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
         "repetition": 0,
         "exit": 0,
-        "max_rss_bytes": 11288576
+        "max_rss_bytes": 11239424
       },
       {
         "batches": 977,
@@ -4282,12 +4282,12 @@
           }
         },
         "counters": "ParseCounters { lines: 1000002, entries: 1000000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 1971.36975,
+        "elapsed_ms": 2078.302416,
         "entries": 1000000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 474 }",
         "failure_detail": null,
-        "finish_ms": 0.48491700000000004,
-        "first_batch_ms": 26.867375,
+        "finish_ms": 1.127209,
+        "first_batch_ms": 21.084791,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: Some(1000002) })",
         "max_batch_retained": 208886,
         "path": "/n1m",
@@ -4305,12 +4305,12 @@
             "authentications": 1,
             "cleanup_bytes": 67,
             "cleanup_calls": 1,
-            "decoded_bytes": 203975542,
+            "decoded_bytes": 203975496,
             "entries": 1000000,
             "logical_requests": 2,
             "physical_attempts": 2,
             "read_ahead": 0,
-            "source_bytes": 154976555
+            "source_bytes": 154976509
           },
           "enumeration_recorded": true,
           "live": "LiveResources { bytes: 0, file_descriptors: 0, sockets: 0, tasks: 0, permits: 0 }",
@@ -4319,7 +4319,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 1954,
+          "interval_ms": 2063,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4327,20 +4327,20 @@
         },
         "transfer": {
           "completion": 226,
-          "data_bytes": 154975749,
+          "data_bytes": 154975703,
           "data_end": "Some(TlsCloseNotify)",
           "data_tls": {
             "cipher": "TLS13_AES_256_GCM_SHA384",
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30039) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30030) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
         "repetition": 1,
         "exit": 0,
-        "max_rss_bytes": 11304960
+        "max_rss_bytes": 11173888
       },
       {
         "batches": 98,
@@ -4369,12 +4369,12 @@
           }
         },
         "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 2836.551375,
+        "elapsed_ms": 2993.3175840000004,
         "entries": 100000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
         "failure_detail": null,
-        "finish_ms": 0.39137500000000003,
-        "first_batch_ms": 92.466959,
+        "finish_ms": 0.464709,
+        "first_batch_ms": 71.051209,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
         "max_batch_retained": 207872,
         "path": "/n100k",
@@ -4406,7 +4406,94 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 2805,
+          "interval_ms": 2971,
+          "kind": "End",
+          "legal_protocol_end": true,
+          "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
+          "signal": "AuthenticatedTlsCloseAndControlCompletion"
+        },
+        "transfer": {
+          "completion": 226,
+          "data_bytes": 21000293,
+          "data_end": "Some(TlsCloseNotify)",
+          "data_tls": {
+            "cipher": "TLS13_AES_256_GCM_SHA384",
+            "handshake": "Resumed",
+            "version": "TLSv1_3"
+          },
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30045) }",
+          "preliminary": 150,
+          "tls_before_preliminary": false
+        },
+        "repetition": 0,
+        "exit": 0,
+        "max_rss_bytes": 10567680
+      },
+      {
+        "batches": 98,
+        "cleanup": {
+          "abort_replies": [],
+          "control_phase": "Some(Idle)",
+          "finish_reason": "Some(End)",
+          "quit_reply": 221,
+          "refused_actions": "[]",
+          "resolver_quarantined": false,
+          "retired_without_quit": false,
+          "sentinel_replies": [],
+          "synced": false
+        },
+        "client_sockets_after": 0,
+        "client_sockets_before": 0,
+        "control": {
+          "auth_tls": 234,
+          "feat": "Some(Feat { implemented: true, mlst: true })",
+          "greeting": 220,
+          "login": 230,
+          "tls": {
+            "cipher": "TLS13_AES_256_GCM_SHA384",
+            "handshake": "Full",
+            "version": "TLSv1_3"
+          }
+        },
+        "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
+        "elapsed_ms": 3037.286208,
+        "entries": 100000,
+        "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
+        "failure_detail": null,
+        "finish_ms": 0.29862500000000003,
+        "first_batch_ms": 95.030125,
+        "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
+        "max_batch_retained": 207872,
+        "path": "/n100k",
+        "permits_available_after": 1,
+        "profile": "release",
+        "qualification": {
+          "enumeration": "Capability { value: Some(NonResumableStream), qualification: BrowserQualification { client: Supported, server: Unknown, configuration: Supported, application: NotQualified } }",
+          "epoch_after": 1,
+          "epoch_before": 1,
+          "finding": null
+        },
+        "server": "proftpd",
+        "settlement": {
+          "cost": {
+            "authentications": 1,
+            "cleanup_bytes": 14,
+            "cleanup_calls": 1,
+            "decoded_bytes": 20300000,
+            "entries": 100000,
+            "logical_requests": 2,
+            "physical_attempts": 2,
+            "read_ahead": 0,
+            "source_bytes": 21000875
+          },
+          "enumeration_recorded": true,
+          "live": "LiveResources { bytes: 0, file_descriptors: 0, sockets: 0, tasks: 0, permits: 0 }",
+          "resources": "Released"
+        },
+        "terminal": {
+          "basis": "ServerReported",
+          "completed_basis": "Some(ServerReported)",
+          "interval_ms": 3005,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4425,96 +4512,9 @@
           "preliminary": 150,
           "tls_before_preliminary": false
         },
-        "repetition": 0,
-        "exit": 0,
-        "max_rss_bytes": 10371072
-      },
-      {
-        "batches": 98,
-        "cleanup": {
-          "abort_replies": [],
-          "control_phase": "Some(Idle)",
-          "finish_reason": "Some(End)",
-          "quit_reply": 221,
-          "refused_actions": "[]",
-          "resolver_quarantined": false,
-          "retired_without_quit": false,
-          "sentinel_replies": [],
-          "synced": false
-        },
-        "client_sockets_after": 0,
-        "client_sockets_before": 0,
-        "control": {
-          "auth_tls": 234,
-          "feat": "Some(Feat { implemented: true, mlst: true })",
-          "greeting": 220,
-          "login": 230,
-          "tls": {
-            "cipher": "TLS13_AES_256_GCM_SHA384",
-            "handshake": "Full",
-            "version": "TLSv1_3"
-          }
-        },
-        "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 2811.494166,
-        "entries": 100000,
-        "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
-        "failure_detail": null,
-        "finish_ms": 0.48000000000000004,
-        "first_batch_ms": 93.281,
-        "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
-        "max_batch_retained": 207872,
-        "path": "/n100k",
-        "permits_available_after": 1,
-        "profile": "release",
-        "qualification": {
-          "enumeration": "Capability { value: Some(NonResumableStream), qualification: BrowserQualification { client: Supported, server: Unknown, configuration: Supported, application: NotQualified } }",
-          "epoch_after": 1,
-          "epoch_before": 1,
-          "finding": null
-        },
-        "server": "proftpd",
-        "settlement": {
-          "cost": {
-            "authentications": 1,
-            "cleanup_bytes": 14,
-            "cleanup_calls": 1,
-            "decoded_bytes": 20300000,
-            "entries": 100000,
-            "logical_requests": 2,
-            "physical_attempts": 2,
-            "read_ahead": 0,
-            "source_bytes": 21000875
-          },
-          "enumeration_recorded": true,
-          "live": "LiveResources { bytes: 0, file_descriptors: 0, sockets: 0, tasks: 0, permits: 0 }",
-          "resources": "Released"
-        },
-        "terminal": {
-          "basis": "ServerReported",
-          "completed_basis": "Some(ServerReported)",
-          "interval_ms": 2780,
-          "kind": "End",
-          "legal_protocol_end": true,
-          "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
-          "signal": "AuthenticatedTlsCloseAndControlCompletion"
-        },
-        "transfer": {
-          "completion": 226,
-          "data_bytes": 21000293,
-          "data_end": "Some(TlsCloseNotify)",
-          "data_tls": {
-            "cipher": "TLS13_AES_256_GCM_SHA384",
-            "handshake": "Resumed",
-            "version": "TLSv1_3"
-          },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30042) }",
-          "preliminary": 150,
-          "tls_before_preliminary": false
-        },
         "repetition": 1,
         "exit": 0,
-        "max_rss_bytes": 10338304
+        "max_rss_bytes": 10600448
       },
       {
         "batches": 98,
@@ -4543,12 +4543,12 @@
           }
         },
         "counters": "ParseCounters { lines: 100002, entries: 100000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 2858.4458750000003,
+        "elapsed_ms": 3145.776417,
         "entries": 100000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
         "failure_detail": null,
-        "finish_ms": 0.5055,
-        "first_batch_ms": 93.840625,
+        "finish_ms": 0.328709,
+        "first_batch_ms": 77.156417,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
         "max_batch_retained": 207872,
         "path": "/n100k",
@@ -4580,7 +4580,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 2826,
+          "interval_ms": 3119,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4595,7 +4595,7 @@
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30046) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30047) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
@@ -4630,12 +4630,12 @@
           }
         },
         "counters": "ParseCounters { lines: 1000002, entries: 1000000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 28262.988208,
+        "elapsed_ms": 31013.318958,
         "entries": 1000000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
         "failure_detail": null,
-        "finish_ms": 0.4025,
-        "first_batch_ms": 89.508667,
+        "finish_ms": 0.581417,
+        "first_batch_ms": 77.691625,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
         "max_batch_retained": 208886,
         "path": "/n1m",
@@ -4653,12 +4653,12 @@
             "authentications": 1,
             "cleanup_bytes": 14,
             "cleanup_calls": 1,
-            "decoded_bytes": 203975542,
+            "decoded_bytes": 203975496,
             "entries": 1000000,
             "logical_requests": 2,
             "physical_attempts": 2,
             "read_ahead": 0,
-            "source_bytes": 210976417
+            "source_bytes": 210976371
           },
           "enumeration_recorded": true,
           "live": "LiveResources { bytes: 0, file_descriptors: 0, sockets: 0, tasks: 0, permits: 0 }",
@@ -4667,7 +4667,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 28237,
+          "interval_ms": 30994,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4675,20 +4675,20 @@
         },
         "transfer": {
           "completion": 226,
-          "data_bytes": 210975835,
+          "data_bytes": 210975789,
           "data_end": "Some(TlsCloseNotify)",
           "data_tls": {
             "cipher": "TLS13_AES_256_GCM_SHA384",
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30048) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30043) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
         "repetition": 0,
         "exit": 0,
-        "max_rss_bytes": 11255808
+        "max_rss_bytes": 11321344
       },
       {
         "batches": 977,
@@ -4717,12 +4717,12 @@
           }
         },
         "counters": "ParseCounters { lines: 1000002, entries: 1000000, self_references: 2, oversized_lines: 0, bare_lf_lines: 0, no_separator: 0, empty_names: 0, too_many_facts: 0, malformed_facts: 0, unterminated_tail: 0, long_names: 0, slash_or_nul_names: 0, bad_fact_values: 0, unsupported_types: 0, non_utf8_names: 0, control_byte_names: 0 }",
-        "elapsed_ms": 30523.814833,
+        "elapsed_ms": 29890.814625,
         "entries": 1000000,
         "establish": "EstablishRecord { connected: true, tls_established: true, data_protection_accepted: true, user_sent: true, password_sent: true, commands: 5, source_bytes: 165 }",
         "failure_detail": null,
-        "finish_ms": 7.729375,
-        "first_batch_ms": 69.72466700000001,
+        "finish_ms": 0.617792,
+        "first_batch_ms": 74.351208,
         "legal_end": "Some(LegalEnd { completion_code: 226, truncated: false, truncation_limit: None, reported_total: None })",
         "max_batch_retained": 208886,
         "path": "/n1m",
@@ -4740,12 +4740,12 @@
             "authentications": 1,
             "cleanup_bytes": 14,
             "cleanup_calls": 1,
-            "decoded_bytes": 203975542,
+            "decoded_bytes": 203975496,
             "entries": 1000000,
             "logical_requests": 2,
             "physical_attempts": 2,
             "read_ahead": 0,
-            "source_bytes": 210976417
+            "source_bytes": 210976371
           },
           "enumeration_recorded": true,
           "live": "LiveResources { bytes: 0, file_descriptors: 0, sockets: 0, tasks: 0, permits: 0 }",
@@ -4754,7 +4754,7 @@
         "terminal": {
           "basis": "ServerReported",
           "completed_basis": "Some(ServerReported)",
-          "interval_ms": 30503,
+          "interval_ms": 29870,
           "kind": "End",
           "legal_protocol_end": true,
           "omissions": "OmissionCounts { unrepresentable: 0, client_skipped: 0, server_skipped: None, known_truncated: false }",
@@ -4762,20 +4762,20 @@
         },
         "transfer": {
           "completion": 226,
-          "data_bytes": 210975835,
+          "data_bytes": 210975789,
           "data_end": "Some(TlsCloseNotify)",
           "data_tls": {
             "cipher": "TLS13_AES_256_GCM_SHA384",
             "handshake": "Resumed",
             "version": "TLSv1_3"
           },
-          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30042) }",
+          "passive": "PassiveFacts { mode: Some(Epsv), epsv_reply: Some(229), pasv_advertised: None, advertised_differs_from_peer: false, data_address: Some(127.0.0.1:30048) }",
           "preliminary": 150,
           "tls_before_preliminary": false
         },
         "repetition": 1,
         "exit": 0,
-        "max_rss_bytes": 11157504
+        "max_rss_bytes": 11124736
       }
     ],
     "server_established_connections_after": {

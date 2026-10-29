@@ -5,6 +5,7 @@
 //!       └───────► EPSV/PASV, data connect, MLSD, 150 ∥ data TLS          (first window ticket)
 //! Streaming ─next─► bounded window ──► Batch                            (one ticket per window)
 //!            └────► data end + completion reply ──► End | Failed
+//!            └────► Slice entry/byte limit ──► Batch (entries within it) ──► Failed(Limit)
 //! stop / Slice wall ──► close data ──► Stopped | OperationExpired (nothing more is published)
 //! finish: ABOR + NOOP sentinel | sentinel | QUIT | retire ──► join resolver ──► settle
 //! ```
@@ -12,11 +13,16 @@
 //! Each published window is admitted and completed as its own dispatch.
 //! Stop and the Slice wall are checked before every new dispatch, before
 //! lines that already arrived are parsed and again before a window is
-//! published, so no batch follows a stop, expiry or revocation. A window
-//! whose transfer failed publishes nothing. Only the opening window reports
-//! the MLSD request and the data-connection attempt; continuation windows
-//! report the bytes and entries they actually read. The control connection
-//! is never reused: every operation opens, settles and closes its own pair.
+//! published, so no batch follows a stop, expiry or revocation. A window cut
+//! by the Slice's entry or byte limit still publishes the entries read within
+//! that limit, then fails with it. A window whose transfer failed (an
+//! unauthenticated end, a failure reply, a missing completion) publishes
+//! nothing: a conservative choice, since the failure says nothing about how
+//! far that window's lines can be trusted to describe the listing. Only the
+//! opening window reports the MLSD request and the data-connection attempt;
+//! continuation windows report the bytes and entries they actually read. The
+//! control connection is never reused: every operation opens, settles and
+//! closes its own pair.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -34,7 +40,7 @@ use super::transfer::{
     AbortFacts, ControlPhase, ListingCommand, ListingTransfer, TransferFacts, WindowCaps,
     WindowEnd, open_listing, send_abort, sentinel,
 };
-use super::{FtpContinuation, FtpGrant, FtpQualificationFinding, Shared, tls};
+use super::{FtpContinuation, FtpGrant, FtpQualificationFinding, ResolveFn, Shared, tls};
 use crate::workspace_browser::contract::{
     AccessAction, BatchDemand, BrowserFailure, CleanupAction, CleanupTicket, CompletenessBasis,
     CompletionDecision, CompletionSignal, DirectoryObservation, DispatchTicket, DriverSettlement,
@@ -96,25 +102,111 @@ impl RetainedOwnership for BatchRetention {
     }
 }
 
-/// A host-name resolution a stop or deadline left running. The blocking
-/// resolver cannot be cancelled, so its task and the connection permit stay
-/// owned here until the task actually exits.
-struct ResolverQuarantine {
-    task: JoinHandle<Resolution>,
-    reservations: Option<Box<dyn RetainedOwnership>>,
+fn add_live(total: LiveResources, more: LiveResources) -> LiveResources {
+    LiveResources {
+        bytes: total.bytes.saturating_add(more.bytes),
+        file_descriptors: total.file_descriptors.saturating_add(more.file_descriptors),
+        sockets: total.sockets.saturating_add(more.sockets),
+        tasks: total.tasks.saturating_add(more.tasks),
+        permits: total.permits.saturating_add(more.permits),
+    }
 }
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Who pays for the connection permit while a host-name resolution runs.
+enum PermitHolder {
+    /// The operation still owns its permit.
+    Operation,
+    /// The operation settled while the resolver ran; the resolver releases
+    /// this permit as it exits.
+    Resolver(Box<dyn RetainedOwnership>),
+    /// The resolver's closure has ended; nothing is left for it to release.
+    Exited,
+}
+
+/// Ends the resolver's closure: releases a permit handed to it, whether the
+/// closure returns, unwinds or is dropped without running.
+struct ReleaseOnExit(Arc<Mutex<PermitHolder>>);
+
+impl Drop for ReleaseOnExit {
+    fn drop(&mut self) {
+        // The lock is released before the permit drops.
+        let held = std::mem::replace(&mut *lock(&self.0), PermitHolder::Exited);
+        drop(held);
+    }
+}
+
+/// A host-name resolution on a blocking task this operation owns. The system
+/// resolver cannot be cancelled, so the task is joined, or it takes over the
+/// connection permit at settlement and releases it itself as it exits.
+struct Resolver {
+    task: JoinHandle<Resolution>,
+    holder: Arc<Mutex<PermitHolder>>,
+}
+
+impl Resolver {
+    fn spawn(resolve: ResolveFn, host: String, port: u16) -> Self {
+        let holder = Arc::new(Mutex::new(PermitHolder::Operation));
+        let release = ReleaseOnExit(Arc::clone(&holder));
+        let task = tokio::task::spawn_blocking(move || {
+            let resolution = resolve(&host, port);
+            drop(release);
+            resolution
+        });
+        Self { task, holder }
+    }
+
+    /// Hands the connection permit to the resolver still running. Returns it
+    /// when the resolver's closure has already ended, for release now.
+    fn hand_over(
+        &self,
+        reservations: Box<dyn RetainedOwnership>,
+    ) -> Option<Box<dyn RetainedOwnership>> {
+        let mut holder = lock(&self.holder);
+        if matches!(*holder, PermitHolder::Operation) {
+            *holder = PermitHolder::Resolver(reservations);
+            None
+        } else {
+            Some(reservations)
+        }
+    }
+}
+
+/// A resolution that outlived its operation's settlement. Its live resources
+/// reach zero on their own: the resolver releases the permit it took over as
+/// its closure ends, then its task finishes. Dropping this owner early
+/// releases nothing sooner; the running resolver keeps paying the permit.
+struct ResolverQuarantine(Resolver);
 
 impl RetainedOwnership for ResolverQuarantine {
     fn live_resources(&self) -> LiveResources {
-        let mut live = self
-            .reservations
-            .as_ref()
-            .map(|reservations| reservations.live_resources())
-            .unwrap_or_default();
-        live.tasks = live
-            .tasks
-            .saturating_add(u32::from(!self.task.is_finished()));
-        live
+        let held = match &*lock(&self.0.holder) {
+            PermitHolder::Resolver(owner) => owner.live_resources(),
+            PermitHolder::Operation | PermitHolder::Exited => LiveResources::default(),
+        };
+        let task = LiveResources {
+            tasks: u32::from(!self.0.task.is_finished()),
+            ..LiveResources::default()
+        };
+        add_live(held, task)
+    }
+}
+
+/// The authority's own remaining owner and this Driver's quarantine, kept
+/// together: live resources are their sum, and neither replaces the other.
+struct SettledOwners(Vec<Box<dyn RetainedOwnership>>);
+
+impl RetainedOwnership for SettledOwners {
+    fn live_resources(&self) -> LiveResources {
+        self.0
+            .iter()
+            .map(|owner| owner.live_resources())
+            .fold(LiveResources::default(), add_live)
     }
 }
 
@@ -170,7 +262,7 @@ enum StreamStep {
 /// the connection permit.
 pub(crate) struct FtpOperation {
     phase: Phase,
-    resolver: Option<JoinHandle<Resolution>>,
+    resolver: Option<Resolver>,
     grant: Option<FtpGrant>,
     reservations: Option<Box<dyn RetainedOwnership>>,
     shared: Arc<Shared>,
@@ -413,17 +505,15 @@ impl FtpOperation {
 
     /// The configured host's addresses. An IP literal needs no resolver; a
     /// host name resolves on a blocking task this operation owns until it
-    /// is joined, so a stop never leaves it unaccounted.
+    /// is joined or quarantined, so a stop never leaves it unaccounted.
     async fn resolve(&mut self, guard: &Guard<'_>) -> Result<Vec<SocketAddr>, FtpError> {
         let endpoint = &self.shared.endpoint;
         if let Ok(ip) = endpoint.host.parse::<IpAddr>() {
             return Ok(vec![SocketAddr::new(ip, endpoint.port)]);
         }
-        let (resolve, host, port) = (self.shared.resolve, endpoint.host.clone(), endpoint.port);
+        let resolver = Resolver::spawn(self.shared.resolve, endpoint.host.clone(), endpoint.port);
         let timeout = self.shared.limits.connect_timeout;
-        let task = self
-            .resolver
-            .insert(tokio::task::spawn_blocking(move || resolve(&host, port)));
+        let task = &mut self.resolver.insert(resolver).task;
         // On a stop, timeout or the wall the unfinished task stays owned.
         let joined = guard.run(FtpStep::Resolve, timeout, task).await?;
         self.resolver = None;
@@ -779,17 +869,40 @@ impl FtpOperation {
                 }
             }
             WindowEnd::Limit(axis) => {
+                // Past the Slice's entry or byte limit: close data now, ABOR
+                // in finish. The entries read within the limit are still
+                // published, unless a stop or the wall came first; the
+                // operation then fails with that limit.
                 self.abandon(&mut streaming, Some(&mut cost));
-                self.finish_window(
-                    ticket,
-                    cost,
-                    window.entries,
-                    window.retained,
-                    &counters,
-                    Err(FtpError::limit(axis)),
-                    streaming.control,
-                    ControlPhase::TransferOpen,
-                )
+                let limit = FtpError::limit(axis);
+                let refusal = match self.gate(FtpStep::Data) {
+                    Err(error) => Some(error),
+                    Ok(()) if window.entries.is_empty() => Some(limit),
+                    Ok(()) => None,
+                };
+                if let Some(error) = refusal {
+                    let _ = self.complete(ticket, Err(error.browser_failure()), cost);
+                    return StreamStep::Terminal(self.terminal(
+                        error,
+                        Some(streaming.control),
+                        ControlPhase::TransferOpen,
+                    ));
+                }
+                let evidence = match self.complete(ticket, Ok(()), cost) {
+                    Ok(evidence) => evidence,
+                    Err(refused) => {
+                        return StreamStep::Terminal(self.terminal(
+                            refused,
+                            Some(streaming.control),
+                            ControlPhase::TransferOpen,
+                        ));
+                    }
+                };
+                self.traversal_start.get_or_insert(evidence.interval.start);
+                let batch = self.batch(window.entries, window.retained, evidence, &counters);
+                let terminal =
+                    self.terminal(limit, Some(streaming.control), ControlPhase::TransferOpen);
+                StreamStep::Batch(Box::new(batch), Phase::Terminal(terminal))
             }
             WindowEnd::Ended(data_end) => {
                 streaming
@@ -833,9 +946,11 @@ impl FtpOperation {
         }
     }
 
-    /// Settles the window in which the transfer ended or hit a limit. Only a
-    /// legal end, still before a stop or the wall, publishes its last
-    /// entries and End; a failed window publishes nothing.
+    /// Settles the window in which the transfer ended. Only a legal end,
+    /// still before a stop or the wall, publishes its last entries and End.
+    /// A window whose transfer failed (an unauthenticated end, a failure
+    /// reply, a missing completion) publishes nothing: a conservative choice,
+    /// as the failure leaves unknown how far its lines describe the listing.
     #[allow(clippy::too_many_arguments)]
     fn finish_window(
         &mut self,
@@ -962,19 +1077,19 @@ impl FtpOperation {
 
     /// Joins a resolver task a stop left running, within the cleanup
     /// allowance; returns it while it still runs.
-    async fn join_resolver(&mut self) -> Option<JoinHandle<Resolution>> {
-        let mut task = self.resolver.take()?;
-        if task.is_finished() {
+    async fn join_resolver(&mut self) -> Option<Resolver> {
+        let mut resolver = self.resolver.take()?;
+        if resolver.task.is_finished() {
             return None;
         }
         let Some(ticket) = self.admit_cleanup(CleanupAction::JoinOwnedTask) else {
-            return Some(task);
+            return Some(resolver);
         };
         let joined = if ticket.allowance.tasks > 0 && self.slice.cleanup.tasks > 0 {
             let shared = Arc::clone(&self.shared);
             let guard = Guard::cleanup(&*shared.clock, self.cleanup_deadline(&ticket));
             guard
-                .run(FtpStep::Resolve, Duration::MAX, &mut task)
+                .run(FtpStep::Resolve, Duration::MAX, &mut resolver.task)
                 .await
                 .is_ok()
         } else {
@@ -982,7 +1097,7 @@ impl FtpOperation {
         };
         self.complete_cleanup(ticket, 0, 0);
         // A joined task has exited; polling it again would be invalid.
-        (!joined).then_some(task)
+        (!joined).then_some(resolver)
     }
 }
 
@@ -1114,15 +1229,27 @@ impl NamespaceOperation for FtpOperation {
                 }
             }
         }
-        // Both sockets are closed. A resolver that has not exited keeps the
-        // connection permit in quarantine; otherwise the permit returns now.
-        let quarantine = self.join_resolver().await.map(|task| ResolverQuarantine {
-            task,
-            reservations: self.reservations.take(),
-        });
+        // Both sockets are closed. A resolver that has not exited takes over
+        // the connection permit and releases it itself as it exits, so the
+        // quarantine's live resources reach zero without anyone dropping
+        // it; otherwise the permit returns now.
+        let quarantine = self
+            .join_resolver()
+            .await
+            .map(|resolver| {
+                if let Some(reservations) = self.reservations.take() {
+                    // Handed back only if the resolver ended meanwhile.
+                    drop(resolver.hand_over(reservations));
+                }
+                let owner = ResolverQuarantine(resolver);
+                let live = owner.live_resources();
+                (owner, live)
+            })
+            // Already at zero: nothing is left to wait for.
+            .filter(|(_, live)| *live != LiveResources::default());
         drop(self.reservations.take());
         let (resources, live) = match &quarantine {
-            Some(owner) => (ResourceSettlement::Quarantined, owner.live_resources()),
+            Some((_, live)) => (ResourceSettlement::Quarantined, *live),
             None => (ResourceSettlement::Released, LiveResources::default()),
         };
         let quarantined = quarantine.is_some();
@@ -1137,8 +1264,13 @@ impl NamespaceOperation for FtpOperation {
             cost: total,
         };
         let mut settlement = self.authority.settle_operation(self.slice.id, facts);
-        if let Some(owner) = quarantine {
-            settlement.remaining = Some(Box::new(owner));
+        if let Some((owner, _)) = quarantine {
+            let owner: Box<dyn RetainedOwnership> = Box::new(owner);
+            // The authority's own remaining owner stays; the quarantine joins it.
+            settlement.remaining = Some(match settlement.remaining.take() {
+                Some(retained) => Box::new(SettledOwners(vec![retained, owner])),
+                None => owner,
+            });
         }
         self.record(|facts| {
             facts.cleanup.resolver_quarantined = quarantined;
@@ -1148,5 +1280,83 @@ impl NamespaceOperation for FtpOperation {
             settlement,
             continuation: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    /// One connection permit that records its release.
+    struct Permit(Arc<AtomicBool>);
+
+    impl RetainedOwnership for Permit {
+        fn live_resources(&self) -> LiveResources {
+            LiveResources {
+                permits: 1,
+                ..LiveResources::default()
+            }
+        }
+    }
+
+    impl Drop for Permit {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn resolved(_: &str, port: u16) -> Resolution {
+        Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+
+    fn unwinding(_: &str, _: u16) -> Resolution {
+        std::thread::sleep(Duration::from_millis(500));
+        panic!("the resolver failed");
+    }
+
+    #[tokio::test]
+    async fn a_resolver_that_already_ended_hands_its_permit_back() {
+        let mut resolver = Resolver::spawn(resolved, "ftps.test".into(), 990);
+        let _ = (&mut resolver.task).await;
+        let released = Arc::new(AtomicBool::new(false));
+        // Nothing would release a permit left with a resolver that ended.
+        let returned = resolver.hand_over(Box::new(Permit(Arc::clone(&released))));
+        assert!(returned.is_some());
+        drop(returned);
+        assert!(released.load(Ordering::SeqCst));
+        assert_eq!(
+            ResolverQuarantine(resolver).live_resources(),
+            LiveResources::default()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resolver_that_unwinds_still_releases_the_permit_it_took_over() {
+        let resolver = Resolver::spawn(unwinding, "ftps.test".into(), 990);
+        let released = Arc::new(AtomicBool::new(false));
+        assert!(
+            resolver
+                .hand_over(Box::new(Permit(Arc::clone(&released))))
+                .is_none()
+        );
+        let quarantine = ResolverQuarantine(resolver);
+        assert_eq!(
+            quarantine.live_resources(),
+            LiveResources {
+                tasks: 1,
+                permits: 1,
+                ..LiveResources::default()
+            }
+        );
+        for _ in 0..300 {
+            if quarantine.live_resources() == LiveResources::default() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(quarantine.live_resources(), LiveResources::default());
+        assert!(released.load(Ordering::SeqCst));
     }
 }
