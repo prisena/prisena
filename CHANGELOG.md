@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Preserve the reader's original Bytes owner for a complete Parquet range of at
+  most 8 MiB, avoiding an extra allocation/copy. Larger-range aggregation keeps
+  its existing behavior; this adds no HDFS source or payment authority.
+
 - Classify native NN authentication/SASL/protected-record and mixed IO-controller
   ownership in the existing 16 MiB Kerberos dimension, preserving every selected
   quote and original Job/aggregate cap. The source-only purpose record retains

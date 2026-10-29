@@ -946,6 +946,13 @@ where
     let length = range.end - range.start;
     let capacity = usize::try_from(length)
         .map_err(|_| "Parquet metadata range is not addressable".to_owned())?;
+    if length <= REMOTE_METADATA_RANGE_BYTES {
+        let bytes = reader.read_range(range).await?;
+        if bytes.len() != capacity {
+            return Err("Parquet metadata source returned a short byte range".to_owned());
+        }
+        return Ok(bytes);
+    }
     let mut bytes = BytesMut::with_capacity(capacity);
     let mut start = range.start;
     while start < range.end {
@@ -4279,6 +4286,71 @@ mod tests {
             serde_json::to_value(remote_detail).unwrap(),
             serde_json::to_value(local_detail).unwrap()
         );
+    }
+
+    #[test]
+    fn single_random_access_range_preserves_reader_owner_through_last_alias() {
+        struct Owner {
+            bytes: Vec<u8>,
+            drops: Arc<AtomicU64>,
+        }
+        impl AsRef<[u8]> for Owner {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                self.drops.fetch_add(1, Ordering::AcqRel);
+            }
+        }
+        struct Reader {
+            range: std::ops::Range<u64>,
+            bytes: std::sync::Mutex<Option<Bytes>>,
+        }
+        impl ParquetRandomAccess for Reader {
+            fn len(&self) -> u64 {
+                self.range.end
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    assert_eq!(range, self.range);
+                    Ok(self.bytes.lock().unwrap().take().expect("one source read"))
+                })
+            }
+        }
+
+        for length in [16, REMOTE_METADATA_RANGE_BYTES as usize] {
+            let drops = Arc::new(AtomicU64::new(0));
+            let original = Bytes::from_owner(Owner {
+                bytes: vec![42; length],
+                drops: Arc::clone(&drops),
+            });
+            let pointer = original.as_ptr();
+            let range = 7..7 + length as u64;
+            let reader = Reader {
+                range: range.clone(),
+                bytes: std::sync::Mutex::new(Some(original)),
+            };
+            let bytes = futures::executor::block_on(read_random_access_range(&reader, range))
+                .expect("one complete reader-owned range");
+            assert_eq!(bytes.len(), length);
+            assert_eq!(bytes.as_ptr(), pointer);
+            let clone = bytes.clone();
+            let slice = clone.slice(1..length - 1);
+            assert_eq!(clone.as_ptr(), pointer);
+            assert_eq!(slice.as_ptr(), pointer.wrapping_add(1));
+            assert_eq!(slice.len(), length - 2);
+            assert_eq!(slice[0], 42);
+            drop(reader);
+            drop(bytes);
+            assert_eq!(drops.load(Ordering::Acquire), 0);
+            drop(clone);
+            assert_eq!(drops.load(Ordering::Acquire), 0);
+            drop(slice);
+            assert_eq!(drops.load(Ordering::Acquire), 1);
+        }
     }
 
     /// A Parquet file held in memory, read through the random-access interface
