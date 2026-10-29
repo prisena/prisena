@@ -1122,6 +1122,18 @@ fn safe_registry_mutation_error(error: ConnectionAuthorityError) -> String {
         ConnectionAuthorityError::NativeCredentialPresentation {
             status: NativeCredentialPresentationError::InvalidInput,
         } => "vaultCredentialInvalid".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabUnreadable,
+        } => "hdfsKeytabUnreadable".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabUnsupportedFile,
+        } => "hdfsKeytabUnsupportedFile".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabChanged,
+        } => "hdfsKeytabChanged".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabInvalid,
+        } => "hdfsKeytabInvalid".to_owned(),
         ConnectionAuthorityError::NativeCredentialPresentation { .. } => {
             "vaultSheetUnavailable".to_owned()
         }
@@ -1163,6 +1175,39 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    #[test]
+    fn hdfs_keytab_import_failures_use_fixed_safe_codes() {
+        for (status, code) in [
+            (
+                NativeCredentialPresentationError::HdfsKeytabUnreadable,
+                "hdfsKeytabUnreadable",
+            ),
+            (
+                NativeCredentialPresentationError::HdfsKeytabUnsupportedFile,
+                "hdfsKeytabUnsupportedFile",
+            ),
+            (
+                NativeCredentialPresentationError::HdfsKeytabChanged,
+                "hdfsKeytabChanged",
+            ),
+            (
+                NativeCredentialPresentationError::HdfsKeytabInvalid,
+                "hdfsKeytabInvalid",
+            ),
+            (
+                NativeCredentialPresentationError::InvalidInput,
+                "vaultCredentialInvalid",
+            ),
+        ] {
+            assert_eq!(
+                safe_registry_mutation_error(
+                    ConnectionAuthorityError::NativeCredentialPresentation { status }
+                ),
+                code
+            );
+        }
+    }
 
     #[test]
     fn unavailable_engine_inventory_is_not_reported_as_empty_engine_evidence() {

@@ -36,6 +36,25 @@ function renderActivityBar(activeActivity: "explorer" | "connections") {
 }
 
 describe("Connections Activity", () => {
+  test("HDFS keytab import failures explain fixed safe recovery requirements", () => {
+    const failures = [
+      ["hdfsKeytabUnreadable", "connections.hdfsKeytabUnreadable", "available and readable"],
+      ["hdfsKeytabUnsupportedFile", "connections.hdfsKeytabUnsupportedFile", "2 to 46,080 bytes"],
+      ["hdfsKeytabChanged", "connections.hdfsKeytabChanged", "choose it again"],
+      ["hdfsKeytabInvalid", "connections.hdfsKeytabInvalid", "configured client principal"],
+    ] as const;
+    for (const [code, expectedKey, recovery] of failures) {
+      const key = connectionMutationFailureKey(code);
+      expect(key).toBe(expectedKey);
+      if (!key) throw new Error("Missing HDFS keytab failure copy");
+      expect(en[key]).toContain(recovery);
+      expect(en[key]).toContain("No Connection was saved");
+      expect(en[key]).not.toContain("native credential fields are invalid");
+    }
+    expect(connectionMutationFailureKey("vaultCredentialInvalid")).toBe("connections.vaultCredentialInvalid");
+    expect(connectionMutationFailureKey("hdfsKeytabUnreadable: /private/secret.keytab")).toBeNull();
+  });
+
   test("a missing credential after vault reset never publishes Check success", () => {
     const message = en[connectionCheckNoticeKey("missing")];
     expect(message).toContain("No saved credential");

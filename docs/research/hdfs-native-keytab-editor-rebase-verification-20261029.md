@@ -67,3 +67,38 @@ acceptance remain open. The existing NativeInput Draft stays unaccepted; no
 weak/default-key or synthetic-vault bypass substitutes for the deferred manual
 gate. No client JVM/MIT/WebHDFS or stopped protocol/fault/replay/tamper/stress/
 sanitizer workload ran.
+
+## Safe import errors
+
+A follow-up Standards review found that import IO, kind/size, changed-file and
+strict admission failures all became the unrelated invalid-fields message. The
+source now preserves four fixed, sanitized categories through the existing
+command-error code path and supplies actionable catalog copy. No selected path,
+actual principal, bytes or provider chain leaves native code; the private enum
+is not serialized and the wire schemas remain unchanged. The original no-follow,
+length/EOF, pre/post metadata and zeroizing ownership rules are preserved.
+
+The original review found one P2 Standards issue, now resolved by a separate
+read-only fix review; the Spec review found no actionable issue in this slice.
+The new checks actually performed on the corrected source are:
+
+- Core and actual macOS Tauri production check0; log SHA
+  d7a3d52a76f697fe54f23cdab5acdbeea63a623667cbf507575ba93088df1154.
+- Strict Core/Tauri production Clippy0 with -D warnings; log
+  e471d433a2a2395f4d4288ad9af22ebdd67f1c81883cf20f607c8357cb256171.
+- Four targeted Tauri unit tests pass. They use fixed enum values and zero-filled
+  ordinary temporary files only; they invoke no principal/keytab parser, native
+  sheet, vault or authentication. Log
+  7a8c123d3df58aa21824cb8a680cfe8e78f225a280df2d4ee39d0abde67a45fd.
+-21 affected frontend tests pass; log
+  cdb1c1a39f213bfc57313d62e4f24922256af6d55691b31f12e54acf6ad45b10.
+- Frontend build0; log
+  bd86d9f99c38f2e2bfc7035cba438e32c18bea406d4804219a0db6d82d856770.
+
+Canonical wire:check again exits0 (log
+e1c8409db409ef2a42c7c242d95ce95d9f8f0fb837d6f04856ebd583fd0adb22).
+Cargo.lock, bun.lock and Tauri capabilities remain byte-identical.
+
+These tests establish fixed error mapping and file-boundary behavior, not native
+credential interaction, source/protection qualification or application access.
+The same deferred manual vault gate still applies.

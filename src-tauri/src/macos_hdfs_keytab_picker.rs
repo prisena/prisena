@@ -55,7 +55,7 @@ pub(crate) fn native_hdfs_keytab_presenter<R: Runtime>(
             let raw = read_selected_keytab(&path)?;
             NativeHdfsCredential::new(&client_principal, raw)
                 .map(NativeStaticCredentialPromptOutcome::SubmittedHdfs)
-                .map_err(|_| NativeCredentialPresentationError::InvalidInput)
+                .map_err(|_| NativeCredentialPresentationError::HdfsKeytabInvalid)
         })
         .await
         .map_err(|_| NativeCredentialPresentationError::PlatformUnavailable)?
@@ -189,9 +189,9 @@ async fn pick_keytab_path<R: Runtime>(
                 .pick_file(move |selection| {
                     let result = selection
                         .map(|selection| {
-                            selection
-                                .into_path()
-                                .map_err(|_| NativeCredentialPresentationError::InvalidInput)
+                            selection.into_path().map_err(|_| {
+                                NativeCredentialPresentationError::HdfsKeytabUnsupportedFile
+                            })
                         })
                         .transpose();
                     let _ = sender.send(result);
@@ -206,46 +206,49 @@ async fn pick_keytab_path<R: Runtime>(
 fn read_selected_keytab(
     selected_path: &Path,
 ) -> Result<Zeroizing<Vec<u8>>, NativeCredentialPresentationError> {
-    let refused = || NativeCredentialPresentationError::InvalidInput;
-    let observed = std::fs::symlink_metadata(selected_path).map_err(|_| refused())?;
+    let unreadable = || NativeCredentialPresentationError::HdfsKeytabUnreadable;
+    let observed = std::fs::symlink_metadata(selected_path).map_err(|_| unreadable())?;
     if !valid_keytab_file(&observed) {
-        return Err(refused());
+        return Err(NativeCredentialPresentationError::HdfsKeytabUnsupportedFile);
     }
     // Existing Host policy canonicalizes only the parent and then opens every
     // component with NOFOLLOW; the final regular FD also has NONBLOCK/CLOEXEC.
     let (canonical_path, mut file) =
         prisena_format_plugin_host::open_selected_standalone_file(selected_path)
-            .map_err(|_| refused())?;
-    let before = file.metadata().map_err(|_| refused())?;
-    let opened_path = std::fs::symlink_metadata(&canonical_path).map_err(|_| refused())?;
-    if !same_file_state(&observed, &before) || !same_file_state(&before, &opened_path) {
-        return Err(refused());
-    }
-    let length = usize::try_from(before.len()).map_err(|_| refused())?;
+            .map_err(|_| unreadable())?;
+    let before = file.metadata().map_err(|_| unreadable())?;
+    let opened_path = std::fs::symlink_metadata(&canonical_path).map_err(|_| unreadable())?;
+    verify_keytab_state(&observed, &before)?;
+    verify_keytab_state(&before, &opened_path)?;
+    let length = usize::try_from(before.len())
+        .map_err(|_| NativeCredentialPresentationError::HdfsKeytabUnsupportedFile)?;
     let mut raw = Zeroizing::new(Vec::new());
-    raw.try_reserve_exact(length).map_err(|_| refused())?;
+    raw.try_reserve_exact(length).map_err(|_| unreadable())?;
     raw.resize(length, 0);
-    file.read_exact(raw.as_mut_slice()).map_err(|_| refused())?;
+    file.read_exact(raw.as_mut_slice()).map_err(|error| {
+        if error.kind() == ErrorKind::UnexpectedEof {
+            NativeCredentialPresentationError::HdfsKeytabChanged
+        } else {
+            unreadable()
+        }
+    })?;
     // Growth is refused without ever placing an extra secret byte in an
     // ordinary scratch buffer. Partial-read errors also drop zeroizing storage.
     let mut extra = Zeroizing::new([0_u8; 1]);
     loop {
         match file.read(extra.as_mut_slice()) {
             Ok(0) => break,
-            Ok(_) => return Err(refused()),
+            Ok(_) => return Err(NativeCredentialPresentationError::HdfsKeytabChanged),
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return Err(refused()),
+            Err(_) => return Err(unreadable()),
         }
     }
-    let after = file.metadata().map_err(|_| refused())?;
-    let current_selected = std::fs::symlink_metadata(selected_path).map_err(|_| refused())?;
-    let current_canonical = std::fs::symlink_metadata(canonical_path).map_err(|_| refused())?;
-    if !same_file_state(&before, &after)
-        || !same_file_state(&before, &current_selected)
-        || !same_file_state(&before, &current_canonical)
-    {
-        return Err(refused());
-    }
+    let after = file.metadata().map_err(|_| unreadable())?;
+    let current_selected = std::fs::symlink_metadata(selected_path).map_err(|_| unreadable())?;
+    let current_canonical = std::fs::symlink_metadata(canonical_path).map_err(|_| unreadable())?;
+    verify_keytab_state(&before, &after)?;
+    verify_keytab_state(&before, &current_selected)?;
+    verify_keytab_state(&before, &current_canonical)?;
     Ok(raw)
 }
 
@@ -255,8 +258,11 @@ fn valid_keytab_file(metadata: &Metadata) -> bool {
         && (MIN_RAW_KEYTAB_BYTES..=MAX_RAW_KEYTAB_BYTES).contains(&metadata.len())
 }
 
-fn same_file_state(expected: &Metadata, actual: &Metadata) -> bool {
-    valid_keytab_file(actual)
+fn verify_keytab_state(
+    expected: &Metadata,
+    actual: &Metadata,
+) -> Result<(), NativeCredentialPresentationError> {
+    let unchanged = valid_keytab_file(actual)
         && expected.dev() == actual.dev()
         && expected.ino() == actual.ino()
         && expected.mode() == actual.mode()
@@ -267,9 +273,70 @@ fn same_file_state(expected: &Metadata, actual: &Metadata) -> bool {
         && expected.mtime() == actual.mtime()
         && expected.mtime_nsec() == actual.mtime_nsec()
         && expected.ctime() == actual.ctime()
-        && expected.ctime_nsec() == actual.ctime_nsec()
+        && expected.ctime_nsec() == actual.ctime_nsec();
+    if unchanged {
+        Ok(())
+    } else {
+        Err(NativeCredentialPresentationError::HdfsKeytabChanged)
+    }
 }
 
 fn rect(width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keytab_file_read_reports_unreadable_without_path_details() {
+        let directory = tempfile::tempdir().unwrap();
+        let result = read_selected_keytab(&directory.path().join("missing"));
+        assert_eq!(
+            result.unwrap_err(),
+            NativeCredentialPresentationError::HdfsKeytabUnreadable
+        );
+    }
+
+    #[test]
+    fn keytab_file_read_reports_unsupported_kind_and_size() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("nonsecret-bytes");
+        std::fs::write(&file, [0_u8; 2]).unwrap();
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        for path in [directory.path(), link.as_path()] {
+            assert_eq!(
+                read_selected_keytab(path).unwrap_err(),
+                NativeCredentialPresentationError::HdfsKeytabUnsupportedFile
+            );
+        }
+        for length in [MIN_RAW_KEYTAB_BYTES - 1, MAX_RAW_KEYTAB_BYTES + 1] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_len(length)
+                .unwrap();
+            assert_eq!(
+                read_selected_keytab(&file).unwrap_err(),
+                NativeCredentialPresentationError::HdfsKeytabUnsupportedFile
+            );
+        }
+    }
+
+    #[test]
+    fn keytab_file_state_reports_changes_without_file_details() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("nonsecret-bytes");
+        std::fs::write(&file, [0_u8; 2]).unwrap();
+        let before = std::fs::metadata(&file).unwrap();
+        assert_eq!(verify_keytab_state(&before, &before), Ok(()));
+        std::fs::write(&file, [0_u8; 3]).unwrap();
+        assert_eq!(
+            verify_keytab_state(&before, &std::fs::metadata(file).unwrap()),
+            Err(NativeCredentialPresentationError::HdfsKeytabChanged)
+        );
+    }
 }

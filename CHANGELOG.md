@@ -13,6 +13,8 @@ interfaces are still experimental.
   Binding/Revision. Forms freeze their original mutation basis and refuse
   stale submission. Check, browsing and Parquet access remain disabled; native
   credential acceptance is separate from the earlier settings evidence.
+  Import failures explain fixed safe file/admission requirements without
+  returning the selected path, principal or provider diagnostics.
 
 - Preserve the reader's original Bytes owner for a complete Parquet range of at
   most 8 MiB, avoiding an extra allocation/copy. Larger-range aggregation keeps

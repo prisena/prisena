@@ -367,6 +367,10 @@ pub enum NativeStaticCredentialPromptOutcome {
 pub enum NativeCredentialPresentationError {
     OwnerWindowUnavailable,
     InvalidInput,
+    HdfsKeytabUnreadable,
+    HdfsKeytabUnsupportedFile,
+    HdfsKeytabChanged,
+    HdfsKeytabInvalid,
     PlatformUnavailable,
 }
 

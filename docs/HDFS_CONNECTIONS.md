@@ -118,6 +118,11 @@ zeroizing owners; the selected path never reaches the WebView. These are source
 properties, not claims of native interaction, cancellation or byte-erasure
 acceptance.
 
+Import failures use fixed safe categories for an unreadable file, unsupported
+file kind or size, a file changed during import, or rejected keytab admission.
+The inline recovery message states the relevant requirement without returning
+the selected path, principal, key material or provider error chain.
+
 The implementation preserves the selected contract: Native import selects a regular no-follow file, bounds the read and complete versioned secret envelope within the vault's existing 64 KiB payload and 2 KiB metadata ceilings (encoding overhead cannot increase the raw allowance), and confirms one explicit client principal actually present with the admitted key role/length. The configured client must match the committed native Binding metadata before acquisition; imported or renderer-supplied metadata alone grants no authorization. The native operation stages an owned copy, not a live file binding. Reject an unsupported or wrong-principal file without selecting another entry.
 
 No keytab bytes, import path, password, cache locator or runtime service credentials enter WebView DTOs, settings, export, logs or retained evidence. Return only bounded safe committed principal/source status. Replacement uses a new Binding/Revision with existing OCC and cleanup; stale/canceled native sheets cannot commit. Preserve visible vault protection warnings. Vault lock stops later acquisition while already-issued valid work follows the accepted lifecycle. No default cache, environment/profile, password or silent refresh fallback is offered.
