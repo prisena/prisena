@@ -118,7 +118,9 @@ impl Operation {
         }
     }
 
-    fn ceilings(self) -> (u32, u32, u64, u64) {
+    /// Existing cumulative NN-RPC/DN-segment class limits. Pure policy values;
+    /// this does not assign a share or resolve Host KDC unit semantics.
+    pub fn ceilings(self) -> (u32, u32, u64, u64) {
         match self {
             Self::Open => (8192, 12288, 512 * 1024 * 1024, 768 * 1024 * 1024),
             Self::Preview => (2048, 3072, 256 * 1024 * 1024, 384 * 1024 * 1024),

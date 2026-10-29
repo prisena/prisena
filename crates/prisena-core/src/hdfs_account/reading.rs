@@ -3,8 +3,9 @@
 //! This module pays the actual Host operation/aggregate. It performs no IO and
 //! grants no native source, credential, process or imported-partition authority.
 //! A committed remote escrow deliberately has no refund constructor or receipt.
-//! No cumulative transport shares are assigned/burned by this live-accounting
-//! candidate. Requested Budget fields cannot construct an ImportedPartition.
+//! The separate transport module burns matching NN-RPC/DN-segment assignments
+//! in this same original account. Legacy KDC units and whole-operation physical
+//! binding remain unresolved; no admitted wire Budget/native import is exported.
 
 use super::{
     AGGREGATE_LIMITS, ARC_HEADER_BYTES, AccountArc, BudgetFailure, BudgetResult, HdfsAggregate,
@@ -16,6 +17,9 @@ use prisena_format_plugin_contract::{
     hdfs_reader::{Budget, Correlation},
 };
 use std::time::{Duration, Instant};
+
+pub mod transport;
+pub(super) use transport::ReadingTransportState;
 
 const DOMAINS: usize = 5;
 const CONTROL_DOMAIN: usize = 4;
@@ -51,9 +55,11 @@ impl FrozenReadingOperation {
     pub fn deadline(&self) -> Instant {
         self.deadline
     }
-    /// Frozen request only, not an admitted transport allowance. Cumulative
-    /// KDC/NN/DN/call/stream shares have not been assigned or burned here.
-    /// Do not serialize this value as an admitted/importable partition.
+    /// Frozen request only, not an admitted/importable whole allowance. Reading
+    /// this value assigns nothing; matching-domain claims are burned only by
+    /// the separate original-account allocator. KDC/whole-operation binding
+    /// and native export remain unresolved. Do not serialize this request as
+    /// an admitted/importable partition.
     pub fn requested_reader_budget(&self) -> Budget {
         self.requested_reader_budget
     }
@@ -110,6 +116,9 @@ impl HdfsAggregate {
             state: OwnedMutex::new(OperationState {
                 live: control,
                 peak: control,
+                reading_transport: Some(ReadingTransportState::new(
+                    frozen.requested_reader_budget.operation,
+                )),
                 ..OperationState::default()
             }),
         }));

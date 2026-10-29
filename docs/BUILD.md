@@ -71,6 +71,12 @@ BUILD_ID; actual Host/Worker artifacts must be rebuilt from the same source
 before native use. Compile/schema checks are not a verified native executable
 pair. [The reading source record](research/hdfs-reading-original-escrow-verification-20261029.md) retains that gate.
 
+The matching reading transport addition exposes the existing class-ceilings
+accessor without changing numeric policy. Its contract-source identity changes
+again; [its verification record](research/hdfs-reading-matching-transport-verification-20261029.md) binds compiler output and separate
+legacy/matching accounting. Previous identity54f016c3833627e3 remains historical;
+actual same-source Host/Worker rebuild/native qualification is still required.
+
 The additional `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
 workspace leaves use only the existing contract, zeroize and libc selections.
 They add no app caller or source capability. Their production check/Clippy and

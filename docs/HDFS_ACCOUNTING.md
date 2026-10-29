@@ -107,10 +107,36 @@ Host control payment. Caller-supplied numbers are not qualified allocation bound
 exist. The returned noncloneable Remote typestate retains actual debit on Drop;
 there is no refund/proof constructor or JobAck/EOF adapter. This conservative
 retention is incomplete interactive support. The requested Reader Budget is only
-a validated frozen request: no cumulative KDC/NN/DN/logical/stream shares are
-assigned/burned here, no private import/source authority is constructed and no
-native channel is opened. Actual Assigned/Spent snapshots remain facts, not
+a validated frozen request. The separate matching-domain allocator below burns
+NN-RPC/DN-segment shares in this same original state; the live-escrow API itself
+constructs no private import/source authority or native channel. Legacy and
+matching-domain snapshots remain separately labelled facts, not unified
 remaining funding, quiescence or retirement. See [the exact source record](research/hdfs-reading-original-escrow-verification-20261029.md).
+
+## Matching reading transport assignments
+
+`reading::transport` stores an optional fixed matching-domain state inside the
+original paid OperationState mutex. Only typed reading construction initializes
+it. Existing Host/discovery constructors retain None and their old policies.
+Host NN admission burns its entire non-retrying max_calls upper as NN-RPC
+calls/attempts, plus its assigned HDFS stream upper, before the existing commit.
+Earlier and later Host NN admissions share the existing class cap with Reader
+payload NN, DN and separately reserved final-control shares.
+
+The Reader's exact three-part plan must match its frozen requested Reader share;
+Host preparation plus that Reader plan separately fits the whole class ceiling.
+Preparation is not subtracted twice from the request. One actual original
+controller Permit is paid in the same commit. Drop retires controller live
+storage only: unused transport assignments remain burned. The larger original
+OperationInner is covered by its existing before-construction sizeof quote.
+
+Legacy physical admission counts KDC exchanges/NN connections. Matching physical
+claims count NN RPCs/DN segment attempts. Those units remain distinct snapshots;
+no subtraction creates a unified remaining number. KDC's actual original fields,
+limits and spending stay intact. Whole-operation KDC physical binding, admitted
+wire export and native import remain unresolved/closed. This is assignment
+accounting, not actual Reader IO/retry enforcement or a source/refund receipt.
+See [the exact source record](research/hdfs-reading-matching-transport-verification-20261029.md).
 
 ## Persistent Host control
 

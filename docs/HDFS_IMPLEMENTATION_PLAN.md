@@ -101,7 +101,7 @@ See [the source verification record](research/hdfs-host-owned-acquisition-verifi
 
 The [original reading-account increment](research/hdfs-reading-original-escrow-verification-20261029.md) adds the selected
 class deadline and five-domain live prepayment to the same original Host ledger.
-Remote commitment retains actual debits without a refund entry. It assigns no
+Remote commitment retains actual debits without a refund entry. That live-escrow entry assigns no
 transport shares and constructs no imported partition/source authority; runtime
 source installation remains refused.
 
@@ -112,6 +112,13 @@ quarantines do not escape. It requires an opaque authenticated Host Format
 partition whose constructor remains absent, so no cross-process Host loan or
 application source is installed. Source drain, value/Arrow lifetime and actual
 Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+
+The [matching transport increment](research/hdfs-reading-matching-transport-verification-20261029.md) now burns disjoint
+NN-RPC/DN-segment/final-control assignments inside the same original operation.
+Host preparation competes under the existing class cap. Actual KDC legacy units
+stay separate; no unified remaining allowance, native export or import is
+constructed. Current per-attempt Reader enforcement and source authority remain
+subsequent work.
 
 ## Destination and standing choices
 

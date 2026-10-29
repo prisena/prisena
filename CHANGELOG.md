@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add original-account matching NN-RPC/DN-segment transport assignments with
+  disjoint final control. Preserve separate KDC/NN-connection facts and every
+  cap; unified whole-operation allowance export/native import stays closed.
+
 - Add internal exact range storage with actual Task W/P, separate local
   Format/quarantine subdivisions and private full-Bytes anchors. Native Host
   partition construction remains closed; no application source is enabled.
