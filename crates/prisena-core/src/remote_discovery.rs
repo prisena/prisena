@@ -28,14 +28,22 @@ use url::Url;
 pub const REMOTE_DISCOVERY_POLICY_VERSION: u32 = 3;
 pub const MAX_BUCKET_DISCOVERY_PAGE_SIZE: usize = 500;
 pub const MAX_DIRECTORY_PAGE_SIZE: usize = 500;
-const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_TOKEN_BYTES: usize = 2_048;
-const MAX_KEY_BYTES: usize = 1_024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_TOKEN_BYTES: usize = 2_048;
+pub(crate) const MAX_KEY_BYTES: usize = 1_024;
 const MAX_LIST_ITEMS: usize = 20_000;
 const MAX_BUCKETS: usize = 10_000;
-const REQUEST_ATTEMPTS: u32 = 3;
+pub(crate) const REQUEST_ATTEMPTS: u32 = 3;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// S3 transport facts, independent of any browser's capability vocabulary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum S3BucketKind {
+    AwsGeneral,
+    AwsDirectory,
+    Compatible,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -262,6 +270,7 @@ struct SigningCredential {
 /// know no bucket; Mounted Root clients are scoped to one bucket and prefix.
 pub struct S3DiscoveryClient {
     http: reqwest::Client,
+    transport: TransportSecurity,
     endpoint: Url,
     addressing: Addressing,
     signing_region: String,
@@ -356,6 +365,7 @@ impl S3DiscoveryClient {
             endpoint_of(&material.endpoint, material.transport)?;
         Ok(Self {
             http: build_http(material.transport)?,
+            transport: material.transport,
             endpoint,
             addressing: material.addressing,
             signing_region,
@@ -376,6 +386,36 @@ impl S3DiscoveryClient {
     pub fn from_access_lease(
         lease: std::sync::Arc<AccessLease>,
     ) -> Result<Self, RemoteDiscoveryError> {
+        Self::access_lease_client(lease, None)
+    }
+
+    /// Retains the exact Root's HTTP/TLS pool while installing only the newly
+    /// issued signing material and gates. The caller validates original
+    /// Binding/target identity; transport facts are checked again here.
+    pub(crate) fn with_access_lease(
+        &self,
+        lease: std::sync::Arc<AccessLease>,
+    ) -> Result<Self, RemoteDiscoveryError> {
+        let client = Self::access_lease_client(lease, Some(self.http.clone()))?;
+        if client.connection_revision != self.connection_revision
+            || client.endpoint != self.endpoint
+            || client.transport != self.transport
+            || client.addressing != self.addressing
+            || client.signing_region != self.signing_region
+            || client.bucket != self.bucket
+            || client.prefix != self.prefix
+        {
+            return Err(RemoteDiscoveryError::new(
+                RemoteDiscoveryErrorCode::InvalidRequest,
+            ));
+        }
+        Ok(client)
+    }
+
+    fn access_lease_client(
+        lease: std::sync::Arc<AccessLease>,
+        http: Option<reqwest::Client>,
+    ) -> Result<Self, RemoteDiscoveryError> {
         lease.authorize_request().map_err(map_lease_error)?;
         let material = lease.remote_material();
         let (endpoint, signing_region, aws_regional) =
@@ -393,7 +433,11 @@ impl S3DiscoveryClient {
         }
         let prefix = normalize_prefix(&material.prefix)?;
         Ok(Self {
-            http: build_http(material.transport)?,
+            http: match http {
+                Some(client) => client,
+                None => build_http(material.transport)?,
+            },
+            transport: material.transport,
             endpoint,
             addressing: material.addressing,
             signing_region,
@@ -413,6 +457,7 @@ impl S3DiscoveryClient {
     #[cfg(test)]
     pub(crate) fn for_test(endpoint: Url, bucket: Option<&str>, prefix: &str) -> Self {
         Self {
+            transport: TransportSecurity::HttpCleartext,
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .no_proxy()
@@ -435,6 +480,16 @@ impl S3DiscoveryClient {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_browser_test_gates(
+        &mut self,
+        authorize: impl Fn() -> Result<(), AccessLeaseError> + Send + Sync + 'static,
+        complete: impl Fn() -> bool + Send + Sync + 'static,
+    ) {
+        self.authorize = Box::new(authorize);
+        self.complete = Box::new(complete);
+    }
+
     pub fn connection_revision(&self) -> &str {
         &self.connection_revision
     }
@@ -443,6 +498,81 @@ impl S3DiscoveryClient {
     /// request. The Root must repeat this check under its commit lock.
     pub(crate) fn admit_completion(&self) -> bool {
         (self.complete)()
+    }
+
+    /// Private Storage Browser seam. The caller gates each physical attempt
+    /// with its OperationAuthority as well as this original AccessLease.
+    pub(crate) fn authorize_browser_attempt(&self) -> Result<(), RemoteDiscoveryError> {
+        (self.authorize)().map_err(map_lease_error)
+    }
+
+    pub(crate) fn bucket_kind(&self) -> S3BucketKind {
+        let directory_name = self
+            .bucket
+            .as_deref()
+            .is_some_and(|bucket| bucket.ends_with("--x-s3"));
+        // A custom endpoint that is still an AWS host (an S3 Express zonal
+        // endpoint, say) keeps the directory-bucket refusal: v1 qualifies no
+        // directory bucket, whichever endpoint names it.
+        let aws_host = self.aws_regional
+            || self.endpoint.host_str().is_some_and(|host| {
+                host.ends_with(".amazonaws.com") || host.ends_with(".amazonaws.com.cn")
+            });
+        if directory_name && aws_host {
+            S3BucketKind::AwsDirectory
+        } else if !self.aws_regional {
+            S3BucketKind::Compatible
+        } else {
+            S3BucketKind::AwsGeneral
+        }
+    }
+
+    /// Raw key bytes are query data, never a URL path or a lossy UTF-8 name.
+    /// Keep the old listing/recognition entry points unchanged until WP7.
+    pub(crate) fn browser_list_request(
+        &self,
+        relative_prefix: &[u8],
+        max_keys: usize,
+        start_after: Option<&[u8]>,
+        continuation: Option<&str>,
+    ) -> Result<reqwest::Request, RemoteDiscoveryError> {
+        if !(1..=1_000).contains(&max_keys)
+            || self.prefix.len().saturating_add(relative_prefix.len()) > MAX_KEY_BYTES
+            || start_after.is_some_and(|key| key.len() > MAX_KEY_BYTES)
+            || continuation.is_some_and(|token| token.is_empty() || token.len() > MAX_TOKEN_BYTES)
+            || (start_after.is_some() && continuation.is_some())
+        {
+            return Err(RemoteDiscoveryError::new(
+                RemoteDiscoveryErrorCode::InvalidRequest,
+            ));
+        }
+        let mut url = self.bucket_url(self.mounted_bucket()?)?;
+        let mut query =
+            format!("list-type=2&encoding-type=url&delimiter=%2F&max-keys={max_keys}&prefix=");
+        query.push_str(&uri_encode_bytes(self.prefix.as_bytes(), true));
+        query.push_str(&uri_encode_bytes(relative_prefix, true));
+        if let Some(key) = start_after {
+            query.push_str("&start-after=");
+            query.push_str(&uri_encode_bytes(key, true));
+        }
+        if let Some(token) = continuation {
+            query.push_str("&continuation-token=");
+            query.push_str(&uri_encode(token, true));
+        }
+        url.set_query(Some(&query));
+        self.signed_request(http::Method::GET, &url)
+    }
+
+    /// Executes one already-admitted physical attempt. This deliberately does
+    /// not issue a second authorization decision: the Driver must check its
+    /// stop/deadline, register a DispatchTicket and call
+    /// authorize_browser_attempt immediately before entering this future.
+    /// Every success/failure must consume that ticket, then check completion.
+    pub(crate) async fn execute_browser_attempt(
+        &self,
+        request: reqwest::Request,
+    ) -> Result<reqwest::Response, reqwest::Error> {
+        self.http.execute(request).await
     }
 
     /// The mounted prefix this client is contained to, with no leading slash
@@ -1015,16 +1145,7 @@ fn sign_v4(
         .collect::<Vec<_>>()
         .join(";");
     let canonical_uri = canonical_uri(url.path());
-    let mut query: Vec<(String, String)> = url
-        .query_pairs()
-        .map(|(key, value)| (uri_encode(&key, true), uri_encode(&value, true)))
-        .collect();
-    query.sort();
-    let canonical_query = query
-        .iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join("&");
+    let canonical_query = canonical_query(url);
     let mut canonical_request = format!("{method}\n{canonical_uri}\n{canonical_query}\n");
     for (name, value) in &canonical_headers {
         canonical_request.push_str(&format!("{name}:{value}\n"));
@@ -1066,8 +1187,12 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
 
 /// AWS URI encoding: unreserved bytes pass, everything else is `%XX`.
 fn uri_encode(input: &str, encode_slash: bool) -> String {
+    uri_encode_bytes(input.as_bytes(), encode_slash)
+}
+
+fn uri_encode_bytes(input: &[u8], encode_slash: bool) -> String {
     let mut output = String::with_capacity(input.len());
-    for byte in input.bytes() {
+    for &byte in input {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                 output.push(byte as char)
@@ -1091,6 +1216,34 @@ fn canonical_uri(path: &str) -> String {
 }
 
 fn percent_decode(input: &str) -> String {
+    String::from_utf8_lossy(&percent_decode_bytes(input, false)).into_owned()
+}
+
+fn canonical_query(url: &Url) -> String {
+    // query_pairs() uses replacement characters for non-UTF-8 keys. Signing
+    // must cover the same exact bytes sent in StartAfter/prefix instead.
+    let mut pairs = url
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (
+                uri_encode_bytes(&percent_decode_bytes(key, true), true),
+                uri_encode_bytes(&percent_decode_bytes(value, true), true),
+            )
+        })
+        .collect::<Vec<_>>();
+    pairs.sort();
+    pairs
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn percent_decode_bytes(input: &str, form_plus: bool) -> Vec<u8> {
     let bytes = input.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -1104,12 +1257,16 @@ fn percent_decode(input: &str) -> String {
                 index += 3;
             }
             None => {
-                output.push(bytes[index]);
+                output.push(if form_plus && bytes[index] == b'+' {
+                    b' '
+                } else {
+                    bytes[index]
+                });
                 index += 1;
             }
         }
     }
-    String::from_utf8_lossy(&output).into_owned()
+    output
 }
 
 fn hex_pair(high: u8, low: u8) -> Option<u8> {
@@ -1574,6 +1731,13 @@ mod tests {
             uri_encode("prefix/with space", true),
             "prefix%2Fwith%20space"
         );
+        let url: Url = "https://example.test/?start-after=%FF%00%25%2B&prefix=with+space"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            canonical_query(&url),
+            "prefix=with%20space&start-after=%FF%00%25%2B"
+        );
     }
 
     #[test]
@@ -1720,6 +1884,26 @@ mod tests {
             seen
         });
         (format!("http://127.0.0.1:{port}/").parse().unwrap(), handle)
+    }
+
+    #[test]
+    fn directory_buckets_on_custom_aws_hosts_stay_refused() {
+        let kind = |endpoint: &str, bucket: &str| {
+            let mut client =
+                S3DiscoveryClient::for_test(endpoint.parse().unwrap(), Some(bucket), "");
+            client.aws_regional = false;
+            client.bucket_kind()
+        };
+        let express = "https://s3express-usw2-az1.us-west-2.amazonaws.com/";
+        assert_eq!(
+            kind(express, "logs--usw2-az1--x-s3"),
+            S3BucketKind::AwsDirectory
+        );
+        assert_eq!(kind(express, "logs"), S3BucketKind::Compatible);
+        assert_eq!(
+            kind("https://minio.example.test/", "logs--usw2-az1--x-s3"),
+            S3BucketKind::Compatible
+        );
     }
 
     #[tokio::test]
