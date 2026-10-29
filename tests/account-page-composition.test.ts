@@ -125,6 +125,7 @@ function recordedDocumentPages(recorded: RecordedDocument, targetKind: TargetKin
 const COMPOSED_DOCUMENTS: readonly { readonly module: string; readonly recorded: RecordedDocument; readonly targetKind: TargetKind }[] = [
   { module: "document:parquet", recorded: parquetDocument, targetKind: "parquetFile" },
   { module: "document:delta", recorded: recordedDocument("delta"), targetKind: "deltaTable" },
+  { module: "document:paimon", recorded: recordedDocument("paimon"), targetKind: "paimonTable" },
 ];
 
 function documentCompositions(): PageComposition[] {
@@ -166,6 +167,7 @@ describe("middle-page composition", () => {
     for (const module of MODULES) expect(modules.has(module)).toBe(true);
     expect(modules.has("document:parquet")).toBe(true);
     expect(modules.has("document:delta")).toBe(true);
+    expect(modules.has("document:paimon")).toBe(true);
     // The Parquet walk's deep pages are all here, not just its landing page.
     expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
       .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",

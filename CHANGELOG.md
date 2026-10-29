@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open Paimon's deeper pages the way Parquet's do (table-format alignment
+  S7f, Paimon). Snapshot, Schemas, a field, a schema's options, Manifests,
+  a manifest-list record, a data file, Index manifests and Captured
+  metadata now open with a few figures. Data files draws the bytes each
+  file declares, and a page's own declarations are in the Properties Tool.
+
 - Open Delta's deeper pages the way Parquet's do (table-format alignment
   S7f, Delta). Files, a file, Schema, History, Metadata, Tombstones,
   Transactions, Domain actions, Actions, an action and the change data feed
