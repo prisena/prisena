@@ -1,5 +1,44 @@
 {
+  "checks": [
+    {
+      "check": "mid-pass: one sftp-server holds the directory",
+      "ok": true
+    },
+    {
+      "check": "client descriptors and tasks back to their baseline",
+      "ok": true
+    },
+    {
+      "check": "server handles, processes and channels back to zero",
+      "ok": true
+    },
+    {
+      "check": "the pass ended",
+      "ok": true
+    },
+    {
+      "check": "cleanup: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "cleanup: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "cleanup: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "cleanup: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "cleanup: the authority debited the same requests",
+      "ok": true
+    }
+  ],
   "evidence": "measured",
+  "passed": true,
   "result": {
     "clientAfterFinish": {
       "openFds": 6,
@@ -10,8 +49,32 @@
       "tokioAliveTasks": 0
     },
     "outcome": {
+      "authorityCleanupCost": {
+        "authentications": 0,
+        "cleanupBytes": 168,
+        "cleanupCalls": 3,
+        "decodedBytes": 0,
+        "entries": 0,
+        "lateBytes": 192,
+        "logicalRequests": 0,
+        "physicalAttempts": 0,
+        "readAhead": 0,
+        "sourceBytes": 0
+      },
       "authorityInvalidTickets": 0,
       "authorityOutstandingDispatches": 0,
+      "authorityRequestCost": {
+        "authentications": 1,
+        "cleanupBytes": 0,
+        "cleanupCalls": 0,
+        "decodedBytes": 15404302,
+        "entries": 0,
+        "lateBytes": 0,
+        "logicalRequests": 1007,
+        "physicalAttempts": 1007,
+        "readAhead": 1004,
+        "sourceBytes": 15417234
+      },
       "end": {
         "allDispatchedResultsProcessed": true,
         "basis": "ServerReported",
@@ -25,7 +88,7 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 25.27125,
+      "firstBatchMs": 28.400833,
       "midPass": {
         "client": {
           "openFds": 7,
@@ -39,19 +102,20 @@
         }
       },
       "names": null,
-      "settleMs": 0.749583,
+      "remainder": null,
+      "settleMs": 0.840208,
       "settlement": {
         "cost": {
           "authentications": 1,
-          "cleanupBytes": 17,
-          "cleanupCalls": 2,
+          "cleanupBytes": 168,
+          "cleanupCalls": 3,
           "decodedBytes": 15404302,
           "entries": 100000,
-          "lateBytes": 28,
+          "lateBytes": 192,
           "logicalRequests": 1007,
           "physicalAttempts": 1007,
           "readAhead": 1004,
-          "sourceBytes": 15456530
+          "sourceBytes": 15456566
         },
         "live": {
           "bytes": 0,
@@ -67,27 +131,32 @@
         "abandonedRequests": 0,
         "batches": 1001,
         "cleanupRefused": [],
+        "cleanupShort": [],
         "closeSent": true,
         "closeStatus": 0,
         "connected": true,
         "decodedEntries": 100000,
         "deliveredEntries": 100000,
+        "disconnectSent": true,
         "dotEntries": 2,
         "engine": {
           "bytesIn": 15413706,
           "bytesOut": 17135,
           "maxOutstanding": 4,
-          "maxRxBuffer": 15766,
+          "maxRxBuffer": 15413,
           "replies": 1007,
-          "requests": 1007
+          "requests": 1007,
+          "stderrBytes": 0
         },
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 0,
+        "maxHeldBytes": 1048592,
         "maxInflight": 4,
-        "maxOutOfOrder": 1,
+        "maxOutOfOrder": 0,
+        "maxWindow": 4,
         "namesAfterEof": 0,
-        "networkBytesIn": 15456530,
+        "networkBytesIn": 15456566,
         "probeRequests": 0,
         "readAheadRequests": 1004,
         "readdirRequests": 1005,
@@ -98,6 +167,7 @@
           "eofSent": true,
           "forcedCloseSent": false,
           "lateBytes": 0,
+          "messages": 1,
           "serverCloseSeen": true
         },
         "stoppedWithInflight": 0,
@@ -113,7 +183,7 @@
         "setHash": "cbcd5925a9687e6a"
       },
       "terminal": "end",
-      "terminalMs": 426.777292
+      "terminalMs": 440.722667
     },
     "serverAfterFinish": {
       "dataDirFds": 0,
@@ -132,7 +202,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29360128,
-    "wallSeconds": 1.38
+    "maxRssBytes": 29048832,
+    "wallSeconds": 1.47
   }
 }

@@ -1,11 +1,11 @@
 {
-  "date": "2026-10-29T17:34:04Z",
+  "date": "2026-10-29T22:45:17Z",
   "host": "Darwin arm64",
   "macos": "27.0.1",
   "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
   "docker": "29.3.1",
   "image": "prisena-sftp-spike:openssh-10.3p1",
-  "imageId": "sha256:ccb98c539fadd0ff287e55a69b2264431a47ba8264f13f5ca5f3c12ccd7d8aa4",
+  "imageId": "sha256:659bbcb7acb1d027e52a1a5f7a93edcd57b9458768a107cbce1f237891f9a87c",
   "openssh": "OpenSSH_10.3p1, OpenSSL 3.5.9 29 Sep 2026",
   "fixtureSeconds": 2,
   "bindings": [
@@ -13,6 +13,6 @@
     "127.0.0.1:2223->ephemeral",
     "127.0.0.1:2224->ephemeral"
   ],
-  "driverCommit": "f61b1daf9406d3fe80f02dae44c6210ff6ed38e5",
+  "driverCommit": "10a7bf5e0c68fdc2cd9ac56f5d5f9fa7dd0ea10d",
   "driverUncommittedPaths": "0"
 }

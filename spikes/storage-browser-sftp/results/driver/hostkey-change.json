@@ -1,5 +1,16 @@
 {
+  "checks": [
+    {
+      "check": "the pinned key lists",
+      "ok": true
+    },
+    {
+      "check": "a rotated key stops before authentication (Changed, TrustChanged)",
+      "ok": true
+    }
+  ],
   "evidence": "measured",
+  "passed": true,
   "result": {
     "afterRotation": {
       "authentications": 0,
@@ -18,6 +29,6 @@
     "exit": 0,
     "testResult": "ok",
     "maxRssBytes": 28442624,
-    "wallSeconds": 1.26
+    "wallSeconds": 1.33
   }
 }

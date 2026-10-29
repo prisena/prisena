@@ -1,5 +1,132 @@
 {
+  "checks": [
+    {
+      "check": "noexec: ServerReported, never Qualified (0 of 50)",
+      "ok": true
+    },
+    {
+      "check": "noexec: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "noexec: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "noexec: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "noexec: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "noexec: the authority debited the same requests",
+      "ok": true
+    },
+    {
+      "check": "deep: ServerReported, never Qualified (5 of 6)",
+      "ok": true
+    },
+    {
+      "check": "deep: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "deep: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "deep: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "deep: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "deep: the authority debited the same requests",
+      "ok": true
+    },
+    {
+      "check": "nonutf8: ServerReported, never Qualified (4 of 4)",
+      "ok": true
+    },
+    {
+      "check": "nonutf8: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "nonutf8: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "nonutf8: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "nonutf8: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "nonutf8: the authority debited the same requests",
+      "ok": true
+    },
+    {
+      "check": "small: ServerReported, never Qualified (8 of 8)",
+      "ok": true
+    },
+    {
+      "check": "small: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "small: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "small: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "small: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "small: the authority debited the same requests",
+      "ok": true
+    },
+    {
+      "check": "raw non-UTF-8 names probe as PresentAt",
+      "ok": true
+    },
+    {
+      "check": "B22 existing: presentAt, never absence",
+      "ok": true
+    },
+    {
+      "check": "B22 ENOENT leaf: unknownCause, never absence",
+      "ok": true
+    },
+    {
+      "check": "B22 ENOTDIR parent is a file: unknownCause, never absence",
+      "ok": true
+    },
+    {
+      "check": "B22 ELOOP parent is a symlink loop: unknownCause, never absence",
+      "ok": true
+    },
+    {
+      "check": "B22 EACCES parent not searchable: permissionDenied, never absence",
+      "ok": true
+    },
+    {
+      "check": "server idle afterwards",
+      "ok": true
+    }
+  ],
   "evidence": "measured",
+  "passed": true,
   "result": {
     "listings": {
       "deep": {
@@ -8,8 +135,32 @@
           "readdirEntries": 6
         },
         "outcome": {
+          "authorityCleanupCost": {
+            "authentications": 0,
+            "cleanupBytes": 168,
+            "cleanupCalls": 3,
+            "decodedBytes": 0,
+            "entries": 0,
+            "lateBytes": 192,
+            "logicalRequests": 0,
+            "physicalAttempts": 0,
+            "readAhead": 0,
+            "sourceBytes": 0
+          },
           "authorityInvalidTickets": 0,
           "authorityOutstandingDispatches": 0,
+          "authorityRequestCost": {
+            "authentications": 1,
+            "cleanupBytes": 0,
+            "cleanupCalls": 0,
+            "decodedBytes": 1382,
+            "entries": 0,
+            "lateBytes": 0,
+            "logicalRequests": 7,
+            "physicalAttempts": 7,
+            "readAhead": 4,
+            "sourceBytes": 5314
+          },
           "end": {
             "allDispatchedResultsProcessed": true,
             "basis": "ServerReported",
@@ -23,7 +174,7 @@
             "signal": "EofAndAllPriorReplies"
           },
           "failure": null,
-          "firstBatchMs": 23.06325,
+          "firstBatchMs": 18.743333,
           "midPass": null,
           "names": [
             {
@@ -52,15 +203,16 @@
               "size": 5
             }
           ],
-          "settleMs": 0.8505,
+          "remainder": null,
+          "settleMs": 0.809666,
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 17,
-              "cleanupCalls": 2,
+              "cleanupBytes": 168,
+              "cleanupCalls": 3,
               "decodedBytes": 1382,
               "entries": 5,
-              "lateBytes": 28,
+              "lateBytes": 192,
               "logicalRequests": 7,
               "physicalAttempts": 7,
               "readAhead": 4,
@@ -80,11 +232,13 @@
             "abandonedRequests": 0,
             "batches": 1,
             "cleanupRefused": [],
+            "cleanupShort": [],
             "closeSent": true,
             "closeStatus": 0,
             "connected": true,
             "decodedEntries": 5,
             "deliveredEntries": 5,
+            "disconnectSent": true,
             "dotEntries": 2,
             "engine": {
               "bytesIn": 1786,
@@ -92,13 +246,16 @@
               "maxOutstanding": 4,
               "maxRxBuffer": 1387,
               "replies": 7,
-              "requests": 7
+              "requests": 7,
+              "stderrBytes": 0
             },
             "eofBeforeEarlierReply": 0,
             "hostKey": "Matched",
             "lateReplies": 0,
+            "maxHeldBytes": 1048592,
             "maxInflight": 4,
-            "maxOutOfOrder": 1,
+            "maxOutOfOrder": 0,
+            "maxWindow": 4,
             "namesAfterEof": 0,
             "networkBytesIn": 5618,
             "probeRequests": 0,
@@ -111,6 +268,7 @@
               "eofSent": true,
               "forcedCloseSent": false,
               "lateBytes": 0,
+              "messages": 1,
               "serverCloseSeen": true
             },
             "stoppedWithInflight": 0,
@@ -126,7 +284,7 @@
             "setHash": "7333717fb848d9fb"
           },
           "terminal": "end",
-          "terminalMs": 23.446917000000003
+          "terminalMs": 19.119666
         }
       },
       "noexec": {
@@ -135,8 +293,32 @@
           "readdirEntries": 50
         },
         "outcome": {
+          "authorityCleanupCost": {
+            "authentications": 0,
+            "cleanupBytes": 168,
+            "cleanupCalls": 3,
+            "decodedBytes": 0,
+            "entries": 0,
+            "lateBytes": 192,
+            "logicalRequests": 0,
+            "physicalAttempts": 0,
+            "readAhead": 0,
+            "sourceBytes": 0
+          },
           "authorityInvalidTickets": 0,
           "authorityOutstandingDispatches": 0,
+          "authorityRequestCost": {
+            "authentications": 1,
+            "cleanupBytes": 0,
+            "cleanupCalls": 0,
+            "decodedBytes": 100,
+            "entries": 0,
+            "lateBytes": 0,
+            "logicalRequests": 6,
+            "physicalAttempts": 6,
+            "readAhead": 3,
+            "sourceBytes": 4023
+          },
           "end": {
             "allDispatchedResultsProcessed": true,
             "basis": "ServerReported",
@@ -153,19 +335,20 @@
           "firstBatchMs": null,
           "midPass": null,
           "names": [],
-          "settleMs": 0.669625,
+          "remainder": null,
+          "settleMs": 0.637541,
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 17,
-              "cleanupCalls": 2,
+              "cleanupBytes": 168,
+              "cleanupCalls": 3,
               "decodedBytes": 100,
               "entries": 0,
-              "lateBytes": 28,
+              "lateBytes": 192,
               "logicalRequests": 6,
               "physicalAttempts": 6,
               "readAhead": 3,
-              "sourceBytes": 4286
+              "sourceBytes": 4322
             },
             "live": {
               "bytes": 0,
@@ -181,11 +364,13 @@
             "abandonedRequests": 0,
             "batches": 0,
             "cleanupRefused": [],
+            "cleanupShort": [],
             "closeSent": true,
             "closeStatus": 0,
             "connected": true,
             "decodedEntries": 0,
             "deliveredEntries": 0,
+            "disconnectSent": true,
             "dotEntries": 0,
             "engine": {
               "bytesIn": 495,
@@ -193,15 +378,18 @@
               "maxOutstanding": 4,
               "maxRxBuffer": 322,
               "replies": 6,
-              "requests": 6
+              "requests": 6,
+              "stderrBytes": 0
             },
             "eofBeforeEarlierReply": 0,
             "hostKey": "Matched",
             "lateReplies": 0,
+            "maxHeldBytes": 1048592,
             "maxInflight": 4,
-            "maxOutOfOrder": 1,
+            "maxOutOfOrder": 0,
+            "maxWindow": 4,
             "namesAfterEof": 0,
-            "networkBytesIn": 4286,
+            "networkBytesIn": 4322,
             "probeRequests": 0,
             "readAheadRequests": 3,
             "readdirRequests": 4,
@@ -212,6 +400,7 @@
               "eofSent": true,
               "forcedCloseSent": false,
               "lateBytes": 0,
+              "messages": 1,
               "serverCloseSeen": true
             },
             "stoppedWithInflight": 0,
@@ -227,7 +416,7 @@
             "setHash": "0000000000000000"
           },
           "terminal": "end",
-          "terminalMs": 23.422790999999997
+          "terminalMs": 17.11875
         }
       },
       "nonutf8": {
@@ -236,8 +425,32 @@
           "readdirEntries": 4
         },
         "outcome": {
+          "authorityCleanupCost": {
+            "authentications": 0,
+            "cleanupBytes": 168,
+            "cleanupCalls": 3,
+            "decodedBytes": 0,
+            "entries": 0,
+            "lateBytes": 192,
+            "logicalRequests": 0,
+            "physicalAttempts": 0,
+            "readAhead": 0,
+            "sourceBytes": 0
+          },
           "authorityInvalidTickets": 0,
           "authorityOutstandingDispatches": 0,
+          "authorityRequestCost": {
+            "authentications": 1,
+            "cleanupBytes": 0,
+            "cleanupCalls": 0,
+            "decodedBytes": 734,
+            "entries": 0,
+            "lateBytes": 0,
+            "logicalRequests": 7,
+            "physicalAttempts": 7,
+            "readAhead": 4,
+            "sourceBytes": 4666
+          },
           "end": {
             "allDispatchedResultsProcessed": true,
             "basis": "ServerReported",
@@ -251,7 +464,7 @@
             "signal": "EofAndAllPriorReplies"
           },
           "failure": null,
-          "firstBatchMs": 21.154666,
+          "firstBatchMs": 17.822333,
           "midPass": null,
           "names": [
             {
@@ -275,15 +488,16 @@
               "size": 0
             }
           ],
-          "settleMs": 0.600708,
+          "remainder": null,
+          "settleMs": 0.709875,
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 17,
-              "cleanupCalls": 2,
+              "cleanupBytes": 168,
+              "cleanupCalls": 3,
               "decodedBytes": 734,
               "entries": 4,
-              "lateBytes": 28,
+              "lateBytes": 192,
               "logicalRequests": 7,
               "physicalAttempts": 7,
               "readAhead": 4,
@@ -303,11 +517,13 @@
             "abandonedRequests": 0,
             "batches": 1,
             "cleanupRefused": [],
+            "cleanupShort": [],
             "closeSent": true,
             "closeStatus": 0,
             "connected": true,
             "decodedEntries": 4,
             "deliveredEntries": 4,
+            "disconnectSent": true,
             "dotEntries": 2,
             "engine": {
               "bytesIn": 1138,
@@ -315,13 +531,16 @@
               "maxOutstanding": 4,
               "maxRxBuffer": 707,
               "replies": 7,
-              "requests": 7
+              "requests": 7,
+              "stderrBytes": 0
             },
             "eofBeforeEarlierReply": 0,
             "hostKey": "Matched",
             "lateReplies": 0,
+            "maxHeldBytes": 1048592,
             "maxInflight": 4,
-            "maxOutOfOrder": 1,
+            "maxOutOfOrder": 0,
+            "maxWindow": 4,
             "namesAfterEof": 0,
             "networkBytesIn": 5006,
             "probeRequests": 0,
@@ -334,6 +553,7 @@
               "eofSent": true,
               "forcedCloseSent": false,
               "lateBytes": 0,
+              "messages": 1,
               "serverCloseSeen": true
             },
             "stoppedWithInflight": 0,
@@ -349,7 +569,7 @@
             "setHash": "97992d4138026336"
           },
           "terminal": "end",
-          "terminalMs": 21.386665999999998
+          "terminalMs": 18.147416
         }
       },
       "small": {
@@ -358,8 +578,32 @@
           "readdirEntries": 8
         },
         "outcome": {
+          "authorityCleanupCost": {
+            "authentications": 0,
+            "cleanupBytes": 168,
+            "cleanupCalls": 3,
+            "decodedBytes": 0,
+            "entries": 0,
+            "lateBytes": 192,
+            "logicalRequests": 0,
+            "physicalAttempts": 0,
+            "readAhead": 0,
+            "sourceBytes": 0
+          },
           "authorityInvalidTickets": 0,
           "authorityOutstandingDispatches": 0,
+          "authorityRequestCost": {
+            "authentications": 1,
+            "cleanupBytes": 0,
+            "cleanupCalls": 0,
+            "decodedBytes": 1238,
+            "entries": 0,
+            "lateBytes": 0,
+            "logicalRequests": 7,
+            "physicalAttempts": 7,
+            "readAhead": 4,
+            "sourceBytes": 5170
+          },
           "end": {
             "allDispatchedResultsProcessed": true,
             "basis": "ServerReported",
@@ -373,7 +617,7 @@
             "signal": "EofAndAllPriorReplies"
           },
           "failure": null,
-          "firstBatchMs": 23.66025,
+          "firstBatchMs": 17.816542000000002,
           "midPass": null,
           "names": [
             {
@@ -417,15 +661,16 @@
               "size": 40
             }
           ],
-          "settleMs": 0.620667,
+          "remainder": null,
+          "settleMs": 0.840875,
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 17,
-              "cleanupCalls": 2,
+              "cleanupBytes": 168,
+              "cleanupCalls": 3,
               "decodedBytes": 1238,
               "entries": 8,
-              "lateBytes": 28,
+              "lateBytes": 192,
               "logicalRequests": 7,
               "physicalAttempts": 7,
               "readAhead": 4,
@@ -445,25 +690,30 @@
             "abandonedRequests": 0,
             "batches": 1,
             "cleanupRefused": [],
+            "cleanupShort": [],
             "closeSent": true,
             "closeStatus": 0,
             "connected": true,
             "decodedEntries": 8,
             "deliveredEntries": 8,
+            "disconnectSent": true,
             "dotEntries": 2,
             "engine": {
               "bytesIn": 1642,
               "bytesOut": 135,
               "maxOutstanding": 4,
-              "maxRxBuffer": 1211,
+              "maxRxBuffer": 1147,
               "replies": 7,
-              "requests": 7
+              "requests": 7,
+              "stderrBytes": 0
             },
             "eofBeforeEarlierReply": 0,
             "hostKey": "Matched",
             "lateReplies": 0,
+            "maxHeldBytes": 1048592,
             "maxInflight": 4,
-            "maxOutOfOrder": 1,
+            "maxOutOfOrder": 0,
+            "maxWindow": 4,
             "namesAfterEof": 0,
             "networkBytesIn": 5510,
             "probeRequests": 0,
@@ -476,6 +726,7 @@
               "eofSent": true,
               "forcedCloseSent": false,
               "lateBytes": 0,
+              "messages": 1,
               "serverCloseSeen": true
             },
             "stoppedWithInflight": 0,
@@ -491,7 +742,7 @@
             "setHash": "b2372834d835ad9c"
           },
           "terminal": "end",
-          "terminalMs": 23.91875
+          "terminalMs": 18.13225
         }
       }
     },
@@ -515,11 +766,11 @@
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 0,
-              "cleanupCalls": 1,
+              "cleanupBytes": 116,
+              "cleanupCalls": 2,
               "decodedBytes": 32,
               "entries": 0,
-              "lateBytes": 0,
+              "lateBytes": 124,
               "logicalRequests": 2,
               "physicalAttempts": 2,
               "readAhead": 0,
@@ -559,11 +810,11 @@
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 0,
-              "cleanupCalls": 1,
+              "cleanupBytes": 116,
+              "cleanupCalls": 2,
               "decodedBytes": 24,
               "entries": 0,
-              "lateBytes": 0,
+              "lateBytes": 124,
               "logicalRequests": 2,
               "physicalAttempts": 2,
               "readAhead": 0,
@@ -603,11 +854,11 @@
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 0,
-              "cleanupCalls": 1,
+              "cleanupBytes": 116,
+              "cleanupCalls": 2,
               "decodedBytes": 24,
               "entries": 0,
-              "lateBytes": 0,
+              "lateBytes": 124,
               "logicalRequests": 2,
               "physicalAttempts": 2,
               "readAhead": 0,
@@ -647,11 +898,11 @@
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 0,
-              "cleanupCalls": 1,
+              "cleanupBytes": 116,
+              "cleanupCalls": 2,
               "decodedBytes": 24,
               "entries": 0,
-              "lateBytes": 0,
+              "lateBytes": 124,
               "logicalRequests": 2,
               "physicalAttempts": 2,
               "readAhead": 0,
@@ -691,11 +942,11 @@
           "settlement": {
             "cost": {
               "authentications": 1,
-              "cleanupBytes": 0,
-              "cleanupCalls": 1,
+              "cleanupBytes": 116,
+              "cleanupCalls": 2,
               "decodedBytes": 29,
               "entries": 0,
-              "lateBytes": 0,
+              "lateBytes": 124,
               "logicalRequests": 2,
               "physicalAttempts": 2,
               "readAhead": 0,
@@ -768,15 +1019,15 @@
         "settlement": {
           "cost": {
             "authentications": 1,
-            "cleanupBytes": 0,
-            "cleanupCalls": 1,
+            "cleanupBytes": 116,
+            "cleanupCalls": 2,
             "decodedBytes": 128,
             "entries": 0,
-            "lateBytes": 0,
+            "lateBytes": 124,
             "logicalRequests": 5,
             "physicalAttempts": 5,
             "readAhead": 0,
-            "sourceBytes": 4206
+            "sourceBytes": 4242
           },
           "live": {
             "bytes": 0,
@@ -804,7 +1055,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29392896,
-    "wallSeconds": 0.59
+    "maxRssBytes": 29425664,
+    "wallSeconds": 0.86
   }
 }

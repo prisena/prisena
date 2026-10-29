@@ -1,15 +1,66 @@
 {
+  "checks": [
+    {
+      "check": "a hostile declaration fails before allocation (ProtocolInput)",
+      "ok": true
+    },
+    {
+      "check": "evilcount: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "evilcount: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "evilcount: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "evilcount: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "evilcount: the authority debited the same requests",
+      "ok": true
+    }
+  ],
   "evidence": "measured",
+  "passed": true,
   "result": {
     "clientAfter": {
       "openFds": 6,
       "tokioAliveTasks": 0
     },
-    "elapsedMs": 27.753084,
+    "elapsedMs": 28.802167,
     "fixtureUser": "evilcount",
     "outcome": {
+      "authorityCleanupCost": {
+        "authentications": 0,
+        "cleanupBytes": 168,
+        "cleanupCalls": 3,
+        "decodedBytes": 0,
+        "entries": 0,
+        "lateBytes": 184,
+        "logicalRequests": 0,
+        "physicalAttempts": 0,
+        "readAhead": 0,
+        "sourceBytes": 0
+      },
       "authorityInvalidTickets": 0,
       "authorityOutstandingDispatches": 0,
+      "authorityRequestCost": {
+        "authentications": 1,
+        "cleanupBytes": 0,
+        "cleanupCalls": 0,
+        "decodedBytes": 76,
+        "entries": 0,
+        "lateBytes": 77,
+        "logicalRequests": 4,
+        "physicalAttempts": 4,
+        "readAhead": 1,
+        "sourceBytes": 3660
+      },
       "end": null,
       "failure": {
         "code": "protocol",
@@ -18,18 +69,19 @@
       "firstBatchMs": null,
       "midPass": null,
       "names": [],
-      "settleMs": 2.099,
+      "remainder": null,
+      "settleMs": 2.300792,
       "settlement": {
         "cost": {
           "authentications": 1,
-          "cleanupBytes": 17,
-          "cleanupCalls": 2,
+          "cleanupBytes": 168,
+          "cleanupCalls": 3,
           "decodedBytes": 76,
           "entries": 0,
-          "lateBytes": 98,
+          "lateBytes": 261,
           "logicalRequests": 4,
           "physicalAttempts": 4,
-          "readAhead": 0,
+          "readAhead": 1,
           "sourceBytes": 3990
         },
         "live": {
@@ -46,11 +98,13 @@
         "abandonedRequests": 0,
         "batches": 0,
         "cleanupRefused": [],
+        "cleanupShort": [],
         "closeSent": true,
         "closeStatus": 0,
         "connected": true,
         "decodedEntries": 0,
         "deliveredEntries": 0,
+        "disconnectSent": true,
         "dotEntries": 0,
         "engine": {
           "bytesIn": 201,
@@ -58,13 +112,16 @@
           "maxOutstanding": 2,
           "maxRxBuffer": 154,
           "replies": 4,
-          "requests": 4
+          "requests": 4,
+          "stderrBytes": 0
         },
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 1,
+        "maxHeldBytes": 524296,
         "maxInflight": 2,
-        "maxOutOfOrder": 1,
+        "maxOutOfOrder": 0,
+        "maxWindow": 2,
         "namesAfterEof": 0,
         "networkBytesIn": 3990,
         "probeRequests": 0,
@@ -77,6 +134,7 @@
           "eofSent": true,
           "forcedCloseSent": false,
           "lateBytes": 0,
+          "messages": 1,
           "serverCloseSeen": true
         },
         "stoppedWithInflight": 0,
@@ -92,14 +150,14 @@
         "setHash": "0000000000000000"
       },
       "terminal": "failed",
-      "terminalMs": 25.6235
+      "terminalMs": 26.462958
     }
   },
   "scenario": "evil",
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 10567680,
+    "maxRssBytes": 10698752,
     "wallSeconds": 0.04
   }
 }

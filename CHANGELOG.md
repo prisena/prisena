@@ -112,13 +112,16 @@ interfaces are still experimental.
   automatic calibration stay disabled.
 
 - Add the read-only SFTP Namespace Driver for the Storage Browser (WP10a, owner
-  D6 route B): russh 0.65.0 with only `ring`, Prisena's bounded SFTP v3 browse
-  codec, pinned host keys that stop on first contact or change, Ed25519/ECDSA
-  keys or a password (RSA user keys refused before any connection),
-  request-order delivery under bounded read-ahead, ServerReported EOF,
-  PathResolvable LSTAT probes and drain → CLOSE → STATUS settlement with
-  EOF-first channel retirement. `spikes/storage-browser-sftp/run.sh --driver`
-  drives it against OpenSSH 10.3p1. Not wired into the application (WP10b).
+  D6 route B, ADR-0237): russh 0.65.0 with only `ring`, Prisena's bounded SFTP
+  v3 browse codec, pinned host keys that stop on first contact or change,
+  Ed25519/ECDSA keys (at most 128 bcrypt rounds) or a password (RSA user keys
+  refused before any connection), request-order delivery under a read-ahead
+  window that overtaking replies cannot widen, input never read past its
+  allowance, ServerReported EOF, PathResolvable LSTAT probes, fixed request
+  costs charged when sent, and drain → CLOSE → STATUS settlement with EOF-first
+  channel retirement under each cleanup ticket's deadline, calls and bytes.
+  `spikes/storage-browser-sftp/run.sh --driver` drives it against OpenSSH
+  10.3p1 and fails on any failed check. Not wired into the application (WP10b).
 
 - Define the Storage Browser native Driver/observation contract and generated
   bounded wire protocol for WP0 (ADR-0235, accepted), including stopped Grant

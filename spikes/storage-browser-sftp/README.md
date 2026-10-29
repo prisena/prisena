@@ -25,18 +25,29 @@ scenarios, one process each under `/usr/bin/time -l`, into `results/driver/`
 (`driver_result.py` merges the scenario's JSON line with the process peak).
 The scenarios use the formal `SftpDriver` with the real russh transport and a
 registering test authority; `harness_channels` uses the formal transport and
-engine directly to show two independent channels on one connection.
+engine directly to show two independent channels on one connection. Each
+scenario prints its semantic `checks` with its result and then asserts them;
+`driver_result.py` exits 1 for a missing result, a failed check or a failed
+process, and `run.sh --driver` records every result and then exits 1 if any
+scenario failed (`summarize_driver.py` also exits 1). Every settled outcome is
+checked for valid, once-completed tickets, owners released only by actual
+exit, and fixed costs equal to the requests sent.
 
 | Scenario | What it shows |
 | --- | --- |
-| `auth` | first contact refused and reported with the out-of-band fingerprint; Ed25519/ECDSA keys with passphrase and password succeed; wrong/withheld passphrase fails locally; RSA user key refused at `prepare` with zero connections; `ssh-rsa`-only and `rsa-sha2`-only endpoints refused at negotiation; decoy `~/.ssh` and agent socket unused |
+| `auth` | first contact refused and reported with the out-of-band fingerprint; Ed25519/ECDSA keys with passphrase and password succeed; wrong/withheld passphrase fails locally; RSA user key refused at `prepare` with zero connections; a 128-round key decryption stopped mid-way stays paid (task, secret bytes, permit) until it ends; `ssh-rsa`-only and `rsa-sha2`-only endpoints refused at negotiation; decoy `~/.ssh` and agent socket unused |
 | `behaviors` | B21 (OpenSSH skips lstat failures, EOF still ServerReported, never Qualified), raw non-UTF-8 names round-trip, B22 (NO_SUCH_FILE from ENOENT/ENOTDIR/ELOOP is Indeterminate, never absence) |
-| `list-<dir>-ra<n>` | one pass over 100k/1M entries: time, first batch, peak RSS, server handles/processes after |
-| `evil-<user>` | hostile subsystem: 512 MiB NAME, 0xFFFFFFF0 names, non-UTF-8 handle, EOF overtaking an earlier READDIR (B06) |
-| `cancel-slow`/`-exhausted`/`-stalled` | B12: cancel under netem delay, with every cleanup ticket refused, and with the server process stopped |
+| `list-<dir>-ra<n>` | one pass over 100k/1M entries: time, first batch, peak RSS, read-ahead window, server handles/processes after |
+| `evil-<user>` | hostile subsystem: 512 MiB NAME, 0xFFFFFFF0 names, non-UTF-8 handle, EOF overtaking an earlier READDIR (B06), a held first READDIR overtaken by every later reply (`evilskew`: the window stays at the read-ahead) |
+| `cancel-<mode>` | B12: cancel under netem delay (`slow`), with every cleanup ticket refused (`exhausted`), with the server process stopped (`stalled`), with 4 KiB tickets (`tight-bytes`: the drain stops at its bytes) and with 200 ms tickets on a stopped server (`tight-deadline`) |
 | `cleanup` | handles, channels, tasks and descriptors back to zero |
 | `channels` | browse and another SFTP channel keep separate protocol state and retirement |
 | `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |
+
+sshd discards a subsystem's stderr, and OpenSSH cannot be made to flood
+SSH_MSG_IGNORE, so the input allowance is proven by unit tests instead: a
+raw TCP peer flooding SSH_MSG_IGNORE against the real russh client, and an
+in-memory server flooding stderr while READDIRs wait.
 
 `--lane-b` builds only the prototype's owned-codec lane and `--results DIR`
 redirects output; `results/russh-0.64.1/` and `results/russh-0.65.0/` hold the

@@ -1,5 +1,44 @@
 {
+  "checks": [
+    {
+      "check": "one pass ends with all 1000000 entries, ServerReported",
+      "ok": true
+    },
+    {
+      "check": "the read-ahead window never exceeds its bound",
+      "ok": true
+    },
+    {
+      "check": "list: every dispatch ticket completed once",
+      "ok": true
+    },
+    {
+      "check": "list: every owner released by actual exit",
+      "ok": true
+    },
+    {
+      "check": "list: logical requests = sent requests + authentication",
+      "ok": true
+    },
+    {
+      "check": "list: read-ahead charged = read-ahead sent",
+      "ok": true
+    },
+    {
+      "check": "list: the authority debited the same requests",
+      "ok": true
+    },
+    {
+      "check": "server idle afterwards",
+      "ok": true
+    },
+    {
+      "check": "client tasks back to zero",
+      "ok": true
+    }
+  ],
   "evidence": "measured",
+  "passed": true,
   "result": {
     "clientAfter": {
       "openFds": 6,
@@ -11,8 +50,32 @@
     },
     "dir": "/data/d1m",
     "outcome": {
+      "authorityCleanupCost": {
+        "authentications": 0,
+        "cleanupBytes": 168,
+        "cleanupCalls": 3,
+        "decodedBytes": 0,
+        "entries": 0,
+        "lateBytes": 192,
+        "logicalRequests": 0,
+        "physicalAttempts": 0,
+        "readAhead": 0,
+        "sourceBytes": 0
+      },
       "authorityInvalidTickets": 0,
       "authorityOutstandingDispatches": 0,
+      "authorityRequestCost": {
+        "authentications": 1,
+        "cleanupBytes": 0,
+        "cleanupCalls": 0,
+        "decodedBytes": 154040302,
+        "entries": 0,
+        "lateBytes": 0,
+        "logicalRequests": 10007,
+        "physicalAttempts": 10007,
+        "readAhead": 10004,
+        "sourceBytes": 154134234
+      },
       "end": {
         "allDispatchedResultsProcessed": true,
         "basis": "ServerReported",
@@ -26,22 +89,23 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 25.616625,
+      "firstBatchMs": 19.387874999999998,
       "midPass": null,
       "names": null,
-      "settleMs": 0.823959,
+      "remainder": null,
+      "settleMs": 0.906083,
       "settlement": {
         "cost": {
           "authentications": 1,
-          "cleanupBytes": 17,
-          "cleanupCalls": 2,
+          "cleanupBytes": 168,
+          "cleanupCalls": 3,
           "decodedBytes": 154040302,
           "entries": 1000000,
-          "lateBytes": 28,
+          "lateBytes": 192,
           "logicalRequests": 10007,
           "physicalAttempts": 10007,
           "readAhead": 10004,
-          "sourceBytes": 154524214
+          "sourceBytes": 154522710
         },
         "live": {
           "bytes": 0,
@@ -57,11 +121,13 @@
         "abandonedRequests": 0,
         "batches": 10001,
         "cleanupRefused": [],
+        "cleanupShort": [],
         "closeSent": true,
         "closeStatus": 0,
         "connected": true,
         "decodedEntries": 1000000,
         "deliveredEntries": 1000000,
+        "disconnectSent": true,
         "dotEntries": 2,
         "engine": {
           "bytesIn": 154130706,
@@ -69,15 +135,18 @@
           "maxOutstanding": 4,
           "maxRxBuffer": 32768,
           "replies": 10007,
-          "requests": 10007
+          "requests": 10007,
+          "stderrBytes": 0
         },
         "eofBeforeEarlierReply": 0,
         "hostKey": "Matched",
         "lateReplies": 0,
+        "maxHeldBytes": 1048592,
         "maxInflight": 4,
-        "maxOutOfOrder": 1,
+        "maxOutOfOrder": 0,
+        "maxWindow": 4,
         "namesAfterEof": 0,
-        "networkBytesIn": 154524214,
+        "networkBytesIn": 154522710,
         "probeRequests": 0,
         "readAheadRequests": 10004,
         "readdirRequests": 10005,
@@ -88,6 +157,7 @@
           "eofSent": true,
           "forcedCloseSent": false,
           "lateBytes": 0,
+          "messages": 1,
           "serverCloseSeen": true
         },
         "stoppedWithInflight": 0,
@@ -103,7 +173,7 @@
         "setHash": "21e485aba69e0a97"
       },
       "terminal": "end",
-      "terminalMs": 3414.7165419999997
+      "terminalMs": 3651.343084
     },
     "readahead": 4,
     "serverAfter": {
@@ -117,7 +187,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 28655616,
-    "wallSeconds": 3.84
+    "maxRssBytes": 27705344,
+    "wallSeconds": 4.04
   }
 }

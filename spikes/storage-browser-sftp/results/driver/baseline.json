@@ -1,5 +1,7 @@
 {
+  "checks": [],
   "evidence": "measured",
+  "passed": true,
   "result": {
     "client": {
       "openFds": 6,
@@ -10,7 +12,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 7634944,
-    "wallSeconds": 0.54
+    "maxRssBytes": 7651328,
+    "wallSeconds": 0.51
   }
 }
