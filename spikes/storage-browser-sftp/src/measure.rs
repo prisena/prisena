@@ -25,6 +25,7 @@ pub fn max_rss_bytes() -> u64 {
 }
 
 /// User + system CPU seconds consumed by this process so far.
+#[cfg_attr(not(feature = "ssh2-candidate"), allow(dead_code))]
 pub fn cpu_seconds() -> f64 {
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: `usage` is a valid, writable rusage for the duration of the call.

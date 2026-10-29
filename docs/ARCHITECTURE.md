@@ -1685,9 +1685,27 @@ performance acceptance remain unverified here.
 
 ### SFTP
 
-The current RootSource has no SFTP path. The frozen contract represents owned
-connection handles, PathResolvable probes, ServerReported end and separate
-stop/drain ownership; implementation awaits WP10a/D6 and integration WP10b.
+The current RootSource has no SFTP path, and nothing calls the WP10a Driver
+(`workspace_browser/driver/sftp/`, crate-private); WP10b owns the Connection
+variant, vault envelope, host-key trust record, UI and integration. D6 route B:
+russh 0.65.0 with only `ring` (defaults, `rsa`, compression and aws-lc off)
+carries Prisena's bounded SFTP v3 browse codec (INIT, OPENDIR, READDIR, CLOSE,
+LSTAT, REALPATH; no OPEN/READ, WP12). `prepare` reserves a connection permit
+and admits the Binding's vault-static material without I/O: Ed25519/ECDSA
+OpenSSH keys (optional passphrase) or a password; RSA, DSA, security-key and
+certificate keys are refused before any connection. `next` opens one SSH
+connection per operation with explicit algorithm lists, decides the host key
+against the Binding's pin (first contact and change stop as TrustChanged and are
+reported for explicit confirmation), authenticates, and browses on one channel.
+Replies are attributed by request id and local handle incarnation and delivered
+in request order under bounded read-ahead; an EOF ends a pass only after every
+earlier reply (B06) and is ServerReported, never Qualified (B21). LSTAT probes
+are PathResolvable; NO_SUCH_FILE is an ambiguous Indeterminate, never absence
+(B22). `finish` collects every reply, CLOSEs and awaits STATUS, retires the
+channel EOF-first, disconnects and joins the session task under cleanup tickets;
+work that has not exited stays paid. No continuation crosses a Slice
+(RestartOnly). Limits are prototype values pending D8. Evidence, the russh
+issue list and the harness: [WP10a verification](research/storage-browser-sftp-driver-verification-20261029.md).
 
 ### FTP
 

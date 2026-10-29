@@ -1,0 +1,134 @@
+{
+  "clientAfterDisconnect": {
+    "currentRssBytes": 4849664,
+    "maxRssBytes": 4849664,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 851,
+      "liveBytes": 67518,
+      "maxSingleRequestBytes": 65536,
+      "peakLiveBytes": 321949
+    },
+    "tokioAliveTasks": 0
+  },
+  "clientBefore": {
+    "currentRssBytes": 2818048,
+    "maxRssBytes": 2834432,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 103,
+      "liveBytes": 48754,
+      "maxSingleRequestBytes": 32768,
+      "peakLiveBytes": 49303
+    },
+    "tokioAliveTasks": 0
+  },
+  "clientWithTwoChannels": {
+    "currentRssBytes": 4767744,
+    "maxRssBytes": 4767744,
+    "openFds": 7,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 692,
+      "liveBytes": 313414,
+      "maxSingleRequestBytes": 65536,
+      "peakLiveBytes": 321949
+    },
+    "tokioAliveTasks": 1
+  },
+  "evidence": "measured",
+  "retireClientCloseFirst": {
+    "abandonedHandles": 0,
+    "abandonedRequests": 0,
+    "discardedMessages": 0,
+    "eofSent": true,
+    "forcedCloseSent": true,
+    "serverCloseConfirmed": false,
+    "waitedMs": 3003.544458
+  },
+  "retireGracefulEofFirst": {
+    "abandonedHandles": 0,
+    "abandonedRequests": 0,
+    "discardedMessages": 2,
+    "eofSent": true,
+    "forcedCloseSent": false,
+    "serverCloseConfirmed": true,
+    "waitedMs": 0.5403749999999999
+  },
+  "russhSftpBackgroundTasks": null,
+  "serverAfterChannelRetire": {
+    "evilServers": [
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 290,
+        "unreadableFds": 0
+      }
+    ],
+    "sftpServers": [],
+    "sshdSessionProcesses": 2
+  },
+  "serverAfterDisconnect": {
+    "evilServers": [
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 290,
+        "unreadableFds": 0
+      }
+    ],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  },
+  "serverBefore": {
+    "evilServers": [
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 290,
+        "unreadableFds": 0
+      }
+    ],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  },
+  "serverWithTwoChannels": {
+    "evilServers": [
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 290,
+        "unreadableFds": 0
+      }
+    ],
+    "sftpServers": [
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 312,
+        "unreadableFds": 0
+      },
+      {
+        "dataDirFds": 0,
+        "dataFds": 0,
+        "fds": 3,
+        "otherTargets": [],
+        "pid": 313,
+        "unreadableFds": 0
+      }
+    ],
+    "sshdSessionProcesses": 2
+  }
+}

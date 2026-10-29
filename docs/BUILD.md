@@ -267,6 +267,22 @@ bytes, establish that cohort. Null/raw-Deflate is the finite admitted policy;
 other compiled codecs gain no admission. No dependency/feature upgrade or new
 remote/default-product authority is introduced by this status update.
 
+### SFTP transport dependency (WP10a)
+
+`prisena-core` depends on published `russh =0.65.0` with default features
+disabled and only `ring`, which reuses the Host's existing `ring 0.17.14`.
+Neither `rsa` (prerelease `rsa`/`pkcs1`, RUSTSEC-2023-0071) nor `aws-lc-rs`/
+`flate2` is built. The lockfile adds 68 crates.io packages (one prerelease,
+`ssh-key 0.7.0-rc.11`, exactly pinned by russh) and moves `ctutils` 0.4.2 →
+0.4.7; no package is patched, so there is no `third_party` inventory. Licenses
+are permissive (BSD-3-Clause notices in `THIRD_PARTY_NOTICES.md`). The SFTP
+codec is Prisena code. The Driver is not wired into any application path; the
+Host graph gate is unchanged. Choice of 0.65.0 over 0.64.1, the package list
+and the russh issue handling are in the
+[WP10a verification](research/storage-browser-sftp-driver-verification-20261029.md).
+Changing the pin requires re-running `spikes/storage-browser-sftp/run.sh
+--driver`.
+
 ## Commands
 
 | Command | What it does |

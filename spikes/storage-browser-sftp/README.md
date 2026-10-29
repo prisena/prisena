@@ -1,14 +1,48 @@
-# Storage browser SFTP library spike (WP10a-0)
+# Storage browser SFTP library spike (WP10a-0) and Driver harness (WP10a)
 
-Status: isolated library-selection prototype, 2026-10-29, awaiting the owner's
-choice under decision gate D6. Synthetic credentials and a disposable local
-container only. The application workspace, root `Cargo.toml`/`Cargo.lock`,
-settings, vault and native UI are unchanged. Nothing here adopts a dependency.
+Status: the owner chose route B under D6 (russh transport plus an owned SFTP
+v3 codec). The formal Driver now lives in
+`crates/prisena-core/src/workspace_browser/driver/sftp/`; this directory keeps
+the independent WP10a-0 prototype (its own crate, lockfile and scenarios,
+still runnable as before) and is the container harness that drives the formal
+Driver (`./run.sh --driver`, below). Synthetic credentials and a disposable
+local container only; this crate adopts no application dependency.
 
-The findings, comparison table and recommendation are in the research note
-[storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md).
-This README covers what the prototype is, how to run it, and what its
-evidence does and does not show.
+The prototype's findings are in
+[storage-browser-sftp-library-spike-20261029.md](../../docs/research/storage-browser-sftp-library-spike-20261029.md);
+the formal Driver's evidence, the russh 0.64.1/0.65.0 re-test and the russh
+issue list are in
+[storage-browser-sftp-driver-verification-20261029.md](../../docs/research/storage-browser-sftp-driver-verification-20261029.md).
+This README covers what the prototype and harness are, how to run them, and
+what their evidence does and does not show.
+
+## Formal Driver harness (WP10a)
+
+`./run.sh --driver` builds the same container (plus an `rsa-sha2`-only sshd on
+port 2224 and `tc` for netem), release-builds the `prisena-core` unit-test
+binary and runs its ignored `workspace_browser::driver::sftp::harness`
+scenarios, one process each under `/usr/bin/time -l`, into `results/driver/`
+(`driver_result.py` merges the scenario's JSON line with the process peak).
+The scenarios use the formal `SftpDriver` with the real russh transport and a
+registering test authority; `harness_channels` uses the formal transport and
+engine directly to show two independent channels on one connection.
+
+| Scenario | What it shows |
+| --- | --- |
+| `auth` | first contact refused and reported with the out-of-band fingerprint; Ed25519/ECDSA keys with passphrase and password succeed; wrong/withheld passphrase fails locally; RSA user key refused at `prepare` with zero connections; `ssh-rsa`-only and `rsa-sha2`-only endpoints refused at negotiation; decoy `~/.ssh` and agent socket unused |
+| `behaviors` | B21 (OpenSSH skips lstat failures, EOF still ServerReported, never Qualified), raw non-UTF-8 names round-trip, B22 (NO_SUCH_FILE from ENOENT/ENOTDIR/ELOOP is Indeterminate, never absence) |
+| `list-<dir>-ra<n>` | one pass over 100k/1M entries: time, first batch, peak RSS, server handles/processes after |
+| `evil-<user>` | hostile subsystem: 512 MiB NAME, 0xFFFFFFF0 names, non-UTF-8 handle, EOF overtaking an earlier READDIR (B06) |
+| `cancel-slow`/`-exhausted`/`-stalled` | B12: cancel under netem delay, with every cleanup ticket refused, and with the server process stopped |
+| `cleanup` | handles, channels, tasks and descriptors back to zero |
+| `channels` | browse and another SFTP channel keep separate protocol state and retirement |
+| `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |
+
+`--lane-b` builds only the prototype's owned-codec lane and `--results DIR`
+redirects output; `results/russh-0.64.1/` and `results/russh-0.65.0/` hold the
+WP10a re-test of both russh versions (`python3 -I compare_versions.py
+results/russh-0.64.1 results/russh-0.65.0`). The 0.64.1 run used a scratch
+copy of this crate whose manifest and lockfile differed only in the russh pin.
 
 ## What is compared
 
@@ -67,7 +101,13 @@ cargo test --release --locked          # codec unit tests, no container
 ./run.sh                               # every scenario; about 8 minutes
 ./run.sh --keep-image --only evil      # one group: auth|behaviors|list|cancel|channels|evil|cleanup|hostkey|systemssh
 python3 -I summarize.py
+./run.sh --driver                      # the formal WP10a Driver; also needs the repository's Cargo workspace
+python3 -I summarize_driver.py
 ```
+
+The driver mode additionally grants the container `CAP_NET_ADMIN` (only for
+`tc qdisc … netem` on its own interface) and publishes a third port, 2224
+(`rsa-sha2-*` host key only), again on `127.0.0.1` only.
 
 `run.sh` generates every secret for the run into a fresh `mktemp -d`
 directory (mode 700): the shared test password, the key passphrase, three

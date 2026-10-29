@@ -1,0 +1,18 @@
+{
+  "elapsedMs": 2032.545458,
+  "engine": "mini",
+  "evidence": "measured",
+  "fixtureUser": "evilbig",
+  "maxRssBytes": 5668864,
+  "outcome": {
+    "names": [],
+    "poisoned": "oversize reply",
+    "result": {
+      "Err": "PacketTooLarge { declared: 536870912, limit: 262144 }"
+    }
+  },
+  "rssBeforeBytes": 2686976,
+  "rssPeakSampledBytes": 5652480,
+  "rustLargestSingleAllocationBytes": 65536,
+  "rustPeakLiveBytes": 802187
+}

@@ -1,0 +1,175 @@
+# SFTP Namespace Driver 与协议 harness：WP10a 验证记录
+
+日期：2026-10-29。状态：**Driver 已实现、未接入应用**。`crates/prisena-core/src/workspace_browser/driver/sftp/` 是 crate 私有模块，没有任何应用路径调用它；Connection 变体、凭证 envelope、host key 信任记录与 UI 属于 WP10b，读取属于 WP12（D10）。本文不是 ADR，也不是原生应用验收。
+
+- **决定依据**：owner 的 D6 结论（2026-10-29）：路线 B，russh 做 SSH 传输，SFTP v3 浏览子集由 Prisena 自己实现；v1 只接受 Ed25519/ECDSA 私钥（可带口令）与密码；首次信任显式确认，之后变化即停止。前序资料：[库选型原型](storage-browser-sftp-library-spike-20261029.md)、[SFTP/SSH 约束](storage-browser-sftp-ssh-20261029.md)、[完整设计](storage-browser-complete-design-20261029.md)第 3、5、6.2、6.4、7、10、11、14、16 节、[ADR-0235](../decisions/0235-freeze-storage-browser-observation-contract.md)。
+- **证据类别**：【设计正确性】`cargo test` 中的单元测试（脚本化内存服务端与 transport、登记式测试 authority，无网络）；【协议库证明】`spikes/storage-browser-sftp/run.sh --driver` 用正式 Driver 驱动容器化 OpenSSH 10.3p1；【性能测试】同一 harness 的单遍时间与进程峰值 RSS（本机回环，单次运行，不是 BrowserPolicy/D8 数值）。没有原生应用验收。
+- **原始结果**：[`spikes/storage-browser-sftp/results/driver/`](../../spikes/storage-browser-sftp/results/driver/)（`python3 -I summarize_driver.py` 汇总）；russh 版本复测在 `results/russh-0.64.1/`、`results/russh-0.65.0/`。
+
+## 1. 结论
+
+1. **依赖**：`prisena-core` 采用 `russh = "=0.65.0"`，`default-features = false`，只开 `ring`。不开 `rsa`、`aws-lc-rs`、`flate2`。锁文件新增 68 个 crates.io 包，`ctutils` 0.4.2 → 0.4.7；没有补丁，不需要 `third_party` inventory。
+2. **版本**：0.64.1 与 0.65.0 在原型 lane B 的全部场景中行为一致；0.65.0 含有 0.64.1 没有的修复（其中 #789 是会让整条会话永久停住的窗口记账错误），因此选 0.65.0（第 2 节）。
+3. **Driver**：实现 WP0 冻结的 `NamespaceDriver`/`NamespaceOperation`，覆盖 handle 生命周期、按 request id 与本地 handle incarnation 归属、有界 read-ahead 按请求顺序交付、EOF 只作 ServerReported、LSTAT probe（PathResolvable）、收齐回复 → CLOSE → 等 STATUS 的取消结算与超时退役 channel、浏览专用 channel（第 4 节）。
+4. **协议库证明**：B06、B12、B21、B22 与认证、信任、敌意输入、10 万/100 万项单遍、清理归零都在容器上通过（第 6 节）。
+5. **russh 的问题**：R1–R7 全部在 Driver 层规避或限定，残留风险与可报上游的问题清单见第 5 节（未提交 issue）。
+
+## 2. russh 版本：0.64.1 与 0.65.0 复测
+
+**方法**：用 `spikes/storage-browser-sftp/run.sh --lane-b`（只构建原型的自有编解码 lane，场景与 #916 相同：auth、behaviors、list、cancel、channels、evil、cleanup、hostkey-change）分别跑两个版本。0.64.1 在一份临时副本中运行，副本的 manifest 与锁只差 russh 版本（`cargo update -p russh --precise 0.64.1`，归档 SHA-256 `ba61e87b…8f58` 与 crates.io 索引一致）。为分辨宿主噪声，list 组又按 0.64.1、0.65.0 交替跑了两轮（`list-round2`、`list-round3`）。
+
+**功能结果**（`python3 -I compare_versions.py results/russh-0.64.1 results/russh-0.65.0`）：两版本完全一致。首次接触被拒、固定后接受、换 key 后 `changedRefused`；三种加密私钥与密码成功，错误/缺失口令本地失败；仅 `ssh-rsa` 的端点 `NoCommonAlgo`；诱饵 agent 连接 0；10 万/100 万项集合哈希相同（`cbcd5925a9687e6a`、`21e485aba69e0a97`）；取消收齐 700 项后 CLOSE OK；EOF 优先退役可确认、CLOSE 优先不可确认（R1 两版本相同）；兄弟 channel 背压阻塞（R2 两版本相同）；四个敌意子系统结果相同，最大单次分配 64 KiB。
+
+**时间**（单遍秒数，d100k/d1m，read-ahead 1/4/16）：
+
+| 轮次 | 0.64.1 | 0.65.0 |
+| --- | --- | --- |
+| 第 1 轮（完整 lane B，0.65.0 先跑） | 0.79/0.41/0.42；7.16/3.37/3.28 | 4.04/1.32/1.14；23.08/3.46/3.36 |
+| 第 2 轮（交替） | 0.93/0.42/0.46；7.82/3.41/3.31 | 0.95/0.43/0.42；7.94/3.36/3.30 |
+| 第 3 轮（交替） | 0.87/0.44/0.41；22.39/9.29/7.67 | 3.44/1.25/0.89；35.31/8.60/6.81 |
+
+第 1、3 轮的慢值同时出现在两个版本、主要落在串行（read-ahead 1）列举上，是宿主/Docker VM 负载噪声；安静的第 2 轮两版本相差不到 2%。时间不区分版本。
+
+**源码差异**（0.64.1 → 0.65.0，crates.io 归档对比）：
+- 修复 [#789](https://github.com/Eugeny/russh/issues/789)：窗口调整记账错误（`update` → `grow`），一个 channel 用完窗口可让整条会话的出站队列永久停住；
+- `CHANNEL_OPEN(_CONFIRMATION)` 拒绝 `maximum_packet_size = 0`（否则写入永久阻塞）；
+- `EXT_INFO` 每会话至多两次（`received_extensions` 有界）；
+- 主机证书嵌套检查；keepalive 计时在认证前也重新武装（#791）；
+- 新增的 agent session binding 与 signer 失败放弃路径本 Driver 不用。
+
+两版本都受影响、仍开放的上游项：[#793](https://github.com/Eugeny/russh/pull/793)（密码瞬时缓冲清零）、[#802](https://github.com/Eugeny/russh/pull/802)（`3des-cbc` 最小包长检查，不在本 Driver 算法表内）、[#803](https://github.com/Eugeny/russh/pull/803)（P-521 签名的非规范 mpint 互通）。
+
+**决定**：0.65.0。功能实测一致，而它包含 0.64.1 缺少的、与本 Driver 失败模式直接相关的修复。它发布于 2026-10-25（4 天），这一风险由 harness 复测覆盖，升级 pin 时必须重跑 `run.sh --driver`。
+
+## 3. 特性与依赖记录
+
+**特性**：只开 `ring`（复用 Host 已有的 `ring 0.17.14`）。不开 `rsa` 的依据（容器实测）：
+- 服务端 RSA host key 只在端点**只**提供 RSA host key 时才是必需的。OpenSSH 默认同时提供 Ed25519/ECDSA host key，主 fixture 协商到 `ssh-ed25519`；
+- 只提供 `rsa-sha2-512/256` 的端点（fixture 端口 2224）与只提供 `ssh-rsa` 的端点（端口 2223）都在协商阶段被拒绝（`UnsupportedPath`），没有观察到 host key，也没有发送凭证；
+- 因此 `rsa 0.10.0-rc.18`（RUSTSEC-2023-0071）与 `pkcs1 0.8.0-rc.4` 不进入 Host 图。只提供 RSA host key 的端点在 v1 为 NotQualified，需要时由 owner 另行决定开 `rsa`。
+
+**锁变化**：68 个新增包（下表）加 `ctutils 0.4.2 → 0.4.7`（后者修复根锁中 `ctutils` 落入的 RUSTSEC-2026-0385）。唯一的预发布版是 `ssh-key 0.7.0-rc.11`（russh 精确锁定）。带 build script 的新增包：`curve25519-dalek`（构建期后端检测）、`nix`；不新增 C 库。`pageant` 只在 Windows 目标编译。
+
+| 许可证 | 包 |
+| --- | --- |
+| Apache-2.0 | pageant 0.2.5、russh 0.65.0、russh-cryptovec 0.62.0、russh-util 0.52.0 |
+| Apache-2.0 OR MIT / MIT OR Apache-2.0 / MIT/Apache-2.0 | aead 0.6.1、aes-gcm 0.11.1、argon2 0.6.0、base16ct 1.0.0、base64ct 1.8.3、bcrypt-pbkdf 0.11.0、blake2 0.11.0、block-padding 0.4.2、blowfish 0.10.0、cbc 0.2.1、crypto-bigint 0.7.10、ctr 0.10.1、curve25519-dalek-derive 0.1.1、delegate 0.13.5、der 0.8.3、des 0.9.0、ecdsa 0.17.0、ed25519 3.0.0、elliptic-curve 0.14.3、enum_dispatch 0.3.13、ff 0.14.0、ghash 0.6.0、group 0.14.0、hex-literal 1.1.0、hkdf 0.13.0、keccak 0.2.2、kem 0.3.0、md5 0.8.1、ml-kem 0.3.3、module-lattice 0.2.3、p256 0.14.0、p384 0.14.0、p521 0.14.0、password-hash 0.6.1、pbkdf2 0.13.0、pem-rfc7468 1.0.0、phc 0.6.1、pkcs5 0.8.1、pkcs8 0.11.0、poly1305 0.9.1、polyval 0.7.3、primefield 0.14.0、primeorder 0.14.0、rfc6979 0.6.0、salsa20 0.11.0、scrypt 0.12.0、sec1 0.8.1、serdect 0.4.3、sha3 0.12.0、shake 0.1.0、signature 3.0.0、spki 0.8.1、sponge-cursor 0.1.0、ssh-cipher 0.3.0、ssh-encoding 0.3.0、ssh-key 0.7.0-rc.11、universal-hash 0.6.1、wnaf 0.14.1 |
+| MIT | data-encoding 2.11.1、generic-array 1.4.5、nix 0.31.3 |
+| MIT OR Apache-2.0 OR BSD-1-Clause | fiat-crypto 0.3.0 |
+| BSD-3-Clause | curve25519-dalek 5.0.0、ed25519-dalek 3.0.0（声明已写入 [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md)） |
+
+**安全公告**：2026-10-29 用 OSV `querybatch` 逐包查询 68 个新增包、`ctutils 0.4.7` 与对照的 `russh 0.64.1`：0 条公告。同一接口对 `ctutils 0.4.2`、`rsa 0.10.0-rc.18`、`tokio 1.53.1`、`russh 0.60.2` 分别返回 RUSTSEC-2026-0385、RUSTSEC-2023-0071、RUSTSEC-2026-0386 与 18 条 russh 历史公告，说明查询有效。本机没有 `cargo audit`/`cargo deny`。根锁已有的 `tokio 1.53.1`（RUSTSEC-2026-0386，informational unsound）不在本 WP 范围内。
+
+**门禁**：`bun run format-host:check` 通过（Host 与 schema 导出图在两个 macOS 目标上都不含引擎或额外 workspace 包；russh 不触发该门禁）。
+
+## 4. Driver 设计与契约映射
+
+**流程**（一个 `OperationSlice` = 一条 SSH 连接 = 一个浏览 channel）：
+- `prepare`：拒绝不适用的请求形状（Binding、completion rule、能力 epoch、KeyRange 范围、非绝对或含 `.`/`..`/空分量/NUL 的 locator、超过 50 分钟的 wall）；按 `reservation_deadline` 预留连接许可；记录 Slice 起点；从 `SftpBindingSource`（WP10b 的 vault/信任记录接缝）取 vault-static 材料并本地准入。没有网络 I/O。
+- `begin`：只校验 Grant 与 Slice 的 Binding/epoch/deadline 与工作形状；`Continuation` 不可能出现（`SftpNoContinuation` 无值），`StartAfter` 拒绝（RestartOnly）。
+- `next`：DNS（阻塞查询由带 exit guard 的任务持有）、TCP、SSH 握手（显式算法表；host key 与 pin 比对；首次接触/变化/证书都在认证前停止为 TrustChanged，并经 `report_host_key` 报告算法与 `SHA256:` 指纹）、认证、`sftp` subsystem、INIT/VERSION 作为一个 Authenticate 派发；然后 OPENDIR/READDIR（Enumerate）或 LSTAT（ProbeName），每个物理请求一张 DispatchTicket，只有 Observed 的回复才被发布。
+- `finish`：在清理票据下收齐已派发回复（ConsumeFinalControlReply）→ CLOSE 并等待其 STATUS（CloseOwnedHandle）→ EOF 优先退役 channel（CloseOwnedChannel）→ DISCONNECT、kill socket、join 会话任务；未退出的工作带着连接许可留在 `Settlement.remaining`（Quarantined）。等待都受 `settle_wait`（5 s）、`retire_wait`（2 s）与清理 deadline 约束。
+
+| 设计要求 | 实现 | 证据 |
+| --- | --- | --- |
+| 有界输入（§11；B16） | `wire.rs`：包长在长度头处拒绝；名字数 ≤1024 且 ×12 ≤ 剩余字节；handle ≤256；状态文本/扩展/属性扩展有界；名字只借用切片，原始字节，无 UTF-8 转换 | 单元：`a_huge_declared_name_count…`、`a_declared_string_longer…`、`an_oversize_declared_reply…`；容器：evilbig/evilcount |
+| 按 request id 与 handle incarnation 归属（§10） | `engine.rs`：未知 id 毒化 channel；CLOSE 前退役 incarnation；本地拒绝旧 incarnation | 单元：`replies_are_attributed…`、`a_retired_incarnation_never_reaches_a_reused_handle`；容器：evilhandle |
+| 有界 read-ahead 与顺序交付（§6.2、§6.4） | read-ahead ≤ `readahead`；序号重排；一批不跨两个回复，证据就是该次派发的证据 | 单元：`an_eof_overtaking…`、`slice_entry_and_demand_bounds…` |
+| EOF 不早于更早回复（B06） | EOF 只停止发新请求；按序交付到 EOF 且所有派发回复处理完才 End | 单元同上；容器：evilorder（EOF 越序 1 次，3 项，End） |
+| EOF 只作 ServerReported（B21） | End 的 basis 为 ServerReported；EOF 之后仍有名字则 Unknown；不可表示名字计入 omissions | 单元：`a_normal_end_is_server_reported…`；容器：noexec、deep |
+| LSTAT probe 语义（B22） | ProbeKind 为 PathResolvable；NO_SUCH_FILE → Indeterminate(UnknownCause)；PERMISSION_DENIED → Indeterminate(PermissionDenied)；ATTRS → PresentAt | 单元：`path_resolvable_probes_never_prove_absence`；容器：lookups |
+| 取消结算（§10；B12） | stop 后不再派发；收齐 → CLOSE → STATUS；静默服务端按等待上限退役；无清理票据不发任何清理报文，本地结束连接；未退出工作计费 | 单元：`stop_collects…`、`a_silent_server_bounds_close…`、`exhausted_cleanup…`、`unexited_work_stays_paid…`；容器：cancel-slow/-exhausted/-stalled |
+| 浏览与读取分 channel（§7） | 每个操作只有一个浏览 channel；WP12 读取用自己的 channel/连接 | 容器：channels |
+| 认证限制（D6） | 只接受 Ed25519/ECDSA OpenSSH 私钥或密码；RSA/DSA/sk/证书与其他格式在 `prepare` 拒绝；错误口令本地 Unauthorized | 单元：`rsa_and_foreign_formats…`、`rsa_user_keys_are_refused_at_prepare…`、`a_wrong_or_missing_passphrase…`；容器：auth |
+| host key 判定（D6） | `trust::decide`：无 pin → FirstContact；不同 → Changed；证书 → CertificateRefused；均在认证前停止 | 单元：`first_contact_refuses…`、`host_keys_are_decided…`；容器：auth、hostkey-change |
+| 背压期限（§6.2） | 上次需求的 `backpressure_deadline` 已过时以 Limit(Backpressure) 结束，不为滚动长期占住 handle | 单元：`a_consumer_past_its_backpressure_window…` |
+| 结算不提前归零（§10） | live 只来自真实 owner；会话任务退出由 socket 的 exit guard 被丢弃判定，没有计时器归零 | 单元：`unexited_work_stays_paid…`、account 测试 |
+
+**SourceTraits**：ConnectionHandle、NoGlobalOrder、RestartOnly、ForwardOnly、TraversalObservation、EofAndAllPriorReplies、Name(PathResolvable)、身份 None、查找 Unknown、提示 None、containment Unknown、metadata（size、mtime，无 etag/身份）；qualification 为 client Supported、server Unknown（只测了 OpenSSH 10.3p1）、configuration Unknown、application NotQualified。completion rule：`QualifiedSource { clamp_to_generation: false, profile: "SFTPv3\0\x01" }`。
+
+**限额**：`ProtocolLimits::PROTOTYPE`（包 256 KiB、名字/回复 1024、handle 256、路径 4096、在途 64、read-ahead 4）与 `TransportLimits::PROTOTYPE`（channel 队列 100 条、窗口 2 MiB、包 32 KiB、连接 10 s、settle 5 s、retire 2 s、join 250 ms）都是原型值。`ProtocolLimits::within` 把 D8 的 `ProtocolInputLimits` 只收窄不放宽；`SftpDriverConfig::validate` 要求 read-ahead × 最大回复 ≤ russh channel 队列（R2/R3）。
+
+## 5. russh 0.65.0 的问题与上游清单（未提交 issue）
+
+| # | 问题（0.65.0 源码位置） | 上游状态 | Driver 层处理 | 残留 |
+| --- | --- | --- | --- | --- |
+| R1 | 客户端先发 CLOSE 时，`session.rs:287-295` 先删协议层 channel 记录，服务端的 CLOSE 在 `client/encrypted.rs:529-531` 被当作未建立而忽略；`Channel::wait()` 收不到 Close，会话级 sender 条目留到连接结束 | 未见对应 issue（#110、#674 处理的是其他关闭路径） | 一律 EOF 优先，只在服务端沉默时强制 CLOSE；每个操作的连接随操作结束，泄漏条目随之释放（相当于强制关闭上限为 1 即回收连接） | 强制关闭到连接结束之间，一个条目最多存活到 `finish` 结束 |
+| R2 | 会话循环以 `chan.send().await` 转发 CHANNEL_DATA（`client/encrypted.rs:611`），一个不消费的 channel 停住整条连接 | [#730](https://github.com/Eugeny/russh/pull/730) 提出 backlog + 按消费补窗口，未合并 | 一个连接只有一个浏览 channel；read-ahead × 最大回复 ≤ channel 队列容量；操作结束即丢弃 channel（也解除阻塞） | 服务端把回复拆成很小的 CHANNEL_DATA 时队列更早填满，影响只限本操作的连接 |
+| R3 | 不强制接收窗口；窗口随数据到达而非消费重新打开（`session.rs:316-320`、`encrypted.rs:598-611`） | [#770](https://github.com/Eugeny/russh/issues/770)（客户端忽略 `adjust_window`）开放；#730 未合并 | 在途回复字节预算 + 重组缓冲上限（一帧 + 300 KiB）+ 未知 id 毒化 | 单连接缓冲上界约为 100 条消息 × 单包 |
+| R4 | rekey 时只验签，不回调、不比较首次 host key（`client/mod.rs:2042-2078`） | 未见对应 issue | `kex_done` 第二次调用即返回错误结束会话（Protocol）；Slice 字节上限截到 768 MiB、wall 截到 50 分钟，使连接在 russh 自身 1 GiB/1 h 客户端 rekey 之前结束 | 服务端配置了更激进的 RekeyLimit 时操作以 Protocol 失败（显式重试） |
+| R5 | RSA 用户私钥签名依赖 `rsa 0.10.0-rc.18`（RUSTSEC-2023-0071） | 等 `rsa` 上游 | 不开 `rsa`；RSA 用户私钥在 `prepare` 按公钥头拒绝，什么都不发给服务端；RSA host key 端点 NotQualified | 无 |
+| R6 | 默认算法表含 `ssh-rsa`（SHA-1），默认特性带入 aws-lc/flate2 | 设计如此 | 显式 Preferred；关闭默认特性 | 无 |
+| R7 | `decode_secret_key` 把整段 base64 拼进普通 `String`（`keys/format/mod.rs:51`）不清零 | 密码缓冲清零见 [#793](https://github.com/Eugeny/russh/pull/793)（开放）；私钥路径未见 issue | 不用 `decode_secret_key`：直接用 ssh-key 的流式 PEM 解码与 `Zeroizing` 解密缓冲；只在认证调用前解码，之后丢弃 | ssh-key PEM 解码器内部的小块缓冲与 russh 认证报文缓冲仍可能留有瞬时副本 |
+
+**可报上游的问题清单**（草稿，未提交）：
+1. *Client-initiated `CHANNEL_CLOSE` makes the peer's `CHANNEL_CLOSE` invisible and leaks the session channel entry* — 复现：本仓库 spike 的 `cleanup` 场景（CLOSE 优先 3 s 内无确认、EOF 优先 1 ms 内确认）；建议：对已发出 CLOSE 的 channel 保留记录直到对端 CLOSE，再转发 `ChannelMsg::Close` 并删除。
+2. *Host key is not re-checked on key re-exchange* — 建议：rekey 完成时以新 host key blob 调用 `check_server_key`，或在 blob 与首次不同时直接失败。
+3. *Per-channel backpressure blocks the whole session (`chan.send().await` in the read loop)* — 引用 #730 与 #770；复现：spike `channels` 场景（不消费的 R channel 让兄弟 channel 的 REALPATH 阻塞 3 s）。
+4. *Receive window is reopened on arrival rather than consumption* — 与 3 同源；建议按消费补窗口并对超窗数据报协议错误。
+5. *`decode_secret_key` keeps a non-zeroized copy of the key body* — 建议：用 `Zeroizing<String>` 收集，或直接委托 ssh-key 的流式 PEM 解码。
+
+## 6. 协议库证明（容器化 OpenSSH 10.3p1）
+
+**环境**：Apple Silicon，macOS 27.0.1，Rust 1.98.1 release 测试二进制；Docker Desktop 29.3.1，Alpine 3.24（digest 固定）OpenSSH 10.3p1、`iproute2-tc 7.0.0-r0`；端口 2222/2223/2224 只绑定 `127.0.0.1`；`/data` 为 tmpfs；全部秘密在 `mktemp -d` 中运行时生成，退出时连同容器删除。每个场景一个进程，`/usr/bin/time -l` 取峰值 RSS；同一二进制不做 SFTP 工作的 baseline 为 7.2 MiB。命令：
+
+```sh
+cd spikes/storage-browser-sftp
+./run.sh --driver            # 约 5 分钟（另加首次 release 构建）
+python3 -I summarize_driver.py
+```
+
+**认证与信任**（`auth.json`、`hostkey-change.json`）：首次接触以 TrustChanged 停止，报告 `ssh-ed25519` 与和 `ssh-keygen -lf` 一致的指纹；确认后：Ed25519 + 口令、ECDSA P-256 + 口令、密码均列出 `/data/small`；错误口令、缺失口令在本地以 Unauthorized 失败，错误密码被服务端拒绝（Unauthorized）；ssh-keygen 生成的 RSA-3072 私钥在 `prepare` 以 UnsupportedPath 拒绝，连接次数 0；仅 `ssh-rsa` 与仅 `rsa-sha2-*` 的端点都在协商时拒绝且没有观察到 host key；`HOME` 指向诱饵 `~/.ssh`、`SSH_AUTH_SOCK` 指向计数 socket 时 agent 连接 0。换 host key 后以 Changed/TrustChanged 停止，观察到的是新 key，认证次数 0。
+
+**B21**（`behaviors.json`）：`/data/noexec`（`r--`）readdir(3) 50 项，SFTP 0 项 + EOF → End，basis ServerReported，`completed_basis` 为 ServerReported；4000 字节路径的目录 readdir(3) 6 项，SFTP 5 项 → ServerReported。没有 Qualified。
+
+**B22**（`behaviors.json`）：叶名不存在（ENOENT）、父项是文件（ENOTDIR）、父项是符号链接环（ELOOP）都得到 NO_SUCH_FILE，Driver 均给出 Indeterminate(UnknownCause)；父目录不可搜索得到 Indeterminate(PermissionDenied)；存在的文件为 PresentAt。在其余条件全部成立时 `proves_name_absence` 仍为 false。四个非 UTF-8 原始名字按原字节 LSTAT 均为 PresentAt。
+
+**B06 与敌意子系统**（`evil-*.json`，read-ahead 2）：
+
+| fixture | 结果 | 峰值 RSS |
+| --- | --- | --- |
+| evilbig（NAME 声明 512 MiB 并流出 256 MiB） | 长度头处拒绝，Failed(Protocol/ProtocolInput)，资源 Released | 10.2 MiB |
+| evilcount（声明 0xFFFFFFF0 个名字） | Failed(Protocol/ProtocolInput) | 10.2 MiB |
+| evilhandle（handle 字节 `ff fe 80 00`） | 2 项，End ServerReported | 10.1 MiB |
+| evilorder（EOF 先于更早的 NAME） | 3 项，EOF 越序 1 次，End ServerReported，没有提前完成 | 10.2 MiB |
+
+**单遍列举**（`list-*.json`；时间从 `prepare` 起含连接与认证；集合哈希与原型完全相同）：
+
+| 目录 | read-ahead | 单遍 | 首批 | 峰值 RSS | 结束后服务端进程/fd、客户端任务 |
+| --- | --- | --- | --- | --- | --- |
+| 10 万 | 1 / 4 / 8 | 0.79 / 0.36 / 0.42 s | 18.8–21.6 ms | 27.7–27.9 MiB | 0/0、0 |
+| 100 万 | 1 / 4 / 8 | 7.23 / 3.33 / 3.34 s | 19.8–24.4 ms | 27.2–27.6 MiB | 0/0、0 |
+
+100 万项约 1 万次 READDIR、网络读入 154.5 MB；重组缓冲峰值 32 KiB；峰值 RSS 不随目录规模增长（10 万与 100 万相同）。比原型（9.3 MiB）高的部分来自测试二进制、运行时与每项 `NativeEntry` 的分配器高水位，不是保留的目录内容。
+
+**B12**（`cancel-*.json`，`/data/d1m`，read-ahead 8）：
+
+| 场景 | 结果 |
+| --- | --- |
+| slow（netem 回复方向 +25 ms） | 5,098 项后 stop，7 个 READDIR 在途；收齐 7 个迟到回复（107,919 字节计入 late bytes）→ CLOSE OK → EOF 退役得到服务端 CLOSE → 断开，89 ms；Released，live 0；服务端 sftp-server 0、data fd 0 |
+| exhausted（authority 拒绝全部清理票据） | 不发 CLOSE、不发 EOF、不发 DISCONNECT；7 个未回复派发仍各完成一次；连接在本地结束，服务端随会话结束释放 handle（进程 0、fd 0）；成本不退还 |
+| stalled（首批后 SIGSTOP sftp-server） | 7 个已在途的回复收齐后发出的 CLOSE 无应答；5 s 后放弃 CLOSE，EOF 退役 2 s 无应答后强制 CLOSE，DISCONNECT 后会话任务退出：结算 7.0 s，Released；服务端被停住的 sftp-server 仍持有目录 fd，SIGCONT 后退出归零 |
+
+客户端只能为自己拥有的资源计费：被停住的服务端进程在 SIGCONT 之前一直存在，这一点由服务端探针如实记录。客户端未退出工作持续计费（Quarantined、许可随实际退出才归还）由单元测试 `unexited_work_stays_paid_until_it_actually_exits` 证明；修正前的一次运行曾因清理 deadline 已过而把正在退出的会话任务报为 Quarantined（live socket 1、task 1、permit 1），此后加入 `join_grace` 与 `settle_wait` 上限。
+
+**清理归零**（`cleanup.json`）：列举 10 万项前客户端 fd 6、tokio 任务 0、服务端 sftp-server 0；首批之后 fd 7、任务 1、服务端 1 个 sftp-server 持有 1 个目录 fd、2 个 sshd-session；结束后客户端 fd 6、任务 0，服务端全部为 0。
+
+**分 channel**（`channels.json`）：同一连接上开两个 SFTP channel，停住其中一个的 sftp-server：它的 LSTAT 2 s 无应答；另一个 channel 同时完整列出 10 万项；被停 channel 以 EOF + 强制 CLOSE 退役后，另一个 channel 的 LSTAT 正常；SIGCONT 后被停的 sftp-server 退出，断开后服务端归零。
+
+## 7. 设计正确性（单元测试，`cargo test -p prisena-core workspace_browser::driver::sftp`）
+
+43 个测试，另有 9 个 `#[ignore]` 的容器场景：
+- `wire`：非 UTF-8 名字原样且不碰撞、缺失属性为未知；超大名字数在迭代前拒绝；声明长度超过实际字节为截断而非分配；未知属性标志与尾随字节；扩展属性有界；状态文本有界；VERSION 必须为 3 且扩展有界；REALPATH 恰好一个有界名字；请求长度编码；D8 策略只收窄。
+- `engine`：任意到达顺序按 id 归属；未知 id 毒化；超大长度头不预留；旧 incarnation 不发送到复用的 handle；CLOSE 等待该 handle 的全部回复；被丢弃的等待不丢数据；服务端 EOF 结束 channel 与退役计数；subsystem 拒绝。
+- `credential`、`trust`、`account`：Ed25519/ECDSA 有无口令均准入；RSA 与其他格式在连接前拒绝；错误/缺失口令本地 Unauthorized；端点/用户/秘密文本有界；首次接触/匹配/变化/证书判定；停靠的 owner 只在工作真正退出时释放；批次付款在 Drop 时释放。
+- `tests`（完整 prepare → begin → next → finish）：EOF 越序不完成（B06）；正常结束 ServerReported、不可表示名字降为 KnownTruncated（B21）；stop 后收齐 → CLOSE → STATUS（B12）；静默服务端的 CLOSE 与退役有界；清理票据耗尽时不发清理报文且成本保留；未退出工作持续计费直到真正退出（B12）；被拒绝的完成不发布任何条目；host key 在认证前判定并报告；RSA 在 `prepare` 拒绝且 0 连接；PathResolvable probe 不证明缺失（B22）；背压期限；Slice 条目上限与需求切批；畸形/超大回复为协议输入错误；begin 拒绝 StartAfter 与外来请求且同步释放许可、超长 wall 拒绝；SourceTraits；read-ahead 必须容得下 russh channel 队列；stop 唤醒前后注册的等待者。
+
+## 8. 未完成、限制与需要决定的点
+
+- **接入**：Driver 未接入应用（WP10b/WP7）；`SftpBindingSource` 需由 WP10b 实现在 vault 与信任记录之上。
+- **只测了 OpenSSH 10.3p1**：ProFTPD mod_sftp、AWS Transfer、Windows OpenSSH 等需逐端点资格化；server qualification 仍为 Unknown。
+- **不支持**：keyboard-interactive（只用 `password` 方法）、证书与 CA、RSA host key/用户私钥、PPK/PKCS#8 等非 OpenSSH 格式私钥、home 相对路径（locator 必须是绝对路径）、跨 Slice 续列。
+- **containment**：未做 LSTAT/REALPATH 预检，SourceTraits 声明 Unknown；客户端选择目录不构成服务端隔离（完整设计第 3 节）。
+- **同名目录替换不可检测**：SFTP v3 没有 inode，批次的 `DirectoryObservation` 只能是 Unchanged。
+- **测量条件**：本机回环、单次运行；没有高 RTT/WAN 测量；时间与 RSS 不是 D8 数值。
+- **契约相关的私有适配**（详见交付说明）：时钟接缝、`settle_operation` 的调用方、completion profile 的编号空间。
