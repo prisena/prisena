@@ -2,6 +2,7 @@
 use crate::proto::{Budget, Message, Value, text};
 use crate::{Claim, Failure, Funding, ResourceKind, Result, ScopeId, TraversalEntryCeilings};
 use prisena_hdfs_contract::{HdfsAbsolutePath, HdfsMountedRootV1};
+use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -349,6 +350,17 @@ pub(crate) struct ListingPreflight {
     pub last: [u8; 255],
     pub last_len: usize,
 }
+/// NameNode child order and `startAfter` resolution (`INode.compareTo`) use
+/// Hadoop 3.5.0 `DFSUtilClient.compareBytes` (hadoop-hdfs-client
+/// `DFSUtilClient.java` lines 334-341), Guava's
+/// `SignedBytes.lexicographicalComparator()`. Bytes compare as Java `byte`
+/// (`i8`), so a UTF-8 lead byte of 0x80 or above sorts before ASCII, and a
+/// proper prefix sorts first. Rust's unsigned `[u8]` order differs.
+fn hdfs_name_order(left: &[u8], right: &[u8]) -> Ordering {
+    left.iter()
+        .map(|byte| byte.cast_signed())
+        .cmp(right.iter().map(|byte| byte.cast_signed()))
+}
 pub(crate) fn listing_preflight(
     raw: &[u8],
     directory: &HdfsAbsolutePath,
@@ -384,7 +396,8 @@ pub(crate) fn listing_preflight(
         } else {
             &last[..last_len]
         };
-        if s.name.as_bytes() <= previous {
+        // Strictly after the marker or the previous child; equal is a repeat.
+        if hdfs_name_order(s.name.as_bytes(), previous).is_le() {
             return Err(Failure::Protocol);
         }
         last_len = s.name.len();
@@ -501,4 +514,195 @@ pub(crate) fn materialize<P>(
             _payment: payment,
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::Builder;
+    use crate::{ConnectionAllowance, Spending};
+
+    /// Guava `SignedBytes.lexicographicalComparator().compare`, step by step:
+    /// the first differing Java byte decides, otherwise the shorter array.
+    fn guava_order(left: &[u8], right: &[u8]) -> Ordering {
+        for (l, r) in left.iter().zip(right) {
+            let result = i32::from(l.cast_signed()) - i32::from(r.cast_signed());
+            if result != 0 {
+                return result.cmp(&0);
+            }
+        }
+        left.len().cmp(&right.len())
+    }
+
+    /// A minimal ordinary-file `HdfsFileStatusProto` with only required fields.
+    fn file_status(name: &str) -> Vec<u8> {
+        let mut permission = Builder::new();
+        permission.uint(1, 0o644).unwrap();
+        let mut status = Builder::new();
+        status.uint(1, 2).unwrap(); // IS_FILE
+        status.text(2, name).unwrap(); // local name bytes
+        status.uint(3, 0).unwrap(); // length
+        status.bytes(4, &permission.finish()).unwrap();
+        status.text(5, "hdfs").unwrap(); // owner
+        status.text(6, "supergroup").unwrap(); // group
+        status.uint(7, 0).unwrap(); // modification time
+        status.uint(8, 0).unwrap(); // access time
+        status.finish()
+    }
+
+    /// One `GetListingResponseProto` carrying `names` in exactly this server order.
+    fn listing(names: &[&str], remaining: u64) -> Vec<u8> {
+        let mut list = Builder::new();
+        for name in names {
+            list.bytes(1, &file_status(name)).unwrap();
+        }
+        list.uint(2, remaining).unwrap();
+        let mut response = Builder::new();
+        response.bytes(1, &list.finish()).unwrap();
+        response.finish()
+    }
+
+    fn preflight(names: &[&str], remaining: u64, marker: &[u8]) -> Result<ListingPreflight> {
+        let directory = HdfsAbsolutePath::new("/warehouse").unwrap();
+        listing_preflight(&listing(names, remaining), &directory, marker, || Ok(()))
+    }
+
+    fn last(proof: &ListingPreflight) -> &[u8] {
+        &proof.last[..proof.last_len]
+    }
+
+    /// Order and continuation only: these tests pay nothing.
+    struct Unpaid;
+    impl Funding for Unpaid {
+        type Permit = ();
+        fn reserve_connection(&self, _: Claim, _: ConnectionAllowance) -> Result<()> {
+            Ok(())
+        }
+        fn reserve(&self, _: Claim) -> Result<()> {
+            Ok(())
+        }
+        fn record(&self, _: Spending) {}
+    }
+
+    #[test]
+    fn name_order_is_java_signed_bytes_not_rust_unsigned_bytes() {
+        let cjk = "报表.parquet".as_bytes(); // E6 8A A5 E8 A1 A8 2E ...
+        assert_eq!(hdfs_name_order(cjk, b"a.parquet"), Ordering::Less);
+        // Shared prefix, then a non-ASCII (E4) versus an ASCII (62) byte.
+        assert_eq!(hdfs_name_order("a中".as_bytes(), b"ab"), Ordering::Less);
+        // A proper prefix sorts first; the empty first-batch marker is lowest.
+        assert_eq!(hdfs_name_order(b"a", b"ab"), Ordering::Less);
+        assert_eq!(hdfs_name_order(b"a", "a中".as_bytes()), Ordering::Less);
+        assert_eq!(hdfs_name_order(b"", b"a"), Ordering::Less);
+        assert_eq!(hdfs_name_order(cjk, cjk), Ordering::Equal);
+        // Rust's unsigned slice order reverses exactly these pairs.
+        assert_eq!(cjk.cmp(b"a.parquet".as_slice()), Ordering::Greater);
+        assert_eq!("a中".as_bytes().cmp(b"ab".as_slice()), Ordering::Greater);
+    }
+
+    #[test]
+    fn name_order_matches_guava_across_the_sign_boundary() {
+        let bytes = [
+            0x00, 0x01, 0x2e, 0x61, 0x62, 0x7e, 0x7f, 0x80, 0x81, 0xe4, 0xe6, 0xfe, 0xff,
+        ];
+        let mut names = vec![Vec::new()];
+        for first in bytes {
+            names.push(vec![first]);
+            names.extend(bytes.iter().map(|second| vec![first, *second]));
+        }
+        for left in &names {
+            for right in &names {
+                assert_eq!(
+                    hdfs_name_order(left, right),
+                    guava_order(left, right),
+                    "{left:02x?} {right:02x?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_cjk_and_ascii_batch_is_admitted_in_java_order() {
+        let names = ["报表.parquet", "数据", "a", "a中", "ab", "b.parquet"];
+        // The former unsigned check refused this NameNode order at "a".
+        assert!(
+            !names
+                .windows(2)
+                .all(|pair| pair[0].as_bytes() < pair[1].as_bytes())
+        );
+        let proof = preflight(&names, 0, b"").unwrap();
+        assert_eq!(proof.count, names.len());
+        assert_eq!(last(&proof), b"b.parquet");
+    }
+
+    #[test]
+    fn continuation_marker_progress_uses_java_order() {
+        // A CJK marker is followed by ASCII children; an ASCII marker never by CJK.
+        let after_cjk = preflight(&["a.parquet"], 0, "数据".as_bytes());
+        assert_eq!(after_cjk.map(|proof| proof.count), Ok(1));
+        let after_ascii = preflight(&["报表.parquet"], 0, b"a.parquet");
+        assert_eq!(after_ascii.err(), Some(Failure::Protocol));
+        // Shared prefixes: "a" < "a中" < "ab".
+        let after_prefix = preflight(&["a中"], 0, b"a");
+        assert_eq!(after_prefix.map(|proof| proof.count), Ok(1));
+        let after_non_ascii = preflight(&["ab"], 0, "a中".as_bytes());
+        assert_eq!(after_non_ascii.map(|proof| proof.count), Ok(1));
+        let behind_ascii = preflight(&["a中"], 0, b"ab");
+        assert_eq!(behind_ascii.err(), Some(Failure::Protocol));
+    }
+
+    #[test]
+    fn server_cursor_resumes_after_a_cjk_marker_with_ascii_children() {
+        let root = HdfsMountedRootV1::new("/warehouse").unwrap();
+        let path = root.absolute_path().clone();
+        let directory = PaidArc::new(DirectoryState {
+            scope: ScopeId {
+                root_generation: 1,
+                authorization_nonce: [7; 16],
+            },
+            root,
+            path: path.clone(),
+            file_id: Some(16_386),
+            modified: 0,
+            origin_client: [9; 16],
+            original_deadline: Instant::now(),
+            entry_ceilings: TraversalEntryCeilings {
+                max_inspected_entries: 10_000,
+                max_directory_entries: 5_000,
+            },
+            _payment: (),
+        });
+        // Batch 1 ends with a CJK name and reports two more children.
+        let first = listing(&["报表.parquet", "数据"], 2);
+        let proof = listing_preflight(&first, &path, b"", || Ok(())).unwrap();
+        let counts = TraversalCounts {
+            inspected: 2,
+            visible: 2,
+            batches: 1,
+        };
+        let batch = materialize(&first, directory, proof, counts, (), || Ok(())).unwrap();
+        let cursor = batch.into_pages(&Unpaid).unwrap().next_server.unwrap();
+        let marker = &cursor.marker[..cursor.marker_len];
+        assert_eq!(marker, "数据".as_bytes());
+        // Batch 2 resumes after that marker with ASCII names: progress, not a repeat.
+        let second = listing(&["a.parquet", "b.parquet"], 0);
+        let proof = listing_preflight(&second, &path, marker, || Ok(())).unwrap();
+        assert_eq!((proof.count, last(&proof)), (2, b"b.parquet".as_slice()));
+    }
+
+    #[test]
+    fn repeated_or_reversed_children_remain_protocol_failures() {
+        let cases: [(&[&str], &[u8]); 6] = [
+            (&["a", "a"], b""),
+            (&["b", "a"], b""),
+            (&["数据", "报表"], b""),
+            (&["ab", "a中"], b""),
+            (&["数据"], "数据".as_bytes()),
+            (&["报表"], "数据".as_bytes()),
+        ];
+        for (names, marker) in cases {
+            let result = preflight(names, 0, marker);
+            assert_eq!(result.err(), Some(Failure::Protocol), "{names:?}");
+        }
+    }
 }

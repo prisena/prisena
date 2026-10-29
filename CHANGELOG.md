@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Check HDFS listing order and continuation progress in Hadoop's Java
+  signed-byte name order instead of Rust's unsigned byte order, so directories
+  mixing CJK and ASCII names no longer fail NameNode listing preflight as a
+  protocol error. Repeated or reversed children are still refused; directory
+  discovery remains unwired in the application.
+
 - Integrate the ten reviewed HDFS source increments into main and record their
   exact commits and local Parquet/SQL native regression. Client/authentication
   remain pure Rust; HDFS Check, browsing, Open, Preview and SQL stay unavailable

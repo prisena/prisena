@@ -18,8 +18,8 @@
     },
     {
       "path": "src/listing.rs",
-      "bytes": 15509,
-      "sha256": "2a4023b96706b986bd126648ee8956bceddfd5fa7b962520d8ae010d4439a965",
+      "bytes": 24017,
+      "sha256": "cfb5f942572a8707d3b1ab94f6d5d0b43b41944be3e819ce4351334403f6e3b5",
       "frozenV2Sha256": "55c99f7bb609094aa6aaae4b87005601af6a17d94dfc391db8939d283c0e302f",
       "unchangedFromFrozenV2": false
     },
@@ -258,5 +258,29 @@
     "nonsecretUnitCoverage": "two original global\u2192operation\u2192NN ledger normal-path tests; no IO, fake payer or authentication; written before actual installed execution",
     "initialContextPatchSha256": "973a9743ae8063157368d76c1dfa429297875e71dc957cb1cc8cd3b912b0b4b1",
     "applyOption": "--unidiff-zero; zero-context representation keeps blank context lines out of whitespace gates"
+  },
+  "signedNameOrderCorrection": {
+    "baselineCommit": "eca7740188e53be62840b69e3a6827a7344da189",
+    "reason": "listing_preflight checked batch order and the continuation marker with Rust unsigned [u8] order; NameNode child order and startAfter use Java signed-byte order, so directories mixing non-ASCII and ASCII names failed as Protocol (storage browser review H1)",
+    "hadoopComparator": {
+      "method": "DFSUtilClient.compareBytes -> SignedBytes.lexicographicalComparator()",
+      "path": "spikes/hdfs-dn-coexistence/integration/upstream/hadoop/hadoop-hdfs-project/hadoop-hdfs-client/src/main/java/org/apache/hadoop/hdfs/DFSUtilClient.java",
+      "lines": "334-341",
+      "sha256": "c46cf6bdc62e83056c030967ec7d7f465a84241e8c29bbdd196547c87a7029ee"
+    },
+    "productionInputs": [
+      {
+        "path": "crates/prisena-hdfs-nn/src/listing.rs",
+        "inputBytes": 15509,
+        "inputSha256": "2a4023b96706b986bd126648ee8956bceddfd5fa7b962520d8ae010d4439a965",
+        "correctedBytes": 24017,
+        "correctedSha256": "cfb5f942572a8707d3b1ab94f6d5d0b43b41944be3e819ce4351334403f6e3b5"
+      }
+    ],
+    "unitCoverage": "in-crate listing tests over synthetic responses: Guava comparator transliteration, mixed CJK/ASCII batch, shared-prefix divergence, cross-batch ServerCursor marker, repeated/reversed refusal; no IO, NameNode or authentication",
+    "selectedHostRpcMethodsChanged": false,
+    "selectedQuotesAndCapsChanged": false,
+    "publicInterfaceChanged": false,
+    "nameNodeInteroperabilityExecuted": false
   }
 }
