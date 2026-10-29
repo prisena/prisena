@@ -1417,8 +1417,9 @@ AWS buckets whose client/configuration are `Supported` while application
 acceptance remains `NotQualified`. AWS directory buckets are refused
 before credential acquisition or HTTP: their unordered listings, lack of
 StartAfter and multipart-upload CommonPrefixes are not admitted as this profile.
-Endpoint classification happens before the `--x-s3` suffix check: custom
-endpoints with similarly named buckets remain compatible/Unknown. S3 transport
+A `--x-s3` bucket is refused as a directory bucket on AWS regional endpoints
+and on custom endpoints whose host is still under `amazonaws.com`; on other
+custom endpoints a similarly named bucket remains compatible/Unknown. S3 transport
 facts are mapped into browser capability types inside the Driver, keeping the
 discovery module independent of the browser contract.
 Exact-name probes and application qualification remain separate; the Driver

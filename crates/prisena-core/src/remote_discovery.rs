@@ -507,14 +507,21 @@ impl S3DiscoveryClient {
     }
 
     pub(crate) fn bucket_kind(&self) -> S3BucketKind {
-        if !self.aws_regional {
-            S3BucketKind::Compatible
-        } else if self
+        let directory_name = self
             .bucket
             .as_deref()
-            .is_some_and(|bucket| bucket.ends_with("--x-s3"))
-        {
+            .is_some_and(|bucket| bucket.ends_with("--x-s3"));
+        // A custom endpoint that is still an AWS host (an S3 Express zonal
+        // endpoint, say) keeps the directory-bucket refusal: v1 qualifies no
+        // directory bucket, whichever endpoint names it.
+        let aws_host = self.aws_regional
+            || self.endpoint.host_str().is_some_and(|host| {
+                host.ends_with(".amazonaws.com") || host.ends_with(".amazonaws.com.cn")
+            });
+        if directory_name && aws_host {
             S3BucketKind::AwsDirectory
+        } else if !self.aws_regional {
+            S3BucketKind::Compatible
         } else {
             S3BucketKind::AwsGeneral
         }
@@ -1877,6 +1884,26 @@ mod tests {
             seen
         });
         (format!("http://127.0.0.1:{port}/").parse().unwrap(), handle)
+    }
+
+    #[test]
+    fn directory_buckets_on_custom_aws_hosts_stay_refused() {
+        let kind = |endpoint: &str, bucket: &str| {
+            let mut client =
+                S3DiscoveryClient::for_test(endpoint.parse().unwrap(), Some(bucket), "");
+            client.aws_regional = false;
+            client.bucket_kind()
+        };
+        let express = "https://s3express-usw2-az1.us-west-2.amazonaws.com/";
+        assert_eq!(
+            kind(express, "logs--usw2-az1--x-s3"),
+            S3BucketKind::AwsDirectory
+        );
+        assert_eq!(kind(express, "logs"), S3BucketKind::Compatible);
+        assert_eq!(
+            kind("https://minio.example.test/", "logs--usw2-az1--x-s3"),
+            S3BucketKind::Compatible
+        );
     }
 
     #[tokio::test]
