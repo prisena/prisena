@@ -11,7 +11,7 @@ use prisena_core::workspace_root::RemoteRootFacts;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use prisena_core::application_preferences::{
     EffectiveQueryEngine, WorkerJobApplicationProjection, WorkerJobCatalogState,
@@ -63,6 +63,8 @@ pub(crate) struct SelectedHostState {
 
 struct SelectedHostStateInner {
     process: Arc<ProcessWorkbenchRuntime>,
+    // Ownership order: windows -> Workbench -> Root state -> operation slot.
+    // Root preparation/I/O, native window dispatch and resource drops run outside.
     windows: Mutex<SelectedWindowRegistry>,
     next_window: AtomicU64,
     catalog_verified: AtomicBool,
@@ -76,6 +78,7 @@ struct SelectedWindowRegistry {
     workspace_paths: BTreeMap<PathBuf, String>,
     /// Mounted Root owners by Mount id, the object-store twin of the paths.
     mounted_owners: BTreeMap<String, String>,
+    pending_windows: BTreeMap<String, Arc<OnceLock<bool>>>,
 }
 
 impl Default for SelectedHostState {
@@ -305,18 +308,28 @@ impl SelectedHostState {
     }
 
     fn retire_window(&self, window_id: &str) {
-        let workbench = self.inner.windows.lock().ok().and_then(|mut windows| {
+        let retired = self.inner.windows.lock().ok().and_then(|mut windows| {
             windows
                 .workspace_paths
                 .retain(|_, owner| owner != window_id);
-            if let Some(workbench) = windows.workbenches.get(window_id) {
-                workbench.fence();
+            windows.mounted_owners.retain(|_, owner| owner != window_id);
+            if let Some(ready) = windows.pending_windows.remove(window_id) {
+                let _ = ready.set(false);
             }
-            windows.workbenches.remove(window_id)
+            let workbench = windows.workbenches.remove(window_id)?;
+            workbench.fence();
+            let detached = workbench
+                .workspace()
+                .current()
+                .ok()
+                .flatten()
+                .and_then(|root| workbench.workspace().detach(&root.root_id).ok().flatten());
+            Some((workbench, detached))
         });
         crate::local_source_picker::retire_owner(window_id);
-        if let Some(workbench) = workbench {
+        if let Some((workbench, detached)) = retired {
             tauri::async_runtime::spawn_blocking(move || {
+                drop(detached);
                 let _ = workbench.shutdown();
             });
         }
@@ -330,25 +343,50 @@ impl SelectedHostState {
             .lock()
             .map(|mut windows| {
                 windows.workspace_paths.clear();
+                windows.mounted_owners.clear();
+                for ready in std::mem::take(&mut windows.pending_windows).into_values() {
+                    let _ = ready.set(false);
+                }
                 std::mem::take(&mut windows.workbenches)
                     .into_values()
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
         for workbench in workbenches {
+            if let Ok(Some(root)) = workbench.workspace().current() {
+                let _ = workbench.workspace().remove(&root.root_id);
+            }
             let _ = workbench.shutdown();
         }
         // All owner/source fences precede the only process-wide picker reset.
         crate::local_source_picker::shutdown();
     }
 
-    fn release_workspace(&self, window_id: &str) {
-        if let Ok(mut windows) = self.inner.windows.lock() {
-            windows
-                .workspace_paths
-                .retain(|_, owner| owner != window_id);
-            windows.mounted_owners.retain(|_, owner| owner != window_id);
-        }
+    fn release_workspace(&self, window_id: &str, root_id: &str) -> Result<bool, String> {
+        let detached = {
+            let mut windows = self
+                .inner
+                .windows
+                .lock()
+                .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
+            let workbench = windows
+                .workbenches
+                .get(window_id)
+                .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+            let detached = workbench
+                .workspace()
+                .detach(root_id)
+                .map_err(command_error)?;
+            if detached.is_some() {
+                windows
+                    .workspace_paths
+                    .retain(|_, owner| owner != window_id);
+                windows.mounted_owners.retain(|_, owner| owner != window_id);
+            }
+            detached
+        };
+        // ReadDir/client destruction must not extend the process lock scope.
+        Ok(detached.is_some())
     }
 
     /// Mount one object-store Root with the local picker's ownership policy.
@@ -359,26 +397,23 @@ impl SelectedHostState {
         disposition: prisena_core::host_api::OpenRootDisposition,
         binding: RemoteWorkspaceBinding,
     ) -> Result<PickWorkspaceRootResponse, String> {
-        let RemoteWorkspaceBinding {
-            facts,
-            display_name,
-            display_path,
-            client,
-            recognition,
-        } = binding;
+        let mount_id = binding.facts.mount_id.clone();
+        let prepared = SelectedWorkspaceRegistry::prepare_remote(
+            binding.facts,
+            binding.display_name,
+            binding.display_path,
+            binding.client,
+            binding.recognition,
+        );
         let mut windows = self
             .inner
             .windows
             .lock()
             .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
-        if let Some(owner) = windows.mounted_owners.get(&facts.mount_id).cloned() {
-            let owner_window = app
-                .get_webview_window(&owner)
-                .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
-            owner_window
-                .set_focus()
-                .map_err(|_| "selectedWorkspaceFocusFailed".to_owned())?;
-            return Ok(PickWorkspaceRootResponse::FocusedExisting { window_id: owner });
+        if let Some(owner) = windows.mounted_owners.get(&mount_id).cloned() {
+            let ready = windows.pending_windows.get(&owner).cloned();
+            drop(windows);
+            return focus_workspace_owner(app, owner, ready);
         }
         let caller = windows
             .workbenches
@@ -396,53 +431,36 @@ impl SelectedHostState {
         if bind_here {
             let root = caller
                 .workspace()
-                .bind_remote(
-                    facts.clone(),
-                    display_name,
-                    display_path,
-                    client,
-                    recognition,
-                )
+                .bind_prepared(prepared)
                 .map_err(command_error)?;
             windows
                 .mounted_owners
-                .insert(facts.mount_id, caller_window_id.into());
+                .insert(mount_id, caller_window_id.into());
             return Ok(PickWorkspaceRootResponse::BoundCaller { root });
         }
         let window_id = self.next_window_label()?;
-        let window = build_workbench_window(app, &window_id)
-            .map_err(|_| "selectedWindowCreateFailed".to_owned())?;
-        let workbench = match self.inner.process.create_workbench(&window_id) {
-            Ok(workbench) => Arc::new(workbench),
-            Err(error) => {
-                drop(windows);
-                let _ = window.close();
-                return Err(command_error(error));
-            }
-        };
-        let root = match workbench
+        let workbench = Arc::new(
+            self.inner
+                .process
+                .create_workbench(&window_id)
+                .map_err(command_error)?,
+        );
+        let root = workbench
             .workspace()
-            .bind_remote(
-                facts.clone(),
-                display_name,
-                display_path,
-                client,
-                recognition,
-            )
-            .map_err(command_error)
-        {
-            Ok(root) => root,
-            Err(error) => {
-                drop(windows);
-                let _ = window.close();
-                return Err(error);
-            }
-        };
-        windows.workbenches.insert(window_id.clone(), workbench);
+            .bind_prepared(prepared)
+            .map_err(command_error)?;
+        let ready = Arc::new(OnceLock::new());
         windows
-            .mounted_owners
-            .insert(facts.mount_id, window_id.clone());
-        Ok(PickWorkspaceRootResponse::OpenedWindow { window_id, root })
+            .pending_windows
+            .insert(window_id.clone(), Arc::clone(&ready));
+        windows
+            .workbenches
+            .insert(window_id.clone(), Arc::clone(&workbench));
+        windows.mounted_owners.insert(mount_id, window_id.clone());
+        drop(windows);
+        self.open_workspace_window(window_id, root, workbench, ready, |id| {
+            build_workbench_window(app, id)
+        })
     }
 
     fn bind_local_workspace<R: Runtime>(
@@ -454,19 +472,29 @@ impl SelectedHostState {
     ) -> Result<PickWorkspaceRootResponse, String> {
         let canonical = SelectedWorkspaceRegistry::canonical_local_path(&selected_path)
             .map_err(command_error)?;
+        {
+            let windows = self
+                .inner
+                .windows
+                .lock()
+                .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
+            if let Some(owner) = windows.workspace_paths.get(&canonical).cloned() {
+                let ready = windows.pending_windows.get(&owner).cloned();
+                drop(windows);
+                return focus_workspace_owner(app, owner, ready);
+            }
+        }
+        let prepared = SelectedWorkspaceRegistry::prepare_local(canonical.clone(), recognizer)
+            .map_err(command_error)?;
         let mut windows = self
             .inner
             .windows
             .lock()
             .map_err(|_| "selectedHostStateUnavailable".to_owned())?;
         if let Some(owner) = windows.workspace_paths.get(&canonical).cloned() {
-            let owner_window = app
-                .get_webview_window(&owner)
-                .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
-            owner_window
-                .set_focus()
-                .map_err(|_| "selectedWorkspaceFocusFailed".to_owned())?;
-            return Ok(PickWorkspaceRootResponse::FocusedExisting { window_id: owner });
+            let ready = windows.pending_windows.get(&owner).cloned();
+            drop(windows);
+            return focus_workspace_owner(app, owner, ready);
         }
         let caller = windows
             .workbenches
@@ -481,39 +509,81 @@ impl SelectedHostState {
         {
             let root = caller
                 .workspace()
-                .bind_local(canonical.clone(), recognizer)
+                .bind_prepared(prepared)
                 .map_err(command_error)?;
             windows
                 .workspace_paths
                 .insert(canonical, caller_window_id.into());
             return Ok(PickWorkspaceRootResponse::BoundCaller { root });
         }
-
         let window_id = self.next_window_label()?;
-        let window = build_workbench_window(app, &window_id)
-            .map_err(|_| "selectedWindowCreateFailed".to_owned())?;
-        let workbench = match self.inner.process.create_workbench(&window_id) {
-            Ok(workbench) => Arc::new(workbench),
-            Err(error) => {
-                drop(windows);
-                let _ = window.close();
-                return Err(command_error(error));
-            }
-        };
-        let root = match workbench
+        let workbench = Arc::new(
+            self.inner
+                .process
+                .create_workbench(&window_id)
+                .map_err(command_error)?,
+        );
+        let root = workbench
             .workspace()
-            .bind_local(canonical.clone(), recognizer)
-            .map_err(command_error)
-        {
-            Ok(root) => root,
-            Err(error) => {
-                drop(windows);
-                let _ = window.close();
-                return Err(error);
+            .bind_prepared(prepared)
+            .map_err(command_error)?;
+        let ready = Arc::new(OnceLock::new());
+        windows
+            .pending_windows
+            .insert(window_id.clone(), Arc::clone(&ready));
+        windows
+            .workbenches
+            .insert(window_id.clone(), Arc::clone(&workbench));
+        windows.workspace_paths.insert(canonical, window_id.clone());
+        drop(windows);
+        self.open_workspace_window(window_id, root, workbench, ready, |id| {
+            build_workbench_window(app, id)
+        })
+    }
+
+    fn open_workspace_window<R: Runtime>(
+        &self,
+        window_id: String,
+        root: WorkspaceRootSummary,
+        workbench: Arc<Workbench>,
+        ready: Arc<OnceLock<bool>>,
+        build: impl FnOnce(&str) -> Result<WebviewWindow<R>, tauri::Error>,
+    ) -> Result<PickWorkspaceRootResponse, String> {
+        let window = match build(&window_id) {
+            Ok(window) => window,
+            Err(_) => {
+                self.retire_window(&window_id);
+                let _ = ready.set(false);
+                return Err("selectedWindowCreateFailed".into());
             }
         };
-        windows.workbenches.insert(window_id.clone(), workbench);
-        windows.workspace_paths.insert(canonical, window_id.clone());
+        let published = self.inner.windows.lock().ok().is_some_and(|mut windows| {
+            let current = windows
+                .workbenches
+                .get(&window_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &workbench))
+                && windows
+                    .pending_windows
+                    .get(&window_id)
+                    .is_some_and(|current| Arc::ptr_eq(current, &ready))
+                && workbench
+                    .workspace()
+                    .current()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|current| current.root_id == root.root_id);
+            if current {
+                windows.pending_windows.remove(&window_id);
+                let _ = ready.set(true);
+            }
+            current
+        });
+        if !published {
+            self.retire_window(&window_id);
+            let _ = ready.set(false);
+            let _ = window.close();
+            return Err("selectedWorkspaceOwnerUnavailable".into());
+        }
         Ok(PickWorkspaceRootResponse::OpenedWindow { window_id, root })
     }
 
@@ -527,6 +597,23 @@ impl SelectedHostState {
             .map_err(|_| "selectedWindowIdentityExhausted".to_owned())?;
         Ok(format!("prisena-window-{sequence}"))
     }
+}
+
+fn focus_workspace_owner<R: Runtime>(
+    app: &AppHandle<R>,
+    owner: String,
+    ready: Option<Arc<OnceLock<bool>>>,
+) -> Result<PickWorkspaceRootResponse, String> {
+    if ready.is_some_and(|ready| !*ready.wait()) {
+        return Err("selectedWorkspaceOwnerUnavailable".into());
+    }
+    let window = app
+        .get_webview_window(&owner)
+        .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
+    window
+        .set_focus()
+        .map_err(|_| "selectedWorkspaceFocusFailed".to_owned())?;
+    Ok(PickWorkspaceRootResponse::FocusedExisting { window_id: owner })
 }
 
 fn fetched_worker_job_id(reference: &ResultReference) -> Result<String, &'static str> {
@@ -1123,12 +1210,15 @@ async fn pick_local_workspace_root<R: Runtime>(
     let path = path
         .into_path()
         .map_err(|_| "workspacePickerNonLocal".to_owned())?;
-    state.bind_local_workspace(
-        window.app_handle(),
-        window.label(),
-        path,
-        format_plugins.inner(),
-    )
+    let state = state.inner().clone();
+    let format_plugins = format_plugins.inner().clone();
+    let app = window.app_handle().clone();
+    let window_id = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        state.bind_local_workspace(&app, &window_id, path, &format_plugins)
+    })
+    .await
+    .map_err(|_| "workspacePickerFailed".to_owned())?
 }
 
 #[tauri::command]
@@ -1219,7 +1309,7 @@ fn get_window_workspace_root<R: Runtime>(
     state: State<'_, SelectedHostState>,
 ) -> Result<Option<WorkspaceRootSummary>, String> {
     state
-        .workbench(window.label())?
+        .source_workbench(&window)?
         .workspace()
         .current()
         .map_err(command_error)
@@ -1236,7 +1326,7 @@ async fn list_workspace_entries<R: Runtime>(
     cursor: Option<String>,
     limit: Option<usize>,
 ) -> Result<WorkspaceEntryPage, String> {
-    let workbench = state.workbench(window.label())?;
+    let workbench = state.source_workbench(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         workbench
             .workspace()
@@ -1260,7 +1350,7 @@ async fn recognize_workspace_entries<R: Runtime>(
     generation: u64,
     limit: Option<usize>,
 ) -> Result<WorkspaceEntryRecognitionBatch, String> {
-    let workbench = state.workbench(window.label())?;
+    let workbench = state.source_workbench(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         workbench
             .workspace()
@@ -1272,20 +1362,21 @@ async fn recognize_workspace_entries<R: Runtime>(
 }
 
 #[tauri::command]
-fn remove_workspace_root<R: Runtime>(
+async fn remove_workspace_root<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     root_id: String,
 ) -> Result<bool, String> {
-    let removed = state
-        .workbench(window.label())?
-        .workspace()
-        .remove(&root_id)
-        .map_err(command_error)?;
-    if removed {
-        state.release_workspace(window.label());
-    }
-    Ok(removed)
+    let state = state.inner().clone();
+    let window_id = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || state.release_workspace(&window_id, &root_id))
+        .await
+        .map_err(|_| {
+            command_error(SelectedHostError::new(
+                prisena_core::SelectedHostErrorCode::WorkerFailure,
+                "workspace-root",
+            ))
+        })?
 }
 
 #[tauri::command]
@@ -1918,6 +2009,204 @@ mod tests {
     impl BoundWorkspaceFormatRecognizer for NoFormatsBound {
         fn recognize(&self, _candidate_relative_path: &Path) -> WorkspaceFormatRecognition {
             WorkspaceFormatRecognition::NotTarget
+        }
+    }
+
+    struct PausedRecognizer {
+        entered: std::sync::mpsc::Sender<()>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    struct PausedFormats(Arc<PausedRecognizer>);
+
+    impl WorkspaceFormatRecognizer for PausedFormats {
+        fn bind_local_root(
+            &self,
+            _root: &Path,
+        ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String> {
+            Ok(self.0.clone())
+        }
+    }
+
+    impl BoundWorkspaceFormatRecognizer for PausedRecognizer {
+        fn recognize(&self, _path: &Path) -> WorkspaceFormatRecognition {
+            self.entered.send(()).unwrap();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            WorkspaceFormatRecognition::NotTarget
+        }
+    }
+
+    #[test]
+    fn workspace_commands_and_window_retirement_do_not_wait_for_recognition_io() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        for retire in [false, true] {
+            let state = SelectedHostState::default();
+            let app = mock_builder()
+                .manage(state.clone())
+                .build(mock_context(noop_assets()))
+                .unwrap();
+            let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+                .build()
+                .unwrap();
+            let main = state.workbench("main").unwrap();
+            let directory = tempfile::tempdir().unwrap();
+            std::fs::write(directory.path().join("sample.test"), b"data").unwrap();
+            let (entered, started) = mpsc::channel();
+            let (release, resume) = mpsc::channel();
+            let recognizer = PausedFormats(Arc::new(PausedRecognizer {
+                entered,
+                release: Mutex::new(resume),
+            }));
+            let root = main
+                .workspace()
+                .bind_local(directory.path().to_owned(), &recognizer)
+                .unwrap();
+            let page = main
+                .workspace()
+                .list(&root.root_id, None, None, None)
+                .unwrap();
+            let recognizing = Arc::clone(&main);
+            let root_id = root.root_id.clone();
+            let recognition = std::thread::spawn(move || {
+                recognizing
+                    .workspace()
+                    .recognize(&root_id, page.generation, None)
+            });
+            started.recv_timeout(Duration::from_secs(5)).unwrap();
+            let command_state = state.clone();
+            let (returned, result) = mpsc::channel();
+            let command = std::thread::spawn(move || {
+                let current = get_window_workspace_root(window.clone(), window.state()).unwrap();
+                // This takes the process windows lock while the other Root is
+                // blocked in its recognizer; no native windows are launched.
+                let peer = command_state.workbench("peer").unwrap();
+                assert!(peer.workspace().current().unwrap().is_none());
+                if retire {
+                    command_state.retire_window("main");
+                } else {
+                    assert!(
+                        tauri::async_runtime::block_on(remove_workspace_root(
+                            window.clone(),
+                            window.state(),
+                            root.root_id
+                        ))
+                        .unwrap()
+                    );
+                }
+                returned.send(current).unwrap();
+            });
+            let responsive = result.recv_timeout(Duration::from_secs(1));
+            let detached_before_drain =
+                responsive.is_ok() && main.workspace().current().unwrap().is_none();
+            release.send(()).unwrap();
+            let outcome = recognition.join().unwrap();
+            command.join().unwrap();
+            assert!(
+                responsive.is_ok(),
+                "Root command waited for recognition I/O"
+            );
+            assert!(detached_before_drain);
+            assert!(
+                outcome.is_err(),
+                "retired recognition published a late result"
+            );
+        }
+    }
+
+    #[test]
+    fn pending_workspace_window_waits_outside_locks_and_rechecks_shutdown() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+
+        for shutdown in [false, true] {
+            let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+            let state = SelectedHostState::default();
+            let directory = tempfile::tempdir().unwrap();
+            let canonical = directory.path().canonicalize().unwrap();
+            let workbench = state.workbench("wp3-pending").unwrap();
+            let root = workbench
+                .workspace()
+                .bind_local(canonical.clone(), &NoFormats)
+                .unwrap();
+            let ready = Arc::new(OnceLock::new());
+            {
+                let mut windows = state.inner.windows.lock().unwrap();
+                windows
+                    .workspace_paths
+                    .insert(canonical.clone(), "wp3-pending".into());
+                windows
+                    .pending_windows
+                    .insert("wp3-pending".into(), Arc::clone(&ready));
+            }
+            let (entered, started) = mpsc::channel();
+            let (release, resume) = mpsc::channel();
+            let creating = state.clone();
+            let handle = app.handle().clone();
+            let creation = std::thread::spawn(move || {
+                creating.open_workspace_window("wp3-pending".into(), root, workbench, ready, |id| {
+                    entered.send(()).unwrap();
+                    resume.recv_timeout(Duration::from_secs(5)).unwrap();
+                    build_workbench_window(&handle, id)
+                })
+            });
+            started.recv_timeout(Duration::from_secs(5)).unwrap();
+            let duplicate_state = state.clone();
+            let handle = app.handle().clone();
+            let (returned, result) = mpsc::channel();
+            let duplicate = std::thread::spawn(move || {
+                returned
+                    .send(
+                        duplicate_state
+                            .bind_local_workspace(&handle, "caller", canonical, &NoFormats),
+                    )
+                    .unwrap();
+            });
+            let premature = result.recv_timeout(Duration::from_millis(100));
+            // This also acquires windows: neither builder nor duplicate open
+            // may retain it while waiting for the native window to exist.
+            assert!(
+                state
+                    .workbench("wp3-peer")
+                    .unwrap()
+                    .workspace()
+                    .current()
+                    .unwrap()
+                    .is_none()
+            );
+            if shutdown {
+                state.shutdown();
+            }
+            release.send(()).unwrap();
+            let created = creation.join().unwrap();
+            let focused = result.recv_timeout(Duration::from_secs(5)).unwrap();
+            duplicate.join().unwrap();
+            assert!(
+                premature.is_err(),
+                "duplicate open observed an unfinished native owner"
+            );
+            if shutdown {
+                assert!(created.is_err(), "retired owner published a new window");
+                assert!(focused.is_err());
+                assert!(state.inner.windows.lock().unwrap().workbenches.is_empty());
+            } else {
+                assert!(matches!(
+                    created.unwrap(),
+                    PickWorkspaceRootResponse::OpenedWindow { .. }
+                ));
+                assert!(matches!(
+                    focused.unwrap(),
+                    PickWorkspaceRootResponse::FocusedExisting { .. }
+                ));
+            }
         }
     }
 

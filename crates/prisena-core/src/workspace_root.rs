@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -165,14 +165,13 @@ enum RootSource {
     },
     Remote {
         client: Arc<S3DiscoveryClient>,
-        runtime: Arc<tokio::runtime::Runtime>,
         facts: RemoteRootFacts,
         recognition: RemoteRecognition,
     },
 }
 
 struct RootRecord {
-    source: RootSource,
+    source: Arc<RootSource>,
     summary: WorkspaceRootSummary,
     generation: u64,
     root_listed: bool,
@@ -183,7 +182,7 @@ struct RootRecord {
 
 impl RootRecord {
     fn local_path(&self) -> Result<&Path, SelectedHostError> {
-        match &self.source {
+        match self.source.as_ref() {
             RootSource::Local { path, .. } => Ok(path),
             RootSource::Remote { .. } => Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
@@ -224,7 +223,13 @@ struct ScannedEntry {
 }
 
 pub struct SelectedWorkspaceRegistry {
+    // Lock order: Host windows -> Workbench -> root -> operation. These locks
+    // protect only in-memory state; I/O, callbacks and resource drops run
+    // outside them. An operation keeps its slot until its actual I/O drains,
+    // including after remove/rebind, so stopping cannot create extra work.
     root: Mutex<Option<RootRecord>>,
+    operation: Mutex<Option<Arc<AtomicBool>>>,
+    operation_changed: Condvar,
     next_identity: AtomicU64,
 }
 
@@ -232,7 +237,59 @@ impl Default for SelectedWorkspaceRegistry {
     fn default() -> Self {
         Self {
             root: Mutex::new(None),
+            operation: Mutex::new(None),
+            operation_changed: Condvar::new(),
             next_identity: AtomicU64::new(1),
+        }
+    }
+}
+
+/// Prepared outside the Host's windows lock; installation performs no I/O.
+pub struct PreparedWorkspaceRoot {
+    source: RootSource,
+    display_name: String,
+    display_path: String,
+}
+
+pub struct DetachedWorkspaceRoot {
+    _root: RootRecord,
+}
+
+struct WorkspaceOperation<'a> {
+    registry: &'a SelectedWorkspaceRegistry,
+    stop: Arc<AtomicBool>,
+    root_id: String,
+    generation: u64,
+    source: Option<Arc<RootSource>>,
+}
+
+impl WorkspaceOperation<'_> {
+    fn check_live(&self) -> Result<(), SelectedHostError> {
+        if self.stop.load(Ordering::Acquire) {
+            Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "workspace-generation",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn source(&self) -> &RootSource {
+        self.source
+            .as_deref()
+            .expect("operation retains its source until drain")
+    }
+}
+
+impl Drop for WorkspaceOperation<'_> {
+    fn drop(&mut self) {
+        // The blocking caller has returned and dropped its iterator/runtime.
+        // Release the retained source before admitting another operation.
+        drop(self.source.take());
+        if let Ok(mut operation) = self.registry.operation.lock() {
+            *operation = None;
+            self.registry.operation_changed.notify_all();
         }
     }
 }
@@ -258,37 +315,31 @@ impl SelectedWorkspaceRegistry {
         selected_path: PathBuf,
         recognizer: &dyn WorkspaceFormatRecognizer,
     ) -> Result<WorkspaceRootSummary, SelectedHostError> {
+        self.bind_prepared(Self::prepare_local(selected_path, recognizer)?)
+    }
+
+    pub fn prepare_local(
+        selected_path: PathBuf,
+        recognizer: &dyn WorkspaceFormatRecognizer,
+    ) -> Result<PreparedWorkspaceRoot, SelectedHostError> {
         let path = Self::canonical_local_path(&selected_path)?;
         let bound = recognizer.bind_local_root(&path).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "recognizer")
         })?;
-        let root_id = self.mint("root")?;
         let display_name = path
             .file_name()
             .and_then(|name| name.to_str())
             .filter(|name| !name.is_empty())
             .unwrap_or("Workspace")
             .to_owned();
-        let summary = WorkspaceRootSummary {
-            kind: WorkspaceRootKind::LocalDirectory,
-            root_id,
+        Ok(PreparedWorkspaceRoot {
             display_name,
             display_path: path.to_string_lossy().into_owned(),
-            remote: None,
-        };
-        *lock(&self.root)? = Some(RootRecord {
             source: RootSource::Local {
                 path,
                 recognizer: bound,
             },
-            summary: summary.clone(),
-            generation: 1,
-            root_listed: false,
-            entries: BTreeMap::new(),
-            cursors: BTreeMap::new(),
-            listed_directories: BTreeSet::new(),
-        });
-        Ok(summary)
+        })
     }
 
     /// Bind one Mounted Root: a contained bucket prefix listed through the
@@ -302,34 +353,65 @@ impl SelectedWorkspaceRegistry {
         client: Arc<S3DiscoveryClient>,
         recognition: RemoteRecognition,
     ) -> Result<WorkspaceRootSummary, SelectedHostError> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| {
-                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "workspace-runtime")
-            })?;
-        let root_id = self.mint("root")?;
-        let summary = WorkspaceRootSummary {
-            kind: WorkspaceRootKind::ObjectStore,
-            root_id,
+        self.bind_prepared(Self::prepare_remote(
+            facts,
             display_name,
             display_path,
-            remote: Some(facts.clone()),
-        };
-        *lock(&self.root)? = Some(RootRecord {
+            client,
+            recognition,
+        ))
+    }
+
+    pub fn prepare_remote(
+        facts: RemoteRootFacts,
+        display_name: String,
+        display_path: String,
+        client: Arc<S3DiscoveryClient>,
+        recognition: RemoteRecognition,
+    ) -> PreparedWorkspaceRoot {
+        PreparedWorkspaceRoot {
+            display_name,
+            display_path,
             source: RootSource::Remote {
                 client,
-                runtime: Arc::new(runtime),
                 facts,
                 recognition,
             },
+        }
+    }
+
+    pub fn bind_prepared(
+        &self,
+        prepared: PreparedWorkspaceRoot,
+    ) -> Result<WorkspaceRootSummary, SelectedHostError> {
+        let (kind, remote) = match &prepared.source {
+            RootSource::Local { .. } => (WorkspaceRootKind::LocalDirectory, None),
+            RootSource::Remote { facts, .. } => {
+                (WorkspaceRootKind::ObjectStore, Some(facts.clone()))
+            }
+        };
+        let summary = WorkspaceRootSummary {
+            kind,
+            root_id: self.mint("root")?,
+            display_name: prepared.display_name,
+            display_path: prepared.display_path,
+            remote,
+        };
+        let record = RootRecord {
+            source: Arc::new(prepared.source),
             summary: summary.clone(),
             generation: 1,
             root_listed: false,
             entries: BTreeMap::new(),
             cursors: BTreeMap::new(),
             listed_directories: BTreeSet::new(),
-        });
+        };
+        let previous = {
+            let mut root = lock(&self.root)?;
+            self.request_stop()?;
+            root.replace(record)
+        };
+        drop(previous);
         Ok(summary)
     }
 
@@ -342,12 +424,13 @@ impl SelectedWorkspaceRegistry {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
-        Ok(match &root.source {
+        Ok(match root.source.as_ref() {
             RootSource::Remote { facts, .. } => Some(facts.clone()),
             RootSource::Local { .. } => None,
         })
     }
 
+    /// An in-memory snapshot, never a filesystem/endpoint liveness probe.
     pub fn current(&self) -> Result<Option<WorkspaceRootSummary>, SelectedHostError> {
         Ok(lock(&self.root)?.as_ref().map(|root| root.summary.clone()))
     }
@@ -356,16 +439,18 @@ impl SelectedWorkspaceRegistry {
         &self,
         root_id: &str,
     ) -> Result<PathBuf, SelectedHostError> {
-        let root = lock(&self.root)?;
-        let root = root
+        let state = lock(&self.root)?;
+        let root = state
             .as_ref()
             .filter(|root| root.summary.root_id == root_id)
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
-        let path = root.local_path()?;
-        if path.canonicalize().ok().as_deref() != Some(path)
-            || fs::symlink_metadata(path).map_or(true, |metadata| {
+        let path = root.local_path()?.to_path_buf();
+        let generation = root.generation;
+        drop(state);
+        if path.canonicalize().ok().as_deref() != Some(path.as_path())
+            || fs::symlink_metadata(&path).map_or(true, |metadata| {
                 !metadata.is_dir() || metadata.file_type().is_symlink()
             })
         {
@@ -374,7 +459,8 @@ impl SelectedWorkspaceRegistry {
                 "workspace-root",
             ));
         }
-        Ok(path.to_path_buf())
+        self.validate_reference(root_id, generation, None)?;
+        Ok(path)
     }
 
     pub fn list(
@@ -384,125 +470,146 @@ impl SelectedWorkspaceRegistry {
         cursor: Option<&str>,
         requested_limit: Option<usize>,
     ) -> Result<WorkspaceEntryPage, SelectedHostError> {
-        let mut root = lock(&self.root)?;
-        let root = root.as_mut().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
-        })?;
-        if root.summary.root_id != root_id {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "workspace-root",
-            ));
-        }
         let limit = requested_limit
             .unwrap_or(DEFAULT_WORKSPACE_PAGE_LIMIT)
             .clamp(1, MAX_WORKSPACE_PAGE_LIMIT);
         let fresh_listing = cursor.is_none();
         let parent_key = parent_entry_id.map(str::to_owned);
-        if fresh_listing
-            && !root.listed_directories.contains(&parent_key)
-            && root.listed_directories.len() >= MAX_CACHED_DIRECTORIES_PER_ROOT
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::CapacityExceeded,
-                "workspace-directories",
-            ));
-        }
-        let (mut continuation, consumed_cursor) = if let Some(cursor_id) = cursor {
-            let cursor_sequence = parse_cursor_sequence(cursor_id).ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-cursor")
-            })?;
-            let record = root.cursors.remove(&cursor_sequence).ok_or_else(|| {
-                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-cursor")
-            })?;
-            if record.generation != root.generation
-                || record.parent_entry_id.as_deref() != parent_entry_id
+        // Reserve one operation before moving any single-use continuation.
+        // The slot remains occupied through stop/drain, even across rebind.
+        let operation = self.reserve_operation(root_id, None)?;
+        let (continuation, parent_relative) = {
+            let mut state = lock(&self.root)?;
+            let root = self.admit_operation(&mut state, &operation)?;
+            if fresh_listing
+                && !root.listed_directories.contains(&parent_key)
+                && root.listed_directories.len() >= MAX_CACHED_DIRECTORIES_PER_ROOT
             {
                 return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::OwnerMismatch,
-                    "workspace-cursor",
+                    SelectedHostErrorCode::CapacityExceeded,
+                    "workspace-directories",
                 ));
             }
-            (record.continuation, Some(cursor_sequence))
-        } else {
             let parent_relative = workspace_relative_directory(root, parent_entry_id)?;
-            match &root.source {
+            let sequence = cursor
+                .map(|cursor| {
+                    let sequence = parse_cursor_sequence(cursor).ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "workspace-cursor",
+                        )
+                    })?;
+                    root.cursors
+                        .get(&sequence)
+                        .filter(|record| {
+                            record.generation == root.generation
+                                && record.parent_entry_id.as_deref() == parent_entry_id
+                        })
+                        .ok_or_else(|| {
+                            SelectedHostError::new(
+                                SelectedHostErrorCode::OwnerMismatch,
+                                "workspace-cursor",
+                            )
+                        })?;
+                    Ok::<_, SelectedHostError>(sequence)
+                })
+                .transpose()?;
+            let continuation = sequence
+                .and_then(|sequence| root.cursors.remove(&sequence))
+                .map(|record| record.continuation);
+            (continuation, parent_relative)
+        };
+        operation.check_live()?;
+        // Opening, advancing and dropping a ReadDir, remote retries and format
+        // recognition never run under a Root or process/window state lock.
+        let mut continuation = match continuation {
+            Some(continuation) => continuation,
+            None => match operation.source() {
                 RootSource::Local { path, .. } => {
                     let directory = path.join(&parent_relative);
                     validate_workspace_directory(path, &directory)?;
+                    operation.check_live()?;
                     let entries = fs::read_dir(&directory).map_err(|_| {
                         SelectedHostError::new(
                             SelectedHostErrorCode::InvalidAuthority,
                             "workspace-directory",
                         )
                     })?;
-                    (
-                        Continuation::Local(LocalDirectoryContinuation {
-                            root_path: path.clone(),
-                            directory_path: directory,
-                            parent_relative,
-                            entries,
-                            pending: None,
-                            inspected: 0,
-                            retained: 0,
-                        }),
-                        None,
-                    )
+                    Continuation::Local(LocalDirectoryContinuation {
+                        root_path: path.clone(),
+                        directory_path: directory,
+                        parent_relative,
+                        entries,
+                        pending: None,
+                        inspected: 0,
+                        retained: 0,
+                    })
                 }
-                RootSource::Remote { .. } => (
-                    Continuation::Remote {
-                        relative_prefix: parent_relative.to_string_lossy().into_owned(),
-                        token: String::new(),
-                    },
-                    None,
-                ),
-            }
+                RootSource::Remote { .. } => Continuation::Remote {
+                    relative_prefix: parent_relative.to_string_lossy().into_owned(),
+                    token: String::new(),
+                },
+            },
         };
-        let (mut entries, mut has_more, mut truncated) = match &mut continuation {
-            Continuation::Local(local) => scan_local_directory_page(local, limit)?,
+        let scanned = match &mut continuation {
+            Continuation::Local(local) => scan_local_directory_page(local, limit, &operation),
             Continuation::Remote {
                 relative_prefix,
                 token,
             } => {
-                let RootSource::Remote {
-                    client, runtime, ..
-                } = &root.source
-                else {
+                let RootSource::Remote { client, .. } = operation.source() else {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-root",
                     ));
                 };
-                let page = runtime
-                    .block_on(client.list_directory(
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|_| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::WorkerFailure,
+                            "workspace-runtime",
+                        )
+                    })?;
+                runtime
+                    .block_on(client.list_directory_until_stopped(
                         relative_prefix,
                         limit,
                         (!token.is_empty()).then_some(token.as_str()),
+                        &|| operation.stop.load(Ordering::Acquire),
                     ))
-                    .map_err(remote_listing_error)?;
-                let scanned = page
-                    .entries
-                    .into_iter()
-                    .map(|entry| ScannedEntry {
-                        name: entry.name,
-                        relative_path: PathBuf::from(entry.relative_path),
-                        structural_kind: match entry.kind {
-                            RemoteDirectoryEntryKind::Directory => {
-                                WorkspaceStructuralKind::Directory
+                    .map_err(remote_listing_error)
+                    .map(|page| {
+                        let entries = page
+                            .entries
+                            .into_iter()
+                            .map(|entry| ScannedEntry {
+                                name: entry.name,
+                                relative_path: PathBuf::from(entry.relative_path),
+                                structural_kind: match entry.kind {
+                                    RemoteDirectoryEntryKind::Directory => {
+                                        WorkspaceStructuralKind::Directory
+                                    }
+                                    RemoteDirectoryEntryKind::File => WorkspaceStructuralKind::File,
+                                },
+                            })
+                            .collect::<Vec<_>>();
+                        match page.continuation_token {
+                            Some(next) => {
+                                *token = next;
+                                (entries, true, false)
                             }
-                            RemoteDirectoryEntryKind::File => WorkspaceStructuralKind::File,
-                        },
+                            None => (entries, false, false),
+                        }
                     })
-                    .collect::<Vec<_>>();
-                match page.continuation_token {
-                    Some(next) => {
-                        *token = next;
-                        (scanned, true, false)
-                    }
-                    None => (scanned, false, false),
-                }
             }
         };
+        // Keep discarded iterators alive until the commit lock is released.
+        let mut discarded_cursors = Vec::new();
+        let mut state = lock(&self.root)?;
+        let root = self.admit_operation(&mut state, &operation)?;
+        let (mut entries, mut has_more, mut truncated) = scanned?;
         if fresh_listing {
             if parent_entry_id.is_none() {
                 if root.root_listed {
@@ -516,7 +623,7 @@ impl SelectedWorkspaceRegistry {
                     root.root_listed = true;
                 }
             }
-            remove_listing_descendants(root, parent_entry_id);
+            discarded_cursors = remove_listing_descendants(root, parent_entry_id);
             root.listed_directories.insert(parent_key);
         }
         truncate_to_cache_capacity(
@@ -547,7 +654,9 @@ impl SelectedWorkspaceRegistry {
         }
         let next_cursor = if has_more {
             while root.cursors.len() >= MAX_ACTIVE_CURSORS {
-                root.cursors.pop_first();
+                if let Some((_, cursor)) = root.cursors.pop_first() {
+                    discarded_cursors.push(cursor);
+                }
             }
             let sequence = self.next_sequence()?;
             let next = format!("cursor-{sequence}");
@@ -563,9 +672,6 @@ impl SelectedWorkspaceRegistry {
         } else {
             None
         };
-        if let Some(cursor_sequence) = consumed_cursor {
-            debug_assert!(!root.cursors.contains_key(&cursor_sequence));
-        }
         Ok(WorkspaceEntryPage {
             root_id: root_id.into(),
             parent_entry_id: parent_entry_id.map(str::to_owned),
@@ -582,32 +688,30 @@ impl SelectedWorkspaceRegistry {
         generation: u64,
         limit: Option<usize>,
     ) -> Result<WorkspaceEntryRecognitionBatch, SelectedHostError> {
-        let mut root = lock(&self.root)?;
-        let root = root.as_mut().ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
-        })?;
-        if root.summary.root_id != root_id || root.generation != generation {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "workspace-generation",
-            ));
-        }
         let limit = limit.unwrap_or(16).clamp(1, MAX_RECOGNITION_ITEMS);
-        let pending = root
-            .entries
-            .iter()
-            .filter(|(_, record)| record.entry.recognition == WorkspaceEntryRecognition::Checking)
-            .map(|(id, record)| (id.clone(), record.relative_path.clone()))
-            .take(limit)
-            .collect::<Vec<_>>();
-        let mut items = Vec::with_capacity(pending.len());
-        for (entry_id, relative_path) in pending {
-            let structural_kind = root
-                .entries
-                .get(&entry_id)
-                .map(|record| record.entry.structural_kind)
-                .expect("pending entry exists");
-            let recognized = match &root.source {
+        let operation = self.reserve_operation(root_id, Some(generation))?;
+        let pending = {
+            let mut state = lock(&self.root)?;
+            let root = self.admit_operation(&mut state, &operation)?;
+            root.entries
+                .iter()
+                .filter(|(_, record)| {
+                    record.entry.recognition == WorkspaceEntryRecognition::Checking
+                })
+                .map(|(id, record)| {
+                    (
+                        id.clone(),
+                        record.relative_path.clone(),
+                        record.entry.structural_kind,
+                    )
+                })
+                .take(limit)
+                .collect::<Vec<_>>()
+        };
+        let mut recognized_items = Vec::with_capacity(pending.len());
+        for (entry_id, relative_path, structural_kind) in pending {
+            operation.check_live()?;
+            let recognized = match operation.source() {
                 RootSource::Local { recognizer, .. } => recognizer.recognize(&relative_path),
                 RootSource::Remote { recognition, .. } => {
                     recognition.recognize(&relative_path.to_string_lossy(), structural_kind)
@@ -624,12 +728,16 @@ impl SelectedWorkspaceRegistry {
                     WorkspaceEntryRecognition::Unavailable { code, retryable }
                 }
             };
-            let record = root
-                .entries
-                .get_mut(&entry_id)
-                .expect("pending entry exists");
-            record.entry.recognition = recognition;
-            items.push(record.entry.clone());
+            recognized_items.push((entry_id, recognition));
+        }
+        let mut state = lock(&self.root)?;
+        let root = self.admit_operation(&mut state, &operation)?;
+        let mut items = Vec::with_capacity(recognized_items.len());
+        for (entry_id, recognition) in recognized_items {
+            if let Some(record) = root.entries.get_mut(&entry_id) {
+                record.entry.recognition = recognition;
+                items.push(record.entry.clone());
+            }
         }
         let remaining = root
             .entries
@@ -645,15 +753,26 @@ impl SelectedWorkspaceRegistry {
     }
 
     pub fn remove(&self, root_id: &str) -> Result<bool, SelectedHostError> {
+        Ok(self.detach(root_id)?.is_some())
+    }
+
+    /// Detach under the Host ownership lock, then drop the returned resources
+    /// after releasing it. The active operation owns its own source until drain.
+    pub fn detach(
+        &self,
+        root_id: &str,
+    ) -> Result<Option<DetachedWorkspaceRoot>, SelectedHostError> {
         let mut root = lock(&self.root)?;
         if root
             .as_ref()
             .is_some_and(|root| root.summary.root_id == root_id)
         {
-            root.take();
-            Ok(true)
+            self.request_stop()?;
+            Ok(root
+                .take()
+                .map(|root| DetachedWorkspaceRoot { _root: root }))
         } else {
-            Ok(false)
+            Ok(None)
         }
     }
 
@@ -673,7 +792,7 @@ impl SelectedWorkspaceRegistry {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-generation")
             })?;
-        let base = root.local_path()?;
+        let base = root.local_path()?.to_path_buf();
         let record = root
             .entries
             .get(entry_id)
@@ -685,7 +804,8 @@ impl SelectedWorkspaceRegistry {
                 )
             })?;
         let path = base.join(&record.relative_path);
-        if !path.starts_with(base) || path == base {
+        drop(state);
+        if !path.starts_with(&base) || path == base {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
                 "workspace-table-root",
@@ -697,6 +817,7 @@ impl SelectedWorkspaceRegistry {
                 "workspace-table-root",
             )
         })?;
+        self.validate_reference(root_id, generation, Some(entry_id))?;
         Ok(path)
     }
 
@@ -705,8 +826,8 @@ impl SelectedWorkspaceRegistry {
         root_id: &str,
         entry_id: &str,
     ) -> Result<ResolvedWorkspaceEntry, SelectedHostError> {
-        let root = lock(&self.root)?;
-        let root = root.as_ref().ok_or_else(|| {
+        let state = lock(&self.root)?;
+        let root = state.as_ref().ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
         })?;
         if root.summary.root_id != root_id {
@@ -718,12 +839,15 @@ impl SelectedWorkspaceRegistry {
         let record = root.entries.get(entry_id).ok_or_else(|| {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-entry")
         })?;
-        let root_path = root.local_path()?;
+        let root_path = root.local_path()?.to_path_buf();
         let expected = root_path.join(&record.relative_path);
+        let structural_kind = record.entry.structural_kind;
+        let generation = root.generation;
+        drop(state);
         let metadata = fs::symlink_metadata(&expected).map_err(|_| {
             SelectedHostError::new(SelectedHostErrorCode::InvalidAuthority, "workspace-entry")
         })?;
-        let valid_kind = match record.entry.structural_kind {
+        let valid_kind = match structural_kind {
             WorkspaceStructuralKind::Directory => metadata.is_dir(),
             WorkspaceStructuralKind::File => metadata.is_file(),
         };
@@ -733,16 +857,17 @@ impl SelectedWorkspaceRegistry {
         if metadata.file_type().is_symlink()
             || !valid_kind
             || canonical != expected
-            || !canonical.starts_with(root_path)
+            || !canonical.starts_with(&root_path)
         {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
                 "workspace-entry",
             ));
         }
+        self.validate_reference(root_id, generation, Some(entry_id))?;
         Ok(ResolvedWorkspaceEntry {
             path: canonical,
-            structural_kind: record.entry.structural_kind,
+            structural_kind,
         })
     }
 
@@ -760,7 +885,7 @@ impl SelectedWorkspaceRegistry {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
-        if !matches!(root.source, RootSource::Remote { .. }) {
+        if !matches!(root.source.as_ref(), RootSource::Remote { .. }) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
                 "workspace-root",
@@ -777,6 +902,110 @@ impl SelectedWorkspaceRegistry {
 
     fn mint(&self, prefix: &str) -> Result<String, SelectedHostError> {
         Ok(format!("{prefix}-{}", self.next_sequence()?))
+    }
+
+    fn validate_reference(
+        &self,
+        root_id: &str,
+        generation: u64,
+        entry_id: Option<&str>,
+    ) -> Result<(), SelectedHostError> {
+        if lock(&self.root)?.as_ref().is_some_and(|root| {
+            root.summary.root_id == root_id
+                && root.generation == generation
+                && entry_id.is_none_or(|id| root.entries.contains_key(id))
+        }) {
+            Ok(())
+        } else {
+            Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "workspace-generation",
+            ))
+        }
+    }
+
+    fn reserve_operation(
+        &self,
+        root_id: &str,
+        generation: Option<u64>,
+    ) -> Result<WorkspaceOperation<'_>, SelectedHostError> {
+        loop {
+            let state = lock(&self.root)?;
+            let root = state
+                .as_ref()
+                .filter(|root| {
+                    root.summary.root_id == root_id
+                        && generation.is_none_or(|generation| root.generation == generation)
+                })
+                .ok_or_else(|| {
+                    SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "workspace-generation",
+                    )
+                })?;
+            let mut active = lock(&self.operation)?;
+            if active.is_none() {
+                let stop = Arc::new(AtomicBool::new(false));
+                *active = Some(Arc::clone(&stop));
+                return Ok(WorkspaceOperation {
+                    registry: self,
+                    stop,
+                    root_id: root.summary.root_id.clone(),
+                    generation: root.generation,
+                    source: Some(Arc::clone(&root.source)),
+                });
+            }
+            // Preserve serialization of pages/recognition without holding any
+            // state lock during the wait. Remove/rebind also wakes queued work
+            // so it can reject its old Root identity without waiting for I/O.
+            drop(state);
+            drop(self.operation_changed.wait(active).map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "workspace-operation")
+            })?);
+        }
+    }
+
+    fn request_stop(&self) -> Result<(), SelectedHostError> {
+        if let Some(stop) = lock(&self.operation)?.as_ref() {
+            stop.store(true, Ordering::Release);
+        }
+        self.operation_changed.notify_all();
+        Ok(())
+    }
+
+    fn admit_operation<'a>(
+        &self,
+        state: &'a mut Option<RootRecord>,
+        operation: &WorkspaceOperation<'_>,
+    ) -> Result<&'a mut RootRecord, SelectedHostError> {
+        operation.check_live()?;
+        if !lock(&self.operation)?
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, &operation.stop))
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "workspace-operation",
+            ));
+        }
+        let root = state
+            .as_mut()
+            .filter(|root| {
+                root.summary.root_id == operation.root_id && root.generation == operation.generation
+            })
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-generation")
+            })?;
+        if let RootSource::Remote { client, .. } = operation.source()
+            && !client.admit_completion()
+        {
+            operation.stop.store(true, Ordering::Release);
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "workspace-remote",
+            ));
+        }
+        Ok(root)
     }
 
     fn next_sequence(&self) -> Result<u64, SelectedHostError> {
@@ -919,7 +1148,10 @@ fn validate_workspace_directory(root: &Path, directory: &Path) -> Result<(), Sel
     Ok(())
 }
 
-fn remove_listing_descendants(root: &mut RootRecord, parent_entry_id: Option<&str>) {
+fn remove_listing_descendants(
+    root: &mut RootRecord,
+    parent_entry_id: Option<&str>,
+) -> Vec<CursorRecord> {
     let mut removed = root
         .entries
         .iter()
@@ -944,18 +1176,23 @@ fn remove_listing_descendants(root: &mut RootRecord, parent_entry_id: Option<&st
     }
     root.entries
         .retain(|entry_id, _| !removed.contains(entry_id));
-    root.cursors.retain(|_, cursor| {
-        cursor.parent_entry_id.as_deref() != parent_entry_id
-            && !cursor
-                .parent_entry_id
-                .as_ref()
-                .is_some_and(|parent| removed.contains(parent))
-    });
+    let discarded = root
+        .cursors
+        .extract_if(.., |_, cursor| {
+            cursor.parent_entry_id.as_deref() == parent_entry_id
+                || cursor
+                    .parent_entry_id
+                    .as_ref()
+                    .is_some_and(|parent| removed.contains(parent))
+        })
+        .map(|(_, cursor)| cursor)
+        .collect();
     root.listed_directories.retain(|listed| {
         listed
             .as_ref()
             .is_none_or(|parent| !removed.contains(parent))
     });
+    discarded
 }
 
 fn truncate_to_cache_capacity<T>(
@@ -978,12 +1215,15 @@ fn truncate_to_cache_capacity<T>(
 fn scan_local_directory_page(
     continuation: &mut LocalDirectoryContinuation,
     limit: usize,
+    operation: &WorkspaceOperation<'_>,
 ) -> Result<(Vec<ScannedEntry>, bool, bool), SelectedHostError> {
+    operation.check_live()?;
     validate_workspace_directory(&continuation.root_path, &continuation.directory_path)?;
     let mut entries = Vec::with_capacity(limit);
     let mut truncated = false;
     while entries.len() < limit && continuation.retained < MAX_VISIBLE_ENTRIES_PER_DIRECTORY {
-        let Some(entry) = next_local_structural_entry(continuation, &mut truncated)? else {
+        let Some(entry) = next_local_structural_entry(continuation, &mut truncated, operation)?
+        else {
             return Ok((entries, false, truncated));
         };
         continuation.retained += 1;
@@ -994,18 +1234,21 @@ fn scan_local_directory_page(
     {
         return Ok((entries, false, true));
     }
-    continuation.pending = next_local_structural_entry(continuation, &mut truncated)?;
+    continuation.pending = next_local_structural_entry(continuation, &mut truncated, operation)?;
     Ok((entries, continuation.pending.is_some(), truncated))
 }
 
 fn next_local_structural_entry(
     continuation: &mut LocalDirectoryContinuation,
     truncated: &mut bool,
+    operation: &WorkspaceOperation<'_>,
 ) -> Result<Option<ScannedEntry>, SelectedHostError> {
+    operation.check_live()?;
     if let Some(entry) = continuation.pending.take() {
         return Ok(Some(entry));
     }
     loop {
+        operation.check_live()?;
         if continuation.inspected >= MAX_DIRECTORY_SCAN_ENTRIES {
             *truncated = true;
             return Ok(None);
@@ -1044,6 +1287,408 @@ fn lock<T>(value: &Mutex<T>) -> Result<MutexGuard<'_, T>, SelectedHostError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    struct BlockedEndpoint {
+        url: url::Url,
+        request: mpsc::Receiver<()>,
+        release: mpsc::Sender<()>,
+        finish: mpsc::Sender<()>,
+        server: Option<std::thread::JoinHandle<usize>>,
+    }
+
+    impl BlockedEndpoint {
+        fn new(first_page: Option<&'static str>, status: u16, body: &'static str) -> Self {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap())
+                .parse()
+                .unwrap();
+            let (entered, request) = mpsc::channel();
+            let (release, response) = mpsc::channel();
+            let (finish, finished) = mpsc::channel();
+            listener.set_nonblocking(true).unwrap();
+            let server = std::thread::spawn(move || {
+                let mut count = 0;
+                loop {
+                    if !matches!(finished.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                        return count;
+                    }
+                    let (mut stream, _) = match listener.accept() {
+                        Ok(socket) => socket,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(2));
+                            continue;
+                        }
+                        Err(error) => panic!("test endpoint accept failed: {error}"),
+                    };
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut headers = Vec::new();
+                    let mut byte = [0];
+                    while !headers.ends_with(b"\r\n\r\n") {
+                        stream.read_exact(&mut byte).unwrap();
+                        headers.push(byte[0]);
+                        assert!(headers.len() < 16_384);
+                    }
+                    count += 1;
+                    let (status, body) = if let (1, Some(first_page)) = (count, first_page) {
+                        (200, first_page)
+                    } else {
+                        if count == 1 + usize::from(first_page.is_some()) {
+                            entered.send(()).unwrap();
+                            response.recv_timeout(Duration::from_secs(10)).unwrap();
+                        }
+                        (status, body)
+                    };
+                    write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                }
+            });
+            Self {
+                url,
+                request,
+                release,
+                finish,
+                server: Some(server),
+            }
+        }
+
+        fn finish(mut self) -> usize {
+            self.finish.send(()).unwrap();
+            self.server.take().unwrap().join().unwrap()
+        }
+    }
+
+    impl Drop for BlockedEndpoint {
+        fn drop(&mut self) {
+            let _ = self.release.send(());
+            let _ = self.finish.send(());
+            if let Some(server) = self.server.take() {
+                let _ = server.join();
+            }
+        }
+    }
+
+    const OBJECT_PAGE: &str = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>part.parquet</Key></Contents></ListBucketResult>";
+
+    fn bind_test_remote(
+        registry: &SelectedWorkspaceRegistry,
+        client: S3DiscoveryClient,
+    ) -> WorkspaceRootSummary {
+        registry
+            .bind_remote(
+                RemoteRootFacts {
+                    mount_id: "mount-test".into(),
+                    connection_id: "connection-test".into(),
+                    connection_name: "Test".into(),
+                    connection_revision: "revision-test".into(),
+                    transport: TransportSecurity::HttpCleartext,
+                },
+                "Test".into(),
+                "s3://bucket/".into(),
+                Arc::new(client),
+                RemoteRecognition::default(),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn slow_listing_does_not_block_current_or_remove() {
+        let endpoint = BlockedEndpoint::new(None, 200, OBJECT_PAGE);
+        let process = Arc::new(crate::ProcessWorkbenchRuntime::default());
+        let workbench = Arc::new(process.create_workbench("slow").unwrap());
+        let root = bind_test_remote(
+            workbench.workspace(),
+            S3DiscoveryClient::for_test(endpoint.url.clone(), Some("bucket"), ""),
+        );
+        let listing_workbench = Arc::clone(&workbench);
+        let root_id = root.root_id.clone();
+        let listing = std::thread::spawn(move || {
+            listing_workbench
+                .workspace()
+                .list(&root_id, None, None, None)
+        });
+        endpoint
+            .request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let (returned, result) = mpsc::channel();
+        let action_workbench = Arc::clone(&workbench);
+        let action = std::thread::spawn(move || {
+            let peer = process.create_workbench("peer").unwrap();
+            assert!(peer.workspace().current().unwrap().is_none());
+            let current = action_workbench.workspace().current().unwrap();
+            let removed = action_workbench.workspace().remove(&root.root_id).unwrap();
+            returned.send((current, removed)).unwrap();
+        });
+        let responsive = result.recv_timeout(Duration::from_secs(1));
+        endpoint.release.send(()).unwrap();
+        let listing_result = listing.join().unwrap();
+        assert_eq!(endpoint.finish(), 1);
+        action.join().unwrap();
+        assert!(responsive.is_ok(), "current/remove waited for listing I/O");
+        assert!(responsive.unwrap().1);
+        assert!(listing_result.is_err(), "removed Root admitted a late page");
+        assert!(workbench.workspace().current().unwrap().is_none());
+    }
+
+    fn leased_client(
+        endpoint: url::Url,
+    ) -> (
+        tempfile::TempDir,
+        crate::connection_registry::ConnectionAuthority,
+        S3DiscoveryClient,
+    ) {
+        use crate::application_settings::{
+            Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
+        };
+        use crate::connection_registry::{
+            AccessIntent, ConnectionAuthority, ConnectionChangeIntent, CredentialSourceIntent,
+            RegistryDerivedTarget,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let SettingsStartup::FirstRun(settings) = NativeSettings::open(directory.path()).unwrap()
+        else {
+            panic!("expected empty settings");
+        };
+        let mut authority = ConnectionAuthority::new(settings);
+        authority
+            .apply(ConnectionChangeIntent::CreateConnection {
+                expected_document_revision: 0,
+                display_name: "Test".into(),
+                presentation_order: 0,
+                endpoint: ConnectionEndpoint::Custom {
+                    base_url: endpoint.to_string(),
+                    signing_region: "us-east-1".into(),
+                    default_bucket_region: "us-east-1".into(),
+                },
+                addressing: Addressing::PathStyle,
+                transport: TransportSecurity::HttpCleartext,
+                credential_source: CredentialSourceIntent::Anonymous,
+            })
+            .unwrap();
+        let connection = authority.snapshot().connections.remove(0);
+        authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: connection.connection_id.clone(),
+                display_name: "Test".into(),
+                bucket: "bucket".into(),
+                prefix: String::new(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap();
+        let mount_id = authority.snapshot().mounted_roots.remove(0).mount_id;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let lease = runtime
+            .block_on(authority.acquire(AccessIntent {
+                connection_id: connection.connection_id,
+                connection_revision: connection.connection_revision,
+                target: RegistryDerivedTarget::MountedRoot { mount_id },
+            }))
+            .unwrap();
+        (
+            directory,
+            authority,
+            S3DiscoveryClient::from_access_lease(Arc::new(lease)).unwrap(),
+        )
+    }
+
+    #[test]
+    fn revoked_listing_does_not_publish_entries_or_cache() {
+        let endpoint = BlockedEndpoint::new(None, 200, OBJECT_PAGE);
+        let (_settings, mut authority, client) = leased_client(endpoint.url.clone());
+        let registry = Arc::new(SelectedWorkspaceRegistry::default());
+        let root = bind_test_remote(&registry, client);
+        let listing_registry = Arc::clone(&registry);
+        let listing =
+            std::thread::spawn(move || listing_registry.list(&root.root_id, None, None, None));
+        endpoint
+            .request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        authority.reset_settings(2).unwrap();
+        endpoint.release.send(()).unwrap();
+        let outcome = listing.join().unwrap();
+        assert_eq!(endpoint.finish(), 1);
+        let state = registry.root.lock().unwrap();
+        let root = state.as_ref().unwrap();
+        assert!(
+            root.entries.is_empty(),
+            "revoked response populated entries"
+        );
+        assert!(root.cursors.is_empty());
+        assert!(root.listed_directories.is_empty());
+        assert!(!root.root_listed);
+        assert_eq!(
+            outcome.unwrap_err().code,
+            SelectedHostErrorCode::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn remove_stops_retries_and_holds_the_slot_until_drain() {
+        let endpoint = BlockedEndpoint::new(None, 503, "");
+        let registry = Arc::new(SelectedWorkspaceRegistry::default());
+        let root = bind_test_remote(
+            &registry,
+            S3DiscoveryClient::for_test(endpoint.url.clone(), Some("bucket"), ""),
+        );
+        let listing_registry = Arc::clone(&registry);
+        let listing =
+            std::thread::spawn(move || listing_registry.list(&root.root_id, None, None, None));
+        endpoint
+            .request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let old_root = registry.current().unwrap().unwrap();
+        registry.remove(&old_root.root_id).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("new.test"), b"new").unwrap();
+        let rebound = registry
+            .bind_local(directory.path().to_owned(), &Recognizer)
+            .unwrap();
+        assert_ne!(rebound.root_id, old_root.root_id);
+        let next_registry = Arc::clone(&registry);
+        let next_id = rebound.root_id.clone();
+        let (sent, queued_result) = mpsc::channel();
+        let next_listing = std::thread::spawn(move || {
+            sent.send(next_registry.list(&next_id, None, None, None))
+                .unwrap();
+        });
+        assert!(
+            queued_result
+                .recv_timeout(Duration::from_millis(100))
+                .is_err(),
+            "replacement dispatched before drain"
+        );
+        assert!(
+            registry.operation.lock().unwrap().is_some(),
+            "stop released undrained work"
+        );
+        endpoint.release.send(()).unwrap();
+        let outcome = listing.join().unwrap();
+        assert_eq!(endpoint.finish(), 1, "stop dispatched another HTTP attempt");
+        assert_eq!(
+            outcome.unwrap_err().code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        let page = queued_result
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        next_listing.join().unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].name, "new.test");
+        assert_eq!(page.generation, 1);
+    }
+
+    #[test]
+    fn revoked_refresh_preserves_the_committed_page_and_cursor() {
+        const FIRST: &str = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken><Contents><Key>old.parquet</Key></Contents></ListBucketResult>";
+        let endpoint = BlockedEndpoint::new(Some(FIRST), 200, OBJECT_PAGE);
+        let (_settings, mut authority, client) = leased_client(endpoint.url.clone());
+        let registry = Arc::new(SelectedWorkspaceRegistry::default());
+        let root = bind_test_remote(&registry, client);
+        let first = registry.list(&root.root_id, None, None, None).unwrap();
+        let cursor = parse_cursor_sequence(first.next_cursor.as_ref().unwrap()).unwrap();
+        let listing_registry = Arc::clone(&registry);
+        let listing =
+            std::thread::spawn(move || listing_registry.list(&root.root_id, None, None, None));
+        endpoint
+            .request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        authority.reset_settings(2).unwrap();
+        endpoint.release.send(()).unwrap();
+        let outcome = listing.join().unwrap();
+        assert_eq!(endpoint.finish(), 2);
+        assert_eq!(
+            outcome.unwrap_err().code,
+            SelectedHostErrorCode::PermissionDenied
+        );
+        let state = registry.root.lock().unwrap();
+        let root = state.as_ref().unwrap();
+        assert_eq!(root.entries.len(), 1);
+        assert_eq!(root.entries.values().next().unwrap().entry, first.items[0]);
+        assert_eq!(root.generation, first.generation);
+        assert_eq!(root.cursors.len(), 1);
+        assert!(root.cursors.contains_key(&cursor));
+        assert_eq!(root.listed_directories, BTreeSet::from([None]));
+    }
+
+    #[test]
+    fn local_scan_observes_stop_before_advancing_the_iterator() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("item.test"), b"data").unwrap();
+        let registry = SelectedWorkspaceRegistry::default();
+        let root = registry
+            .bind_local(directory.path().to_owned(), &Recognizer)
+            .unwrap();
+        let operation = registry.reserve_operation(&root.root_id, None).unwrap();
+        let path = directory.path().canonicalize().unwrap();
+        let mut continuation = LocalDirectoryContinuation {
+            entries: fs::read_dir(&path).unwrap(),
+            root_path: path.clone(),
+            directory_path: path,
+            parent_relative: PathBuf::new(),
+            pending: None,
+            inspected: 0,
+            retained: 0,
+        };
+        registry.remove(&root.root_id).unwrap();
+        assert!(scan_local_directory_page(&mut continuation, 100, &operation).is_err());
+        assert_eq!(continuation.inspected, 0);
+        assert_eq!(continuation.retained, 0);
+    }
+
+    #[test]
+    fn connection_access_edit_does_not_revoke_an_issued_listing() {
+        use crate::application_settings::ConnectionEndpoint;
+        use crate::connection_registry::{ConnectionChangeIntent, CredentialChangeIntent};
+        let endpoint = BlockedEndpoint::new(None, 200, OBJECT_PAGE);
+        let (_settings, mut authority, client) = leased_client(endpoint.url.clone());
+        let registry = Arc::new(SelectedWorkspaceRegistry::default());
+        let root = bind_test_remote(&registry, client);
+        let listing_registry = Arc::clone(&registry);
+        let listing =
+            std::thread::spawn(move || listing_registry.list(&root.root_id, None, None, None));
+        endpoint
+            .request
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let old = authority.snapshot().connections.remove(0);
+        let access = old.access.s3().unwrap();
+        authority
+            .apply(ConnectionChangeIntent::ReplaceConnectionAccess {
+                expected_document_revision: 2,
+                connection_id: old.connection_id,
+                expected_connection_revision: old.connection_revision.clone(),
+                endpoint: ConnectionEndpoint::Custom {
+                    base_url: "http://127.0.0.1:1".into(),
+                    signing_region: "us-east-1".into(),
+                    default_bucket_region: "us-east-1".into(),
+                },
+                addressing: access.addressing,
+                transport: access.transport,
+                credential: CredentialChangeIntent::KeepCurrent,
+            })
+            .unwrap();
+        assert_ne!(
+            authority.snapshot().connections[0].connection_revision,
+            old.connection_revision
+        );
+        endpoint.release.send(()).unwrap();
+        let page = listing.join().unwrap().unwrap();
+        assert_eq!(endpoint.finish(), 1);
+        assert_eq!(page.items[0].name, "part.parquet");
+    }
 
     #[test]
     fn remote_recognition_uses_declared_extensions_without_probing() {

@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Move Workspace Root listing, recognition and source validation outside state
+  locks; keep Root snapshots and other Windows responsive during slow discovery.
+  Closing/rebinding a Root or retiring its Window stops new attempts while issued
+  work drains, and S3 completion admission rejects revoked late pages before
+  updating entries/cursors. Native slow-S3 acceptance remains separate.
+
 - Align the HDFS discovery, recovery and Stage E contracts with the storage
   browser: Java signed-byte child order, location-free browsing within the
   unchanged Discovery and aggregate ceilings, special listing results, the

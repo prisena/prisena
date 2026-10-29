@@ -271,6 +271,7 @@ pub struct S3DiscoveryClient {
     bucket: Option<String>,
     prefix: String,
     authorize: Box<dyn Fn() -> Result<(), AccessLeaseError> + Send + Sync>,
+    complete: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl std::fmt::Debug for S3DiscoveryClient {
@@ -363,7 +364,11 @@ impl S3DiscoveryClient {
             connection_revision: material.connection_revision.clone(),
             bucket: None,
             prefix: String::new(),
-            authorize: Box::new(move || lease.authorize_request()),
+            authorize: {
+                let lease = std::sync::Arc::clone(&lease);
+                Box::new(move || lease.authorize_request())
+            },
+            complete: Box::new(move || lease.admit_completion()),
         })
     }
 
@@ -397,7 +402,11 @@ impl S3DiscoveryClient {
             connection_revision: material.connection_revision.clone(),
             bucket: Some(material.bucket.clone()),
             prefix,
-            authorize: Box::new(move || lease.authorize_request()),
+            authorize: {
+                let lease = std::sync::Arc::clone(&lease);
+                Box::new(move || lease.authorize_request())
+            },
+            complete: Box::new(move || lease.admit_completion()),
         })
     }
 
@@ -422,11 +431,18 @@ impl S3DiscoveryClient {
             bucket: bucket.map(str::to_owned),
             prefix: prefix.to_owned(),
             authorize: Box::new(|| Ok(())),
+            complete: Box::new(|| true),
         }
     }
 
     pub fn connection_revision(&self) -> &str {
         &self.connection_revision
+    }
+
+    /// Completion rejects revocation, not expiry of an already dispatched
+    /// request. The Root must repeat this check under its commit lock.
+    pub(crate) fn admit_completion(&self) -> bool {
+        (self.complete)()
     }
 
     /// The mounted prefix this client is contained to, with no leading slash
@@ -629,6 +645,17 @@ impl S3DiscoveryClient {
         page_size: usize,
         continuation_token: Option<&str>,
     ) -> Result<RemoteDirectoryPage, RemoteDiscoveryError> {
+        self.list_directory_until_stopped(relative_prefix, page_size, continuation_token, &|| false)
+            .await
+    }
+
+    pub(crate) async fn list_directory_until_stopped(
+        &self,
+        relative_prefix: &str,
+        page_size: usize,
+        continuation_token: Option<&str>,
+        stopped: &(dyn Fn() -> bool + Sync),
+    ) -> Result<RemoteDirectoryPage, RemoteDiscoveryError> {
         let bucket = self.mounted_bucket()?;
         if !(1..=MAX_DIRECTORY_PAGE_SIZE).contains(&page_size)
             || continuation_token
@@ -653,7 +680,7 @@ impl S3DiscoveryClient {
                 query.append_pair("continuation-token", token);
             }
         }
-        let body = match self.get(url, &mut summary).await {
+        let body = match self.get_until_stopped(url, &mut summary, stopped).await {
             Ok(body) => body,
             Err(error) => return Err(self.fail(error, summary)),
         };
@@ -764,7 +791,18 @@ impl S3DiscoveryClient {
         url: Url,
         summary: &mut RemoteReadSummary,
     ) -> Result<Vec<u8>, RemoteDiscoveryError> {
-        let response = self.dispatch(http::Method::GET, url, summary).await?;
+        self.get_until_stopped(url, summary, &|| false).await
+    }
+
+    async fn get_until_stopped(
+        &self,
+        url: Url,
+        summary: &mut RemoteReadSummary,
+        stopped: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Vec<u8>, RemoteDiscoveryError> {
+        let response = self
+            .dispatch(http::Method::GET, url, summary, stopped)
+            .await?;
         match response.status {
             200 => Ok(response.body),
             401 | 403 => Err(RemoteDiscoveryError::new(
@@ -784,7 +822,8 @@ impl S3DiscoveryClient {
         url: Url,
         summary: &mut RemoteReadSummary,
     ) -> Result<DispatchedResponse, RemoteDiscoveryError> {
-        self.dispatch(http::Method::HEAD, url, summary).await
+        self.dispatch(http::Method::HEAD, url, summary, &|| false)
+            .await
     }
 
     /// One logical request, at most `REQUEST_ATTEMPTS` HTTP attempts. Only a
@@ -794,10 +833,16 @@ impl S3DiscoveryClient {
         method: http::Method,
         url: Url,
         summary: &mut RemoteReadSummary,
+        stopped: &(dyn Fn() -> bool + Sync),
     ) -> Result<DispatchedResponse, RemoteDiscoveryError> {
         summary.logical_requests += 1;
         let mut attempt = 0;
         loop {
+            if stopped() {
+                return Err(RemoteDiscoveryError::new(
+                    RemoteDiscoveryErrorCode::OperationExpired,
+                ));
+            }
             (self.authorize)().map_err(map_lease_error)?;
             attempt += 1;
             summary.http_attempts += 1;
