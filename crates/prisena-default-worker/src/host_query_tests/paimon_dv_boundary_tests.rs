@@ -282,7 +282,8 @@ fn private_dv_null_declarations_and_frame_limit_preserve_metadata_but_refuse_rea
         let (hosted, ledger) = private_hosted(&observed, None);
         let (session, opened) = open(&hosted, &source, "dv-boundary-metadata-only").unwrap();
         assert!(opened.overview.query_columns.is_empty());
-        let warning = format!("No row source is admitted for this table: {axis}.");
+        let warning =
+            format!("Preview and Query are unavailable: not supported for this table ({axis}).");
         assert!(opened.overview.warnings.contains(&warning));
         assert_eq!(hosted.workbench.ownership_snapshot().sessions, 1);
         zero(&ledger);

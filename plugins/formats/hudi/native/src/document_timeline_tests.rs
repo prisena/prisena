@@ -47,7 +47,7 @@ fn overview() -> DocumentOverviewV1 {
         source_revision: "hudi-metadata-sha256:unit".into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![crate::ACTIVE_WARNING.into()],
+        warnings: vec![crate::ACTIVE_ONLY.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
         query_catalog: None,

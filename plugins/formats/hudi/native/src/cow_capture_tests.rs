@@ -171,7 +171,7 @@ fn inline_empty_recipe_projection_is_valid_paid_and_keeps_rows_unqualified() {
         source_revision: "hudi-cow-recipe-sha256:unit-projection".into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![crate::COW_WARNING.into()],
+        warnings: vec![crate::FROZEN.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
         query_catalog: None,

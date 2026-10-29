@@ -65,9 +65,13 @@ pub(super) struct BoundSources {
 pub(super) enum RowSources {
     NotRequested,
     Unadmitted {
-        _reason: DeltaSourceCandidateRefusal,
+        reason: DeltaSourceCandidateRefusal,
     },
-    NativeUnadmitted(&'static str),
+    /// The row reader's checks refused the held layout; its internal reason
+    /// is kept here, not stated.
+    NativeUnadmitted {
+        _profile: &'static str,
+    },
     Bound(BoundSources),
 }
 
@@ -168,15 +172,37 @@ impl RowSources {
     pub fn admitted(&self) -> bool {
         matches!(self, Self::Bound(_))
     }
+    /// Why Preview and Query are unavailable, as a sentence without its full
+    /// stop: the landing page's Rows card states it, the Open's first caveat
+    /// repeats it, and a refused read names it (ASCII, at most 96 bytes).
+    /// The row reader's own profile reason stays out: it names its internal
+    /// checks, not the table.
     pub fn refusal(&self) -> Option<&'static str> {
-        match self {
-            Self::Bound(_) => None,
-            Self::NotRequested => Some("This factory has no row-source policy."),
-            Self::Unadmitted { .. } => {
-                Some("The retained source is outside the bounded local Delta row profile.")
+        use DeltaSourceCandidateRefusal as R;
+        Some(match self {
+            Self::Bound(_) => return None,
+            Self::NotRequested => "This Worker reads no Delta rows",
+            Self::Unadmitted { reason } => match reason {
+                R::Protocol => "The table's protocol needs unsupported reader or writer features",
+                R::Format => "The data files are not plain Parquet",
+                R::Schema => {
+                    "The schema has a nested column, column metadata or an unsupported type"
+                }
+                R::ColumnMapping => "The table's column mapping is not supported",
+                R::Configuration => "A table property is not supported",
+                R::Partitions => {
+                    "A partition column or a file's partition values are not supported"
+                }
+                R::DeletionVector => "A data file has an unsupported deletion vector",
+                R::RowTracking => "The table uses row tracking",
+                R::Clustering => "The table uses clustering",
+                R::ChangeData => "The log holds Change Data Feed actions",
+                R::DomainMetadata => "The table declares a Delta system domain",
+            },
+            Self::NativeUnadmitted { .. } => {
+                "The row reader does not support this table's log or file layout"
             }
-            Self::NativeUnadmitted(reason) => Some(reason),
-        }
+        })
     }
     /// Already committed original-capture contribution; final semantic payment
     /// subtracts this same independently measured extent, avoiding double charge.
@@ -315,5 +341,41 @@ mod tests {
         assert_eq!(capture.progress().reserved_retained_bytes, 0);
         assert_eq!(capture.progress().retained_bytes, 0);
         capture.seal(RetainedAudit::default()).unwrap();
+    }
+
+    #[test]
+    fn every_refusal_is_a_plain_reason_a_failure_can_name() {
+        use prisena_delta::DeltaSourceCandidateRefusal as R;
+        let refused = [
+            R::Protocol,
+            R::Format,
+            R::Schema,
+            R::ColumnMapping,
+            R::Configuration,
+            R::Partitions,
+            R::DeletionVector,
+            R::RowTracking,
+            R::Clustering,
+            R::ChangeData,
+            R::DomainMetadata,
+        ]
+        .map(|reason| RowSources::Unadmitted { reason })
+        .into_iter()
+        .chain([
+            RowSources::NotRequested,
+            RowSources::NativeUnadmitted {
+                _profile: "original finite constructor source/Layout profile",
+            },
+        ]);
+        let mut reasons = std::collections::BTreeSet::new();
+        for rows in refused {
+            let reason = rows.refusal().unwrap();
+            // A refused read names it as its failure's subject, which keeps
+            // only ASCII of at most 96 bytes; a sentence without its stop.
+            assert!(reason.is_ascii() && reason.len() <= 96, "{reason}");
+            assert!(!reason.ends_with('.') && reason.starts_with(char::is_uppercase));
+            assert!(!reason.contains("profile"), "{reason}");
+            assert!(reasons.insert(reason), "{reason} names one refusal");
+        }
     }
 }

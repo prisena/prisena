@@ -70,13 +70,12 @@ fn recipe(open: &OpenDocumentResultV1, instant: &str, path: &str) {
         fact(page(open, "overview"), "Snapshot"),
         Value::Absent { .. }
     ));
-    assert!(
-        open.overview
-            .warnings
-            .iter()
-            .any(|w| w.contains("Frozen v6 COW")
-                && w.contains("Open does not read Parquet rows")
-                && w.contains("Preview and Query validate independently"))
+    assert_eq!(
+        open.overview.warnings,
+        [
+            "Frozen at the captured instant; later commits need a new Open.",
+            "Preview and Query check the schema and data files when they read, and refuse what they do not support.",
+        ]
     );
 }
 #[test]
@@ -102,8 +101,9 @@ fn actual_factory_missing_or_wrong_kind_archive_keeps_raw_without_a_poisoned_att
                 .source_revision
                 .starts_with("hudi-metadata-sha256:")
         );
+        // The Rows card says why the recipe offers no rows (D19).
         assert!(matches!(
-            fact(page(&captured, "overview"), "Frozen COW recipe"),
+            fact(page(&captured, "overview"), "Preview and Query"),
             Value::Absent { .. }
         ));
         assert!(!captured.document.pages.iter().any(|p| p.id == "cow-recipe"));
@@ -132,7 +132,7 @@ fn actual_factory_unsupported_action_and_missing_current_stay_labelled_raw_not_e
     std::fs::write(s.root.join(".hoodie/2.rollback"), b"{}").unwrap();
     let (id, captured) = open(&h, &s, "cow-unsupported");
     assert!(
-        matches!(fact(page(&captured,"overview"),"Frozen COW recipe"),Value::Absent{reason,..}if reason.contains("rollback"))
+        matches!(fact(page(&captured,"overview"),"Preview and Query"),Value::Absent{reason,..}if reason.contains("rollback"))
     );
     release(&h, &id);
     std::fs::remove_file(s.root.join(".hoodie/2.rollback")).unwrap();

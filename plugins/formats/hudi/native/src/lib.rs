@@ -23,6 +23,7 @@ use prisena_hudi::{
     PropertiesLimits, inspect_properties, properties_storage_quote,
 };
 use prisena_model::document::DocumentOverviewV1;
+use prisena_plugin_sdk::document_support::withheld_caveat;
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -91,10 +92,77 @@ fn table_input_limits() -> TableInputLimits {
 }
 
 const PROPERTIES_MEMBER: &str = ".hoodie/hoodie.properties";
-const ACTIVE_WARNING: &str = "Active metadata only: the exact captured properties, complete bounded active namespace and selected raw instant payloads are inspection evidence. Filename and property values are declarations. Payload semantics, archived history, schemas, file groups, file slices, data and log files are not admitted. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. No declaration grants source authority.";
-const COW_WARNING: &str = "Frozen v6 COW base-member recipe: complete bounded discovery and the empty required archive namespace were observed; selected base files are held as Required members for the captured completed instant. Open does not read Parquet rows. Preview and Query validate independently against the latest captured schema and checked physical subset; unsupported profiles refuse. Later ordinary commits do not advance this recipe; required source changes fail verification.";
-const MOR_WARNING: &str = "Frozen MOR candidate members only: Open observed the complete bounded namespace and empty Required archive, and holds actual base/log members with observed witnesses. Open admits no merged Snapshot or row count. Preview and Query separately validate the finite legacy overwrite profile, complete log framing, writer/physical schemas and stored identities before the complete merge; unsupported or failed admission refuses the operation without base-only fallback.";
-const WARNING: &str = "Properties only: the exact captured .hoodie/hoodie.properties member is inspected. Checksums and table validity are not verified. Timeline, schemas, file groups, file slices, data and log files are not read. No Snapshot, active-file inventory or row counts are established; Preview and Query are not admitted. Property values are declarations and grant no source authority.";
+/// The lead of the caveat that says why rows are withheld (D19).
+const WITHHELD: &str = "Preview and Query are unavailable";
+/// The Open's caveats, one plain sentence each (D19), by what it captured.
+pub(crate) const FROZEN: &str = "Frozen at the captured instant; later commits need a new Open.";
+const CHECKED_ON_READ: &str = "Preview and Query check the schema and data files when they read, and refuse what they do not support.";
+const MERGED_ON_READ: &str = "Preview and Query merge base and log files when they read, and refuse a table they cannot merge completely.";
+pub(crate) const PROPERTIES_ONLY: &str = "Only hoodie.properties was read.";
+pub(crate) const ACTIVE_ONLY: &str = "Only the properties and the active timeline were read.";
+
+/// Why the landing page offers no rows, as a sentence without its full stop:
+/// the Rows card states it and the Open's first caveat repeats it. None when
+/// the captured recipe or candidate offers them.
+fn withheld(
+    timeline: &timeline_capture::ActiveTimeline,
+    cow: &cow_capture::CowScope,
+    mor: Option<&cow_capture::mor::FrozenMorCandidate>,
+) -> Option<&'static str> {
+    match (mor, cow, timeline.scope) {
+        (Some(candidate), ..) => candidate
+            .origins
+            .is_empty()
+            .then_some("No captured file group holds a base file"),
+        (None, cow_capture::CowScope::Frozen(recipe), _) => recipe
+            .selected_members
+            .is_empty()
+            .then_some("The captured instant holds no base files"),
+        (None, _, timeline_capture::Scope::PropertiesOnly(reason)) => Some(reason),
+        (None, cow_capture::CowScope::MetadataOnly { reason, .. }, _) => Some(reason),
+    }
+}
+
+/// What an Open captured, as its caveats name it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Captured {
+    Properties,
+    ActiveTimeline,
+    CowRecipe,
+    MorCandidate,
+}
+impl Captured {
+    fn of(
+        timeline: &timeline_capture::ActiveTimeline,
+        cow: &cow_capture::CowScope,
+        mor: bool,
+    ) -> Self {
+        match (mor, cow, timeline.scope) {
+            (true, ..) => Self::MorCandidate,
+            (false, cow_capture::CowScope::Frozen(_), _) => Self::CowRecipe,
+            (false, _, timeline_capture::Scope::PropertiesOnly(_)) => Self::Properties,
+            _ => Self::ActiveTimeline,
+        }
+    }
+}
+
+/// What the Open could not settle: why rows are withheld first, when they
+/// are, then what it captured and what a read still checks.
+fn caveats(withheld: Option<&str>, captured: Captured) -> Vec<String> {
+    let offered = withheld.is_none();
+    let standing: &[&str] = match captured {
+        Captured::MorCandidate if offered => &[FROZEN, MERGED_ON_READ],
+        Captured::CowRecipe if offered => &[FROZEN, CHECKED_ON_READ],
+        Captured::MorCandidate | Captured::CowRecipe => &[FROZEN],
+        Captured::Properties => &[PROPERTIES_ONLY],
+        Captured::ActiveTimeline => &[ACTIVE_ONLY],
+    };
+    withheld
+        .map(|reason| withheld_caveat(WITHHELD, reason))
+        .into_iter()
+        .chain(standing.iter().map(|caveat| (*caveat).to_owned()))
+        .collect()
+}
 
 pub(crate) struct HudiAdapter {
     #[cfg(test)]
@@ -659,6 +727,11 @@ impl HudiFunctions for HudiAdapter {
         let source_reference = authority.source_reference().to_owned();
         let retained_revision = source_revision.clone();
         let id = format!("session-{}", job.job_id);
+        let rows_withheld = withheld(
+            &timeline,
+            &captured_sources.cow,
+            captured_sources.mor.as_ref(),
+        );
         let mut overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
@@ -669,15 +742,14 @@ impl HudiFunctions for HudiAdapter {
             source_revision,
             file_size: None,
             modified_at: None,
-            warnings: vec![
-                match (&captured_sources.mor, &captured_sources.cow, timeline.scope) {
-                    (Some(_), _, _) => MOR_WARNING,
-                    (_, cow_capture::CowScope::Frozen(_), _) => COW_WARNING,
-                    (_, _, timeline_capture::Scope::PropertiesOnly(_)) => WARNING,
-                    _ => ACTIVE_WARNING,
-                }
-                .into(),
-            ],
+            warnings: caveats(
+                rows_withheld,
+                Captured::of(
+                    &timeline,
+                    &captured_sources.cow,
+                    captured_sources.mor.is_some(),
+                ),
+            ),
             query_columns: Vec::new(),
             query_tables: Vec::new(),
             query_catalog: None,
@@ -805,15 +877,8 @@ impl HudiFunctions for HudiAdapter {
                 )?,
                 _ => Vec::new(),
             },
-            caveat: match (&captured_sources.mor, &captured_sources.cow, timeline.scope) {
-                (Some(_), _, _) | (_, cow_capture::CowScope::Frozen(_), _) => {
-                    "Frozen at the captured instant; later commits need a new Open."
-                }
-                (_, _, timeline_capture::Scope::PropertiesOnly(_)) => {
-                    "Only hoodie.properties was read."
-                }
-                _ => "Only the active timeline was read; no snapshot is admitted.",
-            },
+            title: &overview.source_name,
+            withheld: rows_withheld,
         };
         document::finish_landing(&mut document, &inspection, &landing)?;
         // A row-admitted Query registers the retained capture as SQL tables

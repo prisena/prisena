@@ -179,10 +179,6 @@ fn payload_page(
                 "Total captured member bytes",
                 Value::bytes(bytes.len() as u64),
             ),
-            KeyValueRow::new(
-                "Payload interpretation",
-                Value::absent("raw metadata; no payload/schema/snapshot admission"),
-            ),
         ],
     )];
     let mut browse = Vec::with_capacity(2);
@@ -249,13 +245,8 @@ pub(crate) fn append<'a>(
     mut check: impl FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<(), AdapterFailure> {
     check()?;
-    if let Scope::PropertiesOnly(reason) = timeline.scope {
-        if let Some(overview) = document.pages.first_mut() {
-            overview.blocks.push(properties_facts(
-                "Active timeline coverage",
-                vec![KeyValueRow::new("Active namespace", Value::absent(reason))],
-            ));
-        }
+    // An uncaptured timeline's reason is the landing page's Rows card (D19).
+    if let Scope::PropertiesOnly(_) = timeline.scope {
         return Ok(());
     }
     document.title = "Hudi active metadata".into();
@@ -280,14 +271,9 @@ pub(crate) fn append<'a>(
             if let Block::KeyValues { rows, .. } = block {
                 for row in rows {
                     if row.label == "Snapshot" {
-                        row.value = Value::absent(
-                            "transitions, archived history and file slices have not been admitted",
-                        );
+                        row.value = Value::absent("Not captured from the active timeline alone");
                     }
                 }
-            }
-            if let Block::Warnings { items, .. } = block {
-                *items = vec![crate::ACTIVE_WARNING.into()];
             }
         }
         overview.blocks.push(facts(
@@ -328,12 +314,6 @@ pub(crate) fn append<'a>(
                 KeyValueRow::new(
                     "Captured payload bytes",
                     Value::bytes(timeline.payload_bytes as u64),
-                ),
-                KeyValueRow::new(
-                    "Snapshot",
-                    Value::absent(
-                        "transitions, archived history and file slices have not been admitted",
-                    ),
                 ),
             ],
         )];

@@ -449,7 +449,24 @@ fn delta_normal_unsupported_and_over_add_cap_keep_metadata_without_data_authorit
             .flat_map(|p| &p.blocks)
             .any(|b| matches!(b, Block::Rows { .. }))
     );
-    assert!(document.overview.warnings.len() > 1);
+    // The refusal leads the Open's caveats, which the landing page states as
+    // the Open Attempt's, and its Rows card says why (D19).
+    let [withheld, frozen] = document.overview.warnings.as_slice() else {
+        panic!("two caveats: {:?}", document.overview.warnings)
+    };
+    assert!(withheld.starts_with("Preview and Query are unavailable: "));
+    assert!(
+        frozen.starts_with("Frozen at Version ")
+            && frozen.ends_with("; later commits need a new Open.")
+    );
+    let landing = &document.document.pages[0];
+    assert!(landing.blocks.iter().any(|b| matches!(b,
+        Block::Warnings { items, scope, .. }
+            if *items == document.overview.warnings && scope.as_deref() == Some("Open Attempt"))));
+    assert!(landing.blocks.iter().any(|b| matches!(b,
+        Block::KeyValues { title: Some(title), rows, .. }
+            if title == "Rows" && rows.iter().any(|row| row.label == "Preview and Query"
+                && matches!(row.value, prisena_model::document::Value::Absent { .. })))));
     assert_eq!(
         super::row_source_tests::source_descriptor_count::<64>(&root.join("part.parquet")),
         0

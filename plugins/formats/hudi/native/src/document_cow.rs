@@ -44,40 +44,25 @@ pub(crate) fn append(
     mut check: impl FnMut() -> Result<(), AdapterFailure>,
 ) -> Result<(), AdapterFailure> {
     check()?;
-    let recipe = match scope {
-        CowScope::MetadataOnly { reason, .. } => {
-            if let Some(overview) = document.pages.first_mut() {
-                overview.blocks.push(properties_facts(
-                    "COW recipe coverage",
-                    vec![KeyValueRow::new(
-                        "Frozen COW recipe",
-                        Value::absent(*reason),
-                    )],
-                ));
-            }
-            return Ok(());
-        }
-        CowScope::Frozen(recipe) => recipe,
+    // A metadata-only scope's reason is the landing page's Rows card (D19).
+    let CowScope::Frozen(recipe) = scope else {
+        return Ok(());
     };
     // Only a nonempty recipe has snapshot rows to read; an empty one refuses.
     let offers_rows = !recipe.selected_members.is_empty();
     if let Some(overview) = document.pages.first_mut() {
         for block in &mut overview.blocks {
-            match block {
-                Block::KeyValues { rows, .. } => {
-                    for row in rows {
-                        if row.label == "Evidence scope" {
-                            set_evidence_scope(row, "Frozen COW base-member recipe", offers_rows);
-                        }
-                        if row.label == "Snapshot" {
-                            row.value = Value::absent(
-                                "Open retained the base-member recipe; row operations validate schema and physical values separately",
-                            );
-                        }
+            if let Block::KeyValues { rows, .. } = block {
+                for row in rows {
+                    if row.label == "Evidence scope" {
+                        set_evidence_scope(row, "Frozen COW base-member recipe", offers_rows);
+                    }
+                    if row.label == "Snapshot" {
+                        row.value = Value::absent(
+                            "Open retained the base-member recipe; row operations validate schema and physical values separately",
+                        );
                     }
                 }
-                Block::Warnings { items, .. } => *items = vec![crate::COW_WARNING.into()],
-                _ => {}
             }
         }
         overview.blocks.push(facts(

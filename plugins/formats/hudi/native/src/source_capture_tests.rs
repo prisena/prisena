@@ -267,7 +267,7 @@ fn mor_document_keeps_candidate_evidence_and_offers_separate_rows_without_invent
         source_revision: "hudi-mor-candidate-sha256:unit".into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![crate::MOR_WARNING.into()],
+        warnings: vec![crate::FROZEN.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
         query_catalog: None,
@@ -307,7 +307,8 @@ fn mor_document_keeps_candidate_evidence_and_offers_separate_rows_without_invent
             )
         )));
         assert!(document.pages[0].blocks.iter().any(|b| matches!(b,
-            prisena_model::document::Block::Warnings { items, .. } if items == &vec![crate::MOR_WARNING.to_owned()]
+            prisena_model::document::Block::Warnings { items, scope, .. }
+                if items == &overview.warnings && scope.as_deref() == Some("Open Attempt")
         )));
     }
 }

@@ -235,31 +235,75 @@ pub(super) struct Completed {
 /// Source-free projection of genuine retained row admission. Query hints are
 /// presentation only and cannot authorize a Rows action. Native Arrow schema
 /// is checked again after the funded bind, before the collector allocates.
+/// The reads a landing page withholds and why (D19).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Withheld {
+    /// No row source is admitted, so Preview and Query are both unavailable;
+    /// the refusal's subject, such as "table options".
+    Rows(&'static str),
+    /// The source is admitted for Query, but Preview's column profile
+    /// refuses it; why, as a sentence without its full stop.
+    Preview(&'static str),
+}
+impl Withheld {
+    /// The reads, as the landing page's Rows card names them.
+    pub fn reads(self) -> &'static str {
+        match self {
+            Self::Rows(_) => "Preview and Query",
+            Self::Preview(_) => "Preview",
+        }
+    }
+    /// Why, as the Rows card states it: a sentence without its full stop.
+    pub fn reason(self) -> String {
+        match self {
+            Self::Rows(subject) => format!("Not supported for this table ({subject})"),
+            Self::Preview(reason) => reason.to_owned(),
+        }
+    }
+    /// The Open's first caveat.
+    pub fn caveat(self) -> String {
+        let lead = match self {
+            Self::Rows(_) => "Preview and Query are unavailable",
+            Self::Preview(_) => "Preview is unavailable",
+        };
+        prisena_plugin_sdk::document_support::withheld_caveat(lead, &self.reason())
+    }
+}
+/// Whether the landing page offers rows, or which reads it withholds and why.
+pub(super) fn withheld(
+    rows: &super::append_sources::RowAdmission,
+    inspection: &super::input::Inspection,
+) -> Result<(), Withheld> {
+    if let super::append_sources::RowAdmission::MetadataOnly(reason) = rows {
+        return Err(Withheld::Rows(super::row_refusal_subject(*reason)));
+    }
+    availability(rows, inspection).map_err(Withheld::Preview)
+}
+/// Whether Preview's column profile admits the row source; why not, as a
+/// sentence without its full stop.
 pub(super) fn availability(
     rows: &super::append_sources::RowAdmission,
     inspection: &super::input::Inspection,
 ) -> Result<(), &'static str> {
-    let bindings = rows
-        .bindings()
-        .ok_or("This table profile has no admitted row source.")?;
+    let bindings = rows.bindings().ok_or("No row source is admitted")?;
     // Match the existing physical-helper bind refusal even for genuine
     // schema-only None: a row recipe alone does not admit an empty physical
     // projection. Keep metadata available without advertising an unusable action.
     if inspection.schema().partition_keys.len() == bindings.columns.len() {
-        return Err("Preview requires at least one non-partition physical column.");
+        return Err("The table has no physical column besides its partition keys");
     }
     if bindings.columns.is_empty() || bindings.columns.len() > COLUMNS {
-        return Err("Preview supports 1 to 16 columns; the complete schema is not truncated.");
+        return Err("Only tables of 1 to 16 columns are read");
     }
     for column in &bindings.columns {
         let field = inspection
             .schema()
             .fields
             .get(column.field_index)
-            .ok_or("The admitted column binding does not match the selected schema.")?;
+            .ok_or("The admitted columns do not match the selected schema")?;
         if !admitted_name(&field.name) {
             return Err(
-                "Preview requires nonempty column names of at most 255 bytes without control characters.",
+                "A column name is empty, longer than 255 bytes or holds a control character",
             );
         }
         // ScalarKind is closed to Boolean/Int/BigInt/String. The independently

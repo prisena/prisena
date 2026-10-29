@@ -31,8 +31,9 @@ its one original FrozenTableInput and independent mor:Option<FrozenMorCandidate>
 The candidate's actual Vec/String capacities are audited once; the real Session
 shell counts its inline storage. The separate revision domain states candidate
 coverage, not a merged Snapshot. The existing generic Properties/Timeline/Raw
-Document replaces fixed scope/warning values and offers one separate Rows
-operation for nonempty candidates, without a new page/catalog/schema/count or
+Document replaces fixed scope values (its caveats come once from the Open's
+overview, alignment S7a) and offers one separate Rows operation for nonempty
+candidates, without a new page/catalog/schema/count or
 an admitted Open Snapshot. The existing disjoint COW Document working quote
 covers its fixed Block/text constructor upper.
 

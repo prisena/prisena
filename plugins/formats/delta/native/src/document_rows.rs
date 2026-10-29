@@ -18,7 +18,8 @@ const PREVIEW_ICON: &str = "preview";
 /// The rows refusal is a fact of the table, so it draws the table's mark.
 const TABLE_ICON: &str = "deltaTable";
 const PREVIEW_FUNCTION: &str = "delta.preview";
-const REFUSED: &str = "Outside the finite row profile: ";
+/// The reads a refused table withholds, as its Rows card names them.
+const WITHHELD: &str = "Preview and Query";
 fn failure() -> AdapterFailure {
     super::budget_failure(
         "document-rows",
@@ -34,8 +35,9 @@ fn sum(values: impl IntoIterator<Item = usize>) -> Result<u64, AdapterFailure> {
 }
 /// New columns and metadata tables, the overview's subsequent clone, actual
 /// blocks and actions reallocation, the Rows block and its Preview data read,
-/// or the refused rows' reason, each have named storage. Original metadata
-/// Document requests keep their existing original Open bill.
+/// or the refused rows' card, each have named storage. Original metadata
+/// Document requests keep their existing original Open bill, which also
+/// covers the refusal's caveat: Open states it before the Document.
 pub(super) fn install(
     inspection: &DeltaInspection,
     rows: &RowSources,
@@ -69,11 +71,10 @@ pub(super) fn install(
     } else {
         0
     };
-    let warning = rows.refusal();
     // Admitted rows add the landing page's Rows block and its Preview data
     // read; refused rows add their reason to the Properties Tool. Either is
     // one new block.
-    let refused = if admitted { None } else { warning };
+    let refused = if admitted { None } else { rows.refusal() };
     let new_blocks =
         if (admitted || refused.is_some()) && first.blocks.len() == first.blocks.capacity() {
             first
@@ -107,24 +108,8 @@ pub(super) fn install(
         0
     };
     let refusal_block = refused.map_or(0, |reason| {
-        "Rows".len()
-            + size_of::<KeyValueRow>()
-            + "Preview".len()
-            + REFUSED.len()
-            + reason.len()
-            + TABLE_ICON.len()
+        "Rows".len() + size_of::<KeyValueRow>() + WITHHELD.len() + reason.len() + TABLE_ICON.len()
     });
-    let warning_vec =
-        if warning.is_some() && overview.warnings.len() == overview.warnings.capacity() {
-            overview
-                .warnings
-                .len()
-                .checked_add(1)
-                .and_then(|n| n.checked_mul(size_of::<String>()))
-                .ok_or_else(failure)?
-        } else {
-            0
-        };
     let columns_bytes = columns
         .checked_mul(size_of::<String>())
         .and_then(|n| n.checked_add(names))
@@ -144,26 +129,11 @@ pub(super) fn install(
     } else {
         0
     };
-    let warning_clones = warning.map_or(Ok(0), |reason| {
-        reason.len().checked_mul(2).ok_or_else(failure)
-    })?;
     let bytes = sum([
         columns_bytes,
         tables_bytes,
         footer_navigation,
         new_blocks,
-        warning_vec,
-        warning_clones,
-        if warning.is_some() {
-            overview
-                .warnings
-                .len()
-                .checked_add(1)
-                .and_then(|n| n.checked_mul(size_of::<String>()))
-                .ok_or_else(failure)?
-        } else {
-            0
-        },
         actions_vec,
         refusal_block,
         if admitted {
@@ -178,13 +148,6 @@ pub(super) fn install(
     let payment = runtime
         .reserve(ResourceDelta::default().working_bytes(bytes))
         .map_err(super::capture_failure)?;
-    if let Some(reason) = warning {
-        overview
-            .warnings
-            .try_reserve_exact(1)
-            .map_err(|_| failure())?;
-        overview.warnings.push(reason.to_owned());
-    }
     if admitted {
         overview
             .query_columns
@@ -229,10 +192,7 @@ pub(super) fn install(
         first.blocks.try_reserve_exact(1).map_err(|_| failure())?;
         first.blocks.push(Block::KeyValues {
             title: Some("Rows".to_owned()),
-            rows: vec![KeyValueRow::new(
-                "Preview",
-                Value::absent(format!("{REFUSED}{reason}")),
-            )],
+            rows: vec![KeyValueRow::new(WITHHELD, Value::absent(reason))],
             layout: None,
             tool: Some(BlockTool::Properties),
             icon: Some(TABLE_ICON.to_owned()),

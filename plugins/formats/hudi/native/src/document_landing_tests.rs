@@ -10,7 +10,7 @@ fn overview() -> DocumentOverviewV1 {
         source_revision: "hudi-cow-recipe-sha256:unit".into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![crate::COW_WARNING.into()],
+        warnings: vec![crate::FROZEN.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
         query_catalog: None,
@@ -43,7 +43,8 @@ fn landing<'a>(parts: &[(&'a str, u64)]) -> Landing<'a> {
             "cow-recipe",
         )),
         base_parts: parts.to_vec(),
-        caveat: "Frozen at the captured instant; later commits need a new Open.",
+        title: "fixture",
+        withheld: None,
     }
 }
 
@@ -112,7 +113,13 @@ fn the_landing_pass_with_its_largest_picture_stays_within_its_quote() {
         .iter()
         .map(|name| (name.as_str(), u64::MAX))
         .collect::<Vec<_>>();
-    let landing = landing(&parts);
+    // The widest title a source name gives, and the Rows card of withheld
+    // rows with the longest reason a capture states (D19, D20).
+    let title = "é".repeat(MAX_LABEL_BYTES);
+    let mut landing = landing(&parts);
+    landing.title = &title;
+    landing.withheld =
+        Some("Table version/layout declarations are outside the active-name capture profile");
     let mut document = recipe_document();
     let (result, peak, _) =
         test_alloc::measure(|| finish_landing(&mut document, &properties(), &landing));
@@ -122,6 +129,10 @@ fn the_landing_pass_with_its_largest_picture_stays_within_its_quote() {
         "requested {peak} > {LANDING_WORKING_QUOTE}"
     );
     document.validate().unwrap();
+    assert!(document.title.len() <= MAX_LABEL_BYTES && document.title.ends_with('…'));
+    assert!(document.pages[0].blocks.iter().any(|block| matches!(block,
+        Block::KeyValues { title: Some(title), rows, tool: Some(BlockTool::Properties), .. }
+            if title == "Rows" && rows.iter().any(|row| row.label == "Preview and Query"))));
     // Past the exact range a bar states why it has no reading.
     let picture = document.pages[0]
         .blocks

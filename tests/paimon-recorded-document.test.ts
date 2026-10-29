@@ -145,7 +145,15 @@ test("the Paimon landing page states the table in the page grammar", () => {
   expect(figures.rows.filter((row) => row.value.kind === "link").map((row) => row.label))
     .toEqual(["Snapshot", "Data files", "Schema fields"]);
   expect(figures.rows[2]?.value.kind).toBe("bytes");
-  expect(landing.blocks.some((block) => block.type === "warnings")).toBe(false);
+  // The Open's caveats are one block in the Properties Tool, the Open
+  // Attempt's, as Parquet states its own (D19); the source names the
+  // Document (D20).
+  expect(landing.blocks.filter((block) => block.type === "warnings")).toEqual([
+    { type: "warnings", items: overview.warnings, scope: "Open Attempt", tool: "properties" },
+  ]);
+  expect(overview.warnings).toEqual(["Frozen at Snapshot 2; later commits need a new Open."]);
+  expect(overview.document.title).toBe(overview.sourceName);
+  expect(overview.sourceName).toBe("paimon-standard-v1-append");
   // The picture follows the figures: the active data files at each LSM level.
   const levels = picture(landing);
   expect(landing.blocks.indexOf(levels)).toBe(landing.blocks.indexOf(figures) + 1);
