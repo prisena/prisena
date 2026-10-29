@@ -6,6 +6,19 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the Storage Browser WebView projection for WP6 (ADR-0235): a pure
+  per-lease reducer that applies Snapshot, Patch and Status only on their epoch,
+  exact base and committed view, keeps the old view marked stale until a
+  segmented snapshot ends, latches one reset and acknowledges only applied view
+  boundaries; a controller over an injected port that sends one ordered,
+  coalesced command stream; and an Explorer tree that states what is shown,
+  whether there is more, the last check, catching up and pause reasons without
+  protocol details. Ordered sources select an anchor and a key range; unordered
+  windows select only resident rows. Expansion, focus and selection hold while
+  their rows stay resident and close with a stated reason when they leave. Only
+  the Browser Mock's `?storageBrowser=mock` preview drives it; native keeps the
+  current Workspace Root path until WP7.
+
 - Implement the WP-H1 HDFS Namespace Driver over the existing paid NN listing
   pages/cursors, with signed-byte order, one-directory finite Slices, fixed
   Generation completion gates, aggregate reservation and acquisition-budget
