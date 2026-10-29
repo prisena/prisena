@@ -5,6 +5,11 @@
 //! run their real Drivers over mock servers with the same checks the fakes
 //! pass. Pending futures are always polled to completion; stop is requested
 //! through the stop handle, never by dropping a future.
+//!
+//! The checks do not trust what a Driver reports about itself: with
+//! `RunAccounts` the runner reads the authority's ticket account when End
+//! arrives and the ledger after `finish`, and `missing_names` judges
+//! completeness against the namespace journal.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -23,7 +28,8 @@ use crate::workspace_browser::wire::{BrowserComparator, BrowserFacet};
 
 use super::authority::SimAuthority;
 use super::clock::SimClock;
-use super::ledger::is_zero;
+use super::ledger::{SimLedger, is_zero};
+use super::namespace::{ObjectId, SimNamespace};
 
 /// How the runner plays the core's side of one operation.
 #[derive(Clone, Debug)]
@@ -50,6 +56,13 @@ impl RunPlan {
             max_steps: 100_000,
         }
     }
+}
+
+/// The simulated accounts a run is checked against (not Driver self-reports).
+#[derive(Clone, Copy)]
+pub(crate) struct RunAccounts<'a> {
+    pub authority: &'a SimAuthority,
+    pub ledger: &'a SimLedger,
 }
 
 /// A batch as the core received it; its payment owner was released after
@@ -91,6 +104,10 @@ pub(crate) struct OperationRun<C> {
     pub settlement: Option<Settlement>,
     pub continuation: Option<C>,
     pub preparation_failure: Option<Box<PreparationFailure>>,
+    /// Admitted attempts not yet completed when End reached the core.
+    pub outstanding_at_end: Option<u64>,
+    /// Ledger resources still attributed to the operation after `finish`.
+    pub live_after_finish: Option<LiveResources>,
 }
 
 impl<C> OperationRun<C> {
@@ -146,20 +163,22 @@ impl<C> OperationRun<C> {
     }
 }
 
-/// Runs one operation to settlement. `register` (the sim authority) records
-/// the Slice before `begin`, so cleanup of a never-dispatched operation still
-/// has its frozen allowance.
+/// Runs one operation to settlement. With `accounts` the sim authority also
+/// records the Slice before `begin` (so cleanup of a never-dispatched
+/// operation still has its frozen allowance) and the run captures the
+/// authority's outstanding tickets at End and the ledger after `finish`.
 pub(crate) async fn run_operation<D: NamespaceDriver>(
     driver: &D,
     clock: &SimClock,
     authority: Arc<dyn OperationAuthority>,
-    register: Option<&SimAuthority>,
+    accounts: Option<RunAccounts<'_>>,
     request: PreparationRequest,
     work: NamespaceWork<D::Continuation>,
     plan: &RunPlan,
 ) -> OperationRun<D::Continuation> {
+    let operation_id = request.id;
     let mut run = OperationRun {
-        operation: request.id,
+        operation: operation_id,
         directory_epoch: request.directory.directory_epoch,
         capability_epoch: request.capability_epoch,
         traits: driver.source_traits(&request.directory).ok(),
@@ -168,8 +187,10 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
         settlement: None,
         continuation: None,
         preparation_failure: None,
+        outstanding_at_end: None,
+        live_after_finish: None,
     };
-    let stop = driver.new_stop_handle(request.id);
+    let stop = driver.new_stop_handle(operation_id);
     let prepared = match driver.prepare(request, stop.clone()).await {
         Ok(prepared) => prepared,
         Err(failure) => {
@@ -184,8 +205,8 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
             return run;
         }
     };
-    if let Some(authority) = register {
-        authority.register(&prepared.slice);
+    if let Some(accounts) = accounts {
+        accounts.authority.register(&prepared.slice);
     }
     let mut operation = match driver.begin(prepared, work, stop.clone(), authority) {
         Ok(operation) => operation,
@@ -235,6 +256,8 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
                 break FinishReason::End;
             }
             DriverStep::End(end) => {
+                run.outstanding_at_end =
+                    accounts.map(|accounts| accounts.authority.account(operation_id).outstanding());
                 run.steps.push(StepRecord::End(end));
                 break FinishReason::End;
             }
@@ -252,6 +275,7 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
     let settled = operation.finish(reason).await;
     run.settlement = Some(settled.settlement);
     run.continuation = settled.continuation;
+    run.live_after_finish = accounts.map(|accounts| accounts.ledger.live_for(operation_id));
     run
 }
 
@@ -263,7 +287,8 @@ fn facet_rank(facet: BrowserFacet) -> u8 {
     }
 }
 
-/// One way a Driver's observable behavior contradicts its declared traits.
+/// One way a Driver's observable behavior contradicts its declared traits
+/// or the accounts the harness keeps.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ConformanceViolation {
     /// Names not strictly increasing under the declared comparator.
@@ -283,21 +308,29 @@ pub(crate) enum ConformanceViolation {
         actual: CompletionSignal,
     },
     ConsistencyMismatch,
-    /// A legal end before every dispatched reply was processed.
-    EndBeforePriorReplies,
-    StepAfterTerminal,
-    MissingTerminal,
-    QualifiedDespiteOmissions,
+    /// End claimed every dispatched result processed while the authority
+    /// still had admitted attempts outstanding.
+    EndBeforePriorReplies {
+        outstanding: u64,
+    },
     ProbeKindMismatch,
     ProbeWithoutEntryGeneration,
     /// A RestartOnly source returned a continuation.
     UndeclaredContinuation,
     /// A directory observation other than Unchanged arrived with entries.
     ObservationWithEntries,
-    ReleasedWithLiveResources,
+    /// Released while an owner was returned or the ledger still pays for the operation.
+    ReleasedWithLiveResources {
+        live: LiveResources,
+    },
+    QuarantineWithoutOwner,
+    TransferWithoutContinuation,
+    SettledWhileDraining,
+    /// A Qualified completion missed names bound throughout the traversal.
+    QualifiedButIncomplete(Vec<Vec<u8>>),
 }
 
-/// Checks a finished run against the traits the Driver declared for it.
+/// Checks a finished run against its declared traits and recorded accounts.
 pub(crate) fn check_run<C>(run: &OperationRun<C>) -> Vec<ConformanceViolation> {
     use ConformanceViolation as V;
     let mut violations = Vec::new();
@@ -306,11 +339,6 @@ pub(crate) fn check_run<C>(run: &OperationRun<C>) -> Vec<ConformanceViolation> {
     };
     if run.preparation_failure.is_some() {
         return violations;
-    }
-    match run.steps.iter().position(StepRecord::terminal) {
-        None => violations.push(V::MissingTerminal),
-        Some(index) if index + 1 != run.steps.len() => violations.push(V::StepAfterTerminal),
-        Some(_) => {}
     }
     let comparator = traits
         .comparator
@@ -405,8 +433,11 @@ pub(crate) fn check_run<C>(run: &OperationRun<C>) -> Vec<ConformanceViolation> {
         {
             violations.push(V::ConsistencyMismatch);
         }
-        if end.legal_protocol_end && !end.all_dispatched_results_processed {
-            violations.push(V::EndBeforePriorReplies);
+        if let Some(outstanding) = run.outstanding_at_end
+            && outstanding > 0
+            && end.all_dispatched_results_processed
+        {
+            violations.push(V::EndBeforePriorReplies { outstanding });
         }
         if end.directory_epoch != run.directory_epoch
             || end.capability_epoch != run.capability_epoch
@@ -414,29 +445,71 @@ pub(crate) fn check_run<C>(run: &OperationRun<C>) -> Vec<ConformanceViolation> {
         {
             violations.push(V::EvidenceMismatch);
         }
-        let omitted = end.omissions.known_truncated
-            || end.omissions.unrepresentable > 0
-            || end.omissions.client_skipped > 0
-            || end.omissions.server_skipped.is_some_and(|count| count > 0);
-        if omitted
-            && matches!(
-                end.completed_basis(),
-                Some(CompletenessBasis::Qualified { .. })
-            )
-        {
-            violations.push(V::QualifiedDespiteOmissions);
-        }
     }
     if run.continuation.is_some()
         && traits.continuation.value == Some(CrossOperationContinuation::RestartOnly)
     {
         violations.push(V::UndeclaredContinuation);
     }
-    if let Some(settlement) = &run.settlement
-        && settlement.facts.resources == ResourceSettlement::Released
-        && !is_zero(settlement.facts.live)
-    {
-        violations.push(V::ReleasedWithLiveResources);
+    if let Some(settlement) = &run.settlement {
+        match settlement.facts.resources {
+            ResourceSettlement::Released => {
+                let live = run.live_after_finish.unwrap_or(settlement.facts.live);
+                if settlement.remaining.is_some() || !is_zero(live) {
+                    violations.push(V::ReleasedWithLiveResources { live });
+                }
+            }
+            ResourceSettlement::Quarantined if settlement.remaining.is_none() => {
+                violations.push(V::QuarantineWithoutOwner);
+            }
+            ResourceSettlement::TransferredToObservation if run.continuation.is_none() => {
+                violations.push(V::TransferWithoutContinuation);
+            }
+            ResourceSettlement::Draining => violations.push(V::SettledWhileDraining),
+            _ => {}
+        }
     }
     violations
+}
+
+/// The namespace a run listed, for completeness judgments.
+pub(crate) struct ListingOracle<'a> {
+    pub namespace: &'a SimNamespace,
+    pub directory: ObjectId,
+    /// Names a declared server quirk may legitimately withhold.
+    pub hidden: &'a dyn Fn(&[u8]) -> bool,
+}
+
+/// Names bound throughout the End interval and not withheld by a declared
+/// quirk that the run never delivered. Any traversal that reached a legal
+/// end must have seen every such name, whatever its basis claims.
+pub(crate) fn missing_names<C>(run: &OperationRun<C>, oracle: &ListingOracle<'_>) -> Vec<Vec<u8>> {
+    let Some(end) = run.end() else {
+        return Vec::new();
+    };
+    let delivered: HashSet<Vec<u8>> = run.names().into_iter().collect();
+    oracle
+        .namespace
+        .names_bound_throughout(oracle.directory, end.interval)
+        .into_iter()
+        .filter(|name| !delivered.contains(name) && !(oracle.hidden)(name))
+        .collect()
+}
+
+/// A Qualified completion must not miss a name the journal proves present.
+pub(crate) fn check_qualified_coverage<C>(
+    run: &OperationRun<C>,
+    oracle: &ListingOracle<'_>,
+) -> Vec<ConformanceViolation> {
+    match run.end().and_then(EnumerationEndEvidence::completed_basis) {
+        Some(CompletenessBasis::Qualified { .. }) => {
+            let missing = missing_names(run, oracle);
+            if missing.is_empty() {
+                Vec::new()
+            } else {
+                vec![ConformanceViolation::QualifiedButIncomplete(missing)]
+            }
+        }
+        _ => Vec::new(),
+    }
 }

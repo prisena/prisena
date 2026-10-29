@@ -233,7 +233,8 @@ pub(crate) enum AuthorityEvent {
 #[derive(Clone, Debug)]
 struct DispatchContext {
     operation_deadline: Tick,
-    generation_expiry: Option<Tick>,
+    /// Some only when the frozen rule clamps attempts to the Generation.
+    clamped_expiry: Option<Tick>,
     binding: Option<BindingRevision>,
 }
 
@@ -278,6 +279,17 @@ fn registered_cleanup(ticket: &CleanupTicket) -> CleanupTicket {
         action: ticket.action,
         allowance: ticket.allowance,
     }
+}
+
+fn clamps_generation(rule: CompletionRule) -> bool {
+    matches!(
+        rule,
+        CompletionRule::HdfsGenerationClamped
+            | CompletionRule::QualifiedSource {
+                clamp_to_generation: true,
+                ..
+            }
+    )
 }
 
 static NEXT_AUTHORITY: AtomicU64 = AtomicU64::new(1);
@@ -357,6 +369,9 @@ impl SimAuthority {
                 .count()
     }
 
+    /// Why a completion after its ticket deadline is refused. Natural
+    /// Generation expiry matters only to rules that clamp attempts to it; for
+    /// the others (S3) a late result is an attempt timeout, never Expired.
     fn late_code(context: &DispatchContext, completed_at: Tick) -> BrowserFailure {
         if completed_at > context.operation_deadline {
             limited(
@@ -364,12 +379,11 @@ impl SimAuthority {
                 BrowserLimitReason::Deadline,
             )
         } else if context
-            .generation_expiry
+            .clamped_expiry
             .is_some_and(|expiry| completed_at > expiry)
         {
             sim_failure(BrowserErrorCode::Expired)
         } else {
-            // Past the requested attempt deadline only: an attempt timeout.
             sim_failure(BrowserErrorCode::EndpointUnavailable)
         }
     }
@@ -386,12 +400,15 @@ impl OperationAuthority for SimAuthority {
         let expiry = operation
             .generation
             .and_then(|generation| generation.expires);
+        let presented = SliceFacts::of(operation);
         let mut state = lock(&self.state);
         let account = state.account(operation.id);
-        account
-            .slice
-            .get_or_insert_with(|| SliceFacts::of(operation));
-        let refusal = if account.fenced.is_some() {
+        // Atomically check every frozen fact against the registered Slice;
+        // a caller cannot substitute a deadline, Generation, Binding or budget.
+        let registered = account.slice.get_or_insert_with(|| presented.clone());
+        let refusal = if *registered != presented {
+            Some(sim_failure(BrowserErrorCode::Protocol))
+        } else if account.fenced.is_some() {
             Some(sim_failure(BrowserErrorCode::Cancelled))
         } else if revoked {
             Some(sim_failure(BrowserErrorCode::Revoked))
@@ -452,7 +469,7 @@ impl OperationAuthority for SimAuthority {
                 },
                 DispatchContext {
                     operation_deadline: operation.deadline,
-                    generation_expiry: expiry,
+                    clamped_expiry: expiry.filter(|_| clamps_generation(operation.completion_rule)),
                     binding: operation.binding.clone(),
                 },
             ),
@@ -615,6 +632,112 @@ impl OperationAuthority for SimAuthority {
             operation,
             facts,
             remaining: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace_browser::contract::{
+        NativeScope, OperationPurpose, PreparationRequest, Prepared,
+    };
+    use crate::workspace_browser::sim::env::SimEnv;
+    use crate::workspace_browser::sim::namespace::LookupBehavior;
+    use crate::workspace_browser::sim::profile::SimSourceProfile;
+    use crate::workspace_browser::sim::source::SimSource;
+
+    fn slice(env: &SimEnv, request: PreparationRequest, expires: Option<Tick>) -> OperationSlice {
+        Prepared {
+            request,
+            started_at: env.clock().now(),
+            generation: Some(Generation {
+                id: GenerationId(1),
+                expires,
+            }),
+            grant: (),
+            reservations: Box::new(env.ledger().own("reservation", None, Default::default())),
+            preparation_cost: WorkCost::default(),
+        }
+        .into_operation()
+        .expect("fixture deadlines fit")
+        .slice
+    }
+
+    fn request(env: &SimEnv, profile: SimSourceProfile) -> PreparationRequest {
+        let source = SimSource::new(env, profile, LookupBehavior::ByteExact);
+        source.driver.request(
+            &source.bind(&[]),
+            NativeScope::Directory,
+            OperationPurpose::InitialEnumeration,
+        )
+    }
+
+    fn intent(deadline: Tick) -> RequestIntent {
+        RequestIntent {
+            action: AccessAction::Enumerate,
+            scope: NativeScope::Directory,
+            attempt: 0,
+            requested_deadline: deadline,
+            reserved_input_bytes: 0,
+        }
+    }
+
+    #[test]
+    fn admission_checks_every_frozen_fact_against_the_registered_slice() {
+        let env = SimEnv::new(3);
+        let authority = env.authority();
+        let original = request(&env, SimSourceProfile::ordered_token());
+        let mut longer = original.clone();
+        longer.limits.wall += Duration::from_secs(60);
+        let registered = slice(&env, original, None);
+        let forged = slice(&env, longer, None);
+        assert_eq!(registered.id, forged.id);
+        authority.register(&registered);
+        let deadline = Tick(env.clock().now().0 + 1_000);
+        // A presented Slice with any substituted fact is refused, untouched.
+        assert_eq!(
+            authority.admit_request(&forged, intent(deadline)).err(),
+            Some(sim_failure(BrowserErrorCode::Protocol))
+        );
+        assert!(
+            authority
+                .admit_request(&registered, intent(deadline))
+                .is_ok()
+        );
+        assert_eq!(authority.account(registered.id).admitted, 1);
+    }
+
+    #[test]
+    fn late_results_are_expired_only_under_generation_clamped_rules() {
+        // Both Generations expire one second in; the results arrive after
+        // their attempt deadlines, twenty seconds in.
+        for (profile, late_code) in [
+            (
+                SimSourceProfile::ordered_token(),
+                BrowserErrorCode::EndpointUnavailable,
+            ),
+            (SimSourceProfile::ordered_range(), BrowserErrorCode::Expired),
+        ] {
+            let env = SimEnv::new(5);
+            let authority = env.authority();
+            let now = env.clock().now();
+            let operation = slice(&env, request(&env, profile), Some(Tick(now.0 + 1_000)));
+            let ticket = authority
+                .admit_request(&operation, intent(Tick(now.0 + 15_000)))
+                .expect("admitted before expiry");
+            let decision = authority.complete_request(
+                ticket,
+                RequestOutcome {
+                    completed_at: Tick(now.0 + 20_000),
+                    result: Ok(()),
+                    cost: WorkCost::default(),
+                },
+            );
+            let CompletionDecision::Refused(refused) = decision else {
+                panic!("a result past its attempt deadline is refused");
+            };
+            assert_eq!(refused.failure.code, late_code);
         }
     }
 }

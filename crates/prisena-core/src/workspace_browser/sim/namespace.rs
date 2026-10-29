@@ -323,6 +323,10 @@ pub(crate) enum ChangeKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct JournalRecord {
     pub seq: u64,
+    /// One applied `Mutation`: its records are a single atomic change, so no
+    /// observer can see a state between them (an atomic replace never shows
+    /// the name absent).
+    pub group: u64,
     pub at: Tick,
     pub directory: ObjectId,
     /// Containing directory's path from the namespace root at that moment.
@@ -465,6 +469,7 @@ struct NamespaceState {
     volumes: Vec<SimVolume>,
     journal: Vec<JournalRecord>,
     history: HashMap<(ObjectId, Vec<u8>), Vec<usize>>,
+    group: u64,
 }
 
 /// Shared handle to one real namespace. Clones share the same model.
@@ -523,6 +528,7 @@ impl SimNamespace {
                     lookup,
                 }],
                 journal: Vec::new(),
+                group: 0,
                 history: HashMap::new(),
             })),
             clock: clock.clone(),
@@ -559,6 +565,7 @@ impl SimNamespace {
         let device = 0x1000 + state.volumes.len() as u64;
         state.volumes.push(SimVolume { device, lookup });
         let volume = VolumeId((state.volumes.len() - 1) as u32);
+        state.group += 1;
         state.create(parent, name, NodeSpec::Directory(Some(volume)), at, true)
     }
 
@@ -781,6 +788,15 @@ impl SimNamespace {
             .contains(&Some(object))
     }
 
+    /// Names bound in `directory` throughout `interval` (sorted).
+    pub(crate) fn names_bound_throughout(
+        &self,
+        directory: ObjectId,
+        interval: ObservationInterval,
+    ) -> Vec<Vec<u8>> {
+        lock(&self.state).names_bound_throughout(directory, interval)
+    }
+
     /// Whether `name` had no binding in `directory` at some instant of `interval`.
     pub(crate) fn was_absent_during(
         &self,
@@ -875,6 +891,7 @@ impl NamespaceState {
             .push(self.journal.len());
         self.journal.push(JournalRecord {
             seq,
+            group: self.group,
             at,
             directory,
             directory_path,
@@ -1014,6 +1031,7 @@ impl NamespaceState {
     }
 
     fn apply(&mut self, mutation: &Mutation, at: Tick) -> Result<ObjectId, MutationError> {
+        self.group += 1;
         match mutation {
             Mutation::CreateFile { parent, name, size } => {
                 self.create(parent, name, NodeSpec::File(*size), at, true)
@@ -1182,27 +1200,72 @@ impl NamespaceState {
             ChangeKind::Bound => None,
             ChangeKind::Unbound | ChangeKind::Modified => Some(first.object),
         };
+        let records: Vec<&JournalRecord> =
+            indices.iter().map(|index| &self.journal[*index]).collect();
         let mut states = Vec::new();
         let mut opened = false;
-        for record in indices.iter().map(|index| &self.journal[*index]) {
-            if record.at < interval.start {
-                state = after_change(record, state);
-                continue;
-            }
-            if record.at > interval.end {
+        let mut start = 0;
+        while start < records.len() {
+            // One mutation's records apply together at one Tick.
+            let group = records[start].group;
+            let end = records[start..]
+                .iter()
+                .position(|record| record.group != group)
+                .map_or(records.len(), |offset| start + offset);
+            let at = records[start].at;
+            if at > interval.end {
                 break;
             }
-            if !opened {
+            if at >= interval.start && !opened {
                 states.push(state);
                 opened = true;
             }
-            state = after_change(record, state);
-            states.push(state);
+            for record in &records[start..end] {
+                state = after_change(record, state);
+            }
+            if at >= interval.start {
+                states.push(state);
+            }
+            start = end;
         }
         if !opened {
             states.push(state);
         }
         states
+    }
+
+    /// Names bound in `directory` at every instant of `interval` (to any
+    /// object). A complete traversal over that interval must deliver them.
+    fn names_bound_throughout(
+        &self,
+        directory: ObjectId,
+        interval: ObservationInterval,
+    ) -> Vec<Vec<u8>> {
+        let mut candidates: std::collections::BTreeSet<Vec<u8>> = self
+            .directories
+            .get(&directory)
+            .map(|entries| {
+                entries
+                    .entries
+                    .values()
+                    .map(|entry| entry.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        candidates.extend(
+            self.history
+                .keys()
+                .filter(|(owner, _)| *owner == directory)
+                .map(|(_, name)| name.clone()),
+        );
+        candidates
+            .into_iter()
+            .filter(|name| {
+                self.states_during(directory, name, interval)
+                    .iter()
+                    .all(Option::is_some)
+            })
+            .collect()
     }
 }
 
@@ -1305,12 +1368,30 @@ mod tests {
         assert_ne!(old, new);
         assert!(space.was_bound_during(root, b"old", old, interval(0, 19)));
         assert!(!space.was_bound_during(root, b"old", new, interval(0, 19)));
-        // Same-Tick replacement: both objects and the momentary gap existed.
+        // An atomic replacement shows both objects but never an absent name.
         assert!(space.was_bound_during(root, b"old", old, interval(20, 20)));
         assert!(space.was_bound_during(root, b"old", new, interval(20, 20)));
-        assert!(space.was_absent_during(root, b"old", interval(20, 20)));
+        assert!(!space.was_absent_during(root, b"old", interval(20, 20)));
         assert!(!space.was_absent_during(root, b"old", interval(21, 29)));
         assert!(space.was_absent_during(root, b"never", interval(0, 30)));
+        assert_eq!(
+            space.names_bound_throughout(root, interval(15, 25)),
+            vec![b"old".to_vec()]
+        );
+        // Delete then create at the same Tick are two changes: a real gap.
+        space
+            .apply(&Mutation::Delete {
+                parent: vec![],
+                name: b"old".to_vec(),
+            })
+            .unwrap();
+        let newest = space.create_file(&[], b"old", 1).unwrap();
+        assert!(space.was_absent_during(root, b"old", interval(20, 20)));
+        assert!(
+            space
+                .names_bound_throughout(root, interval(15, 25))
+                .is_empty()
+        );
         clock.advance(Duration::from_millis(10)); // 30
         space
             .apply(&Mutation::Rename {
@@ -1320,9 +1401,10 @@ mod tests {
                 to: b"moved".to_vec(),
             })
             .unwrap();
-        assert!(space.was_bound_during(root, b"moved", new, interval(30, 40)));
-        assert!(!space.was_bound_during(root, b"moved", new, interval(0, 29)));
-        assert_eq!(space.journal().len(), 4);
+        assert!(space.was_bound_during(root, b"moved", newest, interval(30, 40)));
+        assert!(!space.was_bound_during(root, b"moved", newest, interval(0, 29)));
+        assert!(!space.was_bound_during(root, b"moved", new, interval(0, 40)));
+        assert_eq!(space.journal().len(), 6);
     }
 
     #[test]

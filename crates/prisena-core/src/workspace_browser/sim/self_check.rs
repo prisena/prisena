@@ -19,6 +19,7 @@ use crate::workspace_browser::wire::{
     BrowserRelocation,
 };
 
+use super::authority::sim_failure;
 use super::driver::SimContinuation;
 use super::env::SimEnv;
 use super::exec::{block_on, run_until_parked};
@@ -29,7 +30,10 @@ use super::profile::{
     EndBasis, ReplyOrder, ServerReportedFlavor, SimSourceProfile, StreamEnd, StreamFlavor,
 };
 use super::rng::for_each_seed;
-use super::run::{OperationRun, RunPlan, StepRecord, check_run};
+use super::run::{
+    ConformanceViolation, ListingOracle, OperationRun, RunPlan, StepRecord,
+    check_qualified_coverage, check_run, missing_names,
+};
 use super::source::SimSource;
 
 fn catalog() -> Vec<(SimSourceProfile, LookupBehavior)> {
@@ -692,6 +696,23 @@ fn batches_are_truthful_against_the_journal_under_seeded_churn() {
                 let run = block_on(source.list(&root, &RunPlan::listing(rows)), env.clock());
                 assert_eq!(check_run(&run), Vec::new(), "{:?}", profile.class);
                 assert!(run.end().is_some(), "{:?}", profile.class);
+                // Completeness: every name bound throughout the traversal and
+                // not withheld by a declared quirk was delivered.
+                if profile.quirks.truncate_after.is_none() {
+                    let hide_dots = profile.quirks.hide_dot_names;
+                    let hidden = move |name: &[u8]| hide_dots && name.starts_with(b".");
+                    let oracle = ListingOracle {
+                        namespace: &source.namespace,
+                        directory,
+                        hidden: &hidden,
+                    };
+                    assert_eq!(
+                        missing_names(&run, &oracle),
+                        Vec::<Vec<u8>>::new(),
+                        "{:?} missed names bound throughout its traversal",
+                        profile.class
+                    );
+                }
                 for batch in run.batches() {
                     for entry in &batch.entries {
                         let name = entry.key.name.bytes();
@@ -793,14 +814,18 @@ fn blocked_cleanup_quarantines_paid_resources_until_actual_release() {
         let settlement = run.settlement.as_ref().unwrap();
         assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
         let remaining = settlement.remaining.as_ref().unwrap();
+        // The connection plus the task still waiting for the CLOSE reply.
         let stuck = LiveResources {
             file_descriptors: 1,
             sockets: 1,
+            tasks: 1,
             ..LiveResources::default()
         };
         assert_eq!(remaining.live_resources(), stuck);
         assert_eq!(env.ledger().live(), stuck);
         assert_eq!(env.injector().stuck().len(), 1);
+        // The CLOSE has no result yet: its cleanup ticket stays outstanding.
+        assert_eq!(env.authority().unconsumed_tickets(), 1);
         let OperationRun { settlement, .. } = run;
         let mut remaining = settlement.and_then(|settlement| settlement.remaining);
         if drop_early {
@@ -824,40 +849,74 @@ fn blocked_cleanup_quarantines_paid_resources_until_actual_release() {
         drop(remaining);
         assert!(is_zero(env.ledger().live()));
         assert_eq!(env.ledger().violations().len(), usize::from(drop_early));
+        // Released after the task exited, the ticket completes with its result;
+        // dropped early, it never had one.
+        assert_eq!(
+            env.authority().unconsumed_tickets(),
+            usize::from(drop_early)
+        );
     }
 }
 
 #[test]
-fn a_stop_during_a_held_reply_drains_and_settles_without_leaks() {
+fn a_stop_during_a_held_reply_keeps_the_attempt_in_flight_until_drained() {
     for profile in [
         SimSourceProfile::ordered_token(),
         SimSourceProfile::unordered_handle(),
         SimSourceProfile::non_resumable_stream(StreamFlavor::Ftps),
     ] {
-        let env = SimEnv::new(19);
-        let mut profile = profile;
-        profile.page_entries = 4;
-        let source = SimSource::new(&env, profile.clone(), LookupBehavior::ByteExact);
-        source
-            .namespace
-            .populate_files(&[], (b'a'..=b'z').map(|letter| vec![letter]), 1)
-            .unwrap();
-        env.injector().once(
-            PointMatch::kind(PointKind::Reply).ordinal(2),
-            vec![
-                Injection::Hold,
-                Injection::Cancel(StopReason::OwnerReleased),
-            ],
-        );
-        let run = block_on(
-            source.list(&source.bind(&[]), &RunPlan::listing(4)),
-            env.clock(),
-        );
-        assert_eq!(check_run(&run), Vec::new(), "{:?}", profile.class);
-        assert!(matches!(run.terminal(), Some(StepRecord::Stopped)));
-        assert!(run.end().is_none());
-        drop(run);
-        assert_released(&env);
+        for arrives in [true, false] {
+            let env = SimEnv::new(19);
+            let mut profile = profile.clone();
+            profile.page_entries = 4;
+            let source = SimSource::new(&env, profile.clone(), LookupBehavior::ByteExact);
+            source
+                .namespace
+                .populate_files(&[], (b'a'..=b'z').map(|letter| vec![letter]), 1)
+                .unwrap();
+            env.injector().once(
+                PointMatch::kind(PointKind::Reply).ordinal(2),
+                vec![
+                    Injection::Hold,
+                    Injection::Cancel(StopReason::OwnerReleased),
+                ],
+            );
+            let root = source.bind(&[]);
+            let plan = RunPlan::listing(4);
+            let mut running = pin!(source.list(&root, &plan));
+            // Stopped, yet the held attempt has not ended: `finish` drains it.
+            assert!(run_until_parked(running.as_mut(), env.clock()).is_pending());
+            assert_eq!(env.injector().parked().len(), 1, "{:?}", profile.class);
+            assert!(env.authority().unconsumed_tickets() >= 1);
+            if arrives {
+                env.injector().release(&PointMatch::kind(PointKind::Reply));
+            } else {
+                env.clock().advance(Duration::from_secs(3_610));
+            }
+            let Poll::Ready(run) = run_until_parked(running.as_mut(), env.clock()) else {
+                panic!("the reply or the drain deadline ends the wait");
+            };
+            assert_eq!(check_run(&run), Vec::new(), "{:?}", profile.class);
+            assert!(matches!(run.terminal(), Some(StepRecord::Stopped)));
+            assert!(run.end().is_none());
+            if arrives {
+                assert_eq!(
+                    run.settlement_resources(),
+                    Some(ResourceSettlement::Released)
+                );
+            } else {
+                // Never answered: the waiting task stays paid until it exits.
+                assert_eq!(
+                    run.settlement_resources(),
+                    Some(ResourceSettlement::Quarantined)
+                );
+                assert!(!is_zero(env.ledger().live()));
+                assert_eq!(env.injector().stuck().len(), 1);
+                env.injector().release(&PointMatch::kind(PointKind::Reply));
+            }
+            drop(run);
+            assert_released(&env);
+        }
     }
 }
 
@@ -974,29 +1033,27 @@ fn slow_consumers_end_peer_streams_while_local_streams_wait_and_resume() {
 
 #[test]
 fn a_held_reply_arrives_late_with_its_original_interval() {
-    // Stale reply: a Local chunk read at dispatch is delivered after a later
-    // probe saw the name gone. Its interval starts before the probe's, so
+    // Stale reply: an S3 page read at dispatch is delivered after a later
+    // HEAD saw the key gone. Its interval starts before the probe's, so
     // neither proves order (`ObservationInterval::precedes`).
     let env = SimEnv::new(29);
-    let local = SimSource::new(
+    let s3 = SimSource::new(
         &env,
-        SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+        SimSourceProfile::ordered_token(),
         LookupBehavior::ByteExact,
     );
-    local
-        .namespace
-        .populate_files(&[], [b"stale".to_vec(), b"other".to_vec()], 1)
+    s3.namespace
+        .populate_files(&[], [b"other".to_vec(), b"stale".to_vec()], 1)
         .unwrap();
-    let root = local.bind(&[]);
+    let root = s3.bind(&[]);
     env.injector().once(
-        PointMatch::kind(PointKind::Reply).ordinal(1),
+        PointMatch::kind(PointKind::Reply).ordinal(0),
         vec![Injection::Hold],
     );
     let plan = RunPlan::listing(10);
-    let mut listing = pin!(local.list(&root, &plan));
+    let mut listing = pin!(s3.list(&root, &plan));
     assert!(run_until_parked(listing.as_mut(), env.clock()).is_pending());
-    local
-        .namespace
+    s3.namespace
         .apply(&Mutation::Delete {
             parent: vec![],
             name: b"stale".to_vec(),
@@ -1004,7 +1061,7 @@ fn a_held_reply_arrives_late_with_its_original_interval() {
         .unwrap();
     env.clock().advance(Duration::from_millis(50));
     let probe = block_on(
-        local.probe(&root, &[b"stale"], ObservationGeneration(1), &plan),
+        s3.probe(&root, &[b"stale"], ObservationGeneration(1), &plan),
         env.clock(),
     );
     let negative = single_probe(&probe);
@@ -1183,5 +1240,503 @@ fn hint_source_reports_changes_flushes_and_coalesces_without_claiming_coverage()
         ChangeHintStep::Failed(_)
     ));
     drop(block_on(subscription.finish(), env.clock()));
+    assert!(is_zero(env.ledger().live()));
+}
+
+#[test]
+fn continuations_never_skip_batches_read_but_not_delivered() {
+    // P1-1: a stop at the second delivery (S3, Local) or while the second
+    // Local chunk read is in flight must not lose or repeat any entry.
+    for (profile, kind, ordinal) in [
+        (SimSourceProfile::ordered_token(), PointKind::Deliver, 1),
+        (
+            SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+            PointKind::Deliver,
+            1,
+        ),
+        (
+            SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+            PointKind::Reply,
+            2,
+        ),
+    ] {
+        let env = SimEnv::new(43);
+        let mut profile = profile;
+        profile.page_entries = 4;
+        let class = profile.class;
+        let source = SimSource::new(&env, profile, LookupBehavior::ByteExact);
+        source
+            .namespace
+            .populate_files(&[], (b'a'..=b'l').map(|letter| vec![letter]), 1)
+            .unwrap();
+        let all = names(&source.namespace.entries(source.namespace.root()));
+        env.injector().once(
+            PointMatch::kind(kind).ordinal(ordinal),
+            vec![Injection::Cancel(StopReason::Capacity), Injection::Hold],
+        );
+        let root = source.bind(&[]);
+        let plan = RunPlan::listing(4);
+        let mut first = {
+            let mut running = pin!(source.list(&root, &plan));
+            if let Poll::Ready(run) = run_until_parked(running.as_mut(), env.clock()) {
+                run
+            } else {
+                // A stopped in-flight read is drained before settlement.
+                env.injector().release(&PointMatch::kind(kind));
+                match run_until_parked(running.as_mut(), env.clock()) {
+                    Poll::Ready(run) => run,
+                    Poll::Pending => panic!("the drained read settles"),
+                }
+            }
+        };
+        assert_eq!(check_run(&first), Vec::new(), "{class:?} {kind:?}");
+        assert!(matches!(first.terminal(), Some(StepRecord::Stopped)));
+        let continuation = first
+            .continuation
+            .take()
+            .expect("the stopped listing can resume");
+        let resumed = block_on(
+            source.run(
+                source.listing_request(&root),
+                NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation)),
+                &plan,
+            ),
+            env.clock(),
+        );
+        assert_eq!(check_run(&resumed), Vec::new(), "{class:?} {kind:?}");
+        let mut joined = first.names();
+        joined.extend(resumed.names());
+        assert_eq!(
+            joined, all,
+            "{class:?} {kind:?}: nothing lost, nothing repeated"
+        );
+        let end = resumed.end().expect("the resumed listing ends");
+        assert!(end.legal_protocol_end);
+        assert_eq!(
+            end.completed_basis(),
+            Some(CompletenessBasis::ServerReported)
+        );
+        drop(first);
+        drop(resumed);
+        assert_released(&env);
+    }
+}
+
+#[test]
+fn exact_name_probes_never_follow_a_replaced_directory_binding() {
+    // P1-2: a probe through an old binding must not silently rebind by path.
+    let env = SimEnv::new(47);
+    let local = SimSource::new(
+        &env,
+        SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+        LookupBehavior::ByteExact,
+    );
+    local.namespace.create_directory(&[], b"d").unwrap();
+    local
+        .namespace
+        .create_file(&sim_path(&[b"d"]), b"x", 1)
+        .unwrap();
+    let plan = RunPlan::listing(10);
+    let root = local.bind(&[]);
+    let parent = block_on(local.list(&root, &plan), env.clock());
+    let entry = parent.entries().next().expect("d is listed").clone();
+    // Bound once through a listing, and once only from its parent's entry.
+    let listed = local.bind(&sim_path(&[b"d"]));
+    let first = block_on(local.list(&listed, &plan), env.clock());
+    assert_eq!(first.names(), vec![b"x".to_vec()]);
+    let from_entry = local
+        .driver
+        .child_binding(&root, &entry)
+        .expect("d is navigable");
+    local
+        .namespace
+        .apply(&Mutation::Replace {
+            parent: vec![],
+            name: b"d".to_vec(),
+        })
+        .unwrap();
+    local
+        .namespace
+        .create_file(&sim_path(&[b"d"]), b"y", 1)
+        .unwrap();
+    let invalid = ProbeFinding::Indeterminate {
+        failure: Some(sim_failure(BrowserErrorCode::ContinuationInvalid)),
+    };
+    for binding in [&listed, &from_entry] {
+        let probed = block_on(
+            local.probe(binding, &[b"x", b"y"], ObservationGeneration(1), &plan),
+            env.clock(),
+        );
+        assert_eq!(check_run(&probed), Vec::new());
+        assert!(probed.probes().all(|result| result.finding == invalid));
+    }
+    // A fresh binding of the same path observes the new directory.
+    let fresh = local.bind(&sim_path(&[b"d"]));
+    let probed = block_on(
+        local.probe(&fresh, &[b"x", b"y"], ObservationGeneration(1), &plan),
+        env.clock(),
+    );
+    let findings: Vec<&ProbeFinding> = probed.probes().map(|result| &result.finding).collect();
+    assert_eq!(findings[0], &ProbeFinding::AbsentInAuthorizedViewAt);
+    assert!(matches!(findings[1], ProbeFinding::PresentAt { .. }));
+}
+
+fn paged_s3(env: &SimEnv) -> SimSource {
+    let mut profile = SimSourceProfile::ordered_token();
+    profile.page_entries = 2;
+    let s3 = SimSource::new(env, profile, LookupBehavior::ByteExact);
+    s3.namespace
+        .populate_files(&[], (b'a'..=b'h').map(|letter| vec![letter]), 1)
+        .unwrap();
+    s3
+}
+
+#[test]
+fn revocation_refuses_in_flight_results_and_any_new_dispatch() {
+    let plan = RunPlan::listing(2);
+    // Revoked while the second page is in flight: that result is refused.
+    let env = SimEnv::new(53);
+    let s3 = paged_s3(&env);
+    env.injector().once(
+        PointMatch::kind(PointKind::Reply).ordinal(1),
+        vec![Injection::Revoke],
+    );
+    let run = block_on(s3.list(&s3.bind(&[]), &plan), env.clock());
+    assert_eq!(run.batches().count(), 1);
+    assert_eq!(
+        run.failure().map(|failure| failure.code),
+        Some(BrowserErrorCode::Revoked)
+    );
+    let account = env.authority().account(run.operation);
+    assert_eq!(account.refused, vec![BrowserErrorCode::Revoked]);
+    drop(run);
+    assert_released(&env);
+    // Revoked between pages: the next dispatch is never admitted.
+    let env = SimEnv::new(53);
+    let s3 = paged_s3(&env);
+    env.injector().once(
+        PointMatch::kind(PointKind::Deliver).ordinal(0),
+        vec![Injection::Revoke],
+    );
+    let run = block_on(s3.list(&s3.bind(&[]), &plan), env.clock());
+    assert_eq!(run.batches().count(), 1);
+    let account = env.authority().account(run.operation);
+    assert_eq!(account.admission_refusals, vec![BrowserErrorCode::Revoked]);
+    assert!(account.refused.is_empty());
+    drop(run);
+    // And a new operation cannot even acquire credentials from that Binding.
+    let again = block_on(s3.list(&s3.bind(&[]), &plan), env.clock());
+    assert_eq!(
+        again.failure().map(|failure| failure.code),
+        Some(BrowserErrorCode::Revoked)
+    );
+    assert_eq!(env.credentials().refused(), 1);
+    drop(again);
+    assert_released(&env);
+}
+
+#[test]
+fn a_vault_lock_blocks_only_new_acquisition() {
+    let plan = RunPlan::listing(2);
+    let env = SimEnv::new(59);
+    let s3 = paged_s3(&env);
+    let all = names(&s3.namespace.entries(s3.namespace.root()));
+    env.injector().once(
+        PointMatch::kind(PointKind::Reply).ordinal(0),
+        vec![Injection::LockVault],
+    );
+    // The Generation issued before the lock keeps working to the end.
+    let locked_during = block_on(s3.list(&s3.bind(&[]), &plan), env.clock());
+    assert_eq!(locked_during.names(), all);
+    assert!(locked_during.end().is_some());
+    drop(locked_during);
+    let refused = block_on(s3.list(&s3.bind(&[]), &plan), env.clock());
+    let failure = refused.failure().expect("no new acquisition while locked");
+    assert_eq!(failure.code, BrowserErrorCode::CredentialUnavailable);
+    assert_eq!(
+        failure.code.recovery(),
+        BrowserRecovery::AwaitCredentialAvailability
+    );
+    drop(refused);
+    env.credentials().unlock_vault();
+    let unlocked = block_on(s3.list(&s3.bind(&[]), &plan), env.clock());
+    assert_eq!(unlocked.names(), all);
+    assert_eq!(env.credentials().refused(), 1);
+    assert_eq!(env.credentials().issued(), 2);
+    drop(unlocked);
+    assert_released(&env);
+}
+
+#[test]
+fn a_stop_fence_refuses_results_completing_after_it() {
+    let env = SimEnv::new(61);
+    let s3 = paged_s3(&env);
+    env.injector().once(
+        PointMatch::kind(PointKind::Reply).ordinal(1),
+        vec![Injection::Hold],
+    );
+    let root = s3.bind(&[]);
+    let plan = RunPlan::listing(2);
+    let mut running = pin!(s3.list(&root, &plan));
+    assert!(run_until_parked(running.as_mut(), env.clock()).is_pending());
+    let operation = env.injector().parked()[0].operation;
+    // The core's local fence; it does not request a Driver stop.
+    env.authority().fence(operation, StopReason::OwnerReleased);
+    env.injector().release(&PointMatch::kind(PointKind::Reply));
+    let Poll::Ready(run) = run_until_parked(running.as_mut(), env.clock()) else {
+        panic!("released");
+    };
+    assert_eq!(run.batches().count(), 1);
+    assert_eq!(
+        run.failure().map(|failure| failure.code),
+        Some(BrowserErrorCode::Cancelled)
+    );
+    let account = env.authority().account(operation);
+    assert_eq!(account.refused, vec![BrowserErrorCode::Cancelled]);
+    assert_eq!(account.fenced, Some(StopReason::OwnerReleased));
+    drop(run);
+    assert_released(&env);
+}
+
+#[test]
+fn preparation_work_that_has_not_exited_stays_retained_and_paid() {
+    use crate::workspace_browser::contract::StopHandle;
+    let stuck = LiveResources {
+        sockets: 1,
+        tasks: 1,
+        ..LiveResources::default()
+    };
+    // A KDC exchange that fails without exiting keeps its payment retained.
+    let env = SimEnv::new(67);
+    let hdfs = SimSource::new(
+        &env,
+        SimSourceProfile::ordered_range(),
+        LookupBehavior::ByteExact,
+    );
+    env.injector().once(
+        PointMatch::kind(PointKind::Acquire),
+        vec![Injection::FailRetaining(sim_failure(
+            BrowserErrorCode::EndpointUnavailable,
+        ))],
+    );
+    let run = block_on(
+        hdfs.list(&hdfs.bind(&[]), &RunPlan::listing(10)),
+        env.clock(),
+    );
+    let failure = run
+        .preparation_failure
+        .as_ref()
+        .expect("preparation failed");
+    assert_eq!(failure.failure.code, BrowserErrorCode::EndpointUnavailable);
+    assert_eq!(failure.cost.authentications, 1);
+    let retained = failure.retained.as_ref().expect("the task is retained");
+    assert_eq!(retained.live_resources(), stuck);
+    // The idle channel permit is back at once; only the running task is paid.
+    assert_eq!(hdfs.driver.free_channels(), 4);
+    assert_eq!(env.ledger().live(), stuck);
+    env.injector()
+        .release(&PointMatch::kind(PointKind::Acquire));
+    assert!(is_zero(retained.live_resources()));
+    drop(run);
+    assert!(is_zero(env.ledger().live()));
+    assert!(env.ledger().violations().is_empty());
+    // A KDC exchange held in flight and then stopped is charged and retained.
+    let env = SimEnv::new(67);
+    let hdfs = SimSource::new(
+        &env,
+        SimSourceProfile::ordered_range(),
+        LookupBehavior::ByteExact,
+    );
+    env.injector()
+        .once(PointMatch::kind(PointKind::Acquire), vec![Injection::Hold]);
+    let request = hdfs.listing_request(&hdfs.bind(&[]));
+    let stop = hdfs.driver.new_stop_handle(request.id);
+    let mut preparing = pin!(hdfs.driver.prepare(request, stop.clone()));
+    assert!(run_until_parked(preparing.as_mut(), env.clock()).is_pending());
+    stop.request_stop(StopReason::Cancelled);
+    let Poll::Ready(Err(failure)) = run_until_parked(preparing.as_mut(), env.clock()) else {
+        panic!("stop ends the preparation");
+    };
+    assert_eq!(failure.failure.code, BrowserErrorCode::Cancelled);
+    assert_eq!(failure.cost.authentications, 1);
+    let retained = failure
+        .retained
+        .as_ref()
+        .expect("the exchange is still running");
+    assert_eq!(retained.live_resources(), stuck);
+    assert_eq!(hdfs.driver.free_channels(), 4);
+    env.injector()
+        .release(&PointMatch::kind(PointKind::Acquire));
+    drop(failure);
+    assert!(is_zero(env.ledger().live()));
+    assert!(env.ledger().violations().is_empty());
+}
+
+#[test]
+fn conformance_checks_rest_on_accounts_and_the_journal_not_driver_reports() {
+    // P1-4: the checker reads the authority and ledger, not self-reports.
+    let env = SimEnv::new(71);
+    let sftp = SimSource::new(
+        &env,
+        SimSourceProfile::unordered_handle(),
+        LookupBehavior::ByteExact,
+    );
+    sftp.namespace
+        .populate_files(&[], [b"a".to_vec(), b"b".to_vec()], 1)
+        .unwrap();
+    let mut run = block_on(
+        sftp.list(&sftp.bind(&[]), &RunPlan::listing(10)),
+        env.clock(),
+    );
+    assert_eq!(run.outstanding_at_end, Some(0));
+    assert_eq!(check_run(&run), Vec::new());
+    // An End that left admitted READDIRs unanswered is caught although the
+    // evidence claims every dispatched result was processed.
+    run.outstanding_at_end = Some(2);
+    assert_eq!(
+        check_run(&run),
+        vec![ConformanceViolation::EndBeforePriorReplies { outstanding: 2 }]
+    );
+    run.outstanding_at_end = Some(0);
+    // "Released" while the ledger still pays for the operation is caught.
+    let live = LiveResources {
+        bytes: 1,
+        ..LiveResources::default()
+    };
+    run.live_after_finish = Some(live);
+    assert_eq!(
+        check_run(&run),
+        vec![ConformanceViolation::ReleasedWithLiveResources { live }]
+    );
+    drop(run);
+    // A Qualified claim over a silently truncated listing is caught by the journal.
+    let env = SimEnv::new(71);
+    let mut profile =
+        SimSourceProfile::server_reported(ServerReportedFlavor::SilentTruncation { limit: 3 });
+    profile.end_basis = EndBasis::Qualified("sim-qualified".into());
+    let ftp = SimSource::new(&env, profile, LookupBehavior::ByteExact);
+    ftp.namespace
+        .populate_files(&[], (b'a'..=b'h').map(|letter| vec![letter]), 1)
+        .unwrap();
+    let run = block_on(ftp.list(&ftp.bind(&[]), &RunPlan::listing(10)), env.clock());
+    let never = |_: &[u8]| false;
+    let oracle = ListingOracle {
+        namespace: &ftp.namespace,
+        directory: ftp.namespace.root(),
+        hidden: &never,
+    };
+    let violations = check_qualified_coverage(&run, &oracle);
+    assert!(matches!(
+        violations.as_slice(),
+        [ConformanceViolation::QualifiedButIncomplete(missing)] if missing.len() == 5
+    ));
+    // The same truncation disclosed by the peer degrades the claim instead.
+    let env = SimEnv::new(71);
+    let mut profile =
+        SimSourceProfile::server_reported(ServerReportedFlavor::PureFtpdTruncation { limit: 3 });
+    profile.end_basis = EndBasis::Qualified("sim-qualified".into());
+    let ftp = SimSource::new(&env, profile, LookupBehavior::ByteExact);
+    ftp.namespace
+        .populate_files(&[], (b'a'..=b'h').map(|letter| vec![letter]), 1)
+        .unwrap();
+    let run = block_on(ftp.list(&ftp.bind(&[]), &RunPlan::listing(10)), env.clock());
+    let oracle = ListingOracle {
+        namespace: &ftp.namespace,
+        directory: ftp.namespace.root(),
+        hidden: &never,
+    };
+    assert_eq!(check_qualified_coverage(&run, &oracle), Vec::new());
+    assert_eq!(missing_names(&run, &oracle).len(), 5);
+}
+
+#[test]
+fn hint_batches_respect_byte_bounds_and_report_a_replaced_root() {
+    use super::hints::SimHintSource;
+    use crate::workspace_browser::contract::{
+        CapabilityEpoch, ChangeHint, ChangeHintLimits, ChangeHintRequest, ChangeHintScope,
+        ChangeHintSource, ChangeHintStep, ChangeHintSubscription, CountAndBytes, Tick,
+    };
+    let env = SimEnv::new(73);
+    let local = SimSource::new(
+        &env,
+        SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+        LookupBehavior::ByteExact,
+    );
+    local.namespace.create_directory(&[], b"sub").unwrap();
+    let source = SimHintSource::new(&env, &local.namespace, Duration::ZERO);
+    let sub = local.bind(&sim_path(&[b"sub"]));
+    // One Directory hint keeps 64 bytes plus its 7-byte locator paid.
+    let limits = ChangeHintLimits {
+        batch: CountAndBytes {
+            count: 10,
+            bytes: 150,
+        },
+        pending_flushes: 1,
+    };
+    let subscribe = |limits| {
+        let watch = env.next_operation();
+        let request = ChangeHintRequest {
+            watch,
+            scope: ChangeHintScope::Directory {
+                directory: sub.clone(),
+            },
+            capability_epoch: CapabilityEpoch(1),
+            limits,
+            startup_deadline: Tick(u64::MAX),
+        };
+        block_on(
+            source.subscribe(request, source.new_control(watch)),
+            env.clock(),
+        )
+        .expect("startup")
+    };
+    let mut subscription = subscribe(limits);
+    for name in [b"f1", b"f2", b"f3"] {
+        local
+            .namespace
+            .create_file(&sim_path(&[b"sub"]), name, 1)
+            .unwrap();
+    }
+    let mut delivered = 0;
+    while delivered < 3 {
+        let ChangeHintStep::Batch(batch) = block_on(subscription.next(), env.clock()) else {
+            panic!("change batches");
+        };
+        assert!(batch.validate(limits).is_ok());
+        assert!(batch.hints.len() <= 2, "the byte bound closes each batch");
+        delivered += batch.hints.len();
+    }
+    // Replacing the watched directory itself is reported once as RootChanged.
+    local
+        .namespace
+        .apply(&Mutation::Replace {
+            parent: vec![],
+            name: b"sub".to_vec(),
+        })
+        .unwrap();
+    let ChangeHintStep::Batch(batch) = block_on(subscription.next(), env.clock()) else {
+        panic!("root change");
+    };
+    assert!(batch.validate(limits).is_ok());
+    assert!(matches!(
+        batch.hints.as_slice(),
+        [ChangeHint::Directory(invalidation)]
+            if invalidation.reason == InvalidationReason::RootChanged
+    ));
+    drop(batch);
+    drop(block_on(subscription.finish(), env.clock()));
+    // A byte bound too small for even one root marker cannot run at all.
+    let mut starved = subscribe(ChangeHintLimits {
+        batch: CountAndBytes {
+            count: 10,
+            bytes: 16,
+        },
+        pending_flushes: 1,
+    });
+    assert!(matches!(
+        block_on(starved.next(), env.clock()),
+        ChangeHintStep::Failed(_)
+    ));
+    drop(block_on(starved.finish(), env.clock()));
     assert!(is_zero(env.ledger().live()));
 }

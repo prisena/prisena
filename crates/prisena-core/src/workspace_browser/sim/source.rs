@@ -14,7 +14,7 @@ use super::driver::{SimContinuation, SimDriver};
 use super::env::{SimEnv, sim_owner};
 use super::namespace::{LookupBehavior, NativeOrder, SimNamespace};
 use super::profile::{SimMechanics, SimSourceProfile};
-use super::run::{OperationRun, RunPlan, run_operation};
+use super::run::{OperationRun, RunAccounts, RunPlan, run_operation};
 
 /// Probe batch limits for tests (fixture values, not D8 selections).
 pub(crate) fn sim_probe_limits() -> ProbeLimits {
@@ -88,7 +88,10 @@ impl SimSource {
             self.driver.as_ref(),
             self.env.clock(),
             authority.clone(),
-            Some(&authority),
+            Some(RunAccounts {
+                authority: &authority,
+                ledger: self.env.ledger(),
+            }),
             request,
             work,
             plan,

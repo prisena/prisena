@@ -1,39 +1,43 @@
 //! The stage-two seam and its reference consumers.
 //!
 //! `BrowserUnderTest` is what WP2's core implements so the stage-two property
-//! suite can drive it with wire commands and read wire events. `SimWebView`
-//! is a reference consumer that applies those events by the contract's
-//! delivery rules (`validate_patch_base`, `validate_status_target`, snapshot
-//! transactions) and reports violations; it also plays a slow consumer by
-//! simply not being called. `ReceiptWindow` is the bounded replay ledger the
-//! B10 rules describe. `ReferenceBrowser` is a deliberately minimal oracle —
-//! one retained window per lease, no pins, patches, reconciliation or
-//! scheduling — that only proves the seam is drivable. It is not a core.
+//! suite can drive it with wire commands, announce registry events and read
+//! wire events. `SimWebView` is a reference consumer that applies those events
+//! by the contract's delivery rules (`validate_patch_base`,
+//! `validate_status_target`, snapshot transactions) and reports violations; it
+//! plays a slow consumer by simply not being called. `ReceiptWindow` is the
+//! count- and byte-bounded replay ledger the B10 rules describe.
+//! `ReferenceBrowser` is a deliberately minimal oracle — one retained window
+//! per lease, no pins, patches, reconciliation or scheduling — that only proves
+//! the seam is drivable. It is not a core.
 
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use crate::workspace_browser::contract::{
-    AckDecision, AckRefusal, CompletenessBasis, DeliveryWatermark, DirectoryBinding, NativeEntry,
-    NativeOwner, RequestSequenceDecision, StatusDeliveryState, StatusRefusal, Tick,
-    classify_request_sequence, validate_ack, validate_patch_base, validate_status_target,
+    AckDecision, AckRefusal, BindingRevision, CompletenessBasis, DeliveryWatermark,
+    DirectoryBinding, NativeEntry, NativeOwner, RequestSequenceDecision, StatusDeliveryState,
+    StatusRefusal, Tick, classify_request_sequence, validate_ack, validate_patch_base,
+    validate_status_target,
 };
 use crate::workspace_browser::wire::{
-    BrowserAckRequest, BrowserAdvanceIntent, BrowserAdvanceRequest, BrowserCalibrationMode,
-    BrowserCommandReceipt, BrowserCommandRefusal, BrowserCompletenessBasis, BrowserCoverage,
-    BrowserCoverageScope, BrowserDirectoryRef, BrowserDisplayId, BrowserEntry, BrowserEvent,
-    BrowserEventBody, BrowserFreshness, BrowserFreshnessState, BrowserLeaseId, BrowserLimitReason,
-    BrowserName, BrowserNavigation, BrowserObserveRequest, BrowserProgress, BrowserProjectionMode,
-    BrowserReceiptOutcome, BrowserRecognition, BrowserReleaseRequest, BrowserRelocation,
-    BrowserResetReason, BrowserResetRequest, BrowserResetRequired, BrowserRootId, BrowserRootState,
-    BrowserSnapshot, BrowserSnapshotId, BrowserSnapshotWindow, BrowserTraversal, BrowserViewRef,
-    BrowserViewStatus, BrowserViewVersion, MAX_BROWSER_SEQUENCE,
+    BrowserAckRequest, BrowserActivationIntent, BrowserAdvanceIntent, BrowserAdvanceRequest,
+    BrowserCalibrationMode, BrowserCommandReceipt, BrowserCommandRefusal, BrowserCompletenessBasis,
+    BrowserCoverage, BrowserCoverageScope, BrowserDirectoryRef, BrowserDisplayId, BrowserEntry,
+    BrowserEvent, BrowserEventBody, BrowserFreshness, BrowserFreshnessState, BrowserLeaseId,
+    BrowserLimitReason, BrowserName, BrowserNavigation, BrowserObserveRequest, BrowserProgress,
+    BrowserProjectionMode, BrowserReceiptOutcome, BrowserRecognition, BrowserReleaseRequest,
+    BrowserRelocation, BrowserResetReason, BrowserResetRequest, BrowserResetRequired,
+    BrowserRootId, BrowserRootState, BrowserSnapshot, BrowserSnapshotId, BrowserSnapshotWindow,
+    BrowserTraversal, BrowserViewRef, BrowserViewStatus, BrowserViewVersion, MAX_BROWSER_SEQUENCE,
 };
 
-use super::clock::SimClock;
 use super::driver::SimContinuation;
 use super::env::SimEnv;
+use super::exec::poll_once;
 use super::run::{OperationRun, RunPlan};
 use super::source::SimSource;
 
@@ -60,13 +64,10 @@ pub(crate) struct BrowserFootprint {
 ///
 /// Commands take wire roots and return the receipt a Host facade would;
 /// `owner` is the native calling context (Window and document epoch), never
-/// request data. `drive` runs accepted native work (preparation, batches,
-/// probes, settlement, delivery) until it settles or parks on the harness:
-/// a hold, the clock, or an unacknowledged consumer. `take_events` drains
-/// that owner's bounded event channel in order. The browser shares the
-/// harness `SimClock`, `SimEnv` accounts and Drivers it was built with.
+/// request data. The browser shares the harness `SimEnv` (clock, credentials,
+/// ledger, injector, authority double) and the Drivers it was built with.
 pub(crate) trait BrowserUnderTest {
-    fn clock(&self) -> &SimClock;
+    fn env(&self) -> &SimEnv;
     fn observe(
         &mut self,
         owner: &NativeOwner,
@@ -88,14 +89,50 @@ pub(crate) trait BrowserUnderTest {
     /// Document replacement or Window retirement: every lease of `owner`
     /// retires and later commands from it return OwnerEpochGone.
     fn retire_owner(&mut self, owner: &NativeOwner);
+    /// Runs accepted native work (preparation, batches, probes, settlement,
+    /// delivery) until nothing can progress without a harness action, then
+    /// resolves Ready with what is still waiting: it never waits on a hold,
+    /// the clock or a consumer itself. Pending Driver futures live in `self`,
+    /// never in the returned future, so dropping or not polling it cannot
+    /// drop an unfinished `prepare`/`next`/`finish`. Call it again after each
+    /// harness action (release, clock advance, ack, registry event).
     fn drive(&mut self) -> impl Future<Output = Quiescence>;
     fn take_events(&mut self, owner: &NativeOwner) -> Vec<BrowserEvent>;
     fn footprint(&self) -> BrowserFootprint;
+    /// The registry revoked `binding`; `announce_revocation` has already
+    /// recorded it in the shared `SimCredentials`.
+    fn on_revoked(&mut self, binding: &BindingRevision);
+    /// New credential acquisition became (un)available (vault lock).
+    fn on_vault_changed(&mut self, locked: bool);
+    /// An authorized access/Mount edit of `root`: D4 Rebinding(AwaitingActivation),
+    /// so no source access happens before the next browsing gesture.
+    fn on_root_edited(&mut self, root: &BrowserRootId);
 
-    /// Moves the shared clock; the browser observes it at its next check.
+    /// Moves the shared clock; the browser observes it at its next `drive`.
     fn advance_clock(&mut self, by: Duration) -> Tick {
-        self.clock().advance(by)
+        self.env().clock().advance(by)
     }
+}
+
+/// Revokes `binding` in the shared world, then tells the browser.
+pub(crate) fn announce_revocation<B: BrowserUnderTest>(browser: &mut B, binding: &BindingRevision) {
+    browser.env().credentials().revoke(binding);
+    browser.on_revoked(binding);
+}
+
+/// Locks or unlocks new credential acquisition, then tells the browser.
+pub(crate) fn announce_vault<B: BrowserUnderTest>(browser: &mut B, locked: bool) {
+    if locked {
+        browser.env().credentials().lock_vault();
+    } else {
+        browser.env().credentials().unlock_vault();
+    }
+    browser.on_vault_changed(locked);
+}
+
+/// Announces an authorized access/Mount edit of `root`.
+pub(crate) fn announce_root_edit<B: BrowserUnderTest>(browser: &mut B, root: &BrowserRootId) {
+    browser.on_root_edited(root);
 }
 
 /// What a receipt window says about an incoming command.
@@ -108,19 +145,24 @@ pub(crate) enum Admission {
 }
 
 /// Bounded receipts plus a constant-space high-water mark for one owner
-/// document (complete design §9, B10). Evicted sequences expire; they are
-/// never re-executed.
+/// document (complete design §9, B10): bounded by count and by bytes of the
+/// complete canonical requests and receipts. Evicted sequences expire; they
+/// are never re-executed.
 #[derive(Clone, Debug)]
 pub(crate) struct ReceiptWindow {
     capacity: usize,
+    byte_capacity: usize,
+    bytes: usize,
     high_water: u64,
-    retained: VecDeque<(u64, String, BrowserCommandReceipt)>,
+    retained: VecDeque<(u64, String, BrowserCommandReceipt, usize)>,
 }
 
 impl ReceiptWindow {
-    pub(crate) fn new(capacity: usize) -> Self {
+    pub(crate) fn new(capacity: usize, byte_capacity: usize) -> Self {
         Self {
             capacity: capacity.max(1),
+            byte_capacity,
+            bytes: 0,
             high_water: 0,
             retained: VecDeque::new(),
         }
@@ -132,6 +174,10 @@ impl ReceiptWindow {
 
     pub(crate) fn retained(&self) -> usize {
         self.retained.len()
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.bytes
     }
 
     /// `canonical` is the complete request including its command kind.
@@ -147,15 +193,15 @@ impl ReceiptWindow {
         let retained = self
             .retained
             .iter()
-            .find(|(retained, _, _)| *retained == sequence);
+            .find(|(retained, _, _, _)| *retained == sequence);
         let decision = classify_request_sequence(
             self.high_water,
             sequence,
-            retained.map(|(_, payload, _)| payload == canonical),
+            retained.map(|(_, payload, _, _)| payload == canonical),
         );
         match (decision, retained) {
             (RequestSequenceDecision::Accept, _) => Admission::Accept,
-            (RequestSequenceDecision::Replay, Some((_, _, receipt))) => {
+            (RequestSequenceDecision::Replay, Some((_, _, receipt, _))) => {
                 Admission::Answer(receipt.clone())
             }
             (decision, _) => Admission::Answer(BrowserCommandReceipt::for_request(
@@ -170,7 +216,8 @@ impl ReceiptWindow {
     }
 
     /// Records an accepted command's receipt; it occupies its sequence even
-    /// when the command itself was refused.
+    /// when the command itself was refused. A receipt larger than the whole
+    /// byte bound advances the high-water mark but is not retained.
     pub(crate) fn record(
         &mut self,
         sequence: u64,
@@ -178,9 +225,17 @@ impl ReceiptWindow {
         receipt: BrowserCommandReceipt,
     ) {
         self.high_water = self.high_water.max(sequence);
-        self.retained.push_back((sequence, canonical, receipt));
-        while self.retained.len() > self.capacity {
-            self.retained.pop_front();
+        let size = canonical.len() + serde_json::to_string(&receipt).map_or(0, |text| text.len());
+        if size > self.byte_capacity {
+            return;
+        }
+        self.bytes += size;
+        self.retained
+            .push_back((sequence, canonical, receipt, size));
+        while self.retained.len() > self.capacity || self.bytes > self.byte_capacity {
+            if let Some((_, _, _, evicted)) = self.retained.pop_front() {
+                self.bytes -= evicted;
+            }
         }
     }
 }
@@ -559,7 +614,8 @@ struct ReferenceLease {
     boundaries: Vec<u64>,
     window: Vec<BrowserEntry>,
     status: Option<BrowserViewStatus>,
-    listed: bool,
+    /// The listing ran, is running, or waits for activation.
+    started: bool,
 }
 
 struct OwnerState {
@@ -568,15 +624,26 @@ struct OwnerState {
     receipts: ReceiptWindow,
 }
 
+type ListingFuture = Pin<Box<dyn Future<Output = OperationRun<SimContinuation>> + Send>>;
+
+/// A listing in progress; the reference browser owns it, not `drive`.
+struct Running {
+    lease: BrowserLeaseId,
+    future: ListingFuture,
+}
+
 /// Minimal oracle implementing `BrowserUnderTest` (see the module docs).
 pub(crate) struct ReferenceBrowser {
     env: SimEnv,
     roots: Vec<ReferenceRoot>,
+    awaiting_activation: Vec<BrowserRootId>,
     owners: Vec<OwnerState>,
     leases: Vec<ReferenceLease>,
+    running: Vec<Running>,
     events: Vec<(NativeOwner, BrowserEvent)>,
     next_lease: u64,
-    receipt_capacity: usize,
+    receipt_count: usize,
+    receipt_bytes: usize,
 }
 
 fn canonical<T: serde::Serialize>(kind: &str, request: &T) -> String {
@@ -587,15 +654,23 @@ fn canonical<T: serde::Serialize>(kind: &str, request: &T) -> String {
 }
 
 impl ReferenceBrowser {
-    pub(crate) fn new(env: &SimEnv, roots: Vec<ReferenceRoot>, receipt_capacity: usize) -> Self {
+    pub(crate) fn new(
+        env: &SimEnv,
+        roots: Vec<ReferenceRoot>,
+        receipt_count: usize,
+        receipt_bytes: usize,
+    ) -> Self {
         Self {
             env: env.clone(),
             roots,
+            awaiting_activation: Vec::new(),
             owners: Vec::new(),
             leases: Vec::new(),
+            running: Vec::new(),
             events: Vec::new(),
             next_lease: 0,
-            receipt_capacity,
+            receipt_count,
+            receipt_bytes,
         }
     }
 
@@ -606,7 +681,7 @@ impl ReferenceBrowser {
                 self.owners.push(OwnerState {
                     owner: owner.clone(),
                     retired: false,
-                    receipts: ReceiptWindow::new(self.receipt_capacity),
+                    receipts: ReceiptWindow::new(self.receipt_count, self.receipt_bytes),
                 });
                 self.owners.len() - 1
             }
@@ -614,16 +689,13 @@ impl ReferenceBrowser {
         &mut self.owners[index]
     }
 
-    /// Owner validity first, then the sequence window.
+    /// Owner/document validity first, then sequence exhaustion and the window.
     fn admit(
         &mut self,
         owner: &NativeOwner,
         sequence: u64,
         canonical: &str,
     ) -> Option<BrowserCommandReceipt> {
-        if sequence > MAX_BROWSER_SEQUENCE {
-            return Some(BrowserCommandReceipt::SequenceExhausted {});
-        }
         let state = self.owner_state(owner);
         if state.retired {
             return Some(BrowserCommandReceipt::for_request(
@@ -632,6 +704,9 @@ impl ReferenceBrowser {
                     refusal: BrowserCommandRefusal::OwnerEpochGone,
                 },
             ));
+        }
+        if sequence > MAX_BROWSER_SEQUENCE {
+            return Some(BrowserCommandReceipt::SequenceExhausted {});
         }
         match state.receipts.admit(sequence, canonical) {
             Admission::Accept => None,
@@ -687,6 +762,11 @@ impl ReferenceBrowser {
             .iter()
             .position(|root| root.id == request.root)
             .ok_or(BrowserCommandRefusal::InvalidRequest)?;
+        // D4: only an explicit browsing gesture activates an edited Root.
+        if request.activation == BrowserActivationIntent::ActivateForBrowsing {
+            self.awaiting_activation
+                .retain(|edited| edited != &request.root);
+        }
         self.next_lease += 1;
         let id = BrowserLeaseId(format!("lease-{}", self.next_lease));
         let binding = self.roots[root]
@@ -708,7 +788,7 @@ impl ReferenceBrowser {
             boundaries: Vec::new(),
             window: Vec::new(),
             status: None,
-            listed: false,
+            started: false,
         });
         Ok(BrowserViewRef {
             lease: id,
@@ -792,11 +872,53 @@ impl ReferenceBrowser {
             },
         }
     }
+
+    /// Starts a listing for every lease whose Root is active.
+    fn start_listings(&mut self) {
+        for index in 0..self.leases.len() {
+            let lease = &self.leases[index];
+            let root = &self.roots[lease.root];
+            if lease.started || self.awaiting_activation.contains(&root.id) {
+                continue;
+            }
+            let source = root.source.clone();
+            let binding = lease.binding.clone();
+            let plan = RunPlan::listing(lease.window_rows);
+            let id = lease.id.clone();
+            self.leases[index].started = true;
+            self.running.push(Running {
+                lease: id,
+                future: Box::pin(async move { source.list(&binding, &plan).await }),
+            });
+        }
+    }
+
+    fn finish_listing(&mut self, lease: &BrowserLeaseId, run: OperationRun<SimContinuation>) {
+        let Some(index) = self
+            .leases
+            .iter()
+            .position(|candidate| &candidate.id == lease)
+        else {
+            return; // released or retired while running: nothing to publish
+        };
+        let (root, rows) = (self.leases[index].root, self.leases[index].window_rows);
+        let observed = run.entries().count() as u64;
+        let window = run
+            .entries()
+            .take(rows)
+            .enumerate()
+            .map(|(row, entry)| wire_entry(format!("e{row}"), entry))
+            .collect();
+        let status = self.status_of(root, &run, observed);
+        self.leases[index].window = window;
+        self.leases[index].status = Some(status);
+        self.send_window(index);
+    }
 }
 
 impl BrowserUnderTest for ReferenceBrowser {
-    fn clock(&self) -> &SimClock {
-        self.env.clock()
+    fn env(&self) -> &SimEnv {
+        &self.env
     }
 
     fn observe(
@@ -859,6 +981,8 @@ impl BrowserUnderTest for ReferenceBrowser {
             .and_then(|()| self.lease_index(owner, &request.view))
         {
             Ok(index) => {
+                // A running listing keeps running to settlement inside
+                // `self`; its result is simply not published.
                 self.leases.remove(index);
                 BrowserReceiptOutcome::Released
             }
@@ -957,31 +1081,27 @@ impl BrowserUnderTest for ReferenceBrowser {
     }
 
     async fn drive(&mut self) -> Quiescence {
-        let pending: Vec<usize> = (0..self.leases.len())
-            .filter(|index| !self.leases[*index].listed)
-            .collect();
-        for index in pending {
-            let (root, binding, rows) = {
-                let lease = &self.leases[index];
-                (lease.root, lease.binding.clone(), lease.window_rows)
-            };
-            let source = self.roots[root].source.clone();
-            let run = source.list(&binding, &RunPlan::listing(rows)).await;
-            let observed = run.entries().count() as u64;
-            let window: Vec<BrowserEntry> = run
-                .entries()
-                .take(rows)
-                .enumerate()
-                .map(|(row, entry)| wire_entry(format!("e{row}"), entry))
-                .collect();
-            let status = self.status_of(root, &run, observed);
-            let lease = &mut self.leases[index];
-            lease.window = window;
-            lease.status = Some(status);
-            lease.listed = true;
-            self.send_window(index);
+        self.start_listings();
+        loop {
+            let version = self.env.clock().version();
+            let mut finished = Vec::new();
+            for index in 0..self.running.len() {
+                if let Poll::Ready(run) = poll_once(self.running[index].future.as_mut()) {
+                    finished.push((index, run));
+                }
+            }
+            let progressed = !finished.is_empty();
+            for (index, run) in finished.into_iter().rev() {
+                let running = self.running.remove(index);
+                self.finish_listing(&running.lease, run);
+            }
+            if !progressed && self.env.clock().version() == version {
+                break;
+            }
         }
-        Quiescence::default()
+        Quiescence {
+            pending_operations: self.running.len(),
+        }
     }
 
     fn take_events(&mut self, owner: &NativeOwner) -> Vec<BrowserEvent> {
@@ -1012,6 +1132,19 @@ impl BrowserUnderTest for ReferenceBrowser {
                 .sum(),
         }
     }
+
+    fn on_revoked(&mut self, _: &BindingRevision) {
+        // The shared credentials already refuse; the fakes and the authority
+        // double enforce it at the next admission or completion.
+    }
+
+    fn on_vault_changed(&mut self, _: bool) {}
+
+    fn on_root_edited(&mut self, root: &BrowserRootId) {
+        if !self.awaiting_activation.contains(root) {
+            self.awaiting_activation.push(root.clone());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1019,11 +1152,12 @@ mod tests {
     use super::*;
     use crate::workspace_browser::sim::env::sim_owner;
     use crate::workspace_browser::sim::exec::block_on;
+    use crate::workspace_browser::sim::inject::{Injection, PointKind, PointMatch};
     use crate::workspace_browser::sim::namespace::LookupBehavior;
     use crate::workspace_browser::sim::profile::{SimSourceProfile, StreamFlavor};
     use crate::workspace_browser::wire::{
-        BrowserActivationIntent, BrowserFreshnessDemand, BrowserInterest, BrowserPatch,
-        BrowserPins, BrowserQuery, BrowserSort, BrowserStatus, BrowserViewCursor,
+        BrowserFreshnessDemand, BrowserInterest, BrowserPatch, BrowserPins, BrowserQuery,
+        BrowserSort, BrowserStatus, BrowserViewCursor,
     };
 
     fn observe(sequence: u64, rows: u32) -> BrowserObserveRequest {
@@ -1063,13 +1197,20 @@ mod tests {
         }
     }
 
-    fn browser(entries: usize, capacity: usize) -> (SimEnv, ReferenceBrowser) {
+    fn view_of(receipt: &BrowserCommandReceipt) -> BrowserViewRef {
+        match outcome(receipt) {
+            BrowserReceiptOutcome::Observed { view } => view.clone(),
+            other => panic!("expected an observation, got {other:?}"),
+        }
+    }
+
+    fn browser_over(
+        profile: SimSourceProfile,
+        entries: usize,
+        receipts: usize,
+    ) -> (SimEnv, ReferenceBrowser) {
         let env = SimEnv::new(41);
-        let source = SimSource::new(
-            &env,
-            SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
-            LookupBehavior::ByteExact,
-        );
+        let source = SimSource::new(&env, profile, LookupBehavior::ByteExact);
         source
             .namespace
             .populate_files(
@@ -1082,7 +1223,18 @@ mod tests {
             id: BrowserRootId("root".into()),
             source,
         }];
-        (env.clone(), ReferenceBrowser::new(&env, roots, capacity))
+        (
+            env.clone(),
+            ReferenceBrowser::new(&env, roots, receipts, 1 << 20),
+        )
+    }
+
+    fn browser(entries: usize, receipts: usize) -> (SimEnv, ReferenceBrowser) {
+        browser_over(
+            SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+            entries,
+            receipts,
+        )
     }
 
     #[test]
@@ -1090,9 +1242,7 @@ mod tests {
         let (env, mut browser) = browser(300, 8);
         let owner = sim_owner(1, 1);
         let receipt = browser.observe(&owner, observe(1, 10));
-        let BrowserReceiptOutcome::Observed { view } = outcome(&receipt).clone() else {
-            panic!("observed");
-        };
+        let view = view_of(&receipt);
         // Identical retry replays; a different payload or skipped sequence refuses.
         assert_eq!(browser.observe(&owner, observe(1, 10)), receipt);
         assert_eq!(
@@ -1191,10 +1341,15 @@ mod tests {
             refusal(&browser.advance(&owner, advance)),
             BrowserCommandRefusal::InvalidCursor
         );
-        // Document replacement retires every lease of the old document.
+        // Document replacement retires every lease of the old document. Owner
+        // validity is checked before anything else about the command.
         browser.retire_owner(&owner);
         assert_eq!(
             refusal(&browser.observe(&owner, observe(7, 10))),
+            BrowserCommandRefusal::OwnerEpochGone
+        );
+        assert_eq!(
+            refusal(&browser.observe(&owner, observe(1, 10))),
             BrowserCommandRefusal::OwnerEpochGone
         );
         assert_eq!(browser.footprint().leases, 0);
@@ -1203,6 +1358,88 @@ mod tests {
             outcome(&browser.observe(&reloaded, observe(1, 10))),
             BrowserReceiptOutcome::Observed { .. }
         ));
+    }
+
+    #[test]
+    fn drive_returns_while_work_is_parked_and_can_be_dropped_and_called_again() {
+        let (env, mut browser) = browser(30, 8);
+        let owner = sim_owner(1, 1);
+        env.injector().once(
+            PointMatch::kind(PointKind::Reply).ordinal(1),
+            vec![Injection::Hold],
+        );
+        let view = view_of(&browser.observe(&owner, observe(1, 10)));
+        // A drive future that is never polled starts and drops nothing.
+        drop(browser.drive());
+        assert_eq!(
+            block_on(browser.drive(), env.clock()),
+            Quiescence {
+                pending_operations: 1
+            }
+        );
+        assert!(browser.take_events(&owner).is_empty());
+        assert_eq!(env.injector().parked().len(), 1);
+        env.injector().release(&PointMatch::kind(PointKind::Reply));
+        assert_eq!(
+            block_on(browser.drive(), env.clock()),
+            Quiescence::default()
+        );
+        let mut webview = SimWebView::new(&view);
+        for event in browser.take_events(&owner) {
+            webview.apply(&event).unwrap();
+        }
+        assert_eq!(webview.window().len(), 10);
+    }
+
+    #[test]
+    fn registry_events_reach_the_world_and_edited_roots_wait_for_a_gesture() {
+        let (env, mut browser) = browser_over(SimSourceProfile::ordered_token(), 40, 8);
+        let owner = sim_owner(1, 1);
+        // An edited Root is not listed until an explicit browsing gesture.
+        announce_root_edit(&mut browser, &BrowserRootId("root".into()));
+        let mut restore = observe(1, 10);
+        restore.activation = BrowserActivationIntent::PreserveActivation;
+        let restored = view_of(&browser.observe(&owner, restore));
+        assert_eq!(
+            block_on(browser.drive(), env.clock()),
+            Quiescence::default()
+        );
+        assert!(env.authority().operations().is_empty(), "no source access");
+        assert!(browser.take_events(&owner).is_empty());
+        let gesture = view_of(&browser.observe(&owner, observe(2, 10)));
+        assert_ne!(gesture, restored);
+        block_on(browser.drive(), env.clock());
+        assert_eq!(browser.take_events(&owner).len(), 2);
+        // A revocation announced mid-listing ends it before completion.
+        env.injector().once(
+            PointMatch::kind(PointKind::Reply).ordinal(1),
+            vec![Injection::Hold],
+        );
+        let revoked = view_of(&browser.observe(&owner, observe(3, 10)));
+        assert_eq!(block_on(browser.drive(), env.clock()).pending_operations, 1);
+        let binding = SimSourceProfile::ordered_token().traits.binding.unwrap();
+        announce_revocation(&mut browser, &binding);
+        env.injector().release(&PointMatch::kind(PointKind::Reply));
+        block_on(browser.drive(), env.clock());
+        let mut webview = SimWebView::new(&revoked);
+        for event in browser.take_events(&owner) {
+            webview.apply(&event).unwrap();
+        }
+        assert!(matches!(
+            webview.status().unwrap().coverage.traversal,
+            BrowserTraversal::Partial { .. }
+        ));
+        assert!(env.credentials().is_revoked(Some(&binding)));
+        announce_vault(&mut browser, true);
+        assert_eq!(
+            env.credentials()
+                .acquire(None, env.clock().now(), None)
+                .map(|_| ()),
+            Err(crate::workspace_browser::sim::authority::sim_failure(
+                crate::workspace_browser::wire::BrowserErrorCode::CredentialUnavailable
+            ))
+        );
+        announce_vault(&mut browser, false);
     }
 
     #[test]
@@ -1223,6 +1460,43 @@ mod tests {
         assert_eq!(browser.footprint().leases, 4, "no lease is recreated");
     }
 
+    #[test]
+    fn receipt_windows_are_bounded_by_bytes_as_well_as_count() {
+        let receipt = |sequence| {
+            BrowserCommandReceipt::for_request(sequence, BrowserReceiptOutcome::Released)
+        };
+        let mut window = ReceiptWindow::new(100, 200);
+        for sequence in 1..=10 {
+            window.record(
+                sequence,
+                format!("release:{sequence:040}"),
+                receipt(sequence),
+            );
+            assert!(window.retained_bytes() <= 200);
+        }
+        assert!(
+            window.retained() < 10,
+            "bytes bound the window before count"
+        );
+        assert_eq!(
+            window.admit(1, &format!("release:{:040}", 1)),
+            Admission::Answer(BrowserCommandReceipt::for_request(
+                1,
+                BrowserReceiptOutcome::Refused {
+                    refusal: BrowserCommandRefusal::RetryWindowExpired
+                }
+            ))
+        );
+        assert_eq!(
+            window.admit(10, &format!("release:{:040}", 10)),
+            Admission::Answer(receipt(10))
+        );
+        // A receipt larger than the whole bound advances the sequence only.
+        window.record(11, "x".repeat(500), receipt(11));
+        assert_eq!(window.high_water(), 11);
+        assert_eq!(window.admit(12, "next"), Admission::Accept);
+    }
+
     fn status_body(
         committed: Option<BrowserViewVersion>,
         template: &BrowserViewStatus,
@@ -1239,11 +1513,7 @@ mod tests {
     fn the_reference_consumer_refuses_gaps_bad_bases_stale_status_and_partial_snapshots() {
         let (env, mut browser) = browser(4, 8);
         let owner = sim_owner(1, 1);
-        let BrowserReceiptOutcome::Observed { view } =
-            outcome(&browser.observe(&owner, observe(1, 10))).clone()
-        else {
-            panic!("observed");
-        };
+        let view = view_of(&browser.observe(&owner, observe(1, 10)));
         block_on(browser.drive(), env.clock());
         let snapshot = browser.take_events(&owner).remove(0);
         let BrowserEventBody::Snapshot {

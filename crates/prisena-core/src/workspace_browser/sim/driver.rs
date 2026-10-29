@@ -3,20 +3,23 @@
 //! One `SimDriver` serves one `SimNamespace` under one `SimSourceProfile`.
 //! The fake "server" reads the model at its own instants: S3 and HDFS pages at
 //! dispatch (HDFS atomically per batch), SFTP READDIR names at dispatch and
-//! their lstat attributes when the reply is produced, FTP/Local streams entry
-//! by entry from a forward position. Concurrent changes therefore surface the
-//! way the real protocols expose them: a later page sees later names, a
-//! forward stream misses names created behind its position, an SFTP name
-//! deleted before its lstat is silently skipped by an OpenSSH-like server.
+//! their lstat attributes when the reply is produced, FTP/Local stream chunks
+//! when their reply arrives, entry by entry from a forward position.
+//! Concurrent changes therefore surface the way the real protocols expose
+//! them: a later page sees later names, a forward stream misses names created
+//! behind its position, an SFTP name deleted before its lstat is silently
+//! skipped by an OpenSSH-like server.
 //!
 //! Every await goes through an `AwaitPoint` (see `inject`). Every physical
 //! attempt is admitted and completed through the `OperationAuthority` it was
-//! given; batches carry the evidence that completion returned. `finish`
-//! drains in-flight replies, performs paid cleanup through cleanup tickets,
-//! quarantines what a blocked cleanup leaves running and settles. These are
-//! simulated behaviors chosen to exercise the contract; where a real
-//! adapter's mapping is still open (special HDFS returns, stream ticket
-//! granularity), the comments name the choice made here.
+//! given; batches carry the evidence that completion returned. Only batches
+//! actually returned to the core count as delivered: a continuation resumes
+//! after the last delivered batch (S3) or carries the undelivered, still paid
+//! batches with it (Local). A stop never pretends in-flight work has ended:
+//! `finish` waits for unanswered attempts until the drain deadline, completes
+//! cleanup tickets only when their action has a result, and quarantines what
+//! is still running. Where a real adapter's mapping is still open (special
+//! HDFS returns, stream ticket granularity) the comments name the choice made.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
@@ -27,18 +30,18 @@ use std::time::Duration;
 
 use crate::workspace_browser::contract::{
     AccessAction, BatchDemand, BindingRevision, BrowserFailure, CapabilityEpoch, CleanupAction,
-    CleanupLimits, CompletenessBasis, CompletionDecision, CrossOperationIdentity, DirectoryBinding,
-    DirectoryBindingEpoch, DirectoryObservation, DispatchTicket, DriverSettlement, DriverStep,
-    EnumerationEndEvidence, EnumerationStart, FinishReason, Generation, HandleIncarnation,
-    LiveResources, MountAuthorityEpoch, NameBindingProbe, NameBindingProbeBatch,
-    NameBindingProbeResult, NamespaceDriver, NamespaceOperation, NamespaceWork, NativeBatch,
-    NativeEntry, NativeObjectIdentity, NativeOwner, NativeScope, ObservationEvidence,
-    ObservationInterval, OmissionCounts, OperationAuthority, OperationId, OperationPurpose,
-    OperationSlice, PageConsistency, PolicyEpoch, PreparationFailure, PreparationRequest,
-    PreparationResult, Prepared, PreparedOperation, ProbeFinding, ProbeKind, ProjectionSettlement,
-    RawKey, RawName, RequestIntent, RequestOutcome, ResourceSettlement, RetainedOwnership,
-    SettlementFacts, SliceLimits, SourceTraits, StopHandle, StopReason, Tick, WorkCost,
-    validate_hdfs_begin,
+    CleanupLimits, CleanupTicket, CompletenessBasis, CompletionDecision, CrossOperationIdentity,
+    DirectoryBinding, DirectoryBindingEpoch, DirectoryObservation, DispatchTicket,
+    DriverSettlement, DriverStep, EnumerationEndEvidence, EnumerationStart, FinishReason,
+    Generation, HandleIncarnation, LiveResources, MountAuthorityEpoch, NameBindingProbe,
+    NameBindingProbeBatch, NameBindingProbeResult, NamespaceDriver, NamespaceOperation,
+    NamespaceWork, NativeBatch, NativeEntry, NativeObjectIdentity, NativeOwner, NativeScope,
+    ObservationEvidence, ObservationInterval, OmissionCounts, OperationAuthority, OperationId,
+    OperationPurpose, OperationSlice, PageConsistency, PolicyEpoch, PreparationFailure,
+    PreparationRequest, PreparationResult, Prepared, PreparedOperation, ProbeFinding, ProbeKind,
+    ProjectionSettlement, RawKey, RawName, RequestIntent, RequestOutcome, ResourceSettlement,
+    RetainedOwnership, SettlementFacts, SliceLimits, SourceTraits, StopHandle, StopReason, Tick,
+    WorkCost, validate_hdfs_begin,
 };
 use crate::workspace_browser::wire::{
     BrowserEntryKind, BrowserErrorCode, BrowserInterest, BrowserLimitReason, BrowserModifiedTime,
@@ -49,7 +52,7 @@ use super::authority::{add_cost, limited, sim_failure};
 use super::clock::{SimClock, tick_after};
 use super::env::SimEnv;
 use super::inject::{AwaitPoint, HoldId, Injection, PointKind};
-use super::ledger::{SimOwnership, lock};
+use super::ledger::{SimOwnership, add_resources, is_zero, lock};
 use super::namespace::{ObjectId, OrderKey, Resolution, SimEntry, SimNamespace, SimNode, SimPath};
 use super::profile::{ReplyOrder, SimMechanics, SimSourceProfile, StreamEnd};
 use super::rng::SimRng;
@@ -113,6 +116,16 @@ pub(crate) fn sim_demand(clock: &SimClock, entries: usize, patience: Duration) -
         backpressure_deadline: clock.after(patience).unwrap_or_else(|| clock.now()),
     }
 }
+
+/// Resources an attempt left waiting for a reply keeps paid: its request
+/// buffer and the task waiting for it.
+const UNANSWERED_REQUEST: LiveResources = LiveResources {
+    bytes: 4_096,
+    file_descriptors: 0,
+    sockets: 0,
+    tasks: 1,
+    permits: 0,
+};
 
 fn transient(failure: &BrowserFailure) -> bool {
     matches!(
@@ -216,6 +229,46 @@ impl Drop for ChannelPermit {
     }
 }
 
+/// A cleanup action still waiting for its result. Its ticket completes only
+/// once the waiting task has exited, when the core releases this owner.
+struct PendingCleanup {
+    owner: SimOwnership,
+    ticket: Option<CleanupTicket>,
+    authority: Arc<dyn OperationAuthority>,
+    cost: WorkCost,
+}
+
+impl RetainedOwnership for PendingCleanup {
+    fn live_resources(&self) -> LiveResources {
+        self.owner.live_resources()
+    }
+}
+
+impl Drop for PendingCleanup {
+    fn drop(&mut self) {
+        // A core dropping this early is recorded by the ledger; the ticket
+        // then stays outstanding because the action still has no result.
+        if is_zero(self.owner.live_resources())
+            && let Some(ticket) = self.ticket.take()
+        {
+            let _ = self.authority.complete_cleanup(ticket, self.cost);
+        }
+    }
+}
+
+/// Everything an operation leaves running, as one retained owner.
+struct Quarantine(Vec<Box<dyn RetainedOwnership>>);
+
+impl RetainedOwnership for Quarantine {
+    fn live_resources(&self) -> LiveResources {
+        self.0
+            .iter()
+            .fold(LiveResources::default(), |total, owner| {
+                add_resources(total, owner.live_resources())
+            })
+    }
+}
+
 /// A validated S3-style token: binds directory, query and capability epoch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SimToken {
@@ -225,8 +278,9 @@ pub(crate) struct SimToken {
     pub after: Vec<u8>,
 }
 
-/// A Local observation-owned forward stream with its paid descriptor.
-#[derive(Debug)]
+/// A Local observation-owned forward stream with its paid descriptor and the
+/// batches it read but the core has not received yet (with their payment and
+/// original evidence).
 pub(crate) struct SimStream {
     pub owner: NativeOwner,
     pub directory_epoch: DirectoryBindingEpoch,
@@ -235,7 +289,28 @@ pub(crate) struct SimStream {
     directory: ObjectId,
     position: Option<OrderKey>,
     emitted: usize,
+    data_eof: bool,
+    undelivered: VecDeque<NativeBatch>,
     descriptor: SimOwnership,
+}
+
+impl SimStream {
+    pub(crate) fn undelivered(&self) -> usize {
+        self.undelivered.len()
+    }
+}
+
+impl fmt::Debug for SimStream {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SimStream")
+            .field("owner", &self.owner)
+            .field("directory_epoch", &self.directory_epoch)
+            .field("emitted", &self.emitted)
+            .field("data_eof", &self.data_eof)
+            .field("undelivered", &self.undelivered.len())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -305,7 +380,9 @@ impl SimDriver {
     /// A child binding minted from a listed entry. The contract's
     /// `DirectoryBinding` carries no expected identity, so this also records
     /// the entry's native identity for the new epoch; a replacement before the
-    /// child's first listing is then still detected (Local/HDFS only).
+    /// child's first listing is then still detected (Local/HDFS only). This
+    /// sim-only shape stands in for CR-1/CR-2; the epoch would come from the
+    /// core's process-wide registry, not from a Driver.
     pub(crate) fn child_binding(
         &self,
         parent: &DirectoryBinding,
@@ -454,6 +531,23 @@ impl SimDriver {
         }
         Ok(path)
     }
+
+    /// Payment for preparation work that has not exited (an unjoined KDC or
+    /// connect task); releasing hold `id` is that task's actual exit.
+    fn retained_task(&self, operation: OperationId, id: HoldId) -> Box<dyn RetainedOwnership> {
+        let (owner, task) = self.env.ledger().own_work(
+            "preparation-task",
+            Some(operation),
+            LiveResources::default(),
+            LiveResources {
+                tasks: 1,
+                sockets: 1,
+                ..LiveResources::default()
+            },
+        );
+        self.env.injector().abandon(id, Some(task));
+        Box::new(owner)
+    }
 }
 
 fn preparation_failure(
@@ -496,7 +590,9 @@ struct PointOutcome {
 }
 
 /// Applies the injections scripted for this point, then parks if held.
-/// `interruptible` waits also end on a stop request (cleanup waits do not).
+/// `interruptible` waits also end on a stop request (cleanup and drain
+/// waits do not). A stopped or timed-out hold stays registered; the caller
+/// decides whether it is abandoned and what keeps running behind it.
 async fn reach(
     cx: &PointCx<'_>,
     kind: PointKind,
@@ -617,6 +713,7 @@ impl NamespaceDriver for SimDriver {
             let deadline = request.reservation_deadline;
             let outcome = reach(&cx, PointKind::Reserve, 0, Some(deadline), true).await;
             if let Some(HoldEnd::Stopped(id) | HoldEnd::Deadline(id)) = outcome.hold {
+                // Waiting for a reservation is not work: nothing keeps running.
                 self.env.injector().abandon(id, None);
             }
             if let Some(failure) = outcome.fail {
@@ -673,39 +770,41 @@ impl NamespaceDriver for SimDriver {
         let generation = match self.profile.credential_lifetime {
             None => None,
             Some(lifetime) => {
-                let outcome = reach(&cx, PointKind::Acquire, 0, None, true).await;
-                if let Some(HoldEnd::Stopped(id) | HoldEnd::Deadline(id)) = outcome.hold {
-                    self.env.injector().abandon(id, None);
-                }
                 if stop.requested().is_some() {
+                    // Stopped before the exchange began: nothing was spent.
                     return Err(preparation_failure(&request, cancelled(), cost, None));
                 }
+                let outcome = reach(&cx, PointKind::Acquire, 0, None, true).await;
+                // From here the credential exchange is in flight and paid.
                 cost.authentications += 1;
                 cost.physical_attempts += 1;
+                if let Some(HoldEnd::Stopped(id) | HoldEnd::Deadline(id)) = outcome.hold {
+                    // Stopped mid-exchange: its task has not exited, so its
+                    // payment stays retained until the hold is released.
+                    let retained = self.retained_task(request.id, id);
+                    return Err(preparation_failure(
+                        &request,
+                        cancelled(),
+                        cost,
+                        Some(retained),
+                    ));
+                }
                 if let Some(failure) = outcome.fail {
                     let retained = outcome.retain.then(|| {
-                        // The KDC/connect task has not exited: its payment
-                        // stays live until the test releases this point.
-                        let (owner, task) = self.env.ledger().own_work(
-                            "preparation-task",
-                            Some(request.id),
-                            LiveResources::default(),
-                            LiveResources {
-                                tasks: 1,
-                                sockets: 1,
-                                ..LiveResources::default()
-                            },
-                        );
                         let id = self.env.injector().park(AwaitPoint {
                             operation: request.id,
                             kind: PointKind::Acquire,
                             ordinal: 0,
                             at: self.env.clock().now(),
                         });
-                        self.env.injector().abandon(id, Some(task));
-                        Box::new(owner) as Box<dyn RetainedOwnership>
+                        self.retained_task(request.id, id)
                     });
                     return Err(preparation_failure(&request, failure, cost, retained));
+                }
+                if stop.requested().is_some() {
+                    // The exchange finished but its result is not used; it
+                    // exited, so nothing is retained.
+                    return Err(preparation_failure(&request, cancelled(), cost, None));
                 }
                 self.env.clock().advance(self.profile.latency);
                 let acquired = self.env.credentials().acquire(
@@ -766,40 +865,33 @@ impl NamespaceDriver for SimDriver {
             preparation_cost,
         } = prepared;
         let order = self.namespace.order();
-        let mut position = None;
+        let cursor = |name: &[u8]| Cursor {
+            key: order.key(name),
+            name: name.to_vec(),
+        };
+        let mut delivered = None;
         let mut through = None;
-        let mut marker: Option<RawKey> = None;
         if let NativeScope::KeyRange {
             after,
             through: end,
         } = &slice.scope
         {
-            position = after.as_ref().map(|key| order.key(key.name.bytes()));
-            marker = after.clone();
+            delivered = after.as_ref().map(|key| cursor(key.name.bytes()));
             through = end.as_ref().map(|key| order.key(key.name.bytes()));
         }
         let mut stream = StreamState::default();
         let mut connection = None;
-        let mut resumed_name = None;
+        let mut pending = VecDeque::new();
         let operation_work = match work {
             NamespaceWork::Probes(batch) => Work::Probes { batch, next: 0 },
             NamespaceWork::Enumerate(start) => {
                 match start {
                     EnumerationStart::Beginning => {}
                     EnumerationStart::StartAfter(key) => {
-                        position = Some(order.key(key.name.bytes()));
-                        marker = Some(key);
+                        delivered = Some(cursor(key.name.bytes()));
                     }
                     EnumerationStart::Continuation(SimContinuation::Token(token)) => {
-                        position = Some(order.key(&token.after));
-                        marker = RawName::new(token.after.clone(), MAX_BROWSER_RAW_NAME_BYTES)
-                            .ok()
-                            .map(|name| RawKey {
-                                name,
-                                comparator: self.profile.comparator(),
-                                facet: self.namespace.file_facet(),
-                            });
-                        resumed_name = Some(token.after);
+                        delivered = Some(cursor(&token.after));
                     }
                     EnumerationStart::Continuation(SimContinuation::Stream(resumed)) => {
                         stream = StreamState {
@@ -807,20 +899,45 @@ impl NamespaceDriver for SimDriver {
                             directory: Some(resumed.directory),
                             position: resumed.position,
                             emitted: resumed.emitted,
-                            ..StreamState::default()
+                            data_eof: resumed.data_eof,
+                            truncated: false,
                         };
+                        pending = resumed
+                            .undelivered
+                            .into_iter()
+                            .map(|batch| Queued {
+                                step: DriverStep::Batch(batch),
+                                cursor: None,
+                            })
+                            .collect();
                         connection = Some(resumed.descriptor);
                     }
                 }
                 Work::Enumerate
             }
         };
+        // Token/Range servers resume strictly after the delivered position.
+        let position = delivered.as_ref().map(|cursor: &Cursor| cursor.key.clone());
+        let last_key = delivered.as_ref().and_then(|cursor| {
+            // An object-store marker ending in the delimiter names a prefix.
+            let facet =
+                if self.profile.mechanics == SimMechanics::Token && cursor.name.ends_with(b"/") {
+                    crate::workspace_browser::wire::BrowserFacet::Prefix
+                } else {
+                    self.namespace.file_facet()
+                };
+            RawName::new(cursor.name.clone(), MAX_BROWSER_RAW_NAME_BYTES)
+                .ok()
+                .map(|name| RawKey {
+                    name,
+                    comparator: self.profile.comparator(),
+                    facet,
+                })
+        });
         let rng = match self.profile.reply_order {
             ReplyOrder::Seeded(seed) => self.env.rng(seed ^ slice.id.0),
             _ => self.env.rng(slice.id.0),
         };
-        let last_name =
-            resumed_name.or_else(|| marker.as_ref().map(|key| key.name.bytes().to_vec()));
         Ok(SimOperation {
             env: self.env.clone(),
             namespace: self.namespace.clone(),
@@ -844,20 +961,35 @@ impl NamespaceDriver for SimDriver {
             hidden: 0,
             first_dispatch: None,
             last_completion: None,
-            pending: VecDeque::new(),
+            pending,
             position,
             through,
-            last_key: marker,
-            last_name,
+            last_key,
+            delivered,
             server_done: false,
             end: None,
             connection,
             connection_lost: false,
             sftp: None,
             stream,
+            unanswered: Vec::new(),
+            stuck: Vec::new(),
             rng,
         })
     }
+}
+
+/// Native position after a server entry: where a resumed listing continues.
+#[derive(Clone, Debug)]
+struct Cursor {
+    key: OrderKey,
+    name: Vec<u8>,
+}
+
+/// A step ready for the core; `cursor` is the server position its batch covers.
+struct Queued {
+    step: DriverStep,
+    cursor: Option<Cursor>,
 }
 
 enum Work {
@@ -873,6 +1005,12 @@ struct InFlight {
     ticket: DispatchTicket,
     /// None: the server answered EOF.
     names: Option<Vec<Vec<u8>>>,
+}
+
+/// An admitted attempt whose reply had not arrived when the operation stopped.
+struct Unanswered {
+    ticket: DispatchTicket,
+    hold: Option<HoldId>,
 }
 
 struct Arrived {
@@ -924,6 +1062,8 @@ type Early = Box<DriverStep>;
 enum ReplyOutcome {
     Arrived,
     Failed(BrowserFailure),
+    /// Stopped while the reply was still held: the attempt stays in flight.
+    Unanswered(HoldId),
 }
 
 /// One finite operation of the fake Driver.
@@ -950,17 +1090,23 @@ pub(crate) struct SimOperation {
     hidden: u64,
     first_dispatch: Option<Tick>,
     last_completion: Option<Tick>,
-    pending: VecDeque<DriverStep>,
+    pending: VecDeque<Queued>,
+    /// Server position of the next page (Token/Range).
     position: Option<OrderKey>,
     through: Option<OrderKey>,
+    /// Last projected key queued, for batch scopes.
     last_key: Option<RawKey>,
-    last_name: Option<Vec<u8>>,
+    /// Server position covered by batches the core actually received.
+    delivered: Option<Cursor>,
     server_done: bool,
+    /// The End actually returned to the core.
     end: Option<EnumerationEndEvidence>,
     connection: Option<SimOwnership>,
     connection_lost: bool,
     sftp: Option<HandleState>,
     stream: StreamState,
+    unanswered: Vec<Unanswered>,
+    stuck: Vec<Box<dyn RetainedOwnership>>,
     rng: SimRng,
 }
 
@@ -1032,6 +1178,7 @@ impl SimOperation {
     ) -> Result<DispatchTicket, Early> {
         let outcome = self.point(PointKind::Dispatch, None, true).await;
         if let Some(HoldEnd::Stopped(id) | HoldEnd::Deadline(id)) = outcome.hold {
+            // Nothing was sent yet: no work keeps running behind this hold.
             self.env.injector().abandon(id, None);
         }
         if self.stopped() {
@@ -1057,15 +1204,13 @@ impl SimOperation {
         }
     }
 
-    /// Reply point: injections, then a hold bounded by the attempt deadline
-    /// (a timed-out or stopped attempt's late reply is discarded), then latency.
+    /// Reply point: injections, then a hold bounded by the attempt deadline,
+    /// then latency. A timed-out attempt's late reply is discarded; a stop
+    /// while held leaves the attempt in flight for `finish` to drain.
     async fn await_reply(&mut self, deadline: Tick) -> ReplyOutcome {
         let outcome = self.point(PointKind::Reply, Some(deadline), true).await;
         match outcome.hold {
-            Some(HoldEnd::Stopped(id)) => {
-                self.env.injector().abandon(id, None);
-                ReplyOutcome::Failed(sim_failure(BrowserErrorCode::Cancelled))
-            }
+            Some(HoldEnd::Stopped(id)) => ReplyOutcome::Unanswered(id),
             Some(HoldEnd::Deadline(id)) => {
                 self.env.injector().abandon(id, None);
                 ReplyOutcome::Failed(sim_failure(BrowserErrorCode::EndpointUnavailable))
@@ -1077,6 +1222,15 @@ impl SimOperation {
                     .map_or(ReplyOutcome::Arrived, ReplyOutcome::Failed)
             }
         }
+    }
+
+    /// Keeps a stopped attempt's ticket in flight and reports Stopped.
+    fn leave_unanswered(&mut self, ticket: DispatchTicket, hold: HoldId) -> DriverStep {
+        self.unanswered.push(Unanswered {
+            ticket,
+            hold: Some(hold),
+        });
+        DriverStep::Stopped
     }
 
     fn complete(
@@ -1102,19 +1256,31 @@ impl SimOperation {
         }
     }
 
-    /// Deliver point for a ready batch or probe result.
-    async fn deliver(&mut self, step: DriverStep) -> DriverStep {
-        if !matches!(step, DriverStep::Batch(_) | DriverStep::Probe(_)) {
-            return step;
+    fn queue(&mut self, step: DriverStep, cursor: Option<Cursor>) {
+        self.pending.push_back(Queued { step, cursor });
+    }
+
+    /// Hands the next ready step to the core through the Deliver point. A
+    /// batch whose delivery is stopped stays queued: it was not delivered.
+    async fn next_queued(&mut self) -> DriverStep {
+        let Some(queued) = self.pending.pop_front() else {
+            return DriverStep::Failed(sim_failure(BrowserErrorCode::Protocol));
+        };
+        if !matches!(queued.step, DriverStep::Batch(_) | DriverStep::Probe(_)) {
+            return queued.step;
         }
         let outcome = self.point(PointKind::Deliver, None, true).await;
-        match outcome.hold {
-            Some(HoldEnd::Stopped(id) | HoldEnd::Deadline(id)) => {
-                self.env.injector().abandon(id, None);
-                DriverStep::Stopped
-            }
-            _ => step,
+        if let Some(HoldEnd::Stopped(id) | HoldEnd::Deadline(id)) = outcome.hold {
+            self.env.injector().abandon(id, None);
         }
+        if self.stopped() {
+            self.pending.push_front(queued);
+            return DriverStep::Stopped;
+        }
+        if queued.cursor.is_some() {
+            self.delivered = queued.cursor;
+        }
+        queued.step
     }
 
     fn identity_of(
@@ -1146,7 +1312,8 @@ impl SimOperation {
     }
 
     /// Resolves the bound directory now. Sources with cross-operation
-    /// identity compare it with the identity recorded for this epoch.
+    /// identity compare it with the identity recorded for this epoch, for
+    /// listings and probes alike: a path never silently rebinds.
     fn observe_directory(&self) -> Result<ObjectId, DirectoryObservation> {
         let directory = match self.namespace.resolve(&self.path) {
             Resolution::Directory(directory) => directory,
@@ -1336,8 +1503,8 @@ impl SimOperation {
         if self.stopped() {
             return DriverStep::Stopped;
         }
-        if let Some(step) = self.pending.pop_front() {
-            return self.deliver(step).await;
+        if !self.pending.is_empty() {
+            return self.next_queued().await;
         }
         if self.backpressure_lapsed() {
             // The peer could not hold its stream open for a slow consumer.
@@ -1431,7 +1598,11 @@ impl SimOperation {
             };
             let deadline = ticket.deadline;
             let page = self.read_page(limit);
-            let reply = self.await_reply(deadline).await;
+            let result = match self.await_reply(deadline).await {
+                ReplyOutcome::Arrived => Ok(()),
+                ReplyOutcome::Failed(failure) => Err(failure),
+                ReplyOutcome::Unanswered(hold) => return self.leave_unanswered(ticket, hold),
+            };
             let listed = match &page {
                 ServerPage::Listed { entries, .. } => entries.len() as u64,
                 ServerPage::Observation(_) => 0,
@@ -1444,10 +1615,6 @@ impl SimOperation {
                 decoded_bytes: listed * 96,
                 entries: listed,
                 ..WorkCost::default()
-            };
-            let result = match reply {
-                ReplyOutcome::Arrived => Ok(()),
-                ReplyOutcome::Failed(failure) => Err(failure),
             };
             match self.complete(ticket, result, cost) {
                 Ok(evidence) => return self.accept_page(page, evidence, demand).await,
@@ -1475,10 +1642,11 @@ impl SimOperation {
         let (device, entries, more) = match page {
             ServerPage::Observation(observation) => {
                 self.server_done = true;
-                self.pending
-                    .push_back(DriverStep::Failed(observation_failure(&observation)));
+                let failure = observation_failure(&observation);
                 let batch = self.observation_batch(observation, evidence);
-                return self.deliver(DriverStep::Batch(batch)).await;
+                self.queue(DriverStep::Batch(batch), None);
+                self.queue(DriverStep::Failed(failure), None);
+                return self.next_queued().await;
             }
             ServerPage::Listed {
                 device,
@@ -1486,26 +1654,28 @@ impl SimOperation {
                 more,
             } => (device, entries, more),
         };
-        if let Some((key, entry)) = entries.last() {
+        if let Some((key, _)) = entries.last() {
             self.position = Some(key.clone());
-            self.last_name = Some(entry.name.clone());
         }
         if !more {
             self.server_done = true;
         }
-        let server: Vec<SimEntry> = entries.into_iter().map(|(_, entry)| entry).collect();
         // A server batch larger than the native demand is split into funded
         // pages without new requests (HDFS 4,096 statuses → 500-row pages).
-        let chunk = demand.entries.max(1);
-        let chunks: Vec<&[SimEntry]> = if server.is_empty() {
+        let chunk_rows = demand.entries.max(1);
+        let chunks: Vec<&[(OrderKey, SimEntry)]> = if entries.is_empty() {
             vec![&[]]
         } else {
-            server.chunks(chunk).collect()
+            entries.chunks(chunk_rows).collect()
         };
         let count = chunks.len();
-        let mut steps = Vec::with_capacity(count);
         for (index, chunk) in chunks.into_iter().enumerate() {
-            let (projected, unrepresentable) = self.project_all(chunk, device);
+            let server: Vec<SimEntry> = chunk.iter().map(|(_, entry)| entry.clone()).collect();
+            let cursor = chunk.last().map(|(key, entry)| Cursor {
+                key: key.clone(),
+                name: entry.name.clone(),
+            });
+            let (projected, unrepresentable) = self.project_all(&server, device);
             let after = self.last_key.clone();
             if let Some(last) = projected.last() {
                 self.last_key = Some(last.key.clone());
@@ -1519,25 +1689,15 @@ impl SimOperation {
                     self.last_key.clone()
                 },
             };
-            steps.push(DriverStep::Batch(self.batch(
-                projected,
-                scope,
-                evidence.clone(),
-                unrepresentable,
-            )));
+            let batch = self.batch(projected, scope, evidence.clone(), unrepresentable);
+            self.queue(DriverStep::Batch(batch), cursor);
         }
-        let mut steps = steps.into_iter();
-        let first = steps.next();
-        self.pending.extend(steps);
         if self.server_done {
             let basis = self.profile.end_basis(&self.slice.scope);
             let end = self.end_step(true, basis);
-            self.pending.push_back(end);
+            self.queue(end, None);
         }
-        match first {
-            Some(step) => self.deliver(step).await,
-            None => DriverStep::Failed(sim_failure(BrowserErrorCode::Protocol)),
-        }
+        self.next_queued().await
     }
 
     /// SFTP OPENDIR: no I/O happened in `begin`.
@@ -1546,8 +1706,10 @@ impl SimOperation {
             .dispatch(AccessAction::Enumerate, NativeScope::Directory, 0)
             .await?;
         let resolution = self.namespace.resolve(&self.path);
-        let reply = self.await_reply(ticket.deadline).await;
-        let (result, directory) = match (reply, resolution) {
+        let (result, directory) = match (self.await_reply(ticket.deadline).await, resolution) {
+            (ReplyOutcome::Unanswered(hold), _) => {
+                return Err(Box::new(self.leave_unanswered(ticket, hold)));
+            }
             (ReplyOutcome::Failed(failure), _) => (Err(failure), None),
             (ReplyOutcome::Arrived, Resolution::Directory(directory)) => (Ok(()), Some(directory)),
             (ReplyOutcome::Arrived, Resolution::Symlink { .. }) => {
@@ -1669,7 +1831,13 @@ impl SimOperation {
         };
         let flight = state.in_flight.remove(index);
         let directory = state.directory;
-        let reply = self.await_reply(flight.ticket.deadline).await;
+        let result = match self.await_reply(flight.ticket.deadline).await {
+            ReplyOutcome::Arrived => Ok(()),
+            ReplyOutcome::Failed(failure) => Err(failure),
+            ReplyOutcome::Unanswered(hold) => {
+                return Err(Box::new(self.leave_unanswered(flight.ticket, hold)));
+            }
+        };
         let mut entries = Vec::new();
         let mut skipped = 0;
         for name in flight.names.iter().flatten() {
@@ -1699,10 +1867,6 @@ impl SimOperation {
             decoded_bytes: count * 96,
             entries: count,
             ..WorkCost::default()
-        };
-        let result = match reply {
-            ReplyOutcome::Arrived => Ok(()),
-            ReplyOutcome::Failed(failure) => Err(failure),
         };
         let eof = flight.names.is_none();
         let result = self.complete(flight.ticket, result, cost);
@@ -1751,23 +1915,21 @@ impl SimOperation {
                     .map_or(0, |volume| volume.device);
                 // One NAME reply larger than the native demand becomes several
                 // funded batches with that reply's evidence, without new requests.
-                let mut batches = Vec::new();
                 for chunk in arrived.entries.chunks(demand.entries.max(1)) {
                     let (projected, unrepresentable) = self.project_all(chunk, device);
-                    batches.push(DriverStep::Batch(self.batch(
+                    let batch = self.batch(
                         projected,
                         NativeScope::Directory,
                         evidence.clone(),
                         unrepresentable,
-                    )));
+                    );
+                    self.queue(DriverStep::Batch(batch), None);
                 }
-                let mut batches = batches.into_iter();
-                let Some(first) = batches.next() else {
+                if self.pending.is_empty() {
                     // An empty NAME reply carries no entries; keep reading.
                     continue;
-                };
-                self.pending.extend(batches);
-                return self.deliver(first).await;
+                }
+                return self.next_queued().await;
             }
             if state.eof_delivered && state.in_flight.is_empty() && state.arrived.is_empty() {
                 let basis = self.profile.end_basis(&self.slice.scope);
@@ -1788,6 +1950,7 @@ impl SimOperation {
     }
 
     /// Forward stream: entries are emitted one by one from the live directory.
+    /// Truncation is declared only when an entry beyond the peer limit exists.
     fn server_emit(&mut self, limit: usize) -> ServerChunk {
         let mut entries = Vec::new();
         let Some(directory) = self.stream.directory else {
@@ -1814,7 +1977,6 @@ impl SimOperation {
             if let Some((cap, _)) = quirks.truncate_after
                 && self.stream.emitted >= cap
             {
-                // Another entry exists beyond the peer's output limit.
                 self.stream.truncated = true;
                 return ServerChunk { entries, eof: true };
             }
@@ -1834,17 +1996,22 @@ impl SimOperation {
             .dispatch(AccessAction::Enumerate, NativeScope::Directory, 0)
             .await?;
         let observed = self.observe_directory();
-        let reply = self.await_reply(ticket.deadline).await;
+        let reply = match self.await_reply(ticket.deadline).await {
+            ReplyOutcome::Unanswered(hold) => {
+                return Err(Box::new(self.leave_unanswered(ticket, hold)));
+            }
+            reply => reply,
+        };
         let local = self.profile.is_local();
         let result = match (&reply, &observed) {
             (ReplyOutcome::Failed(failure), _) => Err(failure.clone()),
-            (ReplyOutcome::Arrived, Ok(_)) => Ok(()),
-            (ReplyOutcome::Arrived, Err(_)) if local => Ok(()),
-            (ReplyOutcome::Arrived, Err(DirectoryObservation::RefusedPath)) => {
+            (_, Ok(_)) => Ok(()),
+            (_, Err(_)) if local => Ok(()),
+            (_, Err(DirectoryObservation::RefusedPath)) => {
                 Err(sim_failure(BrowserErrorCode::UnsupportedPath))
             }
             // 550 on MLSD: ambiguous, never an empty directory.
-            (ReplyOutcome::Arrived, Err(_)) => Err(sim_failure(BrowserErrorCode::UnknownCause)),
+            (_, Err(_)) => Err(sim_failure(BrowserErrorCode::UnknownCause)),
         };
         let cost = WorkCost {
             logical_requests: 1,
@@ -1854,18 +2021,17 @@ impl SimOperation {
         };
         let evidence = match self.complete(ticket, result, cost) {
             Ok(evidence) => evidence,
-            Err(failure) => {
-                return Err(Box::new(self.stopped_or(failure)));
-            }
+            Err(failure) => return Err(Box::new(self.stopped_or(failure))),
         };
         let directory = match observed {
             Ok(directory) => directory,
             Err(observation) => {
                 self.server_done = true;
-                self.pending
-                    .push_back(DriverStep::Failed(observation_failure(&observation)));
+                let failure = observation_failure(&observation);
                 let batch = self.observation_batch(observation, evidence);
-                return Err(Box::new(self.deliver(DriverStep::Batch(batch)).await));
+                self.queue(DriverStep::Batch(batch), None);
+                self.queue(DriverStep::Failed(failure), None);
+                return Err(Box::new(self.next_queued().await));
             }
         };
         let resources = if local {
@@ -1940,7 +2106,7 @@ impl SimOperation {
             return self.finish_stream().await;
         }
         // Each chunk read is one admitted attempt with its own completion
-        // fence (sim choice; the contract leaves stream ticket granularity open).
+        // fence (sim choice; CR-3 leaves stream ticket granularity open).
         let ticket = match self
             .dispatch(AccessAction::Enumerate, NativeScope::Directory, 0)
             .await
@@ -1948,8 +2114,22 @@ impl SimOperation {
             Ok(ticket) => ticket,
             Err(step) => return *step,
         };
-        let chunk = self.server_emit(self.profile.page_entries.min(demand.entries).max(1));
-        let reply = self.await_reply(ticket.deadline).await;
+        let result = match self.await_reply(ticket.deadline).await {
+            ReplyOutcome::Arrived => Ok(()),
+            ReplyOutcome::Failed(failure) => Err(failure),
+            // Nothing was read yet: the stream position is unchanged.
+            ReplyOutcome::Unanswered(hold) => return self.leave_unanswered(ticket, hold),
+        };
+        // The chunk is read when its reply arrives, so a stopped attempt
+        // never consumes stream entries the core will not receive.
+        let chunk = if result.is_ok() {
+            self.server_emit(self.profile.page_entries.min(demand.entries).max(1))
+        } else {
+            ServerChunk {
+                entries: Vec::new(),
+                eof: false,
+            }
+        };
         let count = chunk.entries.len() as u64;
         let cost = WorkCost {
             source_bytes: count * 128,
@@ -1957,19 +2137,14 @@ impl SimOperation {
             entries: count,
             ..WorkCost::default()
         };
-        let result = match reply {
-            ReplyOutcome::Arrived => Ok(()),
-            ReplyOutcome::Failed(failure) => Err(failure),
-        };
         let evidence = match self.complete(ticket, result, cost) {
             Ok(evidence) => evidence,
             Err(failure) => {
-                return if self.stopped() {
-                    DriverStep::Stopped
-                } else {
-                    self.connection_lost = true;
-                    DriverStep::Failed(failure)
-                };
+                if self.stopped() {
+                    return DriverStep::Stopped;
+                }
+                self.connection_lost = true;
+                return DriverStep::Failed(failure);
             }
         };
         self.stream.data_eof = chunk.eof;
@@ -1983,15 +2158,17 @@ impl SimOperation {
             .map_or(0, |volume| volume.device);
         let (projected, unrepresentable) = self.project_all(&chunk.entries, device);
         let batch = self.batch(projected, NativeScope::Directory, evidence, unrepresentable);
-        self.deliver(DriverStep::Batch(batch)).await
+        self.queue(DriverStep::Batch(batch), None);
+        self.next_queued().await
     }
 
+    /// The fake server's answer to one name probe, read at dispatch. The
+    /// bound directory is observed first, so a replaced directory is never
+    /// probed through its old binding (P1-2).
     fn probe_finding(&self, probe: &NameBindingProbe, kind: ProbeKind) -> ProbeFinding {
         let name = probe.key.name.bytes();
-        let directory = match self.namespace.resolve(&self.path) {
-            Resolution::Directory(directory) => Some(directory),
-            _ => None,
-        };
+        let observed = self.observe_directory();
+        let directory = observed.as_ref().ok().copied();
         let device = directory
             .and_then(|directory| self.namespace.volume_of(directory))
             .map_or(0, |volume| volume.device);
@@ -2008,12 +2185,21 @@ impl SimOperation {
                 )),
             },
         };
+        if let Err(DirectoryObservation::IdentityChanged { .. }) = observed {
+            // The binding names an object that is no longer there.
+            return ProbeFinding::Indeterminate {
+                failure: Some(sim_failure(BrowserErrorCode::ContinuationInvalid)),
+            };
+        }
         match kind {
             // Exact-name sources return the actual spelling they matched.
-            ProbeKind::ExactName => match (directory, found) {
-                (Some(_), Some(entry)) => present(&entry, true),
-                (Some(_), None) => ProbeFinding::AbsentInAuthorizedViewAt,
-                (None, _) => ProbeFinding::Indeterminate {
+            ProbeKind::ExactName => match (&observed, found) {
+                (Ok(_), Some(entry)) => present(&entry, true),
+                (Ok(_), None) => ProbeFinding::AbsentInAuthorizedViewAt,
+                (Err(DirectoryObservation::RefusedPath), _) => ProbeFinding::Indeterminate {
+                    failure: Some(sim_failure(BrowserErrorCode::UnsupportedPath)),
+                },
+                (Err(_), _) => ProbeFinding::Indeterminate {
                     failure: Some(sim_failure(BrowserErrorCode::NotFound)),
                 },
             },
@@ -2049,16 +2235,16 @@ impl SimOperation {
             Err(step) => return *step,
         };
         let finding = self.probe_finding(&probe, kind);
-        let reply = self.await_reply(ticket.deadline).await;
+        let result = match self.await_reply(ticket.deadline).await {
+            ReplyOutcome::Arrived => Ok(()),
+            ReplyOutcome::Failed(failure) => Err(failure),
+            ReplyOutcome::Unanswered(hold) => return self.leave_unanswered(ticket, hold),
+        };
         let cost = WorkCost {
             logical_requests: 1,
             physical_attempts: 1,
             source_bytes: 128,
             ..WorkCost::default()
-        };
-        let result = match reply {
-            ReplyOutcome::Arrived => Ok(()),
-            ReplyOutcome::Failed(failure) => Err(failure),
         };
         match self.complete(ticket, result, cost) {
             Ok(mut evidence) => {
@@ -2071,35 +2257,78 @@ impl SimOperation {
                     evidence,
                     finding,
                 };
-                self.deliver(DriverStep::Probe(result)).await
+                self.queue(DriverStep::Probe(result), None);
+                self.next_queued().await
             }
-            Err(failure) => {
-                if self.stopped() {
-                    DriverStep::Stopped
-                } else {
-                    DriverStep::Failed(failure)
-                }
-            }
+            Err(failure) => self.stopped_or(failure),
         }
     }
 
-    /// Collects every reply dispatched before stopping; they are discarded.
-    async fn drain_in_flight(&mut self) {
-        while let Some(flight) = self.sftp.as_mut().and_then(|state| state.in_flight.pop()) {
-            let reply = self.await_reply(flight.ticket.deadline).await;
-            let result = match reply {
-                ReplyOutcome::Arrived => Ok(()),
-                ReplyOutcome::Failed(failure) => Err(failure),
-            };
-            let cost = WorkCost {
-                physical_attempts: 1,
-                late_bytes: 64,
-                ..WorkCost::default()
-            };
-            let _ = self.complete(flight.ticket, result, cost);
-        }
+    /// Collects every attempt still in flight: stopped-while-held replies and
+    /// SFTP read-ahead. Each is waited for until its reply arrives or the
+    /// drain deadline passes; a reply that never comes leaves its waiting
+    /// task stuck and paid until the hold is released.
+    async fn drain(&mut self) {
+        let deadline = self.slice.cleanup.deadline;
+        let mut waiting = std::mem::take(&mut self.unanswered);
         if let Some(state) = self.sftp.as_mut() {
+            waiting.extend(state.in_flight.drain(..).map(|flight| Unanswered {
+                ticket: flight.ticket,
+                hold: None,
+            }));
             state.arrived.clear();
+        }
+        for request in waiting {
+            let stuck = match request.hold {
+                Some(id) => {
+                    let env = &self.env;
+                    env.clock()
+                        .wait_until(|| {
+                            env.injector().is_released(id) || env.clock().now() >= deadline
+                        })
+                        .await;
+                    (!env.injector().is_released(id)).then_some(id)
+                }
+                None => match self
+                    .point(PointKind::Reply, Some(deadline), false)
+                    .await
+                    .hold
+                {
+                    Some(HoldEnd::Deadline(id) | HoldEnd::Stopped(id)) => Some(id),
+                    _ => None,
+                },
+            };
+            match stuck {
+                None => {
+                    self.env.clock().advance(self.profile.latency);
+                    let cost = WorkCost {
+                        physical_attempts: 1,
+                        late_bytes: 64,
+                        ..WorkCost::default()
+                    };
+                    // Collected and discarded; the authority may still refuse it.
+                    let _ = self.complete(request.ticket, Ok(()), cost);
+                }
+                Some(id) => {
+                    let cost = WorkCost {
+                        physical_attempts: 1,
+                        ..WorkCost::default()
+                    };
+                    let _ = self.complete(
+                        request.ticket,
+                        Err(sim_failure(BrowserErrorCode::EndpointUnavailable)),
+                        cost,
+                    );
+                    let (owner, task) = self.env.ledger().own_work(
+                        "stuck-request",
+                        Some(self.slice.id),
+                        LiveResources::default(),
+                        UNANSWERED_REQUEST,
+                    );
+                    self.env.injector().abandon(id, Some(task));
+                    self.stuck.push(Box::new(owner));
+                }
+            }
         }
     }
 
@@ -2136,13 +2365,15 @@ impl SimOperation {
         actions
     }
 
-    /// One paid cleanup action. A reply that never comes before the cleanup
-    /// deadline leaves its waiting task stuck: the connection's payment moves
-    /// to that task and is returned as the quarantined remaining owner.
-    async fn cleanup(&mut self, action: CleanupAction) -> Option<Box<dyn RetainedOwnership>> {
+    /// One paid cleanup action. Its ticket completes when the action has a
+    /// result. A result that never comes before the cleanup deadline leaves
+    /// the waiting task stuck: the connection's payment moves to that task,
+    /// and the ticket stays outstanding inside the quarantined owner until
+    /// the task exits. Returns whether cleanup is now blocked.
+    async fn cleanup(&mut self, action: CleanupAction) -> bool {
         let Ok(ticket) = self.authority.admit_cleanup(self.slice.id, action) else {
             // No cleanup authority: only purely local release remains.
-            return None;
+            return false;
         };
         let deadline = self.slice.cleanup.deadline;
         let outcome = self.point(PointKind::Cleanup, Some(deadline), false).await;
@@ -2152,46 +2383,48 @@ impl SimOperation {
             ..WorkCost::default()
         };
         add_cost(&mut self.cost, cost);
-        let _ = self.authority.complete_cleanup(ticket, cost);
-        match outcome.hold {
-            Some(HoldEnd::Deadline(id) | HoldEnd::Stopped(id)) => {
-                let working = self
-                    .connection
-                    .as_ref()
-                    .map(RetainedOwnership::live_resources)
-                    .unwrap_or_default();
-                if working == LiveResources::default() {
-                    // Nothing protocol-owned is stuck behind this action.
-                    self.env.injector().abandon(id, None);
-                    return None;
-                }
-                let (owner, task) = self.env.ledger().own_work(
-                    "stuck-cleanup",
-                    Some(self.slice.id),
-                    LiveResources::default(),
-                    working,
-                );
-                drop(self.connection.take());
-                self.env.injector().abandon(id, Some(task));
-                Some(Box::new(owner))
-            }
-            _ => {
-                self.env.clock().advance(self.profile.cleanup_latency);
-                if matches!(
-                    action,
-                    CleanupAction::CloseOwnedChannel | CleanupAction::CloseOwnedHandle
-                ) && (action == CleanupAction::CloseOwnedChannel || self.profile.is_local())
-                {
-                    drop(self.connection.take());
-                }
-                if action == CleanupAction::ReleaseLocalCredentialOwner
-                    && let Some(grant) = self.grant.as_mut()
-                {
-                    drop(grant.credential.take());
-                }
-                None
-            }
+        if let Some(HoldEnd::Deadline(id) | HoldEnd::Stopped(id)) = outcome.hold {
+            let connection = self
+                .connection
+                .as_ref()
+                .map(RetainedOwnership::live_resources)
+                .unwrap_or_default();
+            let working = add_resources(
+                connection,
+                LiveResources {
+                    tasks: 1,
+                    ..LiveResources::default()
+                },
+            );
+            let (owner, task) = self.env.ledger().own_work(
+                "stuck-cleanup",
+                Some(self.slice.id),
+                LiveResources::default(),
+                working,
+            );
+            drop(self.connection.take());
+            self.env.injector().abandon(id, Some(task));
+            self.stuck.push(Box::new(PendingCleanup {
+                owner,
+                ticket: Some(ticket),
+                authority: Arc::clone(&self.authority),
+                cost,
+            }));
+            return true;
         }
+        self.env.clock().advance(self.profile.cleanup_latency);
+        let _ = self.authority.complete_cleanup(ticket, cost);
+        let closes_connection = action == CleanupAction::CloseOwnedChannel
+            || (action == CleanupAction::CloseOwnedHandle && self.profile.is_local());
+        if closes_connection {
+            drop(self.connection.take());
+        }
+        if action == CleanupAction::ReleaseLocalCredentialOwner
+            && let Some(grant) = self.grant.as_mut()
+        {
+            drop(grant.credential.take());
+        }
+        false
     }
 }
 
@@ -2227,21 +2460,29 @@ impl NamespaceOperation for SimOperation {
 
     async fn finish(mut self, reason: FinishReason) -> DriverSettlement<SimContinuation> {
         let operation = self.slice.id;
-        self.drain_in_flight().await;
-        self.pending.clear();
-        let resumable = !matches!(reason, FinishReason::End | FinishReason::Failed(_));
+        self.drain().await;
+        // Only an ended (delivered End) or failed listing has nothing to resume.
+        let resumable =
+            !matches!(reason, FinishReason::End | FinishReason::Failed(_)) && self.end.is_none();
         let mut continuation = None;
         let mut transferred = false;
-        let mut quarantined: Option<Box<dyn RetainedOwnership>> = None;
         if self.profile.is_local()
             && resumable
             && self.stream.opened
-            && !self.server_done
             && !self.connection_lost
             && let (Some(descriptor), Some(directory)) =
                 (self.connection.take(), self.stream.directory)
         {
-            // The observation keeps its paid forward stream (no new token).
+            // The observation keeps its paid forward stream, with every batch
+            // already read but not delivered (payment and evidence intact).
+            let undelivered = self
+                .pending
+                .drain(..)
+                .filter_map(|queued| match queued.step {
+                    DriverStep::Batch(batch) => Some(batch),
+                    _ => None,
+                })
+                .collect();
             continuation = Some(SimContinuation::Stream(SimStream {
                 owner: self.slice.owner.clone(),
                 directory_epoch: self.slice.directory.directory_epoch,
@@ -2250,32 +2491,40 @@ impl NamespaceOperation for SimOperation {
                 directory,
                 position: self.stream.position.take(),
                 emitted: self.stream.emitted,
+                data_eof: self.stream.data_eof,
+                undelivered,
                 descriptor,
             }));
             transferred = true;
         }
+        // Read-but-undelivered batches of other sources are released here;
+        // a token resumes from the last delivered position instead.
+        self.pending.clear();
         for action in self.cleanup_actions() {
-            if let Some(stuck) = self.cleanup(action).await {
-                quarantined = Some(stuck);
+            if self.cleanup(action).await {
                 break;
             }
         }
         if self.profile.mechanics == SimMechanics::Token
             && resumable
-            && !self.server_done
-            && let Some(after) = self.last_name.clone()
+            && let Some(delivered) = self.delivered.clone()
         {
             continuation = Some(SimContinuation::Token(SimToken {
                 directory_epoch: self.slice.directory.directory_epoch,
                 capability_epoch: self.slice.capability_epoch,
                 query: self.slice.query.clone(),
-                after,
+                after: delivered.name,
             }));
         }
         // Idle owners: dropping them here is their actual release.
         drop(self.grant.take());
         drop(self.reservations.take());
         drop(self.connection.take());
+        let quarantined: Option<Box<dyn RetainedOwnership>> = if self.stuck.is_empty() {
+            None
+        } else {
+            Some(Box::new(Quarantine(std::mem::take(&mut self.stuck))))
+        };
         let live = quarantined
             .as_ref()
             .map(|owner| owner.live_resources())
@@ -2291,7 +2540,7 @@ impl NamespaceOperation for SimOperation {
         add_cost(&mut cost, self.cost);
         let facts = SettlementFacts {
             enumeration: self.end.clone(),
-            // Projection is the core's decision; the Driver cannot know it.
+            // Projection is the core's decision; the Driver cannot know it (CR-4).
             projection: ProjectionSettlement::Pending,
             resources,
             live,

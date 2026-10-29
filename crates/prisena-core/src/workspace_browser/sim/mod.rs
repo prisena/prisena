@@ -21,10 +21,14 @@
 //! - `authority`, `ledger`, `env`: test doubles for the authority seam and
 //!   payment owners, holding the accounts properties read.
 //! - `run`: a generic lifecycle runner and `SourceTraits` conformance check
-//!   for any Driver, fake or real (WP-H1, WP10a, WP11a).
-//! - `browser`: the stage-two `BrowserUnderTest` seam WP2 implements, the
-//!   `SimWebView` reference consumer, the bounded `ReceiptWindow`, and a
-//!   minimal `ReferenceBrowser` oracle that only proves the seam is drivable.
+//!   for any Driver, fake or real (WP-H1, WP10a, WP11a). With `RunAccounts`
+//!   it judges by the authority's tickets and the ledger, not by what the
+//!   Driver reports; `missing_names` judges completeness by the journal.
+//! - `browser`: the stage-two `BrowserUnderTest` seam WP2 implements (its
+//!   `drive` returns Ready once work waits on the harness and owns no Driver
+//!   future), registry-event announcements, the `SimWebView` reference
+//!   consumer, the count- and byte-bounded `ReceiptWindow`, and a minimal
+//!   `ReferenceBrowser` oracle that only proves the seam is drivable.
 //! - `self_check` and `rules`: the harness self-check and the rule-level
 //!   properties (B25, B21, B30, B22, B09, B10) over contract functions only.
 //!

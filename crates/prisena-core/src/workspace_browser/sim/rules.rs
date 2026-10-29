@@ -1,7 +1,10 @@
 //! Rule-level properties over the frozen contract's pure functions and types
 //! only (no core): B25 comparator level, B21/B30 completion rules, B22 probe
 //! rules, and the B09/B10 ack, patch-base, status and request-sequence rules.
-//! Each property runs over seeded inputs; a failure prints its replay seed.
+//! Each property is stated independently of the function under test (an
+//! independent oracle, single-field perturbations of valid inputs, or
+//! invariants), never by re-deriving the expected value the same way. Each
+//! runs over seeded inputs; a failure prints its replay seed.
 //! Evidence class: design correctness (rule level), not scenario acceptance.
 
 use std::cmp::Ordering;
@@ -29,6 +32,13 @@ use super::rng::{SimRng, for_each_seed};
 const JAVA: BrowserComparator = BrowserComparator::JavaSignedBytes;
 const UNSIGNED: BrowserComparator = BrowserComparator::Utf8UnsignedBytes;
 
+/// Independent oracle for Java's `SignedBytes.lexicographicalComparator`:
+/// widen each byte through `i8` and let `Vec<i16>` compare lexicographically.
+fn java_oracle(left: &[u8], right: &[u8]) -> Ordering {
+    let widen = |bytes: &[u8]| -> Vec<i16> { bytes.iter().map(|b| i16::from(*b as i8)).collect() };
+    widen(left).cmp(&widen(right))
+}
+
 /// Names mixing CJK lead bytes, ASCII and short prefixes of each other.
 fn mixed_names(rng: &mut SimRng, count: usize) -> Vec<Vec<u8>> {
     let mut names: Vec<Vec<u8>> = Vec::with_capacity(count);
@@ -54,9 +64,9 @@ fn mixed_names(rng: &mut SimRng, count: usize) -> Vec<Vec<u8>> {
 }
 
 #[test]
-fn b25_java_signed_order_is_total_with_high_bytes_and_prefixes_first() {
+fn b25_java_signed_order_agrees_with_an_independent_oracle() {
     for_each_seed(
-        "b25_java_signed_order_is_total_with_high_bytes_and_prefixes_first",
+        "b25_java_signed_order_agrees_with_an_independent_oracle",
         64,
         |seed| {
             let mut rng = SimRng::seeded(seed);
@@ -64,8 +74,14 @@ fn b25_java_signed_order_is_total_with_high_bytes_and_prefixes_first() {
             for a in &names {
                 for b in &names {
                     let forward = JAVA.compare(a, b).unwrap();
-                    assert_eq!(forward, JAVA.compare(b, a).unwrap().reverse());
-                    assert_eq!(forward == Ordering::Equal, a == b);
+                    assert_eq!(forward, java_oracle(a, b), "{a:?} {b:?}");
+                    // The simulator's HDFS order key is a third implementation.
+                    assert_eq!(
+                        NativeOrder::JavaSigned
+                            .key(a)
+                            .cmp(&NativeOrder::JavaSigned.key(b)),
+                        forward
+                    );
                     // Equality is non-progress, never a second row.
                     assert_eq!(JAVA.strictly_after(a, b), forward == Ordering::Less);
                     if a.len() < b.len() && b.starts_with(a) {
@@ -76,28 +92,10 @@ fn b25_java_signed_order_is_total_with_high_bytes_and_prefixes_first() {
                         && (a[index] >= 0x80) != (b[index] >= 0x80)
                     {
                         // Exactly where Java and Rust disagree: the high byte first.
-                        let high_first = if a[index] >= 0x80 {
-                            Ordering::Less
-                        } else {
-                            Ordering::Greater
-                        };
-                        assert_eq!(forward, high_first);
-                        assert_eq!(UNSIGNED.compare(a, b), Some(high_first.reverse()));
+                        assert_ne!(UNSIGNED.compare(a, b), Some(forward));
                     } else {
-                        assert_eq!(Some(forward), UNSIGNED.compare(a, b));
+                        assert_eq!(UNSIGNED.compare(a, b), Some(forward));
                     }
-                }
-            }
-            for _ in 0..64 {
-                let (a, b, c) = (
-                    &names[rng.index(names.len())],
-                    &names[rng.index(names.len())],
-                    &names[rng.index(names.len())],
-                );
-                if JAVA.compare(a, b) != Some(Ordering::Greater)
-                    && JAVA.compare(b, c) != Some(Ordering::Greater)
-                {
-                    assert_ne!(JAVA.compare(a, c), Some(Ordering::Greater), "transitive");
                 }
             }
             assert_eq!(
@@ -109,42 +107,37 @@ fn b25_java_signed_order_is_total_with_high_bytes_and_prefixes_first() {
 }
 
 #[test]
-fn b25_signed_listings_keep_the_marker_rule_across_random_batch_boundaries() {
+fn b25_start_after_markers_resume_exactly_at_every_batch_boundary() {
     for_each_seed(
-        "b25_signed_listings_keep_the_marker_rule_across_random_batch_boundaries",
+        "b25_start_after_markers_resume_exactly_at_every_batch_boundary",
         64,
         |seed| {
             let mut rng = SimRng::seeded(seed);
-            let mut names = mixed_names(&mut rng, 40);
-            names.sort_by(|a, b| JAVA.compare(a, b).unwrap());
-            names.dedup();
-            // The simulator's HDFS order key is the contract comparator.
-            let mut keyed = names.clone();
-            keyed.sort_by_key(|name| NativeOrder::JavaSigned.key(name));
-            assert_eq!(keyed, names);
+            let mut listing = mixed_names(&mut rng, 40);
+            // The NameNode's order, from the independent oracle.
+            listing.sort_by(|a, b| java_oracle(a, b));
+            listing.dedup();
             let mut start = 0;
-            let mut previous_marker: Option<&Vec<u8>> = None;
-            while start < names.len() {
-                let end = (start + rng.between(1, 6) as usize).min(names.len());
-                let batch = &names[start..end];
-                assert!(
-                    batch
-                        .windows(2)
-                        .all(|pair| JAVA.strictly_after(&pair[0], &pair[1]))
-                );
-                if let Some(marker) = previous_marker {
-                    // startAfter progress: the next batch begins strictly after the marker.
-                    assert!(JAVA.strictly_after(marker, &batch[0]));
+            while start < listing.len() {
+                let end = (start + rng.between(1, 6) as usize).min(listing.len());
+                if start > 0 {
+                    let marker = &listing[start - 1];
+                    // The comparator's startAfter selects exactly the rest of
+                    // the listing: nothing re-listed, nothing skipped.
+                    let resumed: Vec<&Vec<u8>> = listing
+                        .iter()
+                        .filter(|name| JAVA.strictly_after(marker, name))
+                        .collect();
+                    assert_eq!(resumed, listing[start..].iter().collect::<Vec<_>>());
                 }
-                previous_marker = batch.last();
                 start = end;
             }
-            let mixes_high_and_ascii_leads =
-                names.iter().any(|name| name[0] >= 0x80) && names.iter().any(|name| name[0] < 0x80);
-            if mixes_high_and_ascii_leads {
-                // Rust's unsigned order would call this valid listing out of order.
+            let mixes_leads = listing.iter().any(|name| name[0] >= 0x80)
+                && listing.iter().any(|name| name[0] < 0x80);
+            if mixes_leads {
+                // The pre-#914 unsigned check rejects some valid adjacent pair.
                 assert!(
-                    !names
+                    !listing
                         .windows(2)
                         .all(|pair| UNSIGNED.strictly_after(&pair[0], &pair[1]))
                 );
@@ -163,21 +156,14 @@ fn directory(epoch: u64) -> DirectoryBinding {
     }
 }
 
-fn random_basis(rng: &mut SimRng, scope: &NativeScope) -> CompletenessBasis {
-    match rng.below(5) {
+fn random_basis(rng: &mut SimRng) -> CompletenessBasis {
+    match rng.below(4) {
         0 => CompletenessBasis::Qualified {
             profile: "fixture".into(),
-            scope: scope.clone(),
+            scope: NativeScope::Directory,
         },
-        1 => CompletenessBasis::Qualified {
-            profile: "fixture".into(),
-            scope: NativeScope::KeyRange {
-                after: None,
-                through: None,
-            },
-        },
-        2 => CompletenessBasis::ServerReported,
-        3 => CompletenessBasis::KnownTruncated,
+        1 => CompletenessBasis::ServerReported,
+        2 => CompletenessBasis::KnownTruncated,
         _ => CompletenessBasis::Unknown,
     }
 }
@@ -212,6 +198,26 @@ fn strength(basis: &CompletenessBasis) -> u8 {
     }
 }
 
+fn valid_end(basis: CompletenessBasis, omissions: OmissionCounts) -> EnumerationEndEvidence {
+    EnumerationEndEvidence {
+        pass: PassId(1),
+        directory_epoch: directory(1).directory_epoch,
+        capability_epoch: CapabilityEpoch(1),
+        scope: NativeScope::Directory,
+        interval: ObservationInterval {
+            start: Tick(3),
+            end: Tick(5),
+        },
+        signal: CompletionSignal::EofAndAllPriorReplies,
+        legal_protocol_end: true,
+        all_dispatched_results_processed: true,
+        binding_and_query_still_applicable: true,
+        consistency: PageConsistency::TraversalObservation,
+        basis,
+        omissions,
+    }
+}
+
 #[test]
 fn b21_ordinary_ends_never_promote_completeness() {
     for_each_seed(
@@ -219,72 +225,66 @@ fn b21_ordinary_ends_never_promote_completeness() {
         256,
         |seed| {
             let mut rng = SimRng::seeded(seed);
-            let scope = NativeScope::Directory;
-            let basis = random_basis(&mut rng, &scope);
+            let basis = random_basis(&mut rng);
             let omissions = random_omissions(&mut rng);
+            // An undisclosed server count (None) is not a known omission.
             let omitted = omissions.known_truncated
                 || omissions.unrepresentable > 0
                 || omissions.client_skipped > 0
                 || omissions.server_skipped.is_some_and(|count| count > 0);
-            let after = basis.clone().after_end(omissions);
-            assert!(strength(&after) <= strength(&basis));
-            assert_eq!(
-                after == CompletenessBasis::KnownTruncated,
-                omitted || basis == CompletenessBasis::KnownTruncated
-            );
-            if !matches!(basis, CompletenessBasis::Qualified { .. }) {
-                assert!(!matches!(after, CompletenessBasis::Qualified { .. }));
+            let evidence = valid_end(basis.clone(), omissions);
+            let completed = evidence
+                .completed_basis()
+                .expect("every completion precondition holds");
+            assert!(strength(&completed) <= strength(&basis), "never promoted");
+            if omitted {
+                assert_eq!(completed, CompletenessBasis::KnownTruncated);
             }
-            // An undisclosed server count (None) is not a known omission.
-            let start = rng.between(0, 10);
-            let end = if rng.chance(1, 8) {
-                start.saturating_sub(1)
-            } else {
-                start + rng.below(4)
-            };
-            let evidence = EnumerationEndEvidence {
-                pass: PassId(1),
-                directory_epoch: directory(1).directory_epoch,
-                capability_epoch: CapabilityEpoch(1),
-                scope: scope.clone(),
-                interval: ObservationInterval {
-                    start: Tick(start),
-                    end: Tick(end),
+            if !matches!(basis, CompletenessBasis::Qualified { .. }) {
+                assert!(!matches!(completed, CompletenessBasis::Qualified { .. }));
+            }
+            // Withdrawing any single precondition withdraws completion.
+            let perturbations: [fn(&mut EnumerationEndEvidence); 5] = [
+                |end| end.legal_protocol_end = false,
+                |end| end.all_dispatched_results_processed = false,
+                |end| end.binding_and_query_still_applicable = false,
+                |end| {
+                    end.interval = ObservationInterval {
+                        start: Tick(6),
+                        end: Tick(5),
+                    }
                 },
-                signal: CompletionSignal::EofAndAllPriorReplies,
-                legal_protocol_end: rng.chance(4, 5),
-                all_dispatched_results_processed: rng.chance(4, 5),
-                binding_and_query_still_applicable: rng.chance(4, 5),
-                consistency: PageConsistency::TraversalObservation,
-                basis: basis.clone(),
-                omissions,
-            };
-            let scope_matches = match &basis {
-                CompletenessBasis::Qualified {
-                    scope: qualified, ..
-                } => qualified == &scope,
-                _ => true,
-            };
-            let completes = evidence.legal_protocol_end
-                && evidence.all_dispatched_results_processed
-                && evidence.binding_and_query_still_applicable
-                && evidence.interval.start <= evidence.interval.end
-                && scope_matches;
-            assert_eq!(evidence.completed_basis(), completes.then_some(after));
+                |end| {
+                    end.scope = NativeScope::KeyRange {
+                        after: None,
+                        through: None,
+                    }
+                },
+            ];
+            for (index, perturb) in perturbations.iter().enumerate() {
+                let mut broken = evidence.clone();
+                perturb(&mut broken);
+                let qualified_scope_only = index == 4;
+                if qualified_scope_only && !matches!(basis, CompletenessBasis::Qualified { .. }) {
+                    continue; // scope only binds a qualified claim
+                }
+                assert_eq!(broken.completed_basis(), None, "perturbation {index}");
+            }
         },
     );
 }
 
 #[test]
-fn b30_generation_clamp_bounds_attempt_deadlines_only_for_clamped_rules() {
+fn b30_generation_expiry_bounds_only_clamped_completion_rules() {
     for_each_seed(
-        "b30_generation_clamp_bounds_attempt_deadlines_only_for_clamped_rules",
+        "b30_generation_expiry_bounds_only_clamped_completion_rules",
         256,
         |seed| {
             let mut rng = SimRng::seeded(seed);
             let requested = Tick(rng.between(0, 1_000));
             let operation = Tick(rng.between(0, 1_000));
-            let generation = rng.chance(3, 4).then(|| Tick(rng.between(0, 1_000)));
+            let expiry = Tick(rng.between(0, 1_000));
+            let later = Tick(requested.0.max(operation.0) + rng.between(0, 10));
             for (rule, clamps) in [
                 (CompletionRule::HdfsGenerationClamped, true),
                 (
@@ -304,16 +304,21 @@ fn b30_generation_clamp_bounds_attempt_deadlines_only_for_clamped_rules() {
                     false,
                 ),
             ] {
-                let deadline = rule.attempt_deadline(requested, operation, generation);
-                let unclamped = requested.min(operation);
-                assert!(deadline <= unclamped, "{rule:?}");
-                match (clamps, generation) {
-                    (true, Some(expiry)) => {
-                        assert_eq!(deadline, unclamped.min(expiry));
-                        // A result completing after expiry is past its frozen deadline.
-                        assert!(Tick(expiry.0 + 1) > deadline);
-                    }
-                    _ => assert_eq!(deadline, unclamped, "{rule:?}: expiry never retroactive"),
+                let with = rule.attempt_deadline(requested, operation, Some(expiry));
+                let without = rule.attempt_deadline(requested, operation, None);
+                assert!(with <= requested && with <= operation, "{rule:?}");
+                assert!(without <= requested && without <= operation, "{rule:?}");
+                // A Generation outliving the attempt never matters.
+                assert_eq!(
+                    rule.attempt_deadline(requested, operation, Some(later)),
+                    without
+                );
+                if clamps {
+                    // No result completing after expiry can be within the deadline.
+                    assert!(with <= expiry, "{rule:?}");
+                } else {
+                    // Natural expiry is never retroactive for these rules.
+                    assert_eq!(with, without, "{rule:?}");
                 }
             }
         },
@@ -477,30 +482,55 @@ fn b09_acknowledgements_never_cross_last_sent_or_an_open_snapshot() {
 }
 
 #[test]
-fn b09_patch_bases_must_be_exact_and_contiguous() {
+fn b09_patch_bases_accept_exactly_the_contiguous_successor() {
     for_each_seed(
-        "b09_patch_bases_must_be_exact_and_contiguous",
+        "b09_patch_bases_accept_exactly_the_contiguous_successor",
         512,
         |seed| {
             let mut rng = SimRng::seeded(seed);
-            let near =
-                |rng: &mut SimRng, value: u64| value.saturating_add(rng.below(3)).saturating_sub(1);
             let epoch = rng.between(1, 3);
-            let applied = if rng.chance(1, 16) {
-                u64::MAX
-            } else {
-                rng.between(0, 20)
-            };
-            let patch_epoch = near(&mut rng, epoch);
-            let base = near(&mut rng, applied);
-            let sequence = near(&mut rng, applied.saturating_add(1));
-            let valid = validate_patch_base(epoch, applied, patch_epoch, base, sequence);
-            assert_eq!(
-                valid,
-                epoch == patch_epoch && base == applied && applied.checked_add(1) == Some(sequence)
-            );
+            let applied = rng.between(0, 20);
+            assert!(validate_patch_base(
+                epoch,
+                applied,
+                epoch,
+                applied,
+                applied + 1
+            ));
+            // Every single-field perturbation of the valid patch is refused.
+            let other = |rng: &mut SimRng, value: u64| value + rng.between(1, 3);
+            assert!(!validate_patch_base(
+                epoch,
+                applied,
+                other(&mut rng, epoch),
+                applied,
+                applied + 1
+            ));
+            assert!(!validate_patch_base(
+                epoch,
+                applied,
+                epoch,
+                other(&mut rng, applied),
+                applied + 1
+            ));
+            if applied > 0 {
+                assert!(!validate_patch_base(
+                    epoch,
+                    applied,
+                    epoch,
+                    applied - 1,
+                    applied + 1
+                ));
+            }
+            for sequence in [applied, applied + 2, other(&mut rng, applied + 1)] {
+                assert!(!validate_patch_base(
+                    epoch, applied, epoch, applied, sequence
+                ));
+            }
         },
     );
+    // No successor exists past the integer domain.
+    assert!(!validate_patch_base(1, u64::MAX, 1, u64::MAX, 0));
 }
 
 #[test]
@@ -510,91 +540,113 @@ fn b09_status_targets_only_the_committed_view_at_the_next_sequence() {
         512,
         |seed| {
             let mut rng = SimRng::seeded(seed);
-            let view = |rng: &mut SimRng| {
-                rng.chance(4, 5).then(|| BrowserViewVersion {
-                    epoch: rng.between(1, 2),
-                    sequence: rng.between(1, 3),
-                })
-            };
+            let committed = rng.chance(4, 5).then(|| BrowserViewVersion {
+                epoch: rng.between(1, 2),
+                sequence: rng.between(1, 3),
+            });
             let state = StatusDeliveryState {
-                stream_epoch: rng.between(1, 2),
-                last_event: if rng.chance(1, 16) {
-                    MAX_BROWSER_SEQUENCE
-                } else {
-                    rng.between(0, 5)
-                },
-                committed_view: view(&mut rng),
+                stream_epoch: rng.between(1, 3),
+                last_event: rng.between(0, 5),
+                committed_view: committed,
             };
-            let epoch = rng.between(1, 2);
-            let sequence = state.last_event.saturating_add(rng.between(0, 2));
-            let described = if rng.chance(1, 2) {
-                state.committed_view
-            } else {
-                view(&mut rng)
-            };
-            let expected = if epoch != state.stream_epoch {
-                Err(StatusRefusal::WrongEpoch)
-            } else if sequence > MAX_BROWSER_SEQUENCE || state.last_event + 1 != sequence {
-                Err(StatusRefusal::SequenceGap)
-            } else if described != state.committed_view {
-                Err(StatusRefusal::WrongCommittedView)
-            } else {
-                Ok(())
-            };
+            let next = state.last_event + 1;
             assert_eq!(
-                validate_status_target(state, epoch, sequence, described),
-                expected
+                validate_status_target(state, state.stream_epoch, next, committed),
+                Ok(())
             );
+            assert_eq!(
+                validate_status_target(state, state.stream_epoch + 1, next, committed),
+                Err(StatusRefusal::WrongEpoch)
+            );
+            for sequence in [state.last_event, next + 1] {
+                assert_eq!(
+                    validate_status_target(state, state.stream_epoch, sequence, committed),
+                    Err(StatusRefusal::SequenceGap)
+                );
+            }
+            let other_view = Some(BrowserViewVersion {
+                epoch: 9,
+                sequence: 9,
+            });
+            for described in [None, other_view] {
+                if described != committed {
+                    assert_eq!(
+                        validate_status_target(state, state.stream_epoch, next, described),
+                        Err(StatusRefusal::WrongCommittedView)
+                    );
+                }
+            }
         },
+    );
+    let edge = StatusDeliveryState {
+        stream_epoch: 1,
+        last_event: MAX_BROWSER_SEQUENCE,
+        committed_view: None,
+    };
+    assert_eq!(
+        validate_status_target(edge, 1, MAX_BROWSER_SEQUENCE + 1, None),
+        Err(StatusRefusal::SequenceGap)
     );
 }
 
 #[test]
-fn b10_request_sequences_classify_exactly() {
-    for_each_seed("b10_request_sequences_classify_exactly", 512, |seed| {
-        let mut rng = SimRng::seeded(seed);
-        let high_water = match rng.below(8) {
-            0 => u64::MAX,
-            1 => MAX_BROWSER_SEQUENCE,
-            _ => rng.between(0, 20),
-        };
-        let request = match rng.below(8) {
-            0 => MAX_BROWSER_SEQUENCE + rng.between(1, 3),
-            _ => high_water
-                .min(MAX_BROWSER_SEQUENCE)
-                .saturating_add(rng.below(4))
-                .saturating_sub(2),
-        };
-        let retained = match rng.below(3) {
-            0 => None,
-            1 => Some(true),
-            _ => Some(false),
-        };
-        let decision = classify_request_sequence(high_water, request, retained);
-        let expected = if request > MAX_BROWSER_SEQUENCE {
-            RequestSequenceDecision::SequenceExhausted
-        } else if request <= high_water {
-            match retained {
-                Some(true) => RequestSequenceDecision::Replay,
-                Some(false) => RequestSequenceDecision::PayloadConflict,
-                None => RequestSequenceDecision::RetryWindowExpired,
+fn b10_exactly_one_sequence_is_accepted_and_old_ones_never_execute() {
+    for_each_seed(
+        "b10_exactly_one_sequence_is_accepted_and_old_ones_never_execute",
+        256,
+        |seed| {
+            let mut rng = SimRng::seeded(seed);
+            let high_water = rng.between(0, 30);
+            let retained = |rng: &mut SimRng| match rng.below(3) {
+                0 => None,
+                1 => Some(true),
+                _ => Some(false),
+            };
+            let accepted: Vec<u64> = (0..=high_water + 6)
+                .filter(|request| {
+                    classify_request_sequence(high_water, *request, retained(&mut rng))
+                        == RequestSequenceDecision::Accept
+                })
+                .collect();
+            assert_eq!(accepted, vec![high_water + 1], "only the successor");
+            for request in 0..=high_water {
+                let held = retained(&mut rng);
+                let decision = classify_request_sequence(high_water, request, held);
+                assert!(
+                    !matches!(
+                        decision,
+                        RequestSequenceDecision::Accept
+                            | RequestSequenceDecision::OutOfOrder { .. }
+                    ),
+                    "an old sequence never executes again"
+                );
+                assert_eq!(
+                    decision == RequestSequenceDecision::Replay,
+                    held == Some(true)
+                );
+                assert_eq!(
+                    decision == RequestSequenceDecision::RetryWindowExpired,
+                    held.is_none()
+                );
             }
-        } else if high_water.checked_add(1) == Some(request) {
-            RequestSequenceDecision::Accept
-        } else {
-            RequestSequenceDecision::OutOfOrder {
-                expected: high_water + 1,
-            }
-        };
-        assert_eq!(decision, expected);
-        assert_eq!(
-            decision.refusal().is_none(),
-            matches!(
-                decision,
-                RequestSequenceDecision::Accept | RequestSequenceDecision::Replay
-            )
-        );
-    });
+            let ahead = high_water + rng.between(2, 9);
+            assert_eq!(
+                classify_request_sequence(high_water, ahead, None),
+                RequestSequenceDecision::OutOfOrder {
+                    expected: high_water + 1
+                }
+            );
+            let unsafe_request = MAX_BROWSER_SEQUENCE + rng.between(1, 9);
+            assert_eq!(
+                classify_request_sequence(high_water, unsafe_request, retained(&mut rng)),
+                RequestSequenceDecision::SequenceExhausted
+            );
+            assert_eq!(
+                RequestSequenceDecision::SequenceExhausted.refusal(),
+                Some(BrowserCommandRefusal::SequenceExhausted)
+            );
+        },
+    );
 }
 
 #[test]
@@ -605,7 +657,7 @@ fn b10_bounded_receipt_windows_never_execute_a_sequence_twice_or_recreate_evicte
         |seed| {
             let mut rng = SimRng::seeded(seed);
             let capacity = rng.between(1, 6) as usize;
-            let mut window = ReceiptWindow::new(capacity);
+            let mut window = ReceiptWindow::new(capacity, 1 << 20);
             let mut executed: Vec<u64> = Vec::new();
             let mut receipts: Vec<(u64, String, BrowserCommandReceipt)> = Vec::new();
             for step in 0..64u64 {
@@ -652,12 +704,10 @@ fn b10_bounded_receipt_windows_never_execute_a_sequence_twice_or_recreate_evicte
                                     expected_sequence: high_water + 1
                                 })
                             ),
-                            Some(_) if evicted => {
-                                assert_eq!(
-                                    answer,
-                                    refusal(BrowserCommandRefusal::RetryWindowExpired)
-                                )
-                            }
+                            Some(_) if evicted => assert_eq!(
+                                answer,
+                                refusal(BrowserCommandRefusal::RetryWindowExpired)
+                            ),
                             Some((_, original_payload, receipt))
                                 if *original_payload == payload =>
                             {

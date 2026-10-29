@@ -3,9 +3,12 @@
 //! Implements the contract's `ChangeHintSource` seam: a subscription starts
 //! "since now", delivers journaled changes after a latency, coalesces a
 //! backlog beyond its bounded capacity into one Overflow invalidation, and
-//! answers flushes after draining its latency buffer. Injected RootChanged,
-//! CheckpointExpired, Wake and WatchUnavailable become root-wide hints. Hints
-//! are dirty markers only: nothing here covers, lists or reads anything.
+//! answers flushes after draining its latency buffer. A watched root that is
+//! deleted or replaced yields one RootChanged; injected CheckpointExpired,
+//! Wake, RootChanged and WatchUnavailable become root-wide hints. Every batch
+//! fits the request's count and byte bounds, so `ChangeHintBatch::validate`
+//! holds by construction. Hints are dirty markers only: nothing here covers,
+//! lists or reads anything.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -33,6 +36,8 @@ use super::namespace::{JournalRecord, ObjectId, Resolution, SimNamespace, SimPat
 
 /// A pending backlog larger than this many batches is coalesced to Overflow.
 const OVERFLOW_BATCHES: usize = 4;
+/// Paid retention of one hint besides its path bytes.
+const HINT_BYTES: usize = 64;
 
 /// Stop/flush control, usable while `next` is borrowed.
 #[derive(Clone, Debug)]
@@ -116,6 +121,10 @@ pub(crate) struct SimHintSubscription {
     cursor: u64,
     incarnation: u64,
     scope: Scope,
+    /// Path and object of the watched root at startup.
+    root_path: SimPath,
+    root_object: ObjectId,
+    root_changed: bool,
     failed: bool,
     _stream: SimOwnership,
 }
@@ -190,20 +199,28 @@ impl ChangeHintSource for SimHintSource {
                 _ => None,
             })
         };
-        let scope = match &request.scope {
+        let (scope, root_path, root_object) = match &request.scope {
             ChangeHintScope::Directory { directory } => match resolve(directory) {
-                Some((_, object)) => Scope::Directory {
-                    binding: directory.clone(),
-                    directory: object,
-                },
+                Some((path, object)) => (
+                    Scope::Directory {
+                        binding: directory.clone(),
+                        directory: object,
+                    },
+                    path,
+                    object,
+                ),
                 None => return failed(sim_failure(BrowserErrorCode::NotFound)),
             },
             ChangeHintScope::Subtree { root, bounds } => match resolve(root) {
-                Some((path, _)) => Scope::Subtree {
-                    root: root.clone(),
+                Some((path, object)) => (
+                    Scope::Subtree {
+                        root: root.clone(),
+                        path: path.clone(),
+                        bounds: *bounds,
+                    },
                     path,
-                    bounds: *bounds,
-                },
+                    object,
+                ),
                 None => return failed(sim_failure(BrowserErrorCode::NotFound)),
             },
         };
@@ -234,6 +251,9 @@ impl ChangeHintSource for SimHintSource {
             cursor,
             incarnation: self.incarnations.fetch_add(1, Ordering::SeqCst) + 1,
             scope,
+            root_path,
+            root_object,
+            root_changed: false,
             failed: false,
             request,
             _stream: stream,
@@ -269,7 +289,14 @@ impl SimHintSubscription {
         }
     }
 
-    fn hint_for(&self, record: &JournalRecord) -> Option<ChangeHint> {
+    /// Bytes a root-wide hint keeps paid while queued.
+    fn root_size(&self) -> usize {
+        HINT_BYTES + self.root_path_bytes()
+    }
+
+    /// The hint for one journaled change, with the bytes it keeps paid
+    /// (fixed part, root locator and raw relative path).
+    fn hint_for(&self, record: &JournalRecord) -> Option<(ChangeHint, usize)> {
         let checkpoint = SourceCheckpoint::Fsevents {
             stream_incarnation: self.incarnation,
             event_id: record.seq,
@@ -277,13 +304,14 @@ impl SimHintSubscription {
         match &self.scope {
             Scope::Directory { binding, directory } => {
                 (record.directory == *directory).then(|| {
-                    ChangeHint::Directory(SourceInvalidation {
+                    let hint = ChangeHint::Directory(SourceInvalidation {
                         directory: binding.clone(),
                         scope: NativeScope::Directory,
                         extent: HintInvalidationExtent::Directory,
                         reason: InvalidationReason::Changed,
                         checkpoint,
-                    })
+                    });
+                    (hint, self.root_size())
                 })
             }
             Scope::Subtree { root, path, bounds } => {
@@ -295,32 +323,45 @@ impl SimHintSubscription {
                         RawName::new(component.clone(), MAX_BROWSER_RAW_NAME_BYTES).ok()
                     })
                     .collect();
-                let hint = match components
+                let path_bytes = relative.iter().map(Vec::len).sum::<usize>() + record.name.len();
+                let (hint, size) = match components
                     .and_then(|components| HintPath::new(components, *bounds).ok())
                 {
-                    Some(relative_path) => SubtreeHint {
-                        root: root.clone(),
-                        relative_path,
-                        extent: HintInvalidationExtent::Directory,
-                        reason: InvalidationReason::Changed,
-                        checkpoint,
-                    },
+                    Some(relative_path) => (
+                        SubtreeHint {
+                            root: root.clone(),
+                            relative_path,
+                            extent: HintInvalidationExtent::Directory,
+                            reason: InvalidationReason::Changed,
+                            checkpoint,
+                        },
+                        self.root_size() + path_bytes,
+                    ),
                     // Over-limit or unrepresentable paths coalesce to the root.
-                    None => SubtreeHint {
-                        root: root.clone(),
-                        relative_path: HintPath::new(Vec::new(), *bounds).ok()?,
-                        extent: HintInvalidationExtent::ObservedSubtree,
-                        reason: InvalidationReason::Changed,
-                        checkpoint,
-                    },
+                    None => (
+                        SubtreeHint {
+                            root: root.clone(),
+                            relative_path: HintPath::new(Vec::new(), *bounds).ok()?,
+                            extent: HintInvalidationExtent::ObservedSubtree,
+                            reason: InvalidationReason::Changed,
+                            checkpoint,
+                        },
+                        self.root_size(),
+                    ),
                 };
-                Some(ChangeHint::Subtree(hint))
+                Some((ChangeHint::Subtree(hint), size))
             }
         }
     }
 
-    fn batch(&self, hints: Vec<ChangeHint>) -> ChangeHintBatch {
-        let bytes = (hints.len() * 64).min(self.request.limits.batch.bytes) as u64;
+    /// Whether the watched root path still names the object watched at startup.
+    fn root_moved(&self) -> bool {
+        self.namespace.resolve(&self.root_path) != Resolution::Directory(self.root_object)
+    }
+
+    fn batch(&self, sized: Vec<(ChangeHint, usize)>) -> ChangeHintBatch {
+        let bytes = sized.iter().map(|(_, size)| size).sum::<usize>() as u64;
+        let hints = sized.into_iter().map(|(hint, _)| hint).collect();
         ChangeHintBatch {
             hints,
             ownership: Box::new(self.env.ledger().own(
@@ -346,21 +387,53 @@ impl SimHintSubscription {
             .collect();
         let last = visible.last()?.seq;
         let capacity = self.request.limits.batch.count.max(1);
-        let in_scope: Vec<(u64, ChangeHint)> = visible
+        let byte_limit = self.request.limits.batch.bytes;
+        let in_scope: Vec<(u64, (ChangeHint, usize))> = visible
             .iter()
-            .filter_map(|record| self.hint_for(record).map(|hint| (record.seq, hint)))
+            .filter_map(|record| self.hint_for(record).map(|sized| (record.seq, sized)))
             .collect();
         if in_scope.len() > capacity * OVERFLOW_BATCHES {
             self.cursor = last;
-            return Some(self.batch(vec![self.root_wide(InvalidationReason::Overflow)]));
+            let overflow = self.root_wide(InvalidationReason::Overflow);
+            return Some(self.batch(vec![(overflow, self.root_size())]));
         }
         if in_scope.is_empty() {
             self.cursor = last;
             return None;
         }
-        let taken: Vec<(u64, ChangeHint)> = in_scope.into_iter().take(capacity).collect();
-        self.cursor = taken.last().map_or(last, |(seq, _)| *seq);
-        Some(self.batch(taken.into_iter().map(|(_, hint)| hint).collect()))
+        // Count and byte bounds both close a batch; one hint too large for
+        // the byte bound alone is coalesced into a root-wide marker.
+        let mut taken = Vec::new();
+        let mut bytes = 0;
+        let mut cursor = self.cursor;
+        for (seq, (hint, size)) in in_scope {
+            let (hint, size) = if size > byte_limit {
+                (
+                    self.root_wide(InvalidationReason::Changed),
+                    self.root_size(),
+                )
+            } else {
+                (hint, size)
+            };
+            if taken.len() == capacity || bytes + size > byte_limit {
+                break;
+            }
+            bytes += size;
+            cursor = seq;
+            taken.push((hint, size));
+        }
+        if taken.is_empty() {
+            return None;
+        }
+        self.cursor = cursor;
+        Some(self.batch(taken))
+    }
+
+    fn root_path_bytes(&self) -> usize {
+        match &self.scope {
+            Scope::Directory { binding, .. } => binding.locator.len(),
+            Scope::Subtree { root, .. } => root.locator.len(),
+        }
     }
 
     fn take_injected(&mut self) -> Option<InvalidationReason> {
@@ -376,6 +449,7 @@ impl SimHintSubscription {
         if self.control.stop.requested().is_some()
             || !lock(&self.control.flushes).is_empty()
             || lock(&self.injected).len() > self.injected_seen
+            || (!self.root_changed && self.root_moved())
         {
             return true;
         }
@@ -403,10 +477,24 @@ impl ChangeHintSubscription for SimHintSubscription {
             if self.failed {
                 return ChangeHintStep::Failed(sim_failure(BrowserErrorCode::EndpointUnavailable));
             }
+            if self.request.limits.batch.bytes < self.root_size() {
+                // Not even one root-wide marker fits: the stream cannot run.
+                self.failed = true;
+                return ChangeHintStep::Failed(limited(
+                    BrowserErrorCode::Limit,
+                    BrowserLimitReason::ResourceCapacity,
+                ));
+            }
             if let Some(reason) = self.take_injected() {
                 self.failed = reason == InvalidationReason::WatchUnavailable;
                 let hint = self.root_wide(reason);
-                return ChangeHintStep::Batch(self.batch(vec![hint]));
+                return ChangeHintStep::Batch(self.batch(vec![(hint, self.root_size())]));
+            }
+            if !self.root_changed && self.root_moved() {
+                // The watched root itself was deleted, renamed or replaced.
+                self.root_changed = true;
+                let hint = self.root_wide(InvalidationReason::RootChanged);
+                return ChangeHintStep::Batch(self.batch(vec![(hint, self.root_size())]));
             }
             let flush = lock(&self.control.flushes).front().copied();
             if let Some(id) = flush {
