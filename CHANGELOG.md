@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add an internal original reading-Job account and five-domain live escrow using
+  the same Host aggregate. Remote commitment retains actual debit; transport
+  shares, private import/refund and application access remain unimplemented.
+
 - Add internal Host HDFS vault-read ownership, a fixed-capacity Check supervisor
   and original aggregate-paid process controls. Runtime/source/native gates stay
   closed; no application action starts authentication or file access.

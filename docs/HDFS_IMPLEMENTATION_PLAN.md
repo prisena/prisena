@@ -99,6 +99,12 @@ qualification, bounded DNS/Root composition and native credential acceptance
 remain required; the opaque process qualification has no caller constructor.
 See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
 
+The [original reading-account increment](research/hdfs-reading-original-escrow-verification-20261029.md) adds the selected
+class deadline and five-domain live prepayment to the same original Host ledger.
+Remote commitment retains actual debits without a refund entry. It assigns no
+transport shares and constructs no imported partition/source authority; runtime
+source installation remains refused.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

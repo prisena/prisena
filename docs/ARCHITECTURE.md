@@ -72,6 +72,12 @@ transport/Reader or renderer action uses it yet. A ledger is neither current
 source authority nor proof of producer join/reap or cross-process funding;
 [HDFS accounting](HDFS_ACCOUNTING.md) owns the module's exact scope and gates.
 
+The [original reading-account increment](research/hdfs-reading-original-escrow-verification-20261029.md) adds the selected
+class deadline and five-domain live prepayment to the same original Host ledger.
+Remote commitment retains actual debits without a refund entry. It assigns no
+transport shares and constructs no imported partition/source authority; runtime
+source installation remains refused.
+
 `prisena-hdfs-file-observation` separates a complete single-RPC closed-file
 content witness from private token/replica access, in caller-paid storage.
 `prisena-hdfs-mapped-storage` supplies that storage using prepaid page-rounded
