@@ -1,0 +1,12 @@
+#!/bin/sh
+# -Y 3: TLS required on control and data. -L <files>:<depth> is the listing
+# limit (default 2000:5) whose MLSD truncation the harness observes.
+set -eu
+printf 'spike:%s\n' "$(cat /run/secrets/ftp_pass)" | chpasswd -c sha512 >/dev/null
+exec pure-ftpd \
+  -l unix -A -E -H \
+  -Y 3 -2 /tls/server.pem,/tls/server.key \
+  -p "${PASV_MIN}:${PASV_MAX}" -P 127.0.0.2 \
+  -L "${LIST_LIMIT}" \
+  -c 32 -C 32 \
+  -S 0.0.0.0,21

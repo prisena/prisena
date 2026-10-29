@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""WP11a-0 container harness: vsftpd, Pure-FTPd and ProFTPD on 127.0.0.1.
+
+Subcommands: up, matrix, perf, down, all (up + matrix + perf + down).
+Containers, the fixture volume and generated secrets are always removed by
+`down` (and by `all` in a finally block). Nothing here contacts a remote host
+except Docker/APK fetches while building the images.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+SPIKE = pathlib.Path(__file__).resolve().parent.parent
+HARNESS = SPIKE / "harness"
+WORK = SPIKE / "work"
+BINARY = SPIKE / "target" / "release" / "ftp-spike"
+PREFIX = "prisena-ftp-spike"
+TAG = "20261029"
+BASE_IMAGE = (
+    "alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
+)
+VOLUME = f"{PREFIX}-fixtures"
+IMAGES = {name: f"{PREFIX}-{name}:{TAG}" for name in ("vsftpd", "pure-ftpd", "proftpd")}
+
+SERVERS = [
+    {
+        "name": "vsftpd",
+        "image": "vsftpd",
+        "explicit": 2121,
+        "implicit": 2990,
+        "plain": 2125,
+        "passive": [30000, 30009],
+        "implicit_passive": [30010, 30019],
+        "extra_ranges": [[30060, 30069]],
+        "mlsd": False,
+        "ports": {21: 2121, 990: 2990, 2121: 2125},
+        "env": {},
+        "version_cmd": "vsftpd -v 0>&1 2>&1 || true",
+    },
+    {
+        "name": "pure-ftpd",
+        "image": "pure-ftpd",
+        "explicit": 2122,
+        "passive": [30020, 30029],
+        "mlsd": True,
+        "ports": {21: 2122},
+        "env": {"PASV_MIN": "30020", "PASV_MAX": "30029", "LIST_LIMIT": "2000:5"},
+        "version_cmd": "pure-ftpd --help 2>&1 | head -1",
+    },
+    {
+        "name": "pure-ftpd-raised",
+        "image": "pure-ftpd",
+        "explicit": 2123,
+        "passive": [30030, 30039],
+        "mlsd": True,
+        "ports": {21: 2123},
+        "env": {"PASV_MIN": "30030", "PASV_MAX": "30039", "LIST_LIMIT": "2000000:5"},
+        "version_cmd": "pure-ftpd --help 2>&1 | head -1",
+    },
+    {
+        "name": "proftpd",
+        "image": "proftpd",
+        "explicit": 2124,
+        "implicit": 2991,
+        "passive": [30040, 30049],
+        "implicit_passive": [30050, 30059],
+        "mlsd": True,
+        "ports": {21: 2124, 990: 2991},
+        "env": {},
+        "version_cmd": "proftpd -v 2>&1",
+    },
+]
+
+
+def log(message):
+    print(f"[harness] {message}", file=sys.stderr, flush=True)
+
+
+def run(args, check=True, capture=False, timeout=600, **kwargs):
+    result = subprocess.run(
+        args,
+        check=False,
+        capture_output=capture,
+        text=True,
+        timeout=timeout,
+        **kwargs,
+    )
+    if check and result.returncode != 0:
+        detail = result.stderr if capture else ""
+        raise SystemExit(f"command failed ({result.returncode}): {args[:4]} {detail[-2000:]}")
+    return result
+
+
+def container(server):
+    return f"{PREFIX}-{server['name']}"
+
+
+def host_ports(server):
+    ports = list(server["ports"].values())
+    for low, high in [server["passive"]] + (
+        [server["implicit_passive"]] if "implicit_passive" in server else []
+    ) + server.get("extra_ranges", []):
+        ports.extend(range(low, high + 1))
+    return ports
+
+
+def assert_ports_free():
+    busy = []
+    for server in SERVERS:
+        for port in host_ports(server):
+            for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+                probe = socket.socket(family, socket.SOCK_STREAM)
+                try:
+                    probe.bind((address, port))
+                except OSError:
+                    busy.append(f"{address}:{port}")
+                finally:
+                    probe.close()
+    if busy:
+        raise SystemExit(f"ports in use: {busy[:10]}")
+
+
+def build_binary():
+    log("building ftp-spike (release, locked)")
+    run(["cargo", "build", "--release", "--locked", "--manifest-path", str(SPIKE / "Cargo.toml")])
+
+
+def up():
+    run(["docker", "version", "--format", "{{.Server.Version}}"], capture=True)
+    assert_ports_free()
+    build_binary()
+    if WORK.exists():
+        shutil.rmtree(WORK)
+    (WORK / "secrets").mkdir(parents=True)
+    (WORK / "fixtures").mkdir()
+    os.chmod(WORK / "secrets", 0o700)
+    password = secrets.token_urlsafe(24)
+    password_file = WORK / "secrets" / "ftp_pass"
+    password_file.write_text(password + "\n")
+    os.chmod(password_file, 0o644)
+    run([str(BINARY), "gen-certs", "--out", str(WORK / "tls")])
+    for name, image in IMAGES.items():
+        log(f"building image {image}")
+        run(["docker", "build", "--quiet", "-t", image, str(HARNESS / name)], capture=True, timeout=900)
+    run(["docker", "volume", "create", VOLUME], capture=True)
+    log("seeding fixtures (small, 100k, 1M entries)")
+    started = time.monotonic()
+    seeded = run(
+        [
+            "docker", "run", "--rm", "--network", "none",
+            "-v", f"{VOLUME}:/srv/ftp",
+            "-v", f"{HARNESS / 'seed.sh'}:/seed.sh:ro",
+            BASE_IMAGE, "sh", "/seed.sh",
+        ],
+        capture=True,
+        timeout=1800,
+    )
+    (WORK / "fixtures" / "small.manifest").write_text(seeded.stdout)
+    (WORK / "fixtures" / "seed.log").write_text(seeded.stderr)
+    log(f"seeded in {time.monotonic() - started:.1f}s: {seeded.stderr.strip()}")
+    for server in SERVERS:
+        args = [
+            "docker", "run", "-d", "--name", container(server),
+            "--security-opt", "no-new-privileges",
+            "-v", f"{VOLUME}:/srv/ftp:ro",
+            "-v", f"{WORK / 'tls'}:/tls:ro",
+            "-v", f"{WORK / 'secrets'}:/run/secrets:ro",
+        ]
+        for inner, outer in server["ports"].items():
+            args += ["-p", f"127.0.0.1:{outer}:{inner}"]
+        for low, high in [server["passive"]] + (
+            [server["implicit_passive"]] if "implicit_passive" in server else []
+        ) + server.get("extra_ranges", []):
+            args += ["-p", f"127.0.0.1:{low}-{high}:{low}-{high}"]
+        for key, value in server["env"].items():
+            args += ["-e", f"{key}={value}"]
+        args.append(IMAGES[server["image"]])
+        run(args, capture=True)
+    for server in SERVERS:
+        wait_ready(server)
+    config = {
+        "tls_dir": str(WORK / "tls"),
+        "server_name": "localhost",
+        "user": "spike",
+        "password_file": str(password_file),
+        "small_manifest": str(WORK / "fixtures" / "small.manifest"),
+        "servers": [
+            {key: server[key] for key in (
+                "name", "explicit", "implicit", "plain", "passive", "implicit_passive", "mlsd",
+            ) if key in server}
+            for server in SERVERS
+        ],
+    }
+    (WORK / "config.json").write_text(json.dumps(config, indent=2))
+    log("servers ready")
+
+
+def wait_ready(server):
+    deadline = time.monotonic() + 60
+    ports = [server["explicit"]] + ([server["plain"]] if "plain" in server else [])
+    for port in ports:
+        while True:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=2) as probe:
+                    probe.settimeout(5)
+                    banner = probe.recv(512)
+                    if banner.startswith(b"220"):
+                        break
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                logs = run(["docker", "logs", container(server)], check=False, capture=True)
+                raise SystemExit(f"{server['name']} not ready on {port}: {logs.stdout[-2000:]} {logs.stderr[-2000:]}")
+            time.sleep(0.5)
+
+
+def server_connections(server):
+    """ESTABLISHED TCP connections inside the container (/proc/net/tcp*)."""
+    result = run(
+        ["docker", "exec", container(server), "sh", "-c", "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null"],
+        check=False,
+        capture=True,
+    )
+    count = 0
+    for line in result.stdout.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) > 3 and fields[3] == "01":
+            count += 1
+    return count
+
+
+def all_server_connections():
+    time.sleep(2)
+    return {server["name"]: server_connections(server) for server in SERVERS}
+
+
+def matrix():
+    log("running functional matrix")
+    started = time.monotonic()
+    run([str(BINARY), "matrix", "--config", str(WORK / "config.json"), "--out", str(WORK / "matrix.json")], timeout=1800)
+    report = json.loads((WORK / "matrix.json").read_text())
+    report["server_established_connections_after"] = all_server_connections()
+    report["wall_seconds"] = time.monotonic() - started
+    (WORK / "matrix.json").write_text(json.dumps(report, indent=2))
+    log(f"matrix done in {report['wall_seconds']:.1f}s")
+
+
+PERF_CASES = [
+    # (server, path, route, repetitions)
+    ("pure-ftpd-raised", "/n100k", "hand", 3),
+    ("pure-ftpd-raised", "/n100k", "supp-stream", 3),
+    ("pure-ftpd-raised", "/n100k", "supp-collect", 3),
+    ("pure-ftpd-raised", "/n1m", "hand", 2),
+    ("pure-ftpd-raised", "/n1m", "supp-stream", 2),
+    ("pure-ftpd-raised", "/n1m", "supp-collect", 2),
+    ("proftpd", "/n100k", "hand", 3),
+    ("proftpd", "/n100k", "supp-stream", 3),
+    ("proftpd", "/n100k", "supp-collect", 3),
+    ("proftpd", "/n1m", "hand", 2),
+    ("proftpd", "/n1m", "supp-stream", 2),
+    ("proftpd", "/n1m", "supp-collect", 2),
+    ("vsftpd", "/n100k", "hand-list", 3),
+    ("vsftpd", "/n1m", "hand-list", 2),
+]
+
+
+def perf():
+    log("running performance passes (one process per pass)")
+    rows = []
+    for server, path, route, repetitions in PERF_CASES:
+        for repetition in range(repetitions):
+            result = run(
+                ["/usr/bin/time", "-l", str(BINARY), "perf", "--config", str(WORK / "config.json"),
+                 "--server", server, "--path", path, "--route", route],
+                check=False,
+                capture=True,
+                timeout=900,
+            )
+            row = {"server": server, "path": path, "route": route, "repetition": repetition,
+                   "exit": result.returncode}
+            try:
+                row.update(json.loads(result.stdout.strip().splitlines()[-1]))
+            except (IndexError, json.JSONDecodeError):
+                row["stdout_tail"] = result.stdout[-500:]
+                row["stderr_tail"] = result.stderr[-1000:]
+            match = re.search(r"(\d+)\s+maximum resident set size", result.stderr)
+            row["max_rss_bytes"] = int(match.group(1)) if match else None
+            rows.append(row)
+            log(f"perf {server} {path} {route} #{repetition}: "
+                f"{row.get('elapsed_ms', 0):.0f} ms, peak heap {row.get('peak_heap_delta_bytes')}, "
+                f"rss {row['max_rss_bytes']}")
+    report = {"rows": rows, "server_established_connections_after": all_server_connections()}
+    (WORK / "perf.json").write_text(json.dumps(report, indent=2))
+
+
+def environment():
+    def output(args):
+        result = run(args, check=False, capture=True)
+        return (result.stdout or result.stderr).strip()
+
+    images = {}
+    for name, image in IMAGES.items():
+        images[name] = output(["docker", "image", "inspect", "--format", "{{.Id}}", image])
+    versions = {}
+    for server in SERVERS:
+        versions[server["name"]] = output(
+            ["docker", "exec", container(server), "sh", "-c", server["version_cmd"]]
+        )
+    return {
+        "recorded_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "macos": platform.mac_ver()[0],
+        "machine": platform.machine(),
+        "cpu": output(["sysctl", "-n", "machdep.cpu.brand_string"]),
+        "docker_server": output(["docker", "version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"]),
+        "rustc": output(["rustc", "--version"]),
+        "base_image": BASE_IMAGE,
+        "images": images,
+        "server_versions": versions,
+        "libssl_in_images": output(
+            ["docker", "exec", container(SERVERS[0]), "sh", "-c", "apk list -I libssl3 2>/dev/null"]
+        ),
+        "source_sha256": source_hashes(),
+    }
+
+
+def source_hashes():
+    """Binds the recorded result to the exact spike sources that produced it."""
+    paths = [SPIKE / "Cargo.toml", SPIKE / "Cargo.lock", SPIKE / "run.sh", SPIKE / "check.sh"]
+    paths += sorted((SPIKE / "src").rglob("*.rs"))
+    paths += sorted(path for path in HARNESS.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+    return {
+        str(path.relative_to(SPIKE)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in paths
+    }
+
+
+def down(remove_images=False):
+    log("removing containers and the fixture volume")
+    for server in SERVERS:
+        run(["docker", "rm", "-f", container(server)], check=False, capture=True)
+    run(["docker", "volume", "rm", "-f", VOLUME], check=False, capture=True)
+    if remove_images:
+        for image in IMAGES.values():
+            run(["docker", "rmi", "-f", image], check=False, capture=True)
+    leftover = run(["docker", "ps", "-a", "--filter", f"name={PREFIX}", "--format", "{{.Names}}"],
+                   check=False, capture=True).stdout.strip()
+    volumes = run(["docker", "volume", "ls", "-q", "--filter", f"name={PREFIX}"],
+                  check=False, capture=True).stdout.strip()
+    for path in (WORK / "secrets", WORK / "tls"):
+        if path.exists():
+            shutil.rmtree(path)
+    log(f"leftover containers: {leftover or 'none'}; volumes: {volumes or 'none'}")
+    return {"leftover_containers": leftover or None, "leftover_volumes": volumes or None}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["up", "matrix", "perf", "down", "all"])
+    parser.add_argument("--remove-images", action="store_true")
+    parser.add_argument("--record", help="copy the combined result JSON to this path")
+    args = parser.parse_args()
+    if args.command == "up":
+        up()
+    elif args.command == "matrix":
+        matrix()
+    elif args.command == "perf":
+        perf()
+    elif args.command == "down":
+        down(args.remove_images)
+    else:
+        combined = {}
+        try:
+            up()
+            combined["environment"] = environment()
+            matrix()
+            perf()
+        finally:
+            combined["cleanup"] = down(args.remove_images)
+        for name in ("matrix", "perf"):
+            path = WORK / f"{name}.json"
+            if path.exists():
+                combined[name] = json.loads(path.read_text())
+        (WORK / "results.json").write_text(json.dumps(combined, indent=2))
+        if args.record:
+            pathlib.Path(args.record).write_text(json.dumps(combined, indent=2) + "\n")
+        log(f"results: {WORK / 'results.json'}")
+
+
+if __name__ == "__main__":
+    main()
