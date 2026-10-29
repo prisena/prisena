@@ -1501,21 +1501,26 @@ pub(crate) fn route_subtree_hint(
             containing = (&candidate.directory, depth);
         }
     }
-    let invalidation = |directory: &DirectoryBinding| SourceInvalidation {
+    let invalidation = |directory: &DirectoryBinding, extent| SourceInvalidation {
         directory: directory.clone(),
         scope: NativeScope::Directory,
-        extent: if root_wide {
-            HintInvalidationExtent::ObservedSubtree
-        } else {
-            hint.extent
-        },
+        extent,
         reason: hint.reason,
         checkpoint: hint.checkpoint.clone(),
     };
+    let extent = if root_wide {
+        HintInvalidationExtent::ObservedSubtree
+    } else {
+        hint.extent
+    };
     let names_observed_directory = target.1 > 0 && target.1 == hint.relative_path.0.len();
     Ok(RoutedHint {
-        target: invalidation(target.0),
-        containing: names_observed_directory.then(|| invalidation(containing.0)),
+        target: invalidation(target.0, extent),
+        // Only the containing listing's entry changed; its other observed
+        // descendants keep their own state even when the hint's extent is a
+        // whole subtree.
+        containing: names_observed_directory
+            .then(|| invalidation(containing.0, HintInvalidationExtent::Directory)),
     })
 }
 
@@ -2821,6 +2826,20 @@ mod tests {
         assert_eq!(
             routed.containing.unwrap().directory.directory_epoch.get(),
             2
+        );
+        // A whole-subtree hint still dirties only the containing listing.
+        let subtree = SubtreeHint {
+            extent: HintInvalidationExtent::ObservedSubtree,
+            ..hint.clone()
+        };
+        let routed = route_subtree_hint(&subtree, &observed, subtree_bounds()).unwrap();
+        assert_eq!(
+            routed.target.extent,
+            HintInvalidationExtent::ObservedSubtree
+        );
+        assert_eq!(
+            routed.containing.unwrap().extent,
+            HintInvalidationExtent::Directory
         );
         // Without an observed parent, the Root listing contains it.
         let routed = route_subtree_hint(&hint, &observed[1..], subtree_bounds()).unwrap();
