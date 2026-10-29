@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add internal exact range storage with actual Task W/P, separate local
+  Format/quarantine subdivisions and private full-Bytes anchors. Native Host
+  partition construction remains closed; no application source is enabled.
+
 - Add an internal original reading-Job account and five-domain live escrow using
   the same Host aggregate. Remote commitment retains actual debit; transport
   shares, private import/refund and application access remain unimplemented.

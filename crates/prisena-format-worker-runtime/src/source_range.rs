@@ -57,6 +57,49 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Native-only evidence carrier for one already-paid original Host Format share.
+/// No constructor, Default, Clone, decoder or conversion from a wire Budget is
+/// provided: actual authenticated HDFS source/partition import is not installed.
+/// Its private fields cannot be minted by SDK callers. This type alone creates
+/// no Host debit, source grant, transport allowance or retirement/refund proof.
+pub struct ImportedHostFormatPartition {
+    source: FrozenSource,
+    format_bytes: usize,
+    quarantine_bytes: usize,
+}
+impl ImportedHostFormatPartition {
+    pub fn source(&self) -> &FrozenSource {
+        &self.source
+    }
+    pub fn storage_limits(&self) -> (usize, usize) {
+        (self.format_bytes, self.quarantine_bytes)
+    }
+    /// Shape/deadline only. Current source authority remains the actual native
+    /// RangeAuthority's responsibility; this is not an authentication fallback.
+    pub fn check_storage_bounds(&self) -> Result<()> {
+        if self.format_bytes == 0 || self.quarantine_bytes == 0 {
+            return Err(Error::Funding);
+        }
+        self.source.validate(monotonic_ns()?)?;
+        Ok(())
+    }
+    /// Check only this actual range's unchanged original deadline. This does
+    /// not replace the channel's post-seal native current-authority fence.
+    pub fn check_range_deadline(&self, deadline_ns: u64) -> Result<()> {
+        let now = monotonic_ns()?;
+        self.source.validate(now)?;
+        if deadline_ns <= now || deadline_ns > self.source.deadline_ns() {
+            return Err(Error::Deadline);
+        }
+        Ok(())
+    }
+}
+impl std::fmt::Debug for ImportedHostFormatPartition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ImportedHostFormatPartition([REDACTED])")
+    }
+}
+
 /// Required concrete native bridge to the ORIGINAL source/Job authority and
 /// funding. No implementation is provided by this candidate.
 ///
@@ -87,6 +130,10 @@ pub struct ValidatedRange {
     header: Header,
 }
 impl ValidatedRange {
+    /// Immutable full correlation of this actually verified range token.
+    pub fn correlation(&self) -> &Correlation {
+        &self.header.correlation
+    }
     pub fn offset(&self) -> u64 {
         self.header.offset
     }
@@ -250,6 +297,11 @@ impl<A: RangeAuthority> Drop for DescriptorLease<A> {
 }
 
 impl<A: RangeAuthority> Client<A> {
+    /// Immutable exact source/limits accepted by this typed descriptor lease.
+    /// Reading these facts creates no attachment, payment or current authority.
+    pub fn frozen_source(&self) -> &FrozenSource {
+        &self.source
+    }
     /// Only the distinct move-only per-Job descriptor lease can attach. A raw
     /// FD or retained LocalSourceAuthority cannot construct a range Client.
     pub fn attach(mut pending: DescriptorLease<A>) -> Result<Self> {

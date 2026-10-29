@@ -67,8 +67,9 @@ See [the capsule record](research/hdfs-service-capsule-verification-20261029.md)
 Root/operation owners, nonrefundable KDC/NN allowances and owning permits. Its
 private last-Arc wrapper frees control backing before retiring the original
 payment; Darwin lazy mutex backing is prepaid and warmed before aliases. The
-persistent singleton baseline remains explicitly live. No registry/credential,
-transport/Reader or renderer action uses it yet. A ledger is neither current
+persistent singleton baseline remains explicitly live. The internal Host
+composition uses it for requested admission; no application registry/credential,
+transport/Reader or renderer action activates that flow. A ledger is neither current
 source authority nor proof of producer join/reap or cross-process funding;
 [HDFS accounting](HDFS_ACCOUNTING.md) owns the module's exact scope and gates.
 
@@ -77,6 +78,14 @@ class deadline and five-domain live prepayment to the same original Host ledger.
 Remote commitment retains actual debits without a refund entry. It assigns no
 transport shares and constructs no imported partition/source authority; runtime
 source installation remains refused.
+
+The internal SDK `range_storage` now supplies exact Vec-backed storage and a
+private Bytes-anchor registry using the actual original Task W/P. Its named
+channel keeps body-read/validation/seal/post-fence together; concrete mutable
+quarantines do not escape. It requires an opaque authenticated Host Format
+partition whose constructor remains absent, so no cross-process Host loan or
+application source is installed. Source drain, value/Arrow lifetime and actual
+Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
 
 `prisena-hdfs-file-observation` separates a complete single-RPC closed-file
 content witness from private token/replica access, in caller-paid storage.

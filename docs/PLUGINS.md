@@ -2944,6 +2944,14 @@ The runtime refuses every supply until a genuine retained-source/readiness/
 witness and original cross-role payment gate exists. The real Reader HDFS
 producer and Host final receipt also remain unimplemented; these internal
 transport checks grant no plugin source authority.
+The internal SDK `range_storage` now supplies exact Vec-backed storage and a
+private Bytes-anchor registry using the actual original Task W/P. Its named
+channel keeps body-read/validation/seal/post-fence together; concrete mutable
+quarantines do not escape. It requires an opaque authenticated Host Format
+partition whose constructor remains absent, so no cross-process Host loan or
+application source is installed. Source drain, value/Arrow lifetime and actual
+Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+
 Both Host and Worker must be rebuilt because these Rust contract modules enter
 BUILD_ID. See the [source verification](research/hdfs-reader-foundation-verification-20261029.md).
 
