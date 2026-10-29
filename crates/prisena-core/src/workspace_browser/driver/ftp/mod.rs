@@ -1,0 +1,662 @@
+//! Read-only FTPS Namespace Driver (WP11a; ADR-0236).
+//!
+//! A minimal hand-written client on the Host's existing tokio, tokio-rustls
+//! and rustls (ring) identities; no FTP library. It implements the frozen
+//! ADR-0235 Driver contract for one FTPS endpoint, trust decision and
+//! original Binding:
+//!
+//! - FTPS only. Explicit (`AUTH TLS`) or implicit TLS; `PBSZ 0`/`PROT P`
+//!   before credentials; no plaintext FTP, anonymous profile or downgrade.
+//! - Certificates verify against explicit roots (with the server name) or an
+//!   exact SHA-256 leaf pin; data connections resume the control session.
+//! - EPSV first; PASV only when EPSV is not implemented, and the data
+//!   connection always dials the control peer, never an advertised host.
+//! - MLSD only, parsed through one fixed buffer with raw-byte names. A server
+//!   without MLSD is NotQualified with a stated reason; LIST is never parsed.
+//! - Completion needs the data connection's TLS `close_notify` plus a 226/250
+//!   reply. Success is ServerReported (mirror semantics) or KnownTruncated.
+//! - Cancellation closes the data connection, then ABOR and the NOOP
+//!   sentinel; the control connection is retired, never reused.
+//!
+//! Nothing here is installed in the application. Connection configuration,
+//! vault-static credentials, certificate-trust records and UI are WP11b; the
+//! application qualification axis stays NotQualified until its native
+//! acceptance. Protocol limits are prototype structural ceilings until D8.
+
+mod control;
+mod evidence;
+mod failure;
+mod limits;
+mod mlsd;
+mod operation;
+mod reply;
+mod stop;
+mod tls;
+mod transfer;
+
+#[cfg(test)]
+mod fake_server;
+#[cfg(test)]
+mod harness;
+#[cfg(test)]
+mod test_pki;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rustls::ClientConfig;
+use rustls::pki_types::{InvalidDnsNameError, ServerName};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use zeroize::Zeroizing;
+
+use failure::FtpStep;
+pub(crate) use limits::FtpProtocolLimits;
+pub(crate) use operation::FtpOperation;
+#[cfg(test)]
+use operation::FtpOperationFacts;
+#[cfg(test)]
+use stop::InstantClock;
+pub(crate) use stop::{FtpStop, TickClock};
+pub(crate) use tls::{FtpsTrust, TlsProfile};
+
+use crate::workspace_browser::contract::{
+    BindingRevision, BrowserFailure, Capability, CapabilityEpoch, ChangeHints, CompletionRule,
+    CompletionSignal, CrossOperationContinuation, CrossOperationIdentity, DirectoryBinding,
+    EndpointKind, EnumerationMode, EnumerationStart, LiveResources, NameLookup,
+    NamespaceContainment, NamespaceDriver, NamespaceWork, NativeScope, NaturalMetadata,
+    OperationAuthority, OperationId, OperationPurpose, PageConsistency, Positioning,
+    PreparationFailure, PreparationRequest, PreparationResult, Prepared, PreparedOperation,
+    ProbeSupport, RetainedOwnership, SourceTraits, Tick, WorkCost,
+};
+use crate::workspace_browser::wire::{
+    BrowserComparator, BrowserErrorCode, BrowserLeaseAcquisition, BrowserLimitReason,
+    BrowserQualification, BrowserQualificationState,
+};
+
+/// FTPS completion profile 1: vault-static material has no expiring
+/// Generation, so an attempt clamps only to the operation deadline; the
+/// authority refuses late results after revocation.
+pub(crate) const FTPS_COMPLETION_PROFILE: u64 = 0x4654_5053_0000_0001;
+pub(crate) const FTPS_COMPLETION_RULE: CompletionRule = CompletionRule::QualifiedSource {
+    clamp_to_generation: false,
+    profile: FTPS_COMPLETION_PROFILE,
+};
+
+/// No FTP path is installed in the application; WP11b's native acceptance
+/// owns this axis.
+const APPLICATION: BrowserQualificationState = BrowserQualificationState::NotQualified;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FtpsMode {
+    /// `AUTH TLS` on a plain control connection (RFC 4217).
+    Explicit,
+    /// TLS from the first byte (the port 990 convention).
+    Implicit,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PassivePolicy {
+    /// EPSV; PASV only when EPSV is not implemented (500/501/502/504).
+    EpsvThenPasv,
+    EpsvOnly,
+    /// Diagnostic: force PASV to observe the advertised host. The data
+    /// connection still dials the control peer.
+    PasvOnly,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct FtpsEndpoint {
+    /// Host name or IP literal of the control connection.
+    pub host: String,
+    pub port: u16,
+    /// The name the certificate must match under `FtpsTrust::Roots`. It is
+    /// the configured host; never derived from DNS or a server reply.
+    pub tls_name: ServerName<'static>,
+    pub mode: FtpsMode,
+}
+
+impl FtpsEndpoint {
+    pub(crate) fn new(host: &str, port: u16, mode: FtpsMode) -> Result<Self, InvalidDnsNameError> {
+        Ok(Self {
+            host: host.to_owned(),
+            port,
+            tls_name: ServerName::try_from(host.to_owned())?,
+            mode,
+        })
+    }
+}
+
+/// Vault-static user name and password. Zeroized on drop; Debug redacts.
+pub(crate) struct FtpCredentials {
+    user: Zeroizing<Vec<u8>>,
+    password: Zeroizing<Vec<u8>>,
+}
+
+impl FtpCredentials {
+    pub(crate) fn new(user: Vec<u8>, password: Vec<u8>) -> Self {
+        Self {
+            user: Zeroizing::new(user),
+            password: Zeroizing::new(password),
+        }
+    }
+
+    /// A control-line argument cannot carry CR, LF or NUL.
+    fn representable(&self) -> bool {
+        let clean = |bytes: &[u8]| !bytes.iter().any(|byte| matches!(byte, b'\r' | b'\n' | 0));
+        !self.user.is_empty() && clean(&self.user) && clean(&self.password)
+    }
+
+    fn user(&self) -> &[u8] {
+        &self.user
+    }
+
+    fn password(&self) -> &[u8] {
+        &self.password
+    }
+}
+
+impl fmt::Debug for FtpCredentials {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("FtpCredentials(<redacted>)")
+    }
+}
+
+/// Supplies approved vault-static material for exactly one Binding. WP11b
+/// implements it over the credential vault; there is no ambient, environment,
+/// profile or anonymous source.
+pub(crate) trait FtpCredentialSource: Send + Sync {
+    fn acquire(
+        &self,
+        binding: &BindingRevision,
+    ) -> impl Future<Output = Result<FtpCredentials, BrowserFailure>> + Send;
+}
+
+/// One Slice's vault-static material: move-only, no Clone, Debug or serde.
+pub(crate) struct FtpGrant {
+    binding: BindingRevision,
+    credentials: FtpCredentials,
+}
+
+/// The pre-Slice reservation: one control-plus-data connection permit. It
+/// is released only by `finish`, after both sockets are closed.
+struct FtpReservation {
+    _permit: OwnedSemaphorePermit,
+}
+
+impl RetainedOwnership for FtpReservation {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources {
+            permits: 1,
+            ..LiveResources::default()
+        }
+    }
+}
+
+/// FTP has no cross-operation continuation: a new Slice lists again.
+pub(crate) enum FtpContinuation {}
+
+/// Why this endpoint is not browsable under the v1 FTPS policy. The
+/// message is the sanitized user-visible reason.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FtpQualificationFinding {
+    /// FEAT lacks MLST, or MLSD is not implemented; LIST is never parsed.
+    MachineListingUnavailable,
+    /// The server refused `AUTH TLS`.
+    TlsRefused,
+    /// The server refused `PBSZ 0`/`PROT P` before sign-in.
+    DataProtectionRefused,
+}
+
+impl FtpQualificationFinding {
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::MachineListingUnavailable => {
+                "This FTP server does not provide MLSD machine-readable listings. Prisena \
+                 browses FTPS only through MLSD and does not fall back to LIST."
+            }
+            Self::TlsRefused => {
+                "This FTP server refused TLS (AUTH TLS). Prisena sends FTP credentials only \
+                 over verified TLS and never falls back to plaintext."
+            }
+            Self::DataProtectionRefused => {
+                "This FTP server refused protected data connections (PBSZ/PROT P), which \
+                 Prisena requires before signing in."
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum FtpConfigError {
+    Limits(&'static str),
+    Tls(rustls::Error),
+    NoOperations,
+}
+
+pub(crate) struct FtpDriverConfig {
+    pub endpoint: FtpsEndpoint,
+    pub trust: FtpsTrust,
+    pub binding: BindingRevision,
+    /// First capability epoch; each changed qualification finding advances it.
+    pub capability_epoch: CapabilityEpoch,
+    pub limits: FtpProtocolLimits,
+    pub passive: PassivePolicy,
+    /// Concurrent operations; each owns one control and one data connection.
+    pub max_operations: usize,
+    pub tls: TlsProfile,
+}
+
+struct CapabilityState {
+    epoch: CapabilityEpoch,
+    finding: Option<FtpQualificationFinding>,
+}
+
+/// State shared by the Driver and its operations. Its locks are short and
+/// never held across an await.
+pub(crate) struct Shared {
+    endpoint: FtpsEndpoint,
+    binding: BindingRevision,
+    base_tls: ClientConfig,
+    tls_profile: TlsProfile,
+    limits: FtpProtocolLimits,
+    passive: PassivePolicy,
+    clock: Arc<dyn TickClock>,
+    permits: Arc<Semaphore>,
+    capability: Mutex<CapabilityState>,
+    incarnations: AtomicU64,
+}
+
+impl Shared {
+    fn capability(&self) -> std::sync::MutexGuard<'_, CapabilityState> {
+        self.capability
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Records a finding learned by an operation, advancing the epoch when
+    /// the source traits change. `None` clears it after a legal listing.
+    fn observe(&self, finding: Option<FtpQualificationFinding>) {
+        let mut state = self.capability();
+        if state.finding != finding {
+            state.finding = finding;
+            state.epoch = CapabilityEpoch(state.epoch.0.saturating_add(1));
+        }
+    }
+}
+
+pub(crate) struct FtpDriver<C> {
+    shared: Arc<Shared>,
+    credentials: C,
+}
+
+impl<C: FtpCredentialSource> FtpDriver<C> {
+    pub(crate) fn new(
+        config: FtpDriverConfig,
+        credentials: C,
+        clock: Arc<dyn TickClock>,
+    ) -> Result<Self, FtpConfigError> {
+        config.limits.validate().map_err(FtpConfigError::Limits)?;
+        if config.max_operations == 0 {
+            return Err(FtpConfigError::NoOperations);
+        }
+        let base_tls = tls::base_config(&config.trust, config.tls).map_err(FtpConfigError::Tls)?;
+        Ok(Self {
+            shared: Arc::new(Shared {
+                endpoint: config.endpoint,
+                binding: config.binding,
+                base_tls,
+                tls_profile: config.tls,
+                limits: config.limits,
+                passive: config.passive,
+                clock,
+                permits: Arc::new(Semaphore::new(config.max_operations)),
+                capability: Mutex::new(CapabilityState {
+                    epoch: config.capability_epoch,
+                    finding: None,
+                }),
+                incarnations: AtomicU64::new(0),
+            }),
+            credentials,
+        })
+    }
+
+    pub(crate) fn qualification_finding(&self) -> Option<FtpQualificationFinding> {
+        self.shared.capability().finding
+    }
+
+    pub(crate) fn capability_epoch(&self) -> CapabilityEpoch {
+        self.shared.capability().epoch
+    }
+
+    fn traits(&self) -> SourceTraits {
+        use BrowserQualificationState::{Supported, Unknown, Unsupported};
+        let state = self.shared.capability();
+        let qualification = |client, server| BrowserQualification {
+            client,
+            server,
+            configuration: Supported,
+            application: APPLICATION,
+        };
+        fn capability<T>(value: T, qualification: BrowserQualification) -> Capability<T> {
+            Capability {
+                value: Some(value),
+                qualification,
+            }
+        }
+        let listing_server = if state.finding.is_some() {
+            Unsupported
+        } else {
+            Unknown
+        };
+        SourceTraits {
+            epoch: state.epoch,
+            endpoint: EndpointKind::Ftps,
+            binding: Some(self.shared.binding.clone()),
+            enumeration: capability(
+                EnumerationMode::NonResumableStream,
+                qualification(Supported, listing_server),
+            ),
+            comparator: capability(
+                BrowserComparator::NoGlobalOrder,
+                qualification(Supported, Unknown),
+            ),
+            continuation: capability(
+                CrossOperationContinuation::RestartOnly,
+                qualification(Supported, Supported),
+            ),
+            positioning: capability(
+                Positioning::ForwardOnly,
+                qualification(Supported, Supported),
+            ),
+            consistency: capability(
+                PageConsistency::TraversalObservation,
+                qualification(Supported, Unknown),
+            ),
+            completion: capability(
+                CompletionSignal::AuthenticatedTlsCloseAndControlCompletion,
+                qualification(Supported, listing_server),
+            ),
+            // MLST probes would be Ambiguous (550 is missing or denied); this
+            // client does not implement them.
+            probe: capability(ProbeSupport::None, qualification(Unsupported, Unknown)),
+            identity: capability(
+                CrossOperationIdentity::None,
+                qualification(Supported, Supported),
+            ),
+            lookup: capability(NameLookup::Unknown, qualification(Supported, Unknown)),
+            hints: capability(ChangeHints::None, qualification(Supported, Supported)),
+            containment: capability(
+                NamespaceContainment::PathPrecheckOnly,
+                qualification(Supported, Unknown),
+            ),
+            metadata: capability(
+                NaturalMetadata {
+                    size: true,
+                    modified: true,
+                    etag: false,
+                    native_identity: false,
+                },
+                qualification(Supported, Unknown),
+            ),
+            completion_rule: FTPS_COMPLETION_RULE,
+        }
+    }
+
+    /// Admission before any reservation, credential or network work.
+    fn admit_preparation(
+        &self,
+        request: &PreparationRequest,
+        stop: &FtpStop,
+    ) -> Result<(), BrowserFailure> {
+        let refuse = |code, limiting_axis| {
+            Err(BrowserFailure {
+                code,
+                limiting_axis,
+            })
+        };
+        let (epoch, finding) = {
+            let state = self.shared.capability();
+            (state.epoch, state.finding)
+        };
+        if stop.operation() != request.id
+            || request.scope != NativeScope::Directory
+            || request.completion_rule != FTPS_COMPLETION_RULE
+            || request.acquisition != BrowserLeaseAcquisition::FreshPerOperation
+            || matches!(request.purpose, OperationPurpose::Probe)
+            || validate_locator(&request.directory.locator, &self.shared.limits).is_err()
+        {
+            return refuse(BrowserErrorCode::UnsupportedPath, None);
+        }
+        if request.binding.as_ref() != Some(&self.shared.binding)
+            || request.capability_epoch != epoch
+        {
+            return refuse(BrowserErrorCode::ContinuationInvalid, None);
+        }
+        if finding.is_some() && request.purpose != OperationPurpose::RequalifyLimitedScope {
+            return refuse(BrowserErrorCode::UnsupportedPath, None);
+        }
+        let limits = request.limits;
+        if limits.logical_requests < 2 || limits.physical_attempts < 2 || limits.batches == 0 {
+            return refuse(BrowserErrorCode::Limit, Some(BrowserLimitReason::Requests));
+        }
+        if limits.retained_bytes <= self.shared.limits.fixed_buffer_bytes() {
+            return refuse(
+                BrowserErrorCode::Limit,
+                Some(BrowserLimitReason::ResourceCapacity),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Complete absolute server path: `/` or `/a/b`, no empty, `.` or `..`
+/// component and no CR, LF, NUL or Telnet IAC (0xFF) byte, which a control
+/// line cannot carry safely. Raw non-UTF-8 bytes are sent unchanged.
+pub(crate) fn validate_locator(
+    locator: &[u8],
+    limits: &FtpProtocolLimits,
+) -> Result<(), BrowserFailure> {
+    let refuse = Err(BrowserFailure {
+        code: BrowserErrorCode::UnsupportedPath,
+        limiting_axis: None,
+    });
+    if locator.len() > limits.locator_bytes {
+        return Err(BrowserFailure {
+            code: BrowserErrorCode::Limit,
+            limiting_axis: Some(BrowserLimitReason::ProtocolInput),
+        });
+    }
+    if locator.first() != Some(&b'/')
+        || locator
+            .iter()
+            .any(|byte| matches!(byte, b'\r' | b'\n' | 0 | 0xff))
+    {
+        return refuse;
+    }
+    if locator == b"/" {
+        return Ok(());
+    }
+    if locator[1..]
+        .split(|byte| *byte == b'/')
+        .any(|component| matches!(component, b"" | b"." | b".."))
+    {
+        return refuse;
+    }
+    Ok(())
+}
+
+fn preparation_failure(
+    request: &PreparationRequest,
+    failure: BrowserFailure,
+) -> Box<PreparationFailure> {
+    Box::new(PreparationFailure {
+        operation: request.id,
+        binding: request.binding.clone(),
+        failure,
+        cost: WorkCost::default(),
+        retained: None,
+    })
+}
+
+impl<C: FtpCredentialSource> NamespaceDriver for FtpDriver<C> {
+    type Grant = FtpGrant;
+    type Stop = FtpStop;
+    type Continuation = FtpContinuation;
+    type Operation = FtpOperation;
+
+    fn source_traits(&self, directory: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        validate_locator(&directory.locator, &self.shared.limits)?;
+        Ok(self.traits())
+    }
+
+    fn new_stop_handle(&self, operation: OperationId) -> Self::Stop {
+        FtpStop::new(operation)
+    }
+
+    async fn prepare(
+        &self,
+        request: PreparationRequest,
+        stop: Self::Stop,
+    ) -> PreparationResult<Prepared<Self::Grant>> {
+        if let Err(failure) = self.admit_preparation(&request, &stop) {
+            return Err(preparation_failure(&request, failure));
+        }
+        let clock = &*self.shared.clock;
+        // Pre-Slice reservation, bounded by its own deadline.
+        let permit = {
+            let guard = stop::Guard::operation(&stop, clock, request.reservation_deadline);
+            let permits = Arc::clone(&self.shared.permits);
+            match guard
+                .run(FtpStep::Reservation, Duration::MAX, permits.acquire_owned())
+                .await
+            {
+                Ok(Ok(permit)) => permit,
+                Ok(Err(_)) => {
+                    return Err(preparation_failure(
+                        &request,
+                        BrowserFailure {
+                            code: BrowserErrorCode::EndpointUnavailable,
+                            limiting_axis: None,
+                        },
+                    ));
+                }
+                Err(error) => {
+                    let failure = if error.is_stop() {
+                        error.browser_failure()
+                    } else {
+                        BrowserFailure {
+                            code: BrowserErrorCode::Limit,
+                            limiting_axis: Some(BrowserLimitReason::ResourceCapacity),
+                        }
+                    };
+                    return Err(preparation_failure(&request, failure));
+                }
+            }
+        };
+        // The Slice clock starts after the reservation, before credentials.
+        let started_at = clock.now();
+        let deadline = u64::try_from(request.limits.wall.as_millis())
+            .ok()
+            .and_then(|wall| started_at.0.checked_add(wall))
+            .map_or(Tick(u64::MAX), Tick);
+        let acquired = {
+            let guard = stop::Guard::operation(&stop, clock, deadline);
+            let binding = request.binding.clone();
+            guard
+                .run(FtpStep::Credential, Duration::MAX, async {
+                    match binding.as_ref() {
+                        Some(binding) => self.credentials.acquire(binding).await,
+                        None => Err(BrowserFailure {
+                            code: BrowserErrorCode::CredentialUnavailable,
+                            limiting_axis: None,
+                        }),
+                    }
+                })
+                .await
+        };
+        let credentials = match acquired {
+            Ok(Ok(credentials)) if credentials.representable() => credentials,
+            Ok(Ok(_)) => {
+                drop(permit);
+                return Err(preparation_failure(
+                    &request,
+                    BrowserFailure {
+                        code: BrowserErrorCode::Unauthorized,
+                        limiting_axis: None,
+                    },
+                ));
+            }
+            Ok(Err(failure)) => {
+                drop(permit);
+                return Err(preparation_failure(&request, failure));
+            }
+            Err(error) => {
+                drop(permit);
+                return Err(preparation_failure(&request, error.browser_failure()));
+            }
+        };
+        let binding = self.shared.binding.clone();
+        Ok(Prepared {
+            request,
+            started_at,
+            generation: None,
+            grant: FtpGrant {
+                binding,
+                credentials,
+            },
+            reservations: Box::new(FtpReservation { _permit: permit }),
+            preparation_cost: WorkCost::default(),
+        })
+    }
+
+    fn begin(
+        &self,
+        prepared: PreparedOperation<Self::Grant>,
+        work: NamespaceWork<Self::Continuation>,
+        stop: Self::Stop,
+        authority: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<Self::Operation> {
+        let refuse = |code, limiting_axis| BrowserFailure {
+            code,
+            limiting_axis,
+        };
+        match work {
+            NamespaceWork::Enumerate(EnumerationStart::Beginning) => {}
+            NamespaceWork::Enumerate(EnumerationStart::Continuation(never)) => match never {},
+            NamespaceWork::Enumerate(EnumerationStart::StartAfter(_))
+            | NamespaceWork::Probes(_) => {
+                return Err(prepared.reject(refuse(BrowserErrorCode::UnsupportedPath, None)));
+            }
+        }
+        let slice = &prepared.slice;
+        if slice.binding.as_ref() != Some(&prepared.grant.binding)
+            || prepared.grant.binding != self.shared.binding
+        {
+            return Err(prepared.reject(refuse(BrowserErrorCode::ContinuationInvalid, None)));
+        }
+        if stop.operation() != slice.id || slice.scope != NativeScope::Directory {
+            return Err(prepared.reject(refuse(BrowserErrorCode::UnsupportedPath, None)));
+        }
+        if self.shared.clock.now() >= slice.deadline {
+            return Err(prepared.reject(refuse(
+                BrowserErrorCode::OperationExpired,
+                Some(BrowserLimitReason::Deadline),
+            )));
+        }
+        let incarnation = crate::workspace_browser::contract::HandleIncarnation(
+            self.shared.incarnations.fetch_add(1, Ordering::Relaxed) + 1,
+        );
+        Ok(FtpOperation::new(
+            Arc::clone(&self.shared),
+            prepared,
+            stop,
+            authority,
+            incarnation,
+        ))
+    }
+}

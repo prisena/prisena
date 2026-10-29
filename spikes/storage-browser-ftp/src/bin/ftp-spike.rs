@@ -83,15 +83,80 @@ fn main() {
             println!("{line}");
             0
         }
+        Some("relay") => runtime.block_on(relay(
+            arg(&args, "--control-ports"),
+            arg(&args, "--data-ports"),
+            arg(&args, "--hold-ms"),
+        )),
         _ => {
             eprintln!(
-                "usage: ftp-spike gen-certs --out DIR | matrix --config F --out F | perf --config F --server S --path P --route R"
+                "usage: ftp-spike gen-certs --out DIR | matrix --config F --out F | perf --config F --server S --path P --route R | relay --control-ports P,P --data-ports LOW-HIGH --hold-ms MS"
             );
             2
         }
     };
     drop(runtime);
     std::process::exit(code);
+}
+
+/// Standalone truncation relay for the formal Driver harness: `[::1]` ports
+/// forward to the same ports on 127.0.0.1 and drop a data connection's final
+/// alert-sized record (the server's close_notify). Prints `ready`, runs
+/// until stdin closes, then prints the dropped records as one JSON line.
+async fn relay(control_ports: &str, data_ports: &str, hold_ms: &str) -> i32 {
+    let control: Vec<u16> = control_ports
+        .split(',')
+        .map(|port| port.parse().expect("control port"))
+        .collect();
+    let (low, high) = data_ports.split_once('-').expect("LOW-HIGH");
+    let range = low.parse::<u16>().expect("low port")..=high.parse::<u16>().expect("high port");
+    let hold = Duration::from_millis(hold_ms.parse().expect("hold milliseconds"));
+    let relay = match Relay::start(
+        V6,
+        V4,
+        &control,
+        range,
+        DataFault::StripCloseNotify { hold },
+    )
+    .await
+    {
+        Ok(relay) => relay,
+        Err(error) => {
+            eprintln!("relay failed: {error}");
+            return 1;
+        }
+    };
+    println!("ready");
+    let _ = tokio::task::spawn_blocking(|| {
+        let mut line = String::new();
+        while std::io::stdin()
+            .read_line(&mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            line.clear();
+        }
+    })
+    .await;
+    let dropped: Vec<Value> = relay
+        .dropped_records()
+        .into_iter()
+        .map(|(kind, len, trigger)| json!({ "type": kind, "len": len, "trigger": trigger }))
+        .collect();
+    println!(
+        "{}",
+        json!({
+            "dropped_records": dropped,
+            "control_connections": relay
+                .stats
+                .control_connections
+                .load(std::sync::atomic::Ordering::Relaxed),
+            "data_connections": relay
+                .stats
+                .data_connections
+                .load(std::sync::atomic::Ordering::Relaxed),
+        })
+    );
+    0
 }
 
 fn arg<'a>(args: &'a [String], name: &str) -> &'a str {
