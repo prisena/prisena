@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Align the HDFS discovery, recovery and Stage E contracts with the storage
+  browser: Java signed-byte child order, location-free browsing within the
+  unchanged Discovery and aggregate ceilings, special listing results, the
+  owner's D3 automatic-discovery and D4 post-edit rebinding rules, and browser
+  prerequisites for Stage E. Documentation only; HDFS browsing stays disabled.
+
 - Check HDFS listing order and continuation progress in Hadoop's Java
   signed-byte name order instead of Rust's unsigned byte order, so directories
   mixing CJK and ASCII names no longer fail NameNode listing preflight as a
