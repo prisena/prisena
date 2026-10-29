@@ -8,6 +8,13 @@ use super::*;
 struct Authority {
     sequence: AtomicU64,
     tickets: Mutex<HashMap<u64, (OperationId, Tick, DirectoryBindingEpoch, CapabilityEpoch)>>,
+    reject_completion: AtomicU64,
+    stop_on_completion: Option<LocalStop>,
+    panic_completion: bool,
+    panic_cleanup: bool,
+    refuse_cleanup: bool,
+    settlement_budget: Option<Arc<LocalBudget>>,
+    settled: Mutex<Vec<(SettlementFacts, LiveResources)>>,
 }
 
 impl OperationAuthority for Authority {
@@ -54,7 +61,13 @@ impl OperationAuthority for Authority {
                 ticket.capability_epoch
             ))
         );
-        let result = if outcome.completed_at > ticket.deadline {
+        assert!(!self.panic_completion, "injected completion panic");
+        if let Some(stop) = &self.stop_on_completion {
+            stop.request_stop(StopReason::Capacity);
+        }
+        let result = if outcome.completed_at > ticket.deadline
+            || ticket.id.0 == self.reject_completion.load(Ordering::Acquire)
+        {
             Err(fail(BrowserErrorCode::OperationExpired))
         } else {
             outcome.result
@@ -87,6 +100,10 @@ impl OperationAuthority for Authority {
         operation: OperationId,
         action: CleanupAction,
     ) -> Result<CleanupTicket, BrowserFailure> {
+        assert!(!self.panic_cleanup, "injected cleanup panic");
+        if self.refuse_cleanup {
+            return Err(fail(BrowserErrorCode::OperationExpired));
+        }
         Ok(CleanupTicket {
             id: CleanupDispatchId(self.sequence.fetch_add(1, Ordering::AcqRel)),
             authority: AuthorityId(1),
@@ -104,6 +121,12 @@ impl OperationAuthority for Authority {
         Ok(())
     }
     fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+        self.settled.lock().unwrap().push((
+            facts.clone(),
+            self.settlement_budget
+                .as_ref()
+                .map_or_else(LiveResources::default, |budget| budget.snapshot().0),
+        ));
         Settlement {
             operation,
             facts,
@@ -112,10 +135,144 @@ impl OperationAuthority for Authority {
     }
 }
 
+#[tokio::test]
+async fn rejected_refill_never_transfers_unobserved_records() {
+    let temp = temp();
+    for n in 0..10 {
+        std::fs::write(temp.path().join(format!("f{n}")), []).unwrap();
+    }
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let stop = driver.new_stop_handle(OperationId(1));
+    let prepared = driver
+        .prepare(
+            request(&driver, &directory, 1, NativeScope::Directory),
+            stop.clone(),
+        )
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    let authority = Arc::new(Authority::default());
+    authority.reject_completion.store(1, Ordering::Release);
+    let mut op = driver
+        .begin(
+            prepared,
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            authority,
+        )
+        .unwrap();
+    assert!(matches!(
+        op.next(demand(&driver, 50)).await,
+        DriverStep::Failed(BrowserFailure {
+            code: BrowserErrorCode::OperationExpired,
+            ..
+        })
+    ));
+    for n in 0..10 {
+        std::fs::remove_file(temp.path().join(format!("f{n}"))).unwrap();
+    }
+    let finished = op
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::Deadline,
+            restart_required: false,
+        })
+        .await;
+    assert!(
+        finished.continuation.is_none(),
+        "refused refill cannot acquire newer evidence in another Slice"
+    );
+}
+
+#[tokio::test]
+async fn oversized_entry_is_counted_without_losing_its_good_neighbors() {
+    let temp = temp();
+    for name in ["a", "b", "oversized", "c", "d", "e"] {
+        std::fs::write(temp.path().join(name), []).unwrap();
+    }
+    let mut driver = driver(temp.path()).await;
+    driver.limits.locator.raw_name_bytes = 1;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut work = NamespaceWork::Enumerate(EnumerationStart::Beginning);
+    let mut names = std::collections::HashSet::new();
+    for id in 1..10 {
+        let mut op = operation(&driver, &directory, id, work).await;
+        match op.next(demand(&driver, 2)).await {
+            DriverStep::Batch(batch) => {
+                for entry in batch.entries {
+                    names.insert(entry.key.name.bytes().to_vec());
+                }
+            }
+            DriverStep::End(end) => {
+                assert_eq!(names.len(), 5);
+                assert_eq!(end.omissions.unrepresentable, 1);
+                assert_eq!(end.basis, CompletenessBasis::ServerReported);
+                assert_eq!(
+                    end.completed_basis(),
+                    Some(CompletenessBasis::KnownTruncated)
+                );
+                op.finish(FinishReason::End).await;
+                return;
+            }
+            DriverStep::Failed(error) => {
+                panic!("one unrepresentable name must not lose a batch: {error:?}")
+            }
+            _ => panic!("unexpected step"),
+        }
+        let continuation = op
+            .finish(FinishReason::Partial {
+                reason: BrowserLimitReason::Entries,
+                restart_required: false,
+            })
+            .await
+            .continuation
+            .unwrap();
+        work = NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation));
+    }
+    panic!("traversal did not end");
+}
+
+#[tokio::test]
+async fn capacity_stop_after_a_batch_can_pause_into_another_slice() {
+    let temp = temp();
+    for name in ["a", "b"] {
+        std::fs::write(temp.path().join(name), []).unwrap();
+    }
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut op = operation(
+        &driver,
+        &directory,
+        1,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    assert!(matches!(
+        op.next(demand(&driver, 1)).await,
+        DriverStep::Batch(_)
+    ));
+    op.stop_handle().request_stop(StopReason::Capacity);
+    assert!(matches!(
+        op.next(demand(&driver, 1)).await,
+        DriverStep::Stopped
+    ));
+    let finished = op
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::ResidentCapacity,
+            restart_required: false,
+        })
+        .await;
+    assert!(
+        finished.continuation.is_some(),
+        "Capacity is a pause only when finish explicitly requests transfer"
+    );
+}
+
 fn temp() -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix(".wp4-local-")
-        .tempdir_in(std::env::current_dir().unwrap())
+        .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
         .unwrap()
 }
 
@@ -130,6 +287,7 @@ fn limits() -> LocalLimits {
                 bytes: 128 * 1024,
             },
         },
+        watch_latency: Duration::from_millis(50),
         locator: LocatorLimits {
             raw_name_bytes: 765,
             locator_bytes: 4096,
@@ -399,7 +557,9 @@ async fn exact_names(
         }
     }
     let settlement = op.finish(FinishReason::End).await.settlement;
-    assert!(settlement.remaining.is_some());
+    assert!(settlement.remaining.is_none());
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(settlement.facts.live, LiveResources::default());
     (results, settlement)
 }
 
@@ -527,8 +687,24 @@ async fn watch_checks(path: &Path) -> (f64, f64, LiveResources) {
         restart_required: false,
     })
     .await;
+    static WRITE_ID: AtomicU64 = AtomicU64::new(0);
+    let written_name = format!(
+        "watch-created-{}-{}",
+        std::process::id(),
+        WRITE_ID.fetch_add(1, Ordering::AcqRel)
+    );
+    let expected_path = HintPath::new(
+        vec![RawName::new(written_name.as_bytes().to_vec(), 765).unwrap()],
+        SubtreeHintBounds {
+            max_depth: 64,
+            max_relative_path_bytes: 4096,
+            max_observed_directories: 32,
+        },
+    )
+    .unwrap();
+    assert!(!path.join(&written_name).exists());
     let changed = Instant::now();
-    std::fs::write(path.join("watch-created"), b"x").unwrap();
+    std::fs::write(path.join(&written_name), b"x").unwrap();
     control.request_flush(FlushId(1)).unwrap();
     let timeout_control = control.clone();
     let stopper = tokio::spawn(async move {
@@ -543,12 +719,24 @@ async fn watch_checks(path: &Path) -> (f64, f64, LiveResources) {
                 batch
                     .validate(watch_request(&driver, &directory, 50).limits)
                     .unwrap();
-                if !batch.hints.is_empty() {
-                    event_latency.get_or_insert_with(|| changed.elapsed().as_secs_f64() * 1000.0);
+                for hint in &batch.hints {
+                    if let ChangeHint::Subtree(hint) = hint
+                        && hint.relative_path == expected_path
+                    {
+                        assert_eq!(hint.root, *directory.binding());
+                        assert_eq!(hint.reason, InvalidationReason::Changed);
+                        event_latency
+                            .get_or_insert_with(|| changed.elapsed().as_secs_f64() * 1000.0);
+                    }
                 }
             }
-            ChangeHintStep::FlushCompleted { id, .. } => {
+            ChangeHintStep::FlushCompleted { id, receipt } => {
                 assert_eq!(id, FlushId(1));
+                // A zero/early receipt is legal: flush is not a write barrier.
+                eprintln!(
+                    "WP4 flush_ms={:.3} receipt={receipt:?}",
+                    changed.elapsed().as_secs_f64() * 1000.0
+                );
                 flushed = true;
             }
             ChangeHintStep::Stopped => panic!("FSEvents delivery timed out"),
@@ -559,6 +747,11 @@ async fn watch_checks(path: &Path) -> (f64, f64, LiveResources) {
     let _ = stopper.await;
     let peak = driver.budget.snapshot().1;
     watch.finish().await;
+    eprintln!(
+        "WP4 exact_changed_path={written_name} first_window_ms={first_screen:.3} event_receipt_ms={:.3} configured_latency_ms={}",
+        event_latency.unwrap(),
+        driver.limits.watch_latency.as_millis()
+    );
     (first_screen, event_latency.unwrap(), peak)
 }
 
@@ -575,7 +768,10 @@ async fn native_watcher_starts_before_scan_and_flush_completes() {
 #[ignore = "requires hdiutil create/attach permission; runs both APFS modes"]
 async fn apfs_volume_matrix() {
     for (format, case_sensitive) in [("APFS", false), ("Case-sensitive APFS", true)] {
-        let temp = temp();
+        let temp = tempfile::Builder::new()
+            .prefix(".wp4-apfs-")
+            .tempdir_in(std::env::current_dir().unwrap())
+            .unwrap();
         let image = temp.path().join("volume.dmg");
         let mount = temp.path().join("mount");
         std::fs::create_dir(&mount).unwrap();
@@ -613,10 +809,17 @@ async fn apfs_volume_matrix() {
         struct Mounted(std::path::PathBuf);
         impl Drop for Mounted {
             fn drop(&mut self) {
-                let _ = std::process::Command::new("hdiutil")
+                let detached = std::process::Command::new("hdiutil")
                     .arg("detach")
                     .arg(&self.0)
-                    .status();
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if !detached {
+                    let _ = std::process::Command::new("hdiutil")
+                        .args(["detach", "-force"])
+                        .arg(&self.0)
+                        .status();
+                }
             }
         }
         let mounted = Mounted(mount.clone());
@@ -946,4 +1149,366 @@ async fn root_changed_checks(path: &Path) {
         found,
         "WatchRoot must explicitly invalidate the old Root binding"
     );
+}
+
+#[tokio::test]
+async fn stop_reasons_and_explicit_finish_control_transfer() {
+    for reason in [
+        StopReason::Capacity,
+        StopReason::Deadline,
+        StopReason::Cancelled,
+        StopReason::OwnerReleased,
+        StopReason::Revoked,
+        StopReason::Rebinding,
+    ] {
+        for partial in [true, false] {
+            let temp = temp();
+            for name in ["a", "b"] {
+                std::fs::write(temp.path().join(name), []).unwrap();
+            }
+            let driver = driver(temp.path()).await;
+            let directory = driver.bind_directory(b"").await.unwrap();
+            let baseline = driver.budget.snapshot().0;
+            let mut op = operation(
+                &driver,
+                &directory,
+                1,
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            )
+            .await;
+            let DriverStep::Batch(first) = op.next(demand(&driver, 1)).await else {
+                panic!("batch");
+            };
+            let first_name = first.entries[0].key.name.clone();
+            drop(first);
+            op.stop_handle().request_stop(reason);
+            assert!(matches!(
+                op.next(demand(&driver, 1)).await,
+                DriverStep::Stopped
+            ));
+            let finish = if partial {
+                FinishReason::Partial {
+                    reason: BrowserLimitReason::ResidentCapacity,
+                    restart_required: false,
+                }
+            } else {
+                FinishReason::Stopped(reason)
+            };
+            let finished = op.finish(finish).await;
+            let should_transfer =
+                partial && matches!(reason, StopReason::Capacity | StopReason::Deadline);
+            assert_eq!(
+                finished.continuation.is_some(),
+                should_transfer,
+                "{reason:?}, partial={partial}"
+            );
+            if let Some(continuation) = finished.continuation {
+                let mut next = operation(
+                    &driver,
+                    &directory,
+                    2,
+                    NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation)),
+                )
+                .await;
+                let DriverStep::Batch(second) = next.next(demand(&driver, 1)).await else {
+                    panic!("batch");
+                };
+                assert_ne!(first_name, second.entries[0].key.name);
+                drop(second);
+                next.finish(FinishReason::End).await;
+            }
+            assert_eq!(driver.budget.snapshot().0, baseline);
+        }
+    }
+}
+
+#[test]
+fn terminal_stop_cannot_be_weakened_into_pause() {
+    let stop = LocalStop {
+        operation: OperationId(1),
+        reason: Arc::new(AtomicU8::new(0)),
+    };
+    stop.request_stop(StopReason::Capacity);
+    stop.request_stop(StopReason::Revoked);
+    stop.request_stop(StopReason::Deadline);
+    assert_eq!(stop.reason(), Some(StopReason::Revoked));
+    assert!(!stop.allows_transfer());
+}
+
+#[tokio::test]
+async fn a_stop_inside_an_unpublished_batch_poisoned_the_stream() {
+    let temp = temp();
+    for n in 0..6 {
+        std::fs::write(temp.path().join(format!("f{n}")), []).unwrap();
+    }
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let stop = driver.new_stop_handle(OperationId(1));
+    let prepared = driver
+        .prepare(
+            request(&driver, &directory, 1, NativeScope::Directory),
+            stop.clone(),
+        )
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    let authority = Arc::new(Authority {
+        stop_on_completion: Some(stop.clone()),
+        ..Authority::default()
+    });
+    let mut op = driver
+        .begin(
+            prepared,
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            authority,
+        )
+        .unwrap();
+    assert!(matches!(
+        op.next(demand(&driver, 5)).await,
+        DriverStep::Stopped
+    ));
+    assert!(
+        op.finish(FinishReason::Partial {
+            reason: BrowserLimitReason::ResidentCapacity,
+            restart_required: false
+        })
+        .await
+        .continuation
+        .is_none()
+    );
+}
+
+#[tokio::test]
+async fn settlement_always_uses_authority_after_activity_is_released() {
+    for (panic_completion, panic_cleanup) in [(false, false), (true, false), (false, true)] {
+        let temp = temp();
+        std::fs::write(temp.path().join("a"), []).unwrap();
+        let driver = driver(temp.path()).await;
+        let directory = driver.bind_directory(b"").await.unwrap();
+        let baseline = driver.budget.snapshot().0;
+        let stop = driver.new_stop_handle(OperationId(1));
+        let prepared = driver
+            .prepare(
+                request(&driver, &directory, 1, NativeScope::Directory),
+                stop.clone(),
+            )
+            .await
+            .unwrap()
+            .into_operation()
+            .unwrap();
+        let authority = Arc::new(Authority {
+            panic_completion,
+            panic_cleanup,
+            settlement_budget: Some(Arc::clone(&driver.budget)),
+            ..Authority::default()
+        });
+        let mut op = driver
+            .begin(
+                prepared,
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                stop,
+                authority.clone(),
+            )
+            .unwrap();
+        let step = op.next(demand(&driver, 1)).await;
+        assert_eq!(matches!(step, DriverStep::Failed(_)), panic_completion);
+        drop(step);
+        let finished = op.finish(FinishReason::End).await;
+        assert_eq!(
+            finished.settlement.facts.resources,
+            ResourceSettlement::Released
+        );
+        let settled = authority.settled.lock().unwrap();
+        assert_eq!(settled.len(), 1);
+        assert_eq!(
+            settled[0].1, baseline,
+            "no idle activity alias may remain at settlement"
+        );
+    }
+}
+
+#[tokio::test]
+async fn probe_partial_failure_preserves_positive_and_finish_returns_payment() {
+    let temp = temp();
+    for n in 0..600 {
+        std::fs::write(temp.path().join(format!("entry-{n:04}")), []).unwrap();
+    }
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut sample = directory.0.handle.stream().unwrap();
+    sample.refill().unwrap();
+    let prisena_format_plugin_host::root_handle::LocalRecord::Entry(first) =
+        sample.pop().unwrap().unwrap()
+    else {
+        panic!("entry");
+    };
+    drop(sample);
+    let names = [first.name, b"not-there".to_vec()];
+    let probes = names
+        .iter()
+        .map(|name| NameBindingProbe {
+            directory: directory.binding().clone(),
+            key: RawKey {
+                name: RawName::new(name.clone(), 765).unwrap(),
+                comparator: BrowserComparator::NoGlobalOrder,
+                facet: BrowserFacet::Name,
+            },
+            kind: ProbeKind::ExactName,
+            expected_observation: ObservationGeneration(1),
+        })
+        .collect();
+    let batch = NameBindingProbeBatch::new(probes, driver.limits.probes).unwrap();
+    let mut request = request(&driver, &directory, 1, batch.scope());
+    request.limits.physical_attempts = 1;
+    let baseline = driver.budget.snapshot().0;
+    let stop = driver.new_stop_handle(request.id);
+    let prepared = driver
+        .prepare(request, stop.clone())
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    let mut op = driver
+        .begin(
+            prepared,
+            NamespaceWork::Probes(batch),
+            stop,
+            Arc::new(Authority::default()),
+        )
+        .unwrap();
+    let DriverStep::Probe(positive) = op.next(demand(&driver, 1)).await else {
+        panic!("positive");
+    };
+    assert!(matches!(positive.finding, ProbeFinding::PresentAt { .. }));
+    let DriverStep::Probe(unknown) = op.next(demand(&driver, 1)).await else {
+        panic!("indeterminate");
+    };
+    assert!(matches!(
+        unknown.finding,
+        ProbeFinding::Indeterminate { failure: Some(_) }
+    ));
+    let finished = op.finish(FinishReason::End).await;
+    assert!(finished.settlement.remaining.is_none());
+    assert_eq!(finished.settlement.facts.live, LiveResources::default());
+    assert_eq!(driver.budget.snapshot().0, baseline);
+    // The core's probe account now owns these still-live replies.
+    drop((positive, unknown));
+}
+
+#[test]
+fn qualification_is_scoped_to_volume_kind_and_locality() {
+    for (name, local, expected) in [
+        ("apfs", true, true),
+        ("hfs", true, true),
+        ("smbfs", false, false),
+        ("nfs", false, false),
+        ("msdos", true, false),
+        ("apfs", false, false),
+    ] {
+        let mut native_name = [0; 16];
+        native_name[..name.len()].copy_from_slice(name.as_bytes());
+        let kind = match name {
+            "apfs" => VolumeKind::Apfs,
+            "hfs" => VolumeKind::HfsPlus,
+            _ => VolumeKind::Other(native_name),
+        };
+        let traits = traits_for_volume(
+            VolumeFacts {
+                device: 1,
+                local,
+                case_sensitive: Some(false),
+                kind,
+            },
+            CapabilityEpoch(1),
+        );
+        assert_eq!(
+            traits.identity.value == Some(CrossOperationIdentity::DevInoBirthtime),
+            expected
+        );
+        assert_eq!(
+            traits.containment.value == Some(NamespaceContainment::DescriptorRelativeNoFollow),
+            expected
+        );
+        assert_eq!(
+            traits.identity.qualification.server == BrowserQualificationState::Supported,
+            expected
+        );
+        if !local {
+            assert_eq!(traits.hints.value, Some(ChangeHints::None));
+        }
+    }
+    for errno in [rustix::io::Errno::LOOP, rustix::io::Errno::NOTDIR] {
+        assert_eq!(
+            io_failure(std::io::Error::from_raw_os_error(errno.raw_os_error())).code,
+            BrowserErrorCode::ContinuationInvalid
+        );
+    }
+}
+
+#[tokio::test]
+async fn capacity_refusals_are_limits_before_filesystem_or_watcher_startup() {
+    let temp = temp();
+    let driver = driver(temp.path()).await;
+    assert_eq!(
+        driver
+            .bind_directory(&vec![b'x'; driver.limits.locator.locator_bytes + 1])
+            .await
+            .err()
+            .unwrap()
+            .code,
+        BrowserErrorCode::Limit
+    );
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut request = watch_request(&driver, &directory, 1);
+    request.limits.batch.count = 0;
+    let control = driver.new_control(request.watch);
+    assert_eq!(
+        driver
+            .subscribe(request, control)
+            .await
+            .err()
+            .unwrap()
+            .failure
+            .code,
+        BrowserErrorCode::Limit
+    );
+}
+
+#[tokio::test]
+async fn rejected_cleanup_ticket_does_not_erase_actual_close_cost() {
+    let temp = temp();
+    std::fs::write(temp.path().join("a"), []).unwrap();
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let baseline = driver.budget.snapshot().0;
+    let stop = driver.new_stop_handle(OperationId(1));
+    let prepared = driver
+        .prepare(
+            request(&driver, &directory, 1, NativeScope::Directory),
+            stop.clone(),
+        )
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    let mut op = driver
+        .begin(
+            prepared,
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop,
+            Arc::new(Authority {
+                refuse_cleanup: true,
+                ..Authority::default()
+            }),
+        )
+        .unwrap();
+    assert!(matches!(
+        op.next(demand(&driver, 1)).await,
+        DriverStep::Batch(_)
+    ));
+    let settled = op.finish(FinishReason::End).await.settlement;
+    assert_eq!(settled.facts.cost.cleanup_calls, 1);
+    assert_eq!(driver.budget.snapshot().0, baseline);
 }

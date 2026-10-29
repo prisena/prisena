@@ -150,7 +150,7 @@ struct CallbackContext {
 struct Stream {
     stream: NativeRef,
     dispatch: NativeRef,
-    context: Box<CallbackContext>,
+    context: *mut CallbackContext,
     started: bool,
     _payment: Arc<Payment>,
     _active: ActiveWatch,
@@ -187,8 +187,9 @@ impl Stream {
         context: CallbackContext,
         payment: Arc<Payment>,
         active: ActiveWatch,
+        latency: std::time::Duration,
     ) -> Result<Self, BrowserFailure> {
-        let mut context = Box::new(context);
+        let context = Box::new(context);
         // SAFETY: bounded root bytes are live through CF string construction.
         let string = unsafe {
             CFStringCreateWithBytes(
@@ -210,9 +211,10 @@ impl Stream {
             unsafe { CFRelease(string) };
             return Err(budget::capacity());
         }
+        let context = Box::into_raw(context);
         let mut ctx = StreamContext {
             version: 0,
-            info: (&mut *context as *mut CallbackContext).cast(),
+            info: context.cast(),
             retain: None,
             release: None,
             copy_description: None,
@@ -226,7 +228,7 @@ impl Stream {
                 &mut ctx,
                 array,
                 SINCE_NOW,
-                0.05,
+                latency.as_secs_f64(),
                 WATCH_ROOT | FILE_EVENTS,
             )
         };
@@ -236,6 +238,10 @@ impl Stream {
             CFRelease(string);
         }
         if stream.is_null() {
+            // SAFETY: Create failed, so no callback can own/use the raw box.
+            unsafe {
+                drop(Box::from_raw(context));
+            }
             return Err(fail(BrowserErrorCode::EndpointUnavailable));
         }
         // SAFETY: NUL-terminated label, null attributes create a serial queue.
@@ -244,7 +250,10 @@ impl Stream {
         };
         if dispatch.is_null() {
             // SAFETY: not yet scheduled, so release without invalidate.
-            unsafe { FSEventStreamRelease(stream) };
+            unsafe {
+                FSEventStreamRelease(stream);
+                drop(Box::from_raw(context));
+            }
             return Err(budget::capacity());
         }
         let mut owned = Self {
@@ -271,7 +280,8 @@ impl Stream {
     fn flush(&self) {
         // SAFETY: only called on a started stream, outside its callback queue.
         // Async requests the flush; Sync supplies a finite API completion even
-        // when Async returns zero/no event arrives. Neither is source coverage.
+        // when Async returns zero/no event arrives. This is not a barrier for
+        // an earlier filesystem write: its kernel event may not be queued yet.
         unsafe {
             let _ = FSEventStreamFlushAsync(self.stream);
             FSEventStreamFlushSync(self.stream);
@@ -294,6 +304,7 @@ impl Drop for Stream {
             dispatch_sync_f(self.dispatch, ptr::null_mut(), fence);
             FSEventStreamRelease(self.stream);
             dispatch_release(self.dispatch);
+            drop(Box::from_raw(self.context));
         }
     }
 }
@@ -341,7 +352,9 @@ unsafe extern "C" fn callback(
                     continue;
                 }
                 let reason = event_reason(flags, id, queue.event);
-                if id != 0 {
+                if flags & IDS_WRAPPED != 0 {
+                    queue.event = id;
+                } else if id != 0 {
                     queue.event = queue.event.max(id);
                 }
                 if reason != InvalidationReason::Changed {
@@ -359,15 +372,7 @@ unsafe extern "C" fn callback(
                 // SAFETY: FSEvents gives a NUL-terminated path. Read one byte
                 // at a time and stop at NUL or the already-funded path bound.
                 let path = unsafe { bounded_path(path, max) };
-                let relative = path
-                    .and_then(|path| path.strip_prefix(context.root.as_slice()))
-                    .and_then(|tail| {
-                        if tail.is_empty() {
-                            Some(tail)
-                        } else {
-                            tail.strip_prefix(b"/")
-                        }
-                    });
+                let relative = path.and_then(|path| relative_hint_path(&context.root, path));
                 let Some(relative) = relative else {
                     coalesce(&mut queue, InvalidationReason::Overflow);
                     continue;
@@ -436,19 +441,40 @@ unsafe fn bounded_path<'a>(path: *const u8, max: usize) -> Option<&'a [u8]> {
 fn event_reason(flags: u32, id: u64, previous: u64) -> InvalidationReason {
     if flags & (ROOT_CHANGED | UNMOUNT) != 0 {
         InvalidationReason::RootChanged
-    } else if flags & IDS_WRAPPED != 0 || id == 0 || id < previous {
+    } else if flags & IDS_WRAPPED != 0 {
         InvalidationReason::CheckpointExpired
     } else if flags & (MUST_SCAN | USER_DROPPED | KERNEL_DROPPED) != 0 {
         InvalidationReason::Overflow
+    } else if id == 0 || id < previous {
+        InvalidationReason::CheckpointExpired
     } else {
         InvalidationReason::Changed
     }
 }
 
+fn relative_hint_path<'a>(root: &[u8], path: &'a [u8]) -> Option<&'a [u8]> {
+    // Component boundaries handle '/' and trailing separators without treating
+    // '/root-other' as a child of '/root'. No Unicode/case normalization.
+    path_from_bytes(path)
+        .strip_prefix(path_from_bytes(root))
+        .ok()
+        .map(|relative| relative.as_os_str().as_bytes())
+}
+
 fn coalesce(queue: &mut Queue, reason: InvalidationReason) {
     queue.hints.clear();
     queue.bytes = 0;
-    if queue.root_dirty != Some(InvalidationReason::RootChanged) {
+    let rank = |reason| match reason {
+        InvalidationReason::RootChanged => 5,
+        InvalidationReason::CheckpointExpired => 4,
+        InvalidationReason::WatchUnavailable | InvalidationReason::Wake => 3,
+        InvalidationReason::Overflow => 2,
+        InvalidationReason::Changed => 1,
+    };
+    if queue
+        .root_dirty
+        .is_none_or(|previous| rank(reason) > rank(previous))
+    {
         queue.root_dirty = Some(reason);
     }
 }
@@ -508,13 +534,16 @@ impl ChangeHintSource for LocalDriver {
             if request.watch != control.shared.stop.operation
                 || request.capability_epoch != directory.traits.epoch
                 || !directory.handle.volume().local
-                || request.limits.batch.count == 0
+            {
+                return Err(fail(BrowserErrorCode::UnsupportedPath));
+            }
+            if request.limits.batch.count == 0
                 || request.limits.pending_flushes == 0
                 || request.limits.batch.bytes < 1024 + binding.locator.len() + binding.root.0.len()
                 || bounds.max_depth > self.limits.locator.depth
                 || bounds.max_relative_path_bytes > self.limits.locator.locator_bytes
             {
-                return Err(fail(BrowserErrorCode::UnsupportedPath));
+                return Err(limit(BrowserLimitReason::ResourceCapacity));
             }
             if (self.clock)() >= request.startup_deadline {
                 return Err(fail(BrowserErrorCode::OperationExpired));
@@ -599,9 +628,10 @@ impl ChangeHintSource for LocalDriver {
         };
         let stream_payment = Arc::clone(&payment);
         let checked = Arc::clone(&directory);
+        let latency = self.limits.watch_latency;
         let stream_result = tokio::task::spawn_blocking(move || {
             checked.validate()?;
-            let stream = Stream::start(context, stream_payment, active)?;
+            let stream = Stream::start(context, stream_payment, active, latency)?;
             checked.validate()?;
             Ok(stream)
         })
@@ -833,28 +863,38 @@ impl ChangeHintSubscription for LocalHintSubscription {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn gaps_are_explicit_and_dirty_storage_is_bounded() {
-        assert_eq!(
-            event_reason(ROOT_CHANGED, 0, 99),
-            InvalidationReason::RootChanged
-        );
-        assert_eq!(
-            event_reason(IDS_WRAPPED, 1, 99),
-            InvalidationReason::CheckpointExpired
-        );
-        assert_eq!(
-            event_reason(0, 98, 99),
-            InvalidationReason::CheckpointExpired
-        );
-        assert_eq!(
-            event_reason(KERNEL_DROPPED, 100, 99),
-            InvalidationReason::Overflow
-        );
+
+    struct TestContext(*mut CallbackContext);
+    impl Drop for TestContext {
+        fn drop(&mut self) {
+            // SAFETY: tests invoke callbacks synchronously and own this raw box.
+            unsafe {
+                drop(Box::from_raw(self.0));
+            }
+        }
+    }
+    impl TestContext {
+        fn emit(&self, path: &[u8], flags: u32, id: u64) {
+            let path = std::ffi::CString::new(path).unwrap();
+            let paths = [path.as_ptr()];
+            // SAFETY: one valid parallel event; context survives this call.
+            unsafe {
+                callback(
+                    ptr::null_mut(),
+                    self.0.cast(),
+                    1,
+                    paths.as_ptr().cast_mut().cast(),
+                    &flags,
+                    &id,
+                );
+            }
+        }
+    }
+    fn context(root: &[u8]) -> (TestContext, Arc<Shared>) {
         let shared = Arc::new(Shared {
             stop: LocalStop {
                 operation: OperationId(1),
-                stopped: Arc::new(AtomicBool::new(false)),
+                reason: Arc::new(AtomicU8::new(0)),
             },
             notify: Notify::new(),
             queue: Mutex::new(Queue {
@@ -874,34 +914,101 @@ mod tests {
                 payment: None,
             }),
         });
-        let mut context = CallbackContext {
+        let raw = Box::into_raw(Box::new(CallbackContext {
             shared: Arc::clone(&shared),
-            root: b"/test".to_vec(),
+            root: root.to_vec(),
             bounds: SubtreeHintBounds {
                 max_depth: 4,
                 max_relative_path_bytes: 100,
                 max_observed_directories: 2,
             },
-        };
+        }));
+        (TestContext(raw), shared)
+    }
+
+    #[test]
+    fn root_binding_callback_keeps_changed_reason_and_exact_relative_path() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = RootHandle::open(temp.path()).unwrap();
+        let directory = root.open_directory(Path::new("")).unwrap();
+        assert_eq!(
+            directory.path().as_os_str().as_bytes(),
+            root.path().as_os_str().as_bytes()
+        );
+        let (context, shared) = context(directory.path().as_os_str().as_bytes());
+        context.emit(
+            directory.path().join("written").as_os_str().as_bytes(),
+            0,
+            1,
+        );
+        let queue = shared.queue.lock().unwrap();
+        assert_eq!(queue.root_dirty, None);
+        assert_eq!(queue.hints.len(), 1);
+        assert_eq!(queue.hints[0].reason, InvalidationReason::Changed);
+        assert_eq!(queue.hints[0].relative, b"written");
+    }
+
+    #[test]
+    fn hint_prefixes_match_components_without_changing_spelling() {
+        assert_eq!(
+            relative_hint_path(b"/", b"/child"),
+            Some(b"child".as_slice())
+        );
+        assert_eq!(
+            relative_hint_path(b"/root/", b"/root/child"),
+            Some(b"child".as_slice())
+        );
+        assert_eq!(relative_hint_path(b"/root", b"/root-other/child"), None);
+        assert_eq!(
+            relative_hint_path(b"/root", b"/root/e\xcc\x81"),
+            Some(b"e\xcc\x81".as_slice())
+        );
+    }
+
+    #[test]
+    fn gaps_are_explicit_and_dirty_storage_is_bounded() {
+        assert_eq!(
+            event_reason(ROOT_CHANGED, 0, 99),
+            InvalidationReason::RootChanged
+        );
+        assert_eq!(
+            event_reason(0, 98, 99),
+            InvalidationReason::CheckpointExpired
+        );
+        assert_eq!(
+            event_reason(KERNEL_DROPPED, 0, 99),
+            InvalidationReason::Overflow
+        );
+        let (context, shared) = context(b"/test");
         for id in 1..1000 {
-            let path = std::ffi::CString::new(format!("/test/{id}")).unwrap();
-            let paths = [path.as_ptr()];
-            // SAFETY: one parallel callback record, live through this call.
-            unsafe {
-                callback(
-                    ptr::null_mut(),
-                    (&mut context as *mut CallbackContext).cast(),
-                    1,
-                    paths.as_ptr().cast_mut().cast(),
-                    &0,
-                    &id,
-                );
-            }
+            context.emit(format!("/test/{id}").as_bytes(), 0, id);
         }
         let queue = shared.queue.lock().unwrap();
         assert_eq!(queue.root_dirty, Some(InvalidationReason::Overflow));
         assert!(queue.hints.is_empty());
         assert_eq!(queue.bytes, 0);
         assert_eq!(queue.event, 999);
+    }
+
+    #[test]
+    fn wrapped_ids_restart_receipts_and_overflow_cannot_erase_checkpoint_loss() {
+        let (context, shared) = context(b"/test");
+        context.emit(b"/test/a", 0, 99);
+        context.emit(b"/test", IDS_WRAPPED, 1);
+        context.emit(b"/test", USER_DROPPED, 0);
+        {
+            let mut queue = shared.queue.lock().unwrap();
+            assert_eq!(queue.event, 1);
+            assert_eq!(
+                queue.root_dirty,
+                Some(InvalidationReason::CheckpointExpired)
+            );
+            queue.root_dirty = None; // consumer took the reset hint
+        }
+        context.emit(b"/test/b", 0, 2);
+        let queue = shared.queue.lock().unwrap();
+        assert_eq!(queue.event, 2);
+        assert_eq!(queue.root_dirty, None);
+        assert_eq!(queue.hints[0].relative, b"b");
     }
 }

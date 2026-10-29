@@ -7,19 +7,21 @@ mod tests;
 mod watch;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use prisena_format_plugin_host::root_handle::{DirectoryHandle, DirectoryIdentity, RootHandle};
+use prisena_format_plugin_host::root_handle::{
+    DirectoryHandle, DirectoryIdentity, RootHandle, VolumeFacts, VolumeKind,
+};
 
 use crate::workspace_browser::{contract::*, wire::*};
 pub(crate) use budget::LocalBudget;
 use budget::Payment;
 pub(crate) use operation::{LocalContinuation, LocalOperation};
 
-// Existing workspace_root.rs:21–22, not proposed D8 policy defaults.
-pub(crate) const BASELINE_SCAN_ENTRIES: usize = 10_000;
-pub(crate) const BASELINE_VISIBLE_ENTRIES: usize = 5_000;
+// Historical workspace_root.rs:20–21 baselines; these are not D8 defaults.
+pub(crate) const BASELINE_SCAN_ENTRIES: usize = baseline::LOCAL_SCANNED_PER_DIRECTORY;
+pub(crate) const BASELINE_VISIBLE_ENTRIES: usize = baseline::LOCAL_VISIBLE_PER_DIRECTORY;
 
 #[derive(Clone, Copy)]
 pub(crate) struct LocalLimits {
@@ -28,6 +30,7 @@ pub(crate) struct LocalLimits {
     pub probe_entries: usize,
     pub probes: ProbeLimits,
     pub locator: LocatorLimits,
+    pub watch_latency: std::time::Duration,
 }
 
 impl LocalLimits {
@@ -132,22 +135,52 @@ impl BoundDirectory {
 #[derive(Clone)]
 pub(crate) struct LocalStop {
     operation: OperationId,
-    stopped: Arc<AtomicBool>,
+    reason: Arc<AtomicU8>,
 }
 
 impl StopHandle for LocalStop {
-    fn request_stop(&self, _: StopReason) {
-        self.stopped.store(true, Ordering::Release);
+    fn request_stop(&self, reason: StopReason) {
+        let code = match reason {
+            StopReason::Capacity => 1,
+            StopReason::Deadline => 2,
+            StopReason::Cancelled => 3,
+            StopReason::OwnerReleased => 4,
+            StopReason::Revoked => 5,
+            StopReason::Rebinding => 6,
+        };
+        // A terminal stop can strengthen a pause; a later pause never revives it.
+        let _ = self
+            .reason
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |old| {
+                (old == 0 || (old <= 2 && code > 2)).then_some(code)
+            });
     }
 }
 
 impl LocalStop {
     fn check(&self) -> Result<(), BrowserFailure> {
-        if self.stopped.load(Ordering::Acquire) {
+        if self.reason().is_some() {
             Err(fail(BrowserErrorCode::Cancelled))
         } else {
             Ok(())
         }
+    }
+    fn reason(&self) -> Option<StopReason> {
+        match self.reason.load(Ordering::Acquire) {
+            1 => Some(StopReason::Capacity),
+            2 => Some(StopReason::Deadline),
+            3 => Some(StopReason::Cancelled),
+            4 => Some(StopReason::OwnerReleased),
+            5 => Some(StopReason::Revoked),
+            6 => Some(StopReason::Rebinding),
+            _ => None,
+        }
+    }
+    fn allows_transfer(&self) -> bool {
+        matches!(
+            self.reason(),
+            None | Some(StopReason::Capacity | StopReason::Deadline)
+        )
     }
 }
 
@@ -238,9 +271,12 @@ impl LocalDriver {
         let path = Path::new(std::ffi::OsStr::from_bytes(relative));
         if relative.len() > self.limits.locator.locator_bytes
             || path.components().count() > self.limits.locator.depth
-            || path
-                .components()
-                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(limit(BrowserLimitReason::Bytes));
+        }
+        if path
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
         {
             return Err(fail(BrowserErrorCode::UnsupportedPath));
         }
@@ -337,7 +373,7 @@ impl NamespaceDriver for LocalDriver {
     fn new_stop_handle(&self, operation: OperationId) -> LocalStop {
         LocalStop {
             operation,
-            stopped: Arc::new(AtomicBool::new(false)),
+            reason: Arc::new(AtomicU8::new(0)),
         }
     }
     async fn prepare(
@@ -441,6 +477,10 @@ impl NamespaceDriver for LocalDriver {
 }
 
 fn traits_for(handle: &DirectoryHandle, epoch: CapabilityEpoch) -> SourceTraits {
+    traits_for_volume(handle.volume(), epoch)
+}
+
+fn traits_for_volume(volume: VolumeFacts, epoch: CapabilityEpoch) -> SourceTraits {
     fn cap<T>(value: T) -> Capability<T> {
         Capability {
             value: Some(value),
@@ -452,13 +492,14 @@ fn traits_for(handle: &DirectoryHandle, epoch: CapabilityEpoch) -> SourceTraits 
             },
         }
     }
-    let volume = handle.volume();
+    let known_volume =
+        volume.local && matches!(volume.kind, VolumeKind::Apfs | VolumeKind::HfsPlus);
     let lookup = match volume.case_sensitive {
         Some(true) => NameLookup::VolumeCaseSensitive,
         Some(false) => NameLookup::VolumeCaseInsensitivePreservingSpelling,
         None => NameLookup::Unknown,
     };
-    SourceTraits {
+    let mut traits = SourceTraits {
         epoch,
         endpoint: EndpointKind::LocalVolume,
         binding: None,
@@ -469,22 +510,44 @@ fn traits_for(handle: &DirectoryHandle, epoch: CapabilityEpoch) -> SourceTraits 
         consistency: cap(PageConsistency::TraversalObservation),
         completion: cap(CompletionSignal::DirectoryStreamEnd),
         probe: cap(ProbeSupport::Name(ProbeKind::ExactName)),
-        identity: cap(CrossOperationIdentity::DevInoBirthtime),
+        identity: cap(if known_volume {
+            CrossOperationIdentity::DevInoBirthtime
+        } else {
+            CrossOperationIdentity::None
+        }),
         lookup: cap(lookup),
         hints: cap(if volume.local {
             ChangeHints::FseventsInvalidation
         } else {
             ChangeHints::None
         }),
-        containment: cap(NamespaceContainment::DescriptorRelativeNoFollow),
+        containment: cap(if known_volume {
+            NamespaceContainment::DescriptorRelativeNoFollow
+        } else {
+            NamespaceContainment::Unknown
+        }),
         metadata: cap(NaturalMetadata {
             size: true,
             modified: true,
             etag: false,
-            native_identity: true,
+            native_identity: known_volume,
         }),
         completion_rule: CompletionRule::LocalOperationDeadline,
+    };
+    if !known_volume {
+        traits.enumeration.qualification.server = BrowserQualificationState::Unknown;
+        traits.probe.qualification.server = BrowserQualificationState::Unknown;
+        traits.identity.qualification.server = BrowserQualificationState::Unknown;
+        traits.containment.qualification.server = BrowserQualificationState::Unknown;
+        traits.metadata.qualification.server = BrowserQualificationState::Unknown;
+        if volume.local {
+            traits.hints.qualification.server = BrowserQualificationState::Unknown;
+        }
     }
+    if volume.case_sensitive.is_none() {
+        traits.lookup.qualification.server = BrowserQualificationState::Unknown;
+    }
+    traits
 }
 
 fn identity(value: DirectoryIdentity) -> NativeObjectIdentity {
@@ -516,11 +579,15 @@ fn limit(axis: BrowserLimitReason) -> BrowserFailure {
 }
 fn io_failure(error: std::io::Error) -> BrowserFailure {
     use std::io::ErrorKind;
+    // Darwin no-follow may report ENOTDIR or ELOOP depending on OS version.
+    if matches!(error.raw_os_error(), Some(code) if code == rustix::io::Errno::LOOP.raw_os_error() || code == rustix::io::Errno::NOTDIR.raw_os_error())
+    {
+        return fail(BrowserErrorCode::ContinuationInvalid);
+    }
     fail(match error.kind() {
         ErrorKind::NotFound => BrowserErrorCode::NotFound,
         ErrorKind::PermissionDenied => BrowserErrorCode::PermissionDenied,
         ErrorKind::InvalidData | ErrorKind::NotADirectory => BrowserErrorCode::ContinuationInvalid,
-        _ if error.raw_os_error() == Some(62) => BrowserErrorCode::UnsupportedPath, // Darwin ELOOP
         _ => BrowserErrorCode::UnknownCause,
     })
 }

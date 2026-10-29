@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Repair Local Browser continuation admission and pause semantics, preserve
+  per-entry omission counts, release probe reservations at settlement, and scope
+  capabilities to the actual volume. Match FSEvents paths by component and measure
+  only the written file's Changed hint; flush is not a write barrier.
+
 - Implement the inactive Local Storage Browser Driver (WP4): shared no-follow
   directory handles, volume-scoped traits, paid forward continuations, raw
   exact-name probes and bounded CoreServices FSEvents stop/flush hints. Add

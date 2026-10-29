@@ -1,5 +1,6 @@
 use prisena_format_plugin_host::root_handle::{
-    BULK_BUFFER_BYTES, DirectoryStream, LocalEntry, MAX_LOCAL_NAME_BYTES,
+    BULK_BUFFER_BYTES, DirectoryStream, LocalEntry, LocalOmission, LocalRecord,
+    MAX_LOCAL_NAME_BYTES,
 };
 
 use super::*;
@@ -8,6 +9,7 @@ struct PaidStream {
     stream: DirectoryStream,
     _payment: Arc<Payment>,
     evidence: Option<ObservationEvidence>,
+    tainted: bool,
 }
 
 /// Move-only, one-use observation stream. No seek token or serializable cursor.
@@ -18,12 +20,15 @@ pub(crate) struct LocalContinuation {
     pass: PassId,
     scanned: usize,
     started: Tick,
+    omissions: OmissionCounts,
 }
 
 pub(crate) struct LocalOperation {
     state: Option<State>,
     stop: LocalStop,
     _activity: Arc<Payment>,
+    authority: Arc<dyn OperationAuthority>,
+    last_cost: WorkCost,
 }
 
 struct State {
@@ -47,14 +52,14 @@ struct State {
     started: Tick,
     end: Option<EnumerationEndEvidence>,
     terminal: bool,
+    transfer_ready: bool,
+    omissions: OmissionCounts,
 }
 
 struct Finished {
-    operation: OperationId,
     facts: SettlementFacts,
     continuation: Option<LocalContinuation>,
     reservations: Box<dyn RetainedOwnership>,
-    retain_probes: bool,
 }
 
 impl LocalOperation {
@@ -75,7 +80,7 @@ impl LocalOperation {
             .and_then(|wall| grant.started.0.checked_add(wall));
         let valid = grant.operation == slice.id
             && stop.operation == slice.id
-            && Arc::ptr_eq(&stop.stopped, &grant.stop.stopped)
+            && Arc::ptr_eq(&stop.reason, &grant.stop.reason)
             && slice.directory == grant.directory.binding
             && slice.capability_epoch == grant.directory.traits.epoch
             && slice.generation.is_none()
@@ -164,16 +169,18 @@ impl LocalOperation {
             }
             work => work,
         };
-        let (stream, probes, scanned, started) = match work {
+        let (stream, probes, scanned, started, omissions) = match work {
             NamespaceWork::Enumerate(EnumerationStart::Continuation(c)) => {
-                (Some(c.stream), None, c.scanned, c.started)
+                (Some(c.stream), None, c.scanned, c.started, c.omissions)
             }
-            NamespaceWork::Probes(p) => (None, Some(p), 0, clock()),
-            _ => (None, None, 0, clock()),
+            NamespaceWork::Probes(p) => (None, Some(p), 0, clock(), OmissionCounts::default()),
+            _ => (None, None, 0, clock(), OmissionCounts::default()),
         };
         Ok(Self {
             stop: stop.clone(),
             _activity: Arc::clone(&prepared.grant.activity),
+            authority: Arc::clone(&authority),
+            last_cost: prepared.preparation_cost,
             state: Some(State {
                 slice: prepared.slice,
                 directory: prepared.grant.directory,
@@ -195,6 +202,8 @@ impl LocalOperation {
                 started,
                 end: None,
                 terminal: false,
+                transfer_ready: false,
+                omissions,
             }),
         })
     }
@@ -246,6 +255,7 @@ impl NamespaceOperation for LocalOperation {
         .await
         {
             Ok((state, step)) => {
+                self.last_cost = state.cost;
                 self.state = Some(state);
                 step
             }
@@ -254,62 +264,35 @@ impl NamespaceOperation for LocalOperation {
     }
 
     async fn finish(mut self, reason: FinishReason) -> DriverSettlement<LocalContinuation> {
-        let Some(state) = self.state.take() else {
-            return DriverSettlement {
-                settlement: Settlement {
-                    operation: self.stop.operation,
-                    facts: SettlementFacts {
-                        enumeration: None,
-                        projection: ProjectionSettlement::Refused,
-                        resources: ResourceSettlement::Released,
-                        live: LiveResources::default(),
-                        cost: WorkCost::default(),
-                    },
-                    remaining: None,
-                },
-                continuation: None,
-            };
+        let finished = if let Some(state) = self.state.take() {
+            tokio::task::spawn_blocking(move || state.finish(reason))
+                .await
+                .ok()
+        } else {
+            None
         };
-        // Cleanup only closes already owned local descriptors. Never reacquire
-        // source or credentials; resource payment follows actual close/drop.
-        let authority = Arc::clone(&state.authority);
-        match tokio::task::spawn_blocking(move || state.finish(reason)).await {
-            Ok(finished) => {
-                // Probe results have no owner field in WP0. Until the CR adds
-                // one, the core must retain this settlement owner alongside all
-                // returned probes. It pays bytes only, never an idle task/FD.
-                let remaining = if finished.retain_probes {
-                    Some(finished.reservations)
-                } else {
-                    drop(finished.reservations);
-                    None
-                };
-                let mut settlement = authority.settle_operation(finished.operation, finished.facts);
-                if let Some(owner) = remaining {
-                    settlement.remaining = Some(Box::new(ProbeOwners {
-                        result: owner,
-                        authority: settlement.remaining.take(),
-                    }));
-                }
-                DriverSettlement {
-                    settlement,
-                    continuation: finished.continuation,
-                }
+        let (facts, continuation) = match finished {
+            Some(finished) => {
+                // Core probe accounting owns the delivered replies. This idle
+                // reservation ends after join; it is not quarantined work.
+                drop(finished.reservations);
+                (finished.facts, finished.continuation)
             }
-            Err(_) => DriverSettlement {
-                settlement: Settlement {
-                    operation: self.stop.operation,
-                    facts: SettlementFacts {
-                        enumeration: None,
-                        projection: ProjectionSettlement::Refused,
-                        resources: ResourceSettlement::Released,
-                        live: LiveResources::default(),
-                        cost: WorkCost::default(),
-                    },
-                    remaining: None,
+            None => (
+                SettlementFacts {
+                    enumeration: None,
+                    projection: ProjectionSettlement::Refused,
+                    resources: ResourceSettlement::Released,
+                    live: LiveResources::default(),
+                    cost: self.last_cost,
                 },
-                continuation: None,
-            },
+                None,
+            ),
+        };
+        drop(self._activity);
+        DriverSettlement {
+            settlement: self.authority.settle_operation(self.stop.operation, facts),
+            continuation,
         }
     }
 }
@@ -383,6 +366,7 @@ impl State {
                     stream,
                     _payment: payment,
                     evidence: None,
+                    tainted: true,
                 });
             }
             if refill {
@@ -390,6 +374,8 @@ impl State {
                     .stream
                     .as_mut()
                     .ok_or_else(|| fail(BrowserErrorCode::Protocol))?;
+                stream.tainted = true;
+                stream.evidence = None;
                 cost.source_bytes = stream.stream.refill().map_err(io_failure)? as u64;
                 cost.read_ahead = cost.source_bytes;
             }
@@ -422,10 +408,14 @@ impl State {
                     .ok_or_else(|| fail(BrowserErrorCode::Protocol))?;
                 if refill {
                     stream.evidence = Some(evidence.clone());
+                    stream.tainted = false;
                 }
                 // Revalidating the parent does not re-observe buffered children.
                 // The original interval/sequence survives batches and Slices.
-                Ok(stream.evidence.clone().unwrap_or(evidence))
+                stream
+                    .evidence
+                    .clone()
+                    .ok_or_else(|| fail(BrowserErrorCode::Protocol))
             }
             CompletionDecision::Refused(refused) => Err(refused.failure),
             CompletionDecision::InvalidTicket(_) => Err(fail(BrowserErrorCode::Protocol)),
@@ -434,13 +424,27 @@ impl State {
 
     fn step(&mut self, demand: BatchDemand) -> DriverStep {
         if self.terminal {
+            self.taint();
             return DriverStep::Failed(fail(BrowserErrorCode::Protocol));
         }
+        if self.stop.reason().is_some() {
+            if !self.stop.allows_transfer() {
+                self.taint();
+            }
+            self.terminal = true;
+            return DriverStep::Stopped;
+        }
+        self.transfer_ready = false;
         let step = match self.try_step(demand) {
             Ok(step) => step,
             Err(error) if error.code == BrowserErrorCode::Cancelled => DriverStep::Stopped,
             Err(error) => DriverStep::Failed(error),
         };
+        match &step {
+            DriverStep::Batch(_) => self.transfer_ready = true,
+            DriverStep::Failed(_) | DriverStep::Stopped => self.taint(),
+            _ => {}
+        }
         if matches!(
             step,
             DriverStep::End(_)
@@ -451,6 +455,13 @@ impl State {
             self.terminal = true;
         }
         step
+    }
+
+    fn taint(&mut self) {
+        self.transfer_ready = false;
+        if let Some(stream) = &mut self.stream {
+            stream.tainted = true;
+        }
     }
 
     fn try_step(&mut self, demand: BatchDemand) -> Result<DriverStep, BrowserFailure> {
@@ -498,8 +509,8 @@ impl State {
                 all_dispatched_results_processed: true,
                 binding_and_query_still_applicable: true,
                 consistency: PageConsistency::TraversalObservation,
-                basis: CompletenessBasis::Unknown,
-                omissions: OmissionCounts::default(),
+                basis: CompletenessBasis::ServerReported,
+                omissions: self.omissions,
             };
             self.end = Some(end.clone());
             return Ok(DriverStep::End(end));
@@ -513,33 +524,79 @@ impl State {
         }
         let mut entries = Vec::with_capacity(count);
         self.cost.decoded_bytes += (entries.capacity() * std::mem::size_of::<NativeEntry>()) as u64;
-        let stream = self
-            .stream
-            .as_mut()
-            .ok_or_else(|| fail(BrowserErrorCode::Protocol))?;
-        while entries.len() < count {
-            let Some(entry) = stream.stream.pop().map_err(io_failure)? else {
+        while entries.len() < count
+            && self.cost.entries < self.slice.limits.entries
+            && self.scanned < self.limits.scan_entries
+        {
+            let Some(record) = self.pop_record()? else {
                 break;
             };
-            self.scanned += 1;
-            self.cost.entries += 1;
-            self.cost.decoded_bytes += entry.name.capacity() as u64;
-            self.stop.check()?;
-            if entry.name.len() > self.limits.locator.raw_name_bytes {
-                return Err(limit(BrowserLimitReason::UnrepresentableEntries));
+            if let Some(entry) = self.decode_record(record)? {
+                entries.push(entry);
             }
-            entries.push(native_entry(entry)?);
         }
         self.batches += 1;
         Ok(DriverStep::Batch(NativeBatch {
             entries,
             scope: NativeScope::Directory,
             evidence,
-            basis: CompletenessBasis::Unknown,
-            omissions: OmissionCounts::default(),
+            basis: CompletenessBasis::ServerReported,
+            omissions: self.omissions,
             directory: DirectoryObservation::Unchanged,
             ownership: Box::new(payment),
         }))
+    }
+
+    fn pop_record(&mut self) -> Result<Option<LocalRecord>, BrowserFailure> {
+        self.stream
+            .as_mut()
+            .ok_or_else(|| fail(BrowserErrorCode::Protocol))?
+            .stream
+            .pop()
+            .map_err(io_failure)
+    }
+
+    fn decode_record(
+        &mut self,
+        record: LocalRecord,
+    ) -> Result<Option<NativeEntry>, BrowserFailure> {
+        self.scanned += 1;
+        self.cost.entries += 1;
+        let entry = match record {
+            LocalRecord::Omitted(LocalOmission::Unrepresentable) => {
+                self.omissions.unrepresentable += 1;
+                None
+            }
+            LocalRecord::Omitted(LocalOmission::Attributes) => {
+                self.omissions.client_skipped += 1;
+                None
+            }
+            LocalRecord::Entry(entry) => {
+                self.cost.decoded_bytes +=
+                    (std::mem::size_of::<NativeEntry>() + entry.name.capacity()) as u64;
+                if entry.name.len() > self.limits.locator.raw_name_bytes {
+                    self.omissions.unrepresentable += 1;
+                    None
+                } else {
+                    match native_entry(entry) {
+                        Ok(mut entry) => {
+                            if self.directory.traits.identity.value
+                                != Some(CrossOperationIdentity::DevInoBirthtime)
+                            {
+                                entry.identity = None;
+                            }
+                            Some(entry)
+                        }
+                        Err(_) => {
+                            self.omissions.unrepresentable += 1;
+                            None
+                        }
+                    }
+                }
+            }
+        };
+        self.stop.check()?;
+        Ok(entry)
     }
 
     fn probe_step(&mut self) -> Result<DriverStep, BrowserFailure> {
@@ -570,33 +627,28 @@ impl State {
                             return Err(error);
                         }
                         for finding in &mut self.findings {
-                            *finding = ProbeFinding::Indeterminate {
-                                failure: Some(error.clone()),
-                            };
+                            if matches!(finding, ProbeFinding::Indeterminate { .. }) {
+                                *finding = ProbeFinding::Indeterminate {
+                                    failure: Some(error.clone()),
+                                };
+                            }
                         }
                         break;
                     }
                 }
-                let stream = self
-                    .stream
-                    .as_mut()
-                    .ok_or_else(|| fail(BrowserErrorCode::Protocol))?;
-                if stream.stream.ended() {
+                if self.stream.as_ref().is_some_and(|s| s.stream.ended()) {
                     complete = true;
                     break;
                 }
                 while self.scanned < self.limits.probe_entries
                     && self.cost.entries < self.slice.limits.entries
                 {
-                    let Some(entry) = stream.stream.pop().map_err(io_failure)? else {
+                    let Some(record) = self.pop_record()? else {
                         break;
                     };
-                    self.scanned += 1;
-                    self.cost.entries += 1;
-                    self.cost.decoded_bytes +=
-                        (std::mem::size_of::<NativeEntry>() + entry.name.capacity()) as u64;
-                    self.stop.check()?;
-                    let native = native_entry(entry)?;
+                    let Some(native) = self.decode_record(record)? else {
+                        continue;
+                    };
                     for (index, probe) in self
                         .probes
                         .as_ref()
@@ -619,7 +671,8 @@ impl State {
             }
             // Exact raw spelling, never lstat(old spelling). A truncated scan
             // cannot mint absence, even when a different spelling was found.
-            if complete {
+            if complete && self.omissions.unrepresentable == 0 && self.omissions.client_skipped == 0
+            {
                 for finding in &mut self.findings {
                     if matches!(finding, ProbeFinding::Indeterminate { .. }) {
                         *finding = ProbeFinding::AbsentInAuthorizedViewAt;
@@ -666,7 +719,12 @@ impl State {
                 ..
             }
         ) && self.probes.is_none()
-            && self.stop.check().is_ok()
+            && self.transfer_ready
+            && self.stop.allows_transfer()
+            && self
+                .stream
+                .as_ref()
+                .is_some_and(|s| !s.tainted && s.evidence.is_some())
             && !self.directory.invalid.load(Ordering::Acquire)
             && self.scanned < self.limits.scan_entries
             && self.end.is_none();
@@ -678,6 +736,7 @@ impl State {
                 pass: self.slice.pass,
                 scanned: self.scanned,
                 started: self.started,
+                omissions: self.omissions,
             })
         } else {
             None
@@ -687,28 +746,24 @@ impl State {
                 .authority
                 .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedHandle);
             drop(self.stream.take());
+            self.cost.cleanup_calls += 1;
             if let Ok(ticket) = ticket {
                 let cost = WorkCost {
                     cleanup_calls: 1,
                     ..WorkCost::default()
                 };
                 let _ = self.authority.complete_cleanup(ticket, cost);
-                self.cost.cleanup_calls += 1;
             }
         }
-        let mut live = continuation
+        let live = continuation
             .as_ref()
             .map_or_else(LiveResources::default, |c| {
                 c.stream._payment.live_resources()
             });
-        let retain_probes = self.probes.is_some() && self.probe_index > 0;
-        if retain_probes {
-            live.bytes += self.reservations.live_resources().bytes;
-        }
         let facts = SettlementFacts {
             enumeration: self.end,
             projection: ProjectionSettlement::Pending,
-            resources: if continuation.is_some() || retain_probes {
+            resources: if continuation.is_some() {
                 ResourceSettlement::TransferredToObservation
             } else {
                 ResourceSettlement::Released
@@ -717,31 +772,10 @@ impl State {
             cost: self.cost,
         };
         Finished {
-            operation: self.slice.id,
             facts,
             continuation,
             reservations: self.reservations,
-            retain_probes,
         }
-    }
-}
-
-struct ProbeOwners {
-    result: Box<dyn RetainedOwnership>,
-    authority: Option<Box<dyn RetainedOwnership>>,
-}
-impl RetainedOwnership for ProbeOwners {
-    fn live_resources(&self) -> LiveResources {
-        let mut live = self.result.live_resources();
-        if let Some(owner) = &self.authority {
-            let other = owner.live_resources();
-            live.bytes = live.bytes.saturating_add(other.bytes);
-            live.file_descriptors = live.file_descriptors.saturating_add(other.file_descriptors);
-            live.tasks = live.tasks.saturating_add(other.tasks);
-            live.sockets = live.sockets.saturating_add(other.sockets);
-            live.permits = live.permits.saturating_add(other.permits);
-        }
-        live
     }
 }
 

@@ -395,6 +395,9 @@ fn component_is_symlink(parent: std::os::fd::RawFd, component: &CStr) -> Result<
     Ok(metadata.st_mode & libc::S_IFMT as libc::mode_t == libc::S_IFLNK as libc::mode_t)
 }
 
+#[cfg(target_os = "macos")]
+pub mod root_handle;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,5 +571,3 @@ mod tests {
         ));
     }
 }
-#[cfg(target_os = "macos")]
-pub mod root_handle;

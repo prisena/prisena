@@ -1336,6 +1336,12 @@ former on that path; older systems retain the component-at-a-time algorithm.
 FD, with checked attribute offsets and complete raw names. The move-only
 `LocalContinuation` retains the same forward stream, pass, directory, query,
 payment and original read-ahead observation intervals across finite Slices.
+Only an explicit `finish(Partial { restart_required: false, .. })` after a
+complete successful Batch can transfer it. A Capacity/Deadline stop at that
+batch boundary is a pause; Cancelled/OwnerReleased/Revoked/Rebinding stops,
+failed completion admission, or any interrupted unpublished batch poison the
+stream and prevent transfer. `finish(Stopped(..))` always closes it. These pause
+rules are the coordinator's 2026-10-30 ruling pending its contract CR.
 Each refill and each later publication revalidates authority and the directory
 binding. Local scan policy must allow at least the existing 10,000 scanned
 entries; the core must retain the existing 5,000-visible-entry reach
@@ -1348,7 +1354,14 @@ evidence for that spelling. Exhaustion, errors and truncated scans do not
 produce negative findings. `fpathconf(_PC_CASE_SENSITIVE)` and `fstatfs` facts
 are frozen for each directory's capability epoch, including mount crossings;
 the generic layer performs no Unicode normalization. Enumeration completeness
-remains `Unknown`, with an explicit directory-stream-end observation only.
+uses `ServerReported` mirror semantics, with an explicit directory-stream-end
+observation. Per-entry attribute/representation failures are skipped and counted
+as client-skipped/unrepresentable omissions. Pass totals survive continuations;
+nonzero omissions degrade completed coverage to `KnownTruncated`. They never
+invalidate the parent binding or permit an exact-name negative from an incomplete
+probe scan. APFS/HFS+ local volumes have recorded identity/containment support;
+other filesystem types and network volumes retain Unknown server qualification
+and do not advertise DevInoBirthtime or DescriptorRelativeNoFollow as supported.
 
 The handwritten CoreServices adapter uses a serial dispatch queue, SinceNow,
 WatchRoot and file events. `subscribe` returns only after Start succeeds; the
@@ -1356,7 +1369,11 @@ caller must await it before starting the initial scan. One subscription per
 Driver is admitted. Callback storage and pending flush requests are bounded;
 overflow, RootChanged/unmount and lost event IDs coalesce to an observed-subtree
 invalidation. FlushAsync followed by FlushSync runs off the callback queue and
-reports only a frozen receipt, never coverage or caught-up. Stop, invalidate,
+reports only a frozen receipt, never coverage or caught-up. It is not a barrier
+for an earlier write: FlushCompleted (including event ID zero) may precede that
+write's event. Root callback paths match component boundaries and preserve exact
+relative spelling; ordinary child changes remain Changed. Latency is an explicit
+Local policy parameter, with production values still pending D8. Stop, invalidate,
 dispatch fence and release precede context destruction. Non-`MNT_LOCAL` volumes
 declare no hint source and use the future core's polling path. No wake handling,
 periodic calibration, recursive discovery or persisted checkpoint is enabled.
@@ -1366,9 +1383,12 @@ the caller shares it across Drivers. It pays retained bindings, streams,
 buffers, callback queues and blocking work; original owners survive actual
 join and continuation transfer. CoreServices internal allocations/threads are
 opaque and are not a proven RSS bound. WP0 probe replies lack an ownership
-field: temporarily, the caller must keep `Settlement.remaining` with every
-returned probe until all those results are dropped. A contract change is needed
-to make that result ownership explicit. The tests separate Driver correctness,
+field: under the coordinator's 2026-10-30 ruling, the core pays returned probe
+memory from its own probe budget. The Driver releases its preparation reservation
+at finish and reports Released; it does not put probe payment in
+`Settlement.remaining`. A result-owned reply wrapper remains a contract change
+request. All operation exit paths settle through the authority after blocking
+join and activity-alias release. The tests separate Driver correctness,
 real OS fixtures and native application acceptance; the latter remains WP7/8.
 
 The ignored `apfs_volume_matrix` test creates both APFS modes under this
@@ -1379,8 +1399,13 @@ matrices (including validate/open replacement) with
 `native_root_changed_is_explicit` require access to fseventsd; run them with
 `cargo test -p prisena-core --locked workspace_browser::driver::local::tests::native_ -- --ignored --nocapture --test-threads=1`.
 `local_measurements` reports repeatable 10,000-entry/50-row Driver first-window
-timings, reserved byte/FD peaks and a 1 ms process-FD sample; event receipt
-latency is measured separately by the native watcher test, not by Browser Mock.
+timings, reserved byte/FD peaks and a 1 ms process-FD sample. The separate native
+watcher test times only a Changed hint for a uniquely named file created after
+startup, and asserts its exact relative path. Earlier root hints, overflow and
+FlushCompleted do not count as that event. The earlier nonempty-batch latency
+measurement is invalid; this corrected measurement needs a fresh native run.
+The test explicitly requests a flush and records its receipt separately, so its
+Changed latency is not a measurement of natural, unflushed delivery latency.
 
 ### S3
 

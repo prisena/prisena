@@ -43,6 +43,25 @@ pub struct VolumeFacts {
     pub device: u64,
     pub local: bool,
     pub case_sensitive: Option<bool>,
+    pub kind: VolumeKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VolumeKind {
+    Apfs,
+    HfsPlus,
+    Other([u8; 16]),
+}
+
+impl VolumeKind {
+    fn from_name(name: [u8; 16]) -> Self {
+        let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+        match &name[..end] {
+            b"apfs" => Self::Apfs,
+            b"hfs" => Self::HfsPlus,
+            _ => Self::Other(name),
+        }
+    }
 }
 
 pub fn is_local_mount(flags: u32) -> bool {
@@ -143,6 +162,7 @@ impl RootHandle {
                 device: identity.device,
                 local: is_local_mount(fs.f_flags),
                 case_sensitive,
+                kind: VolumeKind::from_name(fs.f_fstypename.map(|byte| byte as u8)),
             },
         };
         directory.validate()?;
@@ -176,7 +196,11 @@ impl DirectoryHandle {
         self.volume
     }
     pub fn path(&self) -> PathBuf {
-        self.root.path.join(&self.relative)
+        if self.relative.as_os_str().is_empty() {
+            self.root.path.clone()
+        } else {
+            self.root.path.join(&self.relative)
+        }
     }
 
     /// All intermediate identities participate. Replacing an ancestor and
@@ -328,6 +352,19 @@ pub struct LocalEntry {
     pub modified: Option<(i64, u32)>,
 }
 
+/// A bounded record can be unusable without invalidating its parent binding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalOmission {
+    Unrepresentable,
+    Attributes,
+}
+
+#[derive(Debug)]
+pub enum LocalRecord {
+    Entry(LocalEntry),
+    Omitted(LocalOmission),
+}
+
 pub struct DirectoryStream {
     descriptor: File,
     // Eight-byte aligned, fixed capacity; no libc DIR hidden read-ahead buffer.
@@ -381,13 +418,15 @@ impl DirectoryStream {
         if count < 0 {
             return Err(io::Error::last_os_error());
         }
-        self.ended = count == 0;
-        self.position = 0;
-        self.remaining = count as usize;
+        self.accept_refill(count as usize)
+    }
+
+    fn accept_refill(&mut self, count: usize) -> io::Result<usize> {
         let mut bytes = 0usize;
-        for _ in 0..self.remaining {
+        for _ in 0..count {
             let length = u32_at(self.bytes(), bytes)? as usize;
-            if length < 88 || !length.is_multiple_of(8) {
+            // RETURNED_ATTRS + ERROR are enough to report a failed item.
+            if length < 28 || !length.is_multiple_of(8) {
                 return Err(changed());
             }
             bytes = bytes
@@ -395,6 +434,9 @@ impl DirectoryStream {
                 .filter(|v| *v <= BULK_BUFFER_BYTES)
                 .ok_or_else(changed)?;
         }
+        self.ended = count == 0;
+        self.position = 0;
+        self.remaining = count;
         Ok(bytes)
     }
 
@@ -403,17 +445,27 @@ impl DirectoryStream {
         unsafe { std::slice::from_raw_parts(self.buffer.as_ptr().cast(), BULK_BUFFER_BYTES) }
     }
 
-    pub fn pop(&mut self) -> io::Result<Option<LocalEntry>> {
+    pub fn pop(&mut self) -> io::Result<Option<LocalRecord>> {
         if self.remaining == 0 {
             return Ok(None);
         }
         let length = u32_at(self.bytes(), self.position)? as usize;
         let end = self.position.checked_add(length).ok_or_else(changed)?;
         let record = self.bytes().get(self.position..end).ok_or_else(changed)?;
-        let entry = parse_record(record);
+        let entry = if u32_at(record, 24)? != 0 {
+            LocalRecord::Omitted(LocalOmission::Attributes)
+        } else {
+            match parse_record(record) {
+                Ok(entry) => LocalRecord::Entry(entry),
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                    LocalRecord::Omitted(LocalOmission::Unrepresentable)
+                }
+                Err(_) => LocalRecord::Omitted(LocalOmission::Attributes),
+            }
+        };
         self.position = end;
         self.remaining -= 1;
-        entry.map(Some)
+        Ok(Some(entry))
     }
 }
 
@@ -510,8 +562,77 @@ mod tests {
     use super::*;
 
     #[test]
+    fn per_item_attribute_errors_leave_the_next_record_and_parent_available() {
+        for error in [libc::ENOENT, libc::EACCES, libc::ENOTDIR, libc::ELOOP] {
+            let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+            for name in ["a", "b"] {
+                std::fs::write(temp.path().join(name), []).unwrap();
+            }
+            let root = RootHandle::open(temp.path()).unwrap();
+            let directory = root.open_directory(Path::new("")).unwrap();
+            let mut stream = directory.stream().unwrap();
+            stream.refill().unwrap();
+            let mut word = stream.buffer[3].to_ne_bytes();
+            word[..4].copy_from_slice(&(error as u32).to_ne_bytes());
+            stream.buffer[3] = u64::from_ne_bytes(word);
+            assert!(matches!(
+                stream.pop().unwrap(),
+                Some(LocalRecord::Omitted(LocalOmission::Attributes))
+            ));
+            assert!(matches!(stream.pop().unwrap(), Some(LocalRecord::Entry(_))));
+            directory.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn malformed_refill_never_commits_buffered_state() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = RootHandle::open(temp.path()).unwrap();
+        let mut stream = root
+            .open_directory(Path::new(""))
+            .unwrap()
+            .stream()
+            .unwrap();
+        let mut word = [0; 8];
+        word[..4].copy_from_slice(&32u32.to_ne_bytes());
+        stream.buffer[0] = u64::from_ne_bytes(word); // first record fits, second is malformed
+        assert!(stream.accept_refill(2).is_err());
+        assert!(!stream.buffered());
+        assert!(!stream.ended());
+        assert!(stream.pop().unwrap().is_none());
+    }
+
+    #[test]
+    fn invalid_entry_timestamp_is_an_omission_not_a_directory_failure() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        for name in ["a", "b"] {
+            std::fs::write(temp.path().join(name), []).unwrap();
+        }
+        let root = RootHandle::open(temp.path()).unwrap();
+        let mut stream = root
+            .open_directory(Path::new(""))
+            .unwrap()
+            .stream()
+            .unwrap();
+        stream.refill().unwrap();
+        // Birth nanoseconds occupy bytes 52..60 (unaligned to the u64 buffer).
+        let invalid = 1_000_000_000u64.to_ne_bytes();
+        let mut left = stream.buffer[6].to_ne_bytes();
+        left[4..].copy_from_slice(&invalid[..4]);
+        let mut right = stream.buffer[7].to_ne_bytes();
+        right[..4].copy_from_slice(&invalid[4..]);
+        stream.buffer[6] = u64::from_ne_bytes(left);
+        stream.buffer[7] = u64::from_ne_bytes(right);
+        assert!(matches!(
+            stream.pop().unwrap(),
+            Some(LocalRecord::Omitted(LocalOmission::Unrepresentable))
+        ));
+        assert!(matches!(stream.pop().unwrap(), Some(LocalRecord::Entry(_))));
+    }
+
+    #[test]
     fn replacement_between_validate_and_stream_never_lists_replacement() {
-        replacement_checks(&std::env::current_dir().unwrap());
+        replacement_checks(&std::env::temp_dir().canonicalize().unwrap());
     }
 
     fn replacement_checks(parent: &Path) {
@@ -577,10 +698,17 @@ mod tests {
             struct Mounted(std::path::PathBuf);
             impl Drop for Mounted {
                 fn drop(&mut self) {
-                    let _ = std::process::Command::new("hdiutil")
+                    let detached = std::process::Command::new("hdiutil")
                         .arg("detach")
                         .arg(&self.0)
-                        .status();
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if !detached {
+                        let _ = std::process::Command::new("hdiutil")
+                            .args(["detach", "-force"])
+                            .arg(&self.0)
+                            .status();
+                    }
                 }
             }
             let mounted = Mounted(mount.clone());
@@ -591,7 +719,7 @@ mod tests {
 
     #[test]
     fn child_activity_preserves_identity_and_network_mounts_disable_hints() {
-        let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let root = RootHandle::open(&temp.path().canonicalize().unwrap()).unwrap();
         let dir = root.open_directory(Path::new("")).unwrap();
         std::fs::write(temp.path().join("new"), b"x").unwrap();
@@ -600,7 +728,9 @@ mod tests {
         assert!(is_local_mount(libc::MNT_LOCAL as u32));
         let mut stream = dir.stream().unwrap();
         assert!(stream.refill().unwrap() > 0);
-        let entry = stream.pop().unwrap().unwrap();
+        let LocalRecord::Entry(entry) = stream.pop().unwrap().unwrap() else {
+            panic!("entry");
+        };
         assert_eq!(entry.name, b"new");
         assert_eq!(entry.kind, Some(1));
         assert_eq!(entry.size, Some(1));
