@@ -156,7 +156,7 @@ test("a held data file reads like a Parquet footer, down to one Column Chunk", (
 
   // Row Groups → Row Group → Column Chunk, each with the trail above it.
   const groups = projected(target(fact(file, "Row Groups")).load);
-  expect(groups.kind).toBe("Row Groups");
+  expect(groups.kind).toBe("Row groups");
   const listing = table(groups);
   expect(listing.columns[0]?.level).toBe("rowGroup");
   const group = projected(target(listing.rows[0]?.[0]).load);
@@ -165,11 +165,19 @@ test("a held data file reads like a Parquet footer, down to one Column Chunk", (
   const chunks = table(group);
   expect(chunks.columns[0]?.level).toBe("columnChunk");
   const chunk = projected(target(chunks.rows[0]?.[0]).load);
-  expect(chunk.kind).toBe("Column Chunk");
+  expect(chunk.kind).toBe("Column chunk");
   expect(chunk.breadcrumbs.map((crumb) => crumb.label)).toEqual([
     file.title, "Row Groups", "Row Group #0", chunk.title,
   ]);
   expect(fact(chunk, "Statistics")).toEqual({ kind: "absent", reason: "Statistics are not captured" });
+  // The codec and each encoding draw Parquet's storage marks.
+  const codec = fact(chunk, "Codec");
+  expect(codec.kind === "text" ? codec.mark : undefined).toMatch(/^storage\.compression-codec\./);
+  const encodings = fact(chunk, "Encodings");
+  if (encodings.kind !== "list") throw new Error("The Column Chunk lists its encodings");
+  for (const item of encodings.items) {
+    expect(item.kind === "text" ? item.mark : undefined).toMatch(/^storage\.value-encoding\./);
+  }
 });
 
 test("recorded history and its raw windows reconstruct every tracked JSON commit", () => {

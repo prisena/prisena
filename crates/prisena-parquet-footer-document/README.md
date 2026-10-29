@@ -19,6 +19,10 @@ or funding authority. It never reaches a table provider or a format leaf.
 | Row Group | `RowGroup { row_group, offset }` | Rows, Column Chunks, Compressed | compressed per Column Chunk, ranked | the Row Group's declarations (Properties) | a window of its Column Chunks |
 | Column Chunk | `ColumnChunk { row_group, column }` | Values, Compressed | — | identity, codec, encodings and layout (Properties) | — |
 
+- **Kinds and marks.** Page kinds read as Parquet's do ("Row groups", "Row
+  group", "Column chunk"); titles, crumbs and card titles keep the capitals.
+  A codec and each encoding draw Parquet's storage marks
+  (`prisena_model::storage_mark`), each mark one more paid text request.
 - **Windows.** A window holds `WINDOW` (32) records. Page actions move
   between windows, back to the data file and up to the Row Group.
 - **Read counters.** Every page states its read's own counters in the

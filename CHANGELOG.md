@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Match held data files' footer pages to Parquet's (table-format alignment
+  S7c, part one). Their page kinds now read as Parquet's do ("Row groups",
+  "Row group", "Column chunk"), and each codec and encoding draws Parquet's
+  storage mark beside its name. Delta, Paimon, Hudi and Iceberg share these
+  pages.
+
 - Open every held data file's footer from where the file is listed, and come
   back (table-format alignment S7b). Delta's Files listing and each File page
   now open a held file's Parquet footer, and Paimon's Data files listing

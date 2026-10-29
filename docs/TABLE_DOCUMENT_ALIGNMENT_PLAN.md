@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)); S7b implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)); S7c1 implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -686,3 +686,16 @@ every new allocation paid as its plugin's rules require.
   - The Browser Mock recorder now follows the first two rows of each linking
     table column. Row order let a second link column crowd out the second
     row's page.
+- 2026-10-29: S7b merged as #897. S7c1 implemented: the footer leaf's kinds
+  and marks (D22).
+  - The leaf's page kinds follow Parquet's sentence case ("Row groups", "Row
+    group", "Column chunk"). Titles, crumbs and card titles keep the capitals
+    Parquet's own pages use.
+  - The Column Chunks table's codec cells, and a Column chunk page's codec
+    and encodings, draw Parquet's storage marks. Each mark is one more paid
+    text request: at most 32 more on a page (a Row Group's window of Column
+    Chunks; a Column chunk page adds at most 17), within the leaf's 512 (the
+    worst measured page took 346).
+  - Delta, Paimon and Hudi were re-recorded. Iceberg also uses the leaf, but
+    its recording holds no footer pages (the JSON metadata fixture), so it
+    needed none; its Worker tests cover the change.
