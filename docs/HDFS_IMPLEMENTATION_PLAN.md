@@ -105,6 +105,14 @@ Remote commitment retains actual debits without a refund entry. It assigns no
 transport shares and constructs no imported partition/source authority; runtime
 source installation remains refused.
 
+The internal SDK `range_storage` now supplies exact Vec-backed storage and a
+private Bytes-anchor registry using the actual original Task W/P. Its named
+channel keeps body-read/validation/seal/post-fence together; concrete mutable
+quarantines do not escape. It requires an opaque authenticated Host Format
+partition whose constructor remains absent, so no cross-process Host loan or
+application source is installed. Source drain, value/Arrow lifetime and actual
+Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

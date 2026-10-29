@@ -15,7 +15,8 @@ use prisena_format_worker_runtime::source_range::{
 /// One private already-paid quarantine. Implement only in the actual native
 /// resource adapter: backing, controller, output/error/Bytes-control ownership
 /// must be prepaid under original local AND aggregate accounts before allocate.
-/// No implementation is supplied by this candidate.
+/// `range_storage` provides concrete original-Task storage behind an opaque
+/// native Host partition import type whose production construction stays closed.
 pub trait RangeQuarantine: Send {
     /// A stable, exclusive, initialized extent of exactly the requested length.
     /// It remains hidden from result/Arrow consumers until `seal` succeeds.

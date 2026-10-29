@@ -76,6 +76,14 @@ Remote commitment retains actual debits without a refund entry. It assigns no
 transport shares and constructs no imported partition/source authority; runtime
 source installation remains refused.
 
+The internal SDK `range_storage` now supplies exact Vec-backed storage and a
+private Bytes-anchor registry using the actual original Task W/P. Its named
+channel keeps body-read/validation/seal/post-fence together; concrete mutable
+quarantines do not escape. It requires an opaque authenticated Host Format
+partition whose constructor remains absent, so no cross-process Host loan or
+application source is installed. Source drain, value/Arrow lifetime and actual
+Job zero stay separate; [the source record](research/hdfs-funded-range-storage-verification-20261029.md) owns limits and checks.
+
 ## Ownership and supported scope
 
 One Host-supervised HDFS Reader process uses a new explicit role of the same selected `prisena-default-worker` executable for one reading Job, exact source and Credential Generation. It imports only the admitted NN/DN service credentials and exact private access metadata, performs native `hdfs://` RPC/data transfer with the selected controlled pure Rust client/provider/server cohort, and owns the Job's initial/post-range/final NN observations, range quarantine, tasks/sockets/native owners and close/join. It assembles no Format Plugin, initializes no Query executor, owns no Session and serves no later Job. No warm pool, cross-Job socket/data/credential cache, silent restart or credential refresh is allowed.
