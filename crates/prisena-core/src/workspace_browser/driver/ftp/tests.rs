@@ -833,8 +833,8 @@ async fn a_fin_without_close_notify_is_never_completion() {
     // The control channel did report 226; it is still not completion.
     assert_eq!(run.facts.transfer.completion, Some(226));
     assert!(run.settlement.facts.enumeration.is_none());
-    // Entries from authenticated records remain observations.
-    assert_eq!(run.entries.len(), 2);
+    // The window whose end failed publishes nothing.
+    assert_eq!(run.entries.len(), 0);
     assert_released(&fixture, &run).await;
 }
 
@@ -1014,29 +1014,61 @@ async fn cancel_closes_data_then_abor_then_noop_and_never_reuses_the_connection(
     )
     .await;
     let epoch = fixture.driver.capability_epoch();
-    let run = drive(
-        &fixture,
-        preparation(1, b"/big", epoch, slice_limits()),
-        1024,
-        Some(1),
-    )
-    .await;
-    assert!(matches!(run.terminal, Terminal::Stopped));
+    let request = preparation(1, b"/big", epoch, slice_limits());
+    let stop = fixture.driver.new_stop_handle(request.id);
+    let prepared = fixture.driver.prepare(request, stop.clone()).await.unwrap();
+    let mut operation = fixture
+        .driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop.clone(),
+            fixture.authority.clone(),
+        )
+        .unwrap();
+    let diagnostics = operation.diagnostics();
+    assert!(matches!(
+        operation.next(demand(1024)).await,
+        DriverStep::Batch(_)
+    ));
+    stop.request_stop(StopReason::Cancelled);
+    assert!(matches!(
+        operation.next(demand(1024)).await,
+        DriverStep::Stopped
+    ));
+    // Before finish sends anything, the server already sees its data
+    // connection fail: the Driver closed it first.
+    assert!(fixture.server.wait_for("<data write failed>").await);
+    assert!(!fixture.server.commands().iter().any(|line| line == "ABOR"));
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    let run = Run {
+        entries: Vec::new(),
+        batches: 1,
+        terminal: Terminal::Stopped,
+        settlement,
+        facts: diagnostics.lock().unwrap().clone(),
+    };
     assert!(run.settlement.facts.enumeration.is_none());
     let cleanup = &run.facts.cleanup;
     assert_eq!(cleanup.control_phase, Some(ControlPhase::TransferOpen));
-    assert!(cleanup.data_closed_before_abort);
     assert_eq!(cleanup.abort.abort_replies, vec![426, 226]);
     assert_eq!(cleanup.abort.sentinel_replies, vec![200]);
     assert!(cleanup.abort.synced);
-    let log: Vec<String> = fixture
-        .server
-        .commands()
-        .into_iter()
+    let log = fixture.server.commands();
+    let data_failed = log
+        .iter()
+        .position(|line| line == "<data write failed>")
+        .unwrap();
+    let abor = log.iter().position(|line| line == "ABOR").unwrap();
+    assert!(data_failed < abor);
+    let commands: Vec<&String> = log[abor..]
+        .iter()
         .filter(|line| !line.starts_with('<'))
         .collect();
-    let abor = log.iter().position(|line| line == "ABOR").unwrap();
-    assert_eq!(log[abor + 1..], ["NOOP", "QUIT"]);
+    assert_eq!(commands, ["ABOR", "NOOP", "QUIT"]);
     assert_eq!(
         fixture.authority.state().cleanup_actions,
         vec![
@@ -1045,7 +1077,7 @@ async fn cancel_closes_data_then_abor_then_noop_and_never_reuses_the_connection(
             CleanupAction::CloseOwnedChannel,
         ]
     );
-    assert!(run.settlement.facts.cost.cleanup_calls >= 3);
+    assert_eq!(run.settlement.facts.cost.cleanup_calls, 3);
     assert_released(&fixture, &run).await;
     // Retired, not pooled: the next operation opens its own connection.
     let before = fixture.server.connections.load(AtomicOrdering::SeqCst);
@@ -1206,7 +1238,8 @@ async fn slice_entry_and_byte_limits_stop_and_settle_the_transfer() {
     let mut limits = slice_limits();
     limits.entries = 3_000;
     let run = drive(&fixture, preparation(1, b"/big", epoch, limits), 1024, None).await;
-    assert_eq!(run.entries.len(), 3_000);
+    // Two full windows; the window that met the limit publishes nothing.
+    assert_eq!(run.entries.len(), 2_048);
     assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::Limit));
     let Terminal::Failed(failure) = &run.terminal else {
         unreachable!()
@@ -1232,7 +1265,310 @@ async fn slice_entry_and_byte_limits_stop_and_settle_the_transfer() {
         panic!("not limited")
     };
     assert_eq!(failure.limiting_axis, Some(BrowserLimitReason::Bytes));
-    assert!(run.settlement.facts.cost.source_bytes < 64 * 1024 + 2 * 64 * 1024);
+    assert!(run.settlement.facts.cost.source_bytes <= 64 * 1024);
+}
+
+#[tokio::test]
+async fn reads_never_overrun_the_window_quote_or_the_slice_bytes() {
+    // The whole listing arrives at once, so one unbounded read would take
+    // far more than either quote.
+    let fixture = setup(
+        Script {
+            listing: large_listing(50_000),
+            ..Script::default()
+        },
+        Config {
+            limits: FtpProtocolLimits {
+                window_bytes: 4_096,
+                ..FtpProtocolLimits::prototype()
+            },
+            ..Config::default()
+        },
+    )
+    .await;
+    let epoch = fixture.driver.capability_epoch();
+    let mut limits = slice_limits();
+    limits.source_bytes = 10_000;
+    let run = drive(&fixture, preparation(1, b"/big", epoch, limits), 1024, None).await;
+    let Terminal::Failed(failure) = &run.terminal else {
+        panic!("not limited")
+    };
+    assert_eq!(failure.limiting_axis, Some(BrowserLimitReason::Bytes));
+    assert!(run.settlement.facts.cost.source_bytes <= 10_000);
+    assert!(run.facts.transfer.data_bytes <= 10_000);
+    let state = fixture.authority.state();
+    // Continuation windows read at most the window quote; the opening one
+    // also carries the EPSV and 150 replies.
+    assert!(state.outcomes[1].cost.source_bytes <= 4_096 + 256);
+    for outcome in &state.outcomes[2..] {
+        assert!(outcome.cost.source_bytes <= 4_096, "{:?}", outcome.cost);
+    }
+    // Discarded read-ahead is charged once, not per window.
+    assert!(run.settlement.facts.cost.read_ahead <= 4_096);
+}
+
+fn enumerations(fixture: &Fixture) -> usize {
+    fixture
+        .authority
+        .state()
+        .actions
+        .iter()
+        .filter(|action| **action == AccessAction::Enumerate)
+        .count()
+}
+
+async fn begin_listing(fixture: &Fixture, limits: SliceLimits) -> (FtpOperation, FtpStop) {
+    let epoch = fixture.driver.capability_epoch();
+    let request = preparation(1, b"/big", epoch, limits);
+    let stop = fixture.driver.new_stop_handle(request.id);
+    let prepared = fixture.driver.prepare(request, stop.clone()).await.unwrap();
+    let operation = fixture
+        .driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop.clone(),
+            fixture.authority.clone(),
+        )
+        .unwrap();
+    (operation, stop)
+}
+
+#[tokio::test]
+async fn a_stop_publishes_nothing_already_buffered_and_mints_no_ticket() {
+    // A fast server writes all 5,000 lines at once: after the first small
+    // batch, thousands of complete lines already sit in the buffer.
+    let fixture = setup(
+        Script {
+            listing: large_listing(5_000),
+            ..Script::default()
+        },
+        Config::default(),
+    )
+    .await;
+    let (mut operation, stop) = begin_listing(&fixture, slice_limits()).await;
+    let DriverStep::Batch(first) = operation.next(demand(10)).await else {
+        panic!("no first batch")
+    };
+    assert_eq!(first.entries.len(), 10);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let tickets = enumerations(&fixture);
+    stop.request_stop(StopReason::Cancelled);
+    for _ in 0..3 {
+        assert!(matches!(
+            operation.next(demand(10)).await,
+            DriverStep::Stopped
+        ));
+    }
+    assert_eq!(enumerations(&fixture), tickets);
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert!(settlement.facts.enumeration.is_none());
+}
+
+#[tokio::test]
+async fn an_expired_slice_publishes_nothing_already_buffered_and_mints_no_ticket() {
+    let fixture = setup(
+        Script {
+            listing: large_listing(5_000),
+            ..Script::default()
+        },
+        Config::default(),
+    )
+    .await;
+    let mut limits = slice_limits();
+    limits.wall = Duration::from_millis(600);
+    let (mut operation, _stop) = begin_listing(&fixture, limits).await;
+    assert!(matches!(
+        operation.next(demand(10)).await,
+        DriverStep::Batch(_)
+    ));
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let tickets = enumerations(&fixture);
+    for _ in 0..3 {
+        let DriverStep::Failed(failure) = operation.next(demand(10)).await else {
+            panic!("a batch followed the Slice wall")
+        };
+        assert_eq!(failure.code, BrowserErrorCode::OperationExpired);
+        assert_eq!(failure.limiting_axis, Some(BrowserLimitReason::Deadline));
+    }
+    assert_eq!(enumerations(&fixture), tickets);
+    let settlement = operation
+        .finish(FinishReason::Failed(BrowserFailure {
+            code: BrowserErrorCode::OperationExpired,
+            limiting_axis: Some(BrowserLimitReason::Deadline),
+        }))
+        .await
+        .settlement;
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+}
+
+#[tokio::test]
+async fn an_unusable_demand_is_refused_before_any_sign_in() {
+    let fixture = setup(Script::default(), Config::default()).await;
+    let (mut operation, _stop) = begin_listing(&fixture, slice_limits()).await;
+    for demand in [
+        demand(0),
+        BatchDemand {
+            retained_bytes: 0,
+            ..demand(10)
+        },
+    ] {
+        let DriverStep::Failed(failure) = operation.next(demand).await else {
+            panic!("an unusable demand was served")
+        };
+        assert_eq!(failure.code, BrowserErrorCode::Limit);
+        assert_eq!(
+            failure.limiting_axis,
+            Some(BrowserLimitReason::ResidentCapacity)
+        );
+    }
+    let settlement = operation.finish(FinishReason::End).await.settlement;
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(fixture.server.connections.load(AtomicOrdering::SeqCst), 0);
+    assert!(fixture.authority.state().actions.is_empty());
+}
+
+fn loopback_resolver(_: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))])
+}
+
+fn slow_resolver(host: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    std::thread::sleep(Duration::from_millis(1_500));
+    loopback_resolver(host, port)
+}
+
+fn named_fixture(server: FakeServer, resolve: ResolveFn) -> Fixture {
+    let clock: Arc<dyn TickClock> = Arc::new(InstantClock::new());
+    let mut endpoint =
+        FtpsEndpoint::new("ftps.resolver.test", server.addr.port(), FtpsMode::Explicit).unwrap();
+    endpoint.tls_name = ServerName::try_from("localhost").unwrap().to_owned();
+    let driver = FtpDriver::new(
+        FtpDriverConfig {
+            endpoint,
+            trust: FtpsTrust::Roots(vec![server.pki.ca.clone()]),
+            binding: binding(),
+            capability_epoch: CapabilityEpoch(1),
+            limits: FtpProtocolLimits::prototype(),
+            passive: PassivePolicy::EpsvThenPasv,
+            max_operations: 2,
+            tls: TlsProfile::default(),
+        },
+        StaticCredentials::new(PASSWORD),
+        Arc::clone(&clock),
+    )
+    .unwrap()
+    .with_resolver(resolve);
+    let authority = TestAuthority::new(Arc::clone(&clock));
+    Fixture {
+        max_operations: 2,
+        server,
+        driver,
+        authority,
+        clock,
+    }
+}
+
+#[tokio::test]
+async fn a_host_name_resolves_on_an_owned_task_before_connecting() {
+    let server = fake_server::start(Script::default()).await;
+    let fixture = named_fixture(server, loopback_resolver);
+    let run = list(&fixture, 1).await;
+    assert!(
+        matches!(run.terminal, Terminal::End(_)),
+        "{:?}",
+        run.facts.failure
+    );
+    assert!(!run.facts.cleanup.resolver_quarantined);
+    assert_released(&fixture, &run).await;
+}
+
+#[tokio::test]
+async fn an_unfinished_resolution_is_quarantined_with_its_permit() {
+    let server = fake_server::start(Script::default()).await;
+    let fixture = named_fixture(server, slow_resolver);
+    let epoch = fixture.driver.capability_epoch();
+    let mut request = preparation(1, b"/dir", epoch, slice_limits());
+    request.limits.wall = Duration::from_millis(300);
+    request.cleanup.grace = Duration::from_millis(100);
+    let stop = fixture.driver.new_stop_handle(request.id);
+    let prepared = fixture.driver.prepare(request, stop.clone()).await.unwrap();
+    let mut operation = fixture
+        .driver
+        .begin(
+            prepared.into_operation().unwrap(),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            stop.clone(),
+            fixture.authority.clone(),
+        )
+        .unwrap();
+    let diagnostics = operation.diagnostics();
+    let stopper = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop.request_stop(StopReason::Cancelled);
+    };
+    let (step, ()) = tokio::join!(operation.next(demand(10)), stopper);
+    assert!(matches!(step, DriverStep::Stopped));
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+    assert_eq!(settlement.facts.live.tasks, 1);
+    assert_eq!(settlement.facts.live.permits, 1);
+    assert!(diagnostics.lock().unwrap().cleanup.resolver_quarantined);
+    let remaining = settlement.remaining.expect("quarantined owner");
+    // The permit stays paid while the resolver runs.
+    assert_eq!(fixture.driver.shared.permits.available_permits(), 1);
+    let mut exited = false;
+    for _ in 0..300 {
+        if remaining.live_resources().tasks == 0 {
+            exited = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(exited, "the resolver task never exited");
+    assert_eq!(remaining.live_resources().permits, 1);
+    drop(remaining);
+    assert_eq!(fixture.driver.shared.permits.available_permits(), 2);
+    assert_eq!(fixture.server.connections.load(AtomicOrdering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn cleanup_spends_no_more_calls_or_bytes_than_its_allowance() {
+    for (calls, bytes) in [(1, 64 * 1024), (8, 10)] {
+        let fixture = setup(
+            Script {
+                listing: large_listing(200_000),
+                slow: true,
+                ..Script::default()
+            },
+            Config::default(),
+        )
+        .await;
+        let epoch = fixture.driver.capability_epoch();
+        let mut request = preparation(1, b"/big", epoch, slice_limits());
+        request.cleanup.calls = calls;
+        request.cleanup.bytes = bytes;
+        let run = drive(&fixture, request, 1024, Some(1)).await;
+        assert!(matches!(run.terminal, Terminal::Stopped));
+        let cost = run.settlement.facts.cost;
+        assert!(cost.cleanup_calls <= calls, "{cost:?}");
+        assert!(cost.cleanup_bytes <= bytes, "{cost:?}");
+        assert!(run.facts.cleanup.abort.abort_sent);
+        assert!(!run.facts.cleanup.abort.synced);
+        assert!(run.facts.cleanup.retired_without_quit);
+        let log = fixture.server.commands();
+        assert!(!log.iter().any(|line| line == "QUIT"));
+        if calls == 1 {
+            assert!(!log.iter().any(|line| line == "NOOP"));
+        }
+        assert_released(&fixture, &run).await;
+    }
 }
 
 #[tokio::test]
@@ -1422,7 +1758,6 @@ async fn a_server_without_mlsd_is_not_qualified_with_a_stated_reason() {
     assert_eq!(run.entries.len(), 0);
     let finding = fixture.driver.qualification_finding().unwrap();
     assert_eq!(finding, FtpQualificationFinding::MachineListingUnavailable);
-    assert!(finding.message().contains("MLSD"));
     let after = fixture.driver.source_traits(&directory).unwrap();
     assert_ne!(after.epoch, before.epoch);
     assert_eq!(
@@ -1792,18 +2127,39 @@ async fn passwords_never_reach_debug_output_failures_or_facts() {
     for text in &rendered {
         assert!(!text.contains(password), "{text}");
     }
-    // Failures carry codes and steps only.
+    // A refused password: it was sent, and failures still carry only
+    // codes and steps.
     let failing = setup(
         Script {
-            auth_reply: b"530 Must log in\r\n",
+            pass_reply: b"530 Login incorrect.\r\n",
             ..Script::default()
         },
         Config::default(),
     )
     .await;
     let run = list(&failing, 1).await;
-    let text = format!("{:?} {:?}", run.facts.failure, run.terminal.failure());
-    assert!(!text.contains(password));
+    assert!(
+        failing
+            .server
+            .commands()
+            .contains(&"PASS <expected>".to_string())
+    );
+    assert!(run.facts.establish.password_sent);
+    assert_eq!(run.terminal.failure(), Some(BrowserErrorCode::Unauthorized));
+    assert_eq!(
+        run.facts.failure.unwrap().detail,
+        FtpDetail::Reply {
+            step: FtpStep::Pass,
+            code: 530
+        }
+    );
+    for text in [
+        format!("{:?}", run.facts),
+        format!("{:?}", run.settlement.facts),
+        format!("{:?}", run.terminal.failure()),
+    ] {
+        assert!(!text.contains(password), "{text}");
+    }
 }
 
 #[tokio::test]

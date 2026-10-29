@@ -618,13 +618,16 @@ grants no FTP network, credential, browsing or reading authority today.
   before allocation. Credential command buffers are zeroized; Debug output
   and failure details carry only steps, reply codes and I/O kinds.
 - Cancellation closes the data connection before ABOR, settles replies with
-  a NOOP sentinel under a separate cleanup allowance and retires the control
-  connection. No connection is pooled or reused across operations.
+  a NOOP sentinel within a separate cleanup allowance (commands and reply
+  bytes per ticket and in total) and retires the control connection. No
+  connection is pooled or reused across operations, and nothing is published
+  after a stop or the Slice wall.
 
 Known limits: vault-static material and copies inside rustls or the kernel
 are not erased on demand; the server binary is not attested; a malicious
 server can still omit entries or report a false 226, which the basis states
-as server-reported; host names resolve through the blocking system resolver.
+as server-reported; host names resolve through the uninterruptible system
+resolver, whose unfinished task stays quarantined with its connection permit.
 The container harness is protocol-library evidence for vsftpd, Pure-FTPd and
 ProFTPD only. Native acceptance, the trust UI and its change notices are WP11b
 release gates.

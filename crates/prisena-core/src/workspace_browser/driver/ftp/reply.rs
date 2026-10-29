@@ -3,7 +3,9 @@
 //! The reader owns one fixed buffer. A line is bounded before it is copied
 //! out, a multi-line reply is bounded by line count and total bytes before
 //! its text grows, and the buffered remainder stays visible so the `AUTH TLS`
-//! upgrade can refuse plaintext bytes that arrived after the 234 reply.
+//! upgrade can refuse plaintext bytes that arrived after the 234 reply. A
+//! caller's byte budget caps every socket read, so a Slice or cleanup byte
+//! allowance is never overrun by a reply.
 
 use std::fmt;
 use std::io;
@@ -45,6 +47,8 @@ pub(crate) enum ReplyError {
     /// The peer closed the control connection before a complete reply.
     Eof,
     Bound(ReplyBound),
+    /// The caller's byte budget ran out before a complete reply.
+    Budget,
 }
 
 pub(crate) struct ReplyReader {
@@ -72,12 +76,14 @@ impl ReplyReader {
 
     /// Appends the next line (without CR LF) to `out`, refusing it before the
     /// copy when it exceeds `max_line` or would exceed `max_total` in `out`.
+    /// Socket reads never exceed `budget`, which is debited by every read.
     async fn read_line<R: AsyncRead + Unpin>(
         &mut self,
         io: &mut R,
         max_line: usize,
         max_total: usize,
         out: &mut Vec<u8>,
+        budget: &mut u64,
     ) -> Result<(), ReplyError> {
         loop {
             if let Some(offset) = self.buf[self.start..self.end]
@@ -107,8 +113,13 @@ impl ReplyReader {
                 self.end -= self.start;
                 self.start = 0;
             }
+            if *budget == 0 {
+                return Err(ReplyError::Budget);
+            }
+            let room =
+                (self.buf.len() - self.end).min(usize::try_from(*budget).unwrap_or(usize::MAX));
             let read = io
-                .read(&mut self.buf[self.end..])
+                .read(&mut self.buf[self.end..self.end + room])
                 .await
                 .map_err(ReplyError::Io)?;
             if read == 0 {
@@ -116,6 +127,7 @@ impl ReplyReader {
             }
             self.end += read;
             self.bytes_read += read as u64;
+            *budget -= read as u64;
         }
     }
 
@@ -124,10 +136,22 @@ impl ReplyReader {
         io: &mut R,
         limits: &FtpProtocolLimits,
     ) -> Result<Reply, ReplyError> {
+        let mut unbounded = u64::MAX;
+        self.read_reply_within(io, limits, &mut unbounded).await
+    }
+
+    /// One reply whose socket reads together stay within `budget`.
+    pub(crate) async fn read_reply_within<R: AsyncRead + Unpin>(
+        &mut self,
+        io: &mut R,
+        limits: &FtpProtocolLimits,
+        budget: &mut u64,
+    ) -> Result<Reply, ReplyError> {
         let max_line = limits.reply_line_bytes;
         let max_total = limits.reply_total_bytes;
         let mut text = Vec::with_capacity(max_line.min(256));
-        self.read_line(io, max_line, max_total, &mut text).await?;
+        self.read_line(io, max_line, max_total, &mut text, budget)
+            .await?;
         let code = parse_code(&text).ok_or(ReplyError::Bound(ReplyBound::Malformed))?;
         let multi = text.get(3) == Some(&b'-');
         if text.len() > 3 && !multi && text[3] != b' ' {
@@ -144,7 +168,8 @@ impl ReplyReader {
                 }
                 text.push(b'\n');
                 let line_start = text.len();
-                self.read_line(io, max_line, max_total, &mut text).await?;
+                self.read_line(io, max_line, max_total, &mut text, budget)
+                    .await?;
                 lines += 1;
                 let line = &text[line_start..];
                 if parse_code(line) == Some(code) && (line.len() == 3 || line.get(3) == Some(&b' '))
@@ -267,6 +292,29 @@ mod tests {
             let replies = read_all(input, &limits).await;
             assert_eq!(replies[0].as_ref().unwrap_err(), "Bound(Malformed)");
         }
+    }
+
+    #[tokio::test]
+    async fn a_byte_budget_caps_every_socket_read() {
+        let limits = FtpProtocolLimits::prototype();
+        let input = b"226-first line of a long reply\r\n226 done\r\n";
+        let mut reader = ReplyReader::new(&limits);
+        let mut io = &input[..];
+        let mut budget = 10;
+        let error = reader
+            .read_reply_within(&mut io, &limits, &mut budget)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ReplyError::Budget));
+        assert_eq!((reader.bytes_read, budget), (10, 0));
+        let mut reader = ReplyReader::new(&limits);
+        let mut io = &input[..];
+        let mut budget = input.len() as u64;
+        let reply = reader
+            .read_reply_within(&mut io, &limits, &mut budget)
+            .await
+            .unwrap();
+        assert_eq!((reply.code, budget), (226, 0));
     }
 
     #[test]

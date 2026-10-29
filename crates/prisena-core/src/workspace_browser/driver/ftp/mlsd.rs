@@ -92,9 +92,14 @@ impl LineSplitter {
         }
     }
 
-    /// Reads more bytes. `Ok(0)` is the transport's end of stream; on TLS it
-    /// is returned only after `close_notify`.
-    pub(crate) async fn fill<R: AsyncRead + Unpin>(&mut self, io: &mut R) -> io::Result<usize> {
+    /// Reads at most `max` (at least one) more bytes, so a window or Slice
+    /// byte quote is never overrun by one read. `Ok(0)` is the transport's
+    /// end of stream; on TLS it is returned only after `close_notify`.
+    pub(crate) async fn fill<R: AsyncRead + Unpin>(
+        &mut self,
+        io: &mut R,
+        max: usize,
+    ) -> io::Result<usize> {
         if self.start > 0 && (self.start == self.end || self.end == self.buf.len()) {
             self.buf.copy_within(self.start..self.end, 0);
             self.end -= self.start;
@@ -106,7 +111,8 @@ impl LineSplitter {
             self.end = 0;
             self.discarding = true;
         }
-        let read = io.read(&mut self.buf[self.end..]).await?;
+        let room = (self.buf.len() - self.end).min(max.max(1));
+        let read = io.read(&mut self.buf[self.end..self.end + room]).await?;
         self.end += read;
         self.bytes_read += read as u64;
         Ok(read)
@@ -444,7 +450,7 @@ mod tests {
                         }
                     }
                 }
-                if splitter.fill(&mut io).await.unwrap() == 0 {
+                if splitter.fill(&mut io, usize::MAX).await.unwrap() == 0 {
                     break;
                 }
             }
@@ -556,6 +562,24 @@ type=file; tail-without-crlf";
         assert_eq!(counters.oversized_lines, 1);
         let names: Vec<&[u8]> = entries.iter().map(name).collect();
         assert_eq!(names, vec![&b"ok-1"[..], &b"ok-2"[..]]);
+    }
+
+    #[test]
+    fn a_fill_never_reads_beyond_its_quote() {
+        let limits = FtpProtocolLimits::prototype();
+        let mut splitter = LineSplitter::new(&limits);
+        let input = vec![b'x'; 10_000];
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut io = input.as_slice();
+            assert_eq!(splitter.fill(&mut io, 7).await.unwrap(), 7);
+            assert_eq!(splitter.fill(&mut io, 4_096).await.unwrap(), 4_096);
+            // A zero quote still makes progress instead of looking like EOF.
+            assert_eq!(splitter.fill(&mut io, 0).await.unwrap(), 1);
+        });
+        assert_eq!(splitter.bytes_read, 4_104);
     }
 
     #[test]

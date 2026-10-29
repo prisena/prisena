@@ -25,7 +25,26 @@ use super::reply::{Reply, ReplyError, ReplyReader};
 use super::stop::Guard;
 use super::tls::TlsFacts;
 use super::{FtpCredentials, FtpsEndpoint, FtpsMode, PassivePolicy};
-use crate::workspace_browser::wire::BrowserErrorCode;
+use crate::workspace_browser::wire::{BrowserErrorCode, BrowserLimitReason};
+
+/// What one cleanup ticket may still spend: commands to send and reply bytes
+/// to read (the lesser of the Slice's remaining cleanup allowance and the
+/// ticket's own).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CleanupBudget {
+    pub calls: u64,
+    pub bytes: u64,
+}
+
+impl CleanupBudget {
+    pub(crate) fn spend_call(&mut self) -> bool {
+        if self.calls == 0 {
+            return false;
+        }
+        self.calls -= 1;
+        true
+    }
+}
 
 /// What establishing a control connection actually did, kept on failure
 /// too, so cost and the "no credentials before TLS" evidence stay exact.
@@ -82,6 +101,9 @@ pub(crate) struct ControlSession {
     limits: FtpProtocolLimits,
     pub(crate) facts: ControlFacts,
     reported_bytes: u64,
+    /// Bytes later reads may still take: the Slice's remaining source bytes
+    /// while the operation runs, then the cleanup allowance.
+    read_budget: u64,
 }
 
 fn check_argument(bytes: &[u8]) -> bool {
@@ -115,6 +137,7 @@ fn reply_failure(step: FtpStep, error: ReplyError) -> FtpError {
             FtpDetail::ControlClosed(step),
         ),
         ReplyError::Bound(bound) => FtpError::protocol(FtpDetail::ReplyBound { step, bound }),
+        ReplyError::Budget => FtpError::limit(BrowserLimitReason::Bytes),
     }
 }
 
@@ -124,21 +147,31 @@ async fn read_reply<R: AsyncRead + Unpin>(
     limits: &FtpProtocolLimits,
     guard: &Guard<'_>,
     step: FtpStep,
+    budget: &mut u64,
 ) -> Result<Reply, FtpError> {
     guard
-        .run(step, limits.reply_timeout, reader.read_reply(io, limits))
+        .run(
+            step,
+            limits.reply_timeout,
+            reader.read_reply_within(io, limits, budget),
+        )
         .await?
         .map_err(|error| reply_failure(step, error))
 }
 
 impl ControlSession {
-    /// TCP, TLS (explicit `AUTH TLS` or implicit), `PBSZ 0`, `PROT P`, then
-    /// `USER`/`PASS`. Credentials are consumed and zeroized on return.
+    /// TCP to the already resolved `addresses`, TLS (explicit `AUTH TLS` or
+    /// implicit), `PBSZ 0`, `PROT P`, then `USER`/`PASS`; every reply read
+    /// stays within `read_budget`. Credentials are consumed and zeroized on
+    /// return.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn establish(
         endpoint: &FtpsEndpoint,
+        addresses: &[SocketAddr],
         config: Arc<ClientConfig>,
         credentials: FtpCredentials,
         limits: &FtpProtocolLimits,
+        read_budget: u64,
         guard: &Guard<'_>,
         record: &mut EstablishRecord,
     ) -> Result<Self, FtpError> {
@@ -148,11 +181,12 @@ impl ControlSession {
                 FtpDetail::CredentialNotRepresentable,
             ));
         }
+        let mut budget = read_budget;
         let tcp = guard
             .run(
                 FtpStep::Connect,
                 limits.connect_timeout,
-                TcpStream::connect((endpoint.host.as_str(), endpoint.port)),
+                TcpStream::connect(addresses),
             )
             .await?
             .map_err(|error| FtpError::io(FtpStep::Connect, &error))?;
@@ -167,8 +201,15 @@ impl ControlSession {
             FtpsMode::Explicit => {
                 let mut tcp = tcp;
                 let mut plain = ReplyReader::new(limits);
-                let greeting =
-                    read_reply(&mut plain, &mut tcp, limits, guard, FtpStep::Greeting).await;
+                let greeting = read_reply(
+                    &mut plain,
+                    &mut tcp,
+                    limits,
+                    guard,
+                    FtpStep::Greeting,
+                    &mut budget,
+                )
+                .await;
                 record.source_bytes += plain.bytes_read;
                 let greeting = greeting?;
                 facts.greeting = Some(greeting.code);
@@ -178,7 +219,15 @@ impl ControlSession {
                 write_line(&mut tcp, b"AUTH TLS", limits, guard, FtpStep::AuthTls).await?;
                 record.commands += 1;
                 let before = plain.bytes_read;
-                let auth = read_reply(&mut plain, &mut tcp, limits, guard, FtpStep::AuthTls).await;
+                let auth = read_reply(
+                    &mut plain,
+                    &mut tcp,
+                    limits,
+                    guard,
+                    FtpStep::AuthTls,
+                    &mut budget,
+                )
+                .await;
                 record.source_bytes += plain.bytes_read - before;
                 let auth = auth?;
                 facts.auth_tls = Some(auth.code);
@@ -209,8 +258,15 @@ impl ControlSession {
                     .await?
                     .map_err(|error| tls_failure(FtpStep::ControlTls, &error))?;
                 let mut reader = ReplyReader::new(limits);
-                let greeting =
-                    read_reply(&mut reader, &mut tls, limits, guard, FtpStep::Greeting).await;
+                let greeting = read_reply(
+                    &mut reader,
+                    &mut tls,
+                    limits,
+                    guard,
+                    FtpStep::Greeting,
+                    &mut budget,
+                )
+                .await;
                 record.source_bytes += reader.bytes_read;
                 let greeting = greeting?;
                 facts.greeting = Some(greeting.code);
@@ -232,6 +288,7 @@ impl ControlSession {
             limits: limits.clone(),
             facts,
             reported_bytes,
+            read_budget: budget,
         };
         let result = session.login(credentials, guard, record).await;
         record.source_bytes += session.take_source_bytes();
@@ -279,6 +336,14 @@ impl ControlSession {
         Ok(())
     }
 
+    pub(crate) fn set_read_budget(&mut self, budget: u64) {
+        self.read_budget = budget;
+    }
+
+    pub(crate) fn read_budget(&self) -> u64 {
+        self.read_budget
+    }
+
     /// Bytes read from the peer since the previous call.
     pub(crate) fn take_source_bytes(&mut self) -> u64 {
         let delta = self.reader.bytes_read - self.reported_bytes;
@@ -316,7 +381,15 @@ impl ControlSession {
         guard: &Guard<'_>,
         step: FtpStep,
     ) -> Result<Reply, FtpError> {
-        read_reply(&mut self.reader, &mut self.io, &self.limits, guard, step).await
+        read_reply(
+            &mut self.reader,
+            &mut self.io,
+            &self.limits,
+            guard,
+            step,
+            &mut self.read_budget,
+        )
+        .await
     }
 
     pub(crate) async fn command(
@@ -414,12 +487,23 @@ impl ControlSession {
         Ok((address, facts))
     }
 
-    /// QUIT, its reply, then our TLS `close_notify`; all bounded by `guard`.
-    /// Returns the reply code and the bytes read for it.
-    pub(crate) async fn quit(mut self, guard: &Guard<'_>) -> (Option<u16>, u64) {
-        let code = match self.command(b"QUIT", guard, FtpStep::Quit).await {
-            Ok(reply) => Some(reply.code),
-            Err(_) => None,
+    /// QUIT, its reply, then our TLS `close_notify`; bounded by `guard` and
+    /// the cleanup `budget`. Returns the reply code and the bytes read for it.
+    pub(crate) async fn quit(
+        mut self,
+        guard: &Guard<'_>,
+        budget: &mut CleanupBudget,
+    ) -> (Option<u16>, u64) {
+        let code = if budget.spend_call() {
+            self.read_budget = budget.bytes;
+            let code = match self.command(b"QUIT", guard, FtpStep::Quit).await {
+                Ok(reply) => Some(reply.code),
+                Err(_) => None,
+            };
+            budget.bytes = self.read_budget;
+            code
+        } else {
+            None
         };
         let bytes = self.take_source_bytes();
         let _ = guard

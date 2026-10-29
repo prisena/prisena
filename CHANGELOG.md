@@ -12,8 +12,11 @@ interfaces are still experimental.
   leaf-pin trust, control-peer data addresses, MLSD-only listings with raw
   names, completion only on TLS `close_notify` plus 226/250, ServerReported or
   KnownTruncated bases, and ABOR/NOOP settlement with retired connections.
-  Servers without MLSD are NotQualified with a stated reason. The container
-  harness now drives this Driver; nothing is installed in the application.
+  Servers without MLSD are NotQualified with a bounded reason code. Stop and
+  the Slice wall gate every dispatch and publication, reads stay within
+  window, Slice and cleanup quotes, and an unfinished host-name resolution is
+  quarantined with its permit. The container harness now drives this Driver;
+  nothing is installed in the application.
 
 - Add the Storage Browser deterministic observation simulator for WP1, compiled
   only in test builds: a virtual Tick clock, a hand-written seeded PRNG that

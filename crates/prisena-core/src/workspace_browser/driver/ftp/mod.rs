@@ -45,6 +45,8 @@ mod tests;
 
 use std::fmt;
 use std::future::Future;
+use std::io;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -200,8 +202,9 @@ impl RetainedOwnership for FtpReservation {
 /// FTP has no cross-operation continuation: a new Slice lists again.
 pub(crate) enum FtpContinuation {}
 
-/// Why this endpoint is not browsable under the v1 FTPS policy. The
-/// message is the sanitized user-visible reason.
+/// Why this endpoint is not browsable under the v1 FTPS policy: a bounded
+/// reason code, not display text. User-facing copy for it belongs to WP11b's
+/// i18n catalog, once the contract can carry a reason code.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FtpQualificationFinding {
     /// FEAT lacks MLST, or MLSD is not implemented; LIST is never parsed.
@@ -212,23 +215,13 @@ pub(crate) enum FtpQualificationFinding {
     DataProtectionRefused,
 }
 
-impl FtpQualificationFinding {
-    pub(crate) fn message(self) -> &'static str {
-        match self {
-            Self::MachineListingUnavailable => {
-                "This FTP server does not provide MLSD machine-readable listings. Prisena \
-                 browses FTPS only through MLSD and does not fall back to LIST."
-            }
-            Self::TlsRefused => {
-                "This FTP server refused TLS (AUTH TLS). Prisena sends FTP credentials only \
-                 over verified TLS and never falls back to plaintext."
-            }
-            Self::DataProtectionRefused => {
-                "This FTP server refused protected data connections (PBSZ/PROT P), which \
-                 Prisena requires before signing in."
-            }
-        }
-    }
+/// Resolves a configured host name off the async runtime. The system
+/// resolver cannot be interrupted, so an operation owns its task and
+/// quarantines it, with its connection permit, until it actually exits.
+pub(crate) type ResolveFn = fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
+
+fn system_resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    Ok((host, port).to_socket_addrs()?.collect())
 }
 
 #[derive(Debug)]
@@ -269,6 +262,7 @@ pub(crate) struct Shared {
     permits: Arc<Semaphore>,
     capability: Mutex<CapabilityState>,
     incarnations: AtomicU64,
+    resolve: ResolveFn,
 }
 
 impl Shared {
@@ -320,9 +314,19 @@ impl<C: FtpCredentialSource> FtpDriver<C> {
                     finding: None,
                 }),
                 incarnations: AtomicU64::new(0),
+                resolve: system_resolve,
             }),
             credentials,
         })
+    }
+
+    /// Test seam: replaces the system resolver before any operation exists.
+    #[cfg(test)]
+    pub(crate) fn with_resolver(mut self, resolve: ResolveFn) -> Self {
+        if let Some(shared) = Arc::get_mut(&mut self.shared) {
+            shared.resolve = resolve;
+        }
+        self
     }
 
     pub(crate) fn qualification_finding(&self) -> Option<FtpQualificationFinding> {

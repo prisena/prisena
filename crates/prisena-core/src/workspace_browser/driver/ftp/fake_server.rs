@@ -31,6 +31,7 @@ pub(crate) struct Script {
     /// Sent in the same write as the AUTH reply (response injection).
     pub inject_after_auth: &'static [u8],
     pub prot_reply: &'static [u8],
+    pub pass_reply: &'static [u8],
     pub password: &'static [u8],
     pub feat_reply: Vec<u8>,
     /// Replaces the MLSD preliminary reply; no data connection is used.
@@ -59,6 +60,7 @@ impl Default for Script {
             auth_reply: b"234 AUTH TLS ok\r\n",
             inject_after_auth: b"",
             prot_reply: b"200 PROT P ok\r\n",
+            pass_reply: b"230 logged in\r\n",
             password: PASSWORD,
             feat_reply: b"211-Features:\r\n EPSV\r\n MLST type*;size*;modify*;unique*;\r\n PBSZ\r\n PROT\r\n211 End\r\n"
                 .to_vec(),
@@ -94,6 +96,17 @@ impl FakeServer {
         self.commands()
             .iter()
             .any(|line| line.starts_with("USER") || line.starts_with("PASS"))
+    }
+
+    /// Waits (bounded) until the log holds `line`.
+    pub(crate) async fn wait_for(&self, line: &str) -> bool {
+        for _ in 0..200 {
+            if self.commands().iter().any(|logged| logged == line) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
     }
 
     /// Waits (bounded) until no control session is open.
@@ -260,7 +273,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
             "PBSZ" => out.write_all(b"200 PBSZ=0\r\n").await?,
             "PROT" => out.write_all(script.prot_reply).await?,
             "USER" => out.write_all(b"331 password please\r\n").await?,
-            "PASS" => out.write_all(b"230 logged in\r\n").await?,
+            "PASS" => out.write_all(script.pass_reply).await?,
             "FEAT" => out.write_all(&script.feat_reply).await?,
             "NOOP" => out.write_all(b"200 NOOP ok\r\n").await?,
             "QUIT" => {

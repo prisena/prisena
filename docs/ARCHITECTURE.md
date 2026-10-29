@@ -1708,8 +1708,10 @@ records, Browser wiring and native acceptance are WP11b.
   TLS control connection, sends `PBSZ 0`/`PROT P` before `USER`/`PASS`, and is
   never reused: the permit returns only after both sockets close.
 - **Listing.** A FEAT reply without MLST, or MLSD answered with
-  500/502/504, makes the endpoint NotQualified with a stated reason and a new
-  capability epoch; LIST is never parsed. EPSV comes first, PASV only
+  500/502/504, makes the endpoint NotQualified with a bounded reason code
+  (user-facing copy awaits WP11b's i18n) and a new capability epoch; LIST is
+  never parsed. A configured host name resolves on a blocking task the
+  operation owns. EPSV comes first, PASV only
   when EPSV is not implemented, and the data connection always dials the
   control peer. Data TLS resumes the control session through a per-operation
   cache, runs concurrently with the wait for 150, and streams MLSD through
@@ -1718,6 +1720,10 @@ records, Browser wiring and native acceptance are WP11b.
 - **Evidence.** Each published batch is its own dispatch window, admitted
   and completed with the authority before more of the stream is read; only
   the opening window reports the MLSD request and data-connection attempt.
+  Stop and the Slice wall are checked before each dispatch, before buffered
+  lines are parsed and before publication; a failed window publishes
+  nothing. Data reads are capped by the remaining window quote and Slice
+  source bytes, control reads by the remaining Slice bytes.
   End requires the data connection's TLS `close_notify` plus a 226/250
   reply and is ServerReported (mirror semantics) or KnownTruncated (Pure-FTPd
   notice, client skips, unrepresentable names); a bare FIN or 426/451 after
@@ -1725,8 +1731,11 @@ records, Browser wiring and native acceptance are WP11b.
   backpressure budget ends as a Backpressure limit.
 - **Cleanup.** A stop closes the data connection, returns Stopped, and
   `finish` sends ABOR, reads replies to a 2xx/5xx and requires the NOOP
-  sentinel under cleanup tickets; only an in-step connection gets QUIT,
-  others are retired. Protocol input limits are the prototype's structural
+  sentinel; each step spends no more commands or reply bytes than its
+  cleanup ticket and the Slice's remaining allowance permit. Only an in-step
+  connection gets QUIT, others are retired. A resolver task still running
+  is joined within the allowance or settled as Quarantined together with the
+  connection permit, which otherwise returns once both sockets close. Protocol input limits are the prototype's structural
   ceilings until D8, and the application qualification axis stays
   NotQualified until WP11b's native acceptance. The
   [container harness](../spikes/storage-browser-ftp/README.md) drives this

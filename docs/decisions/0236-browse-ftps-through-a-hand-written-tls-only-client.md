@@ -8,7 +8,12 @@
   fallback and a retired control connection after cancellation. This record
   is the FTPS trust boundary WP11a implements. It installs no application
   path: Connection configuration, vault-static credentials, certificate-trust
-  records, UI and native acceptance belong to WP11b.
+  records, UI and native acceptance belong to WP11b. Three points below follow
+  the WP11a-0 prototype's recommendation (#917) rather than individual owner
+  decisions, and are reviewed again when WP11b's trust UI lands: the leaf-pin
+  mode consults neither the host name nor the validity period (a renewal is a
+  trust change); only servers that accept `PBSZ`/`PROT` before sign-in are
+  supported; and system-root trust is deferred to WP11b.
 - **Scope:** the read-only FTPS Namespace Driver under
   `crates/prisena-core/src/workspace_browser/driver/ftp/` and its direct use of
   rustls/tokio-rustls. File reading (D10), Connection settings and the vault
@@ -99,12 +104,20 @@ peak heap delta.
 6. **MLSD only.** Listings use MLSD, parsed in a fixed buffer with bounded
    lines, facts and names, and raw-byte names. LIST output is never parsed:
    a server whose FEAT lacks MLST, or that answers MLSD with 500/502/504, is
-   NotQualified with a stated reason (vsftpd is). Budgeted requalification
-   may retry it.
+   NotQualified with a bounded reason code (vsftpd is); its user-facing copy
+   belongs to WP11b's i18n catalog. Budgeted requalification may retry it.
+   Each published batch is its own authority window. Stop and the Slice wall
+   are checked before every dispatch, before buffered lines are parsed and
+   before a window is published, so nothing follows a stop or expiry, and a
+   window whose transfer failed publishes nothing. Every data read is capped
+   by what remains of the window quote and the Slice's source bytes, and
+   control reads by the Slice's remaining bytes.
 7. **Cancellation and connection lifetime.** A stop closes the data
    connection first (no `close_notify`), then sends ABOR, reads replies until
    a 2xx/5xx (at most four) and requires a NOOP→200 sentinel (at most four
-   more), all under the operation's cleanup allowance and deadline. Only an
+   more). Each step runs under its own cleanup ticket and spends no more
+   commands or reply bytes than the lesser of the Slice's remaining cleanup
+   allowance and the ticket's, within their earlier deadline. Only an
    in-step connection receives QUIT; any other is retired without further
    protocol. Every operation opens, settles and closes its own control
    connection: none is pooled or reused, even after a synced sentinel. The
@@ -132,9 +145,11 @@ peak heap delta.
 - Every listing pays a TLS handshake and sign-in. Connection reuse across
   operations would need a separate proof that each new operation still
   passes the original Binding, trust and revocation checks.
-- Host-name connections resolve through Tokio's blocking resolver, which a
-  stop cannot interrupt; WP11b decides whether configured hosts must be
-  resolved ahead of a Slice.
+- A configured host name resolves on a blocking task the operation owns.
+  The system resolver cannot be interrupted, so a stop leaves the task
+  running: `finish` joins it within the cleanup allowance or settles it as
+  Quarantined, keeping the connection permit until the task exits. WP11b may
+  still choose to resolve configured hosts ahead of a Slice.
 - Server name verification and pins live in the Driver; their persistence,
   confirmation UI and change notices are WP11b's, and native acceptance of
   B14 remains WP11b's gate.
@@ -158,8 +173,10 @@ Ed25519 test PKI (no certificate crate, nothing committed): refused
 `AUTH TLS`/`PROT P` with no credentials sent, injected plaintext, CA/name/pin
 failures, foreign PASV hosts, FIN without `close_notify`, 426/451/225 after a
 clean data end (B06), truncation notices and client skips (B21), every
-observed ABOR order, unanswered ABOR, Slice limits, backpressure, revocation
-and redaction. Those are design-correctness evidence. The container harness
+observed ABOR order, unanswered ABOR, Slice limits and read quotes, a stop or
+expired wall with lines already buffered, unusable demands, backpressure,
+revocation, cleanup allowances, a quarantined host-name resolution and
+redaction (a refused PASS included). Those are design-correctness evidence. The container harness
 `spikes/storage-browser-ftp/run.sh` drives this Driver against the WP11a-0
 server cohort and records protocol-library evidence; it is not native
 application acceptance, which remains with WP11b.

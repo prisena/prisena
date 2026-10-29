@@ -16,6 +16,7 @@ use crate::workspace_browser::wire::{BrowserErrorCode, BrowserLimitReason};
 pub(crate) enum FtpStep {
     Reservation,
     Credential,
+    Resolve,
     Connect,
     ControlTls,
     Greeting,

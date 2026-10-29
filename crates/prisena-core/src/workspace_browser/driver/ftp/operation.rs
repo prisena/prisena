@@ -1,25 +1,31 @@
 //! One finite FTPS listing operation over the frozen Driver contract.
 //!
 //! ```text
-//! Ready ──next──► control: TCP, TLS, PBSZ/PROT, USER/PASS, FEAT   (Authenticate ticket)
-//!       └───────► EPSV/PASV, data connect, MLSD, 150 ∥ data TLS     (first window ticket)
-//! Streaming ─next─► bounded window ──► Batch                       (one ticket per window)
+//! Ready ──next──► resolve host, control: TCP, TLS, PBSZ/PROT, USER/PASS, FEAT   (Authenticate)
+//!       └───────► EPSV/PASV, data connect, MLSD, 150 ∥ data TLS          (first window ticket)
+//! Streaming ─next─► bounded window ──► Batch                            (one ticket per window)
 //!            └────► data end + completion reply ──► End | Failed
-//! any wait ──stop──► close data ──► Stopped
-//! finish: ABOR + NOOP sentinel | sentinel | QUIT | retire ──► permit released ──► settle
+//! stop / Slice wall ──► close data ──► Stopped | OperationExpired (nothing more is published)
+//! finish: ABOR + NOOP sentinel | sentinel | QUIT | retire ──► join resolver ──► settle
 //! ```
 //!
-//! Each published window is admitted and completed as its own dispatch, so
-//! cancellation, revocation and the deadline gate every batch before it is
-//! published and before more of the stream is read. Only the opening window
-//! reports the MLSD request and the data-connection attempt; continuation
-//! windows report the bytes and entries they actually read. The control
-//! connection is never reused: every operation opens, settles and closes
-//! its own pair of connections.
+//! Each published window is admitted and completed as its own dispatch.
+//! Stop and the Slice wall are checked before every new dispatch, before
+//! lines that already arrived are parsed and again before a window is
+//! published, so no batch follows a stop, expiry or revocation. A window
+//! whose transfer failed publishes nothing. Only the opening window reports
+//! the MLSD request and the data-connection attempt; continuation windows
+//! report the bytes and entries they actually read. The control connection
+//! is never reused: every operation opens, settles and closes its own pair.
 
+use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use super::control::{ControlFacts, ControlSession, EstablishRecord};
+use tokio::task::JoinHandle;
+
+use super::control::{CleanupBudget, ControlFacts, ControlSession, EstablishRecord};
 use super::evidence::{self, LegalEnd};
 use super::failure::{AuthorityRefusal, FtpDetail, FtpError, FtpStep};
 use super::mlsd::ParseCounters;
@@ -36,9 +42,11 @@ use crate::workspace_browser::contract::{
     NamespaceOperation, NativeBatch, NativeEntry, ObservationEvidence, ObservationInterval,
     OmissionCounts, OperationAuthority, OperationSlice, PageConsistency, PreparedOperation,
     ProjectionSettlement, RequestIntent, RequestOutcome, ResourceSettlement, RetainedOwnership,
-    Settlement, SettlementFacts, StopReason, Tick, WorkCost,
+    SettlementFacts, StopReason, Tick, WorkCost,
 };
 use crate::workspace_browser::wire::{BrowserErrorCode, BrowserLimitReason};
+
+type Resolution = io::Result<Vec<SocketAddr>>;
 
 /// Diagnostic facts of one operation: codes, counts and TLS facts only.
 /// Native-only; never serialized, and never carrying server text or secrets.
@@ -62,13 +70,14 @@ pub(crate) struct FtpOperationFacts {
 pub(crate) struct CleanupFacts {
     pub finish_reason: Option<FinishReason>,
     pub control_phase: Option<ControlPhase>,
-    /// The data connection was already closed when ABOR was sent.
-    pub data_closed_before_abort: bool,
     pub abort: AbortFacts,
     pub quit_reply: Option<u16>,
-    /// Closed without QUIT because the reply stream was not in step.
+    /// Closed without QUIT because the reply stream was not in step or the
+    /// cleanup allowance was spent.
     pub retired_without_quit: bool,
     pub refused_actions: Vec<CleanupAction>,
+    /// A host-name resolution was still running at settlement.
+    pub resolver_quarantined: bool,
     pub settled: bool,
 }
 
@@ -84,6 +93,28 @@ impl RetainedOwnership for BatchRetention {
             bytes: self.bytes,
             ..LiveResources::default()
         }
+    }
+}
+
+/// A host-name resolution a stop or deadline left running. The blocking
+/// resolver cannot be cancelled, so its task and the connection permit stay
+/// owned here until the task actually exits.
+struct ResolverQuarantine {
+    task: JoinHandle<Resolution>,
+    reservations: Option<Box<dyn RetainedOwnership>>,
+}
+
+impl RetainedOwnership for ResolverQuarantine {
+    fn live_resources(&self) -> LiveResources {
+        let mut live = self
+            .reservations
+            .as_ref()
+            .map(|reservations| reservations.live_resources())
+            .unwrap_or_default();
+        live.tasks = live
+            .tasks
+            .saturating_add(u32::from(!self.task.is_finished()));
+        live
     }
 }
 
@@ -134,16 +165,20 @@ enum StreamStep {
     Terminal(Box<Terminal>),
 }
 
+/// Field order is drop order: if an operation is ever dropped without
+/// `finish`, its connections and resolver task go before the credential and
+/// the connection permit.
 pub(crate) struct FtpOperation {
-    shared: Arc<Shared>,
-    slice: OperationSlice,
+    phase: Phase,
+    resolver: Option<JoinHandle<Resolution>>,
     grant: Option<FtpGrant>,
     reservations: Option<Box<dyn RetainedOwnership>>,
+    shared: Arc<Shared>,
+    slice: OperationSlice,
     preparation_cost: WorkCost,
     stop: FtpStop,
     authority: Arc<dyn OperationAuthority>,
     incarnation: HandleIncarnation,
-    phase: Phase,
     cost: WorkCost,
     cleanup_cost: WorkCost,
     control_bytes: u64,
@@ -216,6 +251,13 @@ fn finding_of(error: &FtpError) -> Option<FtpQualificationFinding> {
     }
 }
 
+fn invalid_demand() -> FtpError {
+    FtpError {
+        detail: FtpDetail::InvalidDemand,
+        ..FtpError::limit(BrowserLimitReason::ResidentCapacity)
+    }
+}
+
 impl FtpOperation {
     pub(super) fn new(
         shared: Arc<Shared>,
@@ -225,15 +267,16 @@ impl FtpOperation {
         incarnation: HandleIncarnation,
     ) -> Self {
         Self {
-            shared,
-            slice: prepared.slice,
+            phase: Phase::Ready,
+            resolver: None,
             grant: Some(prepared.grant),
             reservations: Some(prepared.reservations),
+            shared,
+            slice: prepared.slice,
             preparation_cost: prepared.preparation_cost,
             stop,
             authority,
             incarnation,
-            phase: Phase::Ready,
             cost: WorkCost::default(),
             cleanup_cost: WorkCost::default(),
             control_bytes: 0,
@@ -262,6 +305,20 @@ impl FtpOperation {
 
     fn now(&self) -> Tick {
         self.shared.clock.now()
+    }
+
+    /// Stop and the Slice wall, checked before any new dispatch or
+    /// publication; already received lines never outrun either.
+    fn gate(&self, step: FtpStep) -> Result<(), FtpError> {
+        Guard::operation(&self.stop, &*self.shared.clock, self.slice.deadline).check(step)
+    }
+
+    /// The Slice's source bytes still unspent by control and data reads.
+    fn source_left(&self) -> u64 {
+        self.slice
+            .limits
+            .source_bytes
+            .saturating_sub(self.control_bytes.saturating_add(self.data_bytes_reported))
     }
 
     fn admit(
@@ -338,6 +395,52 @@ impl FtpOperation {
         })
     }
 
+    /// Closes a streaming transfer that will publish nothing more; its
+    /// unparsed read-ahead is charged once, to `cost` or the operation.
+    fn abandon(&mut self, streaming: &mut Streaming, cost: Option<&mut WorkCost>) {
+        let discarded = streaming.transfer.close_data();
+        match cost {
+            Some(cost) => cost.read_ahead = cost.read_ahead.saturating_add(discarded),
+            None => add_cost(
+                &mut self.cost,
+                WorkCost {
+                    read_ahead: discarded,
+                    ..WorkCost::default()
+                },
+            ),
+        }
+    }
+
+    /// The configured host's addresses. An IP literal needs no resolver; a
+    /// host name resolves on a blocking task this operation owns until it
+    /// is joined, so a stop never leaves it unaccounted.
+    async fn resolve(&mut self, guard: &Guard<'_>) -> Result<Vec<SocketAddr>, FtpError> {
+        let endpoint = &self.shared.endpoint;
+        if let Ok(ip) = endpoint.host.parse::<IpAddr>() {
+            return Ok(vec![SocketAddr::new(ip, endpoint.port)]);
+        }
+        let (resolve, host, port) = (self.shared.resolve, endpoint.host.clone(), endpoint.port);
+        let timeout = self.shared.limits.connect_timeout;
+        let task = self
+            .resolver
+            .insert(tokio::task::spawn_blocking(move || resolve(&host, port)));
+        // On a stop, timeout or the wall the unfinished task stays owned.
+        let joined = guard.run(FtpStep::Resolve, timeout, task).await?;
+        self.resolver = None;
+        match joined {
+            Ok(Ok(addresses)) if !addresses.is_empty() => Ok(addresses),
+            Ok(Ok(_)) => Err(FtpError::io(
+                FtpStep::Resolve,
+                &io::Error::from(io::ErrorKind::NotFound),
+            )),
+            Ok(Err(error)) => Err(FtpError::io(FtpStep::Resolve, &error)),
+            Err(_) => Err(FtpError::io(
+                FtpStep::Resolve,
+                &io::Error::from(io::ErrorKind::Interrupted),
+            )),
+        }
+    }
+
     /// Ready → Streaming: authentication dispatch, FEAT, then the MLSD
     /// dispatch that opens the first window.
     async fn start(&mut self) -> Result<Box<Streaming>, Box<Terminal>> {
@@ -346,9 +449,12 @@ impl FtpOperation {
             return Err(self.terminal(error, None, ControlPhase::Idle));
         };
         let limits = self.shared.limits.clone();
+        if let Err(error) = self.gate(FtpStep::Connect) {
+            return Err(self.terminal(error, None, ControlPhase::Idle));
+        }
         let auth = match self.admit(
             AccessAction::Authenticate,
-            limits.reply_total_bytes as u64 * 8,
+            (limits.reply_total_bytes as u64).saturating_mul(8),
         ) {
             Ok(ticket) => ticket,
             Err(error) => return Err(self.terminal(error, None, ControlPhase::Idle)),
@@ -356,13 +462,26 @@ impl FtpOperation {
         let shared = Arc::clone(&self.shared);
         let stop = self.stop.clone();
         let guard = Guard::operation(&stop, &*shared.clock, self.slice.deadline);
+        let addresses = match self.resolve(&guard).await {
+            Ok(addresses) => addresses,
+            Err(error) => {
+                let cost = WorkCost {
+                    logical_requests: 1,
+                    ..WorkCost::default()
+                };
+                let _ = self.complete(auth, Err(error.browser_failure()), cost);
+                return Err(self.terminal(error, None, ControlPhase::Idle));
+            }
+        };
         let config = tls::operation_config(&shared.base_tls, shared.tls_profile);
         let mut record = EstablishRecord::default();
         let established = ControlSession::establish(
             &shared.endpoint,
+            &addresses,
             config,
             grant.credentials,
             &limits,
+            self.source_left(),
             &guard,
             &mut record,
         )
@@ -386,6 +505,7 @@ impl FtpOperation {
                 return Err(self.terminal(error, None, ControlPhase::Idle));
             }
         };
+        control.set_read_budget(self.source_left());
         let feat = control.feat(&guard).await;
         let feat_bytes = control.take_source_bytes();
         auth_cost.source_bytes += feat_bytes;
@@ -417,6 +537,9 @@ impl FtpOperation {
             return Err(self.terminal(error, Some(control), ControlPhase::Idle));
         }
         // The MLSD dispatch, which also opens the first window.
+        if let Err(error) = self.gate(FtpStep::Epsv) {
+            return Err(self.terminal(error, Some(control), ControlPhase::Idle));
+        }
         let ticket = match self.admit(AccessAction::Enumerate, limits.window_bytes) {
             Ok(ticket) => ticket,
             Err(error) => return Err(self.terminal(error, Some(control), ControlPhase::Idle)),
@@ -428,6 +551,7 @@ impl FtpOperation {
             passive: shared.passive,
             incarnation: self.incarnation,
         };
+        control.set_read_budget(self.source_left());
         let opened =
             open_listing(&mut control, command, &limits, &guard, &mut transfer_facts).await;
         let open_bytes = control.take_source_bytes();
@@ -554,16 +678,20 @@ impl FtpOperation {
         let stop = self.stop.clone();
         let guard = Guard::operation(&stop, &*shared.clock, self.slice.deadline);
         if streaming.window.is_none() {
-            if self.batches >= self.slice.limits.batches {
-                streaming.transfer.close_data();
-                let error = FtpError::limit(BrowserLimitReason::Requests);
-                return StreamStep::Terminal(self.terminal(
-                    error,
-                    Some(streaming.control),
-                    ControlPhase::TransferOpen,
-                ));
-            }
-            match self.admit(AccessAction::Enumerate, shared.limits.window_bytes) {
+            // No new window after a stop, the wall or the batch limit, even
+            // when complete lines are already buffered.
+            let refusal = match self.gate(FtpStep::Data) {
+                Err(error) => Some(error),
+                Ok(()) if self.batches >= self.slice.limits.batches => {
+                    Some(FtpError::limit(BrowserLimitReason::Requests))
+                }
+                Ok(()) => None,
+            };
+            let admitted = match refusal {
+                Some(error) => Err(error),
+                None => self.admit(AccessAction::Enumerate, shared.limits.window_bytes),
+            };
+            match admitted {
                 Ok(ticket) => {
                     streaming.window = Some(OpenWindow {
                         ticket,
@@ -571,7 +699,7 @@ impl FtpOperation {
                     });
                 }
                 Err(error) => {
-                    streaming.transfer.close_data();
+                    self.abandon(&mut streaming, None);
                     return StreamStep::Terminal(self.terminal(
                         error,
                         Some(streaming.control),
@@ -606,7 +734,7 @@ impl FtpOperation {
             Ok(window) => window,
             Err(error) => {
                 // Stop, Slice wall or capacity: close data first; ABOR in finish.
-                streaming.transfer.close_data();
+                self.abandon(&mut streaming, Some(&mut cost));
                 let _ = self.complete(ticket, Err(error.browser_failure()), cost);
                 return StreamStep::Terminal(self.terminal(
                     error,
@@ -617,9 +745,19 @@ impl FtpOperation {
         };
         cost.entries += window.entries.len() as u64;
         cost.decoded_bytes += window.retained as u64;
-        cost.read_ahead += streaming.transfer.read_ahead() as u64;
         match window.end {
             WindowEnd::BatchFull | WindowEnd::WindowBytes => {
+                // Nothing is published after a stop or the wall, even though
+                // these entries were already decoded.
+                if let Err(error) = self.gate(FtpStep::Data) {
+                    self.abandon(&mut streaming, Some(&mut cost));
+                    let _ = self.complete(ticket, Err(error.browser_failure()), cost);
+                    return StreamStep::Terminal(self.terminal(
+                        error,
+                        Some(streaming.control),
+                        ControlPhase::TransferOpen,
+                    ));
+                }
                 match self.complete(ticket, Ok(()), cost) {
                     Ok(evidence) => {
                         self.traversal_start.get_or_insert(evidence.interval.start);
@@ -631,7 +769,7 @@ impl FtpOperation {
                         StreamStep::Batch(Box::new(batch), Phase::Streaming(streaming))
                     }
                     Err(error) => {
-                        streaming.transfer.close_data();
+                        self.abandon(&mut streaming, None);
                         StreamStep::Terminal(self.terminal(
                             error,
                             Some(streaming.control),
@@ -641,15 +779,14 @@ impl FtpOperation {
                 }
             }
             WindowEnd::Limit(axis) => {
-                streaming.transfer.close_data();
-                let error = FtpError::limit(axis);
+                self.abandon(&mut streaming, Some(&mut cost));
                 self.finish_window(
                     ticket,
                     cost,
                     window.entries,
                     window.retained,
                     &counters,
-                    Err(error),
+                    Err(FtpError::limit(axis)),
                     streaming.control,
                     ControlPhase::TransferOpen,
                 )
@@ -659,6 +796,7 @@ impl FtpOperation {
                     .transfer
                     .close_after_end(&shared.limits, &guard)
                     .await;
+                streaming.control.set_read_budget(self.source_left());
                 let completion = streaming
                     .control
                     .read_reply(&guard, FtpStep::Completion)
@@ -695,8 +833,9 @@ impl FtpOperation {
         }
     }
 
-    /// Settles the window in which the transfer ended or hit a limit: its
-    /// authentic entries are still published, then the terminal step.
+    /// Settles the window in which the transfer ended or hit a limit. Only a
+    /// legal end, still before a stop or the wall, publishes its last
+    /// entries and End; a failed window publishes nothing.
     #[allow(clippy::too_many_arguments)]
     fn finish_window(
         &mut self,
@@ -709,41 +848,30 @@ impl FtpOperation {
         control: ControlSession,
         phase: ControlPhase,
     ) -> StreamStep {
-        // Entries decoded from authenticated records stay observations even
-        // when the end is not legal, but nothing is published after a stop.
-        let stopped = matches!(&outcome, Err(error) if error.is_stop());
-        let entries = if stopped { Vec::new() } else { entries };
-        let result = match &outcome {
-            Err(error) if entries.is_empty() => Err(error.browser_failure()),
-            _ => Ok(()),
-        };
-        let evidence = match self.complete(ticket, result, cost) {
-            Ok(evidence) => evidence,
-            Err(refused) => {
-                // A failed transfer keeps its own cause; a refused legal end
-                // reports the authority's refusal.
-                let error = match outcome {
-                    Err(error) => error,
-                    Ok(_) => refused,
-                };
+        let outcome = outcome.and_then(|legal| self.gate(FtpStep::Completion).map(|()| legal));
+        let legal = match outcome {
+            Ok(legal) => legal,
+            Err(error) => {
+                let _ = self.complete(ticket, Err(error.browser_failure()), cost);
                 return StreamStep::Terminal(self.terminal(error, Some(control), phase));
             }
         };
-        self.traversal_start.get_or_insert(evidence.interval.start);
-        let terminal = match outcome {
-            Ok(legal) => {
-                let end = self.end_evidence(&legal, &evidence, counters);
-                self.end = Some(end.clone());
-                // A legal MLSD listing requalifies the endpoint.
-                self.shared.observe(None);
-                Box::new(Terminal {
-                    step: TerminalStep::End(Box::new(end)),
-                    control: Some(control),
-                    phase,
-                })
+        let evidence = match self.complete(ticket, Ok(()), cost) {
+            Ok(evidence) => evidence,
+            Err(refused) => {
+                return StreamStep::Terminal(self.terminal(refused, Some(control), phase));
             }
-            Err(error) => self.terminal(error, Some(control), phase),
         };
+        self.traversal_start.get_or_insert(evidence.interval.start);
+        let end = self.end_evidence(&legal, &evidence, counters);
+        self.end = Some(end.clone());
+        // A legal MLSD listing requalifies the endpoint.
+        self.shared.observe(None);
+        let terminal = Box::new(Terminal {
+            step: TerminalStep::End(Box::new(end)),
+            control: Some(control),
+            phase,
+        });
         if entries.is_empty() {
             return StreamStep::Terminal(terminal);
         }
@@ -761,9 +889,29 @@ impl FtpOperation {
         }
     }
 
-    fn complete_cleanup(&mut self, ticket: CleanupTicket, bytes: u64) {
+    /// What this ticket may spend: the lesser of the Slice's remaining
+    /// cleanup allowance and the ticket's own.
+    fn cleanup_budget(&self, ticket: &CleanupTicket) -> CleanupBudget {
+        let allowance = &self.slice.cleanup;
+        CleanupBudget {
+            calls: allowance
+                .calls
+                .saturating_sub(self.cleanup_cost.cleanup_calls)
+                .min(ticket.allowance.calls),
+            bytes: allowance
+                .bytes
+                .saturating_sub(self.cleanup_cost.cleanup_bytes)
+                .min(ticket.allowance.bytes),
+        }
+    }
+
+    fn cleanup_deadline(&self, ticket: &CleanupTicket) -> Tick {
+        self.slice.cleanup.deadline.min(ticket.allowance.deadline)
+    }
+
+    fn complete_cleanup(&mut self, ticket: CleanupTicket, calls: u64, bytes: u64) {
         let cost = WorkCost {
-            cleanup_calls: 1,
+            cleanup_calls: calls,
             cleanup_bytes: bytes,
             ..WorkCost::default()
         };
@@ -772,47 +920,69 @@ impl FtpOperation {
     }
 
     /// Returns whether the reply stream is known to be in step afterwards.
-    async fn settle_control(
-        &mut self,
-        control: &mut ControlSession,
-        phase: ControlPhase,
-        guard: &Guard<'_>,
-    ) -> bool {
+    async fn settle_control(&mut self, control: &mut ControlSession, phase: ControlPhase) -> bool {
         let mut abort = AbortFacts::default();
         let synced = match phase {
             ControlPhase::Idle => true,
             ControlPhase::Unknown => false,
             ControlPhase::TransferOpen => {
-                self.record(|facts| facts.cleanup.data_closed_before_abort = true);
                 match self.admit_cleanup(CleanupAction::AbortOwnedTransfer) {
                     None => false,
                     Some(ticket) => {
-                        let answered = send_abort(control, guard, &mut abort).await;
+                        let shared = Arc::clone(&self.shared);
+                        let guard = Guard::cleanup(&*shared.clock, self.cleanup_deadline(&ticket));
+                        let mut budget = self.cleanup_budget(&ticket);
+                        let calls = budget.calls;
+                        let answered = send_abort(control, &guard, &mut abort, &mut budget).await;
                         let bytes = control.take_source_bytes();
-                        self.complete_cleanup(ticket, bytes);
-                        answered && self.run_sentinel(control, guard, &mut abort).await
+                        self.complete_cleanup(ticket, calls - budget.calls, bytes);
+                        answered && self.run_sentinel(control, &mut abort).await
                     }
                 }
             }
-            ControlPhase::AwaitingReply => self.run_sentinel(control, guard, &mut abort).await,
+            ControlPhase::AwaitingReply => self.run_sentinel(control, &mut abort).await,
         };
         self.record(|facts| facts.cleanup.abort = abort);
         synced
     }
 
-    async fn run_sentinel(
-        &mut self,
-        control: &mut ControlSession,
-        guard: &Guard<'_>,
-        abort: &mut AbortFacts,
-    ) -> bool {
+    async fn run_sentinel(&mut self, control: &mut ControlSession, abort: &mut AbortFacts) -> bool {
         let Some(ticket) = self.admit_cleanup(CleanupAction::ConsumeFinalControlReply) else {
             return false;
         };
-        let synced = sentinel(control, guard, abort).await;
+        let shared = Arc::clone(&self.shared);
+        let guard = Guard::cleanup(&*shared.clock, self.cleanup_deadline(&ticket));
+        let mut budget = self.cleanup_budget(&ticket);
+        let calls = budget.calls;
+        let synced = sentinel(control, &guard, abort, &mut budget).await;
         let bytes = control.take_source_bytes();
-        self.complete_cleanup(ticket, bytes);
+        self.complete_cleanup(ticket, calls - budget.calls, bytes);
         synced
+    }
+
+    /// Joins a resolver task a stop left running, within the cleanup
+    /// allowance; returns it while it still runs.
+    async fn join_resolver(&mut self) -> Option<JoinHandle<Resolution>> {
+        let mut task = self.resolver.take()?;
+        if task.is_finished() {
+            return None;
+        }
+        let Some(ticket) = self.admit_cleanup(CleanupAction::JoinOwnedTask) else {
+            return Some(task);
+        };
+        let joined = if ticket.allowance.tasks > 0 && self.slice.cleanup.tasks > 0 {
+            let shared = Arc::clone(&self.shared);
+            let guard = Guard::cleanup(&*shared.clock, self.cleanup_deadline(&ticket));
+            guard
+                .run(FtpStep::Resolve, Duration::MAX, &mut task)
+                .await
+                .is_ok()
+        } else {
+            false
+        };
+        self.complete_cleanup(ticket, 0, 0);
+        // A joined task has exited; polling it again would be invalid.
+        (!joined).then_some(task)
     }
 }
 
@@ -836,6 +1006,8 @@ impl NamespaceOperation for FtpOperation {
                 called_at.0.saturating_sub(returned_at.0) > budget
             });
         let budget = demand.backpressure_deadline.0.saturating_sub(called_at.0);
+        // A demand that can hold no entry is refused before any sign-in.
+        let invalid = demand.entries == 0 || demand.retained_bytes == 0;
         loop {
             match std::mem::replace(&mut self.phase, Phase::Settling) {
                 Phase::Terminal(terminal) => {
@@ -848,54 +1020,48 @@ impl NamespaceOperation for FtpOperation {
                         FtpError::protocol(FtpDetail::InvalidDemand).browser_failure(),
                     );
                 }
+                Phase::Ready if invalid => {
+                    self.phase =
+                        Phase::Terminal(self.terminal(invalid_demand(), None, ControlPhase::Idle));
+                }
                 Phase::Ready => {
                     self.phase = match self.start().await {
                         Ok(streaming) => Phase::Streaming(streaming),
                         Err(terminal) => Phase::Terminal(terminal),
                     };
                 }
-                Phase::Streaming(mut streaming) => {
-                    let invalid = demand.entries == 0 || demand.retained_bytes == 0;
-                    if stalled || invalid {
-                        streaming.transfer.close_data();
-                        if let Some(window) = streaming.window.take() {
-                            let reason = if stalled {
-                                BrowserLimitReason::Backpressure
-                            } else {
-                                BrowserLimitReason::ResidentCapacity
-                            };
-                            let failure = FtpError::limit(reason).browser_failure();
-                            let _ = self.complete(window.ticket, Err(failure), window.cost);
+                Phase::Streaming(mut streaming) if stalled || invalid => {
+                    let error = if stalled {
+                        FtpError::limit(BrowserLimitReason::Backpressure)
+                    } else {
+                        invalid_demand()
+                    };
+                    match streaming.window.take() {
+                        Some(OpenWindow { ticket, mut cost }) => {
+                            self.abandon(&mut streaming, Some(&mut cost));
+                            let _ = self.complete(ticket, Err(error.browser_failure()), cost);
                         }
-                        let error = if stalled {
-                            FtpError::limit(BrowserLimitReason::Backpressure)
-                        } else {
-                            FtpError {
-                                detail: FtpDetail::InvalidDemand,
-                                ..FtpError::limit(BrowserLimitReason::ResidentCapacity)
-                            }
-                        };
-                        self.phase = Phase::Terminal(self.terminal(
-                            error,
-                            Some(streaming.control),
-                            ControlPhase::TransferOpen,
-                        ));
-                        continue;
+                        None => self.abandon(&mut streaming, None),
                     }
-                    match self.stream(streaming, demand).await {
-                        StreamStep::Batch(batch, phase) => {
-                            self.phase = phase;
-                            self.backpressure = Some((budget, self.now()));
-                            return DriverStep::Batch(*batch);
-                        }
-                        StreamStep::Continue(streaming) => {
-                            self.phase = Phase::Streaming(streaming);
-                        }
-                        StreamStep::Terminal(terminal) => {
-                            self.phase = Phase::Terminal(terminal);
-                        }
-                    }
+                    self.phase = Phase::Terminal(self.terminal(
+                        error,
+                        Some(streaming.control),
+                        ControlPhase::TransferOpen,
+                    ));
                 }
+                Phase::Streaming(streaming) => match self.stream(streaming, demand).await {
+                    StreamStep::Batch(batch, phase) => {
+                        self.phase = phase;
+                        self.backpressure = Some((budget, self.now()));
+                        return DriverStep::Batch(*batch);
+                    }
+                    StreamStep::Continue(streaming) => {
+                        self.phase = Phase::Streaming(streaming);
+                    }
+                    StreamStep::Terminal(terminal) => {
+                        self.phase = Phase::Terminal(terminal);
+                    }
+                },
             }
         }
     }
@@ -906,10 +1072,13 @@ impl NamespaceOperation for FtpOperation {
             Phase::Ready | Phase::Settling => (None, ControlPhase::Idle),
             Phase::Streaming(mut streaming) => {
                 // The core stopped polling before a terminal step.
-                streaming.transfer.close_data();
-                if let Some(window) = streaming.window.take() {
-                    let failure = FtpError::stopped(StopReason::Cancelled).browser_failure();
-                    let _ = self.complete(window.ticket, Err(failure), window.cost);
+                match streaming.window.take() {
+                    Some(OpenWindow { ticket, mut cost }) => {
+                        self.abandon(&mut streaming, Some(&mut cost));
+                        let failure = FtpError::stopped(StopReason::Cancelled).browser_failure();
+                        let _ = self.complete(ticket, Err(failure), cost);
+                    }
+                    None => self.abandon(&mut streaming, None),
                 }
                 (Some(streaming.control), ControlPhase::TransferOpen)
             }
@@ -919,9 +1088,7 @@ impl NamespaceOperation for FtpOperation {
         drop(self.grant.take());
         self.record(|facts| facts.cleanup.control_phase = Some(phase));
         if let Some(mut control) = control {
-            let shared = Arc::clone(&self.shared);
-            let guard = Guard::cleanup(&*shared.clock, self.slice.cleanup.deadline);
-            let synced = self.settle_control(&mut control, phase, &guard).await;
+            let synced = self.settle_control(&mut control, phase).await;
             // Never reused: even a synced connection only ends with QUIT.
             let quit = if synced {
                 self.admit_cleanup(CleanupAction::CloseOwnedChannel)
@@ -930,9 +1097,16 @@ impl NamespaceOperation for FtpOperation {
             };
             match quit {
                 Some(ticket) => {
-                    let (code, bytes) = control.quit(&guard).await;
-                    self.complete_cleanup(ticket, bytes);
-                    self.record(|facts| facts.cleanup.quit_reply = code);
+                    let shared = Arc::clone(&self.shared);
+                    let guard = Guard::cleanup(&*shared.clock, self.cleanup_deadline(&ticket));
+                    let mut budget = self.cleanup_budget(&ticket);
+                    let calls = budget.calls;
+                    let (code, bytes) = control.quit(&guard, &mut budget).await;
+                    self.complete_cleanup(ticket, calls - budget.calls, bytes);
+                    self.record(|facts| {
+                        facts.cleanup.quit_reply = code;
+                        facts.cleanup.retired_without_quit = code.is_none();
+                    });
                 }
                 None => {
                     drop(control);
@@ -940,20 +1114,36 @@ impl NamespaceOperation for FtpOperation {
                 }
             }
         }
-        // Both sockets are closed: only now does the connection permit return.
+        // Both sockets are closed. A resolver that has not exited keeps the
+        // connection permit in quarantine; otherwise the permit returns now.
+        let quarantine = self.join_resolver().await.map(|task| ResolverQuarantine {
+            task,
+            reservations: self.reservations.take(),
+        });
         drop(self.reservations.take());
+        let (resources, live) = match &quarantine {
+            Some(owner) => (ResourceSettlement::Quarantined, owner.live_resources()),
+            None => (ResourceSettlement::Released, LiveResources::default()),
+        };
+        let quarantined = quarantine.is_some();
         let mut total = self.preparation_cost;
         add_cost(&mut total, self.cost);
         add_cost(&mut total, self.cleanup_cost);
         let facts = SettlementFacts {
             enumeration: self.end.clone(),
             projection: ProjectionSettlement::Pending,
-            resources: ResourceSettlement::Released,
-            live: LiveResources::default(),
+            resources,
+            live,
             cost: total,
         };
-        let settlement: Settlement = self.authority.settle_operation(self.slice.id, facts);
-        self.record(|facts| facts.cleanup.settled = true);
+        let mut settlement = self.authority.settle_operation(self.slice.id, facts);
+        if let Some(owner) = quarantine {
+            settlement.remaining = Some(Box::new(owner));
+        }
+        self.record(|facts| {
+            facts.cleanup.resolver_quarantined = quarantined;
+            facts.cleanup.settled = true;
+        });
         DriverSettlement {
             settlement,
             continuation: None,

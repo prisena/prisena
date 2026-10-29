@@ -20,7 +20,7 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::control::{ControlSession, EstablishRecord};
+use super::control::{CleanupBudget, ControlSession, EstablishRecord};
 use super::evidence;
 use super::stop::Guard;
 use super::tests::{StaticCredentials, TestAuthority, binding, demand, preparation};
@@ -363,12 +363,13 @@ async fn listing(
         "cleanup": {
             "finish_reason": format!("{:?}", facts.cleanup.finish_reason),
             "control_phase": format!("{:?}", facts.cleanup.control_phase),
-            "data_closed_before_abort": facts.cleanup.data_closed_before_abort,
             "abort_replies": facts.cleanup.abort.abort_replies,
             "sentinel_replies": facts.cleanup.abort.sentinel_replies,
             "synced": facts.cleanup.abort.synced,
             "quit_reply": facts.cleanup.quit_reply,
             "retired_without_quit": facts.cleanup.retired_without_quit,
+            "refused_actions": format!("{:?}", facts.cleanup.refused_actions),
+            "resolver_quarantined": facts.cleanup.resolver_quarantined,
         },
         "settlement": {
             "resources": format!("{:?}", settlement.facts.resources),
@@ -381,13 +382,13 @@ async fn listing(
                 "source_bytes": cost.source_bytes,
                 "decoded_bytes": cost.decoded_bytes,
                 "entries": cost.entries,
+                "read_ahead": cost.read_ahead,
                 "cleanup_calls": cost.cleanup_calls,
                 "cleanup_bytes": cost.cleanup_bytes,
             },
         },
         "qualification": {
             "finding": driver.qualification_finding().map(|finding| format!("{finding:?}")),
-            "message": driver.qualification_finding().map(FtpQualificationFinding::message),
             "epoch_before": epoch_before.0,
             "epoch_after": driver.capability_epoch().0,
             "enumeration": traits.map(|traits| format!("{:?}", traits.enumeration)),
@@ -416,12 +417,16 @@ async fn raw_transfer(
     let config = tls::operation_config(&base, target.tls);
     let mut record = EstablishRecord::default();
     let credentials = FtpCredentials::new(b"spike".to_vec(), context.password.clone());
+    // Harness targets are IP literals; the Driver resolves host names itself.
+    let address = std::net::SocketAddr::new(target.host.parse().expect("IP literal"), target.port);
     let started = Instant::now();
     let mut control = match ControlSession::establish(
         &target.endpoint(),
+        &[address],
         config,
         credentials,
         &limits,
+        u64::MAX,
         &guard,
         &mut record,
     )
@@ -470,6 +475,11 @@ async fn raw_transfer(
         }
     };
     let cleanup = Guard::cleanup(&clock, Tick(clock.now().0 + 10_000));
+    // The same quote the Driver's fixture Slices use.
+    let mut budget = CleanupBudget {
+        calls: 8,
+        bytes: 64 * 1024,
+    };
     let mut out = json!({
         "command": String::from_utf8_lossy(verb),
         "establish": format!("{record:?}"),
@@ -488,24 +498,25 @@ async fn raw_transfer(
                 Ok(reply) => {
                     out["completion"] = json!(reply.code);
                     out["classification"] = json!(format!("{:?}", evidence::classify(end, &reply)));
-                    out["quit"] = json!(control.quit(&cleanup).await.0);
+                    out["quit"] = json!(control.quit(&cleanup, &mut budget).await.0);
                 }
                 Err(error) => out["completion_error"] = json!(format!("{error:?}")),
             }
         }
         None => {
-            transfer.close_data();
+            out["discarded_read_ahead"] = json!(transfer.close_data());
             let settle = Instant::now();
             let mut abort = AbortFacts::default();
-            let answered = super::transfer::send_abort(&mut control, &cleanup, &mut abort).await;
-            let synced =
-                answered && super::transfer::sentinel(&mut control, &cleanup, &mut abort).await;
+            let answered =
+                super::transfer::send_abort(&mut control, &cleanup, &mut abort, &mut budget).await;
+            let synced = answered
+                && super::transfer::sentinel(&mut control, &cleanup, &mut abort, &mut budget).await;
             out["abort_replies"] = json!(abort.abort_replies);
             out["sentinel_replies"] = json!(abort.sentinel_replies);
             out["synced"] = json!(synced);
             out["settle_ms"] = json!(settle.elapsed().as_secs_f64() * 1e3);
             if synced {
-                out["quit"] = json!(control.quit(&cleanup).await.0);
+                out["quit"] = json!(control.quit(&cleanup, &mut budget).await.0);
             } else {
                 out["retired"] = json!(true);
             }

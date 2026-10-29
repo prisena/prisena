@@ -71,8 +71,9 @@ impl FtpProtocolLimits {
         }
     }
 
-    /// Refuses a set that could not hold one maximal line or name, or whose
-    /// name ceiling exceeds the wire envelope.
+    /// Refuses a set that could not hold one maximal line or name, whose
+    /// name ceiling exceeds the wire envelope, or whose values exceed the
+    /// structural upper bounds that keep buffer and quote arithmetic exact.
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
         let positive = [
             self.reply_line_bytes,
@@ -87,6 +88,22 @@ impl FtpProtocolLimits {
         ];
         if positive.contains(&0) || self.window_bytes == 0 {
             return Err("FTP protocol limits must be positive");
+        }
+        let bounded = [
+            (self.reply_line_bytes, MAX_REPLY_LINE_BYTES),
+            (self.reply_total_bytes, MAX_REPLY_TOTAL_BYTES),
+            (self.reply_lines, MAX_REPLY_LINES),
+            (self.mlsd_line_bytes, MAX_MLSD_LINE_BYTES),
+            (self.mlsd_facts, MAX_MLSD_FACTS),
+            (self.unique_bytes, MAX_UNIQUE_BYTES),
+            (self.locator_bytes, MAX_LOCATOR_BYTES),
+            (self.data_buffer_bytes, MAX_DATA_BUFFER_BYTES),
+            (self.batch_entries, MAX_BATCH_ENTRIES),
+        ];
+        if bounded.iter().any(|(value, ceiling)| value > ceiling)
+            || self.window_bytes > MAX_WINDOW_BYTES
+        {
+            return Err("FTP protocol limits exceed their structural upper bounds");
         }
         if self.name_bytes > MAX_BROWSER_RAW_NAME_BYTES {
             return Err("FTP raw names exceed the wire raw-name ceiling");
@@ -111,8 +128,21 @@ impl FtpProtocolLimits {
 }
 
 pub(super) fn reply_buffer_capacity(limits: &FtpProtocolLimits) -> usize {
-    (limits.reply_line_bytes + 2).max(512)
+    limits.reply_line_bytes.saturating_add(2).max(512)
 }
+
+/// Upper bounds for any supplied set. They are far above the prototype
+/// values and keep `+ 2` line framing and `x 8` reply quotes from overflowing.
+const MAX_REPLY_LINE_BYTES: usize = 64 * 1024;
+const MAX_REPLY_TOTAL_BYTES: usize = 1024 * 1024;
+const MAX_REPLY_LINES: usize = 65_536;
+const MAX_MLSD_LINE_BYTES: usize = 1024 * 1024;
+const MAX_MLSD_FACTS: usize = 1_024;
+const MAX_UNIQUE_BYTES: usize = 4_096;
+const MAX_LOCATOR_BYTES: usize = 64 * 1024;
+const MAX_DATA_BUFFER_BYTES: usize = 16 * 1024 * 1024;
+const MAX_BATCH_ENTRIES: usize = 1 << 20;
+const MAX_WINDOW_BYTES: u64 = 1 << 30;
 
 #[cfg(test)]
 mod tests {
@@ -137,10 +167,27 @@ mod tests {
         assert!(
             FtpProtocolLimits {
                 batch_entries: 0,
-                ..limits
+                ..limits.clone()
             }
             .validate()
             .is_err()
         );
+        for oversized in [
+            FtpProtocolLimits {
+                reply_line_bytes: usize::MAX - 1,
+                reply_total_bytes: usize::MAX,
+                ..limits.clone()
+            },
+            FtpProtocolLimits {
+                window_bytes: u64::MAX,
+                ..limits.clone()
+            },
+            FtpProtocolLimits {
+                data_buffer_bytes: usize::MAX,
+                ..limits
+            },
+        ] {
+            assert!(oversized.validate().is_err());
+        }
     }
 }

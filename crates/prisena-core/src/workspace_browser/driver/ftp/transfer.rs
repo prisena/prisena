@@ -15,7 +15,7 @@ use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 
 use super::PassivePolicy;
-use super::control::{ControlSession, PassiveFacts};
+use super::control::{CleanupBudget, ControlSession, PassiveFacts};
 use super::evidence::DataEnd;
 use super::failure::{DataEndKind, FtpDetail, FtpError, FtpStep, tls_failure};
 use super::limits::FtpProtocolLimits;
@@ -81,6 +81,7 @@ pub(crate) struct ListingTransfer {
     splitter: LineSplitter,
     incarnation: HandleIncarnation,
     carry: Option<NativeEntry>,
+    read_ahead_reported: bool,
     pub counters: ParseCounters,
     pub facts: TransferFacts,
 }
@@ -209,6 +210,7 @@ pub(crate) async fn open_listing(
         splitter: LineSplitter::new(limits),
         incarnation,
         carry: None,
+        read_ahead_reported: false,
         counters: ParseCounters::default(),
         facts: *facts,
     })
@@ -219,18 +221,17 @@ impl ListingTransfer {
         self.splitter.bytes_read
     }
 
-    pub(crate) fn read_ahead(&self) -> usize {
-        self.splitter.buffered()
-    }
-
-    /// Reads one bounded batch window. Stop and the Slice wall are errors;
-    /// how the stream ended (authenticated or not) is a window end.
+    /// Reads one bounded batch window. Stop and the Slice wall are errors,
+    /// checked before lines that already arrived are parsed; how the stream
+    /// ended (authenticated or not) is a window end. Every read is capped by
+    /// what is left of both the window quote and the Slice's data bytes.
     pub(crate) async fn read_window(
         &mut self,
         caps: WindowCaps,
         limits: &FtpProtocolLimits,
         guard: &Guard<'_>,
     ) -> Result<Window, FtpError> {
+        guard.check(FtpStep::Data)?;
         let started = self.splitter.bytes_read;
         let mut entries = Vec::with_capacity(caps.entries.min(limits.batch_entries));
         let mut retained = 0usize;
@@ -246,13 +247,19 @@ impl ListingTransfer {
             if let Some(end) = self.parse_buffered(&mut entries, &mut retained, caps, limits)? {
                 break end;
             }
-            let read_so_far = self.splitter.bytes_read - started;
-            if read_so_far >= caps.window_bytes {
-                break WindowEnd::WindowBytes;
-            }
-            if self.splitter.bytes_read >= caps.total_data_bytes {
+            let slice_left = caps
+                .total_data_bytes
+                .saturating_sub(self.splitter.bytes_read);
+            if slice_left == 0 {
                 break WindowEnd::Limit(BrowserLimitReason::Bytes);
             }
+            let window_left = caps
+                .window_bytes
+                .saturating_sub(self.splitter.bytes_read - started);
+            if window_left == 0 {
+                break WindowEnd::WindowBytes;
+            }
+            let quote = usize::try_from(slice_left.min(window_left)).unwrap_or(usize::MAX);
             let Some(data) = self.data.as_mut() else {
                 break WindowEnd::Ended(DataEnd::Incomplete(DataEndKind::Io(
                     io::ErrorKind::NotConnected,
@@ -262,7 +269,7 @@ impl ListingTransfer {
                 .run(
                     FtpStep::Data,
                     limits.data_idle_timeout,
-                    self.splitter.fill(data),
+                    self.splitter.fill(data, quote),
                 )
                 .await
             {
@@ -361,9 +368,15 @@ impl ListingTransfer {
     }
 
     /// Cancellation: drop the data connection first, without `close_notify`,
-    /// so a server blocked writing it fails before ABOR is sent.
-    pub(crate) fn close_data(&mut self) -> bool {
-        self.data.take().is_some()
+    /// so a server blocked writing it fails before ABOR is sent. Returns the
+    /// bytes read but never parsed (discarded read-ahead), reported once.
+    pub(crate) fn close_data(&mut self) -> u64 {
+        self.data = None;
+        if std::mem::replace(&mut self.read_ahead_reported, true) {
+            0
+        } else {
+            self.splitter.buffered() as u64
+        }
     }
 }
 
@@ -385,28 +398,39 @@ const SETTLEMENT_REPLIES: usize = 4;
 /// until a 2xx or 5xx, at most four. Server orders differ: ProFTPD answers
 /// 226 before the transfer's 426, Pure-FTPd the transfer's 226 before the
 /// ABOR's, vsftpd 426 then 225. Only the NOOP sentinel settles them all, so
-/// this returns false only when the reply stream itself failed.
+/// this returns false only when the reply stream itself failed or the
+/// cleanup allowance ran out.
 pub(crate) async fn send_abort(
     control: &mut ControlSession,
     guard: &Guard<'_>,
     facts: &mut AbortFacts,
+    budget: &mut CleanupBudget,
 ) -> bool {
-    if control.send(b"ABOR", guard, FtpStep::Abort).await.is_err() {
+    if !budget.spend_call() {
         return false;
     }
-    facts.abort_sent = true;
-    for _ in 0..SETTLEMENT_REPLIES {
-        match control.read_reply(guard, FtpStep::Abort).await {
-            Ok(reply) => {
-                facts.abort_replies.push(reply.code);
-                if matches!(reply.class(), 2 | 5) {
-                    return true;
-                }
-            }
-            Err(_) => return false,
+    control.set_read_budget(budget.bytes);
+    let answered = async {
+        if control.send(b"ABOR", guard, FtpStep::Abort).await.is_err() {
+            return false;
         }
+        facts.abort_sent = true;
+        for _ in 0..SETTLEMENT_REPLIES {
+            match control.read_reply(guard, FtpStep::Abort).await {
+                Ok(reply) => {
+                    facts.abort_replies.push(reply.code);
+                    if matches!(reply.class(), 2 | 5) {
+                        return true;
+                    }
+                }
+                Err(_) => return false,
+            }
+        }
+        true
     }
-    true
+    .await;
+    budget.bytes = control.read_budget();
+    answered
 }
 
 /// NOOP, then replies until its 200 (at most four, consuming late replies
@@ -415,22 +439,32 @@ pub(crate) async fn sentinel(
     control: &mut ControlSession,
     guard: &Guard<'_>,
     facts: &mut AbortFacts,
+    budget: &mut CleanupBudget,
 ) -> bool {
-    if control.send(b"NOOP", guard, FtpStep::Noop).await.is_err() {
+    if !budget.spend_call() {
         return false;
     }
-    facts.noop_sent = true;
-    for _ in 0..SETTLEMENT_REPLIES {
-        match control.read_reply(guard, FtpStep::Noop).await {
-            Ok(reply) => {
-                facts.sentinel_replies.push(reply.code);
-                if reply.code == 200 {
-                    facts.synced = true;
-                    return true;
-                }
-            }
-            Err(_) => return false,
+    control.set_read_budget(budget.bytes);
+    let synced = async {
+        if control.send(b"NOOP", guard, FtpStep::Noop).await.is_err() {
+            return false;
         }
+        facts.noop_sent = true;
+        for _ in 0..SETTLEMENT_REPLIES {
+            match control.read_reply(guard, FtpStep::Noop).await {
+                Ok(reply) => {
+                    facts.sentinel_replies.push(reply.code);
+                    if reply.code == 200 {
+                        facts.synced = true;
+                        return true;
+                    }
+                }
+                Err(_) => return false,
+            }
+        }
+        false
     }
-    false
+    .await;
+    budget.bytes = control.read_budget();
+    synced
 }
