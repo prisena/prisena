@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { flattenStorageBrowser, rootSummaryFacts } from "../src/components/explorer/storageBrowserRows";
+import { failureFact, flattenStorageBrowser, rootSummaryFacts } from "../src/components/explorer/storageBrowserRows";
 import { STORAGE_BROWSER_ROOT, type StorageBrowserDirectory, type StorageBrowserSnapshot } from "../src/workbench/useStorageBrowser";
 import { applyBrowserEvent, createBrowserProjection, type BrowserProjection } from "../src/workbench/workspaceBrowserReducer";
 import type { BrowserCoverageScope, BrowserEvent, BrowserViewStatus } from "../src/generated/wire/types";
@@ -187,5 +187,27 @@ describe("selection over a large unordered window (P2-4)", () => {
     expect(flattened.filter((row) => row.kind === "entry" && row.selected)).toHaveLength(19_981);
     // Quadratic membership took seconds at this size; linear takes milliseconds.
     expect(elapsed).toBeLessThan(1_500);
+  });
+});
+
+describe("earlier windows", () => {
+  test("an anchor offers the earlier window whatever its relocation", () => {
+    for (const relocation of ["retainedOnly", "sourceKeySeek", "indexedWindow", "restartTraversal", "unavailable"] as const) {
+      const anchored = withNavigation(status(), { relocation, anchor: "earlier-1" });
+      const rows = flattenStorageBrowser(snapshotOf(projectionOf(event("lease-1", 1, 1, complete([entry("a")], anchored)))));
+      const earlier = rows.find((row) => row.kind === "action" && row.action === "showEarlier");
+      expect(earlier?.kind === "action" ? earlier.label.message : null).toBe(
+        relocation === "restartTraversal" ? "storageBrowser.showEarlierRestart" : "storageBrowser.showEarlier",
+      );
+      expect(rows.some((row) => row.key.includes("earlierGone"))).toBe(false);
+    }
+  });
+
+  test("an evicted anchor reads as not kept only when the source cannot seek back", () => {
+    const evicted = (relocation: "retainedOnly" | "unavailable" | "sourceKeySeek") =>
+      failureFact({ kind: "refused", refusal: { kind: "anchorEvicted", relocation } });
+    expect(evicted("retainedOnly")).toEqual({ tone: "info", message: "storageBrowser.earlierNotKept" });
+    expect(evicted("unavailable")).toEqual({ tone: "info", message: "storageBrowser.earlierNotKept" });
+    expect(evicted("sourceKeySeek")).toEqual({ tone: "error", message: "storageBrowser.failure.listingChanged" });
   });
 });

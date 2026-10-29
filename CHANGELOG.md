@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Offer an Explorer storage browser listing's earlier window whenever native
+  sends an anchor, whatever its relocation: the anchor means the earlier rows
+  are reachable now. Only an AtAnchor refused as evicted, on a source that
+  cannot seek back, reads as earlier items no longer shown.
+
 - Add the read-only FTPS Namespace Driver for the Storage Browser (WP11a,
   ADR-0236): a hand-written client on the Host's existing rustls/tokio-rustls
   (ring), explicit or implicit TLS only, `PROT P` before credentials, root or
