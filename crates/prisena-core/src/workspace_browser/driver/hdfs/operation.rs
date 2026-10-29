@@ -1,0 +1,621 @@
+use super::*;
+
+type Cursor<R> = <<<R as Runtime>::Nn as NameNode>::Listing as Listing>::Cursor;
+type Directory<R> = <<R as Runtime>::Nn as NameNode>::Directory;
+
+pub(crate) struct HdfsOperation<R: Runtime> {
+    runtime: Arc<R>,
+    binding: Arc<BindingBudget>,
+    state: Arc<Mutex<DirectoryState>>,
+    expected_file_id: Option<NonZeroU64>,
+    slice: OperationSlice,
+    nn: R::Nn,
+    account: Arc<R::Account>,
+    reservations: Box<dyn RetainedOwnership>,
+    stop: HdfsStop,
+    authority: Arc<dyn OperationAuthority>,
+    input: Option<ListInput<Directory<R>, Cursor<R>>>,
+    listing: Option<<R::Nn as NameNode>::Listing>,
+    offset: usize,
+    batches: u64,
+    entries: u64,
+    // Fixed backing paid with the operation, independent of each public page.
+    previous: [u8; 255],
+    previous_len: usize,
+    evidence: Option<ObservationEvidence>,
+    first_observation: Option<Tick>,
+    end: Option<EnumerationEndEvidence>,
+    terminal: Option<BrowserFailure>,
+    opened: bool,
+    server_end: bool,
+    payment: Box<dyn RetainedOwnership>,
+}
+
+impl<R: Runtime> HdfsOperation<R> {
+    pub(super) fn new(
+        driver: &HdfsDriver<R>,
+        prepared: PreparedOperation<HdfsGrant<R>>,
+        stop: HdfsStop,
+        authority: Arc<dyn OperationAuthority>,
+        payment: Box<dyn RetainedOwnership>,
+    ) -> Self {
+        Self {
+            runtime: Arc::clone(&driver.runtime),
+            binding: Arc::clone(&driver.binding),
+            state: Arc::clone(&driver.state),
+            expected_file_id: driver.file_id,
+            slice: prepared.slice,
+            nn: prepared.grant.nn,
+            account: prepared.grant.account,
+            reservations: prepared.reservations,
+            stop,
+            authority,
+            input: None,
+            listing: None,
+            offset: 0,
+            batches: 0,
+            entries: 0,
+            previous: [0; 255],
+            previous_len: 0,
+            evidence: None,
+            first_observation: None,
+            end: None,
+            terminal: None,
+            opened: false,
+            server_end: false,
+            payment,
+        }
+    }
+
+    fn checkpoint(&self) -> Result<(), BrowserFailure> {
+        if self.stop.is_stopped() {
+            return Err(failure(BrowserErrorCode::Cancelled));
+        }
+        let now = self.runtime.now();
+        if now >= self.slice.deadline {
+            return Err(BrowserFailure {
+                code: BrowserErrorCode::OperationExpired,
+                limiting_axis: Some(BrowserLimitReason::Deadline),
+            });
+        }
+        if self
+            .slice
+            .generation
+            .and_then(|g| g.expires)
+            .is_none_or(|expiry| now >= expiry)
+        {
+            return Err(BrowserFailure {
+                code: BrowserErrorCode::Expired,
+                limiting_axis: Some(BrowserLimitReason::Authorization),
+            });
+        }
+        Ok(())
+    }
+
+    fn dispatch(&self) -> Result<(DispatchTicket, Attempt, WorkCost), BrowserFailure> {
+        self.checkpoint()?;
+        let cost = self.account.cost();
+        if cost.physical_attempts >= self.slice.limits.physical_attempts
+            || cost.logical_requests >= self.slice.limits.logical_requests
+        {
+            return Err(limited(BrowserLimitReason::Requests));
+        }
+        if cost.source_bytes >= self.slice.limits.source_bytes {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
+        let deadline = CompletionRule::HdfsGenerationClamped.attempt_deadline(
+            add(self.runtime.now(), HDFS_DISCOVERY_CEILINGS.attempt)?,
+            self.slice.deadline,
+            self.slice
+                .generation
+                .and_then(|generation| generation.expires),
+        );
+        let ticket = self.authority.admit_request(
+            &self.slice,
+            RequestIntent {
+                action: AccessAction::Enumerate,
+                scope: NativeScope::Directory,
+                attempt: 1,
+                requested_deadline: deadline,
+                reserved_input_bytes: HDFS_DISCOVERY_CEILINGS.frame_bytes as u64,
+            },
+        )?;
+        // Even a faulty authority cannot make the transport exceed the locally
+        // frozen deadline. Completion still consumes that authority's ticket.
+        let attempt = Attempt {
+            deadline: deadline.min(ticket.deadline),
+            remaining_socket_bytes: self.slice.limits.source_bytes - cost.source_bytes,
+            remaining_attempts: self.slice.limits.physical_attempts - cost.physical_attempts,
+        };
+        self.account.record(WorkCost {
+            logical_requests: 1,
+            physical_attempts: 1,
+            ..WorkCost::default()
+        });
+        Ok((ticket, attempt, cost))
+    }
+
+    fn completed(
+        &mut self,
+        ticket: DispatchTicket,
+        attempt: Attempt,
+        before: WorkCost,
+        result: Result<(), BrowserFailure>,
+    ) -> Result<ObservationEvidence, BrowserFailure> {
+        let now = self.runtime.now();
+        if let Err(error) = &result {
+            self.binding.failed(error, now);
+            if error.code == BrowserErrorCode::PermissionDenied
+                && let Ok(mut state) = self.state.lock()
+            {
+                state.permission = Some(error.clone());
+            }
+        }
+        let gate = self.checkpoint().and_then(|()| {
+            if now >= attempt.deadline {
+                Err(failure(BrowserErrorCode::EndpointUnavailable))
+            } else if self.account.cost().source_bytes > self.slice.limits.source_bytes {
+                Err(limited(BrowserLimitReason::Bytes))
+            } else {
+                result
+            }
+        });
+        if now >= attempt.deadline || self.stop.is_stopped() {
+            self.account.record(WorkCost {
+                late_bytes: self
+                    .account
+                    .cost()
+                    .source_bytes
+                    .saturating_sub(before.source_bytes),
+                ..WorkCost::default()
+            });
+        }
+        let decision = self.authority.complete_request(
+            ticket,
+            RequestOutcome {
+                completed_at: now,
+                result: gate.clone(),
+                cost: difference(self.account.cost(), before),
+            },
+        );
+        // A local refusal wins even if a test/future authority admits the ticket.
+        gate?;
+        match decision {
+            CompletionDecision::Observed(observed) => {
+                self.first_observation
+                    .get_or_insert(observed.evidence.interval.start);
+                self.evidence = Some(observed.evidence.clone());
+                Ok(observed.evidence)
+            }
+            CompletionDecision::Refused(refused) => Err(refused.failure),
+            CompletionDecision::InvalidTicket(_) => Err(failure(BrowserErrorCode::Protocol)),
+        }
+    }
+
+    fn failed(&mut self, error: BrowserFailure) -> DriverStep {
+        self.binding.failed(&error, self.runtime.now());
+        if let Ok(mut state) = self.state.lock() {
+            match error.code {
+                BrowserErrorCode::Limit
+                | BrowserErrorCode::OperationExpired
+                | BrowserErrorCode::Expired => state.limited = Some(error.clone()),
+                BrowserErrorCode::PermissionDenied => state.permission = Some(error.clone()),
+                _ => {}
+            }
+        }
+        self.terminal = Some(error.clone());
+        if error.code == BrowserErrorCode::Cancelled {
+            DriverStep::Stopped
+        } else {
+            DriverStep::Failed(error)
+        }
+    }
+
+    fn directory_observation(
+        &mut self,
+        observation: DirectoryObservation,
+        evidence: ObservationEvidence,
+        error: BrowserFailure,
+    ) -> DriverStep {
+        let ownership = match self
+            .account
+            .reserve_projection(std::mem::size_of::<NativeBatch>())
+        {
+            Ok(owner) => owner,
+            Err(error) => return self.failed(error),
+        };
+        self.terminal = Some(error);
+        DriverStep::Batch(NativeBatch {
+            entries: Vec::new(),
+            scope: NativeScope::Directory,
+            evidence,
+            basis: CompletenessBasis::ServerReported,
+            omissions: OmissionCounts::default(),
+            directory: observation,
+            ownership,
+        })
+    }
+
+    fn end_evidence(&self, legal: bool) -> EnumerationEndEvidence {
+        EnumerationEndEvidence {
+            pass: self.slice.pass,
+            directory_epoch: self.slice.directory.directory_epoch,
+            capability_epoch: self.slice.capability_epoch,
+            scope: NativeScope::Directory,
+            interval: ObservationInterval {
+                start: self.first_observation.unwrap_or(self.runtime.now()),
+                end: self.runtime.now(),
+            },
+            signal: CompletionSignal::RemainingEntriesZero,
+            legal_protocol_end: legal,
+            all_dispatched_results_processed: true,
+            binding_and_query_still_applicable: legal,
+            consistency: PageConsistency::Unknown,
+            basis: CompletenessBasis::ServerReported,
+            omissions: OmissionCounts::default(),
+        }
+    }
+
+    fn project_page(&mut self, demand: BatchDemand) -> Result<NativeBatch, BrowserFailure> {
+        self.checkpoint()?;
+        if self.runtime.now() >= demand.backpressure_deadline {
+            return Err(limited(BrowserLimitReason::Backpressure));
+        }
+        let listing = self
+            .listing
+            .as_ref()
+            .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
+        let available = listing
+            .entries()
+            .get(self.offset..)
+            .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
+        let count = available
+            .len()
+            .min(demand.entries)
+            .min(HDFS_DISCOVERY_CEILINGS.public_page_rows);
+        if count == 0 && !available.is_empty() {
+            return Err(limited(BrowserLimitReason::Entries));
+        }
+        let entries = &available[..count];
+        // Both range boundaries are owned copies in NativeBatch, not aliases
+        // of the operation marker. Include them before any key allocation.
+        let through_bytes = entries
+            .last()
+            .map_or(self.previous_len, |entry| entry.name.len());
+        let bytes = entries.iter().try_fold(
+            std::mem::size_of::<NativeBatch>()
+                + count * std::mem::size_of::<NativeEntry>()
+                + self.previous_len
+                + through_bytes,
+            |quote, entry| {
+                quote
+                    .checked_add(entry.name.len())
+                    .ok_or_else(|| limited(BrowserLimitReason::Bytes))
+            },
+        )?;
+        if bytes > demand.retained_bytes || bytes as u64 > self.slice.limits.retained_bytes {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
+        let payment = self.account.reserve_projection(bytes)?;
+        let mut projected = Vec::new();
+        projected
+            .try_reserve_exact(count)
+            .map_err(|_| limited(BrowserLimitReason::ResourceCapacity))?;
+        let after = self.previous_key()?;
+        for entry in entries {
+            let entry = listing::project(entry)?;
+            if self.previous_len > 0
+                && !BrowserComparator::JavaSignedBytes
+                    .strictly_after(&self.previous[..self.previous_len], entry.key.name.bytes())
+            {
+                return Err(failure(BrowserErrorCode::Protocol));
+            }
+            self.previous_len = entry.key.name.bytes().len();
+            self.previous[..self.previous_len].copy_from_slice(entry.key.name.bytes());
+            projected.push(entry);
+        }
+        let evidence = self
+            .evidence
+            .clone()
+            .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
+        self.offset += count;
+        let listing = self
+            .listing
+            .as_mut()
+            .ok_or_else(|| failure(BrowserErrorCode::Protocol))?;
+        if self.offset == listing.entries().len() {
+            self.offset = 0;
+            if !listing.next_page() {
+                let remaining = listing.remaining();
+                self.input = listing.take_server_cursor().map(ListInput::Continue);
+                if (remaining == 0) != self.input.is_none() {
+                    return Err(failure(BrowserErrorCode::Protocol));
+                }
+                self.server_end = remaining == 0;
+                self.listing = None;
+            }
+        }
+        Ok(NativeBatch {
+            entries: projected,
+            scope: NativeScope::KeyRange {
+                after,
+                through: self.previous_key()?,
+            },
+            evidence,
+            basis: CompletenessBasis::ServerReported,
+            omissions: OmissionCounts::default(),
+            directory: DirectoryObservation::Unchanged,
+            ownership: payment,
+        })
+    }
+
+    fn previous_key(&self) -> Result<Option<RawKey>, BrowserFailure> {
+        if self.previous_len == 0 {
+            return Ok(None);
+        }
+        Ok(Some(RawKey {
+            name: RawName::new(self.previous[..self.previous_len].to_vec(), 255)
+                .map_err(failure)?,
+            comparator: BrowserComparator::JavaSignedBytes,
+            facet: BrowserFacet::Name,
+        }))
+    }
+}
+
+fn special(error: prisena_hdfs_nn::Failure) -> Option<DirectoryObservation> {
+    use prisena_hdfs_nn::Failure as N;
+    match error {
+        N::NotFound => Some(DirectoryObservation::AbsentInAuthorizedView),
+        N::NotDirectory => Some(DirectoryObservation::ReplacedByNonDirectory),
+        // Empty-name file and UnresolvedPath are indistinguishable in the
+        // current leaf. Never invent a child or upgrade refusal to replacement.
+        N::UnsupportedPath => Some(DirectoryObservation::RefusedPath),
+        _ => None,
+    }
+}
+
+impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
+    type Continuation = std::convert::Infallible;
+    type Stop = HdfsStop;
+    fn stop_handle(&self) -> HdfsStop {
+        self.stop.clone()
+    }
+
+    async fn next(&mut self, demand: BatchDemand) -> DriverStep {
+        if let Some(error) = self.terminal.clone() {
+            return self.failed(error);
+        }
+        if let Err(error) = self.checkpoint() {
+            return self.failed(error);
+        }
+        if demand.entries == 0 || self.runtime.now() >= demand.backpressure_deadline {
+            return self.failed(limited(BrowserLimitReason::Backpressure));
+        }
+        if !self.opened {
+            let path = match std::str::from_utf8(&self.slice.directory.locator)
+                .ok()
+                .and_then(|path| HdfsAbsolutePath::new(path).ok())
+            {
+                Some(path) => path,
+                None => return self.failed(failure(BrowserErrorCode::UnsupportedPath)),
+            };
+            let (ticket, attempt, before) = match self.dispatch() {
+                Ok(v) => v,
+                Err(e) => return self.failed(e),
+            };
+            let result = self.nn.open_directory(&path, attempt, &self.stop).await;
+            let observation = result.as_ref().err().copied().and_then(special);
+            let outcome = result
+                .as_ref()
+                .map(|_| ())
+                .map_err(|error| nn_failure(*error));
+            let evidence = match self.completed(
+                ticket,
+                attempt,
+                before,
+                if observation.is_some() {
+                    Ok(())
+                } else {
+                    outcome
+                },
+            ) {
+                Ok(v) => v,
+                Err(e) => return self.failed(e),
+            };
+            match result {
+                Ok(opened) => {
+                    if let (Some(previous), Some(current)) = (self.expected_file_id, opened.file_id)
+                        && previous != current
+                    {
+                        return self.directory_observation(
+                            DirectoryObservation::IdentityChanged {
+                                previous: NativeObjectIdentity::Hdfs { file_id: previous },
+                                current: NativeObjectIdentity::Hdfs { file_id: current },
+                            },
+                            evidence,
+                            failure(BrowserErrorCode::ContinuationInvalid),
+                        );
+                    }
+                    self.input = Some(ListInput::First(opened.directory));
+                    self.opened = true;
+                }
+                Err(error) => {
+                    return self.directory_observation(
+                        observation.unwrap_or(DirectoryObservation::RefusedPath),
+                        evidence,
+                        nn_failure(error),
+                    );
+                }
+            }
+        }
+        if self.listing.is_none() && !self.server_end {
+            if self.batches >= self.slice.limits.batches {
+                return self.failed(limited(BrowserLimitReason::Requests));
+            }
+            if self.entries >= self.slice.limits.entries {
+                return self.failed(limited(BrowserLimitReason::Entries));
+            }
+            let (ticket, attempt, before) = match self.dispatch() {
+                Ok(v) => v,
+                Err(e) => return self.failed(e),
+            };
+            let Some(input) = self.input.take() else {
+                return self.failed(failure(BrowserErrorCode::Protocol));
+            };
+            self.batches += 1;
+            let result = self.nn.list(input, attempt, &self.stop).await;
+            let observation = result.as_ref().err().copied().and_then(special);
+            let outcome = result
+                .as_ref()
+                .map(|_| ())
+                .map_err(|error| nn_failure(*error));
+            let evidence = match self.completed(
+                ticket,
+                attempt,
+                before,
+                if observation.is_some() {
+                    Ok(())
+                } else {
+                    outcome
+                },
+            ) {
+                Ok(v) => v,
+                Err(e) => return self.failed(e),
+            };
+            match result {
+                Ok(listing) => {
+                    if listing.total_entries() > HDFS_DISCOVERY_CEILINGS.statuses_per_batch
+                        || listing.entries().len() > HDFS_DISCOVERY_CEILINGS.public_page_rows
+                    {
+                        return self.failed(limited(BrowserLimitReason::ProtocolInput));
+                    }
+                    if listing.total_entries() == 0 && listing.remaining() != 0 {
+                        return self.failed(failure(BrowserErrorCode::Protocol));
+                    }
+                    let Some(total) = self
+                        .entries
+                        .checked_add(listing.total_entries() as u64)
+                        .filter(|total| *total <= self.slice.limits.entries)
+                    else {
+                        return self.failed(limited(BrowserLimitReason::Entries));
+                    };
+                    self.entries = total;
+                    self.listing = Some(listing);
+                }
+                Err(error) => {
+                    return self.directory_observation(
+                        observation.unwrap_or(DirectoryObservation::RefusedPath),
+                        evidence,
+                        nn_failure(error),
+                    );
+                }
+            }
+        }
+        if self.listing.is_some() {
+            return match self.project_page(demand) {
+                Ok(batch) => DriverStep::Batch(batch),
+                Err(error) => self.failed(error),
+            };
+        }
+        let end = self.end_evidence(true);
+        self.end = Some(end.clone());
+        DriverStep::End(end)
+    }
+
+    async fn finish(self, reason: FinishReason) -> DriverSettlement<Self::Continuation> {
+        if let FinishReason::Partial { reason, .. } = reason
+            && let Ok(mut state) = self.state.lock()
+        {
+            state.limited = Some(limited(reason));
+        }
+        let legal =
+            matches!(reason, FinishReason::End) && self.end.is_some() && self.terminal.is_none();
+        if legal
+            && self.slice.purpose == OperationPurpose::RequalifyLimitedScope
+            && let Ok(mut state) = self.state.lock()
+        {
+            state.limited = None;
+        }
+        let enumeration = self.end_evidence(legal);
+        let ticket = self
+            .authority
+            .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedChannel)
+            .ok();
+        drop(self.listing);
+        drop(self.input);
+        let retained = self.nn.retire().await;
+        drop(self.payment);
+        let remaining: Option<Box<dyn RetainedOwnership>> = if let Some(owner) = retained {
+            Some(Box::new(Owners(vec![owner, self.reservations])))
+        } else {
+            drop(self.reservations);
+            None
+        };
+        if let Some(ticket) = ticket {
+            let _ = self.authority.complete_cleanup(ticket, WorkCost::default());
+        }
+        let live = self.account.live_resources();
+        let resources = if remaining.is_some() {
+            ResourceSettlement::Quarantined
+        } else if live == LiveResources::default() {
+            ResourceSettlement::Released
+        } else {
+            ResourceSettlement::Draining
+        };
+        let mut settlement = self.authority.settle_operation(
+            self.slice.id,
+            SettlementFacts {
+                enumeration: Some(enumeration),
+                projection: ProjectionSettlement::Pending,
+                resources,
+                live,
+                cost: self.account.cost(),
+            },
+        );
+        // Keep monitor/payment obligations while projected values still live.
+        let driver_remaining = remaining.or_else(|| {
+            (live != LiveResources::default())
+                .then(|| Box::new(AccountOwner(self.account)) as Box<dyn RetainedOwnership>)
+        });
+        settlement.remaining = match (settlement.remaining.take(), driver_remaining) {
+            (Some(authority), Some(driver)) => Some(Box::new(Owners(vec![authority, driver]))),
+            (authority, driver) => authority.or(driver),
+        };
+        if settlement.remaining.is_some()
+            && settlement.facts.resources == ResourceSettlement::Released
+        {
+            settlement.facts.resources = ResourceSettlement::Draining;
+        }
+        DriverSettlement {
+            settlement,
+            continuation: None,
+        }
+    }
+}
+
+struct AccountOwner<A>(Arc<A>);
+impl<A: DiscoveryAccount> RetainedOwnership for AccountOwner<A> {
+    fn live_resources(&self) -> LiveResources {
+        self.0.live_resources()
+    }
+}
+
+fn difference(after: WorkCost, before: WorkCost) -> WorkCost {
+    WorkCost {
+        authentications: after.authentications.saturating_sub(before.authentications),
+        logical_requests: after
+            .logical_requests
+            .saturating_sub(before.logical_requests),
+        physical_attempts: after
+            .physical_attempts
+            .saturating_sub(before.physical_attempts),
+        retries: after.retries.saturating_sub(before.retries),
+        read_ahead: after.read_ahead.saturating_sub(before.read_ahead),
+        source_bytes: after.source_bytes.saturating_sub(before.source_bytes),
+        late_bytes: after.late_bytes.saturating_sub(before.late_bytes),
+        decoded_bytes: after.decoded_bytes.saturating_sub(before.decoded_bytes),
+        entries: after.entries.saturating_sub(before.entries),
+        cleanup_calls: after.cleanup_calls.saturating_sub(before.cleanup_calls),
+        cleanup_bytes: after.cleanup_bytes.saturating_sub(before.cleanup_bytes),
+    }
+}

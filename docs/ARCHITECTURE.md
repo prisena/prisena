@@ -1335,14 +1335,64 @@ lease acquisition once D8 values exist.
 
 ### HDFS
 
-The current RootSource has no HDFS browsing path; settings and source foundations
-do not enable it. The frozen contract preserves signed-byte order and original
-HDFS ceilings: one directory per Slice, no caller marker or cross-Slice cursor,
-and a new traversal on the next Slice; interval re-listing needs qualification
-and an owner-approved native cursor form. The leaf's existing location-free
-getFileInfo kind check still awaits Host admission; WP-H1 implements the Driver and WP-H2
-integrates it. D3 selects budgeted discovery while activated, but until WP-H2
-passes native acceptance HDFS calibration stays explicit and manual.
+The current RootSource has no HDFS browsing path. WP-H1 implements the native
+`NamespaceDriver` in `workspace_browser/driver/hdfs/` with deterministic mock
+NN fixtures; there is no production `Runtime` implementation or application
+constructor. Stage E/WP-H2 must compose original Host acquisition, bounded
+resolution, the NN transport and aggregate accounting before native acceptance.
+
+`HdfsDriver` freezes one directory, Binding, capability/policy epoch and Stop
+handle. It reserves an aggregate child-account channel before starting the
+Slice, then charges fresh credential preparation and all subsequent work to
+the original deadline. Its policy clamps to the existing 15 s, 64 batches,
+192 physical attempts and 64 MiB stream-byte ceilings; connect uses 5 s from
+actual connect dispatch. Every NN dispatch/completion uses the registered
+authority ticket and the earlier operation/Generation deadline. Late output
+is refused without refunding work. Retirement retains unresolved owners and
+delivered projections' payments; it makes no remote cancellation claim.
+
+`LeafListing` uses `prisena-hdfs-nn::ListingBatch::into_pages`, its 500-entry
+public pages and consuming `ServerCursor`; the Driver neither decodes NN
+protobuf nor reconstructs markers. A retained batch can supply smaller demands
+without another request. Java signed-byte order applies within and across
+batches. SourceTraits declares `RestartOnly`/`ForwardOnly`, `ServerReported`
+evidence and `NotQualified` interval re-listing. This is the current HDFS
+contract; the complete design's §§6.1/8.1 cross-operation assumptions await
+HDFS owner revision. No cursor escapes a Slice. Reaching a finite coverage
+limit blocks ordinary restart loops; only separately budgeted limited-scope
+requalification can start over. No single-name/marker probe, disk index or
+persisted discovery reference is implemented.
+
+The NN seam exposes only the leaf's existing location-free `getFileInfo` kind
+check and `getListing(needLocation=false)`. Host admission of `getFileInfo`
+remains pending. Null/missing paths produce absence observations; typed
+`NotDirectory` produces replacement. The leaf collapses both an empty-name
+file listing and `UnresolvedPath` into `UnsupportedPath`, so both are refused,
+never empty-name children or completed empty directories. A leaf change request
+is needed for their distinct typed results. Child entries retain nonzero fileId;
+`observe_child_identity` advances a bound child's epoch using the process-wide
+allocator. WP2/WP-H2 must call it under the sole committer and atomically retire
+old descendants/cursors. A zero/missing fileId supplies no identity proof.
+
+`Runtime::reserve` requires the existing aggregate's child-account interface:
+background calibration across Windows holds at most one NN channel, never the
+last free channel, and yields to Activation/preparation/Readers. The current
+in-process `hdfs_account` has no browser priority-reservation adapter; that
+adapter and real cross-role funding remain Stage E work. Mock channel payments
+prove the scheduling rules, not actual native allocation bounds. A shared
+`BindingBudget` applies the BrowserPolicy acquisition count/rate window and
+backoff; pending D3 values refuse acquisition rather than invent defaults.
+KDC network failures permit only budgeted later operations after backoff;
+preauthentication/key-version/principal failures pause the Binding, including
+late failures. NN permission refusal pauses the directory. No automatic
+calibration timer is enabled; its cadence and native acceptance remain WP-H2.
+
+The mock tests cover B25/B26/B27/B28/B30, including charged retained remainders,
+foreground contention, expiry/no new dispatch and no successful End on late
+results. They provide design-correctness evidence and the inputs for a Partial
+projection. Leaf preflight tests remain separate protocol-component evidence;
+actual WP2-to-wire Partial projection, Hadoop interoperability, NN audit/atime,
+no-DN native execution and performance acceptance remain unverified here.
 
 ### SFTP
 

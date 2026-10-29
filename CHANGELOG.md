@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the WP-H1 HDFS Namespace Driver over the existing paid NN listing
+  pages/cursors, with signed-byte order, one-directory finite Slices, fixed
+  Generation completion gates, aggregate reservation and acquisition-budget
+  seams, typed failure pauses and charged projection ownership. Deterministic
+  mock tests cover B25/B26/B27/B28/B30; production Stage E/WP-H2 wiring and native
+  acceptance remain pending. HDFS browsing and automatic calibration stay disabled.
+
 - Define the Storage Browser native Driver/observation contract and generated
   bounded wire protocol for WP0 (ADR-0235, accepted), including stopped Grant
   preparation, paid reservations, native input validation, registered tickets,
