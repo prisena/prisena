@@ -11,8 +11,9 @@ source authorization nor a successful cleanup/native qualification.
 The native registry may create one `RootAccount` for an original Root generation
 and retain it through all derived discovery owners. `begin_host_operation` or
 `begin_discovery_operation` creates one original `OperationAccount` with the
-already started monotonic deadline. This foundation accepts at most 15 seconds;
-it does not yet model a complete longer-lived reading Job. Current
+already started monotonic deadline. These Host/discovery constructors retain
+their original 15-second ceiling. The separate reading constructor below models
+longer original class deadlines without changing those constructors. Current
 Connection/Binding/Generation/Root identity and authorization remain caller
 obligations; the ledger does not manufacture a current access lease.
 
@@ -85,6 +86,31 @@ accounts without refund, allocation or yield. Unused assignments remain burned;
 permit Drop only retires live resource obligations. Shared physical admissions
 cover KDC and NN here; a later real DN controller needs its own complete attempt
 and spending integration, rather than inferring it from `reserve_dn_attempt`.
+
+## Original reading operation and live escrow
+
+`reading::FrozenReadingOperation` preserves the original started/deadline and
+uses the already selected Detail15 s, Open/Preview60 s and Query300 s maxima.
+`begin_reading_operation` prepays its actual original OperationInner/Arc/mutex
+in the same sole Host aggregate. It creates no Reader-local/new global account
+and never renews time at a range or handoff. Existing preparation aliases retain
+the same original checkpoint/admission and remaining headroom.
+
+`ReadEscrowPlan` commits five actual original Permits atomically: Reader crypto,
+Reader noncrypto, Format, quarantine and Host control. Their total competes for
+the unchanged128 MiB Job/256 MiB aggregate and16 MiB Kerberos/count caps. The
+Reader request also bounds Reader bytes/counts; Format/quarantine/control are
+other original-Job obligations. All five Host Permit footprints are additional
+Host control payment. Caller-supplied numbers are not qualified allocation bounds.
+
+`commit_remote_delivery` consumes the prepared owner before a remote owner can
+exist. The returned noncloneable Remote typestate retains actual debit on Drop;
+there is no refund/proof constructor or JobAck/EOF adapter. This conservative
+retention is incomplete interactive support. The requested Reader Budget is only
+a validated frozen request: no cumulative KDC/NN/DN/logical/stream shares are
+assigned/burned here, no private import/source authority is constructed and no
+native channel is opened. Actual Assigned/Spent snapshots remain facts, not
+remaining funding, quiescence or retirement. See [the exact source record](research/hdfs-reading-original-escrow-verification-20261029.md).
 
 ## Persistent Host control
 

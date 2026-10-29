@@ -70,6 +70,12 @@ process. [The verification record](research/hdfs-reader-foundation-verification-
 separates compilation from those remaining gates. The contract below remains the
 required complete behavior, rather than a claim that it is all active.
 
+The [original reading-account increment](research/hdfs-reading-original-escrow-verification-20261029.md) adds the selected
+class deadline and five-domain live prepayment to the same original Host ledger.
+Remote commitment retains actual debits without a refund entry. It assigns no
+transport shares and constructs no imported partition/source authority; runtime
+source installation remains refused.
+
 ## Ownership and supported scope
 
 One Host-supervised HDFS Reader process uses a new explicit role of the same selected `prisena-default-worker` executable for one reading Job, exact source and Credential Generation. It imports only the admitted NN/DN service credentials and exact private access metadata, performs native `hdfs://` RPC/data transfer with the selected controlled pure Rust client/provider/server cohort, and owns the Job's initial/post-range/final NN observations, range quarantine, tasks/sockets/native owners and close/join. It assembles no Format Plugin, initializes no Query executor, owns no Session and serves no later Job. No warm pool, cross-Job socket/data/credential cache, silent restart or credential refresh is allowed.

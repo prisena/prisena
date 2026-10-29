@@ -65,6 +65,12 @@ records locked production Core check/strict Clippy, formatting and the complete
 Host/schema-export engine-free graph gates. No runtime or native account-zero
 result is implied.
 
+The original reading escrow makes two existing Reader policy accessors public,
+without changing their values or wire shape. This changes the contract-source
+BUILD_ID; actual Host/Worker artifacts must be rebuilt from the same source
+before native use. Compile/schema checks are not a verified native executable
+pair. [The reading source record](research/hdfs-reading-original-escrow-verification-20261029.md) retains that gate.
+
 The additional `prisena-hdfs-file-observation` and `prisena-hdfs-mapped-storage`
 workspace leaves use only the existing contract, zeroize and libc selections.
 They add no app caller or source capability. Their production check/Clippy and

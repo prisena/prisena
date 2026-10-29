@@ -4,6 +4,8 @@
 //! kernel release, source authority, or cross-process aggregate enforcement.
 #![forbid(unsafe_code)]
 
+pub mod reading;
+
 #[cfg(test)]
 mod persistent_tests;
 
