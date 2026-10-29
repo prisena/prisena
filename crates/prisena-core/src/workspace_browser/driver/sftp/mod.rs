@@ -30,7 +30,8 @@
 //! reads (WP12) would use their own channel/connection. The connection never
 //! reads past what is granted: the handshake allowance, then the outstanding
 //! replies' reservations plus a control allowance; in cleanup it never moves
-//! more than each ticket's bytes either way. Past a bound it ends at once.
+//! more than each ticket's bytes either way. Past a bound it ends at once,
+//! and nothing more is sent on it nor any cleanup ticket asked for it.
 //!
 //! russh 0.65.0 issues and their Driver-level handling (upstream list in the
 //! WP10a verification record, decision in ADR-0237):

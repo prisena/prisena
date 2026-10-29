@@ -610,6 +610,15 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         }
     }
 
+    /// The connection already ended at a bound (input or cleanup traffic)
+    /// or by a refused rekey: nothing is sent on it again, and ending it
+    /// locally needs no cleanup ticket.
+    fn connection_ended(&self) -> bool {
+        self.connection
+            .as_ref()
+            .is_some_and(|connection| connection.fault().is_some())
+    }
+
     fn traffic(&self) -> Traffic {
         self.connection
             .as_ref()
@@ -1448,7 +1457,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         cleanup: &mut WorkCost,
         mark: &mut Traffic,
     ) {
-        if self.engine.as_ref().is_none_or(Engine::is_poisoned) {
+        if self.connection_ended() || self.engine.as_ref().is_none_or(Engine::is_poisoned) {
             return;
         }
         let clock = Arc::clone(&self.shared.clock);
@@ -1531,8 +1540,12 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let Some(handle) = self.handle else {
             return;
         };
-        if !self.inflight.is_empty() || self.engine.as_ref().is_none_or(Engine::is_poisoned) {
-            // Not every reply was collected: the channel is retired instead.
+        if !self.inflight.is_empty()
+            || self.connection_ended()
+            || self.engine.as_ref().is_none_or(Engine::is_poisoned)
+        {
+            // Not every reply was collected, or the drain ended the
+            // connection at its bound: the channel is retired instead.
             return;
         }
         match self
@@ -1591,7 +1604,8 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     /// server-initiated CLOSE is visible), DISCONNECT, then a forced CLOSE
     /// when the server stays silent; no message is sent after the ticket's
     /// deadline. Without a ticket, or short of its allowance, nothing is sent
-    /// and the socket is killed locally.
+    /// and the socket is killed locally; a connection that already ended at a
+    /// bound is killed locally without asking for one.
     async fn close_connection(
         &mut self,
         ledger: &mut CleanupLedger,
@@ -1610,11 +1624,20 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         let transport = self.shared.config.transport;
         let mut disconnect = None;
         let mut charged = None;
-        match self
-            .authority
-            .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedChannel)
-        {
-            Ok(ticket) => {
+        let admitted = if self.connection_ended() {
+            // Nothing can be sent on it: no retirement message, no
+            // DISCONNECT, so no ticket either; nothing more may move.
+            self.freeze_traffic(*mark);
+            None
+        } else {
+            Some(
+                self.authority
+                    .admit_cleanup(self.slice.id, CleanupAction::CloseOwnedChannel),
+            )
+        };
+        match admitted {
+            None => drop(engine),
+            Some(Ok(ticket)) => {
                 let budget = ledger.budget(
                     &ticket,
                     &*clock,
@@ -1658,7 +1681,7 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 }
                 charged = Some((ticket, used_messages));
             }
-            Err(_) => {
+            Some(Err(_)) => {
                 self.cleanup_refused(CleanupAction::CloseOwnedChannel);
                 self.freeze_traffic(*mark);
                 drop(engine);

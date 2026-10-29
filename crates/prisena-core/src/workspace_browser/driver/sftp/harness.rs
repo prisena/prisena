@@ -1537,6 +1537,12 @@ async fn harness_cancel() {
                 stats["lateReplies"].as_u64() < Some(in_flight) && stats["closeSent"] == false,
             );
             checks.check(
+                "nothing is sent past the bound: no EOF, forced CLOSE or DISCONNECT, no cleanup call",
+                stats["retired"].is_null()
+                    && stats["disconnectSent"] == false
+                    && outcome["settlement"]["cost"]["cleanupCalls"] == 0,
+            );
+            checks.check(
                 "cleanup input stayed within the tickets' bytes",
                 outcome["authorityCleanupCost"]["lateBytes"].as_u64() <= Some(3 * 4 * 1024),
             );

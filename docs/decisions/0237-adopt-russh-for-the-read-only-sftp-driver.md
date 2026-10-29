@@ -62,12 +62,16 @@ published on 2026-10-25. russh's defaults pull in `aws-lc-rs`, `flate2` and
    `aes256-gcm@openssh.com`, `aes128-gcm@openssh.com`; MACs
    `hmac-sha2-512-etm` and `hmac-sha2-256-etm`; no compression. An endpoint
    offering only RSA host keys is NotQualified.
-7. Input and cleanup bounds: the SSH stream never reads past its allowance
-   (handshake 64 KiB, then the outstanding replies' reservations plus a
-   64 KiB control allowance within the Slice's source bytes, then each
-   cleanup ticket's bytes); more input ends the connection as ProtocolInput.
-   Every cleanup wait, message and byte is bounded by its ticket and the
-   Slice's cleanup allowance; work that has not exited stays paid.
+7. Input, memory and cleanup bounds: the SSH stream never reads past its
+   allowance (handshake 64 KiB, then the outstanding replies' reservations
+   plus a 64 KiB control allowance within the Slice's source bytes); more
+   input ends the connection as ProtocolInput. A reply is decoded only after
+   its decoded size is measured and fits the Slice's retained bytes. In
+   cleanup the stream holds every byte read and written together, the
+   transport's own automatic replies included, to each ticket's bytes within
+   the Slice's cleanup allowance; no cleanup message is sent after its
+   ticket's deadline; past a bound the connection ends at once and nothing
+   more is sent on it. Work that has not exited stays paid.
 8. russh R1–R7 are handled in the Driver (the
    [verification record](../research/storage-browser-sftp-driver-verification-20261029.md)
    keeps the source locations and upstream drafts):

@@ -29,9 +29,14 @@ engine directly to show two independent channels on one connection. Each
 scenario prints its semantic `checks` with its result and then asserts them;
 `driver_result.py` exits 1 for a missing result, a failed check or a failed
 process, and `run.sh --driver` records every result and then exits 1 if any
-scenario failed (`summarize_driver.py` also exits 1). Every settled outcome is
-checked for valid, once-completed tickets, owners released only by actual
-exit, and fixed costs equal to the requests sent.
+scenario failed. `summarize_driver.py` exits 1 likewise, checking each
+result's process exit, test result and checks. A container probe that fails
+or returns incomplete data is recorded as `probeOk: false` and never counts
+as an idle server. Every settled outcome is checked for valid,
+once-completed tickets, owners released only by actual exit, and fixed costs
+equal to the requests sent. `./run.sh --driver --fail-check --results DIR`
+self-tests the failure path: every scenario then adds one failing check and
+the run must exit 1.
 
 | Scenario | What it shows |
 | --- | --- |

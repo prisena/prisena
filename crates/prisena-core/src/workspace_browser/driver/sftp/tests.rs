@@ -2260,6 +2260,8 @@ async fn input_past_the_granted_allowance_ends_the_connection() {
         + u64::from(protocol.readahead) * operation::input_credit(&protocol)
         + operation::CONTROL_INPUT_BYTES;
     assert!(read <= bound, "{read} > {bound}");
+    let stats = operation.stats();
+    let sent = wire.bytes_out.load(Ordering::SeqCst);
     let settlement = operation
         .finish(FinishReason::Failed(BrowserFailure {
             code: BrowserErrorCode::Protocol,
@@ -2269,6 +2271,28 @@ async fn input_past_the_granted_allowance_ends_the_connection() {
         .settlement;
     assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
     assert_eq!(authority.outstanding_dispatches(), 0);
+    // The connection ended at its bound: finish moves no byte, sends no
+    // cleanup message and asks no ticket for one.
+    assert_eq!(
+        (
+            wire.bytes_in.load(Ordering::SeqCst),
+            wire.bytes_out.load(Ordering::SeqCst)
+        ),
+        (read, sent)
+    );
+    let stats = stats.lock().unwrap().clone();
+    assert!(!stats.close_sent && stats.retired.is_none() && !stats.disconnect_sent);
+    assert!(
+        !authority.cleanup_admitted().iter().any(|action| matches!(
+            action,
+            CleanupAction::ConsumeFinalControlReply
+                | CleanupAction::CloseOwnedHandle
+                | CleanupAction::CloseOwnedChannel
+        )),
+        "{:?}",
+        authority.cleanup_admitted()
+    );
+    assert_eq!(settlement.facts.cost.cleanup_calls, 0);
     assert_eq!(
         settlement.facts.cost.source_bytes, read,
         "settled at the bytes actually read"
@@ -2465,6 +2489,18 @@ async fn a_short_cleanup_allowance_retires_locally() {
             let read = handles.wire().bytes_in.load(Ordering::SeqCst) - read_at_stop;
             assert!(read <= 1024, "cleanup read {read} bytes");
             assert!(handles.wire().exhausted.load(Ordering::SeqCst));
+            // Ended at the bound: no retirement message, no DISCONNECT, and
+            // no ticket is asked for a connection that can move nothing.
+            assert!(!log.contains(&ChannelEvent::Eof) && !log.contains(&ChannelEvent::Close));
+            assert!(
+                stats.retired.is_none() && !stats.disconnect_sent,
+                "nothing is sent past the bound"
+            );
+            assert_eq!(
+                authority.cleanup_admitted(),
+                vec![CleanupAction::ConsumeFinalControlReply]
+            );
+            assert_eq!(settlement.facts.cost.cleanup_calls, 0);
         }
         assert_eq!(
             settlement.facts.resources,
