@@ -6,7 +6,8 @@
 
 use krb5::host::{AllocationKind, HostFailure, HostFunding, HostResult};
 use prisena_hdfs_nn::{
-    Claim, ConnectionAllowance, Failure as NnFailure, Funding, ResourceKind, Spending,
+    CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, Claim, ConnectionAllowance,
+    Failure as NnFailure, Funding, ResourceKind, Spending,
 };
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -710,6 +711,9 @@ impl OperationAccount {
         let payment = self.reserve_live(
             Live {
                 bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
+                // This dedicated mixed NN controller owns authentication IO too.
+                // Keep its entire existing Rust/control quote in the sublimit.
+                kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
                 ..Live::default()
             },
             Reservation::Nn(allowance),
@@ -1070,7 +1074,8 @@ impl NnFunding {
         );
         let shape_ok = match claim.kind {
             ResourceKind::Connection => {
-                claim.channels == 1
+                claim.bytes == CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES
+                    && claim.channels == 1
                     && claim.directories == 0
                     && claim.entries == 0
                     && claim.cursors == 0
@@ -1106,10 +1111,12 @@ impl NnFunding {
         self.operation.reserve_live(
             Live {
                 bytes: claim.bytes,
-                kerberos_bytes: if claim.kind == ResourceKind::Context {
-                    claim.bytes
-                } else {
-                    0
+                kerberos_bytes: match claim.kind {
+                    ResourceKind::Connection => CONNECTION_RUST_OWNER_BYTES,
+                    ResourceKind::Context
+                    | ResourceKind::CryptoControl
+                    | ResourceKind::DecodedRecord => claim.bytes,
+                    _ => 0,
                 },
                 retained_bytes: if retained { claim.bytes } else { 0 },
                 nn_channels: claim.channels,
@@ -1172,5 +1179,117 @@ impl Funding for NnFunding {
             state.fault = true;
         }
         self.operation.record(Event::Nn(spending), !state.fault);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn operation() -> OperationAccount {
+        HdfsAggregate::global()
+            .begin_host_operation(Instant::now() + Duration::from_secs(10))
+            .expect("original operation")
+    }
+    fn allowance() -> ConnectionAllowance {
+        ConnectionAllowance {
+            max_calls: 2,
+            max_stream_bytes: 1024,
+            max_admitted_logical_bytes: 1024,
+        }
+    }
+    fn claim(kind: ResourceKind, bytes: usize) -> Claim {
+        Claim {
+            kind,
+            bytes,
+            channels: 0,
+            directories: 0,
+            entries: 0,
+            cursors: 0,
+        }
+    }
+    fn connect(funding: &NnFunding) -> Permit {
+        funding
+            .reserve_connection(
+                Claim {
+                    channels: 1,
+                    ..claim(
+                        ResourceKind::Connection,
+                        CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES,
+                    )
+                },
+                allowance(),
+            )
+            .expect("original connection payment")
+    }
+
+    #[test]
+    fn normal_nn_crypto_owners_share_the_original_kerberos_dimension() {
+        let operation = operation();
+        let original = operation.snapshot().live;
+        let funding = operation.begin_nn(allowance()).expect("original NN share");
+        let connection = connect(&funding);
+        let baseline = operation.snapshot().live;
+        let ordinary = funding
+            .reserve(claim(ResourceKind::Control, MIB))
+            .expect("RPC control");
+        assert_eq!(
+            operation.snapshot().live.kerberos_bytes,
+            baseline.kerberos_bytes
+        );
+        let crypto = funding
+            .reserve(claim(ResourceKind::CryptoControl, MIB))
+            .expect("crypto control");
+        let decoded = funding
+            .reserve(claim(ResourceKind::DecodedRecord, 64 * 1024))
+            .expect("decoded record");
+        let context = funding
+            .reserve(claim(ResourceKind::Context, 2 * MIB))
+            .expect("context");
+        let live = operation.snapshot().live;
+        assert_eq!(
+            live.kerberos_bytes - baseline.kerberos_bytes,
+            3 * MIB + 64 * 1024
+        );
+        assert_eq!(
+            live.bytes - baseline.bytes,
+            4 * MIB + 64 * 1024 + 4 * std::mem::size_of::<Permit>()
+        );
+        drop((ordinary, crypto, decoded, context));
+        assert_eq!(operation.snapshot().live, baseline);
+        drop((connection, funding));
+        assert_eq!(operation.snapshot().live, original);
+        assert!(!operation.snapshot().accounting_fault);
+    }
+
+    #[test]
+    fn normal_nn_controller_and_connection_keep_original_distinct_payments() {
+        let operation = operation();
+        let original = operation.snapshot().live;
+        let funding = operation.begin_nn(allowance()).expect("original NN share");
+        let controller = operation.snapshot().live;
+        assert_eq!(
+            controller.kerberos_bytes - original.kerberos_bytes,
+            std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES
+        );
+        let connection = connect(&funding);
+        let connected = operation.snapshot().live;
+        assert_eq!(
+            connected.kerberos_bytes - controller.kerberos_bytes,
+            CONNECTION_RUST_OWNER_BYTES
+        );
+        assert_eq!(
+            connected.bytes - controller.bytes,
+            CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES + std::mem::size_of::<Permit>()
+        );
+        assert_eq!(connected.nn_channels - controller.nn_channels, 1);
+        let assigned = operation.snapshot().assigned;
+        assert_eq!(assigned.nn_connections, 1);
+        drop(connection);
+        assert_eq!(operation.snapshot().live, controller);
+        drop(funding);
+        assert_eq!(operation.snapshot().live, original);
+        assert_eq!(operation.snapshot().assigned, assigned);
+        assert!(!operation.snapshot().accounting_fault);
     }
 }
