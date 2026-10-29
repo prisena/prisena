@@ -1,0 +1,747 @@
+//! Container harness entry points for the formal FTPS Driver.
+//!
+//! Ignored tests, driven by `spikes/storage-browser-ftp/harness/run.py
+//! driver` against the WP11a-0 vsftpd/Pure-FTPd/ProFTPD cohort on
+//! 127.0.0.1 (plus its `[::1]` truncation relay). They read the run's
+//! throwaway configuration from `PRISENA_FTP_HARNESS_CONFIG` and write raw
+//! JSON results to `PRISENA_FTP_HARNESS_OUT`; without them they do nothing.
+//! Evidence class: protocol-library proof for that finite cohort, not native
+//! application acceptance. Results carry codes, counts and TLS facts only;
+//! the password is read from the run's secret file and never written out.
+
+use std::collections::BTreeSet;
+use std::os::unix::fs::FileTypeExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::control::{CleanupBudget, ControlSession, EstablishRecord};
+use super::evidence;
+use super::stop::Guard;
+use super::tests::{StaticCredentials, TestAuthority, binding, demand, preparation};
+use super::tls::{self, TlsFacts};
+use super::transfer::{AbortFacts, ListingCommand, WindowCaps, WindowEnd, open_listing};
+use super::*;
+use crate::workspace_browser::contract::{
+    DriverStep, FinishReason, HandleIncarnation, NamespaceOperation, SliceLimits, StopHandle,
+    StopReason,
+};
+use crate::workspace_browser::wire::BrowserEntryKind;
+
+#[derive(Deserialize, Clone)]
+struct ServerEntry {
+    name: String,
+    explicit: u16,
+    implicit: Option<u16>,
+    plain: Option<u16>,
+    mlsd: bool,
+}
+
+#[derive(Deserialize)]
+struct HarnessConfig {
+    tls_dir: PathBuf,
+    server_name: String,
+    password_file: PathBuf,
+    small_manifest: PathBuf,
+    skips_manifest: Option<PathBuf>,
+    servers: Vec<ServerEntry>,
+    /// The `[::1]` truncation relay, when run.py started one.
+    relay_host: Option<String>,
+}
+
+struct Context {
+    config: HarnessConfig,
+    password: Vec<u8>,
+    roots: Vec<CertificateDer<'static>>,
+    other_roots: Vec<CertificateDer<'static>>,
+    pin: [u8; 32],
+}
+
+fn load() -> Option<(Context, PathBuf)> {
+    let config = std::env::var_os("PRISENA_FTP_HARNESS_CONFIG")?;
+    let out = PathBuf::from(std::env::var_os("PRISENA_FTP_HARNESS_OUT")?);
+    let config: HarnessConfig =
+        serde_json::from_slice(&std::fs::read(config).expect("harness config")).expect("config");
+    let password = std::fs::read(&config.password_file).expect("password file");
+    let password = password.trim_ascii().to_vec();
+    let certificates = |name: &str| {
+        let pem = std::fs::read(config.tls_dir.join(name)).expect("certificate");
+        CertificateDer::pem_slice_iter(&pem)
+            .collect::<Result<Vec<_>, _>>()
+            .expect("PEM certificate")
+    };
+    let roots = certificates("ca.pem");
+    let other_roots = certificates("other-ca.pem");
+    let pin_hex = std::fs::read_to_string(config.tls_dir.join("leaf.sha256")).expect("pin");
+    let pin_hex = pin_hex.trim();
+    let mut pin = [0u8; 32];
+    for (index, byte) in pin.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&pin_hex[index * 2..index * 2 + 2], 16).expect("hex pin");
+    }
+    Some((
+        Context {
+            config,
+            password,
+            roots,
+            other_roots,
+            pin,
+        },
+        out,
+    ))
+}
+
+fn open_sockets() -> Option<usize> {
+    let mut sockets = 0;
+    for entry in std::fs::read_dir("/dev/fd").ok()? {
+        let entry = entry.ok()?;
+        if std::fs::metadata(entry.path()).is_ok_and(|metadata| metadata.file_type().is_socket()) {
+            sockets += 1;
+        }
+    }
+    Some(sockets)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn manifest(path: &Path) -> Vec<(Vec<u8>, String)> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (name, kind) = line.split_once(' ')?;
+            let bytes = (0..name.len())
+                .step_by(2)
+                .map(|index| u8::from_str_radix(&name[index..index + 2], 16).ok())
+                .collect::<Option<Vec<u8>>>()?;
+            Some((bytes, kind.to_string()))
+        })
+        .collect()
+}
+
+fn compare(path: &Path, listed: &[(Vec<u8>, BrowserEntryKind)]) -> Value {
+    let truth = manifest(path);
+    let truth_names: BTreeSet<&[u8]> = truth.iter().map(|(name, _)| name.as_slice()).collect();
+    let listed_names: BTreeSet<&[u8]> = listed.iter().map(|(name, _)| name.as_slice()).collect();
+    json!({
+        "ground_truth_entries": truth.len(),
+        "listed_entries": listed.len(),
+        "missing_from_listing": truth
+            .iter()
+            .filter(|(name, _)| !listed_names.contains(name.as_slice()))
+            .map(|(name, kind)| format!("{} ({kind})", name.escape_ascii()))
+            .collect::<Vec<_>>(),
+        "not_in_ground_truth": listed_names
+            .iter()
+            .filter(|name| !truth_names.contains(*name))
+            .map(|name| name.escape_ascii().to_string())
+            .collect::<Vec<_>>(),
+        "kinds": listed
+            .iter()
+            .map(|(name, kind)| json!([name.escape_ascii().to_string(), format!("{kind:?}")]))
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn tls_json(facts: Option<TlsFacts>) -> Value {
+    facts.map_or(Value::Null, |facts| {
+        json!({
+            "version": facts.version.map(|version| format!("{version:?}")),
+            "cipher": facts.cipher.map(|cipher| format!("{cipher:?}")),
+            "handshake": facts.handshake.map(|kind| format!("{kind:?}")),
+        })
+    })
+}
+
+fn limits(wall: Duration) -> SliceLimits {
+    SliceLimits {
+        logical_requests: 8,
+        physical_attempts: 8,
+        batches: 4_096,
+        entries: 2_000_000,
+        source_bytes: 1 << 30,
+        retained_bytes: 16 * 1024 * 1024,
+        wall,
+    }
+}
+
+struct Target {
+    host: String,
+    port: u16,
+    mode: FtpsMode,
+    trust: FtpsTrust,
+    tls_name: String,
+    passive: PassivePolicy,
+    tls: TlsProfile,
+}
+
+impl Target {
+    fn new(context: &Context, host: &str, port: u16, mode: FtpsMode) -> Self {
+        Self {
+            host: host.to_string(),
+            port,
+            mode,
+            trust: FtpsTrust::Roots(context.roots.clone()),
+            tls_name: context.config.server_name.clone(),
+            passive: PassivePolicy::EpsvThenPasv,
+            tls: TlsProfile::default(),
+        }
+    }
+
+    fn endpoint(&self) -> FtpsEndpoint {
+        let mut endpoint = FtpsEndpoint::new(&self.host, self.port, self.mode).expect("endpoint");
+        endpoint.tls_name = ServerName::try_from(self.tls_name.clone()).expect("TLS name");
+        endpoint
+    }
+
+    fn driver(&self, context: &Context) -> (FtpDriver<StaticCredentials>, Arc<dyn TickClock>) {
+        let clock: Arc<dyn TickClock> = Arc::new(InstantClock::new());
+        let driver = FtpDriver::new(
+            FtpDriverConfig {
+                endpoint: self.endpoint(),
+                trust: self.trust.clone(),
+                binding: binding(),
+                capability_epoch: CapabilityEpoch(1),
+                limits: FtpProtocolLimits::prototype(),
+                passive: self.passive,
+                max_operations: 1,
+                tls: self.tls,
+            },
+            StaticCredentials::new(&context.password),
+            Arc::clone(&clock),
+        )
+        .expect("driver");
+        (driver, clock)
+    }
+}
+
+/// One formal operation: prepare → begin → next… → finish.
+async fn listing(
+    context: &Context,
+    target: &Target,
+    path: &[u8],
+    stop_after_batches: Option<usize>,
+    wall: Duration,
+    keep_names: bool,
+) -> (Value, Vec<(Vec<u8>, BrowserEntryKind)>) {
+    let (driver, clock) = target.driver(context);
+    let authority = TestAuthority::new(Arc::clone(&clock));
+    let epoch_before = driver.capability_epoch();
+    let request = preparation(1, path, epoch_before, limits(wall));
+    let started = Instant::now();
+    let stop = driver.new_stop_handle(request.id);
+    let prepared = match driver.prepare(request, stop.clone()).await {
+        Ok(prepared) => prepared,
+        Err(failure) => {
+            return (
+                json!({ "prepare_refused": format!("{:?}", failure.failure) }),
+                Vec::new(),
+            );
+        }
+    };
+    let operation = driver.begin(
+        prepared.into_operation().expect("operation"),
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+        stop.clone(),
+        authority.clone(),
+    );
+    let mut operation = match operation {
+        Ok(operation) => operation,
+        Err(failure) => {
+            return (
+                json!({ "begin_refused": format!("{:?}", failure.failure) }),
+                Vec::new(),
+            );
+        }
+    };
+    let diagnostics = operation.diagnostics();
+    let mut names = Vec::new();
+    let mut entries = 0u64;
+    let mut batches = 0usize;
+    let mut first_batch_ms = None;
+    let (terminal, reason) = loop {
+        match operation.next(demand(1_024)).await {
+            DriverStep::Batch(batch) => {
+                batches += 1;
+                entries += batch.entries.len() as u64;
+                first_batch_ms.get_or_insert(started.elapsed().as_secs_f64() * 1e3);
+                if keep_names && names.len() < 10_000 {
+                    names.extend(
+                        batch
+                            .entries
+                            .iter()
+                            .map(|entry| (entry.key.name.bytes().to_vec(), entry.kind)),
+                    );
+                }
+                if stop_after_batches == Some(batches) {
+                    stop.request_stop(StopReason::Cancelled);
+                }
+            }
+            DriverStep::End(end) => {
+                break (
+                    json!({
+                        "kind": "End",
+                        "signal": format!("{:?}", end.signal),
+                        "legal_protocol_end": end.legal_protocol_end,
+                        "basis": format!("{:?}", end.basis),
+                        "completed_basis": format!("{:?}", end.completed_basis()),
+                        "omissions": format!("{:?}", end.omissions),
+                        "interval_ms": end.interval.end.0.saturating_sub(end.interval.start.0),
+                    }),
+                    FinishReason::End,
+                );
+            }
+            DriverStep::Failed(failure) => {
+                break (
+                    json!({
+                        "kind": "Failed",
+                        "code": format!("{:?}", failure.code),
+                        "axis": format!("{:?}", failure.limiting_axis),
+                        "recovery": format!("{:?}", failure.code.recovery()),
+                    }),
+                    FinishReason::Failed(failure),
+                );
+            }
+            DriverStep::Stopped => {
+                break (
+                    json!({ "kind": "Stopped" }),
+                    FinishReason::Stopped(StopReason::Cancelled),
+                );
+            }
+            DriverStep::Probe(_) | DriverStep::ProbesFinished { .. } => {
+                break (
+                    json!({ "kind": "unexpected probe step" }),
+                    FinishReason::End,
+                );
+            }
+        }
+    };
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1e3;
+    let finish_started = Instant::now();
+    let settlement = operation.finish(reason).await.settlement;
+    let finish_ms = finish_started.elapsed().as_secs_f64() * 1e3;
+    let facts = diagnostics.lock().expect("facts").clone();
+    let traits = driver
+        .source_traits(&super::tests::directory_binding(path))
+        .ok();
+    let cost = settlement.facts.cost;
+    let transfer = facts.transfer;
+    let summary = json!({
+        "terminal": terminal,
+        "entries": entries,
+        "batches": batches,
+        "elapsed_ms": elapsed_ms,
+        "first_batch_ms": first_batch_ms,
+        "finish_ms": finish_ms,
+        "failure_detail": facts.failure.map(|failure| format!("{failure:?}")),
+        "establish": format!("{:?}", facts.establish),
+        "control": {
+            "greeting": facts.control.greeting,
+            "auth_tls": facts.control.auth_tls,
+            "login": facts.control.login,
+            "tls": tls_json(Some(facts.control.control_tls)),
+            "feat": format!("{:?}", facts.control.feat),
+        },
+        "transfer": {
+            "passive": format!("{:?}", transfer.passive),
+            "preliminary": transfer.preliminary,
+            "data_tls": tls_json(transfer.data_tls),
+            "tls_before_preliminary": transfer.tls_before_preliminary,
+            "data_end": format!("{:?}", transfer.data_end),
+            "completion": transfer.completion,
+            "data_bytes": transfer.data_bytes,
+        },
+        "legal_end": format!("{:?}", facts.legal_end),
+        "counters": format!("{:?}", facts.counters),
+        "max_batch_retained": facts.max_batch_retained,
+        "cleanup": {
+            "finish_reason": format!("{:?}", facts.cleanup.finish_reason),
+            "control_phase": format!("{:?}", facts.cleanup.control_phase),
+            "abort_replies": facts.cleanup.abort.abort_replies,
+            "sentinel_replies": facts.cleanup.abort.sentinel_replies,
+            "synced": facts.cleanup.abort.synced,
+            "quit_reply": facts.cleanup.quit_reply,
+            "retired_without_quit": facts.cleanup.retired_without_quit,
+            "refused_actions": format!("{:?}", facts.cleanup.refused_actions),
+            "resolver_quarantined": facts.cleanup.resolver_quarantined,
+        },
+        "settlement": {
+            "resources": format!("{:?}", settlement.facts.resources),
+            "live": format!("{:?}", settlement.facts.live),
+            "enumeration_recorded": settlement.facts.enumeration.is_some(),
+            "cost": {
+                "authentications": cost.authentications,
+                "logical_requests": cost.logical_requests,
+                "physical_attempts": cost.physical_attempts,
+                "source_bytes": cost.source_bytes,
+                "decoded_bytes": cost.decoded_bytes,
+                "entries": cost.entries,
+                "read_ahead": cost.read_ahead,
+                "cleanup_calls": cost.cleanup_calls,
+                "cleanup_bytes": cost.cleanup_bytes,
+            },
+        },
+        "qualification": {
+            "finding": driver.qualification_finding().map(|finding| format!("{finding:?}")),
+            "epoch_before": epoch_before.0,
+            "epoch_after": driver.capability_epoch().0,
+            "enumeration": traits.map(|traits| format!("{:?}", traits.enumeration)),
+        },
+        "permits_available_after": driver.shared.permits.available_permits(),
+    });
+    (summary, names)
+}
+
+/// The internal transfer path with another verb, used only where the formal
+/// Driver stops at NotQualified (vsftpd has no MLSD): it shows the same
+/// control/data/TLS machinery interoperating with `require_ssl_reuse=YES`.
+async fn raw_transfer(
+    context: &Context,
+    target: &Target,
+    verb: &[u8],
+    path: &[u8],
+    stop_after_bytes: Option<u64>,
+) -> Value {
+    let clock = InstantClock::new();
+    let stop = FtpStop::new(OperationId(1));
+    let deadline = Tick(clock.now().0 + 120_000);
+    let guard = Guard::operation(&stop, &clock, deadline);
+    let limits = FtpProtocolLimits::prototype();
+    let base = tls::base_config(&target.trust, target.tls).expect("TLS configuration");
+    let config = tls::operation_config(&base, target.tls);
+    let mut record = EstablishRecord::default();
+    let credentials = FtpCredentials::new(b"spike".to_vec(), context.password.clone());
+    // Harness targets are IP literals; the Driver resolves host names itself.
+    let address = std::net::SocketAddr::new(target.host.parse().expect("IP literal"), target.port);
+    let started = Instant::now();
+    let mut control = match ControlSession::establish(
+        &target.endpoint(),
+        &[address],
+        config,
+        credentials,
+        &limits,
+        u64::MAX,
+        &guard,
+        &mut record,
+    )
+    .await
+    {
+        Ok(control) => control,
+        Err(error) => return json!({ "establish_error": format!("{error:?}") }),
+    };
+    let mut facts = super::transfer::TransferFacts::default();
+    let command = ListingCommand {
+        verb,
+        path,
+        passive: target.passive,
+        incarnation: HandleIncarnation(1),
+    };
+    let mut transfer = match open_listing(&mut control, command, &limits, &guard, &mut facts).await
+    {
+        Ok(transfer) => transfer,
+        Err((error, phase)) => {
+            return json!({
+                "open_error": format!("{error:?}"),
+                "phase": format!("{phase:?}"),
+                "preliminary": facts.preliminary,
+                "data_tls": tls_json(facts.data_tls),
+            });
+        }
+    };
+    let caps = WindowCaps {
+        entries: 1_024,
+        retained_bytes: 4 << 20,
+        window_bytes: limits.window_bytes,
+        total_entries: u64::MAX,
+        total_data_bytes: u64::MAX,
+    };
+    let end = loop {
+        if stop_after_bytes.is_some_and(|limit| transfer.data_bytes() >= limit) {
+            break None;
+        }
+        match transfer.read_window(caps, &limits, &guard).await {
+            Ok(window) => {
+                if let WindowEnd::Ended(end) = window.end {
+                    break Some(end);
+                }
+            }
+            Err(error) => return json!({ "read_error": format!("{error:?}") }),
+        }
+    };
+    let cleanup = Guard::cleanup(&clock, Tick(clock.now().0 + 10_000));
+    // The same quote the Driver's fixture Slices use.
+    let mut budget = CleanupBudget {
+        calls: 8,
+        bytes: 64 * 1024,
+    };
+    let mut out = json!({
+        "command": String::from_utf8_lossy(verb),
+        "establish": format!("{record:?}"),
+        "control_tls": tls_json(Some(control.facts.control_tls)),
+        "passive": format!("{:?}", transfer.facts.passive),
+        "preliminary": transfer.facts.preliminary,
+        "data_tls": tls_json(transfer.facts.data_tls),
+        "data_bytes": transfer.data_bytes(),
+    });
+    match end {
+        Some(end) => {
+            transfer.close_after_end(&limits, &guard).await;
+            let completion = control.read_reply(&guard, FtpStep::Completion).await;
+            out["data_end"] = json!(format!("{end:?}"));
+            match completion {
+                Ok(reply) => {
+                    out["completion"] = json!(reply.code);
+                    out["classification"] = json!(format!("{:?}", evidence::classify(end, &reply)));
+                    out["quit"] = json!(control.quit(&cleanup, &mut budget).await.0);
+                }
+                Err(error) => out["completion_error"] = json!(format!("{error:?}")),
+            }
+        }
+        None => {
+            out["discarded_read_ahead"] = json!(transfer.close_data());
+            let settle = Instant::now();
+            let mut abort = AbortFacts::default();
+            let answered =
+                super::transfer::send_abort(&mut control, &cleanup, &mut abort, &mut budget).await;
+            let synced = answered
+                && super::transfer::sentinel(&mut control, &cleanup, &mut abort, &mut budget).await;
+            out["abort_replies"] = json!(abort.abort_replies);
+            out["sentinel_replies"] = json!(abort.sentinel_replies);
+            out["synced"] = json!(synced);
+            out["settle_ms"] = json!(settle.elapsed().as_secs_f64() * 1e3);
+            if synced {
+                out["quit"] = json!(control.quit(&cleanup, &mut budget).await.0);
+            } else {
+                out["retired"] = json!(true);
+            }
+        }
+    }
+    out["elapsed_ms"] = json!(started.elapsed().as_secs_f64() * 1e3);
+    out
+}
+
+const LOOPBACK: &str = "127.0.0.1";
+const WALL: Duration = Duration::from_secs(120);
+
+async fn server_matrix(context: &Context, server: &ServerEntry) -> Value {
+    let explicit = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    let mut out = json!({ "mlsd_expected": server.mlsd });
+    let (small, names) = listing(context, &explicit, b"/small", None, WALL, true).await;
+    out["small"] = small;
+    out["small"]["manifest"] = compare(&context.config.small_manifest, &names);
+    let mut tls12 = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    tls12.tls = TlsProfile::for_test(true, true);
+    out["small_tls12"] = listing(context, &tls12, b"/small", None, WALL, false)
+        .await
+        .0;
+    let mut no_reuse = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    no_reuse.tls = TlsProfile::for_test(false, false);
+    out["small_without_session_resumption"] =
+        listing(context, &no_reuse, b"/small", None, WALL, false)
+            .await
+            .0;
+    if let Some(port) = server.implicit {
+        let implicit = Target::new(context, LOOPBACK, port, FtpsMode::Implicit);
+        out["implicit_small"] = listing(context, &implicit, b"/small", None, WALL, false)
+            .await
+            .0;
+    }
+    let mut pasv = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    pasv.passive = PassivePolicy::PasvOnly;
+    out["pasv_only_small"] = listing(context, &pasv, b"/small", None, WALL, false)
+        .await
+        .0;
+    if let Some(path) = &context.config.skips_manifest {
+        let (skips, names) = listing(context, &explicit, b"/skips", None, WALL, true).await;
+        out["skips"] = skips;
+        out["skips"]["manifest"] = compare(path, &names);
+    }
+    if server.mlsd {
+        out["n100k"] = listing(context, &explicit, b"/n100k", None, WALL, false)
+            .await
+            .0;
+        let mut cancels = Vec::new();
+        for _ in 0..5 {
+            let (run, _) = listing(context, &explicit, b"/n1m", Some(5), WALL, false).await;
+            cancels.push(json!({
+                "terminal": run["terminal"]["kind"],
+                "entries_before_stop": run["entries"],
+                "cleanup": run["cleanup"],
+                "finish_ms": run["finish_ms"],
+                "settlement": run["settlement"]["resources"],
+                "permits_available_after": run["permits_available_after"],
+            }));
+        }
+        out["cancel_after_five_batches_n1m"] = json!(cancels);
+    } else {
+        // The formal Driver stops at NotQualified; the same internal
+        // transfer path shows the data channel against require_ssl_reuse.
+        out["raw_list_small"] = raw_transfer(context, &explicit, b"LIST", b"/small", None).await;
+        out["raw_list_small_without_session_resumption"] =
+            raw_transfer(context, &no_reuse, b"LIST", b"/small", None).await;
+        let mut cancels = Vec::new();
+        for _ in 0..5 {
+            cancels
+                .push(raw_transfer(context, &explicit, b"LIST", b"/n100k", Some(512 * 1024)).await);
+        }
+        out["raw_list_cancel_after_512k"] = json!(cancels);
+    }
+    if let Some(host) = &context.config.relay_host {
+        let mut relay = json!({});
+        let mut cases = vec![("explicit", server.explicit, FtpsMode::Explicit, false)];
+        cases.push(("explicit_tls12", server.explicit, FtpsMode::Explicit, true));
+        if let Some(port) = server.implicit {
+            cases.push(("implicit", port, FtpsMode::Implicit, false));
+        }
+        for (label, port, mode, tls12_only) in cases {
+            let mut target = Target::new(context, host, port, mode);
+            target.tls = TlsProfile::for_test(tls12_only, true);
+            relay[label] = if server.mlsd {
+                listing(context, &target, b"/small", None, WALL, false)
+                    .await
+                    .0
+            } else {
+                raw_transfer(context, &target, b"LIST", b"/small", None).await
+            };
+        }
+        out["relay_fin_without_close_notify"] = relay;
+    }
+    out
+}
+
+async fn trust_matrix(context: &Context, server: &ServerEntry) -> Value {
+    let mut out = json!({ "server": server.name });
+    let cases = [
+        (
+            "unrelated_ca",
+            FtpsTrust::Roots(context.other_roots.clone()),
+            None,
+        ),
+        (
+            "wrong_host_name",
+            FtpsTrust::Roots(context.roots.clone()),
+            Some("not-the-server.test"),
+        ),
+        ("wrong_pin", FtpsTrust::PinnedLeafSha256([0x5a; 32]), None),
+        (
+            "pinned_leaf",
+            FtpsTrust::PinnedLeafSha256(context.pin),
+            None,
+        ),
+    ];
+    for (label, trust, name) in cases {
+        let mut target = Target::new(context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+        target.trust = trust;
+        if let Some(name) = name {
+            target.tls_name = name.to_string();
+        }
+        out[label] = listing(context, &target, b"/small", None, WALL, false)
+            .await
+            .0;
+    }
+    out
+}
+
+#[tokio::test]
+#[ignore = "needs the WP11a container cohort; run spikes/storage-browser-ftp/run.sh"]
+async fn container_matrix() {
+    let Some((context, out)) = load() else {
+        eprintln!("skipped: PRISENA_FTP_HARNESS_CONFIG/OUT not set");
+        return;
+    };
+    let sockets_before = open_sockets();
+    let started = Instant::now();
+    let mut servers = json!({});
+    for server in &context.config.servers {
+        eprintln!("formal driver matrix: {}", server.name);
+        servers[&server.name] = server_matrix(&context, server).await;
+    }
+    let trust = match context.config.servers.iter().find(|server| server.mlsd) {
+        Some(server) => trust_matrix(&context, server).await,
+        None => Value::Null,
+    };
+    let refused = match context
+        .config
+        .servers
+        .iter()
+        .find_map(|server| server.plain)
+    {
+        Some(port) => {
+            let target = Target::new(&context, LOOPBACK, port, FtpsMode::Explicit);
+            listing(&context, &target, b"/small", None, WALL, false)
+                .await
+                .0
+        }
+        None => Value::Null,
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let report = json!({
+        "driver": "prisena-core workspace_browser::driver::ftp (formal)",
+        "servers": servers,
+        "trust": trust,
+        "auth_tls_refused_by_tls_disabled_listener": refused,
+        "client_sockets": { "before": sockets_before, "after": open_sockets() },
+        "wall_seconds": started.elapsed().as_secs_f64(),
+        "relay_host": context.config.relay_host,
+    });
+    std::fs::write(out, serde_json::to_vec_pretty(&report).expect("json")).expect("write report");
+}
+
+#[tokio::test]
+#[ignore = "needs the WP11a container cohort; run spikes/storage-browser-ftp/run.sh"]
+async fn container_perf_pass() {
+    let Some((context, out)) = load() else {
+        eprintln!("skipped: PRISENA_FTP_HARNESS_CONFIG/OUT not set");
+        return;
+    };
+    let server_name = std::env::var("PRISENA_FTP_HARNESS_SERVER").expect("server");
+    let path = std::env::var("PRISENA_FTP_HARNESS_PATH").expect("path");
+    let server = context
+        .config
+        .servers
+        .iter()
+        .find(|server| server.name == server_name)
+        .expect("configured server")
+        .clone();
+    let sockets_before = open_sockets();
+    let target = Target::new(&context, LOOPBACK, server.explicit, FtpsMode::Explicit);
+    let (mut run, _) = listing(
+        &context,
+        &target,
+        path.as_bytes(),
+        None,
+        Duration::from_secs(300),
+        false,
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    run["server"] = json!(server_name);
+    run["path"] = json!(path);
+    run["client_sockets_before"] = json!(sockets_before);
+    run["client_sockets_after"] = json!(open_sockets());
+    run["profile"] = json!(if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    });
+    std::fs::write(out, serde_json::to_vec_pretty(&run).expect("json")).expect("write result");
+}
+
+#[test]
+fn harness_helpers_parse_manifests_and_hex() {
+    assert_eq!(hex(b"\x00\xff"), "00ff");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("manifest");
+    std::fs::write(&path, "612e747874 file\n7375 dir\nzz bad\n").unwrap();
+    let parsed = manifest(&path);
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0], (b"a.txt".to_vec(), "file".to_string()));
+    let comparison = compare(&path, &[(b"a.txt".to_vec(), BrowserEntryKind::File)]);
+    assert_eq!(comparison["missing_from_listing"], json!(["su (dir)"]));
+}

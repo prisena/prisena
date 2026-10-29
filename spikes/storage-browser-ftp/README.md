@@ -1,11 +1,37 @@
-# FTP/FTPS read-only browsing: library-selection prototype (WP11a-0)
+# FTP/FTPS read-only browsing: library-selection prototype (WP11a-0) and Driver harness (WP11a)
 
-Status: **prototype evidence, 2026-10-29; library choice pending owner (D7).**
+Status: **prototype evidence, 2026-10-29.** The owner selected the
+hand-written route (D7); the formal Driver now lives in
+`crates/prisena-core/src/workspace_browser/driver/ftp/` under
+[ADR-0236](../../docs/decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md).
 This excluded crate is not part of the application workspace, lockfile,
 dependency policy or Host. It adds no application network, credential,
 browsing or reading authority. The findings, the recommendation and the
 adoption work are in
 [the research note](../../docs/research/storage-browser-ftp-library-spike-20261029.md).
+
+## Driving the formal Driver (WP11a)
+
+`./run.sh` now drives the formal prisena-core Driver by default
+(`--driver formal`); `--driver prototype` keeps the WP11a-0 routes and
+`--driver both` runs them all. The formal route builds prisena-core's unit-test
+binary (release, locked) and runs two ignored tests in it,
+`workspace_browser::driver::ftp::harness::{container_matrix,
+container_perf_pass}`, with `PRISENA_FTP_HARNESS_CONFIG`/`_OUT` pointing at
+this run's throwaway `work/` files (the password stays in its secret file).
+`ftp-spike relay` runs the `[::1]` truncation relay as a separate process for
+the FIN-without-`close_notify` cases. The formal matrix covers, per server:
+`/small` against the seeded manifest, TLS 1.2, a no-resumption negative
+control, implicit FTPS, forced PASV with the wrong advertised host, `/skips`
+(ProFTPD `HideFiles` and a dangling symlink, without line-splitting names),
+`/n100k` (Pure-FTPd's truncation notice), five cancellations in `/n1m` and
+the relay; once, CA/name/pin trust failures and the TLS-disabled listener.
+vsftpd has no MLSD, so the formal Driver reports it NotQualified; the same
+internal control/data/TLS path then sends LIST only to show the data channel
+against `require_ssl_reuse=YES` and to settle five LIST cancellations. Driver
+performance passes run one process per pass under `/usr/bin/time -l`.
+Results land in `work/driver-matrix.json` and `work/driver-perf.json` and,
+with `--record`, in `results/`.
 
 ## What is compared
 
@@ -45,9 +71,16 @@ control state counts as known; otherwise the connection is retired.
   Pure-FTPd truncation text, malformed/oversized lines, cancellation orders,
   an unanswered ABOR, entry budgets, TLS-before-150 ordering, session reuse —
   for both routes where the library exposes the behaviour.
-- `./run.sh`: the container matrix and performance passes against vsftpd
-  3.0.5, Pure-FTPd 1.0.54 and ProFTPD 1.3.9c. The recorded run is
+- `./run.sh --driver prototype`: the WP11a-0 container matrix and
+  performance passes against vsftpd 3.0.5, Pure-FTPd 1.0.54 and ProFTPD
+  1.3.9c. The recorded run is
   [`results/20261029-macos-arm64.json`](results/20261029-macos-arm64.json).
+- `./run.sh` (formal Driver): the same cohort driven through prisena-core's
+  `NamespaceDriver`/`NamespaceOperation` with a registry-backed test
+  authority. The recorded run is
+  [`results/20261029-formal-driver-macos-arm64.json`](results/20261029-formal-driver-macos-arm64.json);
+  the Driver's own unit tests and scripted fake server live beside it in
+  prisena-core.
 
 Evidence classes are kept apart in the research note: protocol text,
 client implementation (source reading), server negotiation (what the
@@ -78,8 +111,10 @@ locally instead of reaching any other network. One fixture volume is seeded
 once and mounted read-only into every server: `/small` (16 entries with
 spaces, `;`, a leading space, a trailing space, tab, LF, invalid UTF-8, CJK,
 a 255-byte name, a dot file, a mode-000 file, a directory and live/dangling
-symlinks), `/n100k` and `/n1m` (100,000 and 1,000,000 empty files with
-60-byte names). The seed prints the ground-truth manifest of `/small`.
+symlinks), `/skips` (two visible files, a `secret-` file ProFTPD hides,
+a dangling symlink and a directory), `/n100k` and `/n1m` (100,000 and
+1,000,000 empty files with 60-byte names). The seed prints the ground-truth
+manifest of `/small` on stdout and that of `/skips` on stderr.
 
 The TLS-truncation cases run through `src/relay.rs`: the client connects to
 the relay on `[::1]`, so EPSV ports resolve against `[::1]` too and the relay
@@ -103,9 +138,10 @@ Pure-FTPd tarball).
 
 ```sh
 ./check.sh                       # offline: fmt, tests and Clippy, both feature modes
-./run.sh                         # up, matrix, perf, down
+./run.sh                         # up, formal Driver matrix + perf, down
+./run.sh --driver prototype     # the WP11a-0 routes, as recorded on 2026-10-29
 ./run.sh --remove-images --record results/<name>.json
-python3 -I harness/run.py up     # or step by step: up, matrix, perf, down
+python3 -I harness/run.py up     # or step by step: up, driver | matrix, perf, down
 python3 -I harness/run.py down --remove-images
 ```
 
@@ -119,7 +155,9 @@ certificate. Directory removal is not secure erasure.
 
 The recorded result binds itself to the code that produced it:
 `environment.source_sha256` holds the SHA-256 of the manifests, every
-`src/**/*.rs`, `run.sh`, `check.sh` and every harness file at run time.
+`src/**/*.rs`, `run.sh`, `check.sh`, every harness file, the root
+`Cargo.lock`, prisena-core's manifest and every formal Driver source at run
+time (paths relative to the repository root).
 
 Each performance pass is a separate process under `/usr/bin/time -l`:
 `peak_heap_delta_bytes` comes from a counting global allocator reset after

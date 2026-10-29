@@ -588,6 +588,53 @@ not complete S3 support. Deterministic HTTP adversaries remain authoritative.
 Final artifacts must pass a clean-job exclusion audit before any release claim.
 Browser Mock evidence never proves this trust boundary.
 
+## FTPS browsing boundary (ADR-0236)
+
+[ADR-0236](docs/decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md)
+selects the trust boundary of the read-only FTPS Namespace Driver. The Driver
+is implemented in `prisena-core` but not installed: no Connection variant,
+vault envelope, trust record, command or Tauri capability reaches it, and it
+grants no FTP network, credential, browsing or reading authority today.
+
+- Threats it addresses: an on-path party stripping `AUTH TLS` to harvest
+  credentials, injecting plaintext replies after the 234 upgrade, truncating
+  or extending a listing (FTP data ends with a bare FIN), redirecting the data
+  connection through a PASV address, or replacing the server certificate; a
+  hostile server sending unbounded replies or listing lines.
+- Credentials travel only after a verified TLS control connection and a
+  successful `PBSZ 0`/`PROT P`. A refused `AUTH TLS`, bytes after the 234
+  reply or a refused `PROT P` end the operation with nothing else sent. There
+  is no plaintext FTP mode, anonymous profile, `CCC` or `PROT C` path.
+- The server certificate is verified against explicit roots with the
+  configured host name (never a name from DNS, PASV or the certificate), or
+  against an exact SHA-256 leaf pin. Refusals are `TrustChanged` and need
+  explicit repair; automatic calibration never accepts a changed certificate.
+- Data connections dial only the control peer's IP address, negotiate TLS
+  with the same configuration and name, and resume the control session.
+  A listing completes only on the data connection's TLS `close_notify` plus a
+  226/250 reply; the result is server-reported, never a verified complete
+  directory, and a recognized truncation lowers it.
+- Reply lines, multi-line replies and MLSD lines, facts and names are bounded
+  before allocation. Credential command buffers are zeroized; Debug output
+  and failure details carry only steps, reply codes and I/O kinds.
+- Cancellation closes the data connection before ABOR, settles replies with
+  a NOOP sentinel within a separate cleanup allowance (commands and reply
+  bytes per ticket and in total) and retires the control connection. No
+  connection is pooled or reused across operations, and nothing is published
+  after a stop or the Slice wall. A window whose transfer failed publishes
+  nothing; one cut by a Slice entry or byte limit publishes only what was
+  read within that limit before failing.
+
+Known limits: vault-static material and copies inside rustls or the kernel
+are not erased on demand; the server binary is not attested; a malicious
+server can still omit entries or report a false 226, which the basis states
+as server-reported; host names resolve through the uninterruptible system
+resolver, whose unfinished task stays quarantined and holds the connection
+permit until it exits, then releases it itself.
+The container harness is protocol-library evidence for vsftpd, Pure-FTPd and
+ProFTPD only. Native acceptance, the trust UI and its change notices are WP11b
+release gates.
+
 ## Existing controls
 
 Native pickers, canonicalization, bounded Workspace discovery, read-only SQL,
