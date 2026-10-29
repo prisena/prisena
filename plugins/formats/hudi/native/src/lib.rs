@@ -239,6 +239,9 @@ struct HudiSession {
     cow: cow_capture::CowScope,
     // Independent actual held-member candidate, not a COW/row snapshot.
     mor: Option<cow_capture::mor::FrozenMorCandidate>,
+    // Whether the Open gave each selected COW slice its own page, which a
+    // held base file's footer page links back to (D21).
+    cow_pages: bool,
     // CoveredSession's admission field is later than the WHOLE HudiSession.
     #[cfg(test)]
     _after_payloads: drop_observers::AfterPayloads,
@@ -791,7 +794,7 @@ impl HudiFunctions for HudiAdapter {
                 context.authorize_read_attempt()
             },
         )?;
-        if let Some(candidate) = &captured_sources.mor {
+        let cow_pages = if let Some(candidate) = &captured_sources.mor {
             document::append_mor_evidence(
                 &mut document,
                 candidate,
@@ -803,6 +806,7 @@ impl HudiFunctions for HudiAdapter {
                     context.authorize_read_attempt()
                 },
             )?;
+            false
         } else {
             document::append_cow_evidence(
                 &mut document,
@@ -823,8 +827,8 @@ impl HudiFunctions for HudiAdapter {
                     runtime.check_live().map_err(capture_failure)?;
                     context.authorize_read_attempt()
                 },
-            )?;
-        }
+            )?
+        };
         let landing = document::Landing {
             completed_instants: (!matches!(
                 timeline.scope,
@@ -933,6 +937,7 @@ impl HudiFunctions for HudiAdapter {
             timeline,
             cow: captured_sources.cow,
             mor: captured_sources.mor,
+            cow_pages,
             #[cfg(test)]
             _after_payloads: captured_sources._after_payloads.into_session(),
         };

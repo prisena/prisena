@@ -268,8 +268,8 @@ fn every_retained_page_and_file_outline_obeys_the_generic_document_contract() {
     for p in [
         schema(&i, 0).unwrap(),
         history(&i, 0).unwrap(),
-        files(&i, 0).unwrap(),
-        file(&i, 0).unwrap(),
+        files(&i, 0, &|_| None).unwrap(),
+        file(&i, 0, &|_| None).unwrap(),
         metadata(&i, 0).unwrap(),
         raw(&i, "schema", 0, None, None).unwrap(),
         raw(&i, "log", 0, None, Some(0)).unwrap(),
@@ -281,10 +281,48 @@ fn every_retained_page_and_file_outline_obeys_the_generic_document_contract() {
     prisena_model::document::DocumentOutlineResultV1::new(nodes, more)
         .validate()
         .unwrap();
-    let detail = file(&i, 0).unwrap();
+    let detail = file(&i, 0, &|_| None).unwrap();
     assert_eq!(row_value(&detail, "Physical records"), &Value::count(1000));
     assert_eq!(row_value(&detail, "Declared cardinality"), &Value::count(8));
     assert_eq!(row_value(&detail, "Payload"), &Value::absent("not read"));
+}
+
+#[test]
+fn a_held_files_footer_opens_from_its_listing_and_its_own_page() {
+    // A held file's footer link, the first way on from its own page, and a
+    // Footer cell on its listing row; a file the Open does not hold says so.
+    let i = fixture();
+    let footer = Value::link("Parquet footer", LinkTarget::page("footer-0"));
+    let held = |n: usize| (n == 0).then(|| footer.clone());
+    let listing = files(&i, 0, &held).unwrap();
+    listing.validate().unwrap();
+    let Block::Table { columns, rows, .. } = &listing.blocks[0] else {
+        panic!("the Files listing")
+    };
+    assert_eq!(columns.last().map(|c| c.label.as_str()), Some("Footer"));
+    assert_eq!(rows[0].last(), Some(&footer));
+    let unheld = files(&i, 0, &|_| None).unwrap();
+    let Block::Table { rows, .. } = &unheld.blocks[0] else {
+        panic!("the Files listing")
+    };
+    assert_eq!(
+        rows[0].last(),
+        Some(&Value::absent("Not held by this Open"))
+    );
+    let page = file(&i, 0, &held).unwrap();
+    page.validate().unwrap();
+    assert_eq!(page.actions.first(), Some(&footer));
+    let other = file(&i, 0, &|_| None).unwrap();
+    assert!(!other.actions.contains(&footer));
+    // The declared statistics as captured open from their own row, not the
+    // bar, which holds at most four ways on.
+    assert!(matches!(
+        row_value(&page, "Stats string"),
+        Value::Link {
+            target: LinkTarget::DeferredPage { .. },
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -419,8 +457,8 @@ fn raw_windows_are_canonical_utf8_and_preserve_the_exact_retained_text() {
     assert!(raw(&i, "other", 0, None, None).is_err());
     assert!(raw(&i, "log", 0, None, Some(999)).is_err());
     assert!(raw(&i, "stats", 0, Some(999), None).is_err());
-    assert!(file(&i, 999).is_err());
-    assert!(files(&i, 999).is_err());
+    assert!(file(&i, 999, &|_| None).is_err());
+    assert!(files(&i, 999, &|_| None).is_err());
     assert!(file_outline(&i, 999).is_err());
     let first = raw(&i, "schema", 0, None, None).unwrap();
     let Block::Code { text: actual, .. } = &first.blocks[1] else {
@@ -445,8 +483,8 @@ fn file_and_metadata_windows_keep_exact_totals_and_lazy_outline_limits() {
         .map(|n| (format!("property-{n:03}"), Some(n.to_string())))
         .collect();
     refresh_log(&mut i);
-    let first = files(&i, 0).unwrap();
-    let last = files(&i, 100).unwrap();
+    let first = files(&i, 0, &|_| None).unwrap();
+    let last = files(&i, 100, &|_| None).unwrap();
     for p in [&first, &last] {
         p.validate().unwrap();
     }
@@ -708,7 +746,7 @@ fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_ve
         row_value(&history, "Listed commits"),
         &Value::text("After checkpoint Version 8")
     );
-    let base = file(&i, 0).unwrap();
+    let base = file(&i, 0, &|_| None).unwrap();
     base.validate().unwrap();
     assert_eq!(
         row_value(&base, "Added version"),
@@ -718,7 +756,7 @@ fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_ve
         panic!()
     };
     assert!(label.contains("member #1 · row 0"));
-    let tail = file(&i, 1).unwrap();
+    let tail = file(&i, 1, &|_| None).unwrap();
     tail.validate().unwrap();
     assert_eq!(row_value(&tail, "Added version"), &Value::count(9));
     let source = metadata(&i, 0).unwrap();
@@ -1293,20 +1331,20 @@ fn metadata_nullable_and_json_values_keep_their_actual_type_in_complete_value_pa
 fn original_add_tag_declaration_and_retained_audit_distinguish_none_from_some_empty() {
     let mut i = fixture();
     i.active_files[0].tags = None;
-    let absent = file(&i, 0).unwrap();
+    let absent = file(&i, 0, &|_| None).unwrap();
     assert_eq!(
         row_value(&absent, "Declared tags"),
         &Value::absent("not declared or null")
     );
     let without = i.semantic_retained_allowance().unwrap();
     i.active_files[0].tags = Some(BTreeMap::new());
-    let empty = file(&i, 0).unwrap();
+    let empty = file(&i, 0, &|_| None).unwrap();
     assert_eq!(row_value(&empty, "Declared tags"), &Value::count(0));
     // The Vec uses actual DeltaFile Layout in both cases. Only a declared map
     // adds its documented semantic map envelope; no map is invented for None.
     assert_eq!(i.semantic_retained_allowance().unwrap() - without, 2048);
     i.active_files[0].tags = Some(BTreeMap::from([("actual".to_owned(), None)]));
-    let nullable = file(&i, 0).unwrap();
+    let nullable = file(&i, 0, &|_| None).unwrap();
     assert_eq!(row_value(&nullable, "Declared tags"), &Value::count(1));
 }
 

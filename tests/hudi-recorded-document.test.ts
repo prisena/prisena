@@ -130,7 +130,7 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
   for (const row of figures.rows) expect(row.detail?.trim().length ?? 0).toBeGreaterThan(0);
   expect(figures.rows[0]?.detail).toBe("COPY_ON_WRITE · layout 1");
   // The picture follows the figures: the frozen recipe's one base file,
-  // labelled by its file group and opening the recipe.
+  // labelled by its file group and opening that group's page (D21).
   const groups = picture(landing);
   expect(landing.blocks.indexOf(groups)).toBe(landing.blocks.indexOf(figures) + 1);
   expect(groups.layout).toBe("bars");
@@ -138,7 +138,7 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
     kind: "bytes",
     value: readFileSync(new URL("../crates/prisena-parquet-admission/checks/hudi_v6/testdata/v6_nonpartitioned-1-0.parquet", import.meta.url)).length,
   }]]);
-  expect(groups.rows[0]?.link).toEqual({ kind: "page", pageId: "cow-recipe" });
+  expect(groups.rows[0]?.link).toEqual({ kind: "page", pageId: "cow-group-0" });
   expect(landing.blocks.filter((block) => block.type === "keyValues" && block.tool !== "properties")
     .map((block) => block.type === "keyValues" ? block.title : "")).toEqual(["Table", "Base-file bytes per file group"]);
   // The landing page and the recipe both name the snapshot's read on their
@@ -313,4 +313,17 @@ test("the held base file reads like a Parquet footer from its recipe row and its
     file.title, "Row Groups", "Row Group #0", chunk.title,
   ]);
   expect(fact(chunk, "Statistics")).toEqual({ kind: "absent", reason: "Statistics are not captured" });
+});
+
+test("every slice offers its rows and footer from the Slices catalog, and the footer leads back to the slice", () => {
+  const slices = table(page("cow-slices-0"));
+  expect(slices.columns.slice(-2).map((column) => column.label)).toEqual(["Rows", "Footer"]);
+  const slice = page("cow-slice-0");
+  const [rows, footer] = slices.rows[0]!.slice(-2);
+  expect([rows, footer]).toEqual([...(slice.actions ?? [])]);
+  const data = projected(target(footer).load);
+  expect(data.actions).toEqual([
+    rows,
+    { kind: "link", label: "File slice", target: { kind: "page", pageId: "cow-slice-0" }, icon: "fileSlice" },
+  ]);
 });

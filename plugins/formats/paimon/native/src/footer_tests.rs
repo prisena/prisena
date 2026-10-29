@@ -196,7 +196,10 @@ fn a_real_official_append_data_file_draws_every_footer_page() {
         let mut model = Model::new(&Free, REQUESTS, largest(), error_bytes()).unwrap();
         let built = footer::build(
             &mut model,
-            &Links { request: &request },
+            &Links {
+                request: &request,
+                rows: true,
+            },
             footer,
             &Subject {
                 name: "bucket-0/data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet",
@@ -215,6 +218,47 @@ fn a_real_official_append_data_file_draws_every_footer_page() {
                 "data-573da12e-97d4-4aed-9ba9-5c3e3ff7c8e1-0.parquet"
             );
             assert_eq!(value.page.kind.as_deref(), Some(KIND));
+            // The file's own rows first, then the table's page for its
+            // manifest entry, the very page the Data files listing opens.
+            let [rows, entry] = value.page.actions.as_slice() else {
+                panic!("two ways back: {:?}", value.page.actions)
+            };
+            let Value::Link {
+                label,
+                target: LinkTarget::Rows { operation },
+                ..
+            } = rows
+            else {
+                panic!("the file's rows")
+            };
+            assert_eq!(label, ROWS);
+            assert_eq!(operation.function_id, PREVIEW_FUNCTION);
+            assert_eq!(
+                operation.request,
+                serde_json::json!({ "entry": request.entry })
+            );
+            let Value::Link {
+                label,
+                target: LinkTarget::DeferredPage { page },
+                ..
+            } = entry
+            else {
+                panic!("the manifest entry's page")
+            };
+            assert_eq!(label, ENTRY);
+            let listed = super::super::document::descriptor(&super::super::document::file_request(
+                request.entry,
+            ));
+            assert_eq!(
+                (&page.id, &page.title, &page.kind, &page.icon, &page.load),
+                (
+                    &listed.id,
+                    &listed.title,
+                    &listed.kind,
+                    &listed.icon,
+                    &listed.load
+                )
+            );
         }
     }
 }

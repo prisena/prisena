@@ -231,3 +231,23 @@ test("real Delta Preview and shared Query read the two active files' forty rows"
     })).toEqual([["east", 20, 990], ["west", 20, 590]]);
   }
 });
+
+test("a held file opens its footer from the Files listing and its own page, and the footer leads back", () => {
+  // Every held file's row links its footer, as its own page does first;
+  // the footer's data file page leads back to that page (D21).
+  const files = listed("files");
+  const listing = table(files);
+  expect(listing.columns[listing.columns.length - 1]?.label).toBe("Footer");
+  for (const [ordinal, row] of listing.rows.slice(0, 2).entries()) {
+    const footer = target(row[row.length - 1]);
+    expect(footer.load).toEqual({ functionId: "delta.physical", request: expect.objectContaining({ activeFile: ordinal }) });
+    const own = projected(target(row[0]).load);
+    expect(own.id).toBe(`file-${ordinal}`);
+    expect(target(own.actions?.[0]).load).toEqual(footer.load);
+    const data = projected(footer.load);
+    const back = (data.actions ?? [])[0];
+    expect(back?.kind === "link" ? back.label : "").toBe("Declared Add");
+    const declared = target(back);
+    expect([declared.id, declared.load]).toEqual([own.id, { functionId: "delta.files", request: { file: ordinal } }]);
+  }
+});

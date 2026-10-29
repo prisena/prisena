@@ -2297,9 +2297,9 @@ impl DocumentRecorder<'_> {
 
     /// Record one page and what it leads to: its detail read and the page
     /// that completes, its rows windows, the next window of its tables, the
-    /// first two deferred pages each table and tree links, the first two rows
-    /// of each tree-table and its first group, every deferred page its facts
-    /// link, and a few rows links.
+    /// first two deferred pages each table column links, the first two each
+    /// tree links, the first two rows of each tree-table and its first group,
+    /// every deferred page its facts link, and a few rows links.
     fn page(&mut self, page: &prisena_model::document::Page) {
         use prisena_model::document::{Block, LinkTarget, TreeNode, Value};
         fn tree_links<'a>(node: &'a TreeNode, found: &mut Vec<&'a Value>) {
@@ -2361,20 +2361,24 @@ impl DocumentRecorder<'_> {
                     if let Some(more) = more {
                         self.project(more);
                     }
-                    let values = rows.iter().flatten().collect::<Vec<_>>();
-                    follow.extend(
-                        values
-                            .iter()
-                            .filter_map(|value| match value {
-                                Value::Link {
-                                    target: LinkTarget::DeferredPage { page },
-                                    ..
-                                } => Some(page.clone()),
-                                _ => None,
-                            })
-                            .take(2),
-                    );
-                    values
+                    // The first two rows' pages of each column that links,
+                    // so a second link column (a held file's footer) does
+                    // not crowd out the second row.
+                    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+                    for column in 0..columns {
+                        follow.extend(
+                            rows.iter()
+                                .filter_map(|row| match row.get(column) {
+                                    Some(Value::Link {
+                                        target: LinkTarget::DeferredPage { page },
+                                        ..
+                                    }) => Some(page.clone()),
+                                    _ => None,
+                                })
+                                .take(2),
+                        );
+                    }
+                    rows.iter().flatten().collect::<Vec<_>>()
                 }
                 Block::Tree { root, .. } => {
                     let mut values = Vec::new();

@@ -254,6 +254,81 @@ fn hudi_held_footer_pages_read_only_metadata_of_the_held_base_file_and_lead_back
     let file = load(&hosted, &session, &footers[0]);
     assert_eq!(file.kind.as_deref(), Some("Data file"));
     assert_eq!(file.title, HUDI_SELECTED);
+    // The data file page leads back (D21): the slice's own rows, the read
+    // its slice page offers, then that page itself.
+    let [
+        Value::Link {
+            label: rows,
+            target: LinkTarget::Rows { operation },
+            ..
+        },
+        Value::Link {
+            label: back,
+            target: LinkTarget::Page { page_id },
+            ..
+        },
+    ] = file.actions.as_slice()
+    else {
+        panic!("rows and the slice page: {:?}", file.actions)
+    };
+    assert_eq!(
+        (rows.as_str(), back.as_str()),
+        ("Preview data", "File slice")
+    );
+    assert_eq!(
+        operation,
+        match &slice.actions[0] {
+            Value::Link {
+                target: LinkTarget::Rows { operation },
+                ..
+            } => operation,
+            other => panic!("{other:?}"),
+        }
+    );
+    assert_eq!(page_id, &slice.id);
+    // The Slices catalog lists the slice's rows and its footer too, and the
+    // landing page's bar opens its file group's own page.
+    let catalog = open
+        .document
+        .pages
+        .iter()
+        .find(|page| page.id == "cow-slices-0")
+        .unwrap();
+    let Some(Block::Table { columns, rows, .. }) = catalog
+        .blocks
+        .iter()
+        .find(|block| matches!(block, Block::Table { .. }))
+    else {
+        panic!("the Slices catalog")
+    };
+    assert_eq!(
+        columns[columns.len() - 2..]
+            .iter()
+            .map(|column| column.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Rows", "Footer"]
+    );
+    assert_eq!(rows[0][rows[0].len() - 2], slice.actions[0]);
+    assert_eq!(rows[0][rows[0].len() - 1], slice.actions[1]);
+    let bar = open.document.pages[0]
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::KeyValues {
+                layout: Some(prisena_model::document::KeyValuesLayout::Bars),
+                rows,
+                ..
+            } => rows.first(),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(bar.link, Some(LinkTarget::page("cow-group-0")));
+    assert!(
+        open.document
+            .pages
+            .iter()
+            .any(|page| page.id == "cow-group-0")
+    );
     assert_eq!(
         value(&file, "Rows"),
         &Value::count(hudi_selected_rows(&fixture))

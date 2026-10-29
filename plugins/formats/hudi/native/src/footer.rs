@@ -44,8 +44,9 @@ const SUBJECT: &str = "hudi-physical-footer";
 pub(super) const OPERATION: &str = "hudi.physical.v1";
 const FUNCTION: &str = "hudi.physical";
 /// The requests one link makes: its request map, that map's validation
-/// scratch, id, title, kind, icon, function and the descriptor's Box.
-const LINK_REQUESTS: usize = 8;
+/// scratch, id, title, kind, icon, function and the descriptor's Box, and a
+/// data file page action's own label and icon.
+const LINK_REQUESTS: usize = 10;
 /// A page's requests: the builder's own, its links', its id and its envelope.
 const REQUESTS: usize = footer::MAX_REQUESTS + footer::MAX_LINKS * LINK_REQUESTS + 2;
 /// The longest private request, every selector at u32 max and a 128-byte
@@ -60,6 +61,14 @@ const KIND: &str = "Data file";
 /// The way into a held base file's footer, on the pages that list the file.
 pub(super) const NAVIGATION: &str = "Parquet footer";
 const NAVIGATION_ICON: &str = "tableDataFile";
+/// The data file page's ways back (D21): a COW slice's rows and its page, or
+/// the MOR associations that list the base member.
+const SLICE: &str = "File slice";
+const SLICE_ICON: &str = "fileSlice";
+const ASSOCIATIONS: &str = "Base and log associations";
+const ROWS: &str = "Preview data";
+const ROWS_ICON: &str = "preview";
+const PREVIEW_FUNCTION: &str = "hudi.preview";
 
 /// The selected held base file and footer page.
 #[derive(Deserialize)]
@@ -363,9 +372,46 @@ fn id<P: Payer>(model: &mut Model<'_, P>, file: u32, page: FooterPage) -> Result
     ))
 }
 
-/// Page ids and `hudi.physical` links of one held base file.
+/// Page ids and `hudi.physical` links of one held base file, and where its
+/// data file page leads back to.
 struct Links<'r> {
     request: &'r FooterRequest,
+    back: Option<Back>,
+}
+impl Links<'_> {
+    /// A COW slice's own rows, as its page offers them (S6d2).
+    fn slice_rows<P: Payer<Error = AdapterFailure>>(
+        &self,
+        model: &mut Model<'_, P>,
+        slice: usize,
+    ) -> Result<LinkTarget, AdapterFailure> {
+        let map = map_bytes(0);
+        model.pay(RequestKind::Map, map)?;
+        model.validation(4 * MAX_OPERATION_BYTES)?;
+        let request = model.construct(RequestKind::Map, map, || {
+            Ok(serde_json::json!({ "slice": slice }))
+        })?;
+        Ok(LinkTarget::rows(OperationRef::with_request(
+            model.text(PREVIEW_FUNCTION)?,
+            request,
+        )))
+    }
+    /// One action that opens an inline page of the Open's Document.
+    fn page<P: Payer<Error = AdapterFailure>>(
+        model: &mut Model<'_, P>,
+        id: std::fmt::Arguments<'_>,
+        label: &str,
+        icon: &str,
+    ) -> Result<Value, AdapterFailure> {
+        let target = LinkTarget::Page {
+            page_id: model.format(id)?,
+        };
+        Ok(Value::icon_link(
+            model.text(label)?,
+            target,
+            model.text(icon)?,
+        ))
+    }
 }
 impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
     fn page_id(
@@ -409,6 +455,58 @@ impl<P: Payer<Error = AdapterFailure>> Navigator<P> for Links<'_> {
         Ok(LinkTarget::DeferredPage {
             page: model.boxed(descriptor)?,
         })
+    }
+    fn member_links(
+        &self,
+        model: &mut Model<'_, P>,
+        room: usize,
+        actions: &mut Vec<Value>,
+    ) -> Result<(), AdapterFailure> {
+        let room = room.min(actions.capacity());
+        match self.back {
+            Some(Back::Slice { ordinal, page }) => {
+                // The slice's own rows first, as its page offers them.
+                if actions.len() < room {
+                    let target = self.slice_rows(model, ordinal)?;
+                    actions.push(Value::icon_link(
+                        model.text(ROWS)?,
+                        target,
+                        model.text(ROWS_ICON)?,
+                    ));
+                }
+                if actions.len() < room {
+                    let window = ordinal / super::document::COW_CATALOG_WINDOW
+                        * super::document::COW_CATALOG_WINDOW;
+                    actions.push(if page {
+                        Self::page(
+                            model,
+                            format_args!("cow-slice-{ordinal}"),
+                            SLICE,
+                            SLICE_ICON,
+                        )?
+                    } else {
+                        Self::page(
+                            model,
+                            format_args!("cow-slices-{window}"),
+                            SLICE,
+                            SLICE_ICON,
+                        )?
+                    });
+                }
+            }
+            Some(Back::Associations { ordinal }) if actions.len() < room => {
+                let window = ordinal / super::document::MOR_ASSOCIATION_WINDOW
+                    * super::document::MOR_ASSOCIATION_WINDOW;
+                actions.push(Self::page(
+                    model,
+                    format_args!("mor-associated-{window}"),
+                    ASSOCIATIONS,
+                    NAVIGATION_ICON,
+                )?);
+            }
+            Some(Back::Associations { .. }) | None => {}
+        }
+        Ok(())
     }
 }
 
@@ -501,6 +599,36 @@ struct Held<'s> {
 /// The held base file at `file` in the captured physical inventory. A COW
 /// recipe holds its selected base files; a MOR candidate its base members,
 /// never a log file.
+/// Where a held base file's data file page leads back to (D21).
+#[derive(Clone, Copy)]
+enum Back {
+    /// A COW slice: its own rows, and its page when the Open gave it one,
+    /// else the Slices window that lists it.
+    Slice { ordinal: usize, page: bool },
+    /// A MOR base member: the associations window that lists it.
+    Associations { ordinal: usize },
+}
+fn back(session: &HudiSession, file: usize) -> Option<Back> {
+    if let Some(candidate) = &session.mor {
+        let ordinal = candidate.held.iter().position(|held| {
+            matches!(held.kind, WrittenMemberKind::Base) && held.physical_ordinal == file
+        })?;
+        return Some(Back::Associations { ordinal });
+    }
+    let CowScope::Frozen(recipe) = &session.cow else {
+        return None;
+    };
+    let ordinal = recipe
+        .selection
+        .selected()
+        .iter()
+        .position(|selected| selected.physical_ordinal == file)?;
+    Some(Back::Slice {
+        ordinal,
+        page: session.cow_pages,
+    })
+}
+
 fn held(session: &HudiSession, file: usize) -> Option<Held<'_>> {
     if let Some(candidate) = &session.mor {
         let base = candidate.held.iter().find(|held| {
@@ -681,7 +809,10 @@ pub(super) fn execute(
             context: &context,
         };
         let mut model = Model::new(&funding, REQUESTS, largest(), error_bytes())?;
-        let links = Links { request: &request };
+        let links = Links {
+            request: &request,
+            back: back(&session, request.file as usize),
+        };
         let subject = Subject {
             name: file.relative,
             kind: KIND,

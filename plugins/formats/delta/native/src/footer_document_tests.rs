@@ -382,12 +382,25 @@ fn the_data_file_page_links_the_held_adds_beside_it() {
                 label,
                 target: LinkTarget::DeferredPage { page },
                 ..
-            } => (label.as_str(), page.load.request["activeFile"].clone()),
+            } => (label.as_str(), page.clone()),
             other => panic!("{other:?}"),
         })
         .collect::<Vec<_>>();
+    // Back to the table's page for this file's Add first (D21): the page
+    // the Files listing opens, with the same id, title and request.
+    let (label, declared) = &neighbours[0];
+    assert_eq!(*label, "Declared Add");
     assert_eq!(
-        neighbours,
+        (declared.id.as_str(), declared.title.as_str()),
+        ("file-3", "File #3")
+    );
+    assert_eq!(declared.load.function_id, "delta.files");
+    assert_eq!(declared.load.request, serde_json::json!({ "file": 3 }));
+    assert_eq!(
+        neighbours[1..]
+            .iter()
+            .map(|(label, page)| (*label, page.load.request["activeFile"].clone()))
+            .collect::<Vec<_>>(),
         [
             ("Previous held Add", serde_json::json!(2)),
             ("Next held Add", serde_json::json!(4)),

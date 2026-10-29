@@ -42,7 +42,10 @@ or funding authority. It never reaches a table provider or a format leaf.
   given.
 - **`Navigator`** mints page ids and deferred links. The consumer owns the
   operation and its private request; each page id must name the member, the
-  section, the Row Group, the Column Chunk and the window.
+  section, the Row Group, the Column Chunk and the window. Its
+  `member_links` draw the data file page's actions, at most the page's four:
+  the consumer's ways back to its own pages for the file, paid like every
+  other link.
 - **Bounds.** A page makes at most `MAX_REQUESTS` requests of its own and
   `MAX_LINKS` links, each link adding the navigator's own requests. No
   request exceeds `MAX_REQUEST_BYTES` bytes. `upper_bytes` turns these into a

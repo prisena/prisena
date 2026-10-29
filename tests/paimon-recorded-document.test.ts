@@ -233,3 +233,24 @@ test("a held Paimon data file reads like a Parquet footer, down to one Column Ch
   ]);
   expect(fact(chunk, "Statistics")).toEqual({ kind: "absent", reason: "Statistics are not captured" });
 });
+
+test("a held file opens its footer from the Data files listing, and the footer leads back to its rows and entry", () => {
+  const files = projected({ functionId: "paimon.page", request: { section: "files", offset: 0, rawOffset: 0, outline: false } });
+  const listing = table(files);
+  expect(listing.columns[listing.columns.length - 1]?.label).toBe("Footer");
+  for (const row of listing.rows) {
+    const entry = target(row[0]);
+    const footer = target(row[row.length - 1]);
+    const own = projected(entry.load);
+    // The listing's footer is the very read the file's page offers.
+    expect((own.actions ?? []).some((action) => action.kind === "link" && action.target.kind === "deferredPage"
+      && action.target.page.id === footer.id)).toBe(true);
+    // The footer's data file page offers the file's rows, then its entry.
+    const data = projected(footer.load);
+    expect((data.actions ?? []).map((action) => action.kind === "link" ? action.label : "")).toEqual(["Preview data", "Manifest entry"]);
+    const [rows, back] = data.actions ?? [];
+    expect(rows?.kind === "link" && rows.target.kind === "rows" ? rows.target.operation : null)
+      .toEqual({ functionId: "paimon.preview", request: { entry: entry.load.request.item } });
+    expect(target(back).id).toBe(own.id);
+  }
+});

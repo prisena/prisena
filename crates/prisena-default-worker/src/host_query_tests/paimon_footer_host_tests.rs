@@ -208,11 +208,61 @@ fn paimon_held_footers_read_only_metadata_of_every_held_file_and_lead_back_to_it
             held,
             "{profile}: each held file links its footer"
         );
+        // The Data files listing opens every held file's footer too (D21).
+        let listing = projected(&hosted, &session, json!({"section":"files"}));
+        let Some(Block::Table { columns, rows, .. }) = listing
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("the Data files listing")
+        };
+        assert_eq!(columns.last().map(|c| c.label.as_str()), Some("Footer"));
+        let linked = rows
+            .iter()
+            .filter_map(|row| match row.last() {
+                Some(Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                }) => Some((**page).clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            linked,
+            footers
+                .iter()
+                .map(|(descriptor, _)| descriptor.clone())
+                .collect::<Vec<_>>(),
+            "{profile}"
+        );
         let descriptors = source_fds(&source.0);
         for (descriptor, records) in &footers {
             let file = load(&hosted, &session, descriptor);
             assert_eq!(file.kind.as_deref(), Some("Data file"));
             assert!(file.title.ends_with(".parquet"), "{}", file.title);
+            // Each footer leads back to its file's manifest entry page, an
+            // append file's own rows first.
+            let expected: &[&str] = if profile == "append" {
+                &["Preview data", "Manifest entry"]
+            } else {
+                &["Manifest entry"]
+            };
+            assert_eq!(actions(&file), expected, "{profile}");
+            let Some(Value::Link {
+                target: LinkTarget::DeferredPage { page: entry },
+                ..
+            }) = file.actions.last()
+            else {
+                panic!("the manifest entry's page")
+            };
+            let page = projected(&hosted, &session, entry.load.request.clone());
+            assert_eq!(page.id, entry.id);
+            assert!(page.actions.iter().any(|action| matches!(
+                action,
+                Value::Link { target: LinkTarget::DeferredPage { page }, .. }
+                    if **page == *descriptor
+            )));
             // The footer's rows are the records the manifest declares.
             assert_eq!(value(&file, "Rows"), &Value::count(*records));
             assert!(counters(&file)[0] > 0);
