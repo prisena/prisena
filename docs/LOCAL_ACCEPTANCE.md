@@ -499,6 +499,30 @@ would, on source-bound App/Worker pairs:
   return through "File slice", and open a file group from a landing bar;
 - check System/Light/Dark and the 400×270 window.
 
+### Table names, column hints, evidence and deeper pages (2026-10-29, not yet accepted)
+
+Alignment S7c–S7g came after each format's native qualification. Rust, Host,
+spawned confined and Browser Mock checks cover them; the Hudi COW and MOR
+gates need the hudi-rs archive and were not run. A native run would, on
+source-bound App/Worker pairs for Delta, Paimon and Hudi:
+- open a held file's footer and see Parquet's page kinds ("Row groups",
+  "Column chunk") and its codec and encoding marks;
+- see Delta's and Paimon's pages titled by their subjects (a file by its
+  name, a Paimon schema by its ID) in listings, Outline rows and crumbs, and
+  Hudi's crumbs trail the Outline rows above each page;
+- see each landing's Rows block name the columns its Preview reads, and the
+  first Query draft list those top-level columns;
+- see Paimon's declared table, and Hudi's declared record key, partition and
+  precombine fields, in the landing's Properties Tool;
+- on Hudi, read a JSON instant window as JSON Code, see its Bytes view mark
+  the tokens the evidence pages read, and page windows from the subject bar;
+- open each deeper page and see figures first, then at most one picture,
+  then its details;
+- on Delta, see the Schema page start at the top-level fields, with no root
+  row, and a File page list its Add's declared column statistics when it
+  declares any;
+- check System/Light/Dark and the 400×270 window.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

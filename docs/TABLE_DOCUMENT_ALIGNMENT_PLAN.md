@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 merged ([#899](https://github.com/prisena/prisena/pull/899)), S7d merged ([#901](https://github.com/prisena/prisena/pull/901)), S7e merged ([#903](https://github.com/prisena/prisena/pull/903)), S7f Delta merged ([#905](https://github.com/prisena/prisena/pull/905)), S7f Paimon merged ([#907](https://github.com/prisena/prisena/pull/907)), S7f Hudi merged ([#908](https://github.com/prisena/prisena/pull/908)); S7g implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Merged: S7a ([#896](https://github.com/prisena/prisena/pull/896)), S7b ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 ([#899](https://github.com/prisena/prisena/pull/899)), S7d ([#901](https://github.com/prisena/prisena/pull/901)), S7e ([#903](https://github.com/prisena/prisena/pull/903)), S7f Delta ([#905](https://github.com/prisena/prisena/pull/905)), S7f Paimon ([#907](https://github.com/prisena/prisena/pull/907)), S7f Hudi ([#908](https://github.com/prisena/prisena/pull/908)), S7g ([#909](https://github.com/prisena/prisena/pull/909)) |
 
 ## Per-format targets (S1 and S3)
 
@@ -844,3 +844,11 @@ every new allocation paid as its plugin's rules require.
     listing per page.
   - A test reads statistics the leaf itself parsed from an Add. The
     recording's Adds declare none, so its File page draws no table.
+- 2026-10-29: S7g merged as #909, which completes S7 and every stage of
+  this plan.
+  - Still owed: the owner's native click-through of S7's pages.
+    `docs/LOCAL_ACCEPTANCE.md` lists each walk.
+  - Still owed: runs of the Hudi COW and MOR spawned gates, which need the
+    hudi-rs archive. Hudi's other spawned gates, unit, Host and Browser Mock
+    checks cover S7's Hudi changes.
+  - D28's deferred items each wait for their own owner decision.
