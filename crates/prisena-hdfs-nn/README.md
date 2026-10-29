@@ -60,14 +60,31 @@ shares never reset those original ceilings. No eager recursive traversal exists.
 
 | Local quote | Payment lifetime |
 | --- | --- |
-| Connection: 2 MiB + 16 KiB; one channel | Before TcpSocket construction through stream Drop; requested 64 KiB buffers must each report at most 1 MiB. This does not measure every kernel allocation. |
-| GSS context: 2 MiB | Before checked context/token construction through final context Drop. |
-| Control/request/raw SASL: 1 MiB per overlapping lease | Request body at most 256 KiB, raw frame at most 128 KiB, handshake token at most 64 KiB. |
-| Decoded protected record: 64 KiB | Before verification/decryption through last plaintext owner; plaintext at most 16 KiB, protected token at most 16456 bytes and at most 8192 private records per client. |
+| Connection: 2 MiB + 16 KiB; one channel | Before TcpSocket construction through stream Drop; requested 64 KiB buffers must each report at most 1 MiB. Core keeps the existing 2 MiB selected platform portion in Job ownership and additionally charges the existing 16 KiB Rust IO-owner portion to Kerberos. No kernel/RSS bound is inferred. |
+| GSS context: 2 MiB | Before checked context/token construction through final context Drop; its complete selected Rust quote is in the Kerberos dimension. |
+| CryptoControl: 1 MiB per overlapping lease | Initial AP-REQ, SASL send/receive, mixed handshake and framed seal work; the complete existing quote is in Kerberos. Request body at most 256 KiB, raw frame at most 128 KiB, handshake token at most 64 KiB. |
+| Ordinary Control: 1 MiB per overlapping lease | RPC and getFileInfo/getListing protobuf request construction stays ordinary Job ownership; protection work has separate CryptoControl owners. |
+| Decoded protected record: 64 KiB | Before verification/decryption through final Pending/plaintext free; the complete original quote is in Kerberos. Plaintext at most 16 KiB, protected token at most 16456 bytes and at most 8192 private records per client. |
 | Logical response: exact admitted length, at most 8 MiB | Before reassembly through projection completion; admitted total never refunds on failure. |
 | Directory: 16 KiB plus typed state | Before Root/path/Arc ownership through last directory/page/cursor alias. |
 | Retained listing: 64 KiB plus records/names/paths/header, at most 16 MiB | Before materialization through last batch/page/cursor alias. Separate 64 KiB transient path lease. |
 | Cursor: typed cursor size and one cursor | Before construction through consume/Drop. |
+
+Core also includes the dedicated mixed `NnFunding` IO controller and selected
+mutex backing in Kerberos at its complete existing quote. Its generic
+Operation/Root/aggregate controllers and executor infrastructure retain their
+original Job ownership. Logical responses, paths/listings and their projection
+scratch stay separately paid metadata; a plaintext copy is not automatically a
+credential owner. The 17 leaf reservation sites and every selected amount remain
+unchanged. The [purpose source record](../../docs/research/hdfs-nn-purpose-classification-source-20261029.md)
+binds the exact classification and simultaneous selected-claim arithmetic.
+
+Classification alone proves no provider scratch/output allocation upper. In
+particular, the existing 64 KiB decoded-record quote and successful post-call
+16 KiB plaintext check do not establish complete `unwrap` allocation bounds;
+the 2 MiB context quote does not silently absorb every later output. Fresh
+source/caller/target/features/artifact layout and native qualification remain
+required. No old normal or complete Working/caller proof is inherited.
 
 Generic permit backing, native registry/DTO copies, Tokio/runtime/allocator
 infrastructure and persistent controllers need separate actual original payments.
@@ -80,15 +97,24 @@ or kernel receipts.
 
 ## Source and checks
 
-`SOURCE.prisena.json` binds all five production files to the frozen V2 source,
-exact Hadoop 3.5.0 primary declarations and this installation's provider/root-lock
-inputs. The exact `v2-owner-retirement.patch` changes only the private shared
-listing owner: the final private strong alias frees Arc backing before dropping
-the moved Directory/Retained value and its original payment. No raw Arc or Weak
-escapes. The exact zero-context patch applies with `git apply --unidiff-zero`. The other three production files remain unchanged. Historical V2 compilation used a prior provider; it is not
-relabelled as current verification. The installation record is
-[the NN verification record](../../docs/research/hdfs-nn-install-verification-20261029.md).
-No external source test tail is imported into this leaf.
+`SOURCE.prisena.json` binds the current five production hashes while preserving
+frozen V2 origin, original hashes, exact Hadoop 3.5.0 declarations and initial
+provider/root-lock fields as historical installation evidence. The unchanged
+`v2-owner-retirement.patch` remains the private shared listing-owner correction:
+the final strong alias frees Arc backing before dropping Directory/Retained and
+its original payment; no raw Arc or Weak escapes. Its zero-context apply option
+remains `git apply --unidiff-zero`.
+
+The appended `purposeClassificationCorrection` binds the exact
+`purpose-classification.patch` over NN lib/transport and Core's account, with a
+separate current source-cohort byte-hash record. It leaves the provider, protocol,
+mechanism/proto, old retirement patch, caps, quote amounts and release rules
+unchanged. These opaque provider hashes are correlation, not fresh provider
+allocation or native qualification. The appended metadata records source
+preparation; the owning source record separately appends actual installed
+production and ledger-test checks. Historical V2/installation and normal/caller
+results are not relabelled as new verification. The original [NN installation record](../../docs/research/hdfs-nn-install-verification-20261029.md)
+remains historical. No external source test tail is imported into this leaf.
 
 ```sh
 cargo +1.98.1 check -p prisena-hdfs-nn --lib --offline --locked

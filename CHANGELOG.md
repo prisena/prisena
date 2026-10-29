@@ -6,6 +6,12 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Classify native NN authentication/SASL/protected-record and mixed IO-controller
+  ownership in the existing 16 MiB Kerberos dimension, preserving every selected
+  quote and original Job/aggregate cap. The source-only purpose record retains
+  historical proofs; complete provider/layout/native qualification and application
+  integration remain separate.
+
 - Add a private per-Job Reader range grant with exact native Job/Worker/source
   identity, one consumed supply attempt and move-only descriptor ownership.
   Source installation remains refused until its native authority and funding

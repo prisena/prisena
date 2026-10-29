@@ -1,0 +1,177 @@
+--- a/crates/prisena-hdfs-nn/src/lib.rs
++++ b/crates/prisena-hdfs-nn/src/lib.rs
+@@ -133,0 +134,5 @@
++/// Selected platform/socket backing and Rust IO-owner portions of the existing
++/// mixed connection quote. These are requested ownership, not kernel/RSS bounds.
++pub const CONNECTION_PLATFORM_BYTES: usize = 2 * 1024 * 1024;
++pub const CONNECTION_RUST_OWNER_BYTES: usize = 16 * 1024;
++
+@@ -138,0 +144,4 @@
++    /// Rust authentication/configuration, SASL frame or message-protection work.
++    /// The full conservative selected quote competes for the Kerberos sublimit.
++    CryptoControl,
++    /// Ordinary protobuf RPC requests and listing projection scratch.
+--- a/crates/prisena-hdfs-nn/src/transport.rs
++++ b/crates/prisena-hdfs-nn/src/transport.rs
+@@ -6,2 +6,3 @@
+-    CheckProof, Claim, CloseReport, Control, DiscoveryScope, Failure, Funding, Limits,
+-    NameNodeBinding, Progress, ResourceKind, Result, Spending,
++    CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, CheckProof, Claim, CloseReport,
++    Control, DiscoveryScope, Failure, Funding, Limits, NameNodeBinding, Progress, ResourceKind,
++    Result, Spending,
+@@ -20 +21 @@
+-const CONNECTION_BYTES: usize = 2 * 1024 * 1024 + 16 * 1024;
++const CONNECTION_BYTES: usize = CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES;
+@@ -143 +144 @@
+-            funding.reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
++            funding.reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
+@@ -381 +382 @@
+-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
++            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
+@@ -399 +400 @@
+-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
++            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
+@@ -459 +460 @@
+-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
++            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
+@@ -548 +549 @@
+-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
++            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
+--- a/crates/prisena-core/src/hdfs_account.rs
++++ b/crates/prisena-core/src/hdfs_account.rs
+@@ -9 +9,2 @@
+-    Claim, ConnectionAllowance, Failure as NnFailure, Funding, ResourceKind, Spending,
++    CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, Claim, ConnectionAllowance,
++    Failure as NnFailure, Funding, ResourceKind, Spending,
+@@ -712,0 +714,3 @@
++                // This dedicated mixed NN controller owns authentication IO too.
++                // Keep its entire existing Rust/control quote in the sublimit.
++                kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
+@@ -1073 +1077,2 @@
+-                claim.channels == 1
++                claim.bytes == CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES
++                    && claim.channels == 1
+@@ -1109,4 +1114,6 @@
+-                kerberos_bytes: if claim.kind == ResourceKind::Context {
+-                    claim.bytes
+-                } else {
+-                    0
++                kerberos_bytes: match claim.kind {
++                    ResourceKind::Connection => CONNECTION_RUST_OWNER_BYTES,
++                    ResourceKind::Context
++                    | ResourceKind::CryptoControl
++                    | ResourceKind::DecodedRecord => claim.bytes,
++                    _ => 0,
+@@ -1176,0 +1184,112 @@
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn operation() -> OperationAccount {
++        HdfsAggregate::global()
++            .begin_host_operation(Instant::now() + Duration::from_secs(10))
++            .expect("original operation")
++    }
++    fn allowance() -> ConnectionAllowance {
++        ConnectionAllowance {
++            max_calls: 2,
++            max_stream_bytes: 1024,
++            max_admitted_logical_bytes: 1024,
++        }
++    }
++    fn claim(kind: ResourceKind, bytes: usize) -> Claim {
++        Claim {
++            kind,
++            bytes,
++            channels: 0,
++            directories: 0,
++            entries: 0,
++            cursors: 0,
++        }
++    }
++    fn connect(funding: &NnFunding) -> Permit {
++        funding
++            .reserve_connection(
++                Claim {
++                    channels: 1,
++                    ..claim(
++                        ResourceKind::Connection,
++                        CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES,
++                    )
++                },
++                allowance(),
++            )
++            .expect("original connection payment")
++    }
++
++    #[test]
++    fn normal_nn_crypto_owners_share_the_original_kerberos_dimension() {
++        let operation = operation();
++        let original = operation.snapshot().live;
++        let funding = operation.begin_nn(allowance()).expect("original NN share");
++        let connection = connect(&funding);
++        let baseline = operation.snapshot().live;
++        let ordinary = funding
++            .reserve(claim(ResourceKind::Control, MIB))
++            .expect("RPC control");
++        assert_eq!(
++            operation.snapshot().live.kerberos_bytes,
++            baseline.kerberos_bytes
++        );
++        let crypto = funding
++            .reserve(claim(ResourceKind::CryptoControl, MIB))
++            .expect("crypto control");
++        let decoded = funding
++            .reserve(claim(ResourceKind::DecodedRecord, 64 * 1024))
++            .expect("decoded record");
++        let context = funding
++            .reserve(claim(ResourceKind::Context, 2 * MIB))
++            .expect("context");
++        let live = operation.snapshot().live;
++        assert_eq!(
++            live.kerberos_bytes - baseline.kerberos_bytes,
++            3 * MIB + 64 * 1024
++        );
++        assert_eq!(
++            live.bytes - baseline.bytes,
++            4 * MIB + 64 * 1024 + 4 * std::mem::size_of::<Permit>()
++        );
++        drop((ordinary, crypto, decoded, context));
++        assert_eq!(operation.snapshot().live, baseline);
++        drop((connection, funding));
++        assert_eq!(operation.snapshot().live, original);
++        assert!(!operation.snapshot().accounting_fault);
++    }
++
++    #[test]
++    fn normal_nn_controller_and_connection_keep_original_distinct_payments() {
++        let operation = operation();
++        let original = operation.snapshot().live;
++        let funding = operation.begin_nn(allowance()).expect("original NN share");
++        let controller = operation.snapshot().live;
++        assert_eq!(
++            controller.kerberos_bytes - original.kerberos_bytes,
++            std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES
++        );
++        let connection = connect(&funding);
++        let connected = operation.snapshot().live;
++        assert_eq!(
++            connected.kerberos_bytes - controller.kerberos_bytes,
++            CONNECTION_RUST_OWNER_BYTES
++        );
++        assert_eq!(
++            connected.bytes - controller.bytes,
++            CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES + std::mem::size_of::<Permit>()
++        );
++        assert_eq!(connected.nn_channels - controller.nn_channels, 1);
++        let assigned = operation.snapshot().assigned;
++        assert_eq!(assigned.nn_connections, 1);
++        drop(connection);
++        assert_eq!(operation.snapshot().live, controller);
++        drop(funding);
++        assert_eq!(operation.snapshot().live, original);
++        assert_eq!(operation.snapshot().assigned, assigned);
++        assert!(!operation.snapshot().accounting_fault);
++    }
++}
