@@ -156,9 +156,11 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
 
 test("recorded properties and active instants reconstruct the tracked timeline metadata", () => {
   const raw = page("raw-0");
-  const code = raw.blocks.find((block) => block.type === "code");
-  if (code?.type !== "code") throw new Error("Hudi records original properties hex");
-  expect(code.text).toBe(properties.toString("hex"));
+  // The window reads once as its bytes and once as its text (D25).
+  const code = raw.blocks.filter((block) => block.type === "code");
+  expect(code.map((block) => block.type === "code" ? [block.title, block.language, block.text] : null)).toEqual([
+    ["Original properties text decoded as UTF-8", "text", properties.toString("utf8")],
+  ]);
   const bytes = raw.blocks.find((block) => block.type === "bytes");
   if (bytes?.type !== "bytes") throw new Error("Hudi records the captured properties window");
   expect(Array.from(hexBytes(bytes.views[0]?.firstWindow ?? ""))).toEqual(Array.from(properties));
@@ -177,9 +179,33 @@ test("recorded properties and active instants reconstruct the tracked timeline m
   commits.forEach((name, ordinal) => {
     const member = page(`timeline-raw-${ordinal}-0`).blocks.find((block) => block.type === "bytes");
     if (member?.type !== "bytes") throw new Error(`Hudi captures ${name} whole`);
-    expect(Array.from(hexBytes(member.views[0]?.firstWindow ?? "")))
-      .toEqual(Array.from(readFileSync(new URL(name, metadata))));
+    const original = readFileSync(new URL(name, metadata));
+    expect(Array.from(hexBytes(member.views[0]?.firstWindow ?? ""))).toEqual(Array.from(original));
+    // A commit's JSON also reads as JSON, once.
+    const json = page(`timeline-raw-${ordinal}-0`).blocks.filter((block) => block.type === "code");
+    expect(json.map((block) => block.type === "code" ? [block.language, block.text] : null))
+      .toEqual([["json", original.toString("utf8")]]);
   });
+  // The latest commit's window marks the tokens the evidence pages read: the
+  // selected file group's partition path, file ID and base file path, and
+  // the schema the schema page reads (D25).
+  const latest = page("timeline-raw-1-0").blocks.find((block) => block.type === "bytes");
+  if (latest?.type !== "bytes") throw new Error("Hudi captures the latest commit whole");
+  const latestBytes = readFileSync(new URL(commits[1], metadata));
+  const marks = latest.views[0]?.ranges ?? [];
+  expect(marks.map((mark) => mark.label)).toEqual([
+    "Group #0 partition path", "Group #0 file ID", "Group #0 base file path", "Schema declaration",
+  ]);
+  const marked = (label: string) => {
+    const mark = marks.find((candidate) => candidate.label === label);
+    if (mark === undefined) throw new Error(label);
+    return latestBytes.subarray(mark.offset, mark.offset + mark.length).toString("utf8");
+  };
+  expect(marked("Group #0 file ID")).toMatch(/^"[0-9a-f-]+-0"$/);
+  expect(marked("Group #0 base file path")).toMatch(/\.parquet"$/);
+  expect(marked("Schema declaration")).toMatch(/^"\{/);
+  // Each name reads once, in the listing; none is repeated as its bytes.
+  expect(page("timeline-0").blocks.some((block) => block.type === "code")).toBe(false);
 });
 
 test("the declared schema page names its kind and holds the latest commit's schema as a tree", () => {

@@ -311,18 +311,16 @@ fn raw_bytes(open: &OpenDocumentResultV1) -> Vec<u8> {
         .iter()
         .filter(|page| page.id.starts_with("raw-"))
     {
-        let code = page
-            .blocks
-            .iter()
-            .find_map(|block| match block {
-                Block::Code {
-                    text,
-                    provenance: Some(BlockProvenance::SourceArtifact),
-                    ..
-                } => Some(text),
-                _ => None,
-            })
-            .unwrap();
+        // A window reads once as its bytes, and once as its text when its
+        // bytes decode as such (D25).
+        let code = page.blocks.iter().find_map(|block| match block {
+            Block::Code {
+                text,
+                provenance: Some(BlockProvenance::SourceArtifact),
+                ..
+            } => Some(text),
+            _ => None,
+        });
         let views = page
             .blocks
             .iter()
@@ -340,9 +338,13 @@ fn raw_bytes(open: &OpenDocumentResultV1) -> Vec<u8> {
         assert_eq!(view.file_offset, Some(bytes.len() as u64));
         assert!(view.length <= 8192);
         assert!(view.read.is_none());
-        assert_eq!(view.first_window.as_deref(), Some(code.as_str()));
-        let window = decode_hex(code);
+        let window = decode_hex(view.first_window.as_deref().unwrap());
         assert_eq!(window.len() as u64, view.length);
+        if let Some(text) = code {
+            // Less only a character either edge of the window cuts.
+            assert!(String::from_utf8_lossy(&window).contains(text.as_str()));
+            assert!(text.len() + 6 >= window.len());
+        }
         bytes.extend(window);
     }
     bytes
@@ -432,7 +434,12 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
         );
         assert!(page.load.is_none());
         assert!(page.detail.is_none());
-        assert!(page.actions.is_empty());
+        // A window page's subject bar pages its windows, and nothing else.
+        assert!(page.actions.iter().all(|action| matches!(
+            action,
+            Value::Link { label, target: LinkTarget::Page { .. }, .. }
+                if label == "Previous window" || label == "Next window"
+        )));
         for block in &page.blocks {
             match block {
                 Block::Rows { .. } | Block::Custom { .. } => {
@@ -877,12 +884,21 @@ fn hudi_spawned_worker_captures_active_metadata_refuses_unsafe_members_and_recov
         };
         let rows = timeline_rows(&captured);
         assert_eq!(rows.len(), names.len());
+        // Each name reads once, in its row; only a name the row cannot show
+        // reads instead as its bytes (D25).
         for (ordinal, expected) in names.iter().enumerate() {
-            assert!(captured.document.pages.iter().flat_map(|page| &page.blocks).any(|block| matches!(block,
+            let hex = captured.document.pages.iter().flat_map(|page| &page.blocks).any(|block| matches!(block,
                 Block::Code { title: Some(title), text, provenance: Some(BlockProvenance::DecoderNative), .. }
                 if title == &format!("Original basename UTF-8 bytes (hex) · listing entry {ordinal}")
                     && text == &prisena_model::document::hex_of(expected.as_bytes())
-            )));
+            ));
+            if expected.chars().any(char::is_control) {
+                assert!(matches!(rows[ordinal][0], Value::Absent { .. }));
+                assert!(hex, "{expected:?}");
+            } else {
+                assert_eq!(rows[ordinal][0], Value::text(*expected));
+                assert!(!hex, "{expected:?}");
+            }
         }
         let completed_ordinal = names.iter().position(|name| *name == completed).unwrap();
         let pending_ordinal = names.iter().position(|name| *name == pending).unwrap();
@@ -1488,18 +1504,16 @@ fn timeline_payload(open: &OpenDocumentResultV1, ordinal: usize) -> Vec<u8> {
     );
     let mut bytes = Vec::new();
     for page in pages {
-        let code = page
-            .blocks
-            .iter()
-            .find_map(|block| match block {
-                Block::Code {
-                    text,
-                    provenance: Some(BlockProvenance::SourceArtifact),
-                    ..
-                } => Some(text),
-                _ => None,
-            })
-            .unwrap();
+        // A window reads once as its bytes, and once as its text when its
+        // bytes decode as such (D25).
+        let code = page.blocks.iter().find_map(|block| match block {
+            Block::Code {
+                text,
+                provenance: Some(BlockProvenance::SourceArtifact),
+                ..
+            } => Some(text),
+            _ => None,
+        });
         let views = page
             .blocks
             .iter()
@@ -1517,9 +1531,13 @@ fn timeline_payload(open: &OpenDocumentResultV1, ordinal: usize) -> Vec<u8> {
         assert_eq!(view.file_offset, Some(bytes.len() as u64));
         assert!(view.length <= 8192);
         assert!(view.read.is_none());
-        assert_eq!(view.first_window.as_deref(), Some(code.as_str()));
-        let decoded = decode_hex(code);
+        let decoded = decode_hex(view.first_window.as_deref().unwrap());
         assert_eq!(decoded.len() as u64, view.length);
+        if let Some(text) = code {
+            // Less only a character either edge of the window cuts.
+            assert!(String::from_utf8_lossy(&decoded).contains(text.as_str()));
+            assert!(text.len() + 6 >= decoded.len());
+        }
         bytes.extend(decoded);
     }
     bytes
@@ -1532,7 +1550,13 @@ fn no_timeline_row_authority(open: &OpenDocumentResultV1) {
         Value::Absent { .. }
     ));
     for page in &open.document.pages {
-        assert!(page.load.is_none() && page.detail.is_none() && page.actions.is_empty());
+        assert!(page.load.is_none() && page.detail.is_none());
+        // A window page's subject bar pages its windows; no page reads rows.
+        assert!(page.actions.iter().all(|action| matches!(
+            action,
+            Value::Link { label, target: LinkTarget::Page { .. }, .. }
+                if label == "Previous window" || label == "Next window"
+        )));
         for block in &page.blocks {
             assert!(!matches!(block, Block::Rows { .. } | Block::Custom { .. }));
             if let Block::Bytes { views, .. } = block {

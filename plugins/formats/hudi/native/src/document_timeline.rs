@@ -6,7 +6,9 @@ use prisena_format_worker_runtime::{AdapterFailure, LocalSourceEntryKind};
 use prisena_hudi::timeline::{
     CompletionDeclaration, InstantAction, InstantState, TimelineNameDeclaration,
 };
+use prisena_model::document::{ByteSegment, ByteTone, ByteView, MAX_BYTE_SEGMENTS};
 use prisena_plugin_sdk::local_table::TableMemberId;
+use std::ops::Range;
 
 const WINDOW: usize = 16;
 const COLUMNS: usize = 8;
@@ -159,11 +161,20 @@ fn payload_id(ordinal: usize, offset: usize) -> String {
     format!("timeline-raw-{ordinal}-{offset}")
 }
 
+/// Whether a captured member is JSON text, as a completed commit's metadata
+/// is: UTF-8 with no control character but tabs and line breaks, opening an
+/// object or an array. Only such a member's windows read as JSON (D25).
+fn member_json(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes)
+        .is_ok_and(|text| representable(text) && text.trim_start().starts_with(['{', '[']))
+}
+
 fn payload_page(
     timeline: &ActiveTimeline,
     entry: &timeline_capture::Entry,
     bytes: &[u8],
     offset: usize,
+    json: bool,
 ) -> Page {
     let end = offset.saturating_add(RAW_WINDOW).min(bytes.len());
     let window = &bytes[offset..end];
@@ -181,38 +192,7 @@ fn payload_page(
             ),
         ],
     )];
-    let mut browse = Vec::with_capacity(2);
-    if offset > 0 {
-        browse.push(KeyValueRow::new(
-            "Previous window",
-            link(
-                payload_id(entry.ordinal, offset.saturating_sub(RAW_WINDOW)),
-                "Previous window".into(),
-            ),
-        ));
-    }
-    if end < bytes.len() {
-        browse.push(KeyValueRow::new(
-            "Next window",
-            link(payload_id(entry.ordinal, end), "Next window".into()),
-        ));
-    }
-    if !browse.is_empty() {
-        blocks.push(facts(
-            "Browse windows",
-            browse,
-            BlockProvenance::DecoderNative,
-        ));
-    }
-    blocks.push(Block::Code {
-        title: Some("Original instant payload bytes (hex)".into()),
-        language: "text".into(),
-        text: hex_of(window),
-        tool: None,
-        icon: Some("dataFile".into()),
-        tone: None,
-        provenance: Some(BlockProvenance::SourceArtifact),
-    });
+    // The window's bytes, and a JSON member's text: each reading once (D25).
     blocks.push(Block::Bytes {
         title: Some("Captured instant payload".into()),
         views: vec![ByteView {
@@ -231,11 +211,152 @@ fn payload_page(
         tone: None,
         provenance: Some(BlockProvenance::SourceArtifact),
     });
-    metadata_page(
+    if json && let Some(text) = window_text(window) {
+        blocks.push(Block::Code {
+            title: Some("Original JSON bytes decoded as UTF-8".into()),
+            language: "json".into(),
+            text: text.to_owned(),
+            tool: None,
+            icon: Some("dataFile".into()),
+            tone: None,
+            provenance: Some(BlockProvenance::SourceArtifact),
+        });
+    }
+    let mut page = metadata_page(
         payload_id(entry.ordinal, offset),
         format!("Active member #{} · bytes {offset}–{end}", entry.ordinal),
         blocks,
-    )
+    );
+    page.actions = paging(
+        &format!("timeline-raw-{}", entry.ordinal),
+        offset,
+        bytes.len(),
+        RAW_WINDOW,
+    );
+    page
+}
+
+/// A token an evidence page reads from a captured instant payload: the
+/// payload's listing ordinal, its byte range, and what the page reads it as.
+pub(crate) struct PayloadToken {
+    pub(crate) ordinal: usize,
+    pub(crate) range: Range<usize>,
+    pub(crate) label: String,
+}
+
+/// What [`mark_payload_tokens`] requests for `tokens` disjoint tokens, each
+/// labelled in at most `label` bytes: the tokens, a staged mark with its
+/// label in each window a token lies in, at most one per token and one per
+/// captured payload window, then each marked window's merged ranges, the
+/// [`MAX_BYTE_SEGMENTS`] it kept beside the new ones, and one page id at a
+/// time.
+pub(crate) fn payload_marks_quote(tokens: usize, label: usize) -> Option<usize> {
+    let windows = timeline_capture::MAX_PAYLOAD_TOTAL
+        .div_ceil(RAW_WINDOW)
+        .checked_add(timeline_capture::MAX_ENTRIES)?;
+    let marks = tokens.checked_add(windows)?;
+    tokens
+        .checked_mul(size_of::<PayloadToken>() + label)?
+        .checked_add(
+            marks.checked_mul(
+                size_of::<(usize, ByteSegment)>() + size_of::<ByteSegment>() + label,
+            )?,
+        )?
+        .checked_add(windows.checked_mul(MAX_BYTE_SEGMENTS * size_of::<ByteSegment>())?)?
+        .checked_add(MAX_ID_BYTES)
+}
+
+/// The Bytes view a payload window page draws.
+fn payload_view(page: &mut Page) -> Option<&mut ByteView> {
+    page.blocks.iter_mut().find_map(|block| match block {
+        Block::Bytes { views, .. } => views.first_mut(),
+        _ => None,
+    })
+}
+
+/// Marks each token in the instant payload windows it lies in, so a
+/// window's Bytes view shows which of its bytes the evidence pages read
+/// (D25). A token crossing windows is marked in each. A window keeps its
+/// first [`MAX_BYTE_SEGMENTS`] marks in byte order, each apart from the one
+/// before; a mark that overlaps an earlier one is left out.
+pub(crate) fn mark_payload_tokens(
+    document: &mut InspectionDocumentV1,
+    tokens: &[PayloadToken],
+    mut check: impl FnMut() -> Result<(), AdapterFailure>,
+) -> Result<(), AdapterFailure> {
+    let mut marks: Vec<(usize, ByteSegment)> = Vec::new();
+    for token in tokens {
+        let mut window = token.range.start / RAW_WINDOW * RAW_WINDOW;
+        while window < token.range.end {
+            check()?;
+            let id = payload_id(token.ordinal, window);
+            let found = document
+                .pages
+                .iter_mut()
+                .enumerate()
+                .find(|(_, page)| page.id == id)
+                .and_then(|(index, page)| Some((index, payload_view(page)?.length)));
+            if let Some((page, length)) = found {
+                let start = token.range.start.max(window) - window;
+                let end = token
+                    .range
+                    .end
+                    .min(window.saturating_add(usize::try_from(length).unwrap_or(usize::MAX)))
+                    .saturating_sub(window);
+                if start < end {
+                    marks.try_reserve(1).map_err(|_| quote_failure())?;
+                    marks.push((
+                        page,
+                        ByteSegment::new(
+                            token.label.clone(),
+                            start as u64,
+                            (end - start) as u64,
+                            ByteTone::Values,
+                        ),
+                    ));
+                }
+            }
+            window += RAW_WINDOW;
+        }
+    }
+    marks.sort_unstable_by_key(|(page, mark)| (*page, mark.offset, mark.length));
+    let mut first = 0;
+    while first < marks.len() {
+        check()?;
+        let page = marks[first].0;
+        let last = first
+            + marks[first..]
+                .iter()
+                .take_while(|(other, _)| *other == page)
+                .count();
+        let Some(view) = document.pages.get_mut(page).and_then(payload_view) else {
+            return Err(quote_failure());
+        };
+        let mut merged = Vec::new();
+        merged
+            .try_reserve_exact(view.ranges.len() + (last - first))
+            .map_err(|_| quote_failure())?;
+        merged.extend(std::mem::take(&mut view.ranges));
+        for (_, mark) in &mut marks[first..last] {
+            merged.push(std::mem::replace(
+                mark,
+                ByteSegment::new(String::new(), 0, 0, ByteTone::Values),
+            ));
+        }
+        merged.sort_unstable_by_key(|mark| (mark.offset, mark.length));
+        let (mut end, mut kept) = (0, 0);
+        merged.retain(|mark| {
+            let keep = kept < MAX_BYTE_SEGMENTS && mark.offset >= end;
+            if keep {
+                end = mark.offset + mark.length;
+                kept += 1;
+            }
+            keep
+        });
+        view.ranges = merged;
+        first = last;
+    }
+    Ok(())
 }
 
 pub(crate) fn append<'a>(
@@ -322,9 +443,6 @@ pub(crate) fn append<'a>(
             blocks.try_reserve(1).map_err(|_| quote_failure())?;
             blocks.insert(0, block);
         }
-        if let Some(browse) = navigation("timeline", offset, timeline.entries.len(), WINDOW) {
-            blocks.push(browse);
-        }
         let mut rows = Vec::with_capacity(selected.len());
         for entry in selected {
             check()?;
@@ -398,7 +516,9 @@ pub(crate) fn append<'a>(
             tone: None,
             provenance: Some(BlockProvenance::DecoderNative),
         });
-        for entry in selected {
+        // A name its cell shows is read there; only one it cannot is read
+        // again as its bytes (D25).
+        for entry in selected.iter().filter(|entry| !shown(&entry.name)) {
             check()?;
             blocks.push(Block::Code {
                 title: Some(format!(
@@ -413,11 +533,13 @@ pub(crate) fn append<'a>(
                 provenance: Some(BlockProvenance::DecoderNative),
             });
         }
-        document.pages.push(metadata_page(
+        let mut page = metadata_page(
             format!("timeline-{offset}"),
             format!("Active namespace · entries {offset}–{end}"),
             blocks,
-        ));
+        );
+        page.actions = paging("timeline", offset, timeline.entries.len(), WINDOW);
+        document.pages.push(page);
     }
     for entry in &timeline.entries {
         check()?;
@@ -425,11 +547,12 @@ pub(crate) fn append<'a>(
             continue;
         };
         let bytes = payload(member)?;
+        let json = member_json(bytes);
         for offset in (0..bytes.len().max(1)).step_by(RAW_WINDOW) {
             check()?;
             document
                 .pages
-                .push(payload_page(timeline, entry, bytes, offset));
+                .push(payload_page(timeline, entry, bytes, offset, json));
         }
     }
     if let Some(overview) = document.outline.first_mut() {

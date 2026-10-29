@@ -259,6 +259,9 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         mul(page_count * (COLUMNS + 3), node + 64 + DIGITS)?,
         slots::<usize>(6 * WINDOW * COLUMNS)?,
     )?;
+    // Each associated declaration, marked in its instant's windows (D25).
+    let marks = super::timeline::payload_marks_quote(mor::MAX_GROUPS, MARK_LABEL_BYTES)
+        .ok_or_else(|| limit("mor-catalog-arithmetic"))?;
     let total = [
         bridge,
         model_rows,
@@ -270,11 +273,15 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         page_fixed,
         append,
         validator,
+        marks,
     ]
     .into_iter()
     .try_fold(0, add)?;
     u64::try_from(total).map_err(|_| limit("mor-catalog-arithmetic"))
 }
+
+/// A token mark's label at most: the declaration's name and its ordinal.
+const MARK_LABEL_BYTES: usize = 64;
 struct Meter<C> {
     used: usize,
     check: C,
@@ -646,9 +653,6 @@ fn catalog_pages<C: FnMut() -> Result<(), AdapterFailure>>(
                 KeyValueRow::new("Catalog entries", Value::count(total as u64)),
             ],
         ));
-        if let Some(nav) = navigation(catalog.prefix(), offset, total, WINDOW) {
-            blocks.push(nav);
-        }
         blocks.push(Block::Table {
             title: Some(catalog.title().into()),
             columns: catalog.columns()?,
@@ -688,6 +692,8 @@ fn catalog_pages<C: FnMut() -> Result<(), AdapterFailure>>(
             blocks,
         );
         page.kind = Some(catalog.kind().into());
+        // The previous and next windows are the subject bar's (D25).
+        page.actions = paging(catalog.prefix(), offset, total, WINDOW);
         outline.push(OutlineNode {
             id: page.id.clone(),
             label: page.title.clone(),
@@ -759,6 +765,19 @@ pub(crate) fn append<'a>(
     let mut meter = Meter { used: 0, check };
     meter.step(1)?;
     let projected = project(document, candidate, timeline, metadata, &mut meter)?;
+    // Each associated BASE declaration, marked where its instant's captured
+    // bytes show it, as its link names it (D25).
+    let mut tokens = reserve(projected.origins.len())?;
+    for (n, origin) in projected.origins.iter().enumerate() {
+        meter.step(1)?;
+        tokens.push(super::timeline::PayloadToken {
+            ordinal: origin.raw_ordinal,
+            range: origin.stat.clone(),
+            label: format!("Associated BASE declaration #{n}"),
+        });
+    }
+    super::timeline::mark_payload_tokens(document, &tokens, &mut meter.check)?;
+    drop(tokens);
     append_model(
         document,
         Model {

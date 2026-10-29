@@ -80,18 +80,62 @@ fn initial(input: cow::Input<'_>) -> InspectionDocumentV1 {
             Vec::new(),
         ));
     }
+    // Each captured window as the timeline pass draws its bytes, where the
+    // evidence pass marks the tokens it reads (D25).
     for (ordinal, member) in input.active.members.iter().enumerate() {
         if let Some(bytes) = member.payload {
             for offset in (0..bytes.len().max(1)).step_by(RAW_WINDOW) {
+                let window = &bytes[offset..(offset + RAW_WINDOW).min(bytes.len())];
                 document.pages.push(page(
                     format!("timeline-raw-{ordinal}-{offset}"),
                     "Test original metadata target".into(),
-                    Vec::new(),
+                    vec![Block::Bytes {
+                        title: None,
+                        views: vec![prisena_model::document::ByteView {
+                            label: "Captured instant payload".into(),
+                            offset_label: "Window byte".into(),
+                            length: window.len() as u64,
+                            file_offset: Some(offset as u64),
+                            ranges: Vec::new(),
+                            fields: Vec::new(),
+                            first_window: Some(prisena_model::document::hex_of(window)),
+                            read: None,
+                            unavailable: None,
+                        }],
+                        tool: None,
+                        icon: None,
+                        tone: None,
+                        provenance: None,
+                    }],
                 ));
             }
         }
     }
     document
+}
+/// The marks a window of a captured payload draws, by label.
+fn marks(
+    document: &InspectionDocumentV1,
+    ordinal: usize,
+    offset: usize,
+) -> Vec<(String, u64, u64)> {
+    document
+        .pages
+        .iter()
+        .find(|page| page.id == format!("timeline-raw-{ordinal}-{offset}"))
+        .and_then(|page| {
+            page.blocks.iter().find_map(|block| match block {
+                Block::Bytes { views, .. } => views.first(),
+                _ => None,
+            })
+        })
+        .map(|view| {
+            view.ranges
+                .iter()
+                .map(|range| (range.label.clone(), range.offset, range.length))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 fn rows<'a>(document: &'a InspectionDocumentV1, prefix: &str) -> Vec<&'a [Value]> {
     document
@@ -133,6 +177,32 @@ fn original_seven_selections_project_declared_groups_slices_and_observed_invento
         let groups = rows(&document, "cow-groups-");
         let slices = rows(&document, "cow-slices-");
         let inventory = rows(&document, "cow-inventory-");
+        // Each group's tokens are marked where its instant's bytes show them,
+        // at most sixteen to a window (D25).
+        let CowScope::Frozen(recipe) = &scope else {
+            panic!("a frozen recipe")
+        };
+        for (group, selected) in recipe.selection.selected().iter().enumerate() {
+            for (range, reads) in [
+                (selected.partition, "partition path"),
+                (selected.file_id, "file ID"),
+                (selected.path, "base file path"),
+            ] {
+                let window = range.start / RAW_WINDOW * RAW_WINDOW;
+                let marked = marks(&document, range.active_ordinal, window);
+                assert!(marked.len() <= 16);
+                if marked.len() < 16 {
+                    assert!(
+                        marked.contains(&(
+                            format!("Group #{group} {reads}"),
+                            (range.start - window) as u64,
+                            (range.end.min(window + RAW_WINDOW) - range.start) as u64
+                        )),
+                        "{marked:?}"
+                    );
+                }
+            }
+        }
         assert_eq!(groups.len(), fixture.expected.len());
         assert_eq!(slices.len(), fixture.expected.len());
         assert_eq!(inventory.len(), fixture.input.physical.members.len());
