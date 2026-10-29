@@ -15,4 +15,6 @@ pub(crate) mod contract;
 // The source WPs add implementations here after the contract merges.
 #[allow(dead_code)]
 pub(crate) mod driver;
+#[cfg(test)]
+mod sim;
 pub mod wire;
