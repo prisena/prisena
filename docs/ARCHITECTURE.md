@@ -45,6 +45,16 @@ async protocol and native acceptance remain open; it grants no file source or
 Reader authority. Its [guide](../crates/prisena-hdfs-nn/README.md) owns finite local
 quotes and the caller's separate obligations.
 
+The internal `hdfs_reader_supply` contract carries only service credentials,
+with allocation-free complete preflight. Core's `hdfs_reader_export` prepays
+actual Host output through its original account; auth's `reader_supply` imports
+a fully preflighted exact member set behind a mandatory original Host-controlled
+Reader partition. No Reader-local Core/global account implements that partition.
+Native FD/confinement/current authority, source witness/access, cross-role debits
+and application callers remain missing. The provider's new service-only borrowed
+view/preflight is refrozen separately and inherits no old complete Working proof.
+See [the capsule record](research/hdfs-service-capsule-verification-20261029.md).
+
 `prisena_core::hdfs_account` owns the single process-wide HDFS resource account,
 Root/operation owners, nonrefundable KDC/NN allowances and owning permits. Its
 private last-Arc wrapper frees control backing before retiring the original

@@ -10,6 +10,15 @@ Host `hdfs_reader_startup` process ownership, and runtime confinement entry. The
 startup-only implementation serves Stop/Stopped after Hello; it never reads its
 private credential or range lanes. No native application caller invokes it.
 
+The staged service-only capsule now supplies an allocation-free binary
+preflight, actual original-account Host encoder and checked pure Rust Reader
+import code. All expected members and ticket DER are checked before importing
+any member. The frame owner binds original correlation/nonce/deadline and the
+slot is one-use. Its mandatory ReaderFunding native partition still has no
+implementation, and startup does not consume its private lane. This is neither
+a full file/source envelope nor a Host final receipt. The new provider surface
+and codegen/caller require fresh qualification; old proofs are not inherited.
+
 The source-neutral `reader_range` codec, runtime `source_range` client and SDK
 `range_channel` bridge add exact, single-in-flight range transport. The fixed
 header is 468 bytes, the data body at most 8 MiB, the control cap 64 KiB, and each

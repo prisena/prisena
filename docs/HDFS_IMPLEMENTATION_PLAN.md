@@ -70,6 +70,14 @@ Actual startup/source funding, typed FD grants, private credential supply, HDFS
 producer/final receipts, alias ownership and native Parquet/Preview/SQL remain
 subsequent implementation and qualification gates.
 
+The [service-only Reader capsule](research/hdfs-service-capsule-verification-20261029.md)
+adds complete private binary preflight, original-account Host encoding and pure
+Rust checked import behind an unimplemented authenticated Host-controlled Reader
+partition. Its exact controlled-provider borrowed-view/preflight addition is
+refrozen separately. Complete codegen/caller qualification, actual private FD
+supply, original source/witness/access authority and native activation remain
+subsequent gates; this is no full source envelope or complete application path.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.
