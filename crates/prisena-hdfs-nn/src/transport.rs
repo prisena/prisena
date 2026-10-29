@@ -3,8 +3,9 @@ use crate::listing::{self, Directory, DirectoryState, ListingBatch, PaidArc, Ser
 use crate::mechanism::{Mechanism, OutboundToken};
 use crate::proto::{self, Budget, Builder, Message, Value};
 use crate::{
-    CheckProof, Claim, CloseReport, Control, DiscoveryScope, Failure, Funding, Limits,
-    NameNodeBinding, Progress, ResourceKind, Result, Spending,
+    CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, CheckProof, Claim, CloseReport,
+    Control, DiscoveryScope, Failure, Funding, Limits, NameNodeBinding, Progress, ResourceKind,
+    Result, Spending,
 };
 use krb5::checked::{CheckedServiceCredential, CheckedTime};
 use prisena_hdfs_contract::HdfsAbsolutePath;
@@ -17,7 +18,7 @@ const SASL_CALL: u64 = (-33i32) as u32 as u64;
 const CONTROL_BYTES: usize = 1024 * 1024;
 const MAX_SASL: usize = 128 * 1024;
 const CONTEXT_BYTES: usize = 2 * 1024 * 1024;
-const CONNECTION_BYTES: usize = 2 * 1024 * 1024 + 16 * 1024;
+const CONNECTION_BYTES: usize = CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES;
 struct PaidFrame<P> {
     bytes: Vec<u8>,
     start: usize,
@@ -140,7 +141,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         let context_payment =
             funding.reserve(Claim::bytes(ResourceKind::Context, CONTEXT_BYTES))?;
         let initial_payment =
-            funding.reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+            funding.reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
         let now = control.checkpoint()?;
         if wall_tick(now)? < connect_clock {
             return Err(Failure::Clock);
@@ -378,7 +379,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
     ) -> Result<()> {
         let _payment = self
             .funding
-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
         let mut message = Builder::new();
         message.uint(2, state)?;
         if let Some(v) = token {
@@ -396,7 +397,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
     async fn receive_sasl(&mut self) -> Result<PaidFrame<F::Permit>> {
         let payment = self
             .funding
-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
         let mut prefix = [0; 4];
         self.read_raw(&mut prefix).await?;
         let length = u32::from_be_bytes(prefix) as usize;
@@ -456,7 +457,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
         let mut selected = None;
         let _payment = self
             .funding
-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
         let mut count = 0;
         for field in fields.iter() {
             let field = field?;
@@ -545,7 +546,7 @@ impl<'a, C: Control, F: Funding> NnClient<'a, C, F> {
     async fn send_plain_frame(&mut self, body: &[u8]) -> Result<()> {
         let _payment = self
             .funding
-            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
+            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
         if body.is_empty() || body.len() > proto::MAX_REQUEST {
             return Err(Failure::Limit);
         }

@@ -60,10 +60,18 @@ byte quote, construction order, original exchange/physical assignments and
 retirement are unchanged; one Live.kerberos_bytes field is the deliberate private
 routine correction. No quoted byte is lowered or moved out of the Job account.
 
-The provider's existing `HostFunding` implementation and NN Context path remain
-unchanged; they retain separately paid issued outputs and GSS contexts. `preparation_funding` has one exact 256 KiB Working allowance outside
-that sublimit but inside original operation/aggregate ownership, solely for the
-auth wrapper's preparation. This module does not select or invoke that wrapper.
+The provider's existing `HostFunding` implementation and NN Context quote remain
+unchanged; they retain separately paid issued outputs and GSS contexts. The NN
+purpose correction additionally includes explicit CryptoControl, DecodedRecord,
+the existing 16 KiB Rust Connection portion and the complete dedicated
+`NnFunding`/selected mutex quote in Kerberos. Ordinary RPC/projection Control,
+logical responses and retained paths/listings remain metadata in their original
+Job/Root/aggregate accounts. The original 2 MiB selected socket/platform portion
+and generic Operation/aggregate/executor controls stay separately Job-paid.
+`preparation_funding` has one exact 256 KiB Working allowance outside the
+Kerberos sublimit but inside original operation/aggregate ownership, solely for
+the auth wrapper's preparation. This account does not invoke preparation or
+acquisition.
 The current provider's 10 MiB Working correction and source-specific bound are
 [recorded separately](research/hdfs-kerberos-owner-budget-verification-20261029.md).
 New callers still need their actual simultaneous quote/cohort proof.
@@ -114,6 +122,32 @@ activity/final publication fences and supervised cleanup remain independent.
 
 ## Checks and pending application integration
 
+### NN purpose correction: source-only
+
+The [purpose source record](research/hdfs-nn-purpose-classification-source-20261029.md)
+binds the exact three-file correction and its appended NN provenance. The 17
+leaf reservation sites, every old selected amount and all 16/128/256 MiB and
+Root/count ceilings remain unchanged. Only purpose labels, exact Connection
+quote validation and the additional Kerberos dimension fields change. The
+complete dedicated mixed NN controller quote stays in that dimension; no crypto
+IO is moved out to fit. Claim fields and actual spending/release rules are
+unchanged; the new internal ResourceKind still needs its selected source/layout
+cohort qualification.
+
+The visible Control/frame/output owner-purpose map is explicit. Complete
+provider temporary/output bounds, physical caller/permit/future storage,
+allocator/platform backing and native acceptance remain open. In particular,
+post-call plaintext length and the existing Context quote cannot establish a
+complete unwrap allocation bound. The preparation metadata reports no
+production check, normal replay or native result; the owning source record
+separately appends actual installed production and normal ledger-test checks. Existing normal/caller records below
+remain exact historical facts.
+
+### Historical caller-classification-b and installation checks
+
+The following observations belong to their named earlier source/cohorts and are
+not results for the NN purpose correction.
+
 The source extends final v2 `ledger-fixed.rs` with two additive typed caller-domain
 reservation wrappers and one explicit KdcAllowance Live.kerberos_bytes field in
 reserve_kdc_exchange. Existing struct layouts, all other private routines,
@@ -140,9 +174,11 @@ or source classification. Further NN Control/frame/GSS scratch mapping and
 opaque platform/allocator completeness remain full native source-map gates.
 
 Public module visibility keeps unused business-entry methods available without
-a broad dead-code lint exception. Core adds only the actual NN and checked-provider Host dependencies;
-Host/schema graph allowances name NN exactly, with no engine or wildcard waiver.
-The auth wrapper remains unselected until an actual Host acquisition caller.
+a broad dead-code lint exception. The original account installation named NN and
+the checked-provider Host dependency explicitly. The later service-only capsule
+also selects the Auth leaf for checked export; Host/schema allowances name it
+exactly, with no file-source, Reader-runtime, format, engine or wildcard waiver.
+Application preparation/acquisition remains unconnected to a business caller.
 
 ```sh
 cargo +1.98.1 check -p prisena-core --lib --offline --locked

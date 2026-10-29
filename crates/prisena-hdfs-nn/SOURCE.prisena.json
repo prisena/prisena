@@ -11,10 +11,10 @@
   "productionFiles": [
     {
       "path": "src/lib.rs",
-      "bytes": 8498,
-      "sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
+      "bytes": 9034,
+      "sha256": "4afaf2f1bb8ad1395977e4383ed87375256ed63c8ce3b9316f4ff888a08309b3",
       "frozenV2Sha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
-      "unchangedFromFrozenV2": true
+      "unchangedFromFrozenV2": false
     },
     {
       "path": "src/listing.rs",
@@ -39,8 +39,8 @@
     },
     {
       "path": "src/transport.rs",
-      "bytes": 37705,
-      "sha256": "35da3d89a7d276c5ab61b66bbe0a2547b1d48a503b9a0d674c890824e4c3bf32",
+      "bytes": 37823,
+      "sha256": "f54a8b13e6666f6d49ab7e290f1405891cdbe8c7d5e769940d29f05637a82717",
       "frozenV2Sha256": "6032d6e616a5cbd30f17cda2907df5a349643c18e38daa2382cdca97f7fe98b6",
       "unchangedFromFrozenV2": false
     }
@@ -155,5 +155,108 @@
     "runtimeExecuted": false,
     "earlierStaticReviewInherited": false,
     "applyOption": "--unidiff-zero; exact zero-context diff avoids adding a whitespace convention"
+  },
+  "purposeClassificationCorrection": {
+    "schema": "prisena-hdfs-nn-purpose-classification-v1",
+    "baselineCommit": "80f3aade5800cb48ce21627f42e573f77a52ccae",
+    "patch": "purpose-classification.patch",
+    "patchSha256": "fee5a99318740876daa1f71b37e4bb0f77d6d804dd77d623e3dbc8f847dff4a0",
+    "reason": "Include actual NN Rust authentication/configuration/SASL frame/protection outputs and mixed IO controller in the existing original Kerberos dimension; retain ordinary HDFS metadata and selected platform ownership in their existing original accounts",
+    "productionInputs": [
+      {
+        "path": "crates/prisena-hdfs-nn/src/lib.rs",
+        "inputBytes": 8498,
+        "inputSha256": "c39df487fb440d271946fe591f805dbec08568ef7409f6a05c98aba3a7d2a463",
+        "correctedBytes": 9034,
+        "correctedSha256": "4afaf2f1bb8ad1395977e4383ed87375256ed63c8ce3b9316f4ff888a08309b3"
+      },
+      {
+        "path": "crates/prisena-hdfs-nn/src/transport.rs",
+        "inputBytes": 37705,
+        "inputSha256": "35da3d89a7d276c5ab61b66bbe0a2547b1d48a503b9a0d674c890824e4c3bf32",
+        "correctedBytes": 37823,
+        "correctedSha256": "f54a8b13e6666f6d49ab7e290f1405891cdbe8c7d5e769940d29f05637a82717"
+      },
+      {
+        "path": "crates/prisena-core/src/hdfs_account.rs",
+        "inputBytes": 38777,
+        "inputSha256": "a250f7e751b760432cf56347522130b779ea753958d9bd4358300646d15cb126",
+        "correctedBytes": 43375,
+        "correctedSha256": "708989f78750793b3e34c0ea360a66d0862b05191175f4447c2be6b8459d2405"
+      }
+    ],
+    "currentSourceCohort": [
+      {
+        "path": "Cargo.toml",
+        "bytes": 4450,
+        "sha256": "67f1c42527ee991403bde585a7d64275b23309d257fc106627e4b12e83483301",
+        "inspection": "unchanged current root selection"
+      },
+      {
+        "path": "Cargo.lock",
+        "bytes": 225161,
+        "sha256": "332310f547188e08aacda549a0307a7b33f37dba9b4874ff88eb8a48d7bd2d18",
+        "inspection": "unchanged current root selection"
+      },
+      {
+        "path": "third_party/krb5/source-inventory.json",
+        "bytes": 56613,
+        "sha256": "cd1be9b2f952e6004fcd61c78b676e09faa29b4d29336c0952893abc69b68438",
+        "inspection": "opaque bytes/hash only"
+      },
+      {
+        "path": "third_party/krb5/checked-client.patch",
+        "bytes": 1482565,
+        "sha256": "866e8c971774de9171d8ffea198b3b780d43b7f9a2d3ec6e1dd52dbd7fac8ec6",
+        "inspection": "opaque bytes/hash only"
+      },
+      {
+        "path": "third_party/krb5/Cargo.toml",
+        "bytes": 3516,
+        "sha256": "26b76a99e3c8d29be5aef31d663559e6339217713528245a39be805b1d89b066",
+        "inspection": "opaque bytes/hash only"
+      }
+    ],
+    "historicalInstallationFieldsPreserved": [
+      "baseCommit",
+      "frozenV2Origin",
+      "mechanismDerivation",
+      "controlledProvider",
+      "rootLock",
+      "officialHadoop",
+      "sourceCorrection"
+    ],
+    "resourceSites": {
+      "leafReservations": 17,
+      "existing1MiBControlReservations": 8,
+      "cryptoControlReservations": 5,
+      "ordinary1MiBControlReservations": 3,
+      "ordinary64KiBProjectionReservations": 1
+    },
+    "selectedQuotesAndCapsChanged": false,
+    "resourceKindAdded": "CryptoControl",
+    "contextAndDecodedRecordKerberos": "complete original selected quote",
+    "connectionKerberosBytes": 16384,
+    "connectionPlatformBytes": 2097152,
+    "dedicatedNnFundingKerberos": "complete existing size_of::<NnFunding>() plus selected mutex-backing quote",
+    "runtimeExecuted": false,
+    "applicationCallerInstalled": false,
+    "productionChecksExecutedAtSourcePreparation": false,
+    "providerSemanticInspection": false,
+    "upstreamTestsAndTestdataSemanticInspection": false,
+    "earlierNormalOrLayoutEvidenceInherited": false,
+    "pending": [
+      "fresh production-library check and strict Clippy at installed source",
+      "complete selected provider scratch/output allocation graph",
+      "new caller/target/features/artifact requested-layout qualification",
+      "native owner/allocator/platform and application integration acceptance"
+    ],
+    "record": "../../docs/research/hdfs-nn-purpose-classification-source-20261029.md",
+    "reviewedProductionOnlyPatchSha256": "62b755cbf4a7db33ae4e7142cdb009d4569c21408aaf6eef6325847f3593414f",
+    "claimFieldsChanged": false,
+    "newAbiOrLayoutQualified": false,
+    "nonsecretUnitCoverage": "two original global\u2192operation\u2192NN ledger normal-path tests; no IO, fake payer or authentication; written before actual installed execution",
+    "initialContextPatchSha256": "973a9743ae8063157368d76c1dfa429297875e71dc957cb1cc8cd3b912b0b4b1",
+    "applyOption": "--unidiff-zero; zero-context representation keeps blank context lines out of whitespace gates"
   }
 }

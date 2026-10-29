@@ -131,11 +131,20 @@ pub trait Control: Sync {
     fn checkpoint(&self) -> Result<CheckedTime>;
     fn changed(&self) -> impl Future<Output = ()> + Send;
 }
+/// Selected platform/socket backing and Rust IO-owner portions of the existing
+/// mixed connection quote. These are requested ownership, not kernel/RSS bounds.
+pub const CONNECTION_PLATFORM_BYTES: usize = 2 * 1024 * 1024;
+pub const CONNECTION_RUST_OWNER_BYTES: usize = 16 * 1024;
+
 /// Independent resource/account claims; generic permit internals stay caller-paid.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourceKind {
     Connection,
     Context,
+    /// Rust authentication/configuration, SASL frame or message-protection work.
+    /// The full conservative selected quote competes for the Kerberos sublimit.
+    CryptoControl,
+    /// Ordinary protobuf RPC requests and listing projection scratch.
     Control,
     LogicalResponse,
     DecodedRecord,
