@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the inactive Local Storage Browser Driver (WP4): shared no-follow
+  directory handles, volume-scoped traits, paid forward continuations, raw
+  exact-name probes and bounded CoreServices FSEvents stop/flush hints. Add
+  replacement, spelling, lifetime and capacity tests plus opt-in APFS/native
+  watcher checks and repeatable measurements. Existing browsing and recognition
+  stay unchanged; application wiring and automatic calibration remain WP7/WP8.
+
 - Implement the native-only WP5 S3 Namespace Driver with bounded streaming XML,
   exact URL-decoded key bytes, metadata and omission evidence, scoped native
   continuation/StartAfter, and per-attempt/late-result fences. Support fresh

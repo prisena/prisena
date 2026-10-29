@@ -1,0 +1,907 @@
+//! Minimal CoreServices FSEvents FFI. No dependency or application activation.
+
+use std::collections::VecDeque;
+use std::ffi::{c_char, c_void};
+use std::os::unix::ffi::OsStrExt;
+use std::ptr;
+use std::sync::atomic::AtomicU64;
+
+use tokio::sync::Notify;
+
+use super::*;
+
+const MUST_SCAN: u32 = 0x1;
+const USER_DROPPED: u32 = 0x2;
+const KERNEL_DROPPED: u32 = 0x4;
+const IDS_WRAPPED: u32 = 0x8;
+const HISTORY_DONE: u32 = 0x10;
+const ROOT_CHANGED: u32 = 0x20;
+const UNMOUNT: u32 = 0x80;
+const WATCH_ROOT: u32 = 0x4;
+const FILE_EVENTS: u32 = 0x10;
+const SINCE_NOW: u64 = u64::MAX;
+
+type NativeRef = *mut c_void;
+type Callback =
+    unsafe extern "C" fn(NativeRef, *mut c_void, usize, *mut c_void, *const u32, *const u64);
+
+#[repr(C)]
+struct StreamContext {
+    version: isize,
+    info: *mut c_void,
+    retain: Option<unsafe extern "C" fn(*const c_void) -> *const c_void>,
+    release: Option<unsafe extern "C" fn(*const c_void)>,
+    copy_description: Option<unsafe extern "C" fn(*const c_void) -> NativeRef>,
+}
+
+#[repr(C)]
+struct ArrayCallbacks {
+    version: isize,
+    retain: Option<unsafe extern "C" fn(NativeRef, *const c_void) -> *const c_void>,
+    release: Option<unsafe extern "C" fn(NativeRef, *const c_void)>,
+    copy_description: Option<unsafe extern "C" fn(*const c_void) -> NativeRef>,
+    equal: Option<unsafe extern "C" fn(*const c_void, *const c_void) -> u8>,
+}
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    fn FSEventStreamCreate(
+        allocator: NativeRef,
+        callback: Callback,
+        context: *mut StreamContext,
+        paths: NativeRef,
+        since: u64,
+        latency: f64,
+        flags: u32,
+    ) -> NativeRef;
+    fn FSEventStreamSetDispatchQueue(stream: NativeRef, queue: NativeRef);
+    fn FSEventStreamStart(stream: NativeRef) -> u8;
+    fn FSEventStreamFlushAsync(stream: NativeRef) -> u64;
+    fn FSEventStreamFlushSync(stream: NativeRef);
+    fn FSEventStreamStop(stream: NativeRef);
+    fn FSEventStreamInvalidate(stream: NativeRef);
+    fn FSEventStreamRelease(stream: NativeRef);
+}
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFTypeArrayCallBacks: ArrayCallbacks;
+    fn CFStringCreateWithBytes(
+        allocator: NativeRef,
+        bytes: *const u8,
+        len: isize,
+        encoding: u32,
+        external: u8,
+    ) -> NativeRef;
+    fn CFArrayCreate(
+        allocator: NativeRef,
+        values: *const NativeRef,
+        count: isize,
+        callbacks: *const ArrayCallbacks,
+    ) -> NativeRef;
+    fn CFRelease(value: NativeRef);
+}
+unsafe extern "C" {
+    fn dispatch_queue_create(label: *const c_char, attributes: NativeRef) -> NativeRef;
+    fn dispatch_sync_f(
+        queue: NativeRef,
+        context: *mut c_void,
+        work: unsafe extern "C" fn(*mut c_void),
+    );
+    fn dispatch_release(value: NativeRef);
+}
+
+struct RawHint {
+    relative: Vec<u8>,
+    reason: InvalidationReason,
+    event: u64,
+}
+
+struct Queue {
+    hints: VecDeque<RawHint>,
+    bytes: usize,
+    root_dirty: Option<InvalidationReason>,
+    event: u64,
+    flushes: VecDeque<FlushId>,
+    outstanding: usize,
+    limits: Option<ChangeHintLimits>,
+    payment: Option<Arc<Payment>>,
+}
+
+struct Shared {
+    stop: LocalStop,
+    queue: Mutex<Queue>,
+    notify: Notify,
+}
+
+#[derive(Clone)]
+pub(crate) struct LocalHintControl {
+    shared: Arc<Shared>,
+}
+
+impl StopHandle for LocalHintControl {
+    fn request_stop(&self, reason: StopReason) {
+        self.shared.stop.request_stop(reason);
+        self.shared.notify.notify_one();
+    }
+}
+impl ChangeHintControl for LocalHintControl {
+    fn request_flush(&self, id: FlushId) -> Result<(), BrowserFailure> {
+        self.shared.stop.check()?;
+        let mut queue = self.shared.queue.lock().unwrap_or_else(|p| p.into_inner());
+        // Before startup allow one control request; subscribe validates the
+        // actual frozen capacity before opening the stream.
+        let limit = queue.limits.map_or(1, |l| l.pending_flushes);
+        if queue.outstanding >= limit {
+            return Err(budget::capacity());
+        }
+        queue.outstanding += 1;
+        queue.flushes.push_back(id);
+        self.shared.notify.notify_one();
+        Ok(())
+    }
+}
+
+struct CallbackContext {
+    shared: Arc<Shared>,
+    root: Vec<u8>,
+    bounds: SubtreeHintBounds,
+}
+
+struct Stream {
+    stream: NativeRef,
+    dispatch: NativeRef,
+    context: Box<CallbackContext>,
+    started: bool,
+    _payment: Arc<Payment>,
+    _active: ActiveWatch,
+}
+
+struct ActiveWatch(Arc<AtomicBool>);
+impl Drop for ActiveWatch {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn clear_queue(control: &LocalHintControl) {
+    control.request_stop(StopReason::OwnerReleased);
+    let mut queue = control
+        .shared
+        .queue
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    queue.hints = VecDeque::new();
+    queue.flushes = VecDeque::new();
+    queue.root_dirty = None;
+    queue.bytes = 0;
+    queue.outstanding = 0;
+    queue.payment = None;
+}
+
+// SAFETY: Stream has one owner; control never accesses native pointers. Calls
+// are sequential on blocking workers, callbacks access only locked Shared.
+unsafe impl Send for Stream {}
+
+impl Stream {
+    fn start(
+        context: CallbackContext,
+        payment: Arc<Payment>,
+        active: ActiveWatch,
+    ) -> Result<Self, BrowserFailure> {
+        let mut context = Box::new(context);
+        // SAFETY: bounded root bytes are live through CF string construction.
+        let string = unsafe {
+            CFStringCreateWithBytes(
+                ptr::null_mut(),
+                context.root.as_ptr(),
+                context.root.len() as isize,
+                0x08000100,
+                0,
+            )
+        };
+        if string.is_null() {
+            return Err(fail(BrowserErrorCode::UnsupportedPath));
+        }
+        // SAFETY: CF callbacks retain every string for as long as this array
+        // (including any stream-held alias) exists, not only during Create.
+        let array = unsafe { CFArrayCreate(ptr::null_mut(), &string, 1, &kCFTypeArrayCallBacks) };
+        if array.is_null() {
+            // SAFETY: balances the one CF create above.
+            unsafe { CFRelease(string) };
+            return Err(budget::capacity());
+        }
+        let mut ctx = StreamContext {
+            version: 0,
+            info: (&mut *context as *mut CallbackContext).cast(),
+            retain: None,
+            release: None,
+            copy_description: None,
+        };
+        // SAFETY: immutable CF paths and stable boxed context; no CF ownership
+        // callbacks. Context survives stop, invalidate and the dispatch fence.
+        let stream = unsafe {
+            FSEventStreamCreate(
+                ptr::null_mut(),
+                callback,
+                &mut ctx,
+                array,
+                SINCE_NOW,
+                0.05,
+                WATCH_ROOT | FILE_EVENTS,
+            )
+        };
+        // SAFETY: stream creation copied/retained its path strings.
+        unsafe {
+            CFRelease(array);
+            CFRelease(string);
+        }
+        if stream.is_null() {
+            return Err(fail(BrowserErrorCode::EndpointUnavailable));
+        }
+        // SAFETY: NUL-terminated label, null attributes create a serial queue.
+        let dispatch = unsafe {
+            dispatch_queue_create(c"org.prisena.browser.local".as_ptr(), ptr::null_mut())
+        };
+        if dispatch.is_null() {
+            // SAFETY: not yet scheduled, so release without invalidate.
+            unsafe { FSEventStreamRelease(stream) };
+            return Err(budget::capacity());
+        }
+        let mut owned = Self {
+            stream,
+            dispatch,
+            context,
+            started: false,
+            _payment: payment,
+            _active: active,
+        };
+        // SAFETY: valid unscheduled stream and independently retained queue.
+        unsafe {
+            FSEventStreamSetDispatchQueue(stream, dispatch);
+        }
+        // SinceNow has no HistoryDone; true is the only startup success gate.
+        // SAFETY: stream is scheduled on a live dispatch queue.
+        owned.started = unsafe { FSEventStreamStart(stream) } != 0;
+        if !owned.started {
+            return Err(fail(BrowserErrorCode::EndpointUnavailable));
+        }
+        Ok(owned)
+    }
+
+    fn flush(&self) {
+        // SAFETY: only called on a started stream, outside its callback queue.
+        // Async requests the flush; Sync supplies a finite API completion even
+        // when Async returns zero/no event arrives. Neither is source coverage.
+        unsafe {
+            let _ = FSEventStreamFlushAsync(self.stream);
+            FSEventStreamFlushSync(self.stream);
+        }
+    }
+}
+
+unsafe extern "C" fn fence(_: *mut c_void) {}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: no concurrent native control calls, and never on dispatch.
+        // Invalidate unschedules; the serial fence drains queued callbacks
+        // before releasing their context. Payment outlives this entire body.
+        unsafe {
+            if self.started {
+                FSEventStreamStop(self.stream);
+            }
+            FSEventStreamInvalidate(self.stream);
+            dispatch_sync_f(self.dispatch, ptr::null_mut(), fence);
+            FSEventStreamRelease(self.stream);
+            dispatch_release(self.dispatch);
+        }
+    }
+}
+
+unsafe extern "C" fn callback(
+    _: NativeRef,
+    info: *mut c_void,
+    count: usize,
+    paths: *mut c_void,
+    flags: *const u32,
+    ids: *const u64,
+) {
+    if info.is_null() {
+        return;
+    }
+    // SAFETY: Stream holds this box until callbacks are fenced after invalidate.
+    let context = unsafe { &*info.cast::<CallbackContext>() };
+    // No panic may unwind into CoreServices, including future callback edits.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if count == 0 || paths.is_null() || flags.is_null() || ids.is_null() {
+            return;
+        }
+        let mut queue = context
+            .shared
+            .queue
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(limits) = queue.limits else {
+            return;
+        };
+        if count > limits.batch.count {
+            coalesce(&mut queue, InvalidationReason::Overflow);
+        } else {
+            for index in 0..count {
+                // SAFETY: CoreServices supplies count parallel records; no
+                // references to these callback-owned buffers escape this call.
+                let (flags, id, path) = unsafe {
+                    (
+                        *flags.add(index),
+                        *ids.add(index),
+                        *paths.cast::<*const u8>().add(index),
+                    )
+                };
+                if flags & HISTORY_DONE != 0 {
+                    continue;
+                }
+                let reason = event_reason(flags, id, queue.event);
+                if id != 0 {
+                    queue.event = queue.event.max(id);
+                }
+                if reason != InvalidationReason::Changed {
+                    coalesce(&mut queue, reason);
+                    continue;
+                }
+                if queue.root_dirty.is_some() {
+                    continue;
+                }
+                let max = context
+                    .root
+                    .len()
+                    .saturating_add(1)
+                    .saturating_add(context.bounds.max_relative_path_bytes);
+                // SAFETY: FSEvents gives a NUL-terminated path. Read one byte
+                // at a time and stop at NUL or the already-funded path bound.
+                let path = unsafe { bounded_path(path, max) };
+                let relative = path
+                    .and_then(|path| path.strip_prefix(context.root.as_slice()))
+                    .and_then(|tail| {
+                        if tail.is_empty() {
+                            Some(tail)
+                        } else {
+                            tail.strip_prefix(b"/")
+                        }
+                    });
+                let Some(relative) = relative else {
+                    coalesce(&mut queue, InvalidationReason::Overflow);
+                    continue;
+                };
+                if relative
+                    .split(|b| *b == b'/')
+                    .filter(|s| !s.is_empty())
+                    .count()
+                    > context.bounds.max_depth
+                    || relative
+                        .split(|b| *b == b'/')
+                        .any(|s| matches!(s, b"." | b".."))
+                {
+                    coalesce(&mut queue, InvalidationReason::Overflow);
+                    continue;
+                }
+                if let Some(existing) = queue
+                    .hints
+                    .iter_mut()
+                    .find(|hint| hint.relative == relative)
+                {
+                    existing.event = id;
+                    continue;
+                }
+                let bytes = relative.len() + std::mem::size_of::<RawHint>();
+                if queue.hints.len() >= limits.batch.count
+                    || queue.bytes.saturating_add(bytes) > limits.batch.bytes
+                {
+                    coalesce(&mut queue, InvalidationReason::Overflow);
+                    continue;
+                }
+                queue.bytes += bytes;
+                queue.hints.push_back(RawHint {
+                    relative: relative.to_vec(),
+                    reason,
+                    event: id,
+                });
+            }
+        }
+    }));
+    if result.is_err() {
+        let mut queue = context
+            .shared
+            .queue
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        coalesce(&mut queue, InvalidationReason::Overflow);
+    }
+    context.shared.notify.notify_one();
+}
+
+unsafe fn bounded_path<'a>(path: *const u8, max: usize) -> Option<&'a [u8]> {
+    if path.is_null() {
+        return None;
+    }
+    for length in 0..=max {
+        // SAFETY: caller supplies a C string; only touch its prefix through NUL.
+        if unsafe { *path.add(length) } == 0 {
+            // SAFETY: that many initialized bytes precede the observed NUL.
+            return Some(unsafe { std::slice::from_raw_parts(path, length) });
+        }
+    }
+    None
+}
+
+fn event_reason(flags: u32, id: u64, previous: u64) -> InvalidationReason {
+    if flags & (ROOT_CHANGED | UNMOUNT) != 0 {
+        InvalidationReason::RootChanged
+    } else if flags & IDS_WRAPPED != 0 || id == 0 || id < previous {
+        InvalidationReason::CheckpointExpired
+    } else if flags & (MUST_SCAN | USER_DROPPED | KERNEL_DROPPED) != 0 {
+        InvalidationReason::Overflow
+    } else {
+        InvalidationReason::Changed
+    }
+}
+
+fn coalesce(queue: &mut Queue, reason: InvalidationReason) {
+    queue.hints.clear();
+    queue.bytes = 0;
+    if queue.root_dirty != Some(InvalidationReason::RootChanged) {
+        queue.root_dirty = Some(reason);
+    }
+}
+
+pub(crate) struct LocalHintSubscription {
+    stream: Option<Stream>,
+    control: LocalHintControl,
+    request: ChangeHintRequest,
+    incarnation: u64,
+    directory: Arc<BoundDirectory>,
+    budget: Arc<LocalBudget>,
+    payment: Arc<Payment>,
+    pending_completion: Option<(FlushId, SourceCheckpoint)>,
+}
+
+impl ChangeHintSource for LocalDriver {
+    type Control = LocalHintControl;
+    type Subscription = LocalHintSubscription;
+    fn new_control(&self, watch: OperationId) -> LocalHintControl {
+        LocalHintControl {
+            shared: Arc::new(Shared {
+                stop: self.new_stop_handle(watch),
+                notify: Notify::new(),
+                queue: Mutex::new(Queue {
+                    hints: VecDeque::new(),
+                    bytes: 0,
+                    root_dirty: None,
+                    event: 0,
+                    flushes: VecDeque::new(),
+                    outstanding: 0,
+                    limits: None,
+                    payment: None,
+                }),
+            }),
+        }
+    }
+
+    async fn subscribe(
+        &self,
+        request: ChangeHintRequest,
+        control: LocalHintControl,
+    ) -> PreparationResult<LocalHintSubscription> {
+        let attempt = (|| {
+            control.shared.stop.check()?;
+            let (binding, bounds) = match &request.scope {
+                ChangeHintScope::Directory { directory } => (
+                    directory,
+                    SubtreeHintBounds {
+                        max_depth: self.limits.locator.depth,
+                        max_relative_path_bytes: self.limits.locator.locator_bytes,
+                        max_observed_directories: 1,
+                    },
+                ),
+                ChangeHintScope::Subtree { root, bounds } => (root, *bounds),
+            };
+            let directory = self.lookup(binding)?;
+            if request.watch != control.shared.stop.operation
+                || request.capability_epoch != directory.traits.epoch
+                || !directory.handle.volume().local
+                || request.limits.batch.count == 0
+                || request.limits.pending_flushes == 0
+                || request.limits.batch.bytes < 1024 + binding.locator.len() + binding.root.0.len()
+                || bounds.max_depth > self.limits.locator.depth
+                || bounds.max_relative_path_bytes > self.limits.locator.locator_bytes
+            {
+                return Err(fail(BrowserErrorCode::UnsupportedPath));
+            }
+            if (self.clock)() >= request.startup_deadline {
+                return Err(fail(BrowserErrorCode::OperationExpired));
+            }
+            let payment = self.budget.reserve(LiveResources {
+                bytes: 4096 + self.limits.locator.locator_bytes as u64,
+                tasks: 1,
+                file_descriptors: 4,
+                ..LiveResources::default()
+            })?;
+            let queue_bytes = request
+                .limits
+                .batch
+                .bytes
+                .checked_mul(3)
+                .and_then(|v| {
+                    request
+                        .limits
+                        .batch
+                        .count
+                        .checked_mul(128)
+                        .and_then(|n| v.checked_add(n))
+                })
+                .and_then(|v| {
+                    request
+                        .limits
+                        .pending_flushes
+                        .checked_mul(16)
+                        .and_then(|n| v.checked_add(n))
+                })
+                .and_then(|v| v.checked_add(4096))
+                .ok_or_else(budget::capacity)?;
+            let queue_payment = self.budget.reserve(LiveResources {
+                bytes: queue_bytes as u64,
+                ..LiveResources::default()
+            })?;
+            let root = directory.handle.path().as_os_str().as_bytes().to_vec();
+            {
+                let mut queue = control
+                    .shared
+                    .queue
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                if queue.limits.is_some() {
+                    return Err(fail(BrowserErrorCode::Protocol));
+                }
+                queue.limits = Some(request.limits);
+                queue.payment = Some(queue_payment);
+                queue.hints.reserve(request.limits.batch.count);
+                queue.flushes.reserve(request.limits.pending_flushes);
+            }
+            Ok((directory, bounds, root, payment))
+        })();
+        let (directory, bounds, root, payment) =
+            attempt.map_err(|error| preparation_failure(request.watch, error))?;
+        if self
+            .watch_active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            clear_queue(&control);
+            return Err(preparation_failure(request.watch, budget::capacity()));
+        }
+        let active = ActiveWatch(Arc::clone(&self.watch_active));
+        static INCARNATION: AtomicU64 = AtomicU64::new(0);
+        let incarnation = match INCARNATION
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_add(1))
+        {
+            Ok(value) => value + 1,
+            Err(_) => {
+                clear_queue(&control);
+                return Err(preparation_failure(
+                    request.watch,
+                    fail(BrowserErrorCode::Limit),
+                ));
+            }
+        };
+        let context = CallbackContext {
+            shared: Arc::clone(&control.shared),
+            root,
+            bounds,
+        };
+        let stream_payment = Arc::clone(&payment);
+        let checked = Arc::clone(&directory);
+        let stream_result = tokio::task::spawn_blocking(move || {
+            checked.validate()?;
+            let stream = Stream::start(context, stream_payment, active)?;
+            checked.validate()?;
+            Ok(stream)
+        })
+        .await
+        .map_err(|_| fail(BrowserErrorCode::UnknownCause))
+        .and_then(|result| result);
+        let stream = match stream_result {
+            Ok(stream) => stream,
+            Err(error) => {
+                clear_queue(&control);
+                return Err(preparation_failure(request.watch, error));
+            }
+        };
+        if let Err(error) = control.shared.stop.check().and_then(|()| {
+            if (self.clock)() >= request.startup_deadline {
+                Err(fail(BrowserErrorCode::OperationExpired))
+            } else {
+                Ok(())
+            }
+        }) {
+            let _ = tokio::task::spawn_blocking(move || drop(stream)).await;
+            clear_queue(&control);
+            return Err(preparation_failure(request.watch, error));
+        }
+        Ok(LocalHintSubscription {
+            stream: Some(stream),
+            control,
+            request,
+            incarnation,
+            directory,
+            budget: Arc::clone(&self.budget),
+            payment,
+            pending_completion: None,
+        })
+    }
+}
+
+impl LocalHintSubscription {
+    fn checkpoint(&self, event_id: u64) -> SourceCheckpoint {
+        SourceCheckpoint::Fsevents {
+            stream_incarnation: self.incarnation,
+            event_id,
+        }
+    }
+
+    fn take_batch(&self) -> Result<Option<ChangeHintBatch>, BrowserFailure> {
+        let mut queue = self
+            .control
+            .shared
+            .queue
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if queue.root_dirty.is_none() && queue.hints.is_empty() {
+            return Ok(None);
+        }
+        // Result ownership is separate from callback queue ownership; new events
+        // can enter the next bounded batch while the core holds this one.
+        let payment = self.budget.reserve(LiveResources {
+            bytes: self.request.limits.batch.bytes as u64,
+            ..LiveResources::default()
+        })?;
+        // The entire frozen dirty set must fit one funded batch. If projection
+        // overhead will not fit, replace it with one root invalidation first.
+        let estimated = queue.hints.iter().try_fold(0usize, |bytes, hint| {
+            bytes
+                .checked_add(
+                    512 + self.directory.binding.locator.len()
+                        + self.directory.binding.root.0.len(),
+                )?
+                .checked_add(hint.relative.len().checked_mul(32)?)
+        });
+        if estimated.is_none_or(|bytes| bytes > self.request.limits.batch.bytes) {
+            coalesce(&mut queue, InvalidationReason::Overflow);
+        }
+        let mut hints = Vec::with_capacity(if queue.root_dirty.is_some() {
+            1
+        } else {
+            queue.hints.len()
+        });
+        let mut bytes = 0usize;
+        while hints.len() < self.request.limits.batch.count {
+            let raw = if let Some(reason) = queue.root_dirty.take() {
+                RawHint {
+                    relative: Vec::new(),
+                    reason,
+                    event: queue.event,
+                }
+            } else if let Some(hint) = queue.hints.pop_front() {
+                queue.bytes -= hint.relative.len() + std::mem::size_of::<RawHint>();
+                hint
+            } else {
+                break;
+            };
+            let estimate = 512
+                + self.directory.binding.locator.len()
+                + self.directory.binding.root.0.len()
+                + raw.relative.len() * 32;
+            if bytes.saturating_add(estimate) > self.request.limits.batch.bytes {
+                coalesce(&mut queue, InvalidationReason::Overflow);
+                break;
+            }
+            bytes += estimate;
+            let extent = if raw.reason == InvalidationReason::Changed {
+                HintInvalidationExtent::Directory
+            } else {
+                HintInvalidationExtent::ObservedSubtree
+            };
+            let hint = match &self.request.scope {
+                ChangeHintScope::Directory { directory } => {
+                    ChangeHint::Directory(SourceInvalidation {
+                        directory: directory.clone(),
+                        scope: NativeScope::Directory,
+                        extent,
+                        reason: raw.reason,
+                        checkpoint: self.checkpoint(raw.event),
+                    })
+                }
+                ChangeHintScope::Subtree { root, bounds } => {
+                    let names = raw
+                        .relative
+                        .split(|b| *b == b'/')
+                        .filter(|s| !s.is_empty())
+                        .map(|name| {
+                            RawName::new(
+                                name.to_vec(),
+                                self.directory
+                                    .binding
+                                    .locator
+                                    .len()
+                                    .max(MAX_BROWSER_RAW_NAME_BYTES),
+                            )
+                            .map_err(fail)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    ChangeHint::Subtree(SubtreeHint {
+                        root: root.clone(),
+                        relative_path: HintPath::new(names, *bounds)?,
+                        extent,
+                        reason: raw.reason,
+                        checkpoint: self.checkpoint(raw.event),
+                    })
+                }
+            };
+            hints.push(hint);
+        }
+        Ok(Some(ChangeHintBatch {
+            hints,
+            ownership: Box::new(payment),
+        }))
+    }
+}
+
+impl ChangeHintSubscription for LocalHintSubscription {
+    type Control = LocalHintControl;
+    fn control(&self) -> LocalHintControl {
+        self.control.clone()
+    }
+    async fn next(&mut self) -> ChangeHintStep {
+        loop {
+            if self.control.shared.stop.check().is_err() {
+                return ChangeHintStep::Stopped;
+            }
+            // Prepare the notification future before checking queues; notify_one
+            // also retains a permit, so callback/consumer races cannot lose wake.
+            let shared = Arc::clone(&self.control.shared);
+            let notified = shared.notify.notified();
+            // A completed flush is delivered after its frozen batch; subsequent
+            // floods do not starve it and cannot turn it into a source barrier.
+            if let Some((id, receipt)) = self.pending_completion.take() {
+                let mut queue = shared.queue.lock().unwrap_or_else(|p| p.into_inner());
+                queue.outstanding -= 1;
+                return ChangeHintStep::FlushCompleted { id, receipt };
+            }
+            let flush = shared
+                .queue
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .flushes
+                .pop_front();
+            if let Some(id) = flush {
+                let Some(stream) = self.stream.take() else {
+                    return ChangeHintStep::Failed(fail(BrowserErrorCode::Protocol));
+                };
+                match tokio::task::spawn_blocking(move || {
+                    stream.flush();
+                    stream
+                })
+                .await
+                {
+                    Ok(stream) => self.stream = Some(stream),
+                    Err(_) => return ChangeHintStep::Failed(fail(BrowserErrorCode::UnknownCause)),
+                }
+                let event = shared.queue.lock().unwrap_or_else(|p| p.into_inner()).event;
+                self.pending_completion = Some((id, self.checkpoint(event)));
+            }
+            match self.take_batch() {
+                Ok(Some(batch)) => return ChangeHintStep::Batch(batch),
+                Err(error) => return ChangeHintStep::Failed(error),
+                Ok(None) if self.pending_completion.is_some() => continue,
+                Ok(None) => notified.await,
+            }
+        }
+    }
+    async fn finish(mut self) -> Settlement {
+        self.control.request_stop(StopReason::OwnerReleased);
+        if let Some(stream) = self.stream.take() {
+            let _ = tokio::task::spawn_blocking(move || drop(stream)).await;
+        }
+        clear_queue(&self.control);
+        let operation = self.request.watch;
+        drop(self.payment);
+        Settlement {
+            operation,
+            facts: SettlementFacts {
+                enumeration: None,
+                projection: ProjectionSettlement::Pending,
+                resources: ResourceSettlement::Released,
+                live: LiveResources::default(),
+                cost: WorkCost {
+                    cleanup_calls: 1,
+                    ..WorkCost::default()
+                },
+            },
+            remaining: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn gaps_are_explicit_and_dirty_storage_is_bounded() {
+        assert_eq!(
+            event_reason(ROOT_CHANGED, 0, 99),
+            InvalidationReason::RootChanged
+        );
+        assert_eq!(
+            event_reason(IDS_WRAPPED, 1, 99),
+            InvalidationReason::CheckpointExpired
+        );
+        assert_eq!(
+            event_reason(0, 98, 99),
+            InvalidationReason::CheckpointExpired
+        );
+        assert_eq!(
+            event_reason(KERNEL_DROPPED, 100, 99),
+            InvalidationReason::Overflow
+        );
+        let shared = Arc::new(Shared {
+            stop: LocalStop {
+                operation: OperationId(1),
+                stopped: Arc::new(AtomicBool::new(false)),
+            },
+            notify: Notify::new(),
+            queue: Mutex::new(Queue {
+                hints: VecDeque::new(),
+                bytes: 0,
+                root_dirty: None,
+                event: 0,
+                flushes: VecDeque::new(),
+                outstanding: 0,
+                limits: Some(ChangeHintLimits {
+                    batch: CountAndBytes {
+                        count: 2,
+                        bytes: 1024,
+                    },
+                    pending_flushes: 1,
+                }),
+                payment: None,
+            }),
+        });
+        let mut context = CallbackContext {
+            shared: Arc::clone(&shared),
+            root: b"/test".to_vec(),
+            bounds: SubtreeHintBounds {
+                max_depth: 4,
+                max_relative_path_bytes: 100,
+                max_observed_directories: 2,
+            },
+        };
+        for id in 1..1000 {
+            let path = std::ffi::CString::new(format!("/test/{id}")).unwrap();
+            let paths = [path.as_ptr()];
+            // SAFETY: one parallel callback record, live through this call.
+            unsafe {
+                callback(
+                    ptr::null_mut(),
+                    (&mut context as *mut CallbackContext).cast(),
+                    1,
+                    paths.as_ptr().cast_mut().cast(),
+                    &0,
+                    &id,
+                );
+            }
+        }
+        let queue = shared.queue.lock().unwrap();
+        assert_eq!(queue.root_dirty, Some(InvalidationReason::Overflow));
+        assert!(queue.hints.is_empty());
+        assert_eq!(queue.bytes, 0);
+        assert_eq!(queue.event, 999);
+    }
+}

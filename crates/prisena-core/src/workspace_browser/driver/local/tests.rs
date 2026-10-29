@@ -1,0 +1,949 @@
+use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
+use std::time::{Duration, Instant};
+
+use super::*;
+
+#[derive(Default)]
+struct Authority {
+    sequence: AtomicU64,
+    tickets: Mutex<HashMap<u64, (OperationId, Tick, DirectoryBindingEpoch, CapabilityEpoch)>>,
+}
+
+impl OperationAuthority for Authority {
+    fn admit_request(
+        &self,
+        operation: &OperationSlice,
+        _: RequestIntent,
+    ) -> Result<DispatchTicket, BrowserFailure> {
+        let id = self.sequence.fetch_add(1, Ordering::AcqRel) + 1;
+        self.tickets.lock().unwrap().insert(
+            id,
+            (
+                operation.id,
+                operation.deadline,
+                operation.directory.directory_epoch,
+                operation.capability_epoch,
+            ),
+        );
+        Ok(DispatchTicket {
+            id: DispatchId(id),
+            authority: AuthorityId(1),
+            operation: operation.id,
+            owner: operation.owner.clone(),
+            directory_epoch: operation.directory.directory_epoch,
+            capability_epoch: operation.capability_epoch,
+            generation: None,
+            dispatched_at: Tick(0),
+            deadline: operation.deadline,
+            rule: operation.completion_rule,
+        })
+    }
+    fn complete_request(
+        &self,
+        ticket: DispatchTicket,
+        outcome: RequestOutcome,
+    ) -> CompletionDecision {
+        let expected = self.tickets.lock().unwrap().remove(&ticket.id.0);
+        assert_eq!(
+            expected,
+            Some((
+                ticket.operation,
+                ticket.deadline,
+                ticket.directory_epoch,
+                ticket.capability_epoch
+            ))
+        );
+        let result = if outcome.completed_at > ticket.deadline {
+            Err(fail(BrowserErrorCode::OperationExpired))
+        } else {
+            outcome.result
+        };
+        match result {
+            Ok(()) => CompletionDecision::Observed(ObservedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                evidence: ObservationEvidence {
+                    interval: ObservationInterval {
+                        start: Tick(0),
+                        end: outcome.completed_at,
+                    },
+                    native_sequence: NativeObservationSequence(ticket.id.0),
+                    entry_generation: None,
+                    directory_epoch: ticket.directory_epoch,
+                    capability_epoch: ticket.capability_epoch,
+                },
+            }),
+            Err(failure) => CompletionDecision::Refused(RefusedResult {
+                operation: ticket.operation,
+                dispatch: ticket.id,
+                failure,
+                cost: outcome.cost,
+            }),
+        }
+    }
+    fn admit_cleanup(
+        &self,
+        operation: OperationId,
+        action: CleanupAction,
+    ) -> Result<CleanupTicket, BrowserFailure> {
+        Ok(CleanupTicket {
+            id: CleanupDispatchId(self.sequence.fetch_add(1, Ordering::AcqRel)),
+            authority: AuthorityId(1),
+            operation,
+            action,
+            allowance: CleanupAllowance {
+                calls: 4,
+                bytes: 0,
+                tasks: 1,
+                deadline: Tick(u64::MAX),
+            },
+        })
+    }
+    fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
+        Ok(())
+    }
+    fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+        Settlement {
+            operation,
+            facts,
+            remaining: None,
+        }
+    }
+}
+
+fn temp() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(".wp4-local-")
+        .tempdir_in(std::env::current_dir().unwrap())
+        .unwrap()
+}
+
+fn limits() -> LocalLimits {
+    LocalLimits {
+        directories: 32,
+        scan_entries: BASELINE_SCAN_ENTRIES,
+        probe_entries: 10_001,
+        probes: ProbeLimits {
+            per_operation: CountAndBytes {
+                count: 64,
+                bytes: 128 * 1024,
+            },
+        },
+        locator: LocatorLimits {
+            raw_name_bytes: 765,
+            locator_bytes: 4096,
+            metadata_bytes: 1024,
+            depth: 64,
+        },
+    }
+}
+
+async fn driver(path: &Path) -> LocalDriver {
+    let started = Instant::now();
+    static EPOCH: AtomicU64 = AtomicU64::new(0);
+    LocalDriver::open(
+        &path.canonicalize().unwrap(),
+        NativeOwner {
+            window: OwnerId(1),
+            document: OwnerDocumentEpoch(1),
+        },
+        BrowserRootId("local-test".into()),
+        MountAuthorityEpoch(1),
+        limits(),
+        LocalBudget::new(LiveResources {
+            bytes: 32 * 1024 * 1024,
+            file_descriptors: 64,
+            tasks: 16,
+            ..LiveResources::default()
+        }),
+        Arc::new(|| {
+            DirectoryBindingEpoch::after(EPOCH.fetch_add(1, Ordering::AcqRel))
+                .ok_or_else(|| fail(BrowserErrorCode::Limit))
+        }),
+        Arc::new(move || Tick(started.elapsed().as_millis() as u64)),
+    )
+    .await
+    .unwrap()
+}
+
+fn request(
+    driver: &LocalDriver,
+    directory: &LocalDirectory,
+    id: u64,
+    scope: NativeScope,
+) -> PreparationRequest {
+    PreparationRequest {
+        id: OperationId(id),
+        owner: directory.binding().owner.clone(),
+        pass: PassId(1),
+        binding: None,
+        directory: directory.binding().clone(),
+        scope,
+        query: BrowserQuery {
+            sort: BrowserSort::SourceOrder,
+            name_filter: None,
+        },
+        purpose: OperationPurpose::InitialEnumeration,
+        limits: SliceLimits {
+            logical_requests: 20_000,
+            physical_attempts: 20_000,
+            batches: 2000,
+            entries: 10_001,
+            source_bytes: 64 * 1024 * 1024,
+            retained_bytes: 1024 * 1024,
+            wall: Duration::from_secs(30),
+        },
+        cleanup: CleanupLimits {
+            calls: 4,
+            bytes: 1024,
+            tasks: 1,
+            grace: Duration::from_secs(5),
+        },
+        capability_epoch: driver.source_traits(directory.binding()).unwrap().epoch,
+        policy_epoch: PolicyEpoch(1),
+        completion_rule: CompletionRule::LocalOperationDeadline,
+        acquisition: BrowserLeaseAcquisition::NoCredential,
+        scheduling_class: BrowserInterest::VisibleDirectory,
+        reservation_deadline: Tick((driver.clock)().0 + 30_000),
+    }
+}
+
+async fn operation(
+    driver: &LocalDriver,
+    directory: &LocalDirectory,
+    id: u64,
+    work: NamespaceWork<LocalContinuation>,
+) -> LocalOperation {
+    let scope = match &work {
+        NamespaceWork::Probes(p) => p.scope(),
+        _ => NativeScope::Directory,
+    };
+    let request = request(driver, directory, id, scope);
+    let stop = driver.new_stop_handle(request.id);
+    let prepared = driver
+        .prepare(request, stop.clone())
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    driver
+        .begin(prepared, work, stop, Arc::new(Authority::default()))
+        .unwrap()
+}
+
+fn demand(driver: &LocalDriver, entries: usize) -> BatchDemand {
+    BatchDemand {
+        entries,
+        retained_bytes: 1024 * 1024,
+        backpressure_deadline: Tick((driver.clock)().0 + 30_000),
+    }
+}
+
+#[tokio::test]
+async fn binding_epoch_ignores_children_but_retires_replaced_directory_and_continuation() {
+    let temp = temp();
+    binding_checks(temp.path()).await;
+}
+
+async fn binding_checks(path: &Path) {
+    std::fs::create_dir_all(path.join("child/grandchild")).unwrap();
+    let driver = driver(path).await;
+    let child = driver.bind_directory(b"child").await.unwrap();
+    let grandchild = driver.bind_directory(b"child/grandchild").await.unwrap();
+    let mut op = operation(
+        &driver,
+        &child,
+        1,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    assert!(matches!(
+        op.next(demand(&driver, 1)).await,
+        DriverStep::Batch(_)
+    ));
+    let continuation = op
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::Entries,
+            restart_required: false,
+        })
+        .await
+        .continuation
+        .unwrap();
+    std::fs::write(path.join("child/new"), b"x").unwrap();
+    assert_eq!(
+        driver.bind_directory(b"child").await.unwrap().binding(),
+        child.binding()
+    );
+    std::fs::rename(path.join("child"), path.join("old")).unwrap();
+    std::fs::create_dir(path.join("child")).unwrap();
+    let replacement = driver.bind_directory(b"child").await.unwrap();
+    assert!(replacement.binding().directory_epoch.get() > child.binding().directory_epoch.get());
+    assert!(driver.source_traits(child.binding()).is_err());
+    assert!(driver.source_traits(grandchild.binding()).is_err());
+    let req = request(&driver, &replacement, 2, NativeScope::Directory);
+    let stop = driver.new_stop_handle(req.id);
+    let prepared = driver
+        .prepare(req, stop.clone())
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    assert!(
+        driver
+            .begin(
+                prepared,
+                NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation)),
+                stop,
+                Arc::new(Authority::default())
+            )
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn forward_stream_reaches_ten_thousand_across_slices_and_releases_payment() {
+    let temp = temp();
+    forward_checks(temp.path()).await;
+}
+
+async fn forward_checks(path: &Path) {
+    for n in 0..10_037 {
+        std::fs::write(path.join(format!("f{n:05}")), []).unwrap();
+    }
+    let driver = driver(path).await;
+    let budget = Arc::clone(&driver.budget);
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut work = NamespaceWork::Enumerate(EnumerationStart::Beginning);
+    let mut names = std::collections::HashSet::new();
+    let mut id = 0;
+    loop {
+        id += 1;
+        let mut op = operation(&driver, &directory, id, work).await;
+        let mut limited = false;
+        for _ in 0..4 {
+            match op.next(demand(&driver, 113)).await {
+                DriverStep::Batch(batch) => {
+                    for entry in batch.entries {
+                        assert!(names.insert(entry.key.name.bytes().to_vec()));
+                    }
+                }
+                DriverStep::Failed(failure) => {
+                    assert_eq!(failure.code, BrowserErrorCode::Limit);
+                    limited = true;
+                    break;
+                }
+                _ => panic!("large directory must remain a partial traversal"),
+            }
+        }
+        let settled = op
+            .finish(FinishReason::Partial {
+                reason: BrowserLimitReason::Entries,
+                restart_required: false,
+            })
+            .await;
+        if limited {
+            assert!(settled.continuation.is_none());
+            break;
+        }
+        if names.len() == BASELINE_SCAN_ENTRIES {
+            assert!(settled.continuation.is_none());
+            break;
+        }
+        assert_eq!(
+            settled.settlement.facts.resources,
+            ResourceSettlement::TransferredToObservation
+        );
+        assert_eq!(settled.settlement.facts.live.file_descriptors, 1);
+        work = NamespaceWork::Enumerate(EnumerationStart::Continuation(
+            settled.continuation.unwrap(),
+        ));
+    }
+    assert_eq!(names.len(), BASELINE_SCAN_ENTRIES);
+    assert!(names.len() >= BASELINE_VISIBLE_ENTRIES);
+    drop(directory);
+    drop(driver);
+    assert_eq!(budget.snapshot().0, LiveResources::default());
+}
+
+async fn exact_names(
+    driver: &LocalDriver,
+    directory: &LocalDirectory,
+    names: &[&str],
+) -> (Vec<ProbeFinding>, Settlement) {
+    let probes = names
+        .iter()
+        .map(|name| NameBindingProbe {
+            directory: directory.binding().clone(),
+            key: RawKey {
+                name: RawName::new(name.as_bytes().to_vec(), 765).unwrap(),
+                comparator: BrowserComparator::NoGlobalOrder,
+                facet: BrowserFacet::Name,
+            },
+            kind: ProbeKind::ExactName,
+            expected_observation: ObservationGeneration(1),
+        })
+        .collect();
+    let batch = NameBindingProbeBatch::new(probes, driver.limits.probes).unwrap();
+    let mut op = operation(driver, directory, 40, NamespaceWork::Probes(batch)).await;
+    let mut results = Vec::new();
+    loop {
+        match op.next(demand(driver, 100)).await {
+            DriverStep::Probe(result) => results.push(result.finding),
+            DriverStep::ProbesFinished { completed } => {
+                assert_eq!(completed, names.len());
+                break;
+            }
+            DriverStep::Failed(failure) => panic!("probe failed: {failure:?}"),
+            _ => panic!("unexpected probe step"),
+        }
+    }
+    let settlement = op.finish(FinishReason::End).await.settlement;
+    assert!(settlement.remaining.is_some());
+    (results, settlement)
+}
+
+async fn spelling_checks(path: &Path, expected_case: Option<bool>) {
+    std::fs::write(path.join("CaseName"), b"case").unwrap();
+    std::fs::write(path.join("\u{e9}"), b"normalization").unwrap();
+    let driver = driver(path).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    if let Some(expected) = expected_case {
+        assert_eq!(directory.0.handle.volume().case_sensitive, Some(expected));
+    }
+    std::fs::rename(path.join("CaseName"), path.join("casename")).unwrap();
+    std::fs::rename(path.join("\u{e9}"), path.join("temporary-spelling")).unwrap();
+    std::fs::rename(path.join("temporary-spelling"), path.join("e\u{301}")).unwrap();
+    if expected_case == Some(false) {
+        assert!(std::fs::symlink_metadata(path.join("CaseName")).is_ok());
+    }
+    // APFS normalization-insensitive lookup succeeds for the retired spelling.
+    assert!(std::fs::symlink_metadata(path.join("\u{e9}")).is_ok());
+    let (findings, _owner) = exact_names(
+        &driver,
+        &directory,
+        &["CaseName", "casename", "\u{e9}", "e\u{301}"],
+    )
+    .await;
+    assert!(matches!(
+        findings[0],
+        ProbeFinding::AbsentInAuthorizedViewAt
+    ));
+    assert!(matches!(findings[1], ProbeFinding::PresentAt { .. }));
+    assert!(matches!(
+        findings[2],
+        ProbeFinding::AbsentInAuthorizedViewAt
+    ));
+    assert!(matches!(findings[3], ProbeFinding::PresentAt { .. }));
+}
+
+#[tokio::test]
+async fn exact_probe_preserves_case_and_normalization_spelling() {
+    spelling_checks(temp().path(), None).await;
+}
+
+#[tokio::test]
+async fn cancelled_operation_drops_real_stream_and_reservations() {
+    let temp = temp();
+    std::fs::write(temp.path().join("file"), b"x").unwrap();
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let baseline = driver.budget.snapshot().0;
+    let mut op = operation(
+        &driver,
+        &directory,
+        1,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    op.stop_handle().request_stop(StopReason::Cancelled);
+    assert!(matches!(
+        op.next(demand(&driver, 50)).await,
+        DriverStep::Stopped
+    ));
+    op.finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await;
+    assert_eq!(driver.budget.snapshot().0, baseline);
+}
+
+#[tokio::test]
+async fn shared_root_alias_keeps_original_fd_payment_after_driver_drop() {
+    let temp = temp();
+    let driver = driver(temp.path()).await;
+    let budget = Arc::clone(&driver.budget);
+    let shared = driver.root_handle();
+    drop(driver);
+    assert_eq!(budget.snapshot().0.file_descriptors, 1);
+    shared.validate().unwrap();
+    drop(shared);
+    assert_eq!(budget.snapshot().0, LiveResources::default());
+}
+
+fn watch_request(driver: &LocalDriver, directory: &LocalDirectory, id: u64) -> ChangeHintRequest {
+    ChangeHintRequest {
+        watch: OperationId(id),
+        scope: ChangeHintScope::Subtree {
+            root: directory.binding().clone(),
+            bounds: SubtreeHintBounds {
+                max_depth: 64,
+                max_relative_path_bytes: 4096,
+                max_observed_directories: 32,
+            },
+        },
+        capability_epoch: driver.source_traits(directory.binding()).unwrap().epoch,
+        limits: ChangeHintLimits {
+            batch: CountAndBytes {
+                count: 64,
+                bytes: 128 * 1024,
+            },
+            pending_flushes: 2,
+        },
+        startup_deadline: Tick((driver.clock)().0 + 10_000),
+    }
+}
+
+async fn watch_checks(path: &Path) -> (f64, f64, LiveResources) {
+    let driver = driver(path).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let request = watch_request(&driver, &directory, 50);
+    let control = driver.new_control(request.watch);
+    let started = Instant::now();
+    let mut watch = driver.subscribe(request, control.clone()).await.unwrap();
+    // Startup success precedes the very first enumeration.
+    let mut op = operation(
+        &driver,
+        &directory,
+        51,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    assert!(matches!(
+        op.next(demand(&driver, 50)).await,
+        DriverStep::Batch(_) | DriverStep::End(_)
+    ));
+    let first_screen = started.elapsed().as_secs_f64() * 1000.0;
+    op.finish(FinishReason::Partial {
+        reason: BrowserLimitReason::Entries,
+        restart_required: false,
+    })
+    .await;
+    let changed = Instant::now();
+    std::fs::write(path.join("watch-created"), b"x").unwrap();
+    control.request_flush(FlushId(1)).unwrap();
+    let timeout_control = control.clone();
+    let stopper = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        timeout_control.request_stop(StopReason::Deadline);
+    });
+    let mut event_latency = None;
+    let mut flushed = false;
+    while event_latency.is_none() || !flushed {
+        match watch.next().await {
+            ChangeHintStep::Batch(batch) => {
+                batch
+                    .validate(watch_request(&driver, &directory, 50).limits)
+                    .unwrap();
+                if !batch.hints.is_empty() {
+                    event_latency.get_or_insert_with(|| changed.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            ChangeHintStep::FlushCompleted { id, .. } => {
+                assert_eq!(id, FlushId(1));
+                flushed = true;
+            }
+            ChangeHintStep::Stopped => panic!("FSEvents delivery timed out"),
+            ChangeHintStep::Failed(error) => panic!("FSEvents failed: {error:?}"),
+        }
+    }
+    stopper.abort();
+    let _ = stopper.await;
+    let peak = driver.budget.snapshot().1;
+    watch.finish().await;
+    (first_screen, event_latency.unwrap(), peak)
+}
+
+#[tokio::test]
+#[ignore = "requires access to fseventsd; sandbox Start(false) is not success"]
+async fn native_watcher_starts_before_scan_and_flush_completes() {
+    let temp = temp();
+    watch_checks(temp.path()).await;
+}
+
+/// Runs both APFS modes in disposable images under this worktree; the guard
+/// detaches on success or assertion failure. No sudo or persistent image.
+#[tokio::test]
+#[ignore = "requires hdiutil create/attach permission; runs both APFS modes"]
+async fn apfs_volume_matrix() {
+    for (format, case_sensitive) in [("APFS", false), ("Case-sensitive APFS", true)] {
+        let temp = temp();
+        let image = temp.path().join("volume.dmg");
+        let mount = temp.path().join("mount");
+        std::fs::create_dir(&mount).unwrap();
+        let create = std::process::Command::new("hdiutil")
+            .args([
+                "create",
+                "-size",
+                "128m",
+                "-fs",
+                format,
+                "-volname",
+                "PrisenaWP4",
+            ])
+            .arg(&image)
+            .output()
+            .unwrap();
+        assert!(
+            create.status.success(),
+            "hdiutil create: {}",
+            String::from_utf8_lossy(&create.stderr)
+        );
+        let attach = std::process::Command::new("hdiutil")
+            .arg("attach")
+            .arg(&image)
+            .arg("-mountpoint")
+            .arg(&mount)
+            .arg("-nobrowse")
+            .output()
+            .unwrap();
+        assert!(
+            attach.status.success(),
+            "hdiutil attach: {}",
+            String::from_utf8_lossy(&attach.stderr)
+        );
+        struct Mounted(std::path::PathBuf);
+        impl Drop for Mounted {
+            fn drop(&mut self) {
+                let _ = std::process::Command::new("hdiutil")
+                    .arg("detach")
+                    .arg(&self.0)
+                    .status();
+            }
+        }
+        let mounted = Mounted(mount.clone());
+        spelling_checks(&mount, Some(case_sensitive)).await;
+        for name in ["bindings", "stream", "watch-root"] {
+            std::fs::create_dir(mount.join(name)).unwrap();
+        }
+        binding_checks(&mount.join("bindings")).await;
+        forward_checks(&mount.join("stream")).await;
+        root_changed_checks(&mount.join("watch-root")).await;
+        let measured = watch_checks(&mount).await;
+        eprintln!(
+            "WP4 APFS case_sensitive={case_sensitive}: first_screen_ms={:.3}, event_ms={:.3}, paid_peak={:?}",
+            measured.0, measured.1, measured.2
+        );
+        drop(mounted);
+    }
+}
+
+#[tokio::test]
+#[ignore = "repeatable native measurements; no SLA or application/UI acceptance"]
+async fn local_measurements() {
+    let temp = temp();
+    for n in 0..10_000 {
+        std::fs::write(temp.path().join(format!("f{n:05}")), []).unwrap();
+    }
+    let running = Arc::new(AtomicBool::new(true));
+    let fd_peak = Arc::new(AtomicU64::new(0));
+    let sampling = Arc::clone(&running);
+    let peak_counter = Arc::clone(&fd_peak);
+    let sampler = std::thread::spawn(move || {
+        while sampling.load(Ordering::Acquire) {
+            let count = std::fs::read_dir("/dev/fd").unwrap().count() as u64;
+            peak_counter.fetch_max(count, Ordering::AcqRel);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    for iteration in 0..5 {
+        let started = Instant::now();
+        let driver = driver(temp.path()).await;
+        let directory = driver.bind_directory(b"").await.unwrap();
+        let mut operation = operation(
+            &driver,
+            &directory,
+            1,
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+        )
+        .await;
+        let DriverStep::Batch(batch) = operation.next(demand(&driver, 50)).await else {
+            panic!("expected first window");
+        };
+        let first = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(batch.entries.len(), 50);
+        let peak = driver.budget.snapshot().1;
+        eprintln!(
+            "WP4 sample={iteration} entries=10000 window=50 first_screen_ms={first:.3} paid_peak_bytes={} reserved_peak_fds={} tasks={}",
+            peak.bytes, peak.file_descriptors, peak.tasks
+        );
+        operation
+            .finish(FinishReason::Partial {
+                reason: BrowserLimitReason::Entries,
+                restart_required: false,
+            })
+            .await;
+    }
+    running.store(false, Ordering::Release);
+    sampler.join().unwrap();
+    eprintln!(
+        "WP4 process_peak_fds={} sample_interval_ms=1 includes_sampler_fd=true; event latency measured separately by native_watcher test",
+        fd_peak.load(Ordering::Acquire)
+    );
+    eprintln!(
+        "WP4 process_peak_rss_bytes={} (Darwin getrusage RUSAGE_SELF, includes fixture creation and test runtime)",
+        peak_rss_bytes()
+    );
+}
+
+fn peak_rss_bytes() -> i64 {
+    #[repr(C)]
+    struct TimeValue {
+        seconds: i64,
+        microseconds: i32,
+    }
+    #[repr(C)]
+    struct Usage {
+        user: TimeValue,
+        system: TimeValue,
+        maximum_resident: i64,
+        remaining: [i64; 13],
+    }
+    unsafe extern "C" {
+        fn getrusage(who: i32, usage: *mut Usage) -> i32;
+    }
+    let mut usage = std::mem::MaybeUninit::<Usage>::uninit();
+    // SAFETY: Darwin's 64-bit rusage layout from sys/resource.h; RUSAGE_SELF
+    // writes the complete struct. macOS ru_maxrss is bytes, not Linux KiB.
+    assert_eq!(unsafe { getrusage(0, usage.as_mut_ptr()) }, 0);
+    // SAFETY: getrusage succeeded and initialized the output.
+    unsafe { usage.assume_init() }.maximum_resident
+}
+
+#[tokio::test]
+async fn watcher_start_failure_or_finish_releases_all_reserved_work() {
+    let temp = temp();
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let baseline = driver.budget.snapshot().0;
+    let request = watch_request(&driver, &directory, 71);
+    let control = driver.new_control(request.watch);
+    match driver.subscribe(request, control.clone()).await {
+        Ok(subscription) => {
+            subscription.finish().await;
+        }
+        Err(failure) => {
+            assert_eq!(failure.failure.code, BrowserErrorCode::EndpointUnavailable);
+            assert!(failure.retained.is_none());
+        }
+    }
+    assert!(!driver.watch_active.load(Ordering::Acquire));
+    assert_eq!(driver.budget.snapshot().0, baseline);
+    assert!(control.request_flush(FlushId(1)).is_err());
+}
+
+#[tokio::test]
+async fn ancestor_replacement_with_same_leaf_advances_epoch() {
+    let temp = temp();
+    std::fs::create_dir_all(temp.path().join("a/leaf")).unwrap();
+    let driver = driver(temp.path()).await;
+    let before = driver.bind_directory(b"a/leaf").await.unwrap();
+    std::fs::rename(temp.path().join("a"), temp.path().join("old")).unwrap();
+    std::fs::create_dir(temp.path().join("a")).unwrap();
+    std::fs::rename(temp.path().join("old/leaf"), temp.path().join("a/leaf")).unwrap();
+    let after = driver.bind_directory(b"a/leaf").await.unwrap();
+    assert_eq!(before.0.handle.identity(), after.0.handle.identity());
+    assert!(after.binding().directory_epoch.get() > before.binding().directory_epoch.get());
+    assert!(driver.source_traits(before.binding()).is_err());
+}
+
+#[tokio::test]
+async fn buffered_entries_keep_source_interval_across_slices() {
+    let temp = temp();
+    for i in 0..10 {
+        std::fs::write(temp.path().join(format!("file{i}")), []).unwrap();
+    }
+    let driver = driver(temp.path()).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let mut op = operation(
+        &driver,
+        &directory,
+        1,
+        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+    )
+    .await;
+    let DriverStep::Batch(first) = op.next(demand(&driver, 1)).await else {
+        panic!("batch");
+    };
+    let continued = op
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::Entries,
+            restart_required: false,
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut op = operation(
+        &driver,
+        &directory,
+        2,
+        NamespaceWork::Enumerate(EnumerationStart::Continuation(
+            continued.continuation.unwrap(),
+        )),
+    )
+    .await;
+    let DriverStep::Batch(second) = op.next(demand(&driver, 1)).await else {
+        panic!("batch");
+    };
+    assert_eq!(first.evidence, second.evidence);
+    assert!((driver.clock)() > second.evidence.interval.end);
+    op.finish(FinishReason::End).await;
+}
+
+#[tokio::test]
+async fn prepared_cannot_cross_driver_or_mutate_frozen_slice() {
+    let temp = temp();
+    let first = driver(temp.path()).await;
+    let second = driver(temp.path()).await;
+    let directory = first.bind_directory(b"").await.unwrap();
+    let stop = first.new_stop_handle(OperationId(1));
+    let prepared = first
+        .prepare(
+            request(&first, &directory, 1, NativeScope::Directory),
+            stop.clone(),
+        )
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    assert!(
+        second
+            .begin(
+                prepared,
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                stop,
+                Arc::new(Authority::default())
+            )
+            .is_err()
+    );
+    let stop = first.new_stop_handle(OperationId(2));
+    let mut prepared = first
+        .prepare(
+            request(&first, &directory, 2, NativeScope::Directory),
+            stop.clone(),
+        )
+        .await
+        .unwrap()
+        .into_operation()
+        .unwrap();
+    prepared.slice.deadline.0 += 1;
+    assert!(
+        first
+            .begin(
+                prepared,
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                stop,
+                Arc::new(Authority::default())
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn invalid_capacity_math_is_refused_before_reserving() {
+    let mut invalid = limits();
+    invalid.probes.per_operation.bytes = usize::MAX;
+    assert!(invalid.operation_bytes().is_err());
+    invalid.locator.locator_bytes = usize::MAX;
+    assert!(invalid.binding_bytes().is_err());
+}
+
+#[test]
+fn probe_repacking_checks_all_repeated_locator_bytes_before_cloning() {
+    let binding = DirectoryBinding {
+        owner: NativeOwner {
+            window: OwnerId(1),
+            document: OwnerDocumentEpoch(1),
+        },
+        root: BrowserRootId("root".into()),
+        mount_epoch: MountAuthorityEpoch(1),
+        directory_epoch: DirectoryBindingEpoch::after(0).unwrap(),
+        locator: vec![b'a'; 4096],
+    };
+    let probes = (0..64)
+        .map(|_| NameBindingProbe {
+            directory: binding.clone(),
+            key: RawKey {
+                name: RawName::new(b"x".to_vec(), 765).unwrap(),
+                comparator: BrowserComparator::NoGlobalOrder,
+                facet: BrowserFacet::Name,
+            },
+            kind: ProbeKind::ExactName,
+            expected_observation: ObservationGeneration(1),
+        })
+        .collect();
+    let batch = NameBindingProbeBatch::new(
+        probes,
+        ProbeLimits {
+            per_operation: CountAndBytes {
+                count: 64,
+                bytes: 1024 * 1024,
+            },
+        },
+    )
+    .unwrap();
+    let result = operation::probe_copy_size(
+        &batch,
+        ProbeLimits {
+            per_operation: CountAndBytes {
+                count: 64,
+                bytes: 4096,
+            },
+        },
+    );
+    assert_eq!(
+        result.unwrap_err().limiting_axis,
+        Some(BrowserLimitReason::Bytes)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires access to fseventsd and native WatchRoot delivery"]
+async fn native_root_changed_is_explicit() {
+    let temp = temp();
+    root_changed_checks(temp.path()).await;
+}
+
+async fn root_changed_checks(path: &Path) {
+    let root = path.join("root");
+    std::fs::create_dir(&root).unwrap();
+    let driver = driver(&root).await;
+    let directory = driver.bind_directory(b"").await.unwrap();
+    let request = watch_request(&driver, &directory, 77);
+    let control = driver.new_control(request.watch);
+    let mut subscription = driver.subscribe(request, control.clone()).await.unwrap();
+    std::fs::rename(&root, path.join("moved")).unwrap();
+    control.request_flush(FlushId(1)).unwrap();
+    let timeout_control = control.clone();
+    let stopper = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        timeout_control.request_stop(StopReason::Deadline);
+    });
+    let mut found = false;
+    while !found {
+        match subscription.next().await {
+            ChangeHintStep::Batch(batch) => {
+                found = batch.hints.iter().any(|hint| match hint {
+                    ChangeHint::Subtree(hint) => hint.reason == InvalidationReason::RootChanged,
+                    ChangeHint::Directory(hint) => hint.reason == InvalidationReason::RootChanged,
+                })
+            }
+            ChangeHintStep::FlushCompleted { .. } => {}
+            _ => break,
+        }
+    }
+    stopper.abort();
+    let _ = stopper.await;
+    subscription.finish().await;
+    assert!(
+        found,
+        "WatchRoot must explicitly invalidate the old Root binding"
+    );
+}

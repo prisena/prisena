@@ -1314,16 +1314,73 @@ the application still uses `workspace_root.rs`'s existing `RootSource` path.
 
 ### Local
 
-Current `RootSource::Local` retains a bounded directory iterator. The frozen
-Driver contract represents observation-owned forward streams, raw name/facet
-identity, per-directory/volume capabilities, bounded exact-name probe batches
-and a stop/flush hint-source seam; RootHandle and D5's hand-written FSEvents FFI
-await WP4, integration WP7 and automatic calibration WP8/measured D8 values.
-The hint contract admits one bounded Root/subtree stream per owner binding;
-the core maps raw path components to the deepest currently observed directory
-(and, when the path is itself an observed directory, also its containing
-listing), with bounded Root-dirty coalescing for gaps/capacity failures. This grants no
-coverage, recursive source access or persistence.
+WP4 implements the inactive macOS `driver/local` adapter; the application still
+uses `RootSource::Local`. WP7 owns integration with browsing, recognition and
+Open; WP8 owns automatic calibration and the measured D8 policy. No new
+dependency, wire type or application command is installed. Capability records
+keep application qualification `NotQualified` until that native integration.
+
+The shared Host `root_handle` module opens one component at a time, relative to
+held descriptors, and refuses symlinks. Root and intermediate directory
+witnesses use device, inode and birthtime; child mtime/ctime changes do not
+rebind a directory. `LocalDriver::bind_directory` compares the complete chain
+and cached volume facts, obtains a fresh process-global epoch from the injected
+WP2 allocator when it changes, and retires retained descendants. Weak registry
+entries are bounded; `LocalDirectory` owns the paid descriptor. The public Host
+export is the only preparation for WP7; existing `SecureDirectory` behavior is
+unchanged. Optional stronger open flags are gated at Darwin 25/macOS 26 or
+newer. Darwin rejects `O_NOFOLLOW | O_NOFOLLOW_ANY`, so the latter replaces the
+former on that path; older systems retain the component-at-a-time algorithm.
+
+`getattrlistbulk` owns a fixed 32 KiB input buffer and an independent directory
+FD, with checked attribute offsets and complete raw names. The move-only
+`LocalContinuation` retains the same forward stream, pass, directory, query,
+payment and original read-ahead observation intervals across finite Slices.
+Each refill and each later publication revalidates authority and the directory
+binding. Local scan policy must allow at least the existing 10,000 scanned
+entries; the core must retain the existing 5,000-visible-entry reach
+(`workspace_root.rs`). Neither these baseline values nor native batch demand
+establish a complete-directory snapshot or a global name order.
+
+Exact-name probes scan actual bulk-returned spelling once for a bounded batch;
+case/normalization-insensitive resolution of an old spelling is never presence
+evidence for that spelling. Exhaustion, errors and truncated scans do not
+produce negative findings. `fpathconf(_PC_CASE_SENSITIVE)` and `fstatfs` facts
+are frozen for each directory's capability epoch, including mount crossings;
+the generic layer performs no Unicode normalization. Enumeration completeness
+remains `Unknown`, with an explicit directory-stream-end observation only.
+
+The handwritten CoreServices adapter uses a serial dispatch queue, SinceNow,
+WatchRoot and file events. `subscribe` returns only after Start succeeds; the
+caller must await it before starting the initial scan. One subscription per
+Driver is admitted. Callback storage and pending flush requests are bounded;
+overflow, RootChanged/unmount and lost event IDs coalesce to an observed-subtree
+invalidation. FlushAsync followed by FlushSync runs off the callback queue and
+reports only a frozen receipt, never coverage or caught-up. Stop, invalidate,
+dispatch fence and release precede context destruction. Non-`MNT_LOCAL` volumes
+declare no hint source and use the future core's polling path. No wake handling,
+periodic calibration, recursive discovery or persisted checkpoint is enabled.
+
+`LocalBudget` is a private reservation adapter awaiting WP2 aggregate wiring;
+the caller shares it across Drivers. It pays retained bindings, streams,
+buffers, callback queues and blocking work; original owners survive actual
+join and continuation transfer. CoreServices internal allocations/threads are
+opaque and are not a proven RSS bound. WP0 probe replies lack an ownership
+field: temporarily, the caller must keep `Settlement.remaining` with every
+returned probe until all those results are dropped. A contract change is needed
+to make that result ownership explicit. The tests separate Driver correctness,
+real OS fixtures and native application acceptance; the latter remains WP7/8.
+
+The ignored `apfs_volume_matrix` test creates both APFS modes under this
+worktree, detaches and removes its disposable images. Run both Driver and Host
+matrices (including validate/open replacement) with
+`cargo test -p prisena-core -p prisena-format-plugin-host --locked apfs_volume_matrix -- --ignored --nocapture --test-threads=1`.
+`native_watcher_starts_before_scan_and_flush_completes` and
+`native_root_changed_is_explicit` require access to fseventsd; run them with
+`cargo test -p prisena-core --locked workspace_browser::driver::local::tests::native_ -- --ignored --nocapture --test-threads=1`.
+`local_measurements` reports repeatable 10,000-entry/50-row Driver first-window
+timings, reserved byte/FD peaks and a 1 ms process-FD sample; event receipt
+latency is measured separately by the native watcher test, not by Browser Mock.
 
 ### S3
 
