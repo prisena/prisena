@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)); S7c1 implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)); S7c2 implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -699,3 +699,27 @@ every new allocation paid as its plugin's rules require.
   - Delta, Paimon and Hudi were re-recorded. Iceberg also uses the leaf, but
     its recording holds no footer pages (the JSON metadata fixture), so it
     needed none; its Worker tests cover the change.
+- 2026-10-29: S7c1 merged as #898. S7c2 implemented: per-format names,
+  trails and marks (D22).
+  - A title names its page's subject, with its ordinal only as fallback: a
+    name that is empty, holds a control character or passes the label
+    bound. A suffixed title ("… declared values", "… · fileName") falls
+    back to the ordinal when the name leaves the suffix no room.
+  - Delta: file and tombstone pages by the file's name, transactions by
+    their application ID, domains by their name. Their listings, Outline
+    rows, value pages' trails and the footer's "Declared Add" link use the
+    same titles. Page ids stay.
+  - Paimon: data files, manifests, manifest lists, index manifests and
+    captured members by their file names, schemas by id, fields by name.
+    Outline rows read as those titles. A manifest list and its records read
+    as "Manifest list" and "Manifest list record" with the manifest mark.
+    Projected cards draw their page's level mark instead of the `folder`
+    placeholder. Deletion-vector offsets and lengths are bytes.
+    - A Data file page's descriptor also comes from its path alone
+      (`file_page`), as S6e's row annotation and S7b's footer link need it.
+      A test holds it equal to the inspection's. `FILE_PAGE_BYTES` still
+      bounds it at the longest title.
+  - Hudi: after the Outline nests, every listed page's crumbs trail the rows
+    above it and end with its own title. The pass is priced in the nesting
+    quote (`TRAIL_WORKING_QUOTE`), which the nesting test measures. Window
+    titles and paging stay for S7e.

@@ -411,7 +411,7 @@ impl Facts {
                     .clone()
                     .map(|file| DocumentRowsAnnotationTarget {
                         value: file.entry as u64,
-                        page: document::file_page(file.entry),
+                        page: document::file_page(file.path, file.entry),
                     })
                     .collect(),
             }],
@@ -471,13 +471,7 @@ impl<'a> From<&'a DataBinding> for ReadFile<'a> {
 impl ReadFile<'_> {
     /// Its name, the last segment of its path, as a crumb states it.
     fn label(&self) -> String {
-        let name = self.path.rsplit('/').next().unwrap_or(self.path);
-        if !name.is_empty() && name.len() <= MAX_LABEL_BYTES && !name.chars().any(char::is_control)
-        {
-            name.into()
-        } else {
-            format!("Data file #{}", self.entry)
-        }
+        document::file_title(self.path, self.entry)
     }
 }
 

@@ -138,6 +138,8 @@ fn id<P: Payer>(
 pub(super) struct Links<'r> {
     pub(super) request: &'r Request,
     pub(super) members: [Option<u32>; 2],
+    /// The held Add's relative path, which titles its File page.
+    pub(super) name: &'r str,
 }
 
 impl Links<'_> {
@@ -192,9 +194,14 @@ impl Links<'_> {
         let request = model.construct(RequestKind::Map, map, || {
             Ok(serde_json::json!({ "file": file }))
         })?;
+        // Titled as the Files listing titles it (`document::file_title`).
+        let title = match crate::document::named(crate::document::file_name(self.name)) {
+            Some(name) => model.text(name)?,
+            None => model.format(format_args!("File #{file}"))?,
+        };
         let descriptor = PageDescriptor {
             id: model.format(format_args!("file-{file}"))?,
-            title: model.format(format_args!("File #{file}"))?,
+            title,
             kind: Some(model.text(KIND)?),
             icon: Some(model.text(ICON)?),
             breadcrumbs: Vec::new(),
@@ -272,7 +279,11 @@ pub(super) fn page<P: Payer<Error = AdapterFailure>>(
     members: [Option<u32>; 2],
     read: [u64; 2],
 ) -> Result<DocumentPageResultV1, AdapterFailure> {
-    let links = Links { request, members };
+    let links = Links {
+        request,
+        members,
+        name,
+    };
     let subject = Subject {
         name,
         kind: KIND,

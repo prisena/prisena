@@ -302,7 +302,8 @@ pub(super) fn finish_landing(
 /// label per row, and the ids and labels of the section rows it adds.
 pub(super) const OUTLINE_WORKING_QUOTE: u64 = (MAX_OUTLINE_NODES
     * (2 * size_of::<OutlineNode>() + MAX_LABEL_BYTES + MAX_ID_BYTES + 64)
-    + 64 * 1024) as u64;
+    + 64 * 1024
+    + TRAIL_WORKING_QUOTE) as u64;
 
 /// What one flat Outline row lists: a window of a section, an instant
 /// member's window, a window of an evidence catalog, or a row of its own.
@@ -539,7 +540,70 @@ fn nest_outline(document: &mut InspectionDocumentV1) -> Result<(), AdapterFailur
     // Members without a listed timeline window still stay reachable.
     rows.append(&mut members);
     document.outline = rows;
-    Ok(())
+    trail_pages(document)
+}
+
+/// Crumbs a trail holds at most: the partition tree's grouping row, its
+/// partition, file group and slice, and the page itself.
+const MAX_TRAIL: usize = 5;
+/// The trails' storage: for every page, at most [`MAX_TRAIL`] crumbs with
+/// their labels and icons, and the walk's own path.
+pub(super) const TRAIL_WORKING_QUOTE: usize = prisena_model::document::MAX_DOCUMENT_PAGES
+    * MAX_TRAIL
+    * (size_of::<Breadcrumb>() + MAX_LABEL_BYTES + 32)
+    + MAX_TRAIL * size_of::<(&str, Option<&str>)>();
+
+/// Gives every page the Outline lists a trail of the rows above it and its
+/// own title (D22), so its crumbs read the Outline that nests it. The
+/// landing page keeps none; a page two rows open takes its deepest trail.
+fn trail_pages(document: &mut InspectionDocumentV1) -> Result<(), AdapterFailure> {
+    fn walk<'o>(
+        nodes: &'o [OutlineNode],
+        path: &mut Vec<(&'o str, Option<&'o str>)>,
+        pages: &mut [Page],
+    ) -> Result<(), AdapterFailure> {
+        for node in nodes {
+            if let Some(index) = node
+                .page_id
+                .as_deref()
+                .and_then(|id| pages.iter().position(|page| page.id == id))
+                .filter(|&index| index > 0)
+            {
+                let page = &mut pages[index];
+                let mut trail = Vec::new();
+                trail
+                    .try_reserve_exact(path.len() + 1)
+                    .map_err(|_| quote_failure())?;
+                for (label, icon) in path.iter() {
+                    trail.push(Breadcrumb {
+                        label: (*label).to_owned(),
+                        icon: icon.map(str::to_owned),
+                    });
+                }
+                trail.push(Breadcrumb {
+                    label: page.title.clone(),
+                    icon: page.icon.clone(),
+                });
+                page.breadcrumbs = trail;
+            }
+            if !node.children.is_empty() {
+                if path.len() + 1 >= MAX_TRAIL {
+                    return Err(quote_failure());
+                }
+                path.push((node.label.as_str(), node.icon.as_deref()));
+                walk(&node.children, path, pages)?;
+                path.pop();
+            }
+        }
+        Ok(())
+    }
+    let outline = std::mem::take(&mut document.outline);
+    let mut path = Vec::new();
+    path.try_reserve_exact(MAX_TRAIL)
+        .map_err(|_| quote_failure())?;
+    let walked = walk(&outline, &mut path, &mut document.pages);
+    document.outline = outline;
+    walked
 }
 
 /// The landing page's picture: each held base file's observed bytes,

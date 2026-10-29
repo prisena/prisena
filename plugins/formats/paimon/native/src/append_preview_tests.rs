@@ -5,6 +5,10 @@
 //! P/W or claimed durable receiver credit. The production helper returns only
 //! the actual receiver's AdapterPayload, and never exposes this test buffer.
 use super::*;
+
+/// The longest data file name a page title keeps whole.
+static LONGEST_NAME: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| "x".repeat(prisena_model::document::MAX_LABEL_BYTES));
 use datafusion::arrow::array::{Int32Array, StringArray};
 use datafusion::arrow::datatypes::{Field, Schema};
 use datafusion::execution::{
@@ -705,7 +709,7 @@ fn compiled_worst_preview_geometry_requested_layout_fits_the_ordinary_policy() {
         targets: (0..FILES as u32)
             .map(|n| DocumentRowsAnnotationTarget {
                 value: u64::from(u32::MAX - n),
-                page: document::file_page((u32::MAX - n) as usize),
+                page: document::file_page(&LONGEST_NAME, (u32::MAX - n) as usize),
             })
             .collect(),
     }];
@@ -825,7 +829,10 @@ fn whole_table_rows_name_their_files_by_the_counts_the_scan_verifies() {
             .iter()
             .map(|target| (target.value, target.page.clone()))
             .collect::<Vec<_>>(),
-        [3, 5, 7].map(|entry| (entry as u64, document::file_page(entry)))
+        [3, 5, 7].map(|entry| (
+            entry as u64,
+            document::file_page("bucket-0/data-0.parquet", entry)
+        ))
     );
     // The encoding quoted before the source covers the settled window.
     assert!(completed.encoding_quote().unwrap().working_bytes() <= before);
@@ -907,9 +914,11 @@ fn one_files_rows_state_it_as_their_scope_and_name_it_on_every_row() {
 
 #[test]
 fn facts_and_a_data_file_page_fit_their_price() {
-    // The largest page a target names.
-    let (page, trace) =
-        super::super::append_test_alloc::capture(|| document::file_page(u32::MAX as usize));
+    // The largest page a target names: the longest name a title keeps.
+    let (page, trace) = super::super::append_test_alloc::capture(|| {
+        document::file_page(&LONGEST_NAME, u32::MAX as usize)
+    });
+    assert_eq!(page.title.len(), MAX_LABEL_BYTES);
     assert!(trace.requested <= document::FILE_PAGE_BYTES, "{trace:?}");
     drop(page);
     // Sixteen files at the largest entries, a 255-byte name and 100 rows.

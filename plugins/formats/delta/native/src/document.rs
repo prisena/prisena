@@ -10,8 +10,9 @@ use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Block, BlockProvenance, BlockTool, Breadcrumb, DetailPart, DocumentOverviewV1,
     InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
-    MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page,
-    PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value, ValueKind,
+    MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, MAX_LABEL_BYTES, MAX_TEXT_BYTES, OperationRef,
+    OutlineNode, Page, PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer,
+    Value, ValueKind,
 };
 use prisena_plugin_sdk::document_support::{open_caveats, source_title};
 use serde_json::{Value as Json, json};
@@ -230,6 +231,7 @@ fn link(d: PageDescriptor) -> Value {
     )
 }
 fn raw_descriptor(
+    i: &DeltaInspection,
     section: &str,
     offset: usize,
     file: Option<u32>,
@@ -238,7 +240,15 @@ fn raw_descriptor(
     let subject = match (section, file, version) {
         ("schema", _, _) => "Declared schemaString".to_owned(),
         ("log", _, Some(version)) => format!("JSON log Version {version}"),
-        ("stats", Some(file), _) => format!("File #{file} stats string"),
+        // The window's title adds its byte, which must still fit a label.
+        ("stats", Some(file), _) => {
+            let subject = format!("{} stats string", file_title(i, file));
+            if subject.len() + format!(" · byte {offset}").len() <= MAX_LABEL_BYTES {
+                subject
+            } else {
+                format!("File #{file} stats string")
+            }
+        }
         _ => "Source JSON".to_owned(),
     };
     let mut d = descriptor(
@@ -256,7 +266,7 @@ fn raw_descriptor(
     // A window sits under the page whose source it reads.
     let mut trail = match (section, file) {
         ("schema", _) => vec![Breadcrumb::with_icon("Schema", SCHEMA)],
-        ("stats", Some(file)) => file_trail(file),
+        ("stats", Some(file)) => file_trail(i, file),
         _ => vec![Breadcrumb::with_icon("History", HISTORY)],
     };
     trail.push(Breadcrumb::with_icon(d.title.clone(), FILE));
@@ -264,23 +274,53 @@ fn raw_descriptor(
     d.breadcrumbs = trail;
     d
 }
-fn file_descriptor(ordinal: u32) -> PageDescriptor {
+/// A name as a title, if a label holds it: nonempty, within the label bound
+/// and free of control characters.
+pub(super) fn named(name: &str) -> Option<&str> {
+    (!name.is_empty() && name.len() <= MAX_LABEL_BYTES && !name.chars().any(char::is_control))
+        .then_some(name)
+}
+/// A path's file name: its last component.
+pub(super) fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+/// An active data file's title (D22): its file name, or its ordinal when
+/// the name is no label. The Files listing, its Outline rows, the file's
+/// trails and a footer's way back all title it so.
+pub(super) fn file_title(i: &DeltaInspection, ordinal: u32) -> String {
+    i.active_files
+        .get(ordinal as usize)
+        .and_then(|file| named(file_name(&file.relative_path)))
+        .map_or_else(|| format!("File #{ordinal}"), str::to_owned)
+}
+/// A title of something the file holds, such as its declared values: the
+/// file's title and `suffix`, or its ordinal and `suffix` when the name
+/// leaves no room in a label.
+pub(super) fn suffixed(i: &DeltaInspection, ordinal: u32, suffix: &str) -> String {
+    let title = format!("{} {suffix}", file_title(i, ordinal));
+    if title.len() <= MAX_LABEL_BYTES {
+        title
+    } else {
+        format!("File #{ordinal} {suffix}")
+    }
+}
+fn file_descriptor(i: &DeltaInspection, ordinal: u32) -> PageDescriptor {
     let mut d = descriptor(
         format!("file-{ordinal}"),
-        format!("File #{ordinal}"),
+        file_title(i, ordinal),
         DATA_FILE,
         "files",
         json!({"file":ordinal}),
     );
     d.kind = Some("Data file".into());
-    d.breadcrumbs = file_trail(ordinal);
+    d.breadcrumbs = file_trail(i, ordinal);
     d
 }
 /// A data file's trail: the Files listing, then the file itself.
-fn file_trail(ordinal: u32) -> Vec<Breadcrumb> {
+fn file_trail(i: &DeltaInspection, ordinal: u32) -> Vec<Breadcrumb> {
     vec![
         Breadcrumb::with_icon("Files", DATA_FILE),
-        Breadcrumb::with_icon(format!("File #{ordinal}"), DATA_FILE),
+        Breadcrumb::with_icon(file_title(i, ordinal), DATA_FILE),
     ]
 }
 fn start(offset: u32, total: usize, subject: &'static str) -> Result<usize, AdapterFailure> {
@@ -394,7 +434,7 @@ fn file_sizes(i: &DeltaInspection) -> Block {
         |n, f| {
             let row = KeyValueRow::new(format!("File #{n}"), byte_cell(f.size))
                 .with_icon(DATA_FILE)
-                .with_link(LinkTarget::deferred(file_descriptor(n as u32)));
+                .with_link(LinkTarget::deferred(file_descriptor(i, n as u32)));
             match f.relative_path.rsplit('/').next() {
                 Some(name) if name.len() <= 128 => row.with_detail(name),
                 _ => row,
@@ -428,6 +468,7 @@ fn commit_actions(i: &DeltaInspection) -> Option<Block> {
                     DetailPart::text(" remove"),
                 ])
                 .with_link(LinkTarget::deferred(raw_descriptor(
+                    i,
                     "log",
                     0,
                     None,
@@ -458,10 +499,10 @@ fn latest_action(i: &DeltaInspection, metadata: bool) -> Option<u64> {
         .map(|c| c.version)
         .max()
 }
-fn add_log_action(page: &mut Page, version: Option<u64>) {
+fn add_log_action(i: &DeltaInspection, page: &mut Page, version: Option<u64>) {
     if let Some(version) = version {
         page.actions
-            .push(link(raw_descriptor("log", 0, None, Some(version))));
+            .push(link(raw_descriptor(i, "log", 0, None, Some(version))));
     }
 }
 
@@ -760,7 +801,7 @@ pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFa
         }],
     );
     p.actions
-        .push(link(raw_descriptor("schema", 0, None, None)));
+        .push(link(raw_descriptor(i, "schema", 0, None, None)));
     checkpoint::source_action(i, &mut p, true);
     Ok(p)
 }
@@ -774,7 +815,7 @@ pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterF
         .take(WINDOW)
         .map(|c| {
             vec![
-                link(raw_descriptor("log", 0, None, Some(c.version))),
+                link(raw_descriptor(i, "log", 0, None, Some(c.version))),
                 number_cell(c.version),
                 timestamp(c.timestamp),
                 c.operation
@@ -843,7 +884,7 @@ pub(super) fn files(
         .take(WINDOW)
         .map(|(n, f)| {
             vec![
-                link(file_descriptor(n as u32)),
+                link(file_descriptor(i, n as u32)),
                 cell(&f.relative_path),
                 f.added_version
                     .map_or_else(|| Value::absent("not established"), number_cell),
@@ -890,9 +931,9 @@ pub(super) fn file_outline(
     let nodes = (offset..end)
         .map(|n| OutlineNode {
             id: format!("file-{n}"),
-            label: format!("File #{n}"),
+            label: file_title(i, n as u32),
             icon: Some(DATA_FILE.into()),
-            deferred_page: Some(file_descriptor(n as u32)),
+            deferred_page: Some(file_descriptor(i, n as u32)),
             ..Default::default()
         })
         .collect();
@@ -923,7 +964,7 @@ pub(super) fn file(
                     f.added_version
                         .map_or_else(|| Value::absent("not established"), exact_integer),
                 ),
-                key("Action origin", checkpoint::origin(&f.origin)),
+                key("Action origin", checkpoint::origin(i, &f.origin)),
                 key(
                     "Base row ID",
                     f.base_row_id
@@ -976,7 +1017,7 @@ pub(super) fn file(
                 key(
                     "Stats string",
                     if f.stats_raw.is_some() {
-                        link(raw_descriptor("stats", 0, Some(ordinal), None))
+                        link(raw_descriptor(i, "stats", 0, Some(ordinal), None))
                     } else {
                         Value::absent("not declared")
                     },
@@ -1021,22 +1062,24 @@ pub(super) fn file(
     blocks.push(dv(f));
     let mut p = page(
         format!("file-{ordinal}"),
-        format!("File #{ordinal}"),
+        file_title(i, ordinal),
         DATA_FILE,
         blocks,
     );
     p.kind = Some("Data file".into());
-    p.breadcrumbs = file_trail(ordinal);
+    p.breadcrumbs = file_trail(i, ordinal);
     // A held file's footer is its first way on, as on the landing page.
     p.actions.extend(footer(ordinal as usize));
-    p.actions.push(checkpoint::origin(&f.origin));
-    p.actions.push(state::file_fields_link(ordinal));
+    p.actions.push(checkpoint::origin(i, &f.origin));
+    p.actions.push(state::file_fields_link(i, ordinal));
     if f.deletion_vector.is_some() {
-        p.actions
-            .push(link(value::descriptor(ValueRequest::FileDeletionVector {
+        p.actions.push(link(value::descriptor(
+            i,
+            ValueRequest::FileDeletionVector {
                 file: ordinal,
                 offset: 0,
-            })));
+            },
+        )));
     }
     draw_cards(&mut p, DATA_FILE);
     Ok(p)
@@ -1105,11 +1148,14 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
             let item =
                 value::metadata_entry(i, entry).ok_or_else(|| failure("delta-metadata-entry"))?;
             Ok(vec![
-                link(value::descriptor(ValueRequest::Metadata {
-                    entry: entry as u32,
-                    part: value::TextPart::Value,
-                    offset: 0,
-                })),
+                link(value::descriptor(
+                    i,
+                    ValueRequest::Metadata {
+                        entry: entry as u32,
+                        part: value::TextPart::Value,
+                        offset: 0,
+                    },
+                )),
                 cell(&item.section),
                 cell(&item.name),
                 Value::text(item.value.kind()),
@@ -1287,7 +1333,7 @@ pub(super) fn raw(
     } else {
         source_bytes::block(i, &source, "Exact retained UTF-8 bytes")?
     };
-    let d = raw_descriptor(section, start, file, version);
+    let d = raw_descriptor(i, section, start, file, version);
     let (kind, trail) = (d.kind, d.breadcrumbs);
     let mut p = page(
         d.id,
@@ -1319,11 +1365,11 @@ pub(super) fn raw(
     }
     if end < text.len() {
         p.actions
-            .push(link(raw_descriptor(section, end, file, version)));
+            .push(link(raw_descriptor(i, section, end, file, version)));
     }
     if let Some(previous) = previous {
         p.actions
-            .push(link(raw_descriptor(section, previous, file, version)));
+            .push(link(raw_descriptor(i, section, previous, file, version)));
     }
     Ok(p)
 }

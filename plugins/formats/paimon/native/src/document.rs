@@ -7,8 +7,8 @@ use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Block, BlockProvenance, BlockTool, Breadcrumb, DetailPart, DocumentOverviewV1,
     InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget, MAX_CODE_BYTES,
-    MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, OperationRef, OutlineNode, Page, PageDescriptor,
-    TableColumn, TypeLayer, Value, ValueKind, hex_of,
+    MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, MAX_LABEL_BYTES, OperationRef, OutlineNode, Page,
+    PageDescriptor, TableColumn, TypeLayer, Value, ValueKind, hex_of,
 };
 use prisena_paimon::json::{LogicalType, Schema};
 use prisena_paimon::manifest::{BinaryTableStats, FileKind, ManifestEntry};
@@ -147,12 +147,24 @@ fn section(section: Section) -> (&'static str, &'static str, &'static str) {
     }
 }
 /// The mark of the level a request reaches: a manifest's record names a
-/// data file, and every other level draws its section's mark.
-fn level_icon(request: &PageRequest) -> &'static str {
-    match (request.section, request.item, &request.field) {
-        (Section::Manifests, Some(_), None) => DATA_FILE,
+/// data file and a manifest list's record a manifest; every other level
+/// draws its section's mark.
+fn level_icon(i: &Inspection, request: &PageRequest) -> &'static str {
+    match (
+        request.section,
+        request.member,
+        request.item,
+        &request.field,
+    ) {
+        (Section::Manifests, Some(member), Some(_), None) if is_list(i, member) => MANIFEST,
+        (Section::Manifests, _, Some(_), None) => DATA_FILE,
         _ => section(request.section).2,
     }
+}
+/// Whether a Manifests member is a manifest list, whose records reference
+/// manifests rather than data files.
+fn is_list(i: &Inspection, member: u32) -> bool {
+    i.lists.iter().any(|list| list.member == member as usize)
 }
 fn request(section: Section) -> PageRequest {
     PageRequest {
@@ -184,23 +196,114 @@ fn identity(request: &PageRequest) -> String {
     }
     id
 }
-fn title(request: &PageRequest) -> String {
-    let (_, title, _) = section(request.section);
-    if request.field.is_some() {
-        return format!("{title} · complete field value");
-    }
-    match (request.member, request.item) {
-        (Some(member), Some(item)) => format!("{title} · member #{member} · item #{item}"),
-        (Some(member), None) => format!("{title} · member #{member}"),
-        (None, Some(item)) => format!("{title} · item #{item}"),
-        _ => title.into(),
+/// A page's title names its subject (D22): a data file, manifest, list or
+/// captured member by its file name, a schema by its id and a field by its
+/// name. A subject with no name a label holds takes its ordinal, and a
+/// declared value's page adds its field.
+fn title(i: &Inspection, request: &PageRequest) -> String {
+    let subject = subject(i, request)
+        .as_deref()
+        .and_then(named)
+        .map_or_else(|| ordinal(i, request), str::to_owned);
+    match &request.field {
+        // A long name leaves the field no room in a label: the ordinal then.
+        Some(field) => {
+            let titled = format!("{subject} · {field}");
+            if titled.len() <= MAX_LABEL_BYTES {
+                titled
+            } else {
+                format!("{} · {field}", ordinal(i, request))
+            }
+        }
+        None => subject,
     }
 }
+/// A name as a title, if a label holds it: nonempty, within the label
+/// bound and free of control characters.
+pub(super) fn named(name: &str) -> Option<&str> {
+    (!name.is_empty() && name.len() <= MAX_LABEL_BYTES && !name.chars().any(char::is_control))
+        .then_some(name)
+}
+/// A path's file name: its last component.
+pub(super) fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+/// The subject a request reaches, by its name; none for a section's own
+/// page or a member the inspection does not hold.
+fn subject<'i>(i: &'i Inspection, request: &PageRequest) -> Option<Cow<'i, str>> {
+    match (request.section, request.member, request.item) {
+        (Section::Schema, Some(member), None) => Some(Cow::Owned(format!(
+            "Schema {}",
+            schema_capture(i, member).ok()?.schema.id
+        ))),
+        (Section::Schema, Some(member), Some(item)) => Some(Cow::Borrowed(
+            &schema_capture(i, member)
+                .ok()?
+                .schema
+                .fields
+                .get(item as usize)?
+                .name,
+        )),
+        (Section::Files, None, Some(item)) => Some(Cow::Borrowed(file_name(
+            &i.entries.get(item as usize)?.file.file_name,
+        ))),
+        (Section::Manifests | Section::Index | Section::Raw, Some(member), None) => Some(
+            Cow::Borrowed(file_name(&i.members.get(member as usize)?.relative)),
+        ),
+        (Section::Manifests, Some(member), Some(item)) => {
+            let name = match i.lists.iter().find(|list| list.member == member as usize) {
+                Some(list) => &list.entries.get(item as usize)?.file_name,
+                None => {
+                    let capture = manifest_capture(i, member).ok()?;
+                    &manifest_records(i, capture)
+                        .ok()?
+                        .get(item as usize)?
+                        .file
+                        .file_name
+                }
+            };
+            Some(Cow::Borrowed(file_name(name)))
+        }
+        (Section::Index, Some(member), Some(item)) => Some(Cow::Borrowed(file_name(
+            &index_capture(i, member)
+                .ok()?
+                .entries
+                .get(item as usize)?
+                .file_name,
+        ))),
+        _ => None,
+    }
+}
+/// A subject's ordinal title, when it has no name a label holds; a
+/// section's own page keeps its section title.
+fn ordinal(i: &Inspection, request: &PageRequest) -> String {
+    let list = request.member.is_some_and(|member| is_list(i, member));
+    match (request.section, request.member, request.item) {
+        (Section::Schema, Some(member), None) => format!("Schema #{member}"),
+        (Section::Schema, _, Some(item)) => format!("Field #{item}"),
+        (Section::Files, _, Some(item)) => format!("Data file #{item}"),
+        (Section::Manifests, Some(member), None) if list => format!("Manifest list #{member}"),
+        (Section::Manifests, Some(member), None) => format!("Manifest #{member}"),
+        (Section::Manifests, _, Some(item)) if list => format!("List record #{item}"),
+        (Section::Manifests, _, Some(item)) => format!("Record #{item}"),
+        (Section::Index, Some(member), None) => format!("Index manifest #{member}"),
+        (Section::Index, _, Some(item)) => format!("Index record #{item}"),
+        (Section::Raw, Some(member), _) => format!("Member #{member}"),
+        (section, ..) => self::section(section).1.to_owned(),
+    }
+}
+/// A data file's page title: its name, or its ordinal when the name is no
+/// label. The Data files page, a row annotation and a footer's way back all
+/// title the page so.
+pub(super) fn file_title(path: &str, entry: usize) -> String {
+    named(file_name(path)).map_or_else(|| format!("Data file #{entry}"), str::to_owned)
+}
 /// What a page is about, its subject bar's eyebrow, by section and depth.
-fn page_kind(request: &PageRequest) -> &'static str {
+fn page_kind(i: &Inspection, request: &PageRequest) -> &'static str {
     if request.field.is_some() {
         return "Declared value";
     }
+    let list = request.member.is_some_and(|member| is_list(i, member));
     match (
         request.section,
         request.member.is_some(),
@@ -212,7 +315,9 @@ fn page_kind(request: &PageRequest) -> &'static str {
         (Section::Schema, true, true) => "Schema field",
         (Section::Snapshot, ..) => "Snapshot",
         (Section::Manifests, false, false) => "Manifests",
+        (Section::Manifests, true, false) if list => "Manifest list",
         (Section::Manifests, true, false) => "Manifest",
+        (Section::Manifests, _, true) if list => "Manifest list record",
         (Section::Manifests, _, true) => "Manifest record",
         (Section::Files, _, false) => "Data files",
         (Section::Files, _, true) => "Data file",
@@ -225,20 +330,23 @@ fn page_kind(request: &PageRequest) -> &'static str {
 }
 /// The page's trail, outermost first: its section, then each level the
 /// request descends through, ending with its own crumb.
-fn trail(request: &PageRequest) -> Vec<Breadcrumb> {
+fn trail(i: &Inspection, request: &PageRequest) -> Vec<Breadcrumb> {
     let (_, parent, icon) = section(request.section);
     let mut crumbs = vec![Breadcrumb::with_icon(parent, icon)];
     let mut level = self::request(request.section);
     if request.member.is_some() {
         level.member = request.member;
-        crumbs.push(Breadcrumb::with_icon(title(&level), icon));
+        crumbs.push(Breadcrumb::with_icon(title(i, &level), icon));
     }
     if request.item.is_some() {
         level.item = request.item;
-        crumbs.push(Breadcrumb::with_icon(title(&level), level_icon(&level)));
+        crumbs.push(Breadcrumb::with_icon(
+            title(i, &level),
+            level_icon(i, &level),
+        ));
     }
     if request.field.is_some() {
-        crumbs.push(Breadcrumb::with_icon(title(request), icon));
+        crumbs.push(Breadcrumb::with_icon(title(i, request), icon));
     }
     crumbs
 }
@@ -250,19 +358,19 @@ pub(super) fn file_request(entry: u32) -> PageRequest {
         ..Default::default()
     }
 }
-pub(super) fn descriptor(request: &PageRequest) -> PageDescriptor {
-    let icon = level_icon(request);
+pub(super) fn descriptor(i: &Inspection, request: &PageRequest) -> PageDescriptor {
+    let icon = level_icon(i, request);
     PageDescriptor {
         id: identity(request),
-        title: title(request),
+        title: title(i, request),
         icon: Some(icon.into()),
-        kind: Some(page_kind(request).into()),
-        breadcrumbs: trail(request),
+        kind: Some(page_kind(i, request).into()),
+        breadcrumbs: trail(i, request),
         load: operation(request),
     }
 }
-fn page(request: &PageRequest, blocks: Vec<Block>) -> Page {
-    let descriptor = descriptor(request);
+fn page(i: &Inspection, request: &PageRequest, blocks: Vec<Block>) -> Page {
+    let descriptor = descriptor(i, request);
     Page {
         id: descriptor.id,
         title: descriptor.title,
@@ -277,13 +385,26 @@ fn page(request: &PageRequest, blocks: Vec<Block>) -> Page {
     }
 }
 /// A data file's own page, as the Data files page links it by its manifest
-/// entry ordinal and a row annotation names it.
-pub(super) fn file_page(entry: usize) -> PageDescriptor {
-    descriptor(&PageRequest {
+/// entry ordinal and a row annotation names it: the same descriptor as
+/// [`descriptor`] makes from the inspection, given the file's path.
+pub(super) fn file_page(path: &str, entry: usize) -> PageDescriptor {
+    let request = PageRequest {
         section: Section::Files,
         item: u32::try_from(entry).ok(),
         ..Default::default()
-    })
+    };
+    let title = file_title(path, entry);
+    PageDescriptor {
+        id: identity(&request),
+        breadcrumbs: vec![
+            Breadcrumb::with_icon(section(Section::Files).1, DATA_FILE),
+            Breadcrumb::with_icon(title.clone(), DATA_FILE),
+        ],
+        title,
+        icon: Some(DATA_FILE.into()),
+        kind: Some("Data file".into()),
+        load: operation(&request),
+    }
 }
 /// The requests one [`file_page`] makes: its id and title, kind and icon, a
 /// trail of two crumbs and a request map of five keys. A test measures the
@@ -293,18 +414,18 @@ pub(super) const FILE_PAGE_BYTES: usize = 4096;
 fn file_rows(entry: u32) -> OperationRef {
     OperationRef::with_request("paimon.preview", json!({ "entry": entry }))
 }
-fn link(request: &PageRequest, label: impl Into<String>) -> Value {
-    let icon = level_icon(request);
+fn link(i: &Inspection, request: &PageRequest, label: impl Into<String>) -> Value {
+    let icon = level_icon(i, request);
     Value::icon_link(
         label,
         LinkTarget::DeferredPage {
-            page: Box::new(descriptor(request)),
+            page: Box::new(descriptor(i, request)),
         },
         icon,
     )
 }
-fn deferred(request: &PageRequest) -> Page {
-    let descriptor = descriptor(request);
+fn deferred(i: &Inspection, request: &PageRequest) -> Page {
+    let descriptor = descriptor(i, request);
     Page {
         id: descriptor.id,
         title: descriptor.title,
@@ -358,6 +479,7 @@ fn start(offset: u32, total: usize) -> Result<usize, AdapterFailure> {
     }
 }
 fn table(
+    i: &Inspection,
     title: &str,
     columns: Vec<TableColumn>,
     rows: Vec<Vec<Value>>,
@@ -379,7 +501,7 @@ fn table(
         more: (next < total).then(|| operation(&more)),
         previous: (offset > 0).then(|| operation(&previous)),
         tool: None,
-        icon: Some(level_icon(request).into()),
+        icon: Some(level_icon(i, request).into()),
         tone: None,
         provenance: Some(BlockProvenance::DecoderNative),
     }
@@ -436,6 +558,7 @@ fn json_bytes(value: &impl serde::Serialize) -> Result<Vec<u8>, AdapterFailure> 
 
 /// One source/decoded field window. Original bytes are never rewritten as JSON.
 fn code_window(
+    i: &Inspection,
     request: &PageRequest,
     original: &[u8],
     label: &str,
@@ -525,13 +648,13 @@ fn code_window(
         previous.raw_offset = previous_offset as u32;
         navigation.push(key(
             "Previous window",
-            link(&previous, format!("Byte {previous_offset}")),
+            link(i, &previous, format!("Byte {previous_offset}")),
         ));
     }
     if end < original.len() {
         let mut more = request.clone();
         more.raw_offset = end as u32;
-        navigation.push(key("Next window", link(&more, format!("Byte {end}"))));
+        navigation.push(key("Next window", link(i, &more, format!("Byte {end}"))));
     }
     if !navigation.is_empty() {
         blocks.push(facts(
@@ -541,7 +664,7 @@ fn code_window(
             BlockProvenance::DecoderNative,
         ));
     }
-    Ok(page(request, blocks))
+    Ok(page(i, request, blocks))
 }
 
 /// A page's picture (ADR-0177): one reading across its subject's parts, as
@@ -634,7 +757,7 @@ fn level_files(i: &Inspection) -> Block {
         );
     }
     let levels = levels.into_iter().collect::<Vec<_>>();
-    let files = descriptor(&request(Section::Files));
+    let files = descriptor(i, &request(Section::Files));
     let rows = bars(
         &levels,
         |_, (level, (count, declared))| {
@@ -710,7 +833,7 @@ fn manifest_counts(i: &Inspection) -> Option<Block> {
                 bar_count(records(entry.num_added_files, entry.num_deleted_files)),
             )
             .with_icon(MANIFEST)
-            .with_link(LinkTarget::deferred(descriptor(&target)));
+            .with_link(LinkTarget::deferred(descriptor(i, &target)));
             // The caption states both declarations only when each is exact.
             let exact = |count: i64| count.unsigned_abs() <= MAX_EXACT_INTEGER;
             if exact(entry.num_added_files) && exact(entry.num_deleted_files) {
@@ -767,7 +890,7 @@ pub(super) fn overview(
             Value::link(
                 snapshot.id.to_string(),
                 LinkTarget::DeferredPage {
-                    page: Box::new(descriptor(&request(Section::Snapshot))),
+                    page: Box::new(descriptor(i, &request(Section::Snapshot))),
                 },
             ),
         )
@@ -781,6 +904,7 @@ pub(super) fn overview(
     let mut fields = request(Section::Schema);
     fields.member = Some(i.schemas[0].member as u32);
     let mut result = page(
+        i,
         &r,
         vec![
             facts(
@@ -792,7 +916,7 @@ pub(super) fn overview(
                         Value::link(
                             active.len().to_string(),
                             LinkTarget::DeferredPage {
-                                page: Box::new(descriptor(&request(Section::Files))),
+                                page: Box::new(descriptor(i, &request(Section::Files))),
                             },
                         ),
                     )
@@ -815,7 +939,7 @@ pub(super) fn overview(
                         Value::link(
                             schema.fields.len().to_string(),
                             LinkTarget::DeferredPage {
-                                page: Box::new(descriptor(&fields)),
+                                page: Box::new(descriptor(i, &fields)),
                             },
                         ),
                     )
@@ -908,7 +1032,7 @@ pub(super) fn open(
         Section::Raw,
     ] {
         let r = request(section);
-        pages.push(deferred(&r));
+        pages.push(deferred(i, &r));
         let total = population(i, section);
         let lazy = !matches!(section, Section::Snapshot) && total > 0;
         let (_, label, icon) = self::section(section);
@@ -916,7 +1040,7 @@ pub(super) fn open(
             id: format!("{}-node", identity(&r)),
             label: label.into(),
             icon: Some(icon.into()),
-            deferred_page: Some(descriptor(&r)),
+            deferred_page: Some(descriptor(i, &r)),
             count: Some(total as u64),
             more: lazy.then(|| {
                 let mut next = r.clone();
@@ -969,34 +1093,20 @@ pub(super) fn outline(
         let mut child = request.clone();
         child.outline = false;
         child.offset = 0;
-        let label = match request.section {
-            Section::Schema => {
-                child.member = Some(i.schemas[ordinal].member as u32);
-                format!("Schema {}", i.schemas[ordinal].schema.id)
-            }
-            Section::Manifests => {
-                child.member = Some(i.manifests[ordinal].member as u32);
-                format!("{} manifest #{}", role(i.manifests[ordinal].role), ordinal)
-            }
-            Section::Files => {
-                child.item = Some(i.files.active_indices[ordinal] as u32);
-                format!("Active file #{ordinal}")
-            }
-            Section::Index => {
-                child.member = Some(i.indexes[ordinal].member as u32);
-                format!("Index manifest #{ordinal}")
-            }
-            Section::Raw => {
-                child.member = Some(ordinal as u32);
-                format!("Metadata member #{ordinal}")
-            }
+        match request.section {
+            Section::Schema => child.member = Some(i.schemas[ordinal].member as u32),
+            Section::Manifests => child.member = Some(i.manifests[ordinal].member as u32),
+            Section::Files => child.item = Some(i.files.active_indices[ordinal] as u32),
+            Section::Index => child.member = Some(i.indexes[ordinal].member as u32),
+            Section::Raw => child.member = Some(ordinal as u32),
             _ => return Err(failure("paimon-outline-section")),
-        };
+        }
+        // A row reads as the page it opens is titled (D22).
         nodes.push(OutlineNode {
             id: format!("{}-node", identity(&child)),
-            label,
-            icon: Some(level_icon(&child).into()),
-            deferred_page: Some(descriptor(&child)),
+            label: title(i, &child),
+            icon: Some(level_icon(i, &child).into()),
+            deferred_page: Some(descriptor(i, &child)),
             ..Default::default()
         });
     }
@@ -1023,7 +1133,7 @@ pub(super) fn project(
     if request.outline {
         return Err(failure("paimon-page-request"));
     }
-    let result = match request.section {
+    let mut result = match request.section {
         Section::Overview => {
             if request.member.is_some()
                 || request.item.is_some()
@@ -1042,6 +1152,22 @@ pub(super) fn project(
         Section::Index => index_page(i, request),
         Section::Raw => raw_page(i, request),
     }?;
+    // A page's cards draw its level's mark, not the placeholder (D22).
+    if request.section != Section::Overview {
+        let icon = level_icon(i, request);
+        for block in &mut result.blocks {
+            if let Block::KeyValues {
+                icon: Some(card), ..
+            }
+            | Block::Table {
+                icon: Some(card), ..
+            } = block
+                && card == CARD
+            {
+                *card = icon.into();
+            }
+        }
+    }
     result
         .validate()
         .map_err(|error| AdapterFailure::new("invalidDocument", error.code))?;
@@ -1057,17 +1183,18 @@ fn schema_capture(
         .find(|schema| schema.member == member as usize)
         .ok_or_else(|| failure("paimon-schema-member"))
 }
-fn field_table(request: &PageRequest, fields: &[(&str, &str)]) -> Block {
+fn field_table(i: &Inspection, request: &PageRequest, fields: &[(&str, &str)]) -> Block {
     let rows = fields
         .iter()
         .map(|(field, label)| {
             vec![
                 Value::text(*label),
-                link(&field_request(request, field), "Complete value"),
+                link(i, &field_request(request, field), "Complete value"),
             ]
         })
         .collect();
     table(
+        i,
         "Complete retained field values",
         vec![
             column("field", "Field", ValueKind::Text),
@@ -1096,17 +1223,19 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 let mut next = self::request(Section::Schema);
                 next.member = Some(captured.member as u32);
                 vec![
-                    link(&next, format!("Schema {}", captured.schema.id)),
+                    link(i, &next, format!("Schema {}", captured.schema.id)),
                     exact(captured.schema.id),
                     exact(i64::from(captured.schema.version)),
                     Value::count(captured.schema.fields.len() as u64),
-                    link(&raw_request(captured.member), "Captured JSON"),
+                    link(i, &raw_request(captured.member), "Captured JSON"),
                 ]
             })
             .collect();
         return Ok(page(
+            i,
             request,
             vec![table(
+                i,
                 "Captured schema declarations",
                 vec![
                     column("schema", "Schema", ValueKind::Link),
@@ -1134,7 +1263,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             ),
             "partitionKeys" => Cow::Owned(json_bytes(&schema.partition_keys)?),
             "primaryKeys" => Cow::Owned(json_bytes(&schema.primary_keys)?),
-            "options" => return schema_options(schema, request),
+            "options" => return schema_options(i, schema, request),
             "option" => {
                 let ordinal = request.item.ok_or_else(|| failure("paimon-option"))? as usize;
                 let (_, value) = schema
@@ -1166,6 +1295,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             _ => return Err(failure("paimon-schema-field-window")),
         };
         return code_window(
+            i,
             request,
             &value,
             "Decoded schema declaration value; captured source JSON is available separately",
@@ -1190,13 +1320,14 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             key("Type", type_value(&field.logical_type)).lead(),
             key(
                 "Complete type declaration",
-                link(&field_request(request, "fieldType"), "Declared JSON"),
+                link(i, &field_request(request, "fieldType"), "Declared JSON"),
             ),
         ];
         rows.push(key(
             "Description",
             if field.description.is_some() {
                 link(
+                    i,
                     &field_request(request, "fieldDescription"),
                     "Complete declared description",
                 )
@@ -1205,6 +1336,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             },
         ));
         let mut result = page(
+            i,
             request,
             vec![facts(
                 "Field declaration",
@@ -1213,9 +1345,11 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 BlockProvenance::DecoderNative,
             )],
         );
-        result
-            .actions
-            .push(link(&raw_request(capture.member), "Captured schema JSON"));
+        result.actions.push(link(
+            i,
+            &raw_request(capture.member),
+            "Captured schema JSON",
+        ));
         return Ok(result);
     }
     let begin = start(request.offset, schema.fields.len())?;
@@ -1230,7 +1364,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             detail.offset = 0;
             detail.item = Some(ordinal as u32);
             vec![
-                link(&detail, format!("Field #{ordinal}")),
+                link(i, &detail, format!("Field #{ordinal}")),
                 exact(i64::from(field.id)),
                 cell(&field.name),
                 type_value(&field.logical_type),
@@ -1241,6 +1375,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
     options.offset = 0;
     options.field = Some("options".into());
     let mut result = page(
+        i,
         request,
         vec![
             facts(
@@ -1261,6 +1396,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                 BlockProvenance::DecoderNative,
             ),
             table(
+                i,
                 "Field declarations",
                 vec![
                     column("field", "Field", ValueKind::Link),
@@ -1278,6 +1414,7 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                     key(
                         "Partition keys",
                         link(
+                            i,
                             &field_request(request, "partitionKeys"),
                             "Complete declared key order",
                         ),
@@ -1285,15 +1422,16 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
                     key(
                         "Primary keys",
                         link(
+                            i,
                             &field_request(request, "primaryKeys"),
                             "Complete declared key order",
                         ),
                     ),
-                    key("Options", link(&options, "Declared option values")),
+                    key("Options", link(i, &options, "Declared option values")),
                     key(
                         "Comment",
                         if schema.comment.is_some() {
-                            link(&field_request(request, "comment"), "Complete comment")
+                            link(i, &field_request(request, "comment"), "Complete comment")
                         } else {
                             Value::absent("not declared")
                         },
@@ -1304,12 +1442,18 @@ fn schema_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFai
             ),
         ],
     );
-    result
-        .actions
-        .push(link(&raw_request(capture.member), "Captured schema JSON"));
+    result.actions.push(link(
+        i,
+        &raw_request(capture.member),
+        "Captured schema JSON",
+    ));
     Ok(result)
 }
-fn schema_options(schema: &Schema, request: &PageRequest) -> Result<Page, AdapterFailure> {
+fn schema_options(
+    i: &Inspection,
+    schema: &Schema,
+    request: &PageRequest,
+) -> Result<Page, AdapterFailure> {
     if request.item.is_some() || request.raw_offset != 0 {
         return Err(failure("paimon-schema-options-window"));
     }
@@ -1328,13 +1472,15 @@ fn schema_options(schema: &Schema, request: &PageRequest) -> Result<Page, Adapte
             vec![
                 cell(name),
                 cell(value),
-                link(&detail, "Complete decoded value"),
+                link(i, &detail, "Complete decoded value"),
             ]
         })
         .collect();
     Ok(page(
+        i,
         request,
         vec![table(
+            i,
             "Declared schema options",
             vec![
                 column("option", "Option", ValueKind::Text),
@@ -1361,6 +1507,7 @@ fn snapshot_page(
             return Err(failure("paimon-no-snapshot"));
         }
         return Ok(page(
+            i,
             request,
             vec![facts(
                 "Snapshot selection",
@@ -1399,6 +1546,7 @@ fn snapshot_page(
             _ => return Err(failure("paimon-snapshot-field")),
         };
         return code_window(
+            i,
             request,
             &value,
             "Decoded Snapshot declaration value; original JSON is captured separately",
@@ -1497,6 +1645,7 @@ fn snapshot_page(
             .map_or_else(|| Value::absent("not declared"), cell),
     ));
     let mut result = page(
+        i,
         request,
         vec![
             facts(
@@ -1506,6 +1655,7 @@ fn snapshot_page(
                 BlockProvenance::DecoderNative,
             ),
             field_table(
+                i,
                 request,
                 &[
                     ("commitUser", "Commit user"),
@@ -1519,7 +1669,7 @@ fn snapshot_page(
     if let Some(member) = i.snapshot_member {
         result
             .actions
-            .push(link(&raw_request(member), "Captured Snapshot JSON"));
+            .push(link(i, &raw_request(member), "Captured Snapshot JSON"));
     }
     Ok(result)
 }
@@ -1565,9 +1715,14 @@ fn entry_columns() -> Vec<TableColumn> {
         column("maxSeq", "Max sequence", ValueKind::Number),
     ]
 }
-fn entry_row(entry: &ManifestEntry, detail: &PageRequest, ordinal: usize) -> Vec<Value> {
+fn entry_row(
+    i: &Inspection,
+    entry: &ManifestEntry,
+    detail: &PageRequest,
+    ordinal: usize,
+) -> Vec<Value> {
     vec![
-        link(detail, format!("Record #{ordinal}")),
+        link(i, detail, format!("Record #{ordinal}")),
         Value::text(kind(entry.kind)),
         cell(&entry.file.file_name),
         exact(entry.file.schema_id),
@@ -1612,10 +1767,10 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
                     ..Default::default()
                 };
                 vec![
-                    link(&detail, "Complete list record"),
+                    link(i, &detail, "Complete list record"),
                     target.as_ref().map_or_else(
                         || Value::absent("Referenced body not captured"),
-                        |target| link(target, "Manifest records"),
+                        |target| link(i, target, "Manifest records"),
                     ),
                     Value::text(role(list.role)),
                     cell(&entry.file_name),
@@ -1623,13 +1778,14 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
                     exact(entry.num_added_files),
                     exact(entry.num_deleted_files),
                     exact(entry.schema_id),
-                    link(&raw_request(list.member), "Captured manifest list"),
+                    link(i, &raw_request(list.member), "Captured manifest list"),
                 ]
             })
             .collect();
         let mut blocks = Vec::new();
         blocks.extend(manifest_counts(i));
         blocks.push(table(
+            i,
             "Manifest-list declarations",
             vec![
                 column("declaration", "Declaration", ValueKind::Link),
@@ -1646,7 +1802,7 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             total,
             request,
         ));
-        return Ok(page(request, blocks));
+        return Ok(page(i, request, blocks));
     };
     if let Some((ordinal, list)) = i
         .lists
@@ -1663,6 +1819,7 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             .get(item as usize)
             .ok_or_else(|| failure("paimon-manifest-item"))?;
         return entry_page(
+            i,
             entry,
             request,
             Some(capture.member),
@@ -1684,10 +1841,11 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             let mut detail = request.clone();
             detail.item = Some(ordinal as u32);
             detail.offset = 0;
-            entry_row(entry, &detail, ordinal)
+            entry_row(i, entry, &detail, ordinal)
         })
         .collect();
     let mut result = page(
+        i,
         request,
         vec![
             facts(
@@ -1701,6 +1859,7 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
                 BlockProvenance::DecoderNative,
             ),
             table(
+                i,
                 "Manifest records",
                 entry_columns(),
                 rows,
@@ -1709,9 +1868,11 @@ fn manifests_page(i: &Inspection, request: &PageRequest) -> Result<Page, Adapter
             ),
         ],
     );
-    result
-        .actions
-        .push(link(&raw_request(capture.member), "Captured original OCF"));
+    result.actions.push(link(
+        i,
+        &raw_request(capture.member),
+        "Captured original OCF",
+    ));
     Ok(result)
 }
 fn files_page(
@@ -1741,7 +1902,7 @@ fn files_page(
         let footer = footer(item as usize);
         // A held append file offers its own rows beside its footer.
         let rows = (file_rows && footer.is_some()).then(|| self::file_rows(item));
-        return entry_page(entry, request, member, false, footer, rows);
+        return entry_page(i, entry, request, member, false, footer, rows);
     }
     if request.field.is_some() || request.raw_offset != 0 {
         return Err(failure("paimon-files-window"));
@@ -1756,7 +1917,7 @@ fn files_page(
         let mut detail = request.clone();
         detail.offset = 0;
         detail.item = Some(ordinal as u32);
-        let mut row = entry_row(entry, &detail, ordinal);
+        let mut row = entry_row(i, entry, &detail, ordinal);
         // A held file opens its footer from the listing too (D21).
         row.push(footer(ordinal).unwrap_or_else(|| Value::absent("Not held by this Open")));
         rows.push(row);
@@ -1764,6 +1925,7 @@ fn files_page(
     let mut columns = entry_columns();
     columns.push(column("footer", "Footer", ValueKind::Link));
     Ok(page(
+        i,
         request,
         vec![
             facts(
@@ -1786,6 +1948,7 @@ fn files_page(
                 BlockProvenance::DecoderNative,
             ),
             table(
+                i,
                 "Active data-file declarations",
                 columns,
                 rows,
@@ -1848,6 +2011,7 @@ fn entry_field<'a>(entry: &'a ManifestEntry, field: &str) -> Result<Cow<'a, [u8]
 /// A manifest entry's declarations; `footer` links a held data file to its
 /// Parquet footer, and `rows` reads its own rows.
 fn entry_page(
+    i: &Inspection,
     entry: &ManifestEntry,
     request: &PageRequest,
     member: Option<usize>,
@@ -1861,6 +2025,7 @@ fn entry_page(
     if let Some(field) = request.field.as_deref() {
         let value = entry_field(entry, field)?;
         return code_window(
+            i,
             request,
             &value,
             "Complete decoded manifest field; opaque BinaryRow/index bytes are not decoded values",
@@ -1914,6 +2079,7 @@ fn entry_page(
         fields.push(("writeColsSequences", "Per-column sequence declarations"));
     }
     let mut result = page(
+        i,
         request,
         vec![
             facts(
@@ -1959,7 +2125,7 @@ fn entry_page(
                 false,
                 BlockProvenance::DecoderNative,
             ),
-            field_table(request, &fields),
+            field_table(i, request, &fields),
         ],
     );
     if let Some(rows) = rows {
@@ -1979,9 +2145,11 @@ fn entry_page(
         });
     }
     if let Some(member) = member {
-        result
-            .actions
-            .push(link(&raw_request(member), "Captured original manifest OCF"));
+        result.actions.push(link(
+            i,
+            &raw_request(member),
+            "Captured original manifest OCF",
+        ));
     }
     if let Some(footer) = footer {
         result.actions.push(footer);
@@ -2060,15 +2228,17 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                 let mut detail = self::request(Section::Index);
                 detail.member = Some(capture.member as u32);
                 vec![
-                    link(&detail, format!("Index manifest #{ordinal}")),
+                    link(i, &detail, format!("Index manifest #{ordinal}")),
                     Value::count(capture.entries.len() as u64),
-                    link(&raw_request(capture.member), "Captured OCF"),
+                    link(i, &raw_request(capture.member), "Captured OCF"),
                 ]
             })
             .collect();
         return Ok(page(
+            i,
             request,
             vec![table(
+                i,
                 "Captured index manifests",
                 vec![
                     column("index", "Index manifest", ValueKind::Link),
@@ -2098,7 +2268,7 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                 detail.offset = 0;
                 detail.item = Some(ordinal as u32);
                 vec![
-                    link(&detail, format!("Index record #{ordinal}")),
+                    link(i, &detail, format!("Index record #{ordinal}")),
                     Value::text(kind(entry.kind)),
                     cell(&entry.index_type),
                     cell(&entry.file_name),
@@ -2108,8 +2278,10 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
             })
             .collect();
         let mut result = page(
+            i,
             request,
             vec![table(
+                i,
                 "Index records",
                 vec![
                     column("entry", "Record", ValueKind::Link),
@@ -2125,6 +2297,7 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
             )],
         );
         result.actions.push(link(
+            i,
             &raw_request(capture.member),
             "Captured index manifest OCF",
         ));
@@ -2140,6 +2313,7 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
         }
         let value = index_fields(entry, field)?;
         return code_window(
+            i,
             request,
             &value,
             "Complete decoded index declaration field; binary values remain opaque",
@@ -2213,22 +2387,24 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
                     Value::absent("null range item"),
                     Value::absent("null range item"),
                 ],
+                // A range is a byte span of the index file (D22).
                 Some(range) => vec![
                     Value::count(ordinal as u64),
                     cell(&range.data_file_name),
-                    Value::number(range.offset),
-                    Value::number(range.length),
+                    declared_bytes(range.offset.into()),
+                    declared_bytes(range.length.into()),
                     optional(range.cardinality),
                 ],
             })
             .collect();
         blocks.push(table(
+            i,
             "Declared deletion-vector ranges",
             vec![
                 column("ordinal", "Slot", ValueKind::Number),
                 column("file", "Declared data file", ValueKind::Text),
-                column("offset", "Declared byte offset", ValueKind::Number),
-                column("length", "Declared bytes", ValueKind::Number),
+                column("offset", "Declared byte offset", ValueKind::Bytes),
+                column("length", "Declared bytes", ValueKind::Bytes),
                 column(
                     "cardinality",
                     "Declared deleted positions",
@@ -2242,9 +2418,10 @@ fn index_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFail
     } else if request.offset != 0 {
         return Err(failure("paimon-index-range-window"));
     }
-    blocks.push(field_table(request, &fields));
-    let mut result = page(request, blocks);
+    blocks.push(field_table(i, request, &fields));
+    let mut result = page(i, request, blocks);
     result.actions.push(link(
+        i,
         &raw_request(capture.member),
         "Captured original index manifest OCF",
     ));
@@ -2278,7 +2455,11 @@ fn raw_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailur
             .take(WINDOW)
             .map(|(ordinal, member)| {
                 vec![
-                    link(&raw_request(ordinal), format!("Metadata member #{ordinal}")),
+                    link(
+                        i,
+                        &raw_request(ordinal),
+                        format!("Metadata member #{ordinal}"),
+                    ),
                     cell(&member.relative),
                     Value::text(member_kind(&member.kind)),
                     Value::bytes(member.bytes.len() as u64),
@@ -2286,8 +2467,10 @@ fn raw_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailur
             })
             .collect();
         return Ok(page(
+            i,
             request,
             vec![table(
+                i,
                 "Original captured metadata members",
                 vec![
                     column("member", "Read", ValueKind::Link),
@@ -2309,6 +2492,7 @@ fn raw_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailur
         .get(member as usize)
         .ok_or_else(|| failure("paimon-raw-member"))?;
     let mut result = code_window(
+        i,
         request,
         &member.bytes,
         "Original captured metadata bytes",
@@ -2385,7 +2569,7 @@ fn list_capture_page(
                 detail.item = Some(item as u32);
                 detail.offset = 0;
                 vec![
-                    link(&detail, format!("List record #{item}")),
+                    link(i, &detail, format!("List record #{item}")),
                     cell(&entry.file_name),
                     declared_bytes(entry.file_size),
                     exact(entry.num_added_files),
@@ -2395,8 +2579,10 @@ fn list_capture_page(
             })
             .collect();
         return Ok(page(
+            i,
             request,
             vec![table(
+                i,
                 "Complete manifest-list declarations",
                 vec![
                     column("record", "Record", ValueKind::Link),
@@ -2432,6 +2618,7 @@ fn list_capture_page(
             _ => return Err(failure("paimon-list-field")),
         };
         return code_window(
+            i,
             request,
             &bytes,
             "Complete decoded manifest-list field; captured source is available separately",
@@ -2495,6 +2682,7 @@ fn list_capture_page(
         ),
     ];
     let mut result = page(
+        i,
         request,
         vec![
             facts(
@@ -2503,10 +2691,11 @@ fn list_capture_page(
                 false,
                 BlockProvenance::DecoderNative,
             ),
-            field_table(request, &fields),
+            field_table(i, request, &fields),
         ],
     );
     result.actions.push(link(
+        i,
         &raw_request(list.member),
         "Captured manifest-list OCF",
     ));
@@ -2522,7 +2711,7 @@ fn list_capture_page(
         };
         result
             .actions
-            .push(link(&detail, "Captured manifest records"));
+            .push(link(i, &detail, "Captured manifest records"));
     }
     Ok(result)
 }

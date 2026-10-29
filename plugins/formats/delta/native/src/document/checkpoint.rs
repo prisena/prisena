@@ -72,12 +72,12 @@ pub(super) fn base_link() -> Value {
         json!({}),
     ))
 }
-pub(super) fn origin(origin: &prisena_delta::DeltaActionOrigin) -> Value {
+pub(super) fn origin(i: &DeltaInspection, origin: &prisena_delta::DeltaActionOrigin) -> Value {
     match origin {
         prisena_delta::DeltaActionOrigin::Json { version, line } => Value::icon_link(
             format!("JSON Version {version} · line {line}"),
             LinkTarget::DeferredPage {
-                page: Box::new(raw_descriptor("log", 0, None, Some(*version))),
+                page: Box::new(raw_descriptor(i, "log", 0, None, Some(*version))),
             },
             FILE,
         ),
@@ -96,7 +96,7 @@ pub(super) fn origin(origin: &prisena_delta::DeltaActionOrigin) -> Value {
 }
 pub(super) fn source_action(i: &DeltaInspection, p: &mut Page, metadata: bool) {
     if let Some(version) = latest_action(i, metadata) {
-        add_log_action(p, Some(version));
+        add_log_action(i, p, Some(version));
     } else if i.recipe.base.is_some() {
         p.actions.push(base_link());
     }
@@ -262,6 +262,7 @@ fn detail(i: &DeltaInspection, ordinal: u32, offset: u32) -> Result<Page, Adapte
         .map(|(entry, field)| {
             vec![
                 link(super::value::descriptor(
+                    i,
                     super::value::ValueRequest::UnprojectedField {
                         member: ordinal,
                         entry: entry as u32,

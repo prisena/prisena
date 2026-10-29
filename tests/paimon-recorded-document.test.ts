@@ -185,7 +185,9 @@ test("a recorded Paimon schema types its fields and trails its pages", () => {
   const member = { functionId: "paimon.page", request: { section: "schema", offset: 0, member: 2, rawOffset: 0, outline: false } };
   const schema = decodeDocumentPage(recording.projection(member), "paimon-schema-member-2", overview.document);
   expect(schema.kind).toBe("Schema");
-  expect(schema.breadcrumbs.map((crumb) => crumb.label)).toEqual(["Schemas", "Schemas · member #2"]);
+  // A schema is titled by its id, in its trail too (D22).
+  expect(schema.title).toBe("Schema 0");
+  expect(schema.breadcrumbs.map((crumb) => crumb.label)).toEqual(["Schemas", "Schema 0"]);
   const fields = schema.blocks.find((block) => block.type === "table" && block.title === "Field declarations");
   if (fields?.type !== "table") throw new Error("A schema lists its field declarations");
   expect(fields.columns.map((column) => column.kind)).toEqual(["link", "number", "text", "type"]);
@@ -252,5 +254,22 @@ test("a held file opens its footer from the Data files listing, and the footer l
     expect(rows?.kind === "link" && rows.target.kind === "rows" ? rows.target.operation : null)
       .toEqual({ functionId: "paimon.preview", request: { entry: entry.load.request.item } });
     expect(target(back).id).toBe(own.id);
+  }
+});
+
+test("recorded Paimon pages are titled by their subject, and cards draw their level", () => {
+  // A data file's page is titled by its file's name, as the listing's link,
+  // its trail and the Preview's row annotation name it (D22).
+  const files = projected({ functionId: "paimon.page", request: { section: "files", offset: 0, rawOffset: 0, outline: false } });
+  for (const row of table(files).rows) {
+    const descriptor = target(row[0]);
+    const page = projected(descriptor.load);
+    expect(page.title).toMatch(/^data-.*\.parquet$/);
+    expect(descriptor.title).toBe(page.title);
+    expect(page.breadcrumbs.map((crumb) => crumb.label)).toEqual(["Data files", page.title]);
+    // No projected card keeps the placeholder mark.
+    for (const block of page.blocks) {
+      if (block.type === "keyValues" || block.type === "table") expect(block.icon).not.toBe("folder");
+    }
   }
 });

@@ -392,7 +392,7 @@ fn the_data_file_page_links_the_held_adds_beside_it() {
     assert_eq!(*label, "Declared Add");
     assert_eq!(
         (declared.id.as_str(), declared.title.as_str()),
-        ("file-3", "File #3")
+        ("file-3", NAME)
     );
     assert_eq!(declared.load.function_id, "delta.files");
     assert_eq!(declared.load.request, serde_json::json!({ "file": 3 }));

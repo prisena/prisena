@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Title table pages by what they show, and make their breadcrumbs full
+  trails (table-format alignment S7c, part two). Delta's file and tombstone
+  pages are titled by the file's name, transactions by their application
+  ID and domains by their name. Paimon's pages are titled by their data
+  file, manifest or member name, a schema by its id and a field by its name,
+  and its Outline rows read as those titles. Paimon's cards draw their
+  page's mark, manifest-list records read as such, and deletion-vector
+  ranges are byte spans. Hudi pages' breadcrumbs now trail the Outline rows
+  that nest them. A name too long or unreadable for a title falls back to
+  the page's ordinal.
+
 - Match held data files' footer pages to Parquet's (table-format alignment
   S7c, part one). Their page kinds now read as Parquet's do ("Row groups",
   "Row group", "Column chunk"), and each codec and encoding draws Parquet's

@@ -90,33 +90,43 @@ pub(crate) enum ValueRequest {
 }
 impl ValueRequest {
     /// The trail of the page whose value this window reads.
-    fn parent(&self) -> Vec<Breadcrumb> {
-        let entry_of = |listing: &str, noun: &str, entry: u32, icon: &str| {
+    fn parent(&self, i: &DeltaInspection) -> Vec<Breadcrumb> {
+        // Each entry crumb reads as the entry's page is titled (D22).
+        let entry_of = |listing: &str, title: String, icon: &str| {
             vec![
                 Breadcrumb::with_icon(listing, icon),
-                Breadcrumb::with_icon(format!("{noun} #{entry}"), icon),
+                Breadcrumb::with_icon(title, icon),
             ]
         };
+        let state = |section, entry| super::state::entry_title(i, section, entry);
         match *self {
             Self::Metadata { .. } => vec![Breadcrumb::with_icon("Metadata", FILE)],
             Self::FilePartition { file, .. }
             | Self::FileTag { file, .. }
-            | Self::FileDeletionVector { file, .. } => super::file_trail(file),
+            | Self::FileDeletionVector { file, .. } => super::file_trail(i, file),
             Self::TombstonePartition { entry, .. }
             | Self::TombstoneTag { entry, .. }
             | Self::TombstoneStats { entry, .. }
-            | Self::TombstoneDeletionVector { entry, .. } => {
-                entry_of("Tombstones", "Tombstone", entry, TOMBSTONE)
-            }
-            Self::TransactionAppId { entry, .. } => {
-                entry_of("Transactions", "Transaction", entry, FILE)
-            }
-            Self::DomainConfiguration { entry, .. } => {
-                entry_of("Domain actions", "Domain", entry, FILE)
-            }
-            Self::UnprojectedField { member, .. } => {
-                entry_of("Checkpoint base", "Checkpoint member", member, FILE)
-            }
+            | Self::TombstoneDeletionVector { entry, .. } => entry_of(
+                "Tombstones",
+                state(super::state::StateSection::Tombstones, entry),
+                TOMBSTONE,
+            ),
+            Self::TransactionAppId { entry, .. } => entry_of(
+                "Transactions",
+                state(super::state::StateSection::Transactions, entry),
+                FILE,
+            ),
+            Self::DomainConfiguration { entry, .. } => entry_of(
+                "Domain actions",
+                state(super::state::StateSection::Domains, entry),
+                FILE,
+            ),
+            Self::UnprojectedField { member, .. } => entry_of(
+                "Checkpoint base",
+                format!("Checkpoint member #{member}"),
+                FILE,
+            ),
         }
     }
     fn coordinates(&self) -> (String, String, u32) {
@@ -249,9 +259,9 @@ impl ValueRequest {
         Some(request)
     }
 }
-pub(super) fn descriptor(request: ValueRequest) -> PageDescriptor {
+pub(super) fn descriptor(i: &DeltaInspection, request: ValueRequest) -> PageDescriptor {
     let (id, title, offset) = request.coordinates();
-    let mut trail = request.parent();
+    let mut trail = request.parent(i);
     let mut d = super::descriptor(
         format!("value-{id}-{offset}"),
         format!("{title} · byte {offset}"),
@@ -404,7 +414,7 @@ pub(super) fn metadata_source(i: &DeltaInspection, origin: MetadataOrigin) -> Va
                 Value::absent("source action not retained")
             }
         },
-        |version| link(raw_descriptor("log", 0, None, Some(version))),
+        |version| link(raw_descriptor(i, "log", 0, None, Some(version))),
     )
 }
 fn map_text<'a>(
@@ -714,7 +724,7 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
     };
     let start = offset as usize;
     let end = start + window.len();
-    let mut d = descriptor(request.clone());
+    let mut d = descriptor(i, request.clone());
     let (kind, trail) = (d.kind.take(), std::mem::take(&mut d.breadcrumbs));
     let mut p = page(
         d.id,
@@ -745,21 +755,21 @@ pub(crate) fn value(i: &DeltaInspection, request: ValueRequest) -> Result<Page, 
     );
     if end < total {
         p.actions
-            .push(link(descriptor(request.with_offset(end as u32))));
+            .push(link(descriptor(i, request.with_offset(end as u32))));
     }
     if let Some(previous) = previous {
         p.actions
-            .push(link(descriptor(request.with_offset(previous as u32))));
+            .push(link(descriptor(i, request.with_offset(previous as u32))));
     }
     if let Some(origin) = origin {
-        p.actions.push(checkpoint::origin(origin));
+        p.actions.push(checkpoint::origin(i, origin));
     } else if let Some(origin) = metadata_origin {
         p.actions.push(metadata_source(i, origin));
     } else if let Some(member) = member_origin {
         p.actions.push(link(checkpoint::descriptor(member)));
     }
     if let Some(other) = request.other_part() {
-        p.actions.push(link(descriptor(other)));
+        p.actions.push(link(descriptor(i, other)));
     }
     p.kind = kind;
     p.breadcrumbs = trail;
