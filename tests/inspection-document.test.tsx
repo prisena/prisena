@@ -1471,10 +1471,12 @@ function navigate(state: InspectorWorkspaceState, route: InspectionRoute): Inspe
 describe("a document plugin in the Workbench's generic projections", () => {
   test("seeds the generic Query draft and completes the document's column names", () => {
     const state = openedState();
-    expect(state.sessions[SESSION_ID]?.queryDraft).toBe("SELECT * FROM data LIMIT 100");
+    // The generic draft lists the top-level columns Open stated (D23).
+    const draft = 'SELECT\n  "id",\n  "name",\n  "note"\nFROM data';
+    expect(state.sessions[SESSION_ID]?.queryDraft).toBe(draft);
     const query = documentModule.query;
     if (!query) throw new Error("The CSV plugin declares Query");
-    expect(query.defaultQuery(csvOverview)).toBe("SELECT * FROM data LIMIT 100");
+    expect(query.defaultQuery(csvOverview)).toBe(draft);
     const session = binding(state);
     expect(query.queryCompletionFields(session.document)).toEqual(["id", "name", "note"]);
     const window = recordedRowsWindow();

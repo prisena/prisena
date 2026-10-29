@@ -833,9 +833,29 @@ fn decoded_binary_and_text_windows_are_native_without_changing_value_or_route() 
 fn rows_action_follows_explicit_admission_projection_and_preserves_unmeasured_open() {
     let i = inspection();
     let overview = overview_value();
-    let available = super::overview(&i, &overview, Ok(()));
+    let columns = prisena_plugin_sdk::document_support::columns_hint([
+        ("id", ValueKind::Number),
+        ("value", ValueKind::Text),
+    ])
+    .unwrap();
+    let available = super::overview(&i, &overview, Ok(&columns));
+    // The Rows block names the columns Preview reads (D23).
     assert!(available.blocks.iter().any(|block| matches!(block,
-        Block::Rows { operation, .. } if operation.function_id == "paimon.preview")));
+        Block::Rows { operation, columns_hint: Some(hint), .. }
+            if operation.function_id == "paimon.preview" && *hint == columns)));
+    // A Preview whose columns could not be named hints none.
+    assert!(
+        super::overview(&i, &overview, Ok(&[]))
+            .blocks
+            .iter()
+            .any(|block| matches!(
+                block,
+                Block::Rows {
+                    columns_hint: None,
+                    ..
+                }
+            ))
+    );
     let withheld = Withheld::Rows("table options");
     let unavailable = super::overview(&i, &overview, Err(withheld));
     assert!(
@@ -866,7 +886,7 @@ fn rows_action_follows_explicit_admission_projection_and_preserves_unmeasured_op
     // The Snapshot page counts no logical rows (D2) and says where they are
     // read, or why they are not.
     for (preview, expected) in [
-        (Ok(()), "Not counted; Preview reads them"),
+        (Ok(&columns[..]), "Not counted; Preview reads them"),
         (
             Err(withheld),
             "Not supported for this table (table options)",
@@ -1141,4 +1161,75 @@ fn projected_cards_draw_their_level_and_deletion_vector_ranges_are_bytes() {
         [ValueKind::Bytes, ValueKind::Bytes]
     );
     assert_eq!(rows[0][2..4], [Value::bytes(1), Value::bytes(24)]);
+}
+
+#[test]
+fn the_landing_states_the_declared_table_in_the_properties_tool() {
+    fn declared(page: &Page) -> Vec<(String, Value)> {
+        page.blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::KeyValues {
+                    title: Some(title),
+                    rows,
+                    tool: Some(BlockTool::Properties),
+                    ..
+                } if title == "Declared table" => Some(
+                    rows.iter()
+                        .map(|row| (row.label.clone(), row.value.clone()))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .expect("the landing's declared table card")
+    }
+    // An append table: its kind, partitioning and storage options; no keys
+    // or merge engine, which only a primary-key table has (D24).
+    let mut i = inspection();
+    let page = super::overview(&i, &overview_value(), Err(Withheld::Rows("fixture")));
+    page.validate().unwrap();
+    assert_eq!(
+        declared(&page),
+        [
+            ("Table kind".to_owned(), Value::text("Append")),
+            (
+                "Partition keys".to_owned(),
+                Value::absent("not partitioned")
+            ),
+            ("Bucket".to_owned(), Value::absent("not declared")),
+            ("File format".to_owned(), Value::absent("not declared")),
+            ("Deletion vectors".to_owned(), Value::absent("not declared")),
+        ]
+    );
+    // A primary-key table states its keys in declared order and each declared
+    // option as written.
+    let schema = &mut i.schemas[0].schema;
+    schema.primary_keys = vec!["id".into(), "dt".into()];
+    schema.partition_keys = vec!["dt".into()];
+    for (name, value) in [
+        ("bucket", "4"),
+        ("file.format", "parquet"),
+        ("merge-engine", "partial-update"),
+        ("deletion-vectors.enabled", "true"),
+    ] {
+        schema.options.insert(name.into(), value.into());
+    }
+    let page = super::overview(&i, &overview_value(), Err(Withheld::Rows("fixture")));
+    page.validate().unwrap();
+    assert_eq!(
+        declared(&page),
+        [
+            ("Table kind".to_owned(), Value::text("Primary key")),
+            ("Primary keys".to_owned(), Value::text("id, dt")),
+            ("Partition keys".to_owned(), Value::text("dt")),
+            ("Bucket".to_owned(), Value::text("4")),
+            ("File format".to_owned(), Value::text("parquet")),
+            ("Merge engine".to_owned(), Value::text("partial-update")),
+            ("Deletion vectors".to_owned(), Value::text("true")),
+        ]
+    );
+    // The card draws the table's mark, as the landing's cards do.
+    assert!(page.blocks.iter().any(|block| matches!(block,
+        Block::KeyValues { title: Some(title), icon: Some(icon), .. }
+            if title == "Declared table" && icon == TARGET)));
 }

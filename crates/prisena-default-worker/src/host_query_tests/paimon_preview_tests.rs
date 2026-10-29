@@ -143,7 +143,11 @@ fn claimed_preview(
     session: &str,
     offset: u64,
     limit: u64,
-) -> (JsonValue, Vec<Vec<JsonValue>>) {
+) -> (
+    JsonValue,
+    Vec<Vec<JsonValue>>,
+    Vec<(String, prisena_model::document::ValueKind)>,
+) {
     wait_payload_zero(hosted);
     let job = submit(hosted, session, offset, limit);
     let terminal = hosted.wait_terminal(&job);
@@ -160,6 +164,19 @@ fn claimed_preview(
     let (header, schema, batches) = decode_frame(&result.private_result);
     assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
     assert_eq!(schema.fields().len(), 2);
+    // Each read column as a Rows hint states it.
+    let columns = schema
+        .fields()
+        .iter()
+        .map(|field| {
+            (
+                field.name().clone(),
+                prisena_plugin_sdk::document_support::hint_kind(
+                    prisena_model::DataTypeFamily::of_arrow(field.data_type()),
+                ),
+            )
+        })
+        .collect();
     assert_eq!(
         header["retainedRows"],
         batches.iter().map(RecordBatch::num_rows).sum::<usize>()
@@ -175,7 +192,7 @@ fn claimed_preview(
         hosted.workbench.ownership_snapshot().fetched_result_bytes,
         0
     );
-    (header, actual)
+    (header, actual, columns)
 }
 fn release(hosted: &HostedPlugin, source: &Source, session: &str) {
     let references = hosted
@@ -286,8 +303,25 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
         let source = Source::new(table);
         let entered = Entered::new();
         let (hosted, ledger) = hosted_preview(&entered, None);
-        let (session, _) = open(&hosted, &source, "preview-standard").unwrap();
-        let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
+        let (session, opened) = open(&hosted, &source, "preview-standard").unwrap();
+        let (header, actual, columns) =
+            claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
+        // The landing page's Rows block named these very columns before the
+        // read, each of the kind Preview reads it as (D23).
+        let hint = opened.document.pages[0]
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                prisena_model::document::Block::Rows { columns_hint, .. } => columns_hint.as_ref(),
+                _ => None,
+            })
+            .expect("the landing Rows block hints its columns");
+        assert_eq!(
+            hint.iter()
+                .map(|column| (column.id.clone(), column.kind))
+                .collect::<Vec<_>>(),
+            columns
+        );
         assert_eq!(header["total"], 4);
         assert_eq!(canonical(actual), canonical(want(literal)));
         assert_eq!(
@@ -316,7 +350,7 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
             figure(&projected(&hosted, &session, json!({})), "Snapshot"),
             snapshot.to_string()
         );
-        let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
+        let (header, actual, _) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
         assert_eq!(header["total"], 0);
         assert!(actual.is_empty());
         assert_eq!(eofs.files.load(Ordering::SeqCst), files);
@@ -338,7 +372,7 @@ fn private_preview_current_jobs_share_append_mor_dv_and_typed_measured_empty_sem
             value(&projected(&hosted, &session, json!({})), "Snapshot"),
             Value::Absent { .. }
         ));
-        let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
+        let (header, actual, _) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
         assert_eq!(header["total"], 0);
         assert!(actual.is_empty());
         release(&hosted, &source, &session);
@@ -426,7 +460,8 @@ fn private_preview_window_and_beyond_eof_still_read_all_pk_files_then_unrepresen
             eofs.rows.load(Ordering::SeqCst),
         );
         let files_before = eofs.per_file.each_ref().map(|n| n.load(Ordering::SeqCst));
-        let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, offset, limit);
+        let (header, actual, _) =
+            claimed_preview(&hosted, &ledger, &entered, &session, offset, limit);
         assert_eq!(header["total"], 4);
         assert_eq!(header["offset"], offset.min(4));
         assert_eq!(actual, want(&literal));
@@ -523,7 +558,7 @@ fn private_preview_partial_cancel_discards_then_same_worker_recovers_and_release
     entered.retired();
     zero(&ledger);
     wait_payload_zero(&hosted);
-    let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
+    let (header, actual, _) = claimed_preview(&hosted, &ledger, &entered, &session, 0, 100);
     assert_eq!(header["total"], 4);
     assert_eq!(
         canonical(actual),
@@ -565,7 +600,7 @@ fn private_preview_late_required_change_never_mints_rows_and_fresh_open_recovers
     release(&hosted, &source, &session);
     let healthy = Source::new("pk_mor");
     let (next, _) = open(&hosted, &healthy, "preview-late-recovery").unwrap();
-    let (header, actual) = claimed_preview(&hosted, &ledger, &entered, &next, 0, 100);
+    let (header, actual, _) = claimed_preview(&hosted, &ledger, &entered, &next, 0, 100);
     assert_eq!(header["total"], 4);
     assert_eq!(
         canonical(actual),

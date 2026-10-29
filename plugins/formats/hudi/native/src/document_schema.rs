@@ -14,6 +14,7 @@ use prisena_hudi::{
     cow_selection::{SchemaSource, TextRange},
 };
 use prisena_json::{self as json, JsonError, JsonLimits, Kind};
+use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     MAX_DOCUMENT_PAGES, MAX_OUTLINE_NODES, TreeTableExpansion, TreeTableRow,
 };
@@ -328,24 +329,24 @@ fn primitive(kind: PureNodeKind) -> &'static str {
         PureNodeKind::Map => "map (implicit string keys)",
     }
 }
-/// A declared Avro type beside its Data Type family mark.
-fn type_value(kind: PureNodeKind) -> Value {
-    let family = match kind {
-        PureNodeKind::Boolean => prisena_model::DataTypeFamily::Boolean,
+/// A declared Avro type's Data Type family.
+fn family(kind: PureNodeKind) -> DataTypeFamily {
+    match kind {
+        PureNodeKind::Boolean => DataTypeFamily::Boolean,
         PureNodeKind::Int
         | PureNodeKind::Long
         | PureNodeKind::Float
         | PureNodeKind::Double
-        | PureNodeKind::Decimal10_5 => prisena_model::DataTypeFamily::Number,
-        PureNodeKind::Bytes => prisena_model::DataTypeFamily::Binary,
-        PureNodeKind::String => prisena_model::DataTypeFamily::Text,
-        PureNodeKind::Date | PureNodeKind::TimestampMicros => {
-            prisena_model::DataTypeFamily::Temporal
-        }
-        PureNodeKind::Record | PureNodeKind::Array | PureNodeKind::Map => {
-            prisena_model::DataTypeFamily::Nested
-        }
-    };
+        | PureNodeKind::Decimal10_5 => DataTypeFamily::Number,
+        PureNodeKind::Bytes => DataTypeFamily::Binary,
+        PureNodeKind::String => DataTypeFamily::Text,
+        PureNodeKind::Date | PureNodeKind::TimestampMicros => DataTypeFamily::Temporal,
+        PureNodeKind::Record | PureNodeKind::Array | PureNodeKind::Map => DataTypeFamily::Nested,
+    }
+}
+/// A declared Avro type beside its Data Type family mark.
+fn type_value(kind: PureNodeKind) -> Value {
+    let family = family(kind);
     Value::data_type(
         primitive(kind),
         family,
@@ -735,28 +736,29 @@ fn from_mor<C: FnMut() -> Result<(), AdapterFailure>>(
     }
 }
 
-/// What [`top_level_names`] requests: the same parse as the schema page and
-/// at most every field's name, owned.
+/// What [`top_level_fields`] requests: the same parse as the schema page and
+/// at most every field's name, owned, beside its family.
 pub(crate) fn names_working_quote() -> Result<u64, AdapterFailure> {
     let (source, arena) = parse_quote()?;
     let names = add(
-        slots::<String>(cow_schema::MAX_FIELDS)?,
+        slots::<(String, DataTypeFamily)>(cow_schema::MAX_FIELDS)?,
         cow_schema::MAX_NAME_BYTES,
     )?;
     u64::try_from(add(add(source, arena)?, names)?).map_err(|_| limited("schema-arithmetic"))
 }
 
-/// The declared schema's top-level field names, in declared order, for the
-/// Open's Query column hints (D15): the declaration the schema page reads,
-/// parsed again under [`names_working_quote`]. Empty when no schema is
-/// available or its root is not a record.
-pub(crate) fn top_level_names<'a>(
+/// The declared schema's top-level fields, in declared order, each name
+/// beside its type's family, for the Open's Query column hints (D15) and its
+/// Rows block's (D23): the declaration the schema page reads, parsed again
+/// under [`names_working_quote`]. Empty when no schema is available or its
+/// root is not a record.
+pub(crate) fn top_level_fields<'a>(
     cow: &CowScope,
     mor: Option<&FrozenMorCandidate>,
     timeline: &ActiveTimeline,
     mut payload: impl FnMut(TableMemberId) -> Result<&'a [u8], AdapterFailure>,
     mut check: impl FnMut() -> Result<(), AdapterFailure>,
-) -> Result<Vec<String>, AdapterFailure> {
+) -> Result<Vec<(String, DataTypeFamily)>, AdapterFailure> {
     let selected = choose(cow, mor, timeline, &mut check)?;
     let ordinal = match selected {
         Selected::Cow(span) => span.active_ordinal,
@@ -779,8 +781,8 @@ pub(crate) fn top_level_names<'a>(
         return Err(limited("schema-source-bytes"));
     }
     match selected {
-        Selected::Cow(span) => cow_names(bytes, span, &mut check),
-        _ => mor_names(
+        Selected::Cow(span) => cow_fields(bytes, span, &mut check),
+        _ => mor_fields(
             bytes,
             &mor.ok_or_else(|| mismatch("schema-mor-candidate"))?
                 .latest_completed,
@@ -788,12 +790,12 @@ pub(crate) fn top_level_names<'a>(
         ),
     }
 }
-/// A COW commit's declared top-level names, from its schema string token.
-fn cow_names(
+/// A COW commit's declared top-level fields, from its schema string token.
+fn cow_fields(
     bytes: &[u8],
     span: TextRange,
     check: &mut impl FnMut() -> Result<(), AdapterFailure>,
-) -> Result<Vec<String>, AdapterFailure> {
+) -> Result<Vec<(String, DataTypeFamily)>, AdapterFailure> {
     let encoded = bytes
         .get(span.start..span.end)
         .ok_or_else(|| mismatch("schema-source-span"))?;
@@ -808,16 +810,16 @@ fn cow_names(
         return Err(mismatch("schema-source-decoded-length"));
     }
     match inspect(text, check)? {
-        Interpretation::Available(schema) => field_names(&schema),
+        Interpretation::Available(schema) => fields(&schema),
         Interpretation::Unavailable { .. } => Ok(Vec::new()),
     }
 }
-/// A MOR commit's declared top-level names, from its decoded declarations.
-fn mor_names(
+/// A MOR commit's declared top-level fields, from its decoded declarations.
+fn mor_fields(
     bytes: &[u8],
     latest: &str,
     check: &mut impl FnMut() -> Result<(), AdapterFailure>,
-) -> Result<Vec<String>, AdapterFailure> {
+) -> Result<Vec<(String, DataTypeFamily)>, AdapterFailure> {
     let limits = declaration_limits();
     commit_mor::storage_quote::<AdapterFailure>(bytes.len(), &limits).map_err(commit_failure)?;
     let declared =
@@ -826,13 +828,13 @@ fn mor_names(
         return Ok(Vec::new());
     };
     match inspect(value, check)? {
-        Interpretation::Available(schema) => field_names(&schema),
+        Interpretation::Available(schema) => fields(&schema),
         Interpretation::Unavailable { .. } => Ok(Vec::new()),
     }
 }
 /// The root record's direct children in the pre-order arena: each field's
 /// subtree ends where its `next` begins.
-fn field_names(schema: &OwnedSchema) -> Result<Vec<String>, AdapterFailure> {
+fn fields(schema: &OwnedSchema) -> Result<Vec<(String, DataTypeFamily)>, AdapterFailure> {
     let nodes = schema.nodes();
     let Some(root) = nodes.first() else {
         return Ok(Vec::new());
@@ -854,7 +856,7 @@ fn field_names(schema: &OwnedSchema) -> Result<Vec<String>, AdapterFailure> {
     if fields > cow_schema::MAX_FIELDS {
         return Err(limited("schema-fields"));
     }
-    let mut names = reserve::<String>(fields)?;
+    let mut names = reserve::<(String, DataTypeFamily)>(fields)?;
     let mut n = 1;
     while n < end {
         let name = schema
@@ -865,7 +867,7 @@ fn field_names(schema: &OwnedSchema) -> Result<Vec<String>, AdapterFailure> {
             .try_reserve_exact(name.len())
             .map_err(|_| limited("schema-name-allocation"))?;
         owned.push_str(name);
-        names.push(owned);
+        names.push((owned, family(nodes[n].kind())));
         n = nodes[n].next();
     }
     Ok(names)

@@ -22,8 +22,9 @@ use prisena_hudi::{
     MAX_DECODED_BYTES, MAX_INPUT_BYTES, MAX_OCCURRENCES, PropertiesError, PropertiesInspection,
     PropertiesLimits, inspect_properties, properties_storage_quote,
 };
-use prisena_model::document::DocumentOverviewV1;
-use prisena_plugin_sdk::document_support::withheld_caveat;
+use prisena_model::DataTypeFamily;
+use prisena_model::document::{DocumentOverviewV1, TableColumn, ValueKind};
+use prisena_plugin_sdk::document_support::{columns_hint, hint_kind, withheld_caveat};
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
 use prisena_plugin_sdk::plugin_support::decode;
@@ -180,7 +181,8 @@ fn hints_failure() -> AdapterFailure {
 }
 
 /// What Open's Query hints request: the stated tables, the declared schema's
-/// parse and names, and the hint vector with the meta columns' copies.
+/// parse and names, the hint vector with the meta columns' copies, and the
+/// landing Rows block's hint of the same columns.
 fn query_hints_quote() -> Result<u64, AdapterFailure> {
     let meta = row_source::META
         .iter()
@@ -190,11 +192,29 @@ fn query_hints_quote() -> Result<u64, AdapterFailure> {
         .and_then(|tables| {
             let slots = (row_source::META.len() + prisena_hudi::cow_schema::MAX_FIELDS)
                 .checked_mul(size_of::<String>())?;
-            tables.checked_add(slots)?.checked_add(meta)
+            tables
+                .checked_add(slots)?
+                .checked_add(meta)?
+                .checked_add(rows_hint_quote()?)
         })
         .and_then(|bytes| u64::try_from(bytes).ok())
         .and_then(|bytes| bytes.checked_add(document::schema_names_working_quote().ok()?))
         .ok_or_else(hints_failure)
+}
+
+/// What the landing Rows block's hint requests: a slot for every stated
+/// column, and each name twice, as its id and its label (D23).
+fn rows_hint_quote() -> Option<usize> {
+    let meta = row_source::META
+        .iter()
+        .map(|name| name.len())
+        .sum::<usize>();
+    (row_source::META.len() + prisena_hudi::cow_schema::MAX_FIELDS)
+        .checked_mul(size_of::<TableColumn>())?
+        .checked_add(
+            meta.checked_add(prisena_hudi::cow_schema::MAX_NAME_BYTES)?
+                .checked_mul(2)?,
+        )
 }
 
 /// Whether `data` holds Hudi's meta columns: a MOR candidate, or
@@ -207,8 +227,22 @@ fn meta_stored(inspection: &PropertiesInspection, mor: bool) -> bool {
 }
 
 /// The stored meta columns, then each declared top-level name a column hint
-/// can carry, once each.
-fn query_columns(declared: Vec<String>) -> Result<Vec<String>, AdapterFailure> {
+/// can carry, once each; and the same columns as the landing Rows block's
+/// hint, kinds by their declared families (D23). There is no hint when a
+/// declared name was left out, since it would misstate the snapshot's rows.
+fn query_columns(
+    declared: Vec<(String, DataTypeFamily)>,
+) -> Result<(Vec<String>, Option<Vec<TableColumn>>), AdapterFailure> {
+    let hint = columns_hint(
+        row_source::META
+            .iter()
+            .map(|name| (*name, ValueKind::Text))
+            .chain(
+                declared
+                    .iter()
+                    .map(|(name, family)| (name.as_str(), hint_kind(*family))),
+            ),
+    );
     let mut columns = Vec::new();
     columns
         .try_reserve_exact(row_source::META.len() + declared.len())
@@ -216,7 +250,7 @@ fn query_columns(declared: Vec<String>) -> Result<Vec<String>, AdapterFailure> {
     for name in row_source::META {
         columns.push(name.to_owned());
     }
-    for name in declared {
+    for (name, _) in declared {
         if name.is_empty()
             || name.len() > prisena_model::document::MAX_LABEL_BYTES
             || name.chars().any(char::is_control)
@@ -226,7 +260,7 @@ fn query_columns(declared: Vec<String>) -> Result<Vec<String>, AdapterFailure> {
         }
         columns.push(name);
     }
-    Ok(columns)
+    Ok((columns, hint))
 }
 
 struct HudiSession {
@@ -900,7 +934,7 @@ impl HudiFunctions for HudiAdapter {
                 .query_tables
                 .extend(metadata_tables::describe_all());
             if meta_stored(&inspection, captured_sources.mor.is_some()) {
-                let declared = document::schema_top_level_names(
+                let declared = document::schema_top_level_fields(
                     &captured_sources.cow,
                     captured_sources.mor.as_ref(),
                     &timeline,
@@ -910,7 +944,9 @@ impl HudiFunctions for HudiAdapter {
                         context.authorize_read_attempt()
                     },
                 )?;
-                overview.query_columns = query_columns(declared)?;
+                let (columns, hint) = query_columns(declared)?;
+                overview.query_columns = columns;
+                document::hint_snapshot_rows(&mut document, hint);
             }
         }
         let private_result = result_payload(

@@ -1392,10 +1392,25 @@ fn ordinary_rows_document_additions_are_prior_paid_and_q_minus_one_keeps_origina
             .collect::<Vec<_>>(),
         ["files", "tombstones", "history"]
     );
-    assert!(
-        document.pages[0].blocks.iter().any(
-            |b| matches!(b,Block::Rows{operation,..}if operation.function_id=="delta.preview")
-        )
+    // The Rows block names the columns its read carries, as Parquet's does
+    // (D23): the table's top-level fields, kinds by their declared types.
+    let hint = document.pages[0]
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Rows {
+                operation,
+                columns_hint,
+                ..
+            } if operation.function_id == "delta.preview" => columns_hint.as_ref(),
+            _ => None,
+        })
+        .expect("the landing page's Rows block hints its columns");
+    assert_eq!(
+        hint.iter()
+            .map(|column| (column.id.as_str(), column.label.as_str(), column.kind))
+            .collect::<Vec<_>>(),
+        [("id", "id", ValueKind::Number)]
     );
     drop(document);
     drop(described);

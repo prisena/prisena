@@ -22,7 +22,7 @@ use prisena_format_worker_runtime::{
 };
 use prisena_model::document::{
     Breadcrumb, DocumentRowsAnnotation, DocumentRowsAnnotationTarget, MAX_LABEL_BYTES,
-    MAX_ROWS_WINDOW,
+    MAX_ROWS_WINDOW, TableColumn, ValueKind,
 };
 use prisena_plugin_paimon_wire::PaimonPreviewRequest;
 use prisena_plugin_sdk::adapter::{
@@ -316,6 +316,33 @@ pub(super) fn availability(
         }
     }
     Ok(())
+}
+/// The columns Preview reads, as its Rows block names them (D23): the bound
+/// columns in order, each of its scalar kind. Empty while Preview is
+/// withheld, or when a column's name could not name it.
+pub(super) fn columns_hint(
+    rows: &super::append_sources::RowAdmission,
+    inspection: &super::input::Inspection,
+) -> Vec<TableColumn> {
+    let Some(bindings) = rows.bindings() else {
+        return Vec::new();
+    };
+    if availability(rows, inspection).is_err() {
+        return Vec::new();
+    }
+    let fields = &inspection.schema().fields;
+    prisena_plugin_sdk::document_support::columns_hint(bindings.columns.iter().filter_map(
+        |column| {
+            let kind = match column.kind {
+                prisena_paimon::append::ScalarKind::Boolean => ValueKind::Boolean,
+                prisena_paimon::append::ScalarKind::Int
+                | prisena_paimon::append::ScalarKind::BigInt => ValueKind::Number,
+                prisena_paimon::append::ScalarKind::String => ValueKind::Text,
+            };
+            Some((fields.get(column.field_index)?.name.as_str(), kind))
+        },
+    ))
+    .unwrap_or_default()
 }
 /// Whether each held file's page offers its own rows: an append table whose
 /// Preview is admitted. A primary-key merge's rows stay whole-table.

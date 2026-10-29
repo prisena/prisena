@@ -86,16 +86,13 @@ fn exact_integer(value: u64) -> Value {
         Value::text(value.to_string())
     }
 }
-/// A declared Delta type beside its Data Type family mark, by its type root.
-fn type_value(declared: &str) -> Value {
-    let Value::Text { value, .. } = cell(declared) else {
-        return cell(declared);
-    };
-    let root = value
+/// A declared Delta type's Data Type family, by its type root.
+pub(super) fn type_family(declared: &str) -> DataTypeFamily {
+    let root = declared
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .next()
         .unwrap_or_default();
-    let family = match root {
+    match root {
         "byte" | "short" | "integer" | "long" | "float" | "double" | "decimal" => {
             DataTypeFamily::Number
         }
@@ -105,7 +102,14 @@ fn type_value(declared: &str) -> Value {
         "binary" => DataTypeFamily::Binary,
         "struct" | "array" | "map" => DataTypeFamily::Nested,
         _ => DataTypeFamily::Other,
+    }
+}
+/// A declared Delta type beside its Data Type family mark.
+fn type_value(declared: &str) -> Value {
+    let Value::Text { value, .. } = cell(declared) else {
+        return cell(declared);
     };
+    let family = type_family(&value);
     Value::data_type(value, family, TypeLayer::Logical)
 }
 fn timestamp(value: Option<i64>) -> Value {

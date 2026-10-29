@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defaultQueryForColumns, defaultQueryForOverview } from "../src/queryDraft";
 import { documentColumnHints } from "../src/formats/frontend/documentModel";
-import { DOCUMENT_DEFAULT_QUERY } from "../src/formats/frontend/documentPlugin";
+import { DOCUMENT_DEFAULT_QUERY, topLevelQueryColumns } from "../src/formats/frontend/documentPlugin";
 import { csvDocument, mockOverview, recordedOverview } from "./documentFixtures";
 
 describe("default Query draft", () => {
@@ -24,8 +24,18 @@ describe("default Query draft", () => {
     expect(defaultQueryForOverview(mockOverview)).not.toContain("*");
   });
 
-  test("a producer without Query defaults of its own gets the generic draft", () => {
+  test("a producer without Query defaults of its own drafts from the columns its Open states", () => {
     const csv = recordedOverview(csvDocument, "csvFile");
-    expect(defaultQueryForOverview(csv)).toBe(DOCUMENT_DEFAULT_QUERY);
+    expect(csv.queryColumns).toEqual(["id", "name", "note"]);
+    expect(defaultQueryForOverview(csv)).toBe(defaultQueryForColumns(["id", "name", "note"]));
+    // An Open that states none keeps the wildcard draft.
+    expect(defaultQueryForOverview({ ...csv, queryColumns: [] })).toBe(DOCUMENT_DEFAULT_QUERY);
+  });
+
+  test("the generic draft lists top-level columns, not the struct members Open lists after them", () => {
+    expect(topLevelQueryColumns([
+      "id", "address", "address.city", "address.geo", "address.geo.lat", "note", "a.b", "address2",
+    ])).toEqual(["id", "address", "note", "a.b", "address2"]);
+    expect(topLevelQueryColumns([])).toEqual([]);
   });
 });

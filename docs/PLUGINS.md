@@ -1706,6 +1706,14 @@ guard that returns the combined owner. Hudi's Open also states `data`'s
 column hints from its declared schema when the `_hoodie_` meta columns are
 stored: those five, then the declared top-level fields.
 
+A table plugin's landing Rows block names the columns its whole-table
+Preview reads, before the read, as Parquet's names its file's top-level
+columns: Delta's top-level fields, Paimon's bound columns and Hudi's stated
+`data` columns, each kind a number, a boolean or text by its declared type
+(`document_support::columns_hint`, `hint_kind`). A name that could not be a
+label, or that repeats, leaves the block with no hint rather than a misstated
+one. A file's or slice's Rows block, like a Parquet Row Group's, states none.
+
 Database producers opt into `queryTableLayout: "schemaQualified"`. The generated
 Query callback then returns `QueryBinding::Schemas(QueryCatalog)` through
 `DefaultFormatAdapter::query_binding`; the default hook wraps existing
@@ -2736,8 +2744,11 @@ Runs, Documents and Arrow tables, never a format's pages:
   pointed page, and the renderer lights its node for it, so the Quick Look
   (a Row Group's regions of the file's layout included) and the Outline
   light one page. Each surface clears only its own pointing.
-- Legacy Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
-  unless the frontend module writes its own, and completion offers the Open's
+- Legacy Query needs nothing: unless the frontend module writes its own
+  draft, the draft lists the top-level columns the Open's `queryColumns`
+  state, leaving out the struct members listed as `parent.member` after their
+  parent, as Parquet's draft lists its file's. An Open that states none starts
+  from `SELECT * FROM data LIMIT 100`. Completion offers the Open's
   `queryColumns`, the document's column hints and loaded windows' columns.
   The Open's `queryTables` are completed too, each table's columns after its
   name and a dot. Unqualified columns complete from the one Session table

@@ -488,7 +488,27 @@ fn inline_document_requested_storage_fits_its_source_derived_prior_quote() {
     }
     maximum.push(b'#');
     maximum.resize(MAX_INPUT_BYTES, b'x');
-    for bytes in [empty, control, maximum] {
+    // Every property the landing states, each at the text bound (D24).
+    let mut declared = Vec::new();
+    for key in [
+        "hoodie.table.name",
+        "hoodie.table.type",
+        "hoodie.table.version",
+        "hoodie.timeline.layout.version",
+        "hoodie.table.recordkey.fields",
+        "hoodie.table.partition.fields",
+        "hoodie.table.precombine.field",
+        "hoodie.table.base.file.format",
+    ] {
+        declared.extend_from_slice(
+            format!(
+                "{key}={}\n",
+                "v".repeat(prisena_model::document::MAX_TEXT_BYTES)
+            )
+            .as_bytes(),
+        );
+    }
+    for bytes in [empty, control, maximum, declared] {
         let inspection = inspect(&bytes);
         let overview = overview();
         let stats = inspection.stats();
@@ -521,7 +541,7 @@ fn inline_document_requested_storage_fits_its_source_derived_prior_quote() {
 
 #[test]
 fn actual_document_routes_subject_facts_to_properties_without_hiding_page_navigation() {
-    let mut bytes = b"hoodie.table.name=declared-name\n".to_vec();
+    let mut bytes = b"hoodie.table.name=declared-name\nhoodie.table.recordkey.fields=id\nhoodie.table.partition.fields=dt,region\nhoodie.table.base.file.format=PARQUET\n".to_vec();
     for ordinal in 0..32 {
         bytes.extend_from_slice(format!("key{ordinal}=value\n").as_bytes());
     }
@@ -576,11 +596,26 @@ fn actual_document_routes_subject_facts_to_properties_without_hiding_page_naviga
         row.label == "Declared table name"
             && matches!(&row.value, Value::Text { value, .. } if value == "declared-name")
     }));
-    assert!(
-        routed_overview
-            .iter()
-            .any(|row| row.label == "Selected source revision")
-    );
+    // What keys and stores the records, as declared, or that it is not (D24).
+    for (label, expected) in [
+        ("Declared record key fields", Value::text("id")),
+        ("Declared partition fields", Value::text("dt,region")),
+        (
+            "Declared precombine field",
+            Value::absent("not declared in captured properties"),
+        ),
+        ("Declared base file format", Value::text("PARQUET")),
+    ] {
+        assert!(
+            routed_overview
+                .iter()
+                .any(|row| row.label == label && row.value == expected),
+            "{label}"
+        );
+    }
+    // The Revision reads as a revision value, as the other formats' do (D24).
+    assert!(routed_overview.iter().any(|row| row.label == "Revision"
+        && matches!(&row.value, Value::Revision { value, .. } if *value == decoded.overview.source_revision)));
     assert!(
         routed_overview
             .iter()
@@ -658,4 +693,93 @@ fn actual_document_routes_subject_facts_to_properties_without_hiding_page_naviga
     }
     assert_eq!(central_targets, ["properties-0", "raw-0"]);
     assert!(paging_links >= 4);
+}
+
+#[test]
+fn the_snapshot_rows_hint_names_the_stated_columns_within_its_quote() {
+    use prisena_model::document::MAX_LABEL_BYTES;
+    use prisena_plugin_sdk::document_support::columns_hint_bytes;
+    let declared = vec![
+        ("id".to_owned(), DataTypeFamily::Number),
+        ("flag".to_owned(), DataTypeFamily::Boolean),
+        ("name".to_owned(), DataTypeFamily::Text),
+        ("at".to_owned(), DataTypeFamily::Temporal),
+    ];
+    let (columns, hint) = query_columns(declared).unwrap();
+    assert_eq!(columns.len(), 9);
+    // The meta columns are text; a declared column is a number or a boolean
+    // by its family, and text otherwise, as Parquet's hints are (D23).
+    let hint = hint.unwrap();
+    assert_eq!(
+        hint.iter().map(|column| &column.id).collect::<Vec<_>>(),
+        columns.iter().collect::<Vec<_>>()
+    );
+    assert!(
+        hint[..5]
+            .iter()
+            .all(|column| column.kind == ValueKind::Text)
+    );
+    assert_eq!(
+        hint[5..]
+            .iter()
+            .map(|column| column.kind)
+            .collect::<Vec<_>>(),
+        [
+            ValueKind::Number,
+            ValueKind::Boolean,
+            ValueKind::Text,
+            ValueKind::Text
+        ]
+    );
+    // A declared name the Query hints leave out leaves no Rows hint either.
+    for name in [String::new(), "a\nb".to_owned(), "id".to_owned()] {
+        let (columns, hint) = query_columns(vec![
+            ("id".to_owned(), DataTypeFamily::Number),
+            (name, DataTypeFamily::Text),
+        ])
+        .unwrap();
+        assert_eq!(columns.len(), 6);
+        assert!(hint.is_none());
+    }
+    let (_, hint) = query_columns(vec![(
+        "_hoodie_commit_time".to_owned(),
+        DataTypeFamily::Text,
+    )])
+    .unwrap();
+    assert!(hint.is_none());
+    // The widest declaration: every field, the names' whole byte bound.
+    let fields = prisena_hudi::cow_schema::MAX_FIELDS;
+    let length = prisena_hudi::cow_schema::MAX_NAME_BYTES / fields;
+    assert!(length <= MAX_LABEL_BYTES);
+    let widest = (0..fields)
+        .map(|n| {
+            let mut name = format!("c{n}_");
+            name.extend(std::iter::repeat_n('x', length - name.len()));
+            (name, DataTypeFamily::Number)
+        })
+        .collect::<Vec<_>>();
+    let quoted = rows_hint_quote().unwrap();
+    assert!(
+        columns_hint_bytes(
+            row_source::META
+                .iter()
+                .copied()
+                .chain(widest.iter().map(|(name, _)| name.as_str()))
+        )
+        .unwrap()
+            <= quoted
+    );
+    let ((columns, hint), peak, _) = test_alloc::measure(|| query_columns(widest).unwrap());
+    assert_eq!(hint.as_ref().map(Vec::len), Some(columns.len()));
+    // Its slots and meta copies, then the hint, within the Query hints' quote.
+    let slots = (row_source::META.len() + fields) * size_of::<String>()
+        + row_source::META
+            .iter()
+            .map(|name| name.len())
+            .sum::<usize>();
+    assert!(
+        peak <= slots + quoted,
+        "requested {peak} > {}",
+        slots + quoted
+    );
 }
