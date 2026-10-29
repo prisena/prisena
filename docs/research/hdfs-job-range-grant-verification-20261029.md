@@ -80,14 +80,25 @@ floor was not lowered.
 The additional Host/schema metadata compilation was interrupted by the disk
 guard after26 seconds; Cargo exit -15, wrapper99. Log SHA
 `c252cb21261afcad5ab1bd41a2be41584bb9757a7e8223ac3b61b7abd7ce1ab5`.
-It is incomplete, not a pass or a compiler-error diagnosis. Minimum observed free
+That historical attempt is incomplete, not a pass or a compiler-error diagnosis. Minimum observed free
 21,541,634,048 bytes triggered the unchanged20 GiB+64 MiB guard. No source fix or
 floor reduction followed. The separate eight Host/schema dependency-graph selections all pass; their log
 SHA is `8f2eb30850c6b1ba87fd0732a4a23e5f94055616e3fb1e7c846f34cb8c14fb8d`.
 Cargo.lock is byte-identical to the capsule base, retaining834 package identities
 and SHA `332310f547188e08aacda549a0307a7b33f37dba9b4874ff88eb8a48d7bd2d18`.
-Final source/format/diff checks are recorded before the staged commit. A full linked schema-export run and native
-bundle/workflow are separate gates, not inferred from generated-TS equality.
+After the owner explicitly requested cleanup of unused worktree targets, an
+idle Cargo target was removed under exclusive Cargo lock with no open files.
+Its worktree source/status/HEAD remained unchanged. About156 GiB of actual
+space was recovered; the original resource floor was preserved.
+
+The actual combined-source Host/schema production check then completed0, log
+`819c368811fdd28f33a4b9ed4b154417c53a6c2f9df1898d09910be69633e82d`.
+The full linked `bun run wire:check` also completed0:101 Rust schemas are current
+and both generated TypeScript outputs match. Log SHA
+`e1c8409db409ef2a42c7c242d95ce95d9f8f0fb837d6f04856ebd583fd0adb22`.
+Neither resumed process hit the disk guard. The earlier interrupted receipt is
+preserved and is not rewritten as a pass. Final source/format/diff checks are
+recorded separately. A rebuilt native bundle/workflow remains unverified.
 No provider tests/examples, authentication/runtime/network/Docker or stopped
 fault/replay/tamper/stress/sanitizer workload ran.
 
