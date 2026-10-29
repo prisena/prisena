@@ -582,19 +582,31 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         }
     }
 
-    /// During cleanup: at most `bytes` more, and (`drain`) no more than the
-    /// outstanding replies and control traffic need.
-    fn grant_cleanup_input(&self, bytes: u64, drain: bool) {
+    /// One cleanup step's hard bound: from `mark` (where the previous step,
+    /// or cleanup itself, began) the connection may move at most `bytes`
+    /// read and written together, the transport's automatic replies
+    /// included; past it the connection ends at once. The drain may read
+    /// only what outstanding replies and control traffic need.
+    fn bound_cleanup(&self, mark: Traffic, bytes: u64, drain: bool) {
         if let Some(connection) = &self.connection {
-            let read = connection.source_bytes();
-            let mut limit = read.saturating_add(bytes);
-            if drain {
-                limit = limit.min(
-                    read.saturating_add(self.outstanding_credit())
-                        .saturating_add(CONTROL_INPUT_BYTES),
-                );
-            }
-            connection.set_input_limit(limit);
+            connection.set_traffic_limit(mark.total().saturating_add(bytes));
+            let input = if drain {
+                connection
+                    .source_bytes()
+                    .saturating_add(self.outstanding_credit())
+                    .saturating_add(CONTROL_INPUT_BYTES)
+            } else {
+                u64::MAX
+            };
+            connection.set_input_limit(input);
+        }
+    }
+
+    /// No cleanup authority: nothing more may move; the connection ends at
+    /// the first byte either way.
+    fn freeze_traffic(&self, mark: Traffic) {
+        if let Some(connection) = &self.connection {
+            connection.set_traffic_limit(mark.total());
         }
     }
 
@@ -989,6 +1001,10 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     }
 
     fn deliver_listing(&mut self, reply: &Reply, evidence: ObservationEvidence) {
+        if self.failure.is_some() {
+            // The pass already ends: nothing more is decoded.
+            return;
+        }
         match reply.kind {
             wire::FXP_NAME => {
                 let max_name = self
@@ -996,36 +1012,60 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     .config
                     .max_name_bytes
                     .min(MAX_BROWSER_RAW_NAME_BYTES);
-                let mut entries = VecDeque::new();
+                // Which names become entries: a single bounded path component
+                // (RawName::new accepts exactly these); dots are skipped and
+                // the rest counted, never truncated or re-spelled.
+                let keep = |name: &[u8]| single_component(name) && name.len() <= max_name;
+                // First pass, allocating nothing: what this reply decodes to.
+                let mut count = 0usize;
+                let mut name_bytes = 0u64;
+                let measured =
+                    wire::visit_names(&reply.payload, &self.shared.config.protocol, |entry| {
+                        if keep(entry.filename) {
+                            count += 1;
+                            name_bytes += entry.filename.len() as u64;
+                        }
+                    });
+                if measured.is_err() {
+                    self.failure.get_or_insert(protocol_input());
+                    return;
+                }
+                // Everything held while it decodes: what the operation holds,
+                // this raw reply, its decoded entries and a full reply for
+                // every request still in flight. Refused before allocating.
+                let decoded = (size_of::<ReadyReply>() + count * size_of::<NativeEntry>()) as u64
+                    + name_bytes;
+                let peak = self.held_bytes()
+                    + reply.payload.capacity() as u64
+                    + decoded
+                    + self.reserved_reply_bytes();
+                if peak > self.slice.limits.retained_bytes {
+                    self.failure.get_or_insert(limit(BrowserLimitReason::Bytes));
+                    return;
+                }
+                {
+                    let mut stats = lock(&self.stats);
+                    stats.max_held_bytes = stats.max_held_bytes.max(peak);
+                }
+                let mut entries = VecDeque::with_capacity(count);
                 let mut omissions = OmissionCounts::default();
                 let mut dots = 0u64;
-                let mut name_bytes = 0u64;
                 let decoded =
                     wire::visit_names(&reply.payload, &self.shared.config.protocol, |entry| {
                         if entry.filename == b"." || entry.filename == b".." {
                             dots += 1;
-                            return;
-                        }
-                        if !single_component(entry.filename) || entry.filename.len() > max_name {
-                            // Cannot be addressed as one child name: counted,
-                            // never truncated or re-spelled.
+                        } else if !keep(entry.filename) {
                             omissions.unrepresentable += 1;
-                            return;
-                        }
-                        match RawName::new(entry.filename.to_vec(), max_name) {
-                            Ok(name) => {
-                                name_bytes += name.bytes().len() as u64;
-                                entries.push_back(native_entry(name, &entry.attrs));
-                            }
-                            Err(_) => omissions.unrepresentable += 1,
+                        } else if let Ok(name) = RawName::new(entry.filename.to_vec(), max_name) {
+                            entries.push_back(native_entry(name, &entry.attrs));
+                        } else {
+                            omissions.unrepresentable += 1;
                         }
                     });
                 if decoded.is_err() {
                     self.failure.get_or_insert(protocol_input());
                     return;
                 }
-                // Held at exactly its size until the core takes it.
-                entries.shrink_to_fit();
                 {
                     let mut stats = lock(&self.stats);
                     stats.dot_entries += dots;
@@ -1399,8 +1439,15 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
     /// Collect every dispatched reply (`ConsumeFinalControlReply`; each
     /// ticket completes with its fixed cost plus the late bytes), then CLOSE
     /// the handle and await its STATUS (`CloseOwnedHandle`), each within its
-    /// own ticket's allowance.
-    async fn settle_protocol(&mut self, ledger: &mut CleanupLedger, cleanup: &mut WorkCost) {
+    /// own ticket's allowance. `mark` is where this step's traffic begins
+    /// (the end of the previous one): bytes moved between steps count
+    /// against the next step's allowance.
+    async fn settle_protocol(
+        &mut self,
+        ledger: &mut CleanupLedger,
+        cleanup: &mut WorkCost,
+        mark: &mut Traffic,
+    ) {
         if self.engine.as_ref().is_none_or(Engine::is_poisoned) {
             return;
         }
@@ -1413,14 +1460,12 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
             {
                 Ok(ticket) => {
                     let budget = ledger.budget(&ticket, &*clock, settle_wait);
-                    let start = self.traffic();
                     let mut frames = 0u64;
-                    while !self.inflight.is_empty() {
+                    while !self.inflight.is_empty() && Instant::now() < budget.deadline {
                         // Only replies already reserved may arrive, and only
                         // within this ticket's bytes; past them the
                         // connection ends and the channel retires locally.
-                        let used = self.traffic().since(start).total();
-                        self.grant_cleanup_input(budget.bytes.saturating_sub(used), true);
+                        self.bound_cleanup(*mark, budget.bytes, true);
                         let Some(engine) = self.engine.as_mut() else {
                             break;
                         };
@@ -1463,7 +1508,9 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                             self.handle = Some(handle);
                         }
                     }
-                    let used = self.traffic().since(start);
+                    let now = self.traffic();
+                    let used = now.since(*mark);
+                    *mark = now;
                     // The ticket carries what the drain moved beyond the late
                     // replies already charged to their dispatches.
                     let ticket_cost = WorkCost {
@@ -1475,7 +1522,10 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     ledger.spend(0, used.total(), 0);
                     add_cost(cleanup, &ticket_cost);
                 }
-                Err(_) => self.cleanup_refused(CleanupAction::ConsumeFinalControlReply),
+                Err(_) => {
+                    self.cleanup_refused(CleanupAction::ConsumeFinalControlReply);
+                    self.freeze_traffic(*mark);
+                }
             }
         }
         let Some(handle) = self.handle else {
@@ -1491,19 +1541,19 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         {
             Ok(ticket) => {
                 let budget = ledger.budget(&ticket, &*clock, settle_wait);
-                let start = self.traffic();
                 let mut close = WorkCost::default();
-                if budget.calls >= 1 && budget.bytes >= CLEANUP_MESSAGE_BYTES {
-                    // The STATUS within the ticket's bytes, less the CLOSE's.
-                    self.grant_cleanup_input(budget.bytes - CLEANUP_MESSAGE_BYTES, false);
+                // Sent only while the ticket is live and can pay for it.
+                if budget.calls >= 1
+                    && budget.bytes >= CLEANUP_MESSAGE_BYTES
+                    && Instant::now() < budget.deadline
+                {
+                    self.bound_cleanup(*mark, budget.bytes, false);
                     close.cleanup_calls = 1;
                     if let Some(engine) = self.engine.as_mut()
                         && let Ok(id) = engine.close(handle, budget.deadline).await
                     {
                         self.handle = None;
                         lock(&self.stats).close_sent = true;
-                        let used = self.traffic().since(start).total();
-                        self.grant_cleanup_input(budget.bytes.saturating_sub(used), false);
                         // Await exactly the CLOSE's STATUS, within the same
                         // allowance; a silent server is retired next.
                         if let Some(engine) = self.engine.as_mut()
@@ -1518,36 +1568,44 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     }
                 } else {
                     self.cleanup_short(CleanupAction::CloseOwnedHandle);
+                    self.freeze_traffic(*mark);
                 }
-                let used = self.traffic().since(start);
+                let now = self.traffic();
+                let used = now.since(*mark);
+                *mark = now;
                 close.cleanup_bytes = used.sent;
                 close.late_bytes = used.received;
                 let _ = self.authority.complete_cleanup(ticket, close);
                 ledger.spend(close.cleanup_calls, used.total(), 0);
                 add_cost(cleanup, &close);
             }
-            Err(_) => self.cleanup_refused(CleanupAction::CloseOwnedHandle),
+            Err(_) => {
+                self.cleanup_refused(CleanupAction::CloseOwnedHandle);
+                self.freeze_traffic(*mark);
+            }
         }
     }
 
     /// Retire the browse channel and end the connection under one
     /// `CloseOwnedChannel` ticket. Its calls pay, in order: EOF (R1: only a
     /// server-initiated CLOSE is visible), DISCONNECT, then a forced CLOSE
-    /// when the server stays silent. Without a ticket, or short of its
-    /// allowance, nothing is sent and the socket is killed locally.
+    /// when the server stays silent; no message is sent after the ticket's
+    /// deadline. Without a ticket, or short of its allowance, nothing is sent
+    /// and the socket is killed locally.
     async fn close_connection(
         &mut self,
         ledger: &mut CleanupLedger,
         cleanup: &mut WorkCost,
+        mark: &mut Traffic,
     ) -> (Option<ExitWatch>, u64) {
         let engine = self.engine.take();
         if let Some(engine) = &engine {
             lock(&self.stats).engine = Some(engine.stats());
         }
-        let Some(connection) = self.connection.take() else {
+        if self.connection.is_none() {
             drop(engine);
             return (None, 0);
-        };
+        }
         let clock = Arc::clone(&self.shared.clock);
         let transport = self.shared.config.transport;
         let mut disconnect = None;
@@ -1562,24 +1620,19 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     &*clock,
                     transport.retire_wait + transport.disconnect_grace,
                 );
-                let start = Traffic {
-                    sent: connection.sent_bytes(),
-                    received: connection.source_bytes(),
-                };
-                // Messages this allowance can pay for (each needs its call and
-                // its share of the bytes), the rest of the bytes for input.
+                // Messages this allowance can pay for: each needs its call
+                // and its share of the bytes. The stream holds every byte,
+                // automatic replies included, to the ticket's allowance.
                 let messages = budget
                     .calls
                     .min(budget.bytes / CLEANUP_MESSAGE_BYTES)
                     .min(3);
                 if messages == 0 {
                     self.cleanup_short(CleanupAction::CloseOwnedChannel);
+                    self.freeze_traffic(*mark);
+                } else {
+                    self.bound_cleanup(*mark, budget.bytes, false);
                 }
-                connection.set_input_limit(
-                    start
-                        .received
-                        .saturating_add(budget.bytes - messages * CLEANUP_MESSAGE_BYTES),
-                );
                 let mut used_messages = 0;
                 match engine {
                     Some(engine) if !engine.is_poisoned() && messages > 0 => {
@@ -1598,26 +1651,31 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                     // queue (R2); it ends with the connection.
                     other => drop(other),
                 }
-                if used_messages < messages {
-                    disconnect =
-                        Some((Instant::now() + transport.disconnect_grace).min(budget.deadline));
+                let now = Instant::now();
+                if used_messages < messages && now < budget.deadline {
+                    disconnect = Some((now + transport.disconnect_grace).min(budget.deadline));
                     used_messages += 1;
                 }
-                charged = Some((ticket, start, used_messages));
+                charged = Some((ticket, used_messages));
             }
             Err(_) => {
                 self.cleanup_refused(CleanupAction::CloseOwnedChannel);
+                self.freeze_traffic(*mark);
                 drop(engine);
             }
         }
         lock(&self.stats).disconnect_sent = disconnect.is_some();
+        let Some(connection) = self.connection.take() else {
+            return (None, 0);
+        };
         let closed = connection.close(disconnect).await;
-        if let Some((ticket, start, calls)) = charged {
-            let used = Traffic {
-                sent: closed.bytes_out,
-                received: closed.bytes_in,
-            }
-            .since(start);
+        let now = Traffic {
+            sent: closed.bytes_out,
+            received: closed.bytes_in,
+        };
+        let used = now.since(*mark);
+        *mark = now;
+        if let Some((ticket, calls)) = charged {
             let channel = WorkCost {
                 cleanup_calls: calls,
                 cleanup_bytes: used.sent,
@@ -1707,7 +1765,11 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
         let clock = Arc::clone(&self.shared.clock);
         let mut ledger = CleanupLedger::new(&self.slice.cleanup, &*clock);
         let mut cleanup = WorkCost::default();
-        self.settle_protocol(&mut ledger, &mut cleanup).await;
+        // Every byte from here on, read or written, belongs to a cleanup step
+        // and counts against its ticket and the Slice's cleanup allowance.
+        let mut mark = self.traffic();
+        self.settle_protocol(&mut ledger, &mut cleanup, &mut mark)
+            .await;
 
         // Dispatches whose replies were never collected complete once, with
         // the fixed cost they were charged when sent.
@@ -1730,7 +1792,9 @@ impl<S: SftpBindingSource, T: SftpTransport> NamespaceOperation for SftpOperatio
             );
         }
 
-        let (session, network_bytes) = self.close_connection(&mut ledger, &mut cleanup).await;
+        let (session, network_bytes) = self
+            .close_connection(&mut ledger, &mut cleanup, &mut mark)
+            .await;
         // Vault-static material is dropped (zeroized) here, at the latest.
         drop(self.grant.take());
         let mut watches = std::mem::take(&mut self.pending);

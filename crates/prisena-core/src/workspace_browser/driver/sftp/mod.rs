@@ -15,20 +15,22 @@
 //!   LSTAT probe batch. Replies are attributed by request id and handle
 //!   incarnation and delivered in request order; an EOF that overtakes an
 //!   earlier READDIR never ends the pass early (B06), and an overtaking reply
-//!   frees no read-ahead slot. A normal end is only `ServerReported`
-//!   (OpenSSH skips entries whose lstat fails, B21).
+//!   frees no read-ahead slot. A reply is decoded only after its decoded size
+//!   is measured and fits the retained bytes. A normal end is only
+//!   `ServerReported` (OpenSSH skips entries whose lstat fails, B21).
 //! - `finish` settles, each step under its own cleanup ticket's allowance
-//!   (deadline, calls, bytes): collect every outstanding reply, CLOSE the
+//!   (deadline; calls; bytes read and written together, the transport's own
+//!   automatic replies included): collect every outstanding reply, CLOSE the
 //!   handle and await its STATUS, retire the channel (EOF first), disconnect,
-//!   and join the operation's tasks. Work that has not exited stays paid
-//!   (Quarantined) with the connection permit.
+//!   and join the operation's tasks. No message is sent after its deadline.
+//!   Work that has not exited stays paid (Quarantined) with the permit.
 //!
 //! One SSH connection hosts exactly this operation's browse channel and ends
 //! with it (no cross-operation reuse of authentication, design §5/SFTP §7);
 //! reads (WP12) would use their own channel/connection. The connection never
 //! reads past what is granted: the handshake allowance, then the outstanding
-//! replies' reservations plus a control allowance, then each cleanup ticket's
-//! bytes; more ends it as ProtocolInput.
+//! replies' reservations plus a control allowance; in cleanup it never moves
+//! more than each ticket's bytes either way. Past a bound it ends at once.
 //!
 //! russh 0.65.0 issues and their Driver-level handling (upstream list in the
 //! WP10a verification record, decision in ADR-0237):

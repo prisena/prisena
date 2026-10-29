@@ -53,9 +53,27 @@ def cost_line(outcome):
 failed = []
 for path in sorted(root.glob("*.json")):
     data = json.loads(path.read_text())
-    if isinstance(data, dict) and (data.get("failedChecks") or data.get("error") or data.get("passed") is False):
-        failed.append((path.stem, data.get("failedChecks") or data.get("error")))
-    checks = data.get("checks") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        continue
+    # A scenario result: written by driver_result.py, with its process record.
+    if "process" in data or "scenario" in data or "error" in data:
+        process = data.get("process") or {}
+        reasons = []
+        if data.get("error"):
+            reasons.append(data["error"])
+        if process.get("exit") != 0:
+            reasons.append(f"process exit {process.get('exit')}")
+        if process.get("testResult") != "ok":
+            reasons.append(f"test result {process.get('testResult')}")
+        if data.get("passed") is not True:
+            reasons.append("not passed")
+        if data.get("failedChecks"):
+            reasons.append(f"failed checks {data['failedChecks']}")
+        if any(not check.get("ok") for check in data.get("checks", [])):
+            reasons.append("a check failed")
+        if reasons:
+            failed.append((path.stem, reasons))
+    checks = data.get("checks")
     if checks:
         print(f"{path.stem}: {sum(1 for c in checks if c['ok'])}/{len(checks)} checks passed")
 

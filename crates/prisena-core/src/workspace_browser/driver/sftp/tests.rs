@@ -410,8 +410,10 @@ pub(super) struct MemWire {
     pub bytes_in: AtomicU64,
     pub bytes_out: AtomicU64,
     pub input_limit: AtomicU64,
-    /// Highest bound ever granted.
+    /// Highest input bound granted before cleanup.
     pub max_limit: AtomicU64,
+    /// Both-way bound on `bytes_in + bytes_out` (cleanup).
+    pub traffic_limit: AtomicU64,
     pub exhausted: AtomicBool,
     pub killed: AtomicBool,
 }
@@ -423,6 +425,7 @@ impl MemWire {
             bytes_out: AtomicU64::new(0),
             input_limit: AtomicU64::new(input_limit),
             max_limit: AtomicU64::new(input_limit),
+            traffic_limit: AtomicU64::new(u64::MAX),
             exhausted: AtomicBool::new(false),
             killed: AtomicBool::new(false),
         }
@@ -430,11 +433,35 @@ impl MemWire {
 
     fn set_limit(&self, limit: u64) {
         self.input_limit.store(limit, Ordering::SeqCst);
-        self.max_limit.fetch_max(limit, Ordering::SeqCst);
+        if limit != u64::MAX {
+            self.max_limit.fetch_max(limit, Ordering::SeqCst);
+        }
     }
 
     fn killed(&self) -> bool {
         self.killed.load(Ordering::SeqCst)
+    }
+
+    fn traffic(&self) -> u64 {
+        self.bytes_in.load(Ordering::SeqCst) + self.bytes_out.load(Ordering::SeqCst)
+    }
+
+    /// Whether `length` more bytes fit both bounds (`read` for input);
+    /// otherwise the wire ends, as a killed stream does, moving nothing.
+    fn admit(&self, length: u64, read: bool) -> bool {
+        let input = !read
+            || self.bytes_in.load(Ordering::SeqCst) + length
+                <= self.input_limit.load(Ordering::SeqCst);
+        if input && self.traffic() + length <= self.traffic_limit.load(Ordering::SeqCst) {
+            return true;
+        }
+        self.exhausted.store(true, Ordering::SeqCst);
+        self.killed.store(true, Ordering::SeqCst);
+        false
+    }
+
+    fn sent(&self, length: u64) {
+        self.bytes_out.fetch_add(length, Ordering::SeqCst);
     }
 }
 
@@ -453,16 +480,14 @@ pub(super) struct MemPipe {
 
 impl Pipe for MemPipe {
     async fn send(&mut self, frame: &[u8]) -> Result<(), PipeError> {
-        if self.wire.killed() {
+        if self.wire.killed() || !self.wire.admit(frame.len() as u64, false) {
             return Err(PipeError);
         }
         self.log
             .lock()
             .unwrap()
             .push(ChannelEvent::Request(frame[4]));
-        self.wire
-            .bytes_out
-            .fetch_add(frame.len() as u64, Ordering::SeqCst);
+        self.wire.sent(frame.len() as u64);
         self.to_server.send(frame.to_vec()).map_err(|_| PipeError)
     }
 
@@ -476,10 +501,7 @@ impl Pipe for MemPipe {
             PipeEvent::Stderr(length) => *length as u64,
             _ => 0,
         };
-        let read = self.wire.bytes_in.load(Ordering::SeqCst);
-        if read + length > self.wire.input_limit.load(Ordering::SeqCst) {
-            self.wire.exhausted.store(true, Ordering::SeqCst);
-            self.wire.killed.store(true, Ordering::SeqCst);
+        if !self.wire.admit(length, true) {
             return PipeEvent::Closed;
         }
         self.wire.bytes_in.fetch_add(length, Ordering::SeqCst);
@@ -487,13 +509,11 @@ impl Pipe for MemPipe {
     }
 
     async fn send_eof(&mut self) -> Result<(), PipeError> {
-        if self.wire.killed() {
+        if self.wire.killed() || !self.wire.admit(MEM_CONTROL_BYTES, false) {
             return Err(PipeError);
         }
         self.log.lock().unwrap().push(ChannelEvent::Eof);
-        self.wire
-            .bytes_out
-            .fetch_add(MEM_CONTROL_BYTES, Ordering::SeqCst);
+        self.wire.sent(MEM_CONTROL_BYTES);
         // OpenSSH's sftp-server exits on stdin EOF and sshd closes the channel.
         if let Some(reply) = self.eof_reply.take() {
             let _ = reply.send(PipeEvent::Closed);
@@ -502,13 +522,11 @@ impl Pipe for MemPipe {
     }
 
     async fn send_close(&mut self) -> Result<(), PipeError> {
-        if self.wire.killed() {
+        if self.wire.killed() || !self.wire.admit(MEM_CONTROL_BYTES, false) {
             return Err(PipeError);
         }
         self.log.lock().unwrap().push(ChannelEvent::Close);
-        self.wire
-            .bytes_out
-            .fetch_add(MEM_CONTROL_BYTES, Ordering::SeqCst);
+        self.wire.sent(MEM_CONTROL_BYTES);
         Ok(())
     }
 }
@@ -781,6 +799,10 @@ impl SftpConnection for MemConnection {
         self.wire.set_limit(limit);
     }
 
+    fn set_traffic_limit(&self, limit: u64) {
+        self.wire.traffic_limit.store(limit, Ordering::SeqCst);
+    }
+
     fn fault(&self) -> Option<BrowserFailure> {
         self.wire
             .exhausted
@@ -796,14 +818,17 @@ impl SftpConnection for MemConnection {
     }
 
     async fn close(mut self, disconnect: Option<Instant>) -> Closed {
+        // As the russh connection: DISCONNECT only before its deadline, and
+        // only within the wire's bounds.
+        let sent = disconnect.is_some_and(|by| Instant::now() < by)
+            && !self.wire.killed()
+            && self.wire.admit(MEM_CONTROL_BYTES, false);
+        if sent {
+            self.wire.sent(MEM_CONTROL_BYTES);
+        }
         self.transport
             .closed_gracefully
-            .store(disconnect.is_some(), Ordering::SeqCst);
-        if disconnect.is_some() && !self.wire.killed() {
-            self.wire
-                .bytes_out
-                .fetch_add(MEM_CONTROL_BYTES, Ordering::SeqCst);
-        }
+            .store(sent, Ordering::SeqCst);
         self.wire.killed.store(true, Ordering::SeqCst);
         let guard = self.guard.take();
         let unexited = if self.transport.hold_exit {
@@ -2450,6 +2475,157 @@ async fn a_short_cleanup_allowance_retires_locally() {
         assert_exact_costs(&settlement, &authority, &log, &stats);
         drop(first);
     }
+}
+
+#[tokio::test]
+async fn a_decoded_reply_must_fit_the_retained_bytes_before_allocation() {
+    // Re-review regression (P0): a reply within the 4,096-byte packet bound
+    // that names 100 one-byte entries decodes to far more than its raw size.
+    // Its decoded size is measured first and refused under the 8,200-byte
+    // retained bound, before any entry is allocated.
+    let mut seen = false;
+    let script: Script = Box::new(move |request, _| match request.kind {
+        wire::FXP_OPENDIR => vec![handle(request.id, b"H")],
+        wire::FXP_READDIR if !seen => {
+            seen = true;
+            let frame = names(request.id, &[&b"x"[..]; 100]);
+            assert!(frame.len() <= 4100);
+            vec![frame]
+        }
+        wire::FXP_READDIR => vec![status(request.id, wire::FX_EOF)],
+        wire::FXP_CLOSE => vec![status(request.id, wire::FX_OK)],
+        _ => vec![status(request.id, wire::FX_FAILURE)],
+    });
+    let protocol = ProtocolLimits {
+        max_packet: 4096,
+        readahead: 1,
+        ..ProtocolLimits::PROTOTYPE
+    };
+    let (driver, _, authority) = tuned(MemTransport::new(script), protocol, |_| {}, |_| {});
+    let limits = SliceLimits {
+        retained_bytes: 8_200,
+        ..slice_limits()
+    };
+    let mut operation = begin_listing(&driver, &authority, b"/d", limits).await;
+    let stats = operation.stats();
+    assert!(matches!(
+        operation.next(demand()).await,
+        DriverStep::Failed(BrowserFailure {
+            code: BrowserErrorCode::Limit,
+            limiting_axis: Some(BrowserLimitReason::Bytes)
+        })
+    ));
+    {
+        let stats = stats.lock().unwrap();
+        assert!(
+            stats.max_held_bytes <= 8_200,
+            "held {} before refusing",
+            stats.max_held_bytes
+        );
+        assert_eq!(stats.decoded_entries, 0, "nothing was materialized");
+    }
+    let settlement = operation
+        .finish(FinishReason::Partial {
+            reason: BrowserLimitReason::Bytes,
+            restart_required: true,
+        })
+        .await
+        .settlement;
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+    assert_eq!(authority.outstanding_dispatches(), 0);
+}
+
+#[tokio::test]
+async fn cleanup_never_sends_after_its_ticket_expires() {
+    // Re-review regression (P1): each cleanup ticket is live when issued
+    // and ends 10 ms later. The silent peer uses up the CLOSE's and then the
+    // retirement's whole ticket: no forced CLOSE and no DISCONNECT follow
+    // once the deadline has passed (`timeout_at` would still poll a ready
+    // send); the connection ends locally.
+    let mut readdirs = 0;
+    let script: Script = Box::new(move |request, _| match request.kind {
+        wire::FXP_OPENDIR => vec![handle(request.id, b"H")],
+        wire::FXP_READDIR => {
+            readdirs += 1;
+            if readdirs == 1 {
+                vec![names(request.id, &[b"a"])]
+            } else {
+                vec![status(request.id, wire::FX_EOF)]
+            }
+        }
+        wire::FXP_CLOSE => Vec::new(),
+        _ => vec![status(request.id, wire::FX_FAILURE)],
+    });
+    let mut transport = MemTransport::new(script);
+    transport.silent_close = true;
+    let (driver, handles, authority) = tuned(
+        transport,
+        ProtocolLimits::PROTOTYPE,
+        |config| config.transport = TransportLimits::PROTOTYPE,
+        |authority| authority.ticket_wait = Some(Duration::from_millis(10)),
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let stats = operation.stats();
+    let (_, terminal) = drain(&mut operation, demand()).await;
+    assert!(matches!(terminal, DriverStep::End(_)));
+    let settlement = operation.finish(FinishReason::End).await.settlement;
+    let stats = stats.lock().unwrap().clone();
+    let retired = stats.retired.unwrap();
+    assert!(retired.eof_sent && !retired.server_close_seen);
+    assert!(
+        !retired.forced_close_sent
+            && !handles
+                .transport
+                .channel_log()
+                .contains(&ChannelEvent::Close),
+        "no forced CLOSE after the deadline"
+    );
+    assert!(
+        !handles.graceful.load(Ordering::SeqCst) && !stats.disconnect_sent,
+        "no DISCONNECT after the deadline"
+    );
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Released);
+}
+
+#[tokio::test]
+async fn no_cleanup_ticket_means_no_cleanup_traffic_at_all() {
+    // Without any ticket the connection may not move one more byte: a late
+    // reply arriving after the stop ends it locally instead of being read.
+    let script = readdir_script(vec![vec![b"a"], vec![b"b"], vec![b"c"], vec![b"d"]]);
+    let (driver, handles, authority) = tuned(
+        MemTransport::new(script),
+        ProtocolLimits::PROTOTYPE,
+        |_| {},
+        |authority| authority.cleanup_allowance = Some(0),
+    );
+    let mut operation = begin_listing(&driver, &authority, b"/d", slice_limits()).await;
+    let DriverStep::Batch(first) = operation.next(demand()).await else {
+        panic!("expected a batch");
+    };
+    operation.stop_handle().request_stop(StopReason::Cancelled);
+    assert!(matches!(
+        operation.next(demand()).await,
+        DriverStep::Stopped
+    ));
+    let wire = handles.wire();
+    let (read, sent) = (
+        wire.bytes_in.load(Ordering::SeqCst),
+        wire.bytes_out.load(Ordering::SeqCst),
+    );
+    let settlement = operation
+        .finish(FinishReason::Stopped(StopReason::Cancelled))
+        .await
+        .settlement;
+    assert_eq!(
+        (
+            wire.bytes_in.load(Ordering::SeqCst),
+            wire.bytes_out.load(Ordering::SeqCst)
+        ),
+        (read, sent),
+        "nothing read or written under a refused cleanup"
+    );
+    assert_eq!(settlement.facts.cost.cleanup_calls, 0);
+    drop(first);
 }
 
 #[allow(dead_code)]

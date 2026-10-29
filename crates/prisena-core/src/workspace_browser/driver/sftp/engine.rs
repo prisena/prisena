@@ -433,9 +433,10 @@ impl<P: Pipe> Engine<P> {
     /// `messages` channel messages (the cleanup allowance's calls): EOF first,
     /// so the server (OpenSSH sftp-server exits on stdin EOF, closing its
     /// handles) initiates the CLOSE that russh can confirm; if none arrives by
-    /// `wait` and a message remains, send CLOSE ourselves (its confirmation is
-    /// never visible: russh R1). With none, nothing is sent: the channel ends
-    /// with its connection.
+    /// `wait` and a message remains before `force_by`, send CLOSE ourselves
+    /// (its confirmation is never visible: russh R1). No message is sent once
+    /// its deadline has passed (`timeout_at` would still poll an immediately
+    /// ready send); with none, the channel ends with its connection.
     pub(super) async fn retire(
         mut self,
         wait: Instant,
@@ -447,7 +448,7 @@ impl<P: Pipe> Engine<P> {
             abandoned_handles: self.handles.len(),
             ..Retired::default()
         };
-        if messages == 0 {
+        if messages == 0 || Instant::now() >= wait {
             return retired;
         }
         retired.messages = 1;
@@ -464,7 +465,7 @@ impl<P: Pipe> Engine<P> {
                 Err(_) => break,
             }
         }
-        if !retired.server_close_seen && messages >= 2 {
+        if !retired.server_close_seen && messages >= 2 && Instant::now() < force_by {
             retired.messages = 2;
             retired.forced_close_sent = matches!(
                 timeout_at(force_by, self.pipe.send_close()).await,

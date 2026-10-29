@@ -116,15 +116,22 @@ impl Harness {
     }
 
     /// sftp-server processes with their /data descriptors, read from the
-    /// container's own process table.
+    /// container's own process table. A failed probe (exit status, output)
+    /// is reported as an error, never as an empty process table.
     fn probe(&self) -> Value {
         let output = self.exec(&["python3", "/opt/harness/probe.py"]);
-        serde_json::from_slice(&output.stdout)
-            .unwrap_or_else(|_| json!({ "error": "probe failed" }))
+        let parsed: Option<Value> = serde_json::from_slice(&output.stdout).ok();
+        match parsed {
+            Some(probe) if output.status.success() => probe,
+            _ => json!({ "error": "probe failed", "status": output.status.code() }),
+        }
     }
 
     fn readdir_count(&self, path: &str) -> Value {
         let output = self.exec(&["python3", "/opt/harness/probe.py", "--readdir", path]);
+        if !output.status.success() {
+            return Value::Null;
+        }
         serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
     }
 
@@ -156,19 +163,46 @@ impl Harness {
     }
 }
 
+/// Server-side counts from one probe. Only a complete probe counts: an error,
+/// a missing table or a server entry without its descriptor counts yields
+/// `probeOk: false` and no numbers, so nothing can read it as zero.
 fn server_counts(probe: &Value) -> Value {
-    let servers = probe["sftpServers"].as_array().cloned().unwrap_or_default();
+    let servers = probe["sftpServers"].as_array();
+    let sessions = probe["sshdSessionProcesses"].as_u64();
+    let complete = probe.get("error").is_none()
+        && sessions.is_some()
+        && servers.is_some_and(|servers| {
+            servers.iter().all(|server| {
+                server["pid"].is_u64()
+                    && server["dataFds"].is_u64()
+                    && server["dataDirFds"].is_u64()
+            })
+        });
+    let (Some(servers), Some(sessions), true) = (servers, sessions, complete) else {
+        return json!({ "probeOk": false, "probe": probe });
+    };
+    let sum = |field: &str| {
+        servers
+            .iter()
+            .filter_map(|server| server[field].as_u64())
+            .sum::<u64>()
+    };
     json!({
+        "probeOk": true,
         "sftpServerProcesses": servers.len(),
-        "dataFds": servers.iter().filter_map(|server| server["dataFds"].as_u64()).sum::<u64>(),
-        "dataDirFds": servers.iter().filter_map(|server| server["dataDirFds"].as_u64()).sum::<u64>(),
-        "sshdSessionProcesses": probe["sshdSessionProcesses"],
+        "dataFds": sum("dataFds"),
+        "dataDirFds": sum("dataDirFds"),
+        "sshdSessionProcesses": sessions,
     })
 }
 
-/// No sftp-server process and no descriptor under /data.
+/// A complete probe showed no sftp-server process and no descriptor under
+/// /data. A failed probe proves nothing.
 fn server_idle(counts: &Value) -> bool {
-    counts["sftpServerProcesses"] == 0 && counts["dataFds"] == 0 && counts["dataDirFds"] == 0
+    counts["probeOk"] == true
+        && counts["sftpServerProcesses"] == 0
+        && counts["dataFds"] == 0
+        && counts["dataDirFds"] == 0
 }
 
 fn client_resources() -> Value {
@@ -227,12 +261,22 @@ impl Checks {
 /// still be on its `test … ...` line), then fail the scenario if any check
 /// failed: the JSON is recorded either way.
 fn emit(scenario: &str, result: Value, checks: &Checks) {
-    let failed = checks.failed();
+    // `run.sh --fail-check` proves the failure path end to end: every
+    // scenario then carries one failing check, and the run must exit 1.
+    let forced = std::env::var("SB_FAIL_CHECK").is_ok_and(|value| value == "1");
+    let mut checks_json = checks.json();
+    let mut failed = checks.failed();
+    if forced {
+        if let Value::Array(entries) = &mut checks_json {
+            entries.push(json!({ "check": "forced failure (run.sh --fail-check)", "ok": false }));
+        }
+        failed.push("forced failure (run.sh --fail-check)");
+    }
     let line = json!({
         "scenario": scenario,
         "evidence": "measured",
         "passed": failed.is_empty(),
-        "checks": checks.json(),
+        "checks": checks_json,
         "result": result,
     });
     println!("\nSFTP-DRIVER-HARNESS {line}");
@@ -1857,4 +1901,34 @@ async fn harness_hostkey_change() {
         }),
         &checks,
     );
+}
+
+// ---- harness self-checks (no container) -------------------------------------------
+
+#[test]
+fn a_failed_server_probe_never_reads_as_idle() {
+    // Review regression: a probe error used to become three zeros and pass
+    // every "server idle" check.
+    for failed in [
+        json!({ "error": "probe failed", "status": 1 }),
+        json!({}),
+        json!({ "sftpServers": [], "sshdSessionProcesses": null }),
+        json!({ "sftpServers": [{ "pid": 7 }], "sshdSessionProcesses": 0 }),
+    ] {
+        let counts = server_counts(&failed);
+        assert_eq!(counts["probeOk"], false, "{failed}");
+        assert!(!server_idle(&counts), "{failed}");
+        assert!(
+            counts["sftpServerProcesses"].is_null(),
+            "no number is made up"
+        );
+    }
+    let idle = server_counts(&json!({ "sftpServers": [], "sshdSessionProcesses": 0 }));
+    assert!(server_idle(&idle));
+    let busy = server_counts(&json!({
+        "sftpServers": [{ "pid": 7, "dataFds": 1, "dataDirFds": 1 }],
+        "sshdSessionProcesses": 2,
+    }));
+    assert_eq!(busy["probeOk"], true);
+    assert!(!server_idle(&busy));
 }

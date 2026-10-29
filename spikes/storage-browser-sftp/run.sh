@@ -13,6 +13,9 @@
 #                            `driver::sftp::harness` scenarios, one process each,
 #                            into results/driver/ (groups as for --only)
 #   ./run.sh --results DIR   write JSON into DIR (relative to results/, or absolute)
+#   ./run.sh --driver --fail-check --results DIR
+#                            self-test of the failure path: every driver scenario
+#                            adds one failing check, so the run must exit 1
 #
 # Everything secret (passwords, passphrases, private keys, host keys) is
 # generated per run into a mktemp directory and deleted on exit. The container
@@ -28,6 +31,7 @@ DOCKER="$(command -v docker)"
 KEEP_IMAGE=0
 ONLY=""
 DRIVER=0
+FAIL_CHECK=0
 ENGINES="mini russh-sftp openssh-sftp ssh2"
 CARGO_FEATURES=()
 while [ $# -gt 0 ]; do
@@ -36,6 +40,7 @@ while [ $# -gt 0 ]; do
         --only) ONLY="$2"; shift ;;
         --lane-b) ENGINES="mini"; CARGO_FEATURES=(--no-default-features) ;;
         --driver) DRIVER=1 ;;
+        --fail-check) FAIL_CHECK=1 ;;
         --results)
             case "$2" in
                 /*) RESULTS="$2" ;;
@@ -158,7 +163,7 @@ for line in sys.stdin:
         local out="$1" test="$2"; shift 2
         echo "  driver/$out" >&2
         local rc=0 parsed=0
-        env "$@" perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 600 \
+        env SB_FAIL_CHECK="$FAIL_CHECK" "$@" perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 600 \
             /usr/bin/time -l "$TEST_BIN" --ignored --exact "workspace_browser::driver::sftp::harness::$test" \
             --nocapture --test-threads=1 > "$WORK/$out.log" 2> "$WORK/$out.err" || rc=$?
         python3 -I "$HERE/driver_result.py" "$WORK/$out.log" "$WORK/$out.err" "$rc" > "$RESULTS/$out.json" || parsed=$?

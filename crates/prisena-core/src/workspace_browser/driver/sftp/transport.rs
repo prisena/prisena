@@ -185,10 +185,16 @@ pub(super) struct StreamShared {
     bytes_in: AtomicU64,
     bytes_out: AtomicU64,
     /// Cumulative bound on `bytes_in`, set by the owner before each phase
-    /// (handshake, each dispatch, each cleanup action).
+    /// (handshake, each dispatch, the drain).
     input_limit: AtomicU64,
-    /// Bytes past the bound were waiting: the peer sent more than granted.
-    input_exhausted: AtomicBool,
+    /// Cumulative bound on `bytes_in + bytes_out` together: unbounded while
+    /// the operation browses, set by each cleanup ticket. It also covers what
+    /// russh writes on its own (keepalive and global-request replies, window
+    /// adjusts), not only the cleanup messages the Driver sends.
+    traffic_limit: AtomicU64,
+    /// Input past a bound was waiting, or a write would have passed the
+    /// traffic bound: the stream was killed.
+    exhausted: AtomicBool,
 }
 
 const READ: usize = 0;
@@ -202,7 +208,8 @@ impl StreamShared {
             bytes_in: AtomicU64::new(0),
             bytes_out: AtomicU64::new(0),
             input_limit: AtomicU64::new(input_limit),
-            input_exhausted: AtomicBool::new(false),
+            traffic_limit: AtomicU64::new(u64::MAX),
+            exhausted: AtomicBool::new(false),
         }
     }
 
@@ -220,11 +227,24 @@ impl StreamShared {
         self.killed.load(Ordering::SeqCst)
     }
 
+    /// A bound was reached with more to move: end the stream at once.
+    fn exhaust(&self) {
+        self.exhausted.store(true, Ordering::SeqCst);
+        self.kill();
+    }
+
     fn register(&self, slot: usize, waker: &Waker) {
         let mut wakers = lock(&self.wakers);
         match &wakers[slot] {
             Some(current) if current.will_wake(waker) => {}
             _ => wakers[slot] = Some(waker.clone()),
+        }
+    }
+
+    fn wake_all(&self) {
+        let wakers = lock(&self.wakers).clone();
+        for waker in wakers.into_iter().flatten() {
+            waker.wake();
         }
     }
 
@@ -236,18 +256,45 @@ impl StreamShared {
         self.bytes_out.load(Ordering::SeqCst)
     }
 
+    fn traffic(&self) -> u64 {
+        self.bytes_in().saturating_add(self.bytes_out())
+    }
+
     /// Set the cumulative read bound. Lowering it never undoes a read; a
     /// read parked at the old bound re-checks the new one.
     pub(super) fn set_input_limit(&self, limit: u64) {
         self.input_limit.store(limit, Ordering::SeqCst);
-        let waker = lock(&self.wakers)[READ].clone();
-        if let Some(waker) = waker {
-            waker.wake();
-        }
+        self.wake_all();
     }
 
-    pub(super) fn input_exhausted(&self) -> bool {
-        self.input_exhausted.load(Ordering::SeqCst)
+    /// Set the cumulative bound on bytes read and written together.
+    pub(super) fn set_traffic_limit(&self, limit: u64) {
+        self.traffic_limit.store(limit, Ordering::SeqCst);
+        self.wake_all();
+    }
+
+    pub(super) fn exhausted(&self) -> bool {
+        self.exhausted.load(Ordering::SeqCst)
+    }
+
+    /// Bytes a read may still take under both bounds.
+    fn read_room(&self) -> u64 {
+        let input = self
+            .input_limit
+            .load(Ordering::SeqCst)
+            .saturating_sub(self.bytes_in());
+        let traffic = self
+            .traffic_limit
+            .load(Ordering::SeqCst)
+            .saturating_sub(self.traffic());
+        input.min(traffic)
+    }
+
+    /// Bytes a write may still move under the traffic bound.
+    fn write_room(&self) -> u64 {
+        self.traffic_limit
+            .load(Ordering::SeqCst)
+            .saturating_sub(self.traffic())
     }
 }
 
@@ -262,10 +309,10 @@ pub(super) struct TrackedStream {
 }
 
 impl AsyncRead for TrackedStream {
-    /// Reads at most the remaining input allowance. At the allowance it only
-    /// peeks: a waiting byte means the peer exceeded what was granted, so the
-    /// stream is killed (the session ends) and the owner reports
-    /// ProtocolInput; nothing past the allowance is ever consumed.
+    /// Reads at most what both bounds still allow. At a bound it only peeks:
+    /// a waiting byte means the peer sent more than was granted, so the
+    /// stream is killed (the session ends) and the owner reports it; nothing
+    /// past a bound is ever consumed.
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -276,19 +323,14 @@ impl AsyncRead for TrackedStream {
         if this.shared.killed() {
             return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
         }
-        let allowed = this
-            .shared
-            .input_limit
-            .load(Ordering::SeqCst)
-            .saturating_sub(this.shared.bytes_in());
+        let allowed = this.shared.read_room();
         if allowed == 0 {
             let mut probe = [0u8; 1];
             let mut probe = ReadBuf::new(&mut probe);
             return match this.inner.poll_peek(cx, &mut probe) {
                 Poll::Ready(Ok(0)) => Poll::Ready(Ok(())),
                 Poll::Ready(Ok(_)) => {
-                    this.shared.input_exhausted.store(true, Ordering::SeqCst);
-                    this.shared.kill();
+                    this.shared.exhaust();
                     Poll::Ready(Err(io::Error::other("SSH input allowance exceeded")))
                 }
                 Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
@@ -321,6 +363,9 @@ impl AsyncRead for TrackedStream {
 }
 
 impl AsyncWrite for TrackedStream {
+    /// Writes only while the traffic bound has room for the whole buffer;
+    /// otherwise the stream is killed instead (cleanup ends locally), so no
+    /// write, the Driver's or russh's own, passes the cleanup allowance.
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -331,11 +376,15 @@ impl AsyncWrite for TrackedStream {
         if this.shared.killed() {
             return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
         }
+        if data.len() as u64 > this.shared.write_room() {
+            this.shared.exhaust();
+            return Poll::Ready(Err(io::Error::other("SSH cleanup allowance exceeded")));
+        }
         let poll = Pin::new(&mut this.inner).poll_write(cx, data);
         if let Poll::Ready(Ok(written)) = poll {
             this.shared
                 .bytes_out
-                .fetch_add(written as u64, Ordering::Relaxed);
+                .fetch_add(written as u64, Ordering::SeqCst);
         }
         poll
     }
@@ -594,13 +643,18 @@ pub(crate) trait SftpConnection: Send + 'static {
     /// The cumulative input bound: no read goes past it, and input waiting
     /// beyond it ends the connection as ProtocolInput.
     fn set_input_limit(&self, limit: u64);
+    /// The cumulative bound on bytes read and written together (cleanup):
+    /// it covers the transport's own automatic traffic as well, and reaching
+    /// it with more to move ends the connection at once.
+    fn set_traffic_limit(&self, limit: u64);
     /// A transport-level cause for a channel end (input past its allowance,
     /// a refused rekey).
     fn fault(&self) -> Option<BrowserFailure>;
     fn live(&self) -> LiveResources;
-    /// End the connection: with `disconnect`, send DISCONNECT and let the
-    /// server end the session until that instant; then kill the socket. It
-    /// does not wait for the session task: joining is the caller's cleanup.
+    /// End the connection: with `disconnect` still in the future, send
+    /// DISCONNECT and let the server end the session until that instant;
+    /// then kill the socket. It does not wait for the session task: joining
+    /// is the caller's cleanup.
     fn close(self, disconnect: Option<Instant>) -> impl Future<Output = Closed> + Send;
 }
 
@@ -917,7 +971,7 @@ impl SftpTransport for RusshTransport {
             }
             (Err(error), interrupted) => {
                 let failure = interrupted.unwrap_or_else(|| {
-                    if shared.input_exhausted() {
+                    if shared.exhausted() {
                         protocol_input()
                     } else {
                         Self::classify_handshake(&error, decision)
@@ -979,7 +1033,7 @@ impl SftpTransport for RusshTransport {
                 observed,
             }),
             Err(failure) => {
-                let failure = if shared.input_exhausted() {
+                let failure = if shared.exhausted() {
                     protocol_input()
                 } else {
                     failure
@@ -1012,7 +1066,7 @@ impl SftpConnection for RusshConnection {
             limiting_axis: Some(BrowserLimitReason::Deadline),
         };
         let classify = |error: &russh::Error| {
-            if self.shared.input_exhausted() {
+            if self.shared.exhausted() {
                 protocol_input()
             } else {
                 RusshTransport::classify_session(error)
@@ -1045,8 +1099,12 @@ impl SftpConnection for RusshConnection {
         self.shared.set_input_limit(limit);
     }
 
+    fn set_traffic_limit(&self, limit: u64) {
+        self.shared.set_traffic_limit(limit);
+    }
+
     fn fault(&self) -> Option<BrowserFailure> {
-        if self.shared.input_exhausted() {
+        if self.shared.exhausted() {
             Some(protocol_input())
         } else if self.rekey_refused.load(Ordering::SeqCst) {
             Some(failure(BrowserErrorCode::Protocol))
@@ -1061,7 +1119,9 @@ impl SftpConnection for RusshConnection {
 
     async fn close(self, disconnect: Option<Instant>) -> Closed {
         let mut handle = self.handle;
-        if let Some(by) = disconnect {
+        // A DISCONNECT is sent only before its deadline: `timeout_at` would
+        // still poll an immediately ready send after it.
+        if let Some(by) = disconnect.filter(|by| Instant::now() < *by) {
             let sent = timeout_at(by, handle.disconnect(Disconnect::ByApplication, "", "")).await;
             if matches!(sent, Ok(Ok(()))) {
                 // The server ends the session; observed only until `by`.
@@ -1143,7 +1203,7 @@ mod tests {
         // stream ends.
         let error = stream.read(&mut buffer).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
-        assert!(shared.input_exhausted());
+        assert!(shared.exhausted());
         assert_eq!(shared.bytes_in(), 20_000);
         assert!(
             stream.read(&mut buffer).await.is_err(),
@@ -1253,5 +1313,366 @@ mod tests {
         assert!(!watch.exited(), "still owned until the output is consumed");
         drop(guard);
         assert!(watch.exited());
+    }
+}
+
+/// Review regressions over a real russh server on a local TCP port (no
+/// container): a queued key decryption cut off by its connect budget, and
+/// the cleanup traffic bound against russh's automatic replies.
+#[cfg(test)]
+mod review_regressions {
+    use std::net::Ipv4Addr;
+    use std::time::Duration;
+
+    use tokio::net::TcpListener;
+
+    use super::super::account::{ConnectionReservation, OperationRemainder, park_until_all_exit};
+    use super::super::credential::tests::{binding, generated_key, material, with_kdf_rounds};
+    use super::super::credential::{self, SftpEndpoint, SftpMaterial, SftpSecret};
+    use super::super::engine::Engine;
+    use super::super::tests::{self as fixtures, OsRng, TestAuthority};
+    use super::super::trust::HostKeyPin;
+    use super::super::wire::{self, ProtocolLimits};
+    use super::super::{
+        MonotonicClock, SftpBindingSource, SftpClock, SftpDriver, SftpDriverConfig,
+    };
+    use super::*;
+    use crate::workspace_browser::contract::{
+        BindingRevision, CapabilityEpoch, DriverStep, EnumerationStart, FinishReason,
+        NamespaceDriver, NamespaceOperation, NamespaceWork, NativeScope, OperationAuthority,
+        OperationId, RetainedOwnership,
+    };
+
+    /// Rejects every authentication and channel (russh's defaults).
+    struct Refusing;
+
+    impl russh::server::Handler for Refusing {
+        type Error = russh::Error;
+    }
+
+    /// Accepts a password and the `sftp` subsystem, answers OPENDIR with a
+    /// handle, READDIR with EOF and CLOSE with OK, and never closes the
+    /// channel on EOF; its server config sends a keepalive every millisecond,
+    /// which russh's client answers on its own.
+    #[derive(Default)]
+    struct Pinging {
+        channels: Vec<russh::Channel<russh::server::Msg>>,
+    }
+
+    impl russh::server::Handler for Pinging {
+        type Error = russh::Error;
+
+        async fn auth_password(
+            &mut self,
+            _: &str,
+            _: &str,
+        ) -> Result<russh::server::Auth, Self::Error> {
+            Ok(russh::server::Auth::Accept)
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            channel: russh::Channel<russh::server::Msg>,
+            reply: russh::server::ChannelOpenHandle,
+            _: &mut russh::server::Session,
+        ) -> Result<(), Self::Error> {
+            reply.accept().await;
+            self.channels.push(channel);
+            Ok(())
+        }
+
+        async fn subsystem_request(
+            &mut self,
+            channel: russh::ChannelId,
+            _: &str,
+            session: &mut russh::server::Session,
+        ) -> Result<(), Self::Error> {
+            session.channel_success(channel)?;
+            Ok(())
+        }
+
+        async fn data(
+            &mut self,
+            channel: russh::ChannelId,
+            data: &[u8],
+            session: &mut russh::server::Session,
+        ) -> Result<(), Self::Error> {
+            let mut offset = 0;
+            while offset + 5 <= data.len() {
+                let length =
+                    u32::from_be_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
+                if offset + 4 + length > data.len() {
+                    break;
+                }
+                let request = &data[offset..offset + 4 + length];
+                let kind = request[4];
+                if kind == wire::FXP_INIT {
+                    session.data(channel, vec![0, 0, 0, 5, 2, 0, 0, 0, 3])?;
+                } else {
+                    let id = u32::from_be_bytes(request[5..9].try_into().unwrap());
+                    let response = match kind {
+                        wire::FXP_OPENDIR => fixtures::handle(id, b"h"),
+                        wire::FXP_READDIR => fixtures::status(id, wire::FX_EOF),
+                        wire::FXP_CLOSE => fixtures::status(id, wire::FX_OK),
+                        _ => fixtures::status(id, wire::FX_FAILURE),
+                    };
+                    session.data(channel, response)?;
+                }
+                offset += 4 + length;
+            }
+            Ok(())
+        }
+    }
+
+    /// One russh server connection on 127.0.0.1 and the pin of its host key.
+    async fn serve<H: russh::server::Handler + Send + 'static>(
+        handler: H,
+        keepalive: Option<Duration>,
+    ) -> (SocketAddr, HostKeyPin, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+        let pin = HostKeyPin::confirm(&trust::observe_public_key(server_key.public_key()).unwrap());
+        let config = Arc::new(russh::server::Config {
+            keys: vec![server_key],
+            auth_rejection_time: Duration::ZERO,
+            keepalive_interval: keepalive,
+            keepalive_max: 0,
+            ..Default::default()
+        });
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            if let Ok(session) = russh::server::run_stream(config, stream, handler).await {
+                let _ = session.await;
+            }
+        });
+        (address, pin, server)
+    }
+
+    fn material_for(address: SocketAddr, secret: SftpSecret, pin: HostKeyPin) -> SftpMaterial {
+        let mut value = material(secret);
+        value.endpoint = SftpEndpoint {
+            host: address.ip().to_string(),
+            port: address.port(),
+        };
+        value.host_key = Some(pin);
+        value
+    }
+
+    #[test]
+    fn a_queued_key_decryption_cut_off_by_its_connect_budget_stays_paid() {
+        // The only blocking thread is busy, so the key decryption is still
+        // queued when the 200 ms connect budget ends and its join handle is
+        // dropped. It stays paid (task, secret copies and the connection
+        // permit parked on it) until it has actually run and ended.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (address, pin, server) = serve(Refusing, None).await;
+            let key = with_kdf_rounds(&generated_key(Algorithm::Ed25519, Some("pass")), 32);
+            let secret = SftpSecret::PrivateKey {
+                openssh: key,
+                passphrase: Some(Zeroizing::new("pass".into())),
+            };
+            let grant = credential::admit(material_for(address, secret, pin), &binding()).unwrap();
+            let (release, released) = std::sync::mpsc::channel::<()>();
+            let (started, running) = tokio::sync::oneshot::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                released.recv().unwrap();
+            });
+            running.await.unwrap();
+            let limits = TransportLimits {
+                connect: Duration::from_millis(200),
+                ..TransportLimits::PROTOTYPE
+            };
+            let stop = SftpStop::new();
+            let outcome = RusshTransport
+                .connect(ConnectRequest {
+                    grant: &grant,
+                    limits: &limits,
+                    deadline: Instant::now() + Duration::from_secs(5),
+                    stop: &stop,
+                    input_limit: 64 * 1024,
+                })
+                .await;
+            let permits = Arc::new(tokio::sync::Semaphore::new(1));
+            let permit = Arc::clone(&permits).acquire_owned().await.unwrap();
+            let failure = outcome.err().expect("the connect budget ends first");
+            park_until_all_exit(
+                &failure.pending,
+                Box::new(ConnectionReservation::new(permit)),
+            );
+            let remainder = OperationRemainder::new(failure.pending, Vec::new());
+            let before = remainder.live_resources();
+            let available_before = permits.available_permits();
+            // Queued behind the decryption on the single blocking thread.
+            let sentinel = tokio::task::spawn_blocking(std::time::Instant::now);
+            let released_at = std::time::Instant::now();
+            release.send(()).unwrap();
+            let after_decode = sentinel.await.unwrap();
+            blocker.await.unwrap();
+            server.await.unwrap();
+            assert!(failure.authentication_attempted);
+            assert!(matches!(
+                failure.host_key,
+                Some((_, HostKeyDecision::Matched))
+            ));
+            assert!(before.tasks >= 1, "the queued decryption stays paid");
+            assert!(before.bytes > 0, "with its secret copies");
+            assert_eq!(before.permits, 1, "and the permit, once");
+            assert_eq!(available_before, 0);
+            assert!(
+                after_decode.duration_since(released_at) > Duration::from_millis(50),
+                "the decryption still ran after connect returned"
+            );
+            assert_eq!(remainder.live_resources(), LiveResources::default());
+            assert_eq!(
+                permits.available_permits(),
+                1,
+                "released by the actual exit"
+            );
+        });
+    }
+
+    #[tokio::test]
+    async fn the_cleanup_traffic_bound_covers_automatic_replies() {
+        // The peer keeps the channel open and sends a keepalive every
+        // millisecond; russh answers each on its own. Under a 16 KiB both-way
+        // bound the retirement's wait ends at the bound, with every byte read
+        // and written counted.
+        let (address, pin, server) =
+            serve(Pinging::default(), Some(Duration::from_millis(1))).await;
+        let grant = credential::admit(
+            material_for(
+                address,
+                SftpSecret::Password(Zeroizing::new("pw".into())),
+                pin,
+            ),
+            &binding(),
+        )
+        .unwrap();
+        let stop = SftpStop::new();
+        let Ok(mut connection) = RusshTransport
+            .connect(ConnectRequest {
+                grant: &grant,
+                limits: &TransportLimits::PROTOTYPE,
+                deadline: Instant::now() + Duration::from_secs(5),
+                stop: &stop,
+                input_limit: 64 * 1024,
+            })
+            .await
+        else {
+            panic!("connect to the local russh server");
+        };
+        connection.set_input_limit(u64::MAX);
+        let pipe = connection
+            .open_sftp(Instant::now() + Duration::from_secs(2))
+            .await
+            .unwrap();
+        let engine = Engine::start(
+            pipe,
+            ProtocolLimits::PROTOTYPE,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        let start = connection.source_bytes() + connection.sent_bytes();
+        let bound = 16 * 1024;
+        connection.set_traffic_limit(start + bound);
+        let started = Instant::now();
+        let retired = engine
+            .retire(
+                Instant::now() + Duration::from_secs(2),
+                Instant::now() + Duration::from_secs(3),
+                2,
+            )
+            .await;
+        let closed = connection.close(None).await;
+        server.await.unwrap();
+        let moved = closed.bytes_in + closed.bytes_out - start;
+        assert!(retired.eof_sent);
+        assert!(
+            moved <= bound,
+            "{moved} bytes moved under a {bound}-byte bound"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the bound, not the 2 s wait, ended it"
+        );
+    }
+
+    struct Loopback {
+        address: SocketAddr,
+        pin: HostKeyPin,
+    }
+
+    impl SftpBindingSource for Loopback {
+        async fn acquire(&self, _: &BindingRevision) -> Result<SftpMaterial, BrowserFailure> {
+            Ok(material_for(
+                self.address,
+                SftpSecret::Password(Zeroizing::new("pw".into())),
+                self.pin.clone(),
+            ))
+        }
+
+        fn report_host_key(&self, _: &BindingRevision, _: &ObservedHostKey, _: HostKeyDecision) {}
+    }
+
+    #[tokio::test]
+    async fn driver_finish_keeps_all_cleanup_traffic_within_its_allowance() {
+        // Re-review reproduction: the production prepare → begin → next →
+        // finish path against a real russh peer that pings every millisecond,
+        // tickets and Slice both allowing 16,384 cleanup bytes. Everything the
+        // cleanup read and wrote, automatic replies included, stays within it.
+        let (address, pin, server) =
+            serve(Pinging::default(), Some(Duration::from_millis(1))).await;
+        let clock: Arc<dyn SftpClock> = Arc::new(MonotonicClock::new());
+        let driver = SftpDriver::new(
+            SftpDriverConfig::prototype(binding(), CapabilityEpoch(1)),
+            Loopback { address, pin },
+            RusshTransport,
+            Arc::clone(&clock),
+        )
+        .unwrap();
+        let mut authority = TestAuthority::new(clock);
+        authority.ticket_allowance.bytes = 16_384;
+        let authority = Arc::new(authority);
+        let mut requested =
+            fixtures::request(1, b"/", NativeScope::Directory, fixtures::slice_limits());
+        requested.cleanup.bytes = 16_384;
+        let stop = driver.new_stop_handle(OperationId(1));
+        let prepared = driver.prepare(requested, stop.clone()).await.unwrap();
+        let mut operation = driver
+            .begin(
+                prepared.into_operation().unwrap(),
+                NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                stop,
+                Arc::clone(&authority) as Arc<dyn OperationAuthority>,
+            )
+            .ok()
+            .unwrap();
+        assert!(matches!(
+            operation.next(fixtures::demand()).await,
+            DriverStep::End(_)
+        ));
+        let settlement = operation.finish(FinishReason::End).await.settlement;
+        server.await.unwrap();
+        let cleanup = authority.cleanup_cost();
+        let moved = cleanup.cleanup_bytes + cleanup.late_bytes;
+        assert!(moved <= 16_384, "cleanup moved {moved} bytes: {cleanup:?}");
+        assert_eq!(
+            (
+                settlement.facts.cost.cleanup_bytes,
+                settlement.facts.cost.late_bytes
+            ),
+            (cleanup.cleanup_bytes, cleanup.late_bytes),
+            "settled as the tickets were charged"
+        );
+        assert_eq!(authority.outstanding_dispatches(), 0);
     }
 }
