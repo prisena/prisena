@@ -12,8 +12,9 @@ interfaces are still experimental.
   scoped capabilities and bounded probe/hint batches. Permit concurrent
   prepare/begin on a shared Driver, retain failed preparation costs/owners,
   route bounded Root/subtree hints and omit unsafe sequence echoes. Align HDFS
-  cursor rules with #915 and define Status during segmented snapshots. Runtime integration
-  and measured BrowserPolicy values remain pending; Root behavior is unchanged.
+  cursor rules with #915 and define Status during segmented snapshots. Runtime
+  integration and measured BrowserPolicy values remain pending; Root behavior
+  is unchanged.
 
 - Move Workspace Root listing, recognition and source validation outside state
   locks; keep Root snapshots and other Windows responsive during slow discovery.
