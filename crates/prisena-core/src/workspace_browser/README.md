@@ -67,6 +67,12 @@ send owned facts. `authority.rs` keeps the independent revoke/stop fence locked
 through the short projection commit, with no I/O in the critical section.
 Source-specific ticket deadlines distinguish S3 natural expiry, HDFS clamped
 Generation expiry, ordinary attempt timeouts and the finite Slice deadline.
+A fully consumed batch at a Slice capacity boundary has no pending next future;
+the runner requests `finish(Partial { restart_required: false, .. })` directly.
+Deadline/Capacity stops that require draining use the same Partial finish once
+next has actually ended. Cancelled/OwnerReleased/Revoked/Rebinding override a
+pause and never request transfer. Drivers may still decline an unsafe or
+unsupported continuation. The private fake now obeys this finish protocol.
 Access and cleanup ticket ledgers are separate and consume registered exact
 facts once. Work is charged even if publication is refused.
 
@@ -76,15 +82,23 @@ metadata rechecks pinned bytes without evicting focus. Names are copied into
 bounded allocations because the frozen RawName API exposes length, not backing
 capacity. Each row separately retains its last known kind and one identity
 witness with evidence: Unknown/None updates current attributes without erasing
-that witness or proving directory replacement. A later conflicting witness
-rebinds the child and retires descendants. Negatives have count/byte/TTL bounds; retirement raises a constant
+that witness or proving directory replacement. Witnesses belong to one
+incarnation: a confirmed replacement discards the previous incarnation's
+witness even if its replacement has not supplied an identity yet. A later
+conflicting witness within the same incarnation rebinds the child and retires
+descendants. Negatives have count/byte/TTL bounds; retirement raises a constant
 conservative interval floor, so old positive replies cannot resurrect evicted
 negative history. Overlapping observations stay uncertain.
 
 `reconcile.rs` freezes only the resident baseline. Every committed batch has
 its basis/scope validated and qualification downgraded by disclosed omissions
-before applying range evidence. Truncation/omission knowledge is latched for the
-Pass; a later End cannot erase it. Qualified ranges can reconcile independently
+before applying range evidence. Recording a returned full raw key for the
+Pass is separate from admitting its attribute update. An old/uncertain positive
+cannot be inferred missing by that same Pass, and cannot revive a name held
+absent by newer evidence. Truncation/omission knowledge is latched for the
+Pass; a later End cannot erase it. A legal Unknown End without omissions is a
+completed traversal with unknown completeness: it preserves old content and
+creates neither absence nor a capacity/server-truncation claim. Qualified ranges can reconcile independently
 of a later traversal failure. Completed server-reported projection withdrawals
 retain their weaker reason; neither means physical deletion. Exact-name probes are bounded across the queue
 and each operation. Hints coarsen to bounded directory invalidation before
@@ -93,10 +107,23 @@ copying any arbitrary name-list scope. No watcher barrier implies caught-up.
 The window starts at the first retained row and holds its position while the
 Driver scans. Next first pages retained rows, then advances an admitted source
 continuation if needed. `navigation.anchor` names an earlier retained window;
-AtAnchor only moves backward, never to an arbitrary entry anchor. Unordered
-sources also support this bounded retained-row navigation. Sent/ACK/target
-window records retain cursor boundaries while a newer target grows, without a
-history map. Current and unread rows are not silently replaced by a scan tail:
+AtAnchor only moves backward, never to an arbitrary entry anchor. The
+coordinator's revised rule is that anchor means an earlier window is currently
+reachable: retained rows suffice even with RetainedOnly. Relocation describes
+what happens after reclamation, not whether retained navigation is allowed.
+Reclaimed anchors return AnchorEvicted with the applicable relocation. The
+WP6 button change remains with the coordinator; this core does not edit it.
+Unordered sources also support bounded retained-row navigation.
+
+`navigation.rs` attaches registered one-use capabilities to bounded native
+window records. Each successful Advance consumes its capability; replay of the
+same request sequence uses the receipt, but a new request cannot reuse it.
+Returning to a position mints fresh cursor/anchor IDs. IDs are not display IDs.
+Sent/ACK records keep their frozen positions while a newer target grows;
+future Status/Patch/Snapshot projections filter consumed capabilities. Records
+and their bytes are bounded by BrowserPolicy.cursors and released with their
+views, without a history map. Reset mints new-epoch capabilities. Shared entry
+buffers prevent status filtering from making hidden full-window copies. Current and unread rows are not silently replaced by a scan tail:
 capacity refusal preserves the retained prefix and reports partial coverage.
 
 `delivery.rs` keeps one outstanding view transaction, an ACK baseline and one
@@ -124,7 +151,9 @@ restarts remain bounded by policy. Permission and transient network failures
 never consume this fixed-prefix restart budget. Both preparation and running
 failures schedule recovery by error category: permission uses
 `permission_recheck_interval`, network/throttle errors use capped exponential
-backoff, and successful recovery resets the backoff. Source-specific HDFS ceilings clamp the
+backoff, and successful recovery resets the backoff. Dirty/hint priority is
+separate from recovery's not-before fence, so ordinary Changed hints cannot
+shorten a permission/network cooldown. Source-specific HDFS ceilings clamp the
 policy Slice; these are not additional HDFS credits or RPC admission.
 
 ## Native integration seams and evidence limits

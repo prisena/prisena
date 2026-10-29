@@ -267,15 +267,23 @@ impl Reconcile {
             return Ok(());
         };
         if self.saw_truncation
-            || matches!(
-                basis,
-                CompletenessBasis::KnownTruncated | CompletenessBasis::Unknown
-            )
+            || matches!(basis, CompletenessBasis::KnownTruncated)
             || self.coverage.unrepresentable_entries > 0
             || self.coverage.client_skipped_entries > 0
             || self.coverage.server_skipped_entries.is_some_and(|n| n > 0)
         {
             self.partial(BrowserLimitReason::ServerTruncation, true, now);
+            return Ok(());
+        }
+        if basis == CompletenessBasis::Unknown {
+            // Successful termination without coverage qualification supplies no
+            // negative evidence and no proof of a capacity/server limit.
+            self.coverage.scope = wire_scope(&end.scope);
+            self.coverage.traversal = BrowserTraversal::CompletedTraversal {
+                basis: BrowserCompletenessBasis::Unknown,
+            };
+            self.baseline.clear();
+            self.pass = None;
             return Ok(());
         }
         let reason = match basis {

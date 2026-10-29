@@ -4,7 +4,7 @@ use super::authority::Authority;
 use super::contract::*;
 use super::policy::{Clock, Policy, after, failure};
 use super::scheduler::Reservation;
-use super::wire::BrowserErrorCode;
+use super::wire::{BrowserErrorCode, BrowserLimitReason};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -17,6 +17,9 @@ pub(crate) enum Message<C> {
     Step {
         step: DriverStep,
         resume: oneshot::Sender<()>,
+    },
+    Paused {
+        reason: BrowserLimitReason,
     },
     Finished(DriverSettlement<C>),
     PreparationFailed(Box<PreparationFailure>),
@@ -209,6 +212,7 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             .await
             .is_err()
         {
+            *reason.lock().unwrap_or_else(|p| p.into_inner()) = Some(StopReason::OwnerReleased);
             stop.request_stop(StopReason::OwnerReleased);
         }
         let _previous_payment = self.previous_payment;
@@ -251,22 +255,42 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             let (resume, wait) = oneshot::channel();
             if sender.send(Message::Step { step, resume }).await.is_ok() {
                 if wait.await.is_err() {
+                    *reason.lock().unwrap_or_else(|p| p.into_inner()) =
+                        Some(StopReason::OwnerReleased);
                     stop.request_stop(StopReason::OwnerReleased);
                 }
             } else {
+                *reason.lock().unwrap_or_else(|p| p.into_inner()) = Some(StopReason::OwnerReleased);
                 stop.request_stop(StopReason::OwnerReleased);
             }
             if let Some(finish) = terminal {
-                break finish;
+                break finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
             }
             if batches >= self.request.limits.batches || entries >= self.request.limits.entries {
                 reason
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .get_or_insert(StopReason::Capacity);
-                stop.request_stop(StopReason::Capacity);
+                // next has completed and its owned result was consumed. Finish
+                // at this finite boundary without cancelling an idle Driver;
+                // cancelling would invalidate otherwise transferable cursors.
+                let finish = finish_reason(
+                    FinishReason::Stopped(StopReason::Capacity),
+                    *reason.lock().unwrap_or_else(|p| p.into_inner()),
+                );
+                if matches!(finish, FinishReason::Partial { .. }) {
+                    let _ = sender
+                        .send(Message::Paused {
+                            reason: BrowserLimitReason::Entries,
+                        })
+                        .await;
+                }
+                break finish;
             }
         };
+        // A hard fence received while handing off the last result wins over
+        // an earlier capacity/deadline pause.
+        let finish = finish_reason(finish, *reason.lock().unwrap_or_else(|p| p.into_inner()));
         let settlement = operation.finish(finish).await;
         if let Err(error) = sender.send(Message::Finished(settlement)).await {
             Self::retain_message(error.0, self.payment.clone(), &self.reaper);
@@ -295,5 +319,32 @@ impl<D: NamespaceDriver + 'static> Launch<D> {
             }
             _ => {}
         }
+    }
+}
+
+fn finish_reason(finish: FinishReason, stop: Option<StopReason>) -> FinishReason {
+    match stop {
+        Some(
+            reason @ (StopReason::Cancelled
+            | StopReason::OwnerReleased
+            | StopReason::Revoked
+            | StopReason::Rebinding),
+        ) => FinishReason::Stopped(reason),
+        Some(reason @ (StopReason::Capacity | StopReason::Deadline))
+            if matches!(
+                finish,
+                FinishReason::Stopped(_) | FinishReason::Partial { .. }
+            ) =>
+        {
+            FinishReason::Partial {
+                reason: if reason == StopReason::Deadline {
+                    BrowserLimitReason::Deadline
+                } else {
+                    BrowserLimitReason::Entries
+                },
+                restart_required: false,
+            }
+        }
+        _ => finish,
     }
 }

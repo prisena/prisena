@@ -26,6 +26,8 @@ pub(crate) mod driver;
 #[allow(dead_code)]
 pub(crate) mod evidence;
 #[allow(dead_code)]
+pub(crate) mod navigation;
+#[allow(dead_code)]
 pub(crate) mod policy;
 #[allow(dead_code)]
 pub(crate) mod projection;

@@ -14,7 +14,11 @@ interfaces are still experimental.
   anchors across native batches, retain identity witnesses through unknown
   attributes, apply omission-qualified batch evidence, separate transient-error
   recovery from traversal restart limits, and reclaim destroyed Window control
-  state while its work drains. No application command, dependency,
+  state while its work drains. Separate returned-key membership from attribute
+  admission, scope identity witnesses to incarnations, request Partial finish
+  for transferable Slice pauses, consume bounded navigation tokens once, keep
+  Unknown completeness distinct from truncation, and preserve recovery cooldowns
+  under change hints. No application command, dependency,
   frozen wire contract or production policy default changes; native acceptance
   and measured D8 values remain separate.
 

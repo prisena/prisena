@@ -1766,8 +1766,13 @@ D4 preserves NotActivated and Rebinding(AwaitingActivation) until a gesture.
 The current window starts at the retained prefix and does not follow the scan
 tail. Next pages cached rows before source work; navigation.anchor is only an
 earlier retained-window position, including for unordered sources. AtAnchor
-moves backward. Delivery's bounded native window records preserve cursor
-boundaries while the latest target grows; no historical cursor map is kept.
+moves backward. An anchor is offered whenever the earlier window is retained
+or can be relocated; relocation describes recovery after reclamation, so
+RetainedOnly still permits retained navigation. Reclaimed anchors return
+AnchorEvicted with that relocation. Bounded native window records register and
+consume navigation capabilities once, mint fresh IDs on revisits, and filter
+spent references from later events. They preserve sent cursor boundaries while
+the latest target grows; no historical cursor map is kept.
 
 Delivery retains one outstanding transaction, an acknowledged baseline and a
 latest target. Slow updates coalesce against the actual ACK baseline, including
@@ -1841,19 +1846,26 @@ Projection reservations cover resident/pinned rows, bounded baselines/cursors,
 latest/acknowledged views, staged snapshots, serialization, controls and dirty/
 probe/negative queues. Full raw keys retain IDs only while resident or pinned;
 optional metadata loss does not erase the last identity witness, and Unknown
-kind is not replacement evidence. Batch basis/omissions are validated before
-qualified-range reconciliation; End cannot erase earlier truncation evidence.
+kind is not replacement evidence. Confirmed incarnation replacement clears the
+previous identity witness. Batch membership records full returned keys even
+when attribute admission refuses a late positive; that cannot create absence
+or revive a newer negative. Batch basis/omissions are validated before range
+reconciliation. End cannot erase truncation evidence; an omission-free Unknown
+End preserves contents without claiming truncation or a capacity limit.
 Negative evidence uses intervals/generations, including a conservative floor
 when bounded negative history is retired. CoverageLimited survives ordinary
 timers; finite requalification/restart budgets prevent repeated prefix scans.
 Temporary failures do not spend that traversal budget. Permission recovery uses
 its independent recheck interval, and network/throttle recovery uses capped
-exponential backoff for both preparation and running failures.
+exponential backoff for both preparation and running failures. Ordinary change
+hints may make dirty work urgent but cannot shorten recovery's not-before fence.
 Source receipt, native applied observation and delivery ACK advance separately.
 
 Driver prepare/next/finish run as owned tasks outside native commit locks. A
 StopHandle exists before prepare; pending futures are never aborted or dropped
-for cancellation. Vault Lock gates new acquisition, expiry gates new dispatch
+for cancellation. Fully consumed Slice pauses request Partial finish with
+restartRequired=false; drained Capacity/Deadline stops do likewise. Hard
+cancellation/revoke/rebinding never requests continuation transfer. Vault Lock gates new acquisition, expiry gates new dispatch
 with frozen source completion deadlines, and revoke/owner release independently
 fence late projection commits. Cleanup has separate registered tickets. Tasks
 and returned resource owners retain original payment through actual join/live

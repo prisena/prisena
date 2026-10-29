@@ -20,6 +20,8 @@ pub(crate) struct Resident {
     child_pins: usize,
     pub visible: bool,
     pub uncertain: bool,
+    /// Membership in a Pass is independent of accepting an attribute update.
+    /// A rejected/uncertain positive still cannot be inferred absent by that Pass.
     pub seen: Option<PassId>,
     pub removal: Option<BrowserRemovalReason>,
     identity_witness: Option<IdentityWitness>,
@@ -217,6 +219,19 @@ impl Projection {
         )
         .map_err(failure)?;
         let key = ResidentKey::of(self.directory.directory_epoch, &entry);
+        let index = self
+            .rows
+            .iter()
+            .position(|r| r.native.key.name == key.name && r.native.key.facet == key.facet);
+        if let Some(index) = index {
+            let row = &mut self.rows[index];
+            if row.evidence.capability_epoch != evidence.capability_epoch {
+                return Err(failure(BrowserErrorCode::ContinuationInvalid));
+            }
+            if let Some(pass) = pass {
+                row.seen = Some(pass);
+            }
+        }
         if let Some(negative) = self.negatives.iter().find(|negative| negative.key == key) {
             match order(&negative.evidence, &evidence) {
                 EvidenceOrder::Newer => {}
@@ -229,10 +244,6 @@ impl Projection {
         {
             return Ok(Applied::Uncertain);
         }
-        let index = self
-            .rows
-            .iter()
-            .position(|r| r.native.key.name == key.name && r.native.key.facet == key.facet);
         if let Some(index) = index {
             let row = &mut self.rows[index];
             if row.evidence.capability_epoch != evidence.capability_epoch {
@@ -247,7 +258,6 @@ impl Projection {
             match order(&row.evidence, &evidence) {
                 EvidenceOrder::Older => return Ok(Applied::Ignored),
                 EvidenceOrder::Same => {
-                    row.seen = pass;
                     return Ok(Applied::Ignored);
                 }
                 EvidenceOrder::Concurrent | EvidenceOrder::WrongBinding => {
@@ -311,10 +321,16 @@ impl Projection {
             child = None;
         }
         evidence.entry_generation = Some(ObservationGeneration(generation));
-        // Missing optional metadata is not evidence that an earlier identity
-        // ceased to hold. Keep one bounded, ordered witness per resident slot.
+        // Missing optional metadata retains a witness only within the same
+        // incarnation. A confirmed replacement ends the old witness's scope.
         let identity_witness = entry.identity.as_ref().map_or_else(
-            || index.and_then(|i| self.rows[i].identity_witness.clone()),
+            || {
+                if changed {
+                    None
+                } else {
+                    index.and_then(|i| self.rows[i].identity_witness.clone())
+                }
+            },
             |identity| {
                 Some(IdentityWitness {
                     identity: identity.clone(),
@@ -323,7 +339,11 @@ impl Projection {
             },
         );
         let known_kind = if entry.kind == BrowserEntryKind::Unknown {
-            index.map_or(BrowserEntryKind::Unknown, |i| self.rows[i].known_kind)
+            if changed {
+                BrowserEntryKind::Unknown
+            } else {
+                index.map_or(BrowserEntryKind::Unknown, |i| self.rows[i].known_kind)
+            }
         } else {
             entry.kind
         };
@@ -352,7 +372,7 @@ impl Projection {
             child_pins: index.map_or(0, |i| self.rows[i].child_pins),
             visible: true,
             uncertain,
-            seen: pass,
+            seen: pass.or_else(|| index.and_then(|i| self.rows[i].seen)),
             removal: None,
             identity_witness,
             known_kind,

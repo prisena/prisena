@@ -477,6 +477,14 @@ fn b04_failure_truncation_and_server_reported_have_distinct_effects() {
                 p.rows[0].removal,
                 Some(BrowserRemovalReason::ServerReportedWithdrawal)
             );
+        } else if basis == CompletenessBasis::Unknown {
+            assert!(matches!(
+                r.coverage.traversal,
+                BrowserTraversal::CompletedTraversal {
+                    basis: BrowserCompletenessBasis::Unknown
+                }
+            ));
+            assert_eq!(r.coverage.progress, BrowserProgress::Available);
         } else {
             assert!(matches!(
                 r.coverage.traversal,
@@ -907,9 +915,15 @@ impl NamespaceOperation for FakeOperation {
             CompletionDecision::InvalidTicket(_) => panic!("registered ticket"),
         }
     }
-    async fn finish(self, _: FinishReason) -> DriverSettlement<usize> {
+    async fn finish(self, reason: FinishReason) -> DriverSettlement<usize> {
         let continuation = (self.driver.resumable.load(Ordering::SeqCst)
-            && self.stop.0.load(Ordering::SeqCst))
+            && matches!(
+                reason,
+                FinishReason::Partial {
+                    restart_required: false,
+                    ..
+                }
+            ))
         .then_some(self.index);
         DriverSettlement {
             continuation,
@@ -3294,4 +3308,1150 @@ async fn an_observe_query_update_starts_its_new_epoch_with_a_snapshot() {
             snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::Begin { .. }
         }
     ));
+}
+
+struct RereviewStrictFinishDriver {
+    inner: Arc<Fake>,
+    finishes: Arc<std::sync::Mutex<Vec<FinishReason>>>,
+}
+struct RereviewStrictFinishOperation {
+    inner: FakeOperation,
+    finishes: Arc<std::sync::Mutex<Vec<FinishReason>>>,
+}
+impl NamespaceDriver for RereviewStrictFinishDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = RereviewStrictFinishOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        self.inner.source_traits(d)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<Self::Operation> {
+        Ok(RereviewStrictFinishOperation {
+            inner: self.inner.begin(p, w, s, a)?,
+            finishes: self.finishes.clone(),
+        })
+    }
+}
+impl NamespaceOperation for RereviewStrictFinishOperation {
+    type Stop = Stop;
+    type Continuation = usize;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        self.inner.next(d).await
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        let transfer = matches!(
+            r,
+            FinishReason::Partial {
+                restart_required: false,
+                ..
+            }
+        );
+        self.finishes.lock().unwrap().push(r.clone());
+        let mut result = self.inner.finish(r).await;
+        if !transfer {
+            result.continuation = None;
+        }
+        result
+    }
+}
+#[tokio::test]
+async fn rereview_capacity_stop_requests_partial_transfer_from_driver() {
+    let inner = fake(false);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let finishes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let driver = Arc::new(RereviewStrictFinishDriver {
+        inner: inner.clone(),
+        finishes: finishes.clone(),
+    });
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(s) = &mut policy.slice {
+        s.batches = 1;
+    }
+    let mut b = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    for _ in 0..80 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let fs = finishes.lock().unwrap();
+    assert_eq!(fs.len(), 1);
+    assert!(
+        matches!(
+            fs[0],
+            FinishReason::Partial {
+                restart_required: false,
+                ..
+            }
+        ),
+        "driver was told {:?}; no continuation, core coverage {:?}",
+        fs[0],
+        b.view(&owner(1), &view).unwrap().1.coverage
+    );
+}
+#[tokio::test]
+async fn rereview_consumed_cursor_is_not_accepted_as_a_new_advance() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewBulkDriver {
+        inner: inner.clone(),
+        unordered: false,
+    });
+    let mut b = StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut r) = observe(1) else {
+        unreachable!()
+    };
+    r.window_rows = 1;
+    let v = observed(b.command(&owner(1), Command::Observe(r)));
+    for _ in 0..80 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let mut seq = 2;
+    let first = next_page(&mut b, &v, &mut seq, &["name-0"]);
+    let cursor = first.navigation.next.unwrap();
+    page_next(&mut b, &v, &mut seq, cursor.clone());
+    let duplicate = b.command(
+        &owner(1),
+        Command::Advance(BrowserAdvanceRequest {
+            request_sequence: seq,
+            view: v,
+            intent: BrowserAdvanceIntent::Next { cursor },
+        }),
+    );
+    assert!(
+        matches!(
+            duplicate,
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Refused {
+                    refusal: BrowserCommandRefusal::InvalidCursor
+                },
+                ..
+            }
+        ),
+        "same consumed cursor accepted under new request seq: {duplicate:?}"
+    );
+}
+#[tokio::test]
+async fn rereview_navigation_does_not_reannounce_spent_back_anchor() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewBulkDriver {
+        inner: inner.clone(),
+        unordered: false,
+    });
+    let mut b = StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut r) = observe(1) else {
+        unreachable!()
+    };
+    r.window_rows = 1;
+    let v = observed(b.command(&owner(1), Command::Observe(r)));
+    for _ in 0..80 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let mut seq = 2;
+    let first = next_page(&mut b, &v, &mut seq, &["name-0"]);
+    page_next(&mut b, &v, &mut seq, first.navigation.next.unwrap());
+    let second = next_page(&mut b, &v, &mut seq, &["name-1"]);
+    let spent = second.navigation.anchor.unwrap();
+    let receipt = b.command(
+        &owner(1),
+        Command::Advance(BrowserAdvanceRequest {
+            request_sequence: seq,
+            view: v.clone(),
+            intent: BrowserAdvanceIntent::AtAnchor {
+                view_epoch: v.epoch,
+                anchor: spent.clone(),
+            },
+        }),
+    );
+    seq += 1;
+    assert!(matches!(
+        receipt,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Advanced { .. },
+            ..
+        }
+    ));
+    let back = next_page(&mut b, &v, &mut seq, &["name-0"]);
+    page_next(&mut b, &v, &mut seq, back.navigation.next.unwrap());
+    let again = next_page(&mut b, &v, &mut seq, &["name-1"]);
+    assert_ne!(
+        again.navigation.anchor,
+        Some(spent),
+        "a consumed backward token was reannounced in a later view"
+    );
+}
+
+struct ReReviewKindDriver {
+    inner: Arc<Fake>,
+    phase: AtomicUsize,
+}
+struct ReReviewKindOperation {
+    inner: FakeOperation,
+    phase: usize,
+}
+impl NamespaceDriver for ReReviewKindDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReReviewKindOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        let mut traits = self.inner.source_traits(d)?;
+        traits.identity = supported(CrossOperationIdentity::DevInoBirthtime);
+        traits.metadata.value.as_mut().unwrap().native_identity = true;
+        Ok(traits)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReReviewKindOperation> {
+        Ok(ReReviewKindOperation {
+            phase: self.phase.load(Ordering::SeqCst),
+            inner: self.inner.begin(p, w, s, a)?,
+        })
+    }
+}
+impl NamespaceOperation for ReReviewKindOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        match self.inner.next(d).await {
+            DriverStep::Batch(mut batch) => {
+                for entry in &mut batch.entries {
+                    match self.phase {
+                        0 => entry.kind = BrowserEntryKind::File,
+                        1 => entry.identity = None,
+                        _ => {}
+                    }
+                }
+                DriverStep::Batch(batch)
+            }
+            other => other,
+        }
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.inner.finish(r).await
+    }
+}
+#[tokio::test]
+async fn rereview_new_incarnation_identity_supplement_must_not_retire_its_child() {
+    let inner = fake(false);
+    inner.directories.store(true, Ordering::SeqCst);
+    let driver = Arc::new(ReReviewKindDriver {
+        inner: inner.clone(),
+        phase: AtomicUsize::new(0),
+    });
+    let mut browser =
+        StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let parent = observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        browser.view(&owner(1), &parent).unwrap().0.rows[0]
+            .wire
+            .kind,
+        BrowserEntryKind::File
+    );
+
+    // One real replacement: file(identity=1) becomes directory, identity not yet supplied.
+    driver.phase.store(1, Ordering::SeqCst);
+    inner.incarnation.store(2, Ordering::SeqCst);
+    let Command::Observe(mut refresh) = observe(2) else {
+        unreachable!()
+    };
+    refresh.existing = Some(parent.clone());
+    refresh.directory = BrowserDirectoryRef::ExistingObservation;
+    observed(browser.command(&owner(1), Command::Observe(refresh.clone())));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let row = browser.view(&owner(1), &parent).unwrap().0.rows[0]
+        .wire
+        .clone();
+    assert_eq!(row.kind, BrowserEntryKind::Directory);
+    let epoch = row.directory_binding_epoch.unwrap();
+    browser
+        .bind_child(
+            &owner(1),
+            &parent,
+            row.display_id.clone(),
+            DirectoryBinding {
+                owner: owner(1),
+                root: BrowserRootId("root".into()),
+                mount_epoch: MountAuthorityEpoch(1),
+                directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
+                locator: b"/root/child".to_vec(),
+            },
+        )
+        .unwrap();
+    let Command::Observe(mut child_request) = observe(3) else {
+        unreachable!()
+    };
+    child_request.directory = BrowserDirectoryRef::Entry {
+        view: parent.clone(),
+        display_id: row.display_id.clone(),
+        directory_binding_epoch: Some(epoch),
+    };
+    let child = observed(browser.command(&owner(1), Command::Observe(child_request)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+
+    // Same directory now supplies its identity=2; there has been no second replacement.
+    driver.phase.store(2, Ordering::SeqCst);
+    refresh.request_sequence = 4;
+    observed(browser.command(&owner(1), Command::Observe(refresh)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let Command::Observe(mut check) = observe(5) else {
+        unreachable!()
+    };
+    check.existing = Some(child);
+    check.directory = BrowserDirectoryRef::ExistingObservation;
+    check.freshness = BrowserFreshnessDemand::CachedAllowed;
+    let receipt = browser.command(&owner(1), Command::Observe(check));
+    assert!(
+        matches!(
+            receipt,
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Observed { .. },
+                ..
+            }
+        ),
+        "new incarnation inherited previous file's identity and falsely replaced again: {receipt:?}"
+    );
+}
+
+#[test]
+fn rereview_unknown_completion_is_not_evidence_of_server_truncation() {
+    let directory = directory();
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let mut projection = Projection::new(directory.clone(), policy);
+    let mut reconcile = Reconcile::new(policy);
+    projection
+        .apply(entry("old"), evidence(&directory, 1, 2), None, Tick(2))
+        .unwrap();
+    reconcile
+        .begin(pass(&directory, 1, 2), &projection)
+        .unwrap();
+    reconcile
+        .end(
+            end(&directory, 1, CompletenessBasis::Unknown),
+            &mut projection,
+            &traits(),
+            Tick(21),
+        )
+        .unwrap();
+    assert!(
+        projection.rows[0].visible,
+        "unknown completeness cannot infer absence"
+    );
+    assert!(
+        !matches!(
+            reconcile.coverage.traversal,
+            BrowserTraversal::Partial {
+                reason: BrowserLimitReason::ServerTruncation,
+                ..
+            }
+        ),
+        "unknown completeness is not a known server truncation: {:?}",
+        reconcile.coverage
+    );
+    assert!(
+        !matches!(
+            reconcile.coverage.progress,
+            BrowserProgress::CoverageLimited { .. }
+        ),
+        "unknown completeness alone cannot latch a capacity limit"
+    );
+}
+
+#[tokio::test]
+async fn rereview_source_hints_do_not_bypass_permission_recheck_interval() {
+    let (driver, mut browser, view) = review_failure_browser();
+    review_failure_pump(&mut browser).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 1);
+    let directory = browser.view(&owner(1), &view).unwrap().0.directory.clone();
+    // Repeated ordinary entry changes, not an explicit user activation or a
+    // native proof that directory permissions have changed.
+    for time in [1, 2, 3] {
+        driver.clock.set(time);
+        browser.invalidate(SourceInvalidation {
+            directory: directory.clone(),
+            scope: NativeScope::Directory,
+            extent: HintInvalidationExtent::Directory,
+            reason: InvalidationReason::Changed,
+            checkpoint: SourceCheckpoint::None,
+        });
+        review_failure_pump(&mut browser).await;
+    }
+    assert_eq!(
+        driver.prepares.load(Ordering::SeqCst),
+        1,
+        "ordinary Changed hints bypassed the configured 500 ms permission retry cooldown"
+    );
+}
+#[test]
+fn rereview_delayed_positive_in_qualified_batch_is_never_inferred_missing() {
+    let directory = directory();
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let mut projection = Projection::new(directory.clone(), policy);
+    let mut reconcile = Reconcile::new(policy);
+    projection
+        .apply(entry("a"), evidence(&directory, 1, 2), None, Tick(2))
+        .unwrap();
+    projection
+        .apply(entry("b"), evidence(&directory, 1, 2), None, Tick(2))
+        .unwrap();
+    reconcile
+        .begin(pass(&directory, 1, 2), &projection)
+        .unwrap();
+    let mut source = traits();
+    source.consistency = supported(PageConsistency::NamespaceConsistentRange);
+    let b_scope = NativeScope::NameBinding {
+        key: entry("b").key,
+    };
+    let b_evidence = evidence(&directory, 10, 11);
+    reconcile
+        .range_evidence(
+            &CompletenessBasis::Qualified {
+                profile: "review-range".into(),
+                scope: b_scope.clone(),
+            },
+            &b_evidence,
+            &b_scope,
+            &mut projection,
+            &source,
+            Tick(11),
+        )
+        .unwrap();
+    assert!(!projection.find(&entry("b").key).unwrap().visible);
+
+    // Disjoint range a was read earlier and contains a. Its delayed delivery
+    // outlives the unrelated b negative witness TTL, but never says a absent.
+    let a_scope = NativeScope::NameBinding {
+        key: entry("a").key,
+    };
+    let a_evidence = evidence(&directory, 3, 4);
+    let applied = projection
+        .apply_reclaiming(
+            entry("a"),
+            a_evidence.clone(),
+            Some(PassId(1)),
+            Tick(40),
+            Some(&[]),
+        )
+        .unwrap();
+    assert_eq!(applied, Applied::Uncertain);
+    reconcile.batch(&a_evidence, &a_scope, 1, OmissionCounts::default());
+    reconcile
+        .range_evidence(
+            &CompletenessBasis::Qualified {
+                profile: "review-range".into(),
+                scope: a_scope.clone(),
+            },
+            &a_evidence,
+            &a_scope,
+            &mut projection,
+            &source,
+            Tick(40),
+        )
+        .unwrap();
+    assert!(
+        projection.find(&entry("a").key).unwrap().visible,
+        "a was explicitly present in the qualified batch, but its ignored positive became a false NotObserved negative"
+    );
+}
+
+struct ReReviewDelayedRangeDriver {
+    inner: Arc<Fake>,
+    reorder: AtomicBool,
+}
+struct ReReviewDelayedRangeOperation {
+    inner: FakeOperation,
+    reorder: bool,
+    delayed: Option<NativeBatch>,
+}
+impl NamespaceDriver for ReReviewDelayedRangeDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReReviewDelayedRangeOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        let mut traits = self.inner.source_traits(d)?;
+        traits.consistency = supported(PageConsistency::NamespaceConsistentRange);
+        Ok(traits)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReReviewDelayedRangeOperation> {
+        Ok(ReReviewDelayedRangeOperation {
+            reorder: self.reorder.load(Ordering::SeqCst),
+            delayed: None,
+            inner: self.inner.begin(p, w, s, a)?,
+        })
+    }
+}
+impl NamespaceOperation for ReReviewDelayedRangeOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        if let Some(delayed) = self.delayed.take() {
+            self.inner
+                .driver
+                .clock
+                .set(self.inner.driver.clock.now().0 + 25);
+            return DriverStep::Batch(delayed);
+        }
+        if self.reorder && self.inner.index == 0 {
+            // Both batches use actual authority admit/complete tickets and
+            // original intervals. Buffer the earlier positive before returning
+            // the later disjoint negative; no clocks or evidence run backwards.
+            let DriverStep::Batch(mut a) = self.inner.next(d).await else {
+                panic!("first batch")
+            };
+            a.scope = NativeScope::NameBinding {
+                key: entry("name-0").key,
+            };
+            a.basis = CompletenessBasis::Qualified {
+                profile: "review-range".into(),
+                scope: a.scope.clone(),
+            };
+            let DriverStep::Batch(mut b) = self.inner.next(d).await else {
+                panic!("second batch")
+            };
+            b.entries.clear();
+            b.scope = NativeScope::NameBinding {
+                key: entry("name-1").key,
+            };
+            b.basis = CompletenessBasis::Qualified {
+                profile: "review-range".into(),
+                scope: b.scope.clone(),
+            };
+            self.delayed = Some(a);
+            return DriverStep::Batch(b);
+        }
+        self.inner.next(d).await
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.inner.finish(r).await
+    }
+}
+#[tokio::test]
+async fn rereview_core_delayed_qualified_positive_must_not_become_absence() {
+    let inner = fake(false);
+    let driver = Arc::new(ReReviewDelayedRangeDriver {
+        inner: inner.clone(),
+        reorder: AtomicBool::new(false),
+    });
+    let mut browser =
+        StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        browser
+            .view(&owner(1), &view)
+            .unwrap()
+            .0
+            .rows
+            .iter()
+            .filter(|row| row.visible)
+            .count(),
+        3
+    );
+    driver.reorder.store(true, Ordering::SeqCst);
+    let Command::Observe(mut refresh) = observe(2) else {
+        unreachable!()
+    };
+    refresh.existing = Some(view.clone());
+    refresh.directory = BrowserDirectoryRef::ExistingObservation;
+    observed(browser.command(&owner(1), Command::Observe(refresh)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let (projection, _, _) = browser.view(&owner(1), &view).unwrap();
+    assert!(
+        !projection.find(&entry("name-1").key).unwrap().visible,
+        "later qualified range should withdraw missing name-1"
+    );
+    let a = projection.find(&entry("name-0").key).unwrap();
+    assert!(
+        a.visible,
+        "name-0 was explicitly positive in the delayed qualified batch; got removal {:?}",
+        a.removal
+    );
+}
+
+#[test]
+fn pass_membership_does_not_revive_a_name_with_newer_negative_evidence() {
+    let d = directory();
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let mut p = Projection::new(d.clone(), policy);
+    p.apply(entry("a"), evidence(&d, 1, 2), None, Tick(2))
+        .unwrap();
+    let mut negative = p.rows[0].evidence.clone();
+    negative.interval = ObservationInterval {
+        start: Tick(10),
+        end: Tick(11),
+    };
+    p.withdraw(
+        &entry("a").key,
+        negative.clone(),
+        BrowserRemovalReason::AbsentInAuthorizedView,
+        Tick(11),
+    )
+    .unwrap();
+    assert_eq!(
+        p.apply(entry("a"), evidence(&d, 3, 4), Some(PassId(7)), Tick(12))
+            .unwrap(),
+        Applied::Ignored
+    );
+    assert_eq!(p.rows[0].seen, Some(PassId(7)));
+    assert!(!p.rows[0].visible);
+    assert_eq!(p.rows[0].evidence, negative);
+    assert_eq!(
+        p.apply(entry("a"), evidence(&d, 3, 4), Some(PassId(8)), Tick(40))
+            .unwrap(),
+        Applied::Uncertain
+    );
+    assert_eq!(p.rows[0].seen, Some(PassId(8)));
+    assert!(!p.rows[0].visible);
+}
+#[test]
+fn returned_key_membership_keeps_full_names_facets_and_binding_fences() {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    let mut object = entry("a");
+    object.key.facet = BrowserFacet::Object;
+    for e in [entry("a"), entry("a-suffix"), object.clone()] {
+        p.apply(e, evidence(&d, 10, 11), None, Tick(11)).unwrap();
+    }
+    // Attribute order rejects this old update, but only its exact key is seen.
+    assert_eq!(
+        p.apply(entry("a"), evidence(&d, 1, 2), Some(PassId(1)), Tick(12))
+            .unwrap(),
+        Applied::Ignored
+    );
+    assert_eq!(p.find(&entry("a").key).unwrap().seen, Some(PassId(1)));
+    assert_eq!(p.find(&entry("a-suffix").key).unwrap().seen, None);
+    assert_eq!(p.find(&object.key).unwrap().seen, None);
+    let other = directory();
+    assert!(
+        p.apply(
+            object.clone(),
+            evidence(&other, 12, 13),
+            Some(PassId(2)),
+            Tick(13)
+        )
+        .is_err()
+    );
+    let mut wrong_cap = evidence(&d, 12, 13);
+    wrong_cap.capability_epoch = CapabilityEpoch(2);
+    assert!(
+        p.apply(object.clone(), wrong_cap, Some(PassId(2)), Tick(13))
+            .is_err()
+    );
+    assert_eq!(p.find(&object.key).unwrap().seen, None);
+}
+#[test]
+fn a_new_incarnation_retains_its_own_witness_for_a_later_real_replacement() {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    let identity = |inode| NativeObjectIdentity::Local {
+        device: 1,
+        inode,
+        birth_seconds: 1,
+        birth_nanos: 0,
+    };
+    let mut first = entry("slot");
+    first.identity = Some(identity(1));
+    p.apply(first, evidence(&d, 1, 2), None, Tick(2)).unwrap();
+    let mut directory_entry = entry("slot");
+    directory_entry.kind = BrowserEntryKind::Directory;
+    p.apply(directory_entry.clone(), evidence(&d, 3, 4), None, Tick(4))
+        .unwrap();
+    let second = p.rows[0].wire.directory_binding_epoch;
+    directory_entry.identity = Some(identity(2));
+    p.apply(directory_entry.clone(), evidence(&d, 5, 6), None, Tick(6))
+        .unwrap();
+    assert_eq!(p.rows[0].wire.directory_binding_epoch, second);
+    directory_entry.identity = None;
+    p.apply(directory_entry.clone(), evidence(&d, 7, 8), None, Tick(8))
+        .unwrap();
+    directory_entry.identity = Some(identity(3));
+    p.apply(directory_entry, evidence(&d, 9, 10), None, Tick(10))
+        .unwrap();
+    assert_ne!(p.rows[0].wire.directory_binding_epoch, second);
+}
+#[test]
+fn unknown_end_preserves_a_preexisting_limit_but_does_not_create_one() {
+    let d = directory();
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let mut p = Projection::new(d.clone(), policy);
+    let mut r = Reconcile::new(policy);
+    r.begin(pass(&d, 1, 0), &p).unwrap();
+    r.partial(BrowserLimitReason::ResidentCapacity, true, Tick(2));
+    let limit = r.coverage.progress.clone();
+    r.begin(pass(&d, 2, 0), &p).unwrap();
+    r.end(
+        end(&d, 2, CompletenessBasis::Unknown),
+        &mut p,
+        &traits(),
+        Tick(21),
+    )
+    .unwrap();
+    assert_eq!(r.coverage.progress, limit);
+    assert!(matches!(
+        r.coverage.traversal,
+        BrowserTraversal::CompletedTraversal {
+            basis: BrowserCompletenessBasis::Unknown
+        }
+    ));
+}
+#[tokio::test]
+async fn hint_floods_respect_permission_and_network_recovery_and_success_reopens_calibration() {
+    for (code, due) in [
+        (BrowserErrorCode::PermissionDenied, 500),
+        (BrowserErrorCode::EndpointUnavailable, 50),
+        (BrowserErrorCode::Throttled, 50),
+    ] {
+        let (driver, mut browser, view) = review_failure_browser_with(code, false);
+        review_failure_pump(&mut browser).await;
+        let directory = browser.view(&owner(1), &view).unwrap().0.directory.clone();
+        for time in [1, 2, 3, due - 1] {
+            driver.clock.set(time);
+            browser.invalidate(SourceInvalidation {
+                directory: directory.clone(),
+                scope: NativeScope::Directory,
+                extent: HintInvalidationExtent::Directory,
+                reason: InvalidationReason::Changed,
+                checkpoint: SourceCheckpoint::None,
+            });
+            review_failure_pump(&mut browser).await;
+            assert_eq!(driver.prepares.load(Ordering::SeqCst), 1);
+        }
+        driver.fail.store(false, Ordering::SeqCst);
+        driver.clock.set(due);
+        review_failure_pump(&mut browser).await;
+        assert_eq!(driver.prepares.load(Ordering::SeqCst), 2);
+        driver.clock.set(due + 1);
+        browser.invalidate(SourceInvalidation {
+            directory,
+            scope: NativeScope::Directory,
+            extent: HintInvalidationExtent::Directory,
+            reason: InvalidationReason::Changed,
+            checkpoint: SourceCheckpoint::None,
+        });
+        review_failure_pump(&mut browser).await;
+        assert_eq!(driver.prepares.load(Ordering::SeqCst), 3);
+    }
+}
+
+#[test]
+fn consumed_navigation_is_filtered_from_later_status_and_reissued_with_a_fresh_token() {
+    use super::navigation::NavigationTargets;
+    let mut delivery = Delivery::new(
+        BrowserViewRef {
+            lease: BrowserLeaseId("navigation".into()),
+            epoch: 1,
+        },
+        Policy::resolve(&fixture_policy()).unwrap(),
+    );
+    let rows = wire_entries(1);
+    let targets = NavigationTargets {
+        next: Some(rows[0].display_id.clone()),
+        earlier: None,
+    };
+    delivery
+        .publish_navigation(rows.clone(), status(), targets.clone(), |_| {
+            BrowserRemovalReason::WindowEvicted
+        })
+        .unwrap();
+    let event = delivery.next_event().unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot: BrowserSnapshot::Complete { window },
+    } = event.body
+    else {
+        panic!("snapshot")
+    };
+    let spent = window.status.navigation.next.unwrap();
+    delivery.ack(1, event.sequence).unwrap();
+    delivery.prepare_next(&spent).unwrap().consume().unwrap();
+    assert!(matches!(
+        delivery.prepare_next(&spent),
+        Err(BrowserCommandRefusal::InvalidCursor)
+    ));
+    delivery.report_capacity(super::policy::limited(BrowserLimitReason::Bytes));
+    let event = delivery.next_event().unwrap().unwrap();
+    let BrowserEventBody::Status { status: capacity } = event.body else {
+        panic!("status")
+    };
+    assert!(capacity.state.navigation.next.is_none());
+    delivery.ack(1, event.sequence).unwrap();
+    delivery
+        .publish_navigation(rows, status(), targets, |_| {
+            BrowserRemovalReason::WindowEvicted
+        })
+        .unwrap();
+    let event = delivery.next_event().unwrap().unwrap();
+    let BrowserEventBody::Status { status: renewed } = event.body else {
+        panic!("status")
+    };
+    let fresh = renewed.state.navigation.next.unwrap();
+    assert_ne!(fresh, spent);
+    assert!(delivery.prepare_next(&fresh).is_ok());
+}
+#[tokio::test]
+async fn navigation_replay_is_idempotent_but_new_requests_cannot_reuse_a_consumed_token() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewBulkDriver {
+        inner: inner.clone(),
+        unordered: false,
+    });
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 1;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    for _ in 0..40 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let mut sequence = 2;
+    let first = next_page(&mut browser, &view, &mut sequence, &["name-0"]);
+    let request = BrowserAdvanceRequest {
+        request_sequence: sequence,
+        view: view.clone(),
+        intent: BrowserAdvanceIntent::Next {
+            cursor: first.navigation.next.unwrap(),
+        },
+    };
+    let accepted = browser.command(&owner(1), Command::Advance(request.clone()));
+    assert_eq!(
+        browser.command(&owner(1), Command::Advance(request.clone())),
+        accepted
+    );
+    let mut duplicate = request;
+    duplicate.request_sequence += 1;
+    assert!(matches!(
+        browser.command(&owner(1), Command::Advance(duplicate)),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::InvalidCursor
+            },
+            ..
+        }
+    ));
+}
+#[tokio::test]
+async fn back_navigation_records_stay_bounded_and_spent_anchors_never_return() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewBulkDriver {
+        inner: inner.clone(),
+        unordered: false,
+    });
+    let policy = fixture_policy();
+    let limit = Policy::resolve(&policy).unwrap().projection.cursors.count;
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 1;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    for _ in 0..40 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let mut sequence = 2;
+    let mut current = next_page(&mut browser, &view, &mut sequence, &["name-0"]);
+    let mut last_anchor = None;
+    for _ in 0..500 {
+        page_next(
+            &mut browser,
+            &view,
+            &mut sequence,
+            current.navigation.next.unwrap(),
+        );
+        current = next_page(&mut browser, &view, &mut sequence, &["name-1"]);
+        let anchor = current.navigation.anchor.unwrap();
+        assert_ne!(Some(anchor.clone()), last_anchor);
+        let receipt = browser.command(
+            &owner(1),
+            Command::Advance(BrowserAdvanceRequest {
+                request_sequence: sequence,
+                view: view.clone(),
+                intent: BrowserAdvanceIntent::AtAnchor {
+                    view_epoch: view.epoch,
+                    anchor: anchor.clone(),
+                },
+            }),
+        );
+        sequence += 1;
+        assert!(matches!(
+            receipt,
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Advanced { .. },
+                ..
+            }
+        ));
+        last_anchor = Some(anchor);
+        current = next_page(&mut browser, &view, &mut sequence, &["name-0"]);
+        assert!(browser.stats().navigation_records <= limit);
+    }
+    assert_eq!(inner.prepares.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn an_evicted_back_window_refuses_its_anchor_with_retained_only_relocation() {
+    let mut inner = fake(false);
+    Arc::get_mut(&mut inner).unwrap().total = 6;
+    inner.resumable.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.batches = 1;
+    }
+    let mut browser =
+        StorageBrowser::new(Arc::new(inner.clone()), inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 1;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    pump(&mut browser, 25).await;
+    let old_id = browser.view(&owner(1), &view).unwrap().0.rows[0]
+        .wire
+        .display_id
+        .clone();
+    let mut sequence = 2;
+    let mut current = next_page(&mut browser, &view, &mut sequence, &["name-0"]);
+    let mut old_anchor = None;
+    for name in ["name-1", "name-2", "name-3", "name-4"] {
+        page_next(
+            &mut browser,
+            &view,
+            &mut sequence,
+            current.navigation.next.unwrap(),
+        );
+        pump(&mut browser, 25).await;
+        current = next_page(&mut browser, &view, &mut sequence, &[name]);
+        if old_anchor.is_none() {
+            old_anchor = current.navigation.anchor.clone();
+        }
+    }
+    assert!(
+        browser
+            .view(&owner(1), &view)
+            .unwrap()
+            .0
+            .by_id(&old_id)
+            .is_none()
+    );
+    let receipt = browser.command(
+        &owner(1),
+        Command::Advance(BrowserAdvanceRequest {
+            request_sequence: sequence,
+            view: view.clone(),
+            intent: BrowserAdvanceIntent::AtAnchor {
+                view_epoch: view.epoch,
+                anchor: old_anchor.unwrap(),
+            },
+        }),
+    );
+    assert!(matches!(
+        receipt,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::AnchorEvicted {
+                    relocation: BrowserRelocation::RetainedOnly
+                }
+            },
+            ..
+        }
+    ));
+    browser.destroy_window(OwnerId(1));
+    pump(&mut browser, 10).await;
+}
+#[tokio::test]
+async fn hard_stops_never_request_continuation_transfer_even_from_a_resumable_driver() {
+    for reason in [
+        StopReason::OwnerReleased,
+        StopReason::Cancelled,
+        StopReason::Revoked,
+        StopReason::Rebinding,
+    ] {
+        let inner = fake(true);
+        inner.resumable.store(true, Ordering::SeqCst);
+        let binding = BindingRevision {
+            connection: "c".into(),
+            revision: "r".into(),
+            binding: "b".into(),
+            endpoint: "endpoint".into(),
+            trust_epoch: 1,
+        };
+        *inner.binding.lock().unwrap() = Some(binding.clone());
+        let finishes = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let driver = Arc::new(RereviewStrictFinishDriver {
+            inner: inner.clone(),
+            finishes: finishes.clone(),
+        });
+        let mut browser =
+            StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+        browser.register_owner(owner(1)).unwrap();
+        let mut root = registration(1, true);
+        root.binding = Some(binding.clone());
+        browser.register_root(root).unwrap();
+        let view = observed(browser.command(&owner(1), observe(1)));
+        for _ in 0..10 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+        match reason {
+            StopReason::OwnerReleased => {
+                browser.command(
+                    &owner(1),
+                    Command::Release(BrowserReleaseRequest {
+                        request_sequence: 2,
+                        view,
+                    }),
+                );
+            }
+            StopReason::Cancelled => {
+                let Command::Observe(mut update) = observe(2) else {
+                    unreachable!()
+                };
+                update.existing = Some(view);
+                update.directory = BrowserDirectoryRef::ExistingObservation;
+                update.query.name_filter = Some("name-2".into());
+                browser.command(&owner(1), Command::Observe(update));
+            }
+            StopReason::Revoked => browser.revoke(&binding),
+            StopReason::Rebinding => {
+                let mut root = registration(1, true);
+                root.binding = Some(binding);
+                browser.rebind_root(root).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        inner.blocked.store(false, Ordering::SeqCst);
+        inner.gate.notify_waiters();
+        for _ in 0..60 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            finishes.lock().unwrap().first(),
+            Some(&FinishReason::Stopped(reason))
+        );
+        browser.destroy_window(OwnerId(1));
+        for _ in 0..10 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(browser.stats().resources.tasks, 0);
+    }
+}
+#[tokio::test]
+async fn a_drained_deadline_pause_requests_partial_transfer() {
+    let inner = fake(true);
+    inner.resumable.store(true, Ordering::SeqCst);
+    let finishes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let driver = Arc::new(RereviewStrictFinishDriver {
+        inner: inner.clone(),
+        finishes: finishes.clone(),
+    });
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.wall = Duration::from_millis(10);
+    }
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..10 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    inner.clock.set(11);
+    browser.poll().unwrap();
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_one();
+    for _ in 0..30 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        finishes.lock().unwrap().first(),
+        Some(&FinishReason::Partial {
+            reason: BrowserLimitReason::Deadline,
+            restart_required: false
+        })
+    );
+    browser.destroy_window(OwnerId(1));
+    assert_eq!(browser.stats().resources.tasks, 0);
 }

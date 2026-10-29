@@ -1,6 +1,7 @@
 //! ACK-baseline delivery. One bounded transaction is outstanding per lease;
 //! changes during it coalesce into a single latest target, never patch chains.
 use super::contract::*;
+use super::navigation::{Direction, NavigationAction, NavigationRecord, NavigationTargets};
 use super::policy::{Policy, encoded_size, limited, next_id};
 use super::wire::*;
 use std::collections::VecDeque;
@@ -8,14 +9,36 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 struct View {
-    entries: Vec<BrowserEntry>,
+    entries: Arc<Vec<BrowserEntry>>,
     status: BrowserViewStatus,
     removals: Vec<BrowserRemoval>,
+    navigation: Option<Arc<NavigationRecord>>,
+}
+impl View {
+    fn status(&self) -> BrowserViewStatus {
+        let mut status = self.status.clone();
+        if let Some(record) = &self.navigation {
+            record.project(&mut status.navigation);
+        } else {
+            status.navigation.next = None;
+            status.navigation.anchor = None;
+        }
+        status
+    }
+    fn delivered(&self, status: BrowserViewStatus) -> Arc<Self> {
+        Arc::new(Self {
+            entries: self.entries.clone(),
+            status,
+            removals: self.removals.clone(),
+            navigation: self.navigation.clone(),
+        })
+    }
 }
 struct Sent {
     sequence: u64,
     view: Arc<View>,
 }
+#[derive(Clone)]
 struct Snapshot {
     id: BrowserSnapshotId,
     view: Arc<View>,
@@ -63,15 +86,81 @@ impl Delivery {
             .chain(self.snapshot.iter().map(|snapshot| snapshot.view.as_ref()))
             .chain(self.target.iter().map(Arc::as_ref))
     }
-    pub fn next_boundary(&self, cursor: &BrowserViewCursor) -> Option<BrowserDisplayId> {
-        self.retained_views()
-            .find(|view| view.status.navigation.next.as_ref() == Some(cursor))
-            .and_then(|view| view.entries.last())
-            .map(|entry| entry.display_id.clone())
+    pub fn navigation_records(&self) -> usize {
+        let mut records: Vec<&Arc<NavigationRecord>> = Vec::new();
+        for record in self
+            .retained_views()
+            .filter_map(|view| view.navigation.as_ref())
+        {
+            if !records.iter().any(|old| Arc::ptr_eq(old, record)) {
+                records.push(record);
+            }
+        }
+        records.len()
     }
-    pub fn retains_back_anchor(&self, anchor: &BrowserProjectionAnchor) -> bool {
-        self.retained_views()
-            .any(|view| view.status.navigation.anchor.as_ref() == Some(anchor))
+    fn issued_record(&self, id: &str, direction: Direction) -> Option<&Arc<NavigationRecord>> {
+        self.acknowledged
+            .iter()
+            .map(Arc::as_ref)
+            .chain(self.sent.iter().map(|sent| sent.view.as_ref()))
+            .filter_map(|view| view.navigation.as_ref())
+            .find(|record| record.matches(id, direction))
+    }
+    pub fn prepare_next(
+        &self,
+        cursor: &BrowserViewCursor,
+    ) -> Result<NavigationAction, BrowserCommandRefusal> {
+        self.issued_record(&cursor.0, Direction::Next)
+            .ok_or(BrowserCommandRefusal::InvalidCursor)?
+            .prepare(Direction::Next)
+    }
+    pub fn prepare_earlier(
+        &self,
+        anchor: &BrowserProjectionAnchor,
+    ) -> Result<NavigationAction, BrowserCommandRefusal> {
+        self.issued_record(&anchor.0, Direction::Earlier)
+            .ok_or(BrowserCommandRefusal::AnchorEvicted {
+                relocation: BrowserRelocation::RetainedOnly,
+            })?
+            .prepare(Direction::Earlier)
+    }
+    fn navigation(
+        &self,
+        targets: NavigationTargets,
+        window: Option<&BrowserDisplayId>,
+        relocation: BrowserRelocation,
+    ) -> Result<Option<Arc<NavigationRecord>>, BrowserFailure> {
+        if targets == NavigationTargets::default() {
+            return Ok(None);
+        }
+        if let Some(record) = self
+            .target
+            .as_ref()
+            .and_then(|view| view.navigation.as_ref())
+            && record.reusable(self.view.epoch, window, &targets, relocation)
+        {
+            return Ok(Some(record.clone()));
+        }
+        let mut records: Vec<&Arc<NavigationRecord>> = Vec::new();
+        for record in self
+            .retained_views()
+            .filter_map(|view| view.navigation.as_ref())
+        {
+            if !records.iter().any(|old| Arc::ptr_eq(old, record)) {
+                records.push(record);
+            }
+        }
+        let bytes = records
+            .iter()
+            .fold(NavigationRecord::quote(&targets, window), |sum, record| {
+                sum.saturating_add(record.bytes)
+            });
+        if records.len() >= self.policy.projection.cursors.count
+            || bytes > self.policy.projection.cursors.bytes
+        {
+            return Err(limited(BrowserLimitReason::ResidentCapacity));
+        }
+        NavigationRecord::issue(self.view.epoch, window.cloned(), targets, relocation).map(Some)
     }
     pub fn new(view: BrowserViewRef, policy: Policy) -> Self {
         Self {
@@ -100,6 +189,26 @@ impl Delivery {
         status: BrowserViewStatus,
         removal: impl Fn(&BrowserDisplayId) -> BrowserRemovalReason,
     ) -> Result<(), BrowserFailure> {
+        self.publish_navigation(entries, status, NavigationTargets::default(), removal)
+    }
+    pub fn publish_navigation(
+        &mut self,
+        entries: Vec<BrowserEntry>,
+        mut status: BrowserViewStatus,
+        targets: NavigationTargets,
+        removal: impl Fn(&BrowserDisplayId) -> BrowserRemovalReason,
+    ) -> Result<(), BrowserFailure> {
+        let navigation = self.navigation(
+            targets,
+            entries.first().map(|e| &e.display_id),
+            status.navigation.relocation,
+        )?;
+        if let Some(record) = &navigation {
+            record.project(&mut status.navigation);
+        } else {
+            status.navigation.next = None;
+            status.navigation.anchor = None;
+        }
         let bytes = view_bytes(&entries)
             .saturating_add(encoded_size(&status, self.policy.ipc.event.bytes)?);
         if entries.len() > self.policy.ipc.snapshot_total.count
@@ -117,7 +226,7 @@ impl Delivery {
             .chain(self.sent.iter().map(|sent| &sent.view))
             .chain(self.snapshot.iter().map(|s| &s.view))
         {
-            for old in &base.entries {
+            for old in base.entries.iter() {
                 if !entries.iter().any(|new| new.display_id == old.display_id)
                     && !removals
                         .iter()
@@ -131,9 +240,10 @@ impl Delivery {
             }
         }
         let target = Arc::new(View {
-            entries,
+            entries: Arc::new(entries),
             status,
             removals,
+            navigation,
         });
         // The snapshot/patch is allocated only after its target reservation.
         self.target = Some(target);
@@ -194,7 +304,7 @@ impl Delivery {
                 .iter()
                 .map(|entry| entry.display_id.clone())
                 .collect(),
-            status: target.status.clone(),
+            status: target.status(),
         }
     }
     fn patch_too_large(&self) -> Result<bool, BrowserFailure> {
@@ -276,8 +386,8 @@ impl Delivery {
             BrowserEventBody::Snapshot {
                 snapshot: BrowserSnapshot::Complete {
                     window: BrowserSnapshotWindow {
-                        entries: view.entries.clone(),
-                        status: view.status.clone(),
+                        entries: view.entries.as_ref().clone(),
+                        status: view.status(),
                     },
                 },
             },
@@ -342,7 +452,7 @@ impl Delivery {
                     total_rows: view.entries.len() as u32,
                     total_encoded_bytes: bytes as u64,
                     chunks: chunks as u32,
-                    status: view.status.clone(),
+                    status: view.status(),
                 },
             },
         );
@@ -404,7 +514,7 @@ impl Delivery {
                     .as_ref()
                     .cloned()
                     .ok_or_else(|| limited(BrowserLimitReason::Bytes))?;
-                let mut status = base.status.clone();
+                let mut status = base.status();
                 let error = self
                     .capacity
                     .as_ref()
@@ -432,11 +542,7 @@ impl Delivery {
                 encoded_size(&event, self.policy.ipc.reset_control.bytes)?;
                 self.sent = Some(Sent {
                     sequence,
-                    view: Arc::new(View {
-                        entries: base.entries.clone(),
-                        status,
-                        removals: Vec::new(),
-                    }),
+                    view: base.delivered(status),
                 });
                 self.watermark.last_sent = sequence;
                 self.watermark.last_acknowledgeable = sequence;
@@ -445,7 +551,7 @@ impl Delivery {
             }
             if self.snapshot.is_none() {
                 if let (Some(base), Some(target)) = (&self.acknowledged, &self.target) {
-                    if base.entries == target.entries && base.status == target.status {
+                    if base.entries == target.entries && base.status == target.status() {
                         return Ok(None);
                     }
                     if self.patch_too_large()? {
@@ -457,7 +563,7 @@ impl Delivery {
                         BrowserEventBody::Status {
                             status: BrowserStatus {
                                 committed_view: self.committed,
-                                state: target.status.clone(),
+                                state: target.status(),
                             },
                         }
                     } else {
@@ -482,7 +588,7 @@ impl Delivery {
                     }
                     self.sent = Some(Sent {
                         sequence,
-                        view: target,
+                        view: target.delivered(target.status()),
                     });
                     self.watermark.last_sent = sequence;
                     self.watermark.last_acknowledgeable = sequence;
@@ -497,8 +603,8 @@ impl Delivery {
                 (
                     BrowserSnapshot::Complete {
                         window: BrowserSnapshotWindow {
-                            entries: snapshot.view.entries.clone(),
-                            status: snapshot.view.status.clone(),
+                            entries: snapshot.view.entries.as_ref().clone(),
+                            status: snapshot.view.status(),
                         },
                     },
                     true,
@@ -511,7 +617,7 @@ impl Delivery {
                         total_rows: snapshot.view.entries.len() as u32,
                         total_encoded_bytes: snapshot.bytes as u64,
                         chunks: snapshot.chunks as u32,
-                        status: snapshot.view.status.clone(),
+                        status: snapshot.view.status(),
                     },
                     false,
                 )
@@ -536,7 +642,7 @@ impl Delivery {
             if finish {
                 self.sent = Some(Sent {
                     sequence,
-                    view: snapshot.view.clone(),
+                    view: snapshot.view.delivered(snapshot.view.status()),
                 });
                 self.committed = Some(BrowserViewVersion {
                     epoch: self.view.epoch,
@@ -608,11 +714,31 @@ impl Delivery {
             acknowledged: 0,
             last_acknowledgeable: 0,
         };
-        let old_snapshot = self.snapshot.take();
-        if let Err(error) = self.start_snapshot() {
+        let old_snapshot = self.snapshot.clone();
+        let old_target = self.target.clone();
+        let plan = (|| {
+            if let Some(target) = &old_target {
+                let targets = target
+                    .navigation
+                    .as_ref()
+                    .map_or_else(NavigationTargets::default, |record| record.targets());
+                let navigation = self.navigation(
+                    targets,
+                    target.entries.first().map(|e| &e.display_id),
+                    target.status.navigation.relocation,
+                )?;
+                let mut replacement = target.as_ref().clone();
+                replacement.navigation = navigation;
+                replacement.status = replacement.status();
+                self.target = Some(Arc::new(replacement));
+            }
+            self.start_snapshot()
+        })();
+        if let Err(error) = plan {
             self.view.epoch = old_epoch;
             self.watermark = old_watermark;
             self.snapshot = old_snapshot;
+            self.target = old_target;
             self.report_capacity(error.clone());
             return Err(super::policy::refusal(error));
         }
