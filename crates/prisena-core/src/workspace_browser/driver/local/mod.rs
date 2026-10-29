@@ -19,7 +19,8 @@ pub(crate) use budget::LocalBudget;
 use budget::Payment;
 pub(crate) use operation::{LocalContinuation, LocalOperation};
 
-// Historical workspace_root.rs:20–21 baselines; these are not D8 defaults.
+// Historical workspace_root.rs scan/visible caps (MAX_DIRECTORY_SCAN_ENTRIES,
+// MAX_VISIBLE_ENTRIES_PER_DIRECTORY); these are not D8 defaults.
 pub(crate) const BASELINE_SCAN_ENTRIES: usize = baseline::LOCAL_SCANNED_PER_DIRECTORY;
 pub(crate) const BASELINE_VISIBLE_ENTRIES: usize = baseline::LOCAL_VISIBLE_PER_DIRECTORY;
 

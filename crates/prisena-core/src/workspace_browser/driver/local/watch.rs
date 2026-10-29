@@ -336,6 +336,26 @@ unsafe extern "C" fn callback(
             return;
         };
         if count > limits.batch.count {
+            // Too many paths to keep, but every record's flags and id still
+            // count: a RootChanged or IdsWrapped in this batch must survive as
+            // itself and move the watermark. Only path hints are dropped.
+            for index in 0..count {
+                // SAFETY: CoreServices supplies count parallel flag/id
+                // records; paths are not read on this branch.
+                let (flags, id) = unsafe { (*flags.add(index), *ids.add(index)) };
+                if flags & HISTORY_DONE != 0 {
+                    continue;
+                }
+                let reason = event_reason(flags, id, queue.event);
+                if flags & IDS_WRAPPED != 0 {
+                    queue.event = id;
+                } else if id != 0 {
+                    queue.event = queue.event.max(id);
+                }
+                if reason != InvalidationReason::Changed {
+                    coalesce(&mut queue, reason);
+                }
+            }
             coalesce(&mut queue, InvalidationReason::Overflow);
         } else {
             for index in 0..count {
@@ -874,6 +894,28 @@ mod tests {
         }
     }
     impl TestContext {
+        fn emit_many(&self, events: &[(&[u8], u32, u64)]) {
+            let paths: Vec<_> = events
+                .iter()
+                .map(|(path, _, _)| std::ffi::CString::new(*path).unwrap())
+                .collect();
+            let pointers: Vec<_> = paths.iter().map(|path| path.as_ptr()).collect();
+            let flags: Vec<u32> = events.iter().map(|(_, flags, _)| *flags).collect();
+            let ids: Vec<u64> = events.iter().map(|(_, _, id)| *id).collect();
+            // SAFETY: parallel arrays of events.len() records; the context
+            // and these buffers outlive this synchronous call.
+            unsafe {
+                callback(
+                    ptr::null_mut(),
+                    self.0.cast(),
+                    events.len(),
+                    pointers.as_ptr().cast_mut().cast(),
+                    flags.as_ptr(),
+                    ids.as_ptr(),
+                );
+            }
+        }
+
         fn emit(&self, path: &[u8], flags: u32, id: u64) {
             let path = std::ffi::CString::new(path).unwrap();
             let paths = [path.as_ptr()];
@@ -946,6 +988,33 @@ mod tests {
         assert_eq!(queue.hints.len(), 1);
         assert_eq!(queue.hints[0].reason, InvalidationReason::Changed);
         assert_eq!(queue.hints[0].relative, b"written");
+    }
+
+    #[test]
+    fn an_over_capacity_callback_keeps_control_flags_and_the_id_watermark() {
+        let (context, shared) = context(b"/root");
+        shared.queue.lock().unwrap().event = 99;
+        // Three records exceed the two-hint batch: paths are dropped, but
+        // RootChanged survives and IdsWrapped resets the watermark.
+        context.emit_many(&[
+            (b"/root/a", ROOT_CHANGED, 100),
+            (b"/root/b", IDS_WRAPPED, 3),
+            (b"/root/c", 0, 3),
+        ]);
+        {
+            let mut queue = shared.queue.lock().unwrap();
+            assert_eq!(queue.root_dirty, Some(InvalidationReason::RootChanged));
+            assert_eq!(queue.event, 3);
+            assert!(queue.hints.is_empty());
+            queue.root_dirty = None;
+        }
+        // After the wrap a later ordinary id is a change, not an expired
+        // checkpoint.
+        context.emit(b"/root/d", 0, 4);
+        let queue = shared.queue.lock().unwrap();
+        assert_eq!(queue.root_dirty, None);
+        assert_eq!(queue.hints.len(), 1);
+        assert_eq!(queue.hints[0].reason, InvalidationReason::Changed);
     }
 
     #[test]
