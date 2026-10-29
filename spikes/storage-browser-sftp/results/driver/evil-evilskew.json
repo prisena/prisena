@@ -32,7 +32,7 @@
       "openFds": 6,
       "tokioAliveTasks": 0
     },
-    "elapsedMs": 1046.3293330000001,
+    "elapsedMs": 1040.661208,
     "fixtureUser": "evilskew",
     "outcome": {
       "authorityCleanupCost": {
@@ -74,11 +74,11 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 1031.231333,
+      "firstBatchMs": 1027.6422499999999,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 5.34175,
+      "settleMs": 6.881209,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -90,7 +90,7 @@
           "logicalRequests": 24,
           "physicalAttempts": 24,
           "readAhead": 20,
-          "sourceBytes": 10802
+          "sourceBytes": 10838
         },
         "live": {
           "bytes": 0,
@@ -118,7 +118,7 @@
           "bytesIn": 6349,
           "bytesOut": 415,
           "maxOutstanding": 2,
-          "maxRxBuffer": 626,
+          "maxRxBuffer": 313,
           "replies": 24,
           "requests": 24,
           "stderrBytes": 0
@@ -131,7 +131,7 @@
         "maxOutOfOrder": 1,
         "maxWindow": 2,
         "namesAfterEof": 0,
-        "networkBytesIn": 10802,
+        "networkBytesIn": 10838,
         "probeRequests": 0,
         "readAheadRequests": 20,
         "readdirRequests": 22,
@@ -158,14 +158,14 @@
         "setHash": "7ac37f05dddc48c0"
       },
       "terminal": "end",
-      "terminalMs": 1040.892583
+      "terminalMs": 1033.682333
     }
   },
   "scenario": "evil",
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 10960896,
-    "wallSeconds": 1.06
+    "maxRssBytes": 12189696,
+    "wallSeconds": 1.05
   }
 }

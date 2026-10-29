@@ -89,11 +89,11 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 18.381542,
+      "firstBatchMs": 29.884792,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 0.889166,
+      "settleMs": 0.837458,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -105,7 +105,7 @@
           "logicalRequests": 1011,
           "physicalAttempts": 1011,
           "readAhead": 1008,
-          "sourceBytes": 15456518
+          "sourceBytes": 15456694
         },
         "live": {
           "bytes": 0,
@@ -133,7 +133,7 @@
           "bytesIn": 15413834,
           "bytesOut": 17203,
           "maxOutstanding": 8,
-          "maxRxBuffer": 34710,
+          "maxRxBuffer": 15766,
           "replies": 1011,
           "requests": 1011,
           "stderrBytes": 0
@@ -146,7 +146,7 @@
         "maxOutOfOrder": 0,
         "maxWindow": 8,
         "namesAfterEof": 0,
-        "networkBytesIn": 15456518,
+        "networkBytesIn": 15456694,
         "probeRequests": 0,
         "readAheadRequests": 1008,
         "readdirRequests": 1009,
@@ -173,12 +173,13 @@
         "setHash": "cbcd5925a9687e6a"
       },
       "terminal": "end",
-      "terminalMs": 350.619
+      "terminalMs": 359.656125
     },
     "readahead": 8,
     "serverAfter": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     }
@@ -187,7 +188,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 28704768,
-    "wallSeconds": 0.74
+    "maxRssBytes": 28917760,
+    "wallSeconds": 0.79
   }
 }

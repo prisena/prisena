@@ -70,7 +70,7 @@
       },
       "end": null,
       "failure": null,
-      "firstBatchMs": 28.569834,
+      "firstBatchMs": 19.878415999999998,
       "midPass": null,
       "names": null,
       "remainder": {
@@ -86,9 +86,9 @@
           "sockets": 1,
           "tasks": 1
         },
-        "releasedAfterMs": 11.165666
+        "releasedAfterMs": 13.025542
       },
-      "settleMs": 0.018666000000000002,
+      "settleMs": 0.015208000000000001,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -155,7 +155,7 @@
         "transportExited": false,
         "unrepresentable": 0
       },
-      "stopRequestedMs": 48.714833999999996,
+      "stopRequestedMs": 36.164791,
       "tally": {
         "entries": 5098,
         "entriesWithSize": 5098,
@@ -164,25 +164,28 @@
         "setHash": "32fbdc63b6e36886"
       },
       "terminal": "stopped",
-      "terminalMs": 48.715042
+      "terminalMs": 36.164875
     },
     "readahead": 8,
     "serverAfterContinue": null,
     "serverAfterDisconnect": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     },
     "serverAfterFinish": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     },
     "serverBaseline": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     }
@@ -191,7 +194,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29638656,
-    "wallSeconds": 0.62
+    "maxRssBytes": 29491200,
+    "wallSeconds": 0.6
   }
 }

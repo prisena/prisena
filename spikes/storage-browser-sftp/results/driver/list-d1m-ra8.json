@@ -89,11 +89,11 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 18.204749999999997,
+      "firstBatchMs": 29.572125,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 1.295167,
+      "settleMs": 0.865791,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -105,7 +105,7 @@
           "logicalRequests": 10011,
           "physicalAttempts": 10011,
           "readAhead": 10008,
-          "sourceBytes": 154523670
+          "sourceBytes": 154524306
         },
         "live": {
           "bytes": 0,
@@ -146,7 +146,7 @@
         "maxOutOfOrder": 0,
         "maxWindow": 8,
         "namesAfterEof": 0,
-        "networkBytesIn": 154523670,
+        "networkBytesIn": 154524306,
         "probeRequests": 0,
         "readAheadRequests": 10008,
         "readdirRequests": 10009,
@@ -173,12 +173,13 @@
         "setHash": "21e485aba69e0a97"
       },
       "terminal": "end",
-      "terminalMs": 3306.921875
+      "terminalMs": 3291.891375
     },
     "readahead": 8,
     "serverAfter": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     }
@@ -187,7 +188,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 28393472,
-    "wallSeconds": 3.72
+    "maxRssBytes": 28770304,
+    "wallSeconds": 3.71
   }
 }

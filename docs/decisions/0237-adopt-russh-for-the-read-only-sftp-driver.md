@@ -104,7 +104,10 @@ published on 2026-10-25. russh's defaults pull in `aws-lc-rs`, `flate2` and
   failed semantic check). A russh change touching R1–R4 is re-read at source.
 - Residual limits: a server-initiated rekey fails the operation (Protocol);
   replies split into very small SSH packets may exhaust the input allowance
-  (ProtocolInput); the R1 session entry lives until the connection ends;
+  (ProtocolInput); traffic a server induces during cleanup (keepalives and
+  russh's automatic replies) counts against the cleanup bytes, so a busy
+  server's connection may end locally without DISCONNECT; the R1 session
+  entry lives until the connection ends;
   ssh-key's PEM decoder and russh's authentication buffers may hold
   transient copies (R7).
 - Not qualified: RSA-only host-key endpoints, keyboard-interactive, other

@@ -35,7 +35,7 @@
       "tokioAliveTasks": 0
     },
     "connectionExited": true,
-    "otherChannelWaitMs": 2003.215334,
+    "otherChannelWaitMs": 2003.6222920000002,
     "otherChannelWhileStopped": "no reply before the deadline",
     "otherRetired": {
       "abandonedRequests": 1,
@@ -46,24 +46,28 @@
     "serverAfterDisconnect": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     },
     "serverAfterOtherContinued": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 1,
       "sshdSessionProcesses": 2
     },
     "serverWhileOtherStopped": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 2,
       "sshdSessionProcesses": 2
     },
     "serverWithBothChannels": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 2,
       "sshdSessionProcesses": 2
     }
@@ -72,7 +76,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29425664,
-    "wallSeconds": 6.98
+    "maxRssBytes": 29327360,
+    "wallSeconds": 7.25
   }
 }

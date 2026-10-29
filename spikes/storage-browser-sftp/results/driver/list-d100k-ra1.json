@@ -89,11 +89,11 @@
         "signal": "EofAndAllPriorReplies"
       },
       "failure": null,
-      "firstBatchMs": 19.517125,
+      "firstBatchMs": 27.975209,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 0.8666659999999999,
+      "settleMs": 0.825084,
       "settlement": {
         "cost": {
           "authentications": 1,
@@ -173,12 +173,13 @@
         "setHash": "cbcd5925a9687e6a"
       },
       "terminal": "end",
-      "terminalMs": 783.884542
+      "terminalMs": 762.943084
     },
     "readahead": 1,
     "serverAfter": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     }
@@ -187,7 +188,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29130752,
+    "maxRssBytes": 27607040,
     "wallSeconds": 1.17
   }
 }

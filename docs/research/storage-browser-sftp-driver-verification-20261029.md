@@ -1,17 +1,17 @@
 # SFTP Namespace Driver 与协议 harness：WP10a 验证记录
 
-日期：2026-10-29（评审修复、ADR 与重跑：2026-10-30）。状态：**Driver 已实现、未接入应用**。`crates/prisena-core/src/workspace_browser/driver/sftp/` 是 crate 私有模块，没有任何应用路径调用它；Connection 变体、凭证 envelope、host key 信任记录与 UI 属于 WP10b，读取属于 WP12（D10）。依赖 pin 与认证/信任边界的决定是 [ADR-0237](../decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)；本文是它的验证记录，不是原生应用验收。
+日期：2026-10-29（评审修复、ADR、复评修复与重跑：2026-10-30）。状态：**Driver 已实现、未接入应用**。`crates/prisena-core/src/workspace_browser/driver/sftp/` 是 crate 私有模块，没有任何应用路径调用它；Connection 变体、凭证 envelope、host key 信任记录与 UI 属于 WP10b，读取属于 WP12（D10）。依赖 pin 与认证/信任边界的决定是 [ADR-0237](../decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)；本文是它的验证记录，不是原生应用验收。
 
 - **决定依据**：owner 的 D6 结论（2026-10-29，#912）：路线 B，russh 做 SSH 传输，SFTP v3 浏览子集由 Prisena 自己实现；v1 只接受 Ed25519/ECDSA 私钥（可带口令）与密码；首次信任显式确认，之后变化即停止。ADR-0237（Accepted）承接这一选择并记录 pin、边界、R1–R7 处理、预发布 `ssh-key` 风险与升级门禁。前序资料：[库选型原型](storage-browser-sftp-library-spike-20261029.md)、[SFTP/SSH 约束](storage-browser-sftp-ssh-20261029.md)、[完整设计](storage-browser-complete-design-20261029.md)第 3、5、6.2、6.4、7、10、11、14、16 节、[ADR-0235](../decisions/0235-freeze-storage-browser-observation-contract.md)。
-- **证据类别**：【设计正确性】`cargo test` 中的单元测试（脚本化内存服务端与 transport、登记式测试 authority，无网络）；【协议库证明】`spikes/storage-browser-sftp/run.sh --driver` 用正式 Driver 驱动容器化 OpenSSH 10.3p1，以及用真实 russh 客户端与本机 TCP 对端做的输入上限测试（第 7 节）；【性能测试】同一 harness 的单遍时间与进程峰值 RSS（本机回环，单次运行，不是 BrowserPolicy/D8 数值）。没有原生应用验收。
-- **原始结果**：[`spikes/storage-browser-sftp/results/driver/`](../../spikes/storage-browser-sftp/results/driver/)（`python3 -I summarize_driver.py` 汇总，有失败检查时退出码为 1），来自 2026-10-29T22:45Z（UTC）的一次完整运行；被测 Driver 是 WP10a 分支提交 `10a7bf5e`，运行时核心路径没有未提交改动（`environment.json` 的 `driverCommit`、`driverUncommittedPaths`）。22 个场景进程的 207 项语义检查全部通过，`run.sh --driver` 退出码 0。russh 版本复测在 `results/russh-0.64.1/`、`results/russh-0.65.0/`。
+- **证据类别**：【设计正确性】`cargo test` 中的单元测试（脚本化内存服务端与 transport、登记式测试 authority，无网络）；【协议库证明】`spikes/storage-browser-sftp/run.sh --driver` 用正式 Driver 驱动容器化 OpenSSH 10.3p1，以及用真实 russh 客户端与本机 TCP 对端、本机 russh 服务端做的输入与清理流量上限测试（第 7 节）；【性能测试】同一 harness 的单遍时间与进程峰值 RSS（本机回环，单次运行，不是 BrowserPolicy/D8 数值）。没有原生应用验收。
+- **原始结果**：[`spikes/storage-browser-sftp/results/driver/`](../../spikes/storage-browser-sftp/results/driver/)（`python3 -I summarize_driver.py` 汇总，有失败检查时退出码为 1），来自 2026-10-29T23:37Z（UTC）的一次完整运行（复评修复并 rebase 到 `origin/main` 之后）；被测 Driver 是 WP10a 分支提交 `cceeb76a`，运行时核心路径没有未提交改动（`environment.json` 的 `driverCommit`、`driverUncommittedPaths`）。22 个场景进程的 208 项语义检查全部通过，`run.sh --driver` 与 `summarize_driver.py` 退出码均为 0；同一提交上的失败路径自测（`--fail-check`）两者均退出 1（第 7.2 节）。russh 版本复测在 `results/russh-0.64.1/`、`results/russh-0.65.0/`。
 
 ## 1. 结论
 
 1. **依赖**：`prisena-core` 采用 `russh = "=0.65.0"`，`default-features = false`，只开 `ring`。不开 `rsa`、`aws-lc-rs`、`flate2`。锁文件新增 68 个 crates.io 包，`ctutils` 0.4.2 → 0.4.7；没有补丁，不需要 `third_party` inventory。ADR-0237 记录这一 pin；唯一的预发布包 `ssh-key 0.7.0-rc.11` 由 russh 精确锁定，owner 选择 D6 时没有单独确认，作为已知风险与升级检查项。
 2. **版本**：0.64.1 与 0.65.0 在原型 lane B 的全部场景中行为一致；0.65.0 含有 0.64.1 没有的修复（其中 #789 是会让整条会话永久停住的窗口记账错误），因此选 0.65.0（第 2 节）。
-3. **Driver**：实现 WP0 冻结的 `NamespaceDriver`/`NamespaceOperation`，覆盖 handle 生命周期、按 request id 与本地 handle incarnation 归属、按请求顺序交付、EOF 只作 ServerReported、LSTAT probe（PathResolvable）、收齐回复 → CLOSE → 等 STATUS 的取消结算与超时退役 channel、浏览专用 channel（第 4 节）。评审后（第 7 节）：read-ahead 是请求序号窗口，越序回复不释放槽位且计入保留字节；SSH 输入从不超过授予额度；私钥解密任务有自己的 owner 且 KDF 工作量有上限；固定成本在派发时计费；每一步清理都受其票据的期限、调用与字节额度约束。
-4. **协议库证明**：B06、B12、B21、B22 与认证、信任、敌意输入、越序回复窗口、被停止的私钥解密、清理额度、10 万/100 万项单遍、清理归零都在容器上通过，并由场景自身的语义检查判定（第 6 节）。
+3. **Driver**：实现 WP0 冻结的 `NamespaceDriver`/`NamespaceOperation`，覆盖 handle 生命周期、按 request id 与本地 handle incarnation 归属、按请求顺序交付、EOF 只作 ServerReported、LSTAT probe（PathResolvable）、收齐回复 → CLOSE → 等 STATUS 的取消结算与超时退役 channel、浏览专用 channel（第 4 节）。评审后（第 7.1 节）：read-ahead 是请求序号窗口，越序回复不释放槽位且计入保留字节；SSH 输入从不超过授予额度；私钥解密任务有自己的 owner 且 KDF 工作量有上限；固定成本在派发时计费；每一步清理都受其票据的期限、调用与字节额度约束。复评后（第 7.2 节）：回复先测出解码后大小、容得下 retained bytes 才物化；票据期限过后不再发送任何清理报文；清理期间流上的读写合计（含 russh 自动回复）不超过票据字节，越界即本地结束，且不再发送任何报文。
+4. **协议库证明**：B06、B12、B21、B22 与认证、信任、敌意输入、越序回复窗口、被停止的私钥解密、清理额度与期限、10 万/100 万项单遍、清理归零都在容器上通过，并由场景自身的语义检查判定；探针失败、进程失败或测试失败都判为失败（第 6 节）。
 5. **russh 的问题**：R1–R7 全部在 Driver 层规避或限定，残留风险与可报上游的问题清单见第 5 节（未提交 issue）。
 
 ## 2. russh 版本：0.64.1 与 0.65.0 复测
@@ -48,7 +48,7 @@
 - 只提供 `rsa-sha2-512/256` 的端点（fixture 端口 2224）与只提供 `ssh-rsa` 的端点（端口 2223）都在协商阶段被拒绝（`UnsupportedPath`），没有观察到 host key，也没有发送凭证；
 - 因此 `rsa 0.10.0-rc.18`（RUSTSEC-2023-0071）与 `pkcs1 0.8.0-rc.4` 不进入 Host 图。只提供 RSA host key 的端点在 v1 为 NotQualified，需要时由 owner 另行决定开 `rsa`。
 
-**锁变化**：68 个新增包（下表）加 `ctutils 0.4.2 → 0.4.7`（后者修复根锁中 `ctutils` 落入的 RUSTSEC-2026-0385）。唯一的预发布版是 `ssh-key 0.7.0-rc.11`（russh 精确锁定）。带 build script 的新增包：`curve25519-dalek`（构建期后端检测）、`nix`；不新增 C 库。`pageant` 只在 Windows 目标编译。
+**锁变化**：68 个新增包（下表）加 `ctutils 0.4.2 → 0.4.7`（后者修复根锁中 `ctutils` 落入的 RUSTSEC-2026-0385）。唯一的预发布版是 `ssh-key 0.7.0-rc.11`（russh 精确锁定）。带 build script 的新增包：`curve25519-dalek`（构建期后端检测）、`nix`；不新增 C 库。`pageant` 只在 Windows 目标编译。2026-10-30 rebase 到 `origin/main`（`012ef2c9`，其中 WP11a 给 `prisena-core` 加了 `rustls`/`tokio-rustls` 直接依赖）后，`crates/prisena-core/Cargo.toml` 与 `Cargo.lock` 都由 git 自动合并（无冲突、未手工改动），结果是两边依赖的并集；相对 main 的锁差异仍恰为这 68 个包加 `ctutils` 0.4.2 → 0.4.7，russh 一族（`russh 0.65.0`、`russh-cryptovec 0.62.0`、`russh-util 0.52.0`、`ssh-key 0.7.0-rc.11` 等）版本不变，`cargo metadata --locked` 与全部 `--locked` 检查通过。
 
 | 许可证 | 包 |
 | --- | --- |
@@ -70,19 +70,19 @@
 - `prepare`：拒绝不适用的请求形状（Binding、completion rule、能力 epoch、KeyRange 范围、非绝对或含 `.`/`..`/空分量/NUL 的 locator、超过 50 分钟的 wall、容不下一次建连加一个回复的 source bytes）；按 `reservation_deadline` 预留连接许可；记录 Slice 起点；从 `SftpBindingSource`（WP10b 的 vault/信任记录接缝）取 vault-static 材料并本地准入（受保护私钥的 bcrypt 轮数不超过 128）。没有网络 I/O。
 - `begin`：只校验 Grant 与 Slice 的 Binding/epoch/deadline 与工作形状；`Continuation` 不可能出现（`SftpNoContinuation` 无值），`StartAfter` 拒绝（RestartOnly）。
 - `next`：DNS（阻塞查询由带 exit guard 的任务持有）、TCP、SSH 握手（显式算法表；host key 与 pin 比对；首次接触/变化/证书都在认证前停止为 TrustChanged，并经 `report_host_key` 报告算法与 `SHA256:` 指纹）、私钥解密（独立任务，有自己的 exit guard）、认证、`sftp` subsystem、INIT/VERSION 作为一个 Authenticate 派发（最多读 64 KiB）；然后 OPENDIR/READDIR（Enumerate）或 LSTAT（ProbeName），每个物理请求一张 DispatchTicket，派发时记固定成本并先授予其回复的输入额度，只有 Observed 的回复才被发布。
-- `finish`：每一步各用一张清理票据，期限取票据、Slice 清理期限与配置等待三者最小，调用与字节取票据额度与 Slice 剩余清理额度的较小者：收齐已派发回复（ConsumeFinalControlReply）→ CLOSE 并等待其 STATUS（CloseOwnedHandle）→ EOF 优先退役 channel、DISCONNECT（CloseOwnedChannel）→ 等待操作的任务退出（JoinOwnedTask，无 I/O）；额度不足时不发该消息、本地结束连接；未退出的工作带着连接许可留在 `Settlement.remaining`（Quarantined），只有最后一个工作真正退出时才释放许可。
+- `finish`：每一步各用一张清理票据，期限取票据、Slice 清理期限与配置等待三者最小，调用与字节取票据额度与 Slice 剩余清理额度的较小者：收齐已派发回复（ConsumeFinalControlReply）→ CLOSE 并等待其 STATUS（CloseOwnedHandle）→ EOF 优先退役 channel、DISCONNECT（CloseOwnedChannel）→ 等待操作的任务退出（JoinOwnedTask，无 I/O）；每条报文只在其票据期限之前发送；每一步从上一步结束处起，流上的读与写合计（含 russh 的自动回复）不超过该票据的字节；额度不足时不发该消息、本地结束连接；连接已被某个上限终止时不再为它申请清理票据、不再发送任何报文；未退出的工作带着连接许可留在 `Settlement.remaining`（Quarantined），只有最后一个工作真正退出时才释放许可。
 
 | 设计要求 | 实现 | 证据 |
 | --- | --- | --- |
 | 有界输入（§11；B16） | `wire.rs`：包长在长度头处拒绝；名字数 ≤1024 且 ×12 ≤ 剩余字节；handle ≤256；状态文本/扩展/属性扩展有界；名字只借用切片，原始字节，无 UTF-8 转换 | 单元：`a_huge_declared_name_count…`、`a_declared_string_longer…`、`an_oversize_declared_reply…`；容器：evilbig/evilcount |
-| SSH 输入额度（§11；B16；评审 P0-3） | `TrackedStream` 读之前按剩余额度截断，额度处只 peek，多出的字节即终止连接（ProtocolInput）；额度：握手 64 KiB → 在途回复预留 + 64 KiB 控制流量（不超过 Slice source bytes）→ 每张清理票据的字节 | 单元（真实 russh 客户端 + 本机 TCP）：`a_handshake_flood_ends_at_the_handshake_allowance`、`reads_never_pass_the_input_allowance…`；单元（内存）：`input_past_the_granted_allowance…`、`a_short_cleanup_allowance_retires_locally` |
+| SSH 输入与清理流量额度（§11；B16；评审 P0-3；复评 P1） | `TrackedStream` 读之前按剩余额度截断，额度处只 peek，多出的字节即终止连接（ProtocolInput）；额度：握手 64 KiB → 在途回复预留 + 64 KiB 控制流量（不超过 Slice source bytes）；清理阶段另有读写合计上限（`set_traffic_limit`）：每张票据的字节同时约束读取与写出，库的自动回复在内，写出超额同样终止连接；终止后不再发送任何报文 | 单元（真实 russh 客户端 + 本机 TCP）：`a_handshake_flood_ends_at_the_handshake_allowance`、`reads_never_pass_the_input_allowance…`；单元（本机 russh 服务端）：`the_cleanup_traffic_bound_covers_automatic_replies`、`driver_finish_keeps_all_cleanup_traffic_within_its_allowance`；单元（内存）：`input_past_the_granted_allowance…`、`a_short_cleanup_allowance_retires_locally`、`no_cleanup_ticket_means_no_cleanup_traffic_at_all` |
 | 按 request id 与 handle incarnation 归属（§10） | `engine.rs`：未知 id 毒化 channel；CLOSE 前退役 incarnation；本地拒绝旧 incarnation | 单元：`replies_are_attributed…`、`a_retired_incarnation_never_reaches_a_reused_handle`；容器：evilhandle |
-| 有界 read-ahead 与顺序交付（§6.2、§6.4；评审 P0-1） | read-ahead 是请求序号窗口（已发未按序交付）；越序回复不释放槽位；越序回复、已解码条目（按实际容量）与已交付批次计入 retained bytes，并为每个在途请求预留一个满回复；一批不跨两个回复 | 单元：`overtaking_replies_never_widen…`、`an_eof_overtaking…`、`slice_entry_and_demand_bounds…`；容器：evilskew（窗口 2、越序 1）、list（窗口 = read-ahead） |
+| 有界 read-ahead 与顺序交付（§6.2、§6.4；评审 P0-1；复评 P0） | read-ahead 是请求序号窗口（已发未按序交付）；越序回复不释放槽位；越序回复、已解码条目（按实际容量）与已交付批次计入 retained bytes，并为每个在途请求预留一个满回复；回复先不分配地测出解码后大小，与已持有字节、原始回复、其他在途预留合计容得下 retained bytes 才物化，否则在分配前以 Limit(Bytes) 结束；一批不跨两个回复 | 单元：`overtaking_replies_never_widen…`、`a_decoded_reply_must_fit_the_retained_bytes_before_allocation`、`an_eof_overtaking…`、`slice_entry_and_demand_bounds…`；容器：evilskew（窗口 2、越序 1）、list（窗口 = read-ahead） |
 | EOF 不早于更早回复（B06） | EOF 只停止发新请求；按序交付到 EOF 且所有派发回复处理完才 End | 单元同上；容器：evilorder（EOF 越序 1 次，3 项，End） |
 | EOF 只作 ServerReported（B21） | End 的 basis 为 ServerReported；EOF 之后仍有名字则 Unknown；不可表示名字计入 omissions | 单元：`a_normal_end_is_server_reported…`；容器：noexec、deep |
 | LSTAT probe 语义（B22） | ProbeKind 为 PathResolvable；NO_SUCH_FILE → Indeterminate(UnknownCause)；PERMISSION_DENIED → Indeterminate(PermissionDenied)；ATTRS → PresentAt | 单元：`path_resolvable_probes_never_prove_absence`；容器：lookups |
 | 成本（§10、§11；评审 P0-4） | 逻辑请求、物理尝试与 read-ahead 在发送时计入；回复（准时或迟到）只追加响应字节；未答请求以原固定成本完成；迟到回复字节只记在其派发上 | 单元：`assert_exact_costs`（stop、静默服务端、清理耗尽、越序、额度不足）；容器：每个结算结果都核对“逻辑请求 = 已发请求 + 认证”“read-ahead = 已发 read-ahead”与 authority 借记一致 |
-| 取消结算（§10；B12；评审 P1-1） | stop 后不再派发；收齐 → CLOSE → STATUS；静默服务端按等待上限退役；每步受票据期限/调用/字节约束；无票据或额度不足时不发清理报文，本地结束连接；未退出工作计费 | 单元：`stop_collects…`、`a_silent_server_bounds_close…`、`exhausted_cleanup…`、`cleanup_waits_end_at_their_ticket_deadline`、`a_short_cleanup_allowance_retires_locally`、`unexited_work_stays_paid…`；容器：cancel-slow/-exhausted/-stalled/-tight-bytes/-tight-deadline |
+| 取消结算（§10；B12；评审 P1-1；复评 P1） | stop 后不再派发；收齐 → CLOSE → STATUS；静默服务端按等待上限退役；每步受票据期限/调用/字节约束，期限过后不发任何报文（含强制 CLOSE 与 DISCONNECT）；无票据或额度不足时不发清理报文，本地结束连接；未退出工作计费 | 单元：`stop_collects…`、`a_silent_server_bounds_close…`、`exhausted_cleanup…`、`cleanup_waits_end_at_their_ticket_deadline`、`cleanup_never_sends_after_its_ticket_expires`、`a_short_cleanup_allowance_retires_locally`、`unexited_work_stays_paid…`；容器：cancel-slow/-exhausted/-stalled/-tight-bytes/-tight-deadline |
 | 浏览与读取分 channel（§7） | 每个操作只有一个浏览 channel；WP12 读取用自己的 channel/连接 | 容器：channels |
 | 认证限制（D6；评审 P0-2） | 只接受 Ed25519/ECDSA OpenSSH 私钥（bcrypt ≤128 轮）或密码；RSA/DSA/sk/证书与其他格式、超额 KDF 在 `prepare` 拒绝；错误口令本地 Unauthorized；解密任务持有秘密副本与自己的 exit guard | 单元：`rsa_and_foreign_formats…`、`an_unbounded_key_derivation…`、`an_abandoned_key_decode_stays_paid…`、`work_left_by_an_interrupted_connect…`；容器：auth（含被停止的 128 轮解密） |
 | host key 判定（D6） | `trust::decide`：无 pin → FirstContact；不同 → Changed；证书 → CertificateRefused；均在认证前停止 | 单元：`first_contact_refuses…`、`host_keys_are_decided…`；容器：auth、hostkey-change |
@@ -114,17 +114,18 @@
 
 ## 6. 协议库证明（容器化 OpenSSH 10.3p1）
 
-**环境**：Apple Silicon，macOS 27.0.1，Rust 1.98.1 release 测试二进制；Docker Desktop 29.3.1，Alpine 3.24（digest 固定）OpenSSH 10.3p1、`iproute2-tc 7.0.0-r0`；端口 2222/2223/2224 只绑定 `127.0.0.1`；`/data` 为 tmpfs；全部秘密在 `mktemp -d` 中运行时生成，退出时连同容器与镜像删除。每个场景一个进程，`/usr/bin/time -l` 取峰值 RSS；同一二进制不做 SFTP 工作的 baseline 为 7.3 MiB。每个场景先输出结果与语义检查，再断言检查；`driver_result.py` 在缺结果、检查失败或进程失败时退出 1，`run.sh --driver` 记录全部结果后在任何场景失败时退出 1。每个结算结果都核对：票据各完成一次且有效、owner 只因实际退出而释放、逻辑请求 = 已发请求 + 认证、read-ahead = 已发 read-ahead、authority 借记一致。命令：
+**环境**：Apple Silicon，macOS 27.0.1，Rust 1.98.1 release 测试二进制；Docker Desktop 29.3.1，Alpine 3.24（digest 固定）OpenSSH 10.3p1、`iproute2-tc 7.0.0-r0`；端口 2222/2223/2224 只绑定 `127.0.0.1`；`/data` 为 tmpfs；全部秘密在 `mktemp -d` 中运行时生成，退出时连同容器与镜像删除。每个场景一个进程，`/usr/bin/time -l` 取峰值 RSS；同一二进制不做 SFTP 工作的 baseline 为 8.0 MiB。每个场景先输出结果与语义检查，再断言检查；`driver_result.py` 在缺结果、检查失败或进程失败时退出 1，`run.sh --driver` 记录全部结果后在任何场景失败时退出 1；`summarize_driver.py` 对每个结果再查进程退出码、测试结果、`passed` 与每项检查，任何一项不成立即退出 1。服务端探针命令失败或缺必需字段时记为 `probeOk: false`、不编造数字，任何“服务端空闲”检查随之失败。每个结算结果都核对：票据各完成一次且有效、owner 只因实际退出而释放、逻辑请求 = 已发请求 + 认证、read-ahead = 已发 read-ahead、authority 借记一致。命令：
 
 ```sh
 cd spikes/storage-browser-sftp
-./run.sh --driver            # 约 6 分钟（另加首次 release 构建）；任一检查失败则退出 1
+./run.sh --driver            # 本轮 86 s（镜像层已缓存，含 release 测试二进制增量构建）；任一检查失败则退出 1
 python3 -I summarize_driver.py
+./run.sh --driver --only cleanup --fail-check --results DIR   # 失败路径自测：必须退出 1
 ```
 
 **认证与信任**（`auth.json`、`hostkey-change.json`）：首次接触以 TrustChanged 停止，报告 `ssh-ed25519` 与和 `ssh-keygen -lf` 一致的指纹；确认后：Ed25519 + 口令、ECDSA P-256 + 口令、密码均列出 `/data/small`（8 项）；错误口令、缺失口令在握手之后、发出任何认证请求之前于本地解密失败（Unauthorized），错误密码被服务端拒绝（Unauthorized）；ssh-keygen 生成的 RSA-3072 私钥在 `prepare` 以 UnsupportedPath 拒绝，连接次数 0；仅 `ssh-rsa` 与仅 `rsa-sha2-*` 的端点都在协商时拒绝且没有观察到 host key；`HOME` 指向诱饵 `~/.ssh`、`SSH_AUTH_SOCK` 指向计数 socket 时 agent 连接 0。换 host key 后以 Changed/TrustChanged 停止，观察到的是新 key，认证次数 0。
 
-**被停止的私钥解密**（P0-2，`auth.json` 的 `stoppedKeyDecryption`）：`ssh-keygen -a 128` 生成的 Ed25519 私钥（约 0.9 s 解密），开始 300 ms 后 stop：终态 Stopped，结算 253 ms，资源 Quarantined，结算时 live 为任务 1、秘密副本 474 字节、许可 1；360 ms 后解密任务实际结束，remainder 归零。修复前这段工作在连接关闭后既不计费也不占许可。
+**被停止的私钥解密**（P0-2，`auth.json` 的 `stoppedKeyDecryption`）：`ssh-keygen -a 128` 生成的 Ed25519 私钥（约 0.9 s 解密），开始 300 ms 后 stop：终态 Stopped，结算 251 ms，资源 Quarantined，结算时 live 为任务 1、秘密副本 475 字节、许可 1；357 ms 后解密任务实际结束，remainder 归零。修复前这段工作在连接关闭后既不计费也不占许可。
 
 **B21**（`behaviors.json`）：`/data/noexec`（`r--`）readdir(3) 50 项，SFTP 0 项 + EOF → End，basis ServerReported，`completed_basis` 为 ServerReported；4000 字节路径的目录 readdir(3) 6 项，SFTP 5 项 → ServerReported。没有 Qualified。
 
@@ -134,18 +135,18 @@ python3 -I summarize_driver.py
 
 | fixture | 结果 | 峰值 RSS |
 | --- | --- | --- |
-| evilbig（NAME 声明 512 MiB 并流出 256 MiB） | 长度头处拒绝，Failed(Protocol/ProtocolInput)；channel 毒化后不再读取，随连接结束；网络读入 69,226 字节；资源 Released | 10.4 MiB |
-| evilcount（声明 0xFFFFFFF0 个名字） | Failed(Protocol/ProtocolInput)；CLOSE OK，EOF 退役得到服务端 CLOSE | 10.2 MiB |
-| evilhandle（handle 字节 `ff fe 80 00`） | 2 项，End ServerReported | 10.3 MiB |
-| evilorder（EOF 先于更早的 NAME） | 3 项，EOF 越序 1 次，End ServerReported，没有提前完成 | 10.3 MiB |
-| evilskew（扣住第一个 READDIR，其后的都立即回答，空闲 1 s 才放出第一个；P0-1） | 200 项，End ServerReported；窗口最大 2、越序最多 1、共 22 个 READDIR | 10.5 MiB |
+| evilbig（NAME 声明 512 MiB 并流出 256 MiB） | 长度头处拒绝，Failed(Protocol/ProtocolInput)；channel 毒化后不再读取，随连接结束；网络读入 69,226 字节；资源 Released | 11.4 MiB |
+| evilcount（声明 0xFFFFFFF0 个名字） | Failed(Protocol/ProtocolInput)；CLOSE OK，EOF 退役得到服务端 CLOSE | 11.3 MiB |
+| evilhandle（handle 字节 `ff fe 80 00`） | 2 项，End ServerReported | 11.4 MiB |
+| evilorder（EOF 先于更早的 NAME） | 3 项，EOF 越序 1 次，End ServerReported，没有提前完成 | 11.4 MiB |
+| evilskew（扣住第一个 READDIR，其后的都立即回答，空闲 1 s 才放出第一个；P0-1） | 200 项，End ServerReported；窗口最大 2、越序最多 1、共 22 个 READDIR | 11.6 MiB |
 
 **单遍列举**（`list-*.json`；时间从 `prepare` 起含连接与认证；集合哈希与原型完全相同）：
 
 | 目录 | read-ahead | 单遍 | 首批 | 峰值 RSS | 窗口最大 | 结束后服务端进程/fd、客户端任务 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 10 万 | 1 / 4 / 8 | 0.78 / 0.34 / 0.35 s | 18.0–19.5 ms | 27.4–28.0 MiB | 1 / 4 / 8 | 0/0、0 |
-| 100 万 | 1 / 4 / 8 | 7.78 / 3.65 / 3.31 s | 18.2–19.4 ms | 26.4–27.1 MiB | 1 / 4 / 8 | 0/0、0 |
+| 10 万 | 1 / 4 / 8 | 0.76 / 0.35 / 0.36 s | 20.0–29.9 ms | 26.3–27.6 MiB | 1 / 4 / 8 | 0/0、0 |
+| 100 万 | 1 / 4 / 8 | 7.33 / 3.31 / 3.29 s | 27.0–30.3 ms | 27.4–27.6 MiB | 1 / 4 / 8 | 0/0、0 |
 
 100 万项 10,004–10,011 个 SFTP 请求（约 1 万次 READDIR，含一个清理 CLOSE），结算的逻辑请求等于其中的派发请求加一次认证；网络读入 154.5 MB；重组缓冲峰值 15,413–34,710 字节；峰值 RSS 不随目录规模增长。read-ahead 4 与 8 在本机回环上没有可分辨的差别，与原型的观察一致（大目录耗时主要在服务端逐项 lstat 与 `ls -l` 格式化）。比原型（9.3 MiB）高的部分来自测试二进制、运行时与每项 `NativeEntry` 的分配器高水位，不是保留的目录内容。
 
@@ -153,11 +154,11 @@ python3 -I summarize_driver.py
 
 | 场景 | 结果 |
 | --- | --- |
-| slow（netem 回复方向 +25 ms） | 5,098 项后 stop，7 个 READDIR 在途；收齐 7 个迟到回复 → CLOSE OK → EOF 退役得到服务端 CLOSE → DISCONNECT，107 ms；Released，live 0；逻辑请求 60（= 59 个 SFTP 请求 + 认证）、read-ahead 57（修复前分别记为 60/50）；服务端 sftp-server 0、data fd 0 |
-| exhausted（authority 拒绝全部清理票据） | `ConsumeFinalControlReply`、`CloseOwnedChannel`、`JoinOwnedTask` 被拒：不发 CLOSE、EOF、DISCONNECT，清理调用 0；7 个未回复派发以原固定成本完成（abandoned）；逻辑请求 60（修复前 53）；不等待任务即结算，Quarantined（socket 1、任务 1、许可 1），11 ms 后会话任务实际退出、remainder 归零；服务端随会话结束释放 handle |
+| slow（netem 回复方向 +25 ms） | 5,098 项后 stop，7 个 READDIR 在途；收齐 7 个迟到回复 → CLOSE OK → EOF 退役得到服务端 CLOSE → DISCONNECT，109 ms；Released，live 0；逻辑请求 60（= 59 个 SFTP 请求 + 认证）、read-ahead 57（修复前分别记为 60/50）；服务端 sftp-server 0、data fd 0 |
+| exhausted（authority 拒绝全部清理票据） | `ConsumeFinalControlReply`、`CloseOwnedChannel`、`JoinOwnedTask` 被拒：不发 CLOSE、EOF、DISCONNECT，清理调用 0；7 个未回复派发以原固定成本完成（abandoned）；逻辑请求 60（修复前 53）；不等待任务即结算，Quarantined（socket 1、任务 1、许可 1），13 ms 后会话任务实际退出、remainder 归零；服务端随会话结束释放 handle |
 | stalled（首批 98 项后 SIGSTOP sftp-server） | 7 个已在途的回复收齐（107,891 字节）后发出的 CLOSE 无应答；5 s 后放弃 CLOSE，EOF 退役 2 s 无应答后强制 CLOSE，DISCONNECT：结算 7,006 ms，Released；服务端被停住的 sftp-server 仍持有目录 fd，SIGCONT 后退出归零 |
-| tight-bytes（每张票据 4 KiB） | 收齐迟到回复需要约 105 KB：读满 4,096 字节后连接以输入超额结束，0 个迟到回复、7 个 abandoned，不发 CLOSE；清理读取恰为 4,096 字节；Released；服务端归零 |
-| tight-deadline（每张票据 200 ms，SIGSTOP sftp-server） | 与 stalled 相同的静默服务端，结算 406 ms（stalled 为 7,006 ms）：CLOSE 等待与 EOF 退役都在各自票据期限结束；Released；SIGCONT 后服务端归零 |
+| tight-bytes（每张票据 4 KiB） | 收齐迟到回复需要约 105 KB：读满 4,096 字节后连接以输入超额结束，0 个迟到回复、7 个 abandoned；之后不发 CLOSE、EOF、强制 CLOSE 或 DISCONNECT，也不再申请退役票据，清理调用 0（复评后自查修正：此前记有 1 次清理调用与一次实际写不出去的 DISCONNECT）；清理读取恰为 4,096 字节；Released；服务端归零 |
+| tight-deadline（每张票据 200 ms，SIGSTOP sftp-server） | 与 stalled 相同的静默服务端，结算 404 ms（stalled 为 7,006 ms）：CLOSE 等待与 EOF 退役都在各自票据期限结束；期限已过，不发强制 CLOSE 与 DISCONNECT（复评 P1；复评前同一场景的记录是两者都在期限后发出）；Released；SIGCONT 后服务端归零 |
 
 客户端只能为自己拥有的资源计费：被停住的服务端进程在 SIGCONT 之前一直存在，这一点由服务端探针如实记录。
 
@@ -167,7 +168,9 @@ python3 -I summarize_driver.py
 
 **SSH 层洪泛不能经 OpenSSH 复现**：sshd 对 subsystem 会话丢弃其 stderr（`ignore_fderr`），OpenSSH 也不会发送大量 `SSH_MSG_IGNORE`。中间一次运行用一个向 stderr 写 64 MiB 的敌意子系统验证过：客户端收到的 stderr 为 0 字节、网络读入 3,798 字节，30 s 后子系统退出时会话结束。因此 P0-3 由第 7 节的单元测试证明（真实 russh 客户端对本机 TCP 洪泛对端），该 fixture 未保留。
 
-## 7. 评审修复（2026-10-30）
+## 7. 评审与复评修复（2026-10-30）
+
+### 7.1 第一轮评审
 
 独立评审（Codex）结论“修完 P0、P1 后可以合并”，并在副本中复现了下列问题。逐条处理：
 
@@ -178,17 +181,31 @@ python3 -I summarize_driver.py
 | P0-3 | SSH 输入字节只统计不强制（IGNORE 洪泛使握手读到 1,050,128 字节才超时） | `ConnectRequest.input_limit`、`SftpConnection::set_input_limit`：`TrackedStream` 读之前按剩余额度截断，额度处只 peek，多出即 kill（ProtocolInput，`fault()` 报告）；额度在派发前授予（回复预留 = 最大回复 × 9/8），回复处理后重算，`can_issue` 保证合法回复不会被截断；清理阶段按各票据字节授予 | 单元（真实 russh）`a_handshake_flood_ends_at_the_handshake_allowance`（无限 IGNORE：≤64 KiB 即以 ProtocolInput 结束，远早于连接预算）、`reads_never_pass_the_input_allowance_and_excess_ends_the_stream`；单元（内存）`input_past_the_granted_allowance_ends_the_connection`（64 MiB stderr 洪泛） |
 | P0-4 | 取消漏计已派发请求与 read-ahead（派发 6 次结算 3 次；exhausted 应计 60 实计 53；slow read-ahead 57 结算 50） | 固定成本（逻辑请求、物理尝试、read-ahead）在发送时计入；回复只追加响应字节；迟到与放弃路径保留原固定成本；迟到字节只记在其派发上，清理票据只记额外的 SSH 层字节 | 单元 `assert_exact_costs`（按服务端请求日志精确断言，替换原 `>=`）；容器：每个结算结果核对，exhausted 60、slow 60/57 |
 | P1-1 | 清理不遵守 CleanupTicket（静默 CLOSE 在 10 ms 票据下实际等 ~198 ms；calls/bytes 未执行） | `CleanupLedger`：每张票据的期限 = min(票据、Slice 清理期限、配置等待)，调用与字节 = min(票据、Slice 剩余)；CLOSE、EOF、DISCONNECT、强制 CLOSE 依次各需 1 次调用与 512 字节估算，读取受剩余字节约束；任务等待改为 `JoinOwnedTask` 票据（无 I/O）；额度不足即不发、本地结束；`close()` 不再隐藏等待 | 单元 `cleanup_waits_end_at_their_ticket_deadline`（默认 5 s/2 s 等待下 < 500 ms）、`a_short_cleanup_allowance_retires_locally`（无调用 / 1 KiB）；容器 tight-bytes、tight-deadline、exhausted |
-| P1-2 | 容器 harness 不能可靠判定失败 | 场景先输出结果与语义检查再断言；`driver_result.py` 在缺结果、检查失败或进程失败时退出 1；`run.sh --driver` 汇总失败并以 1 退出；`summarize_driver.py` 同样以 1 退出 | 解析器探针：缺结果（退出码 101）→ 1、检查失败 → 1、通过 → 0；本轮 22 个进程 207 项检查全部通过 |
+| P1-2 | 容器 harness 不能可靠判定失败 | 场景先输出结果与语义检查再断言；`driver_result.py` 在缺结果、检查失败或进程失败时退出 1；`run.sh --driver` 汇总失败并以 1 退出；`summarize_driver.py` 同样以 1 退出 | 解析器探针：缺结果（退出码 101）→ 1、检查失败 → 1、通过 → 0；当时一轮 22 个进程 207 项检查全部通过 |
 | P1-3 | 依赖 pin 缺 ADR | [ADR-0237](../decisions/0237-adopt-russh-for-the-read-only-sftp-driver.md)（Accepted），`DESIGN_DECISION.md` 登记（下一个 provisional 为 0238），BUILD.md 与 manifest 注释指向它 | — |
+
+### 7.2 复评
+
+独立复评（Codex）结论“修完剩余 P0、P1 后可以合并”：P0-2、P0-3、P0-4、P1-3 关闭，P0-1、P1-1、P1-2 部分关闭，并用复现补丁实证了下列缺口。逐条处理（复评的反例都改写为本仓库的回归测试）：
+
+| # | 问题 | 修复 | 证据 |
+| --- | --- | --- | --- |
+| P0 | 解码膨胀在分配之后才检查 retained 上限（包上限 4,096、retained 8,200 字节时，一个尺寸合法、含 100 个短名字的回复在返回 Limit(Bytes) 之前已计入 13,836 字节） | `deliver_listing` 先不分配地遍历名字，测出解码后大小（一个 `ReadyReply` + 每项一个 `NativeEntry` + 名字字节）；它与已持有字节、原始回复容量、其他在途回复的预留合计超过 retained bytes 时，在分配前以 Limit(Bytes) 结束；否则按精确容量物化 | 单元 `a_decoded_reply_must_fit_the_retained_bytes_before_allocation`（同一配置：峰值 ≤ 8,200 字节，0 个条目被物化） |
+| P1 | 清理票据到期后仍发送强制 CLOSE 与 DISCONNECT（`timeout_at` 会先轮询立即就绪的发送；10 ms 票据下 `forcedCloseSent`、`disconnectSent` 都为 true） | 每条报文发送前显式检查期限：CLOSE、EOF、强制 CLOSE、DISCONNECT 都只在 `Instant::now() < deadline` 时发送，`close()` 也丢弃已过期的 DISCONNECT；期限后只在本地结束 | 单元 `cleanup_never_sends_after_its_ticket_expires`；容器 tight-deadline（复评前的记录是两者都在期限后发出，现在都不发，见第 6 节） |
+| P1 | 清理字节额度没有覆盖 russh 自动产生的流量（真实 russh 服务端每毫秒 keepalive，票据与 Slice 都限 16,384 字节时，清理读入 14,796、写出 10,276，合计 25,072 字节） | `TrackedStream` 增加读写合计上限（`SftpConnection::set_traffic_limit`）：清理的每一步从上一步结束处起至多移动其票据字节，读与写合计，库的自动回复在内；读取按剩余额度截断，写出超过剩余额度即终止连接；被拒绝或没有票据时额度冻结在当前值，下一个字节就终止连接 | 单元（本机 russh 服务端，每毫秒 keepalive）`the_cleanup_traffic_bound_covers_automatic_replies`（16 KiB 上限内结束，不等满 2 s）、`driver_finish_keeps_all_cleanup_traffic_within_its_allowance`（复评的完整生产路径 prepare → begin → next → finish：合计 ≤ 16,384）；单元（内存）`no_cleanup_ticket_means_no_cleanup_traffic_at_all` |
+| P1 | harness 仍会把失败证据判为成功：探针 `{"error":…}` 被读成三个 0、`server_idle` 为 true；摘要不看 `process.exit`、`testResult` | 探针命令非零退出或输出无法解析时返回错误；`server_counts` 只有在没有错误、`sshdSessionProcesses` 与每个 sftp-server 的 pid/dataFds/dataDirFds 都是数字时才给出 `probeOk: true`，否则数字留空；“服务端空闲”要求 `probeOk`；`summarize_driver.py` 对每个结果检查进程退出码、`testResult`、`passed` 与每项检查；`run.sh --fail-check` 给每个场景加一项必失败检查 | 单元 `a_failed_server_probe_never_reads_as_idle`；`cceeb76a` 上的自测 `./run.sh --driver --only cleanup --fail-check`：baseline 与 cleanup 都判为 FAILED（进程 101、结果检查 1），`run.sh` 与 `summarize_driver.py` 都退出 1，cleanup 自身 9 项检查仍通过 |
+
+另外两项：复评补丁中“单个阻塞线程被占用、私钥解密仍在排队时连接预算结束”的反例（P0-2 已关闭）保留为回归测试 `a_queued_key_decryption_cut_off_by_its_connect_budget_stays_paid`；修复后自查发现，输入或清理流量上限终止连接之后，`finish` 仍会为它申请退役票据并请求 DISCONNECT（写不到线上，但记了 1 次清理调用、`disconnectSent` 为 true）。现在已终止的连接不再收齐回复、不申请 CLOSE 或退役票据、不再请求任何报文，只在本地结束（`cceeb76a`）；`a_short_cleanup_allowance_retires_locally`、`input_past_the_granted_allowance_ends_the_connection` 与容器 tight-bytes 的新检查覆盖这一点（tight-bytes 的清理调用由 1 变为 0）。
 
 ## 8. 设计正确性（单元测试，`cargo test -p prisena-core workspace_browser::driver::sftp`）
 
-53 个测试，另有 9 个 `#[ignore]` 的容器场景：
+60 个测试，另有 9 个 `#[ignore]` 的容器场景：
 - `wire`：非 UTF-8 名字原样且不碰撞、缺失属性为未知；超大名字数在迭代前拒绝；声明长度超过实际字节为截断而非分配；未知属性标志与尾随字节；扩展属性有界；状态文本有界；VERSION 必须为 3 且扩展有界；REALPATH 恰好一个有界名字；请求长度编码；D8 策略只收窄。
 - `engine`：任意到达顺序按 id 归属；未知 id 毒化；超大长度头不预留；旧 incarnation 不发送到复用的 handle；CLOSE 等待该 handle 的全部回复；被丢弃的等待不丢数据；服务端 EOF 结束 channel 与退役计数；subsystem 拒绝。
-- `transport`：读取不越过输入额度、超额即终止流；真实 russh 客户端面对 IGNORE 洪泛在 64 KiB 内以 ProtocolInput 结束；被放弃的私钥解密持续计费到结束、guard 随输出移交。
+- `transport`：读取不越过输入额度、超额即终止流；真实 russh 客户端面对 IGNORE 洪泛在 64 KiB 内以 ProtocolInput 结束；被放弃的私钥解密持续计费到结束、guard 随输出移交；排队中被连接预算截断的私钥解密带着秘密副本与许可计费到实际运行结束；面对每毫秒发 keepalive 的本机 russh 服务端，清理的读写合计（含自动回复）停在 16 KiB 上限；同一服务端上完整的 prepare → finish 生产路径清理合计不超过票据与 Slice 的 16,384 字节，结算与票据计费一致。
+- `harness`（无容器）：探针出错、缺字段或字段非数字时 `probeOk` 为 false，从不被当作服务端空闲。
 - `credential`、`trust`、`account`：Ed25519/ECDSA 有无口令均准入；RSA 与其他格式在连接前拒绝；KDF 轮数 0、129、`u32::MAX` 在准入与解码路径都不运行 KDF 即拒绝；错误/缺失口令本地 Unauthorized；端点/用户/秘密文本有界；首次接触/匹配/变化/证书判定；停靠的 owner 只在工作真正退出时释放；停靠在多个工作上的 owner 只在最后一个退出时释放；批次付款在 Drop 时释放。
-- `tests`（完整 prepare → begin → next → finish）：EOF 越序不完成（B06）；越序回复不扩大窗口、不越过保留字节；正常结束 ServerReported、不可表示名字降为 KnownTruncated（B21）；stop 后收齐 → CLOSE → STATUS（B12）；静默服务端的 CLOSE 与退役有界；票据期限截断全部清理等待；无调用或字节不足的票据本地退役；清理票据耗尽时不发清理报文且成本保留；输入洪泛以 ProtocolInput 结束且不越过授予；被中断的连接留下的会话任务与解密任务带着许可计费到最后一个退出；未退出工作持续计费直到真正退出（B12）；被拒绝的完成不发布任何条目；host key 在认证前判定并报告；RSA 在 `prepare` 拒绝且 0 连接；PathResolvable probe 不证明缺失（B22）；背压期限；Slice 条目上限与需求切批；畸形/超大回复为协议输入错误；begin 拒绝 StartAfter 与外来请求且同步释放许可、超长 wall 拒绝；SourceTraits；read-ahead 必须容得下 russh channel 队列；stop 唤醒前后注册的等待者。多个测试以 `assert_exact_costs` 按服务端请求日志核对成本。
+- `tests`（完整 prepare → begin → next → finish）：EOF 越序不完成（B06）；越序回复不扩大窗口、不越过保留字节；解码后会越过保留字节的回复在物化前拒绝（0 个条目被分配）；正常结束 ServerReported、不可表示名字降为 KnownTruncated（B21）；stop 后收齐 → CLOSE → STATUS（B12）；静默服务端的 CLOSE 与退役有界；票据期限截断全部清理等待，期限过后不发强制 CLOSE 与 DISCONNECT；无调用或字节不足的票据本地退役，字节上限终止连接后不再发送任何报文、不再申请退役票据；没有清理票据时不再读写任何字节；清理票据耗尽时不发清理报文且成本保留；输入洪泛以 ProtocolInput 结束且不越过授予，之后 `finish` 不移动任何字节；被中断的连接留下的会话任务与解密任务带着许可计费到最后一个退出；未退出工作持续计费直到真正退出（B12）；被拒绝的完成不发布任何条目；host key 在认证前判定并报告；RSA 在 `prepare` 拒绝且 0 连接；PathResolvable probe 不证明缺失（B22）；背压期限；Slice 条目上限与需求切批；畸形/超大回复为协议输入错误；begin 拒绝 StartAfter 与外来请求且同步释放许可、超长 wall 拒绝；SourceTraits；read-ahead 必须容得下 russh channel 队列；stop 唤醒前后注册的等待者。多个测试以 `assert_exact_costs` 按服务端请求日志核对成本。
 
 ## 9. 未完成、限制与需要决定的点
 
@@ -199,5 +216,6 @@ python3 -I summarize_driver.py
 - **containment**：未做 LSTAT/REALPATH 预检，SourceTraits 声明 Unknown；客户端选择目录不构成服务端隔离（完整设计第 3 节）。
 - **同名目录替换不可检测**：SFTP v3 没有 inode，批次的 `DirectoryObservation` 只能是 Unchanged。
 - **测量条件**：本机回环、单次运行；没有高 RTT/WAN 测量；时间与 RSS 不是 D8 数值；输入与清理的各项额度也是原型值。
+- **清理字节是读写合计**：清理期间服务端持续发 keepalive 等报文时，russh 的自动回复也计入票据字节，额度会更早用尽；此时连接在本地结束、不发 DISCONNECT（不影响已交付的结果，服务端随 TCP 断开释放会话）。
 - **测试 authority**：`TestAuthority` 代替 WP2 的真实 authority（含票据额度的发放方式），接入时要用真实登记表复核。
 - **契约相关的私有适配**（详见交付说明）：时钟接缝、`settle_operation` 的调用方、completion profile 的编号空间、清理票据的 calls/bytes/tasks 语义、建连预算。

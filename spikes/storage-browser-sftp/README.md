@@ -44,7 +44,7 @@ the run must exit 1.
 | `behaviors` | B21 (OpenSSH skips lstat failures, EOF still ServerReported, never Qualified), raw non-UTF-8 names round-trip, B22 (NO_SUCH_FILE from ENOENT/ENOTDIR/ELOOP is Indeterminate, never absence) |
 | `list-<dir>-ra<n>` | one pass over 100k/1M entries: time, first batch, peak RSS, read-ahead window, server handles/processes after |
 | `evil-<user>` | hostile subsystem: 512 MiB NAME, 0xFFFFFFF0 names, non-UTF-8 handle, EOF overtaking an earlier READDIR (B06), a held first READDIR overtaken by every later reply (`evilskew`: the window stays at the read-ahead) |
-| `cancel-<mode>` | B12: cancel under netem delay (`slow`), with every cleanup ticket refused (`exhausted`), with the server process stopped (`stalled`), with 4 KiB tickets (`tight-bytes`: the drain stops at its bytes) and with 200 ms tickets on a stopped server (`tight-deadline`) |
+| `cancel-<mode>` | B12: cancel under netem delay (`slow`), with every cleanup ticket refused (`exhausted`), with the server process stopped (`stalled`), with 4 KiB tickets (`tight-bytes`: the drain stops at its bytes and nothing more is sent) and with 200 ms tickets on a stopped server (`tight-deadline`: no message after a deadline) |
 | `cleanup` | handles, channels, tasks and descriptors back to zero |
 | `channels` | browse and another SFTP channel keep separate protocol state and retirement |
 | `hostkey-change` | rotated host keys stop the connection before authentication (last: destructive) |

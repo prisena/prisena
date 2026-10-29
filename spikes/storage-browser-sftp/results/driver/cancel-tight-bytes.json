@@ -9,6 +9,10 @@
       "ok": true
     },
     {
+      "check": "nothing is sent past the bound: no EOF, forced CLOSE or DISCONNECT, no cleanup call",
+      "ok": true
+    },
+    {
       "check": "cleanup input stayed within the tickets' bytes",
       "ok": true
     },
@@ -49,7 +53,7 @@
       "authorityCleanupCost": {
         "authentications": 0,
         "cleanupBytes": 0,
-        "cleanupCalls": 1,
+        "cleanupCalls": 0,
         "decodedBytes": 0,
         "entries": 0,
         "lateBytes": 4096,
@@ -74,16 +78,16 @@
       },
       "end": null,
       "failure": null,
-      "firstBatchMs": 21.3315,
+      "firstBatchMs": 20.367083,
       "midPass": null,
       "names": null,
       "remainder": null,
-      "settleMs": 0.31704200000000005,
+      "settleMs": 0.29154199999999997,
       "settlement": {
         "cost": {
           "authentications": 1,
           "cleanupBytes": 0,
-          "cleanupCalls": 1,
+          "cleanupCalls": 0,
           "decodedBytes": 785502,
           "entries": 5098,
           "lateBytes": 4096,
@@ -112,7 +116,7 @@
         "connected": true,
         "decodedEntries": 5098,
         "deliveredEntries": 5098,
-        "disconnectSent": true,
+        "disconnectSent": false,
         "dotEntries": 2,
         "engine": {
           "bytesIn": 786292,
@@ -141,7 +145,7 @@
         "transportExited": true,
         "unrepresentable": 0
       },
-      "stopRequestedMs": 38.517875,
+      "stopRequestedMs": 37.663166,
       "tally": {
         "entries": 5098,
         "entriesWithSize": 5098,
@@ -150,25 +154,28 @@
         "setHash": "32fbdc63b6e36886"
       },
       "terminal": "stopped",
-      "terminalMs": 38.518125
+      "terminalMs": 37.663375
     },
     "readahead": 8,
     "serverAfterContinue": null,
     "serverAfterDisconnect": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     },
     "serverAfterFinish": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     },
     "serverBaseline": {
       "dataDirFds": 0,
       "dataFds": 0,
+      "probeOk": true,
       "sftpServerProcesses": 0,
       "sshdSessionProcesses": 0
     }
@@ -177,7 +184,7 @@
   "process": {
     "exit": 0,
     "testResult": "ok",
-    "maxRssBytes": 29310976,
-    "wallSeconds": 0.61
+    "maxRssBytes": 29327360,
+    "wallSeconds": 0.6
   }
 }
