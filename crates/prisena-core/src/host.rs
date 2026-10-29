@@ -1037,6 +1037,7 @@ struct ProcessState {
 pub struct ProcessWorkbenchRuntime {
     workers: Arc<FormatWorkerRegistry>,
     state: Mutex<ProcessState>,
+    hdfs_liveness_changed: tokio::sync::Notify,
 }
 
 impl Default for ProcessWorkbenchRuntime {
@@ -1050,6 +1051,7 @@ impl ProcessWorkbenchRuntime {
         Self {
             workers,
             state: Mutex::new(ProcessState::default()),
+            hdfs_liveness_changed: tokio::sync::Notify::new(),
         }
     }
 
@@ -1081,6 +1083,7 @@ impl ProcessWorkbenchRuntime {
             state: Mutex::new(WorkbenchState::default()),
             closed: AtomicBool::new(false),
             shutdown_started: AtomicBool::new(false),
+            hdfs_liveness_changed: tokio::sync::Notify::new(),
         })
     }
 
@@ -1089,6 +1092,7 @@ impl ProcessWorkbenchRuntime {
             state.closed = true;
             state.windows.clear();
         }
+        self.hdfs_liveness_changed.notify_waiters();
     }
 
     fn release_window(&self, window_id: &str) {
@@ -1537,9 +1541,56 @@ pub struct Workbench {
     state: Mutex<WorkbenchState>,
     closed: AtomicBool,
     shutdown_started: AtomicBool,
+    hdfs_liveness_changed: tokio::sync::Notify,
 }
 
 impl Workbench {
+    /// Exact native owner liveness; an Editor projects this owner rather than
+    /// manufacturing its own HDFS owner from a renderer Window label.
+    pub(crate) fn hdfs_owner_current(&self) -> bool {
+        self.with_hdfs_owner_current(|| ()).is_ok()
+    }
+
+    /// Existing process and Workbench state locks serialize HDFS publication
+    /// with process shutdown and Window fence. The Connection registry lock is
+    /// held by the caller before entering this synchronous callback.
+    pub(crate) fn with_hdfs_owner_current<T>(
+        &self,
+        publish: impl FnOnce() -> T,
+    ) -> Result<T, crate::connection_registry::hdfs_access::HdfsAccessFailure> {
+        use crate::connection_registry::hdfs_access::HdfsAccessFailure;
+        let process = self
+            .process
+            .state
+            .lock()
+            .map_err(|_| HdfsAccessFailure::Authority)?;
+        let _state = self
+            .state
+            .lock()
+            .map_err(|_| HdfsAccessFailure::Authority)?;
+        if process.closed
+            || !process.windows.contains(&self.window_id)
+            || self.closed.load(Ordering::Acquire)
+        {
+            return Err(HdfsAccessFailure::Authority);
+        }
+        Ok(publish())
+    }
+
+    pub(crate) async fn hdfs_owner_closed(&self) {
+        loop {
+            let window = self.hdfs_liveness_changed.notified();
+            let process = self.process.hdfs_liveness_changed.notified();
+            tokio::pin!(window, process);
+            window.as_mut().enable();
+            process.as_mut().enable();
+            if !self.hdfs_owner_current() {
+                return;
+            }
+            tokio::select! { _ = &mut window => {}, _ = &mut process => {} }
+        }
+    }
+
     pub fn window_id(&self) -> &str {
         &self.window_id
     }
@@ -4649,7 +4700,11 @@ impl Workbench {
     }
 
     pub fn fence(&self) {
+        // Serialize against an already admitted synchronous HDFS publication.
+        // Poison still fences; HDFS publication refuses the poisoned lock.
+        let _state = self.state.lock();
         self.closed.store(true, Ordering::Release);
+        self.hdfs_liveness_changed.notify_waiters();
     }
 
     pub fn bind_job_diagnostics(&self, job_id: &str) {

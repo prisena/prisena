@@ -33,6 +33,14 @@ below retain their original uncompiled/metadata-only status as history.
 
 [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. Native keytab import now invokes only its borrowed strict admission interface; no current app action drives acquisition or HDFS transport.
 
+The internal Host acquisition composition now retains original
+Connection/Binding/Revision and native vault-read holds through the actual
+blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
+It is unconnected to application actions. Exact TaskCell/runtime/panic/native
+qualification, bounded DNS/Root composition and native credential acceptance
+remain required; the opaque process qualification has no caller constructor.
+See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
+
 `prisena-hdfs-nn` is the internal pure Rust native NameNode Check/directory
 transport. It borrows already authorized numeric bindings and checked service
 credentials, retains actual socket/GSS/response owners, requires original

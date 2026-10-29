@@ -43,6 +43,11 @@ auth and NN, while preserving engine/Worker/Reader boundaries. No application
 action starts HDFS acquisition or transport; earlier Docker runtime/component
 checks do not qualify the new combined native input/vault transaction.
 
+The dependent Host ownership increment explicitly enables Core Tokio `net`
+without changing the locked package graph. It adds no client JVM/native Kerberos
+linkage or app network action; its complete production/native qualification is
+[tracked separately](research/hdfs-host-owned-acquisition-verification-20261029.md).
+
 The internal `prisena-hdfs-nn` workspace leaf adds native Check/directory
 transport using the same controlled provider and existing exact rand/Tokio
 identities. Its initial installation added one local lock identity. The Core's

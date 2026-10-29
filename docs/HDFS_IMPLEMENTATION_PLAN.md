@@ -91,6 +91,14 @@ refrozen separately. Complete codegen/caller qualification, actual private FD
 supply, original source/witness/access authority and native activation remain
 subsequent gates; this is no full source envelope or complete application path.
 
+The internal Host acquisition composition now retains original
+Connection/Binding/Revision and native vault-read holds through the actual
+blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
+It is unconnected to application actions. Exact TaskCell/runtime/panic/native
+qualification, bounded DNS/Root composition and native credential acceptance
+remain required; the opaque process qualification has no caller constructor.
+See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.

@@ -27,6 +27,14 @@ records passing automated checks, actual canceled vault setup and presentation
 observations. Positive native import/replacement/restart remain pending; this
 input increment stays a Draft PR until those gates pass.
 
+The internal Host acquisition composition now retains original
+Connection/Binding/Revision and native vault-read holds through the actual
+blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
+It is unconnected to application actions. Exact TaskCell/runtime/panic/native
+qualification, bounded DNS/Root composition and native credential acceptance
+remain required; the opaque process qualification has no caller constructor.
+See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
+
 ## Configuration and durable identity
 
 The current `ConnectionAccessV1` stores `access.protocol` and `access.config`;

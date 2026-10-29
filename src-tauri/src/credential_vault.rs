@@ -82,6 +82,7 @@ impl CredentialVaultState {
         let add = self.clone();
         let read = self.clone();
         let delete = self.clone();
+        let hdfs_read = Arc::clone(&self.owner);
         NativeCredentialStore::new(
             move |binding, payload| {
                 let state = add.clone();
@@ -114,6 +115,35 @@ impl CredentialVaultState {
                 }
             },
         )
+        .with_hdfs_read(move |hold| {
+            let owner = Arc::clone(&hdfs_read);
+            async move {
+                // The real blocking producer, not its awaiting Future, owns the
+                // original Binding and payment until its payload is retired.
+                tauri::async_runtime::spawn_blocking(move || {
+                    let result = (|| {
+                        let mut guard = owner
+                            .lock()
+                            .map_err(|_| NativeCredentialStoreError::Unavailable)?;
+                        if !hold.may_read() {
+                            return Err(NativeCredentialStoreError::Unavailable);
+                        }
+                        let vault = guard
+                            .as_mut()
+                            .ok_or(NativeCredentialStoreError::Unavailable)?;
+                        let payload = vault
+                            .read(hold.binding_id())
+                            .map_err(|error| store_error(safe_error(error)))?
+                            .ok_or(NativeCredentialStoreError::Missing)?;
+                        NativeCredentialPayload::from_zeroizing(payload)
+                            .map_err(|_| NativeCredentialStoreError::Misconfigured)
+                    })();
+                    hold.complete(result)
+                })
+                .await
+                .map_err(|_| NativeCredentialStoreError::Unavailable)
+            }
+        })
     }
 
     pub(crate) async fn ensure_ready<R: Runtime>(

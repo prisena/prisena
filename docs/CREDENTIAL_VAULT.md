@@ -40,6 +40,14 @@ Vault lock stops later acquisition without recalling already issued material. Co
 
 Current access resolvers and Worker material still implement AWS static/anonymous for S3. Native input now additionally supports HDFS keytab import, but no application action acquires HDFS runtime credentials. AWS PSKC v1/v2 stay separate from PSHK; S3 resolution never decodes an HDFS secret. The [finite GSSAPI prototype](research/hdfs-service-ticket-gss-verification-20261027.md) used synthetic keytabs outside the application and does not qualify its process-global file-backed configuration for production. Immutable per-owner configuration, all GSS paths, private transport, actual expiry/drain and source/account/native gates remain in the [HDFS plan](HDFS_IMPLEMENTATION_PLAN.md). The controlled DN cohort requires operator installation and shared-client qualification; [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects the narrow20-only algorithm policy, while its coherent qualification remains open. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) selects source authority/validation and finite budgets; source qualification remains open. [HDFS Connections](HDFS_CONNECTIONS.md) and ADR-0227 select safe native keytab/principal/configuration flows; native interaction acceptance and check/list/activation implementation and integration handoff remain open. Reader confinement/transport/aggregate funding and [Host acquisition](https://github.com/prisena/prisena/issues/814) require actual qualification; the existing S3 network profile does not prove Reader no-KDC behavior. The input/settings slice enables no application HDFS runtime credential acquisition or data access.
 
+The internal Host acquisition composition now retains original
+Connection/Binding/Revision and native vault-read holds through the actual
+blocking read, with a fixed-capacity supervisor and aggregate-paid controller.
+It is unconnected to application actions. Exact TaskCell/runtime/panic/native
+qualification, bounded DNS/Root composition and native credential acceptance
+remain required; the opaque process qualification has no caller constructor.
+See [the source verification record](research/hdfs-host-owned-acquisition-verification-20261029.md).
+
 ## Using saved credentials
 
 Create or edit a Connection and select **Saved credential · local vault**. Save
