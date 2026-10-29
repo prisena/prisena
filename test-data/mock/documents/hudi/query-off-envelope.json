@@ -18,7 +18,7 @@
         "profileId": "target.hudi.cow-held-v6.v1",
         "sha256": "ddce77df6601eba91fb1e96149d2be77604960c26175d95db7526a195fa5f20f"
       },
-      "revision": "revision-557bc75476cd0d1e2634079a"
+      "revision": "revision-22be9956f0735e05fba9b85e"
     },
     "engine": {
       "engineId": "datafusion",

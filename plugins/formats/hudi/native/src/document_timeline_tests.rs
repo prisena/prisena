@@ -395,13 +395,21 @@ fn the_first_timeline_page_draws_instants_per_action_within_its_quote() {
         .iter()
         .find(|page| page.id == "timeline-0")
         .unwrap();
+    // It opens with the namespace's figures (D26), then its picture.
+    assert!(matches!(
+        first.blocks.first(),
+        Some(Block::KeyValues {
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        })
+    ));
     let Some(Block::KeyValues {
         rows,
         layout: Some(KeyValuesLayout::Bars),
         ..
-    }) = first.blocks.first()
+    }) = first.blocks.get(1)
     else {
-        panic!("the first timeline page opens with its picture")
+        panic!("the first timeline page draws its picture after its figures")
     };
     assert_eq!(
         rows.iter()

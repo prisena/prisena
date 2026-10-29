@@ -801,6 +801,15 @@ where
             rows.push(row(ordinal, meter)?);
         }
         let mut blocks = reserve(4)?;
+        // The catalog's figure opens each of its windows (D26).
+        blocks.push(figures(
+            catalog.title(),
+            vec![
+                KeyValueRow::new(catalog.title(), Value::count(total as u64))
+                    .with_icon(DATA_FILE)
+                    .with_detail("In the frozen recipe"),
+            ],
+        ));
         blocks.push(properties_facts(
             "Catalog scope",
             vec![

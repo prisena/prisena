@@ -179,19 +179,33 @@ fn payload_page(
     let end = offset.saturating_add(RAW_WINDOW).min(bytes.len());
     let window = &bytes[offset..end];
     let reference = format!("{}/{}", timeline.directory, entry.name);
-    let mut blocks = vec![properties_facts(
-        "Captured instant member",
-        vec![
-            KeyValueRow::new("Captured member", cell(&reference)),
-            KeyValueRow::new("Native listing ordinal", Value::count(entry.ordinal as u64)),
-            KeyValueRow::new("First source byte", Value::count(offset as u64)),
-            KeyValueRow::new("End source byte", Value::count(end as u64)),
-            KeyValueRow::new(
-                "Total captured member bytes",
-                Value::bytes(bytes.len() as u64),
-            ),
-        ],
-    )];
+    let mut blocks = vec![
+        page_figures(
+            "Instant member",
+            COMMIT,
+            vec![
+                KeyValueRow::new("Member bytes", Value::bytes(bytes.len() as u64))
+                    .with_icon(COMMIT)
+                    .with_detail("Captured at Open"),
+                KeyValueRow::new("Window bytes", Value::bytes((end - offset) as u64))
+                    .with_icon(COMMIT)
+                    .with_detail("Shown on this page"),
+            ],
+        ),
+        properties_facts(
+            "Captured instant member",
+            vec![
+                KeyValueRow::new("Captured member", cell(&reference)),
+                KeyValueRow::new("Native listing ordinal", Value::count(entry.ordinal as u64)),
+                KeyValueRow::new("First source byte", Value::count(offset as u64)),
+                KeyValueRow::new("End source byte", Value::count(end as u64)),
+                KeyValueRow::new(
+                    "Total captured member bytes",
+                    Value::bytes(bytes.len() as u64),
+                ),
+            ],
+        ),
+    ];
     // The window's bytes, and a JSON member's text: each reading once (D25).
     blocks.push(Block::Bytes {
         title: Some("Captured instant payload".into()),
@@ -438,11 +452,34 @@ pub(crate) fn append<'a>(
                 ),
             ],
         )];
-        // The first page opens with the timeline's picture.
+        // The first page draws the timeline's picture after its figures.
         if let Some(block) = picture.take() {
             blocks.try_reserve(1).map_err(|_| quote_failure())?;
             blocks.insert(0, block);
         }
+        // Every window opens with the namespace's figures (D26).
+        blocks.try_reserve(1).map_err(|_| quote_failure())?;
+        blocks.insert(
+            0,
+            page_figures(
+                "Active timeline",
+                HISTORY,
+                vec![
+                    KeyValueRow::new(
+                        "Listing entries",
+                        Value::count(timeline.entries.len() as u64),
+                    )
+                    .with_icon(HISTORY)
+                    .with_detail("In the active namespace"),
+                    KeyValueRow::new("Captured payloads", Value::count(timeline.payloads as u64))
+                        .with_icon(COMMIT)
+                        .with_detail("Canonical instant members"),
+                    KeyValueRow::new("Payload bytes", Value::bytes(timeline.payload_bytes as u64))
+                        .with_icon(COMMIT)
+                        .with_detail("Captured at Open"),
+                ],
+            ),
+        );
         let mut rows = Vec::with_capacity(selected.len());
         for entry in selected {
             check()?;

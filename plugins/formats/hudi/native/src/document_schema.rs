@@ -531,7 +531,32 @@ fn render<C: FnMut() -> Result<(), AdapterFailure>>(
         ));
         raw = Some(target);
     }
-    let mut blocks = reserve(2)?;
+    let mut blocks = reserve(3)?;
+    // The declaration's figures open its page (D26).
+    blocks.push(page_figures(
+        TITLE,
+        "schema",
+        vec![
+            KeyValueRow::new(
+                "Type nodes",
+                match &interpretation {
+                    Interpretation::Available(schema) => Value::count(schema.nodes().len() as u64),
+                    Interpretation::Unavailable { reason, .. } => Value::absent(*reason),
+                },
+            )
+            .with_icon("schema")
+            .with_detail("In the declared schema"),
+            KeyValueRow::new(
+                "Declared bytes",
+                evidence.as_ref().and_then(|e| e.decoded).map_or_else(
+                    || Value::absent("not a schema string"),
+                    |n| Value::bytes(n as u64),
+                ),
+            )
+            .with_icon("schema")
+            .with_detail("Of the decoded declaration"),
+        ],
+    ));
     match &interpretation {
         Interpretation::Available(schema) => rows.push(KeyValueRow::new(
             "Declaration status",

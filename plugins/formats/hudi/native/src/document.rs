@@ -127,6 +127,19 @@ fn properties_facts(title: &str, rows: Vec<KeyValueRow>) -> Block {
     facts(title, rows, BlockProvenance::DecoderNative).with_tool(BlockTool::Properties)
 }
 
+/// A deeper page's figures, which open it (D26, ADR-0177).
+fn page_figures(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        layout: Some(KeyValuesLayout::Metrics),
+        tool: None,
+        icon: Some(icon.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::DecoderNative),
+    }
+}
+
 fn metrics(rows: Vec<KeyValueRow>) -> Block {
     Block::KeyValues {
         title: Some("Captured evidence".into()),
@@ -891,6 +904,19 @@ fn properties(inspection: &PropertiesInspection, offset: usize) -> Page {
     let end = offset.saturating_add(PROPERTY_WINDOW).min(all.len());
     let selected = &all[offset..end];
     let mut blocks = Vec::with_capacity(2 * selected.len() + 3);
+    let stats = inspection.stats();
+    blocks.push(page_figures(
+        "Properties",
+        FILE,
+        vec![
+            KeyValueRow::new("Property occurrences", Value::count(all.len() as u64))
+                .with_icon(FILE)
+                .with_detail("In source order, duplicates included"),
+            KeyValueRow::new("Decoded bytes", Value::bytes(stats.decoded_bytes as u64))
+                .with_icon(FILE)
+                .with_detail("Of the decoded properties"),
+        ],
+    ));
     blocks.push(properties_facts(
         "Property window",
         vec![
@@ -963,6 +989,18 @@ fn raw(bytes: &[u8], offset: usize) -> Page {
     let end = offset.saturating_add(RAW_WINDOW).min(bytes.len());
     let window = &bytes[offset..end];
     let mut blocks = Vec::with_capacity(4);
+    blocks.push(page_figures(
+        "Captured properties",
+        FILE,
+        vec![
+            KeyValueRow::new("Captured bytes", Value::bytes(bytes.len() as u64))
+                .with_icon(FILE)
+                .with_detail("Of the properties member"),
+            KeyValueRow::new("Window bytes", Value::bytes((end - offset) as u64))
+                .with_icon(FILE)
+                .with_detail("Shown on this page"),
+        ],
+    ));
     blocks.push(properties_facts(
         "Captured source window",
         vec![

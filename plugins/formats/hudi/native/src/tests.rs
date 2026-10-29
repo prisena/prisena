@@ -836,3 +836,37 @@ fn the_snapshot_rows_hint_names_the_stated_columns_within_its_quote() {
         slots + quoted
     );
 }
+
+#[test]
+fn every_window_page_opens_with_its_figures() {
+    // Property and raw windows read as Parquet's layer pages do: a few
+    // figures first, each with its caption (D26).
+    let mut bytes = b"hoodie.table.name=windows\n".to_vec();
+    for ordinal in 0..40 {
+        bytes.extend_from_slice(format!("key{ordinal}=value\n").as_bytes());
+    }
+    bytes.push(b'#');
+    bytes.resize(2 * document::RAW_WINDOW + 3, b'x');
+    let decoded = decoded_document(&bytes);
+    let windows = decoded
+        .document
+        .pages
+        .iter()
+        .filter(|page| page.id != "overview")
+        .collect::<Vec<_>>();
+    assert!(windows.len() >= 5);
+    for page in windows {
+        assert!(
+            matches!(
+                page.blocks.first(),
+                Some(Block::KeyValues {
+                    layout: Some(KeyValuesLayout::Metrics),
+                    rows,
+                    ..
+                }) if !rows.is_empty() && rows.iter().all(|row| row.detail.is_some())
+            ),
+            "{} opens with its figures",
+            page.id
+        );
+    }
+}

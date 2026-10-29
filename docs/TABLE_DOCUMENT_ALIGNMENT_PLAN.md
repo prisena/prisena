@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 merged ([#899](https://github.com/prisena/prisena/pull/899)), S7d merged ([#901](https://github.com/prisena/prisena/pull/901)), S7e merged ([#903](https://github.com/prisena/prisena/pull/903)), S7f Delta merged ([#905](https://github.com/prisena/prisena/pull/905)); S7f Paimon implemented |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted. S7a merged ([#896](https://github.com/prisena/prisena/pull/896)), S7b merged ([#897](https://github.com/prisena/prisena/pull/897)), S7c1 merged ([#898](https://github.com/prisena/prisena/pull/898)), S7c2 merged ([#899](https://github.com/prisena/prisena/pull/899)), S7d merged ([#901](https://github.com/prisena/prisena/pull/901)), S7e merged ([#903](https://github.com/prisena/prisena/pull/903)), S7f Delta merged ([#905](https://github.com/prisena/prisena/pull/905)), S7f Paimon merged ([#907](https://github.com/prisena/prisena/pull/907)); S7f Hudi implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -806,3 +806,21 @@ every new allocation paid as its plugin's rules require.
   - Pages are plain retained projections, as before. A test holds every
     deeper page to the grammar, and the page-composition test now checks
     the Paimon recording too.
+- 2026-10-29: S7f Paimon merged as #907. S7f Hudi implemented: deeper pages
+  (D26).
+  - Each Hudi pass now opens its pages with figures, built within the pass's
+    existing quote. The measured tests hold every quote. The figures, by
+    page:
+    - property windows: occurrences and decoded bytes;
+    - raw windows: captured and window bytes;
+    - timeline windows: listing entries, captured payloads and payload bytes;
+    - instant windows: member and window bytes;
+    - the COW recipe: base files, base-file bytes and write transitions;
+    - the declared schema: type nodes and declared bytes;
+    - each COW and MOR catalog window: its entries.
+  - The COW recipe draws each base file's observed bytes, numbered as the
+    landing's bars number groups. Its quote prices a bar per selected file,
+    and a new test measures the pass over every original fixture.
+  - The page-composition test now checks the Hudi recording too, so all
+    three table recordings are held to Parquet's page grammar. S7f is
+    complete.
