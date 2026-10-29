@@ -711,14 +711,21 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         };
         // Collect outside the registry lock; the authority revalidates OCC and
         // owns the single stage/commit/compensation workflow after submission.
-        let outcome = native_static_credential_presenter(owner_window.clone())
-            .present()
-            .await
-            .map_err(|status| {
-                safe_registry_mutation_error(
-                    ConnectionAuthorityError::NativeCredentialPresentation { status },
-                )
-            })?;
+        let native_presenter = match prepared
+            .as_ref()
+            .and_then(|value| value.hdfs_client_principal())
+        {
+            Some(client) => crate::macos_hdfs_keytab_picker::native_hdfs_keytab_presenter(
+                owner_window.clone(),
+                client.to_owned(),
+            ),
+            None => native_static_credential_presenter(owner_window.clone()),
+        };
+        let outcome = native_presenter.present().await.map_err(|status| {
+            safe_registry_mutation_error(ConnectionAuthorityError::NativeCredentialPresentation {
+                status,
+            })
+        })?;
         if matches!(
             outcome,
             prisena_core::connection_registry::NativeStaticCredentialPromptOutcome::Canceled
@@ -1115,6 +1122,18 @@ fn safe_registry_mutation_error(error: ConnectionAuthorityError) -> String {
         ConnectionAuthorityError::NativeCredentialPresentation {
             status: NativeCredentialPresentationError::InvalidInput,
         } => "vaultCredentialInvalid".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabUnreadable,
+        } => "hdfsKeytabUnreadable".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabUnsupportedFile,
+        } => "hdfsKeytabUnsupportedFile".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabChanged,
+        } => "hdfsKeytabChanged".to_owned(),
+        ConnectionAuthorityError::NativeCredentialPresentation {
+            status: NativeCredentialPresentationError::HdfsKeytabInvalid,
+        } => "hdfsKeytabInvalid".to_owned(),
         ConnectionAuthorityError::NativeCredentialPresentation { .. } => {
             "vaultSheetUnavailable".to_owned()
         }
@@ -1156,6 +1175,39 @@ mod tests {
     use super::*;
     use prisena_core::application_preferences::WorkerJobSetting;
     use prisena_core::connection_registry::PreferenceMutation;
+
+    #[test]
+    fn hdfs_keytab_import_failures_use_fixed_safe_codes() {
+        for (status, code) in [
+            (
+                NativeCredentialPresentationError::HdfsKeytabUnreadable,
+                "hdfsKeytabUnreadable",
+            ),
+            (
+                NativeCredentialPresentationError::HdfsKeytabUnsupportedFile,
+                "hdfsKeytabUnsupportedFile",
+            ),
+            (
+                NativeCredentialPresentationError::HdfsKeytabChanged,
+                "hdfsKeytabChanged",
+            ),
+            (
+                NativeCredentialPresentationError::HdfsKeytabInvalid,
+                "hdfsKeytabInvalid",
+            ),
+            (
+                NativeCredentialPresentationError::InvalidInput,
+                "vaultCredentialInvalid",
+            ),
+        ] {
+            assert_eq!(
+                safe_registry_mutation_error(
+                    ConnectionAuthorityError::NativeCredentialPresentation { status }
+                ),
+                code
+            );
+        }
+    }
 
     #[test]
     fn unavailable_engine_inventory_is_not_reported_as_empty_engine_evidence() {

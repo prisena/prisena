@@ -35,10 +35,13 @@ Reader runtime, format and engine edges remain excluded.
 The root now selects exact controlled `krb5 =1.0.0` (defaults disabled) for
 the engine-free `prisena-hdfs-auth` workspace leaf. Its [guide](../crates/prisena-hdfs-auth/README.md)
 owns the strict current-key/subset interface and independent locked production
-harness. All existing dependency identities remain pinned. Core selects the leaf for its
-internal service export; no application action or Format Worker authentication
-caller invokes it. The source/provider selection does
-not enable native HDFS access or inherit the earlier Docker runtime evidence.
+harness. All existing dependency identities remain pinned. Core selects the leaf
+for its internal service-only export and, in the dependent NativeInput source
+stack, native keytab admission. The Tauri owner-window picker and vault adapter
+use that bounded input path. The existing exact Host allowance already names
+auth and NN, while preserving engine/Worker/Reader boundaries. No application
+action starts HDFS acquisition or transport; earlier Docker runtime/component
+checks do not qualify the new combined native input/vault transaction.
 
 The internal `prisena-hdfs-nn` workspace leaf adds native Check/directory
 transport using the same controlled provider and existing exact rand/Tokio
@@ -73,9 +76,10 @@ protocol-qualified access/root records. Rust owns their schemas and generated
 wire types. Legacy S3 records keep their fields, IDs, Bindings, preferences and
 tombstones through read-only startup migration; an explicit next commit writes
 V6. Stored HDFS stays unchecked and access refuses before AWS credential/S3
-work. This adds no HDFS editor, native keytab entry, authentication Check,
-directory browser or application Parquet reader, and changes no native build
-prerequisite or Tauri network grant. See [Application Settings](APPLICATION_SETTINGS.md)
+work. The inline HDFS editor and native keytab/vault path are implemented;
+Check, directory browsing and application Parquet reads remain disabled. The
+existing AppKit dependency enables its scroll/text container/view surfaces for
+complete principal confirmation; no Tauri capability or network grant changes. See [Application Settings](APPLICATION_SETTINGS.md)
 and [HDFS Connections](HDFS_CONNECTIONS.md).
 
 The excluded [checked Host cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md)
@@ -92,7 +96,7 @@ wrapper/dependency cohort and native caller integration require their own eviden
 
 The [standalone GSSAPI proof](../spikes/hdfs-service-ticket-gss-proof/README.md) exercised a controlled cohort outside the workspace. Its DN receive path is GSS-only; ordinary-client coexistence and shared-client/upgrade/rollback qualification are unrun. Rust-client-to-stock-DN control does not prove the reverse client/server combination, and one-DN evidence does not certify a wider topology. Operator-managed server delivery and distribution/signing need separate evidence; no real-production deployment or cluster-administration authority follows.
 
-The [publication ledger](research/hdfs-foundation-publication-20261026.md) retains historical negative token-route evidence. The token-only task #769 is outside the selected route, not passed. [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256/256-bit block-token keys. A new coherent 20-only matrix, exact actual key-role checks and scoped GSS ownership remain required; the earlier proof permitted 20 and 19. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select the ordinary closed-file observed-witness/finite-source contract; actual checked source/mutation/drain and confinement qualification remain mandatory. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select non-secret configuration, native keytab/scoped checks and explicit activation; settings variants/migration are implemented, while keytab/check/activation implementation, native validation and handoff [#760](https://github.com/prisena/prisena/issues/760) remain open in the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md). The selected algorithm policy adds no application capability or root dependency pin.
+The [publication ledger](research/hdfs-foundation-publication-20261026.md) retains historical negative token-route evidence. The token-only task #769 is outside the selected route, not passed. [ADR-0225](decisions/0225-require-aes256-sha2-gssapi-for-first-hdfs-cohort.md) selects 20-only standard Kerberos GSSAPI/auth-conf, phase-specific control/data checks and HmacSHA256/256-bit block-token keys. A new coherent 20-only matrix, exact actual key-role checks and scoped GSS ownership remain required; the earlier proof permitted 20 and 19. [ADR-0226](decisions/0226-validate-closed-hdfs-file-witnesses-before-publication.md) and [HDFS remote reading](HDFS_REMOTE_READING.md) select the ordinary closed-file observed-witness/finite-source contract; actual checked source/mutation/drain and confinement qualification remain mandatory. [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md) and [HDFS Connections](HDFS_CONNECTIONS.md) select non-secret configuration, native keytab/scoped checks and explicit activation; settings variants/migration are implemented, while native keytab acceptance and check/activation implementation, native validation and handoff [#760](https://github.com/prisena/prisena/issues/760) remain open in the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md). The selected algorithm policy adds no application capability or root dependency pin.
 
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) selects an owner-approved dual-listener server derivative: retain stock SASL classes and ordinary legacy behavior on the stock endpoint; add distinct GSS-only READ_BLOCK classes/listener for Prisena. [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) requires a new complete source/mode/license/patch and actual class/JAR/config cohort, shared resources and all-listener startup/drain. The older replacement-class proof does not qualify this derivative. No new build command, root dependency, package or working HDFS path is introduced.
 

@@ -630,3 +630,20 @@ test("restored HDFS settings cannot publish S3 mock success or request an AWS sh
     replaceBrowserConnectionRegistry(previous);
   }
 });
+
+test("HDFS creation requests native import without publishing a mock credential or Connection", async () => {
+  const previous = cloneBrowserConnectionRegistry();
+  const request: Extract<import("../src/api").ConnectionMutation, { kind: "createHdfsConnection" }> = {
+    kind: "createHdfsConnection", expectedDocumentRevision: previous.documentRevision,
+    displayName: "HDFS", presentationOrder: 0, config: {
+      schemaVersion: 1, realm: "EXAMPLE.COM", clientPrincipal: "viewer@EXAMPLE.COM",
+      kdcEndpoints: [{ host: "kdc.example", port: 88 }],
+      nameNode: { endpoint: { host: "nn.example", port: 8020 }, servicePrincipal: "nn/explicit@EXAMPLE.COM" },
+      dataNodeMappings: [{ advertisedEndpoint: { host: "dn.example", port: 9866 },
+        connectEndpoint: { host: "dn.example", port: 9868 }, servicePrincipal: "dn/explicit@EXAMPLE.COM" }],
+      protection: "aes256Sha2GssapiPrivacyV1",
+    },
+  };
+  expect(await inspectorApi.applyConnectionMutation(request)).toEqual({ kind: "nativeStaticCredentialHandoffRequired" });
+  expect(cloneBrowserConnectionRegistry()).toEqual(previous);
+});

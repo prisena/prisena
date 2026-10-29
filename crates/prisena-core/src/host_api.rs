@@ -31,6 +31,7 @@ use crate::connection_registry::{
     ConnectionChangeIntent, ConnectionCheckOutcome, ConnectionRegistrySnapshot,
     CredentialChangeIntent, CredentialSourceIntent, PreferenceMutation, RevocationOutcome,
 };
+use crate::hdfs_settings::{HdfsConnectionSettingsV1, HdfsMountedRootSettingsV1};
 use crate::remote_discovery::{BucketDiscoveryPage, RemoteDiscoveryErrorCode, RemoteReadSummary};
 use crate::workspace_root::WorkspaceRootSummary;
 use crate::{
@@ -1091,6 +1092,20 @@ pub enum ConnectionRegistryRuntimeProjection {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ConnectionMutationRequest {
     #[serde(rename_all = "camelCase")]
+    CreateHdfsConnection {
+        expected_document_revision: u64,
+        display_name: String,
+        presentation_order: u32,
+        config: HdfsConnectionSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReplaceHdfsConnectionAccess {
+        expected_document_revision: u64,
+        connection_id: String,
+        expected_connection_revision: String,
+        config: HdfsConnectionSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
     CreateConnection {
         expected_document_revision: u64,
         display_name: String,
@@ -1124,6 +1139,20 @@ pub enum ConnectionMutationRequest {
         expected_connection_revision: String,
     },
     #[serde(rename_all = "camelCase")]
+    CreateHdfsMountedRoot {
+        expected_document_revision: u64,
+        connection_id: String,
+        display_name: String,
+        root: HdfsMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateHdfsMountedRoot {
+        expected_document_revision: u64,
+        mount_id: String,
+        display_name: String,
+        root: HdfsMountedRootSettingsV1,
+    },
+    #[serde(rename_all = "camelCase")]
     CreateMountedRoot {
         expected_document_revision: u64,
         connection_id: String,
@@ -1154,15 +1183,18 @@ impl ConnectionMutationRequest {
     pub fn requires_native_static_handoff(&self) -> bool {
         matches!(
             self,
-            Self::CreateConnection {
-                credential_source: CredentialSourceRequest::VaultStatic {},
-                ..
-            } | Self::ReplaceConnectionAccess {
-                credential: CredentialChangeRequest::Replace {
-                    source: CredentialSourceRequest::VaultStatic {},
-                },
-                ..
-            }
+            Self::CreateHdfsConnection { .. }
+                | Self::ReplaceHdfsConnectionAccess { .. }
+                | Self::CreateConnection {
+                    credential_source: CredentialSourceRequest::VaultStatic {},
+                    ..
+                }
+                | Self::ReplaceConnectionAccess {
+                    credential: CredentialChangeRequest::Replace {
+                        source: CredentialSourceRequest::VaultStatic {},
+                    },
+                    ..
+                }
         )
     }
 }
@@ -1392,6 +1424,28 @@ impl From<CredentialChangeRequest> for CredentialChangeIntent {
 impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
     fn from(request: ConnectionMutationRequest) -> Self {
         match request {
+            ConnectionMutationRequest::CreateHdfsConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            } => Self::CreateHdfsConnection {
+                expected_document_revision,
+                display_name,
+                presentation_order,
+                config,
+            },
+            ConnectionMutationRequest::ReplaceHdfsConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            } => Self::ReplaceHdfsConnectionAccess {
+                expected_document_revision,
+                connection_id,
+                expected_connection_revision,
+                config,
+            },
             ConnectionMutationRequest::CreateConnection {
                 expected_document_revision,
                 display_name,
@@ -1445,6 +1499,28 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
                 expected_document_revision,
                 connection_id,
                 expected_connection_revision,
+            },
+            ConnectionMutationRequest::CreateHdfsMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            } => Self::CreateHdfsMountedRoot {
+                expected_document_revision,
+                connection_id,
+                display_name,
+                root,
+            },
+            ConnectionMutationRequest::UpdateHdfsMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
+            } => Self::UpdateHdfsMountedRoot {
+                expected_document_revision,
+                mount_id,
+                display_name,
+                root,
             },
             ConnectionMutationRequest::CreateMountedRoot {
                 expected_document_revision,
