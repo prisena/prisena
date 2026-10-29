@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Offer an Explorer storage browser listing's earlier window whenever native
+  sends an anchor, whatever its relocation: the anchor means the earlier rows
+  are reachable now. Only an AtAnchor refused as evicted, on a source that
+  cannot seek back, reads as earlier items no longer shown.
+
 - Add the Storage Browser deterministic observation simulator for WP1, compiled
   only in test builds: a virtual Tick clock, a hand-written seeded PRNG that
   prints replay seeds, a journaled namespace model, programmable fake Drivers for

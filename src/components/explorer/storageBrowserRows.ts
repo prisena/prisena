@@ -120,23 +120,22 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
     const navigation = projection.view ? status?.navigation : undefined;
     const isRoot = directoryKey === STORAGE_BROWSER_ROOT;
     if (isRoot && status) for (const fact of rootStateFacts(status)) rows.push(fact.row(directoryKey, rowDepth));
+    // An anchor names an earlier window reachable now (still resident, or
+    // re-fetchable); `relocation` only says how an evicted anchor could be
+    // found again, which a refused AtAnchor reports (see failureFact).
     if (navigation?.anchor) {
-      const relocates = navigation.relocation === "sourceKeySeek" || navigation.relocation === "indexedWindow"
-        || navigation.relocation === "restartTraversal";
-      rows.push(relocates
-        ? {
-            kind: "action",
-            key: `action:${directoryKey}:showEarlier`,
-            directoryKey,
-            depth: rowDepth,
-            height: STORAGE_BROWSER_ROW_HEIGHT,
-            action: "showEarlier",
-            label: { tone: "info", message: navigation.relocation === "restartTraversal"
-              ? "storageBrowser.showEarlierRestart" : "storageBrowser.showEarlier" },
-            failure: null,
-            busy: directory.advancing,
-          }
-        : note(directoryKey, rowDepth, "earlierGone", { tone: "info", message: "storageBrowser.earlierNotKept" }, false));
+      rows.push({
+        kind: "action",
+        key: `action:${directoryKey}:showEarlier`,
+        directoryKey,
+        depth: rowDepth,
+        height: STORAGE_BROWSER_ROW_HEIGHT,
+        action: "showEarlier",
+        label: { tone: "info", message: navigation.relocation === "restartTraversal"
+          ? "storageBrowser.showEarlierRestart" : "storageBrowser.showEarlier" },
+        failure: null,
+        busy: directory.advancing,
+      });
     }
     const entries = projectionRows(projection);
     const selection = snapshot.selection?.directoryKey === directoryKey ? snapshot.selection : null;
@@ -530,9 +529,14 @@ export function failureFact(failure: StorageBrowserFailure): StorageBrowserFact 
       return { tone: "warning", message: "storageBrowser.pinLimit" };
     case "staleDirectoryBinding":
       return { tone: "error", message: "storageBrowser.failure.replaced" };
+    case "anchorEvicted":
+      // The earlier window left the kept rows and the source cannot seek back.
+      if (refusal.relocation === "retainedOnly" || refusal.relocation === "unavailable") {
+        return { tone: "info", message: "storageBrowser.earlierNotKept" };
+      }
+      return { tone: "error", message: "storageBrowser.failure.listingChanged" };
     case "staleViewEpoch":
     case "invalidCursor":
-    case "anchorEvicted":
       return { tone: "error", message: "storageBrowser.failure.listingChanged" };
     case "unknownLease":
     case "expiredLease":
