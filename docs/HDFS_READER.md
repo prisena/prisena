@@ -1,5 +1,14 @@
 # HDFS Reader role and private handoff
 
+The Parquet leaf now preserves its reader-owned Bytes for one complete range of
+at most8 MiB, with exact-length validation, instead of copying into a new
+BytesMut. This retains that original owner through clone/slice aliases. Larger
+logical ranges retain the old independent allocation/copying coalescer and still
+need a genuine paid handoff before HDFS use. This narrow change grants neither
+native range authority nor payment for Bytes/Arrow control deallocation. Its
+[verification record](research/parquet-single-range-owner-verification-20261029.md)
+separates leaf behavior from unfinished application source integration.
+
 **Selected contract with internal startup/range foundations; application composition and native acceptance remain unfinished.** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](HDFS_REMOTE_READING.md), [HDFS Connections](HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
 
 ## Implemented internal foundation
