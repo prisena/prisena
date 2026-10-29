@@ -85,6 +85,19 @@ pub fn validate_hdfs_credential_payload(
     expected_client: &str,
     payload: &NativeCredentialPayload,
 ) -> Result<KeyConfirmation, NativeStaticCredentialError> {
+    let raw = borrowed_hdfs_keytab(expected_client, payload)?;
+    let client =
+        Principal::new(expected_client).map_err(|_| NativeStaticCredentialError::Invalid)?;
+    confirm_keytab(&client, raw).map_err(|_| NativeStaticCredentialError::Invalid)
+}
+
+/// Borrow the exact committed envelope without copying its keytab. Only native
+/// authority callers may use this; the caller owns the zeroizing payload and
+/// must independently validate current key selection through auth::prepare.
+pub(crate) fn borrowed_hdfs_keytab<'a>(
+    expected_client: &str,
+    payload: &'a NativeCredentialPayload,
+) -> Result<&'a [u8], NativeStaticCredentialError> {
     let bytes = payload.as_bytes();
     if bytes.len() < HEADER_BYTES
         || bytes.len() > MAX_NATIVE_CREDENTIAL_PAYLOAD_BYTES
@@ -125,6 +138,5 @@ pub fn validate_hdfs_credential_payload(
     if stored != expected {
         return Err(NativeStaticCredentialError::Invalid);
     }
-    confirm_keytab(&stored, &bytes[raw_start..end])
-        .map_err(|_| NativeStaticCredentialError::Invalid)
+    Ok(&bytes[raw_start..end])
 }
