@@ -29,7 +29,7 @@ The full feature matrix passes by explicit 4d6/0bf source composition; final
 PR review/publication remains pending. Dated source checkpoints
 below retain their original uncompiled/metadata-only status as history.
 
-## HDFS settings and planned source/Reader role
+## HDFS settings and staged source/Reader foundations
 
 [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md) selects pure Rust client/authentication while retaining the controlled server cohort. The dependency-free `prisena-hdfs-contract` leaf owns bounded non-secret identity/configuration/path values shared by future Host/authentication/Reader callers; it grants no access and does not activate the source. The new `prisena-hdfs-auth` leaf borrows complete native keytab bytes, validates the explicit current key and configured service subset, retains preparation/provider payments, and returns checked service-only output after externally driven acquisition. Its exact root provider selection and independent production harness are implemented; native Host IO/funding/Binding and Reader integration remain separate caller work. No current app action invokes the leaf.
 
@@ -88,9 +88,16 @@ receives only bounded ranges, safe provenance and Host-correlated completion,
 never HDFS tickets/keys/block tokens. The engine-free Host owns bounded KDC,
 Explorer/check/preparation and supervision, with no DN body-reading role.
 
-This role is selected and unimplemented. Its bounded non-secret bootstrap
-precedes endpoint-specific confinement; post-confinement role Hello precedes
-private secret delivery. Frozen numeric NN/DN TCP access grants no KDC, DNS,
+The internal startup and source-neutral range foundations are implemented;
+the application composition is unfinished. Startup parses a bounded non-secret
+bootstrap before endpoint-specific confinement, then exchanges Hello/Stop/Stopped
+and exits without consuming private supply or ranges. The separate range client
+requires exact correlation, one request at a time, prepaid quarantine and a
+post-seal authority/deadline fence. ReaderDone only awaits Host completion. Actual
+source grants, credentials, cross-role debits, producer/final receipts, alias
+payments and Parquet/Query adapters remain absent. The complete startup quote,
+real singleton caller and native workflow remain qualification gates. See
+[HDFS Reader](HDFS_READER.md#implemented-internal-foundation). Frozen numeric NN/DN TCP access grants no KDC, DNS,
 UDP, auth-file, extension or scratch authority. The ordinary S3 Format Worker
 keeps its broad network permission; the historical helper proves no actual
 Reader-role confinement. Exact Rust provider/source/feature and platform runtime loading remain

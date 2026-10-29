@@ -1,6 +1,31 @@
 # HDFS Reader role and private handoff
 
-**Selected contract; all role/transport/controller/lifecycle enforcement and native acceptance described here remain unimplemented.** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](HDFS_REMOTE_READING.md), [HDFS Connections](HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
+**Selected contract with internal startup/range foundations; application composition and native acceptance remain unfinished.** [ADR-0228](decisions/0228-isolate-hdfs-credentials-in-a-job-reader-role.md) selects this recommendation under standing owner delegation, not a separate literal human process-design answer. Current application remote reads remain S3. [HDFS remote reading](HDFS_REMOTE_READING.md), [HDFS Connections](HDFS_CONNECTIONS.md) and [the implementation plan](HDFS_IMPLEMENTATION_PLAN.md) own source/I/O, configuration/activation and execution status. Component profiles, borrowed wire preflight and the historical finite helper are not actual Reader-role or application evidence.
+
+## Implemented internal foundation
+
+The current branch adds the same-binary `--hdfs-reader` startup before plugin or
+Query assembly, the allocation-free `hdfs_reader` bootstrap/Hello/Stop codec,
+Host `hdfs_reader_startup` process ownership, and runtime confinement entry. The
+startup-only implementation serves Stop/Stopped after Hello; it never reads its
+private credential or range lanes. No native application caller invokes it.
+
+The source-neutral `reader_range` codec, runtime `source_range` client and SDK
+`range_channel` bridge add exact, single-in-flight range transport. The fixed
+header is 468 bytes, the data body at most 8 MiB, the control cap 64 KiB, and each
+range keeps its original authority/deadline. Complete validation and the post-seal
+fence precede returned bytes. ReaderDone yields only AwaitHostCompletion; it
+cannot issue a Host completion receipt or publish a result.
+
+These are concrete internal implementations with mandatory caller ownership
+adapters. They do not implement the actual typed descriptor grant, private
+credential import, Host-controlled cross-role funding, Reader HDFS producer,
+last-Bytes/Arrow payment or registered async Parquet source. Startup still needs
+its complete source-bound resource quote, original singleton adapter and actual
+native FD/profile/Hello/Stop/reap workflow. No arbitrary partial quote admits a
+process. [The verification record](research/hdfs-reader-foundation-verification-20261029.md)
+separates compilation from those remaining gates. The contract below remains the
+required complete behavior, rather than a claim that it is all active.
 
 ## Ownership and supported scope
 

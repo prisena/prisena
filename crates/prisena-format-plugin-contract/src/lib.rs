@@ -9,10 +9,12 @@
 mod failure;
 mod generation;
 pub mod grpc;
+pub mod hdfs_reader;
 mod job_policy;
 mod operation;
 pub mod performance_baseline;
 mod query;
+pub mod reader_range;
 pub mod worker_diagnostics;
 
 pub use failure::*;

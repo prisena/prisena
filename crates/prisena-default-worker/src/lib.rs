@@ -8,6 +8,9 @@
 //! serves exactly one of them in its own process over the three Unix streams
 //! the Host passes. Plugins build on `prisena-plugin-sdk`; their private
 //! schemas and leaf-crate composition stay behind the common Worker runtime.
+//! The separate `--hdfs-reader` startup role assembles no plugin or Query runtime;
+//! its current bounded non-secret Hello/Stop lifecycle accepts no credentials or
+//! source reads and is not an application HDFS activation.
 
 mod adapter;
 mod catalog;
@@ -56,7 +59,7 @@ use test_adapter::LifecycleTestAdapter;
 /// provider is not the one derived from its identity.
 pub const LIFECYCLE_TEST_PLUGIN_ID: &str = "lifecycle-test";
 
-const USAGE: &str = "usage: prisena-default-worker --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --descriptor-fd <fd> --connection-epoch <n> --scratch-fd <fd> --scratch-path <path> [--diagnostic-fd <fd> --diagnostic-generation <n>]";
+const USAGE: &str = "usage: prisena-default-worker --hdfs-reader | --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --descriptor-fd <fd> --connection-epoch <n> --scratch-fd <fd> --scratch-path <path> [--diagnostic-fd <fd> --diagnostic-generation <n>]";
 
 /// A bounded, path-free failure safe to write to the Worker's closed stderr.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -210,6 +213,17 @@ fn compiled_plugins() -> Vec<ServedPlugin> {
 pub fn run(arguments: Vec<OsString>) -> i32 {
     let first = arguments.first().and_then(|argument| argument.to_str());
     match (first, arguments.len()) {
+        // The Reader is an explicit same-binary role. Branch before plugin
+        // lookup, adapter construction, Query assembly or runtime preparation.
+        (Some("--hdfs-reader"), 1) => {
+            match prisena_format_worker_runtime::run_hdfs_reader_startup_process() {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("prisena default worker: {error}");
+                    1
+                }
+            }
+        }
         (Some("--describe"), 1) => match describe_json() {
             Ok(json) => {
                 println!("{json}");

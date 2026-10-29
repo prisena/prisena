@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add internal same-binary HDFS Reader startup and source-neutral range
+  foundations with exact correlation, bounded framing and retained native/process
+  ownership. They remain unconnected to app actions, credentials and Parquet;
+  real startup/source funding and native acceptance are still required.
+
 - Show a Delta table's schema from its own fields, and each file's declared
   statistics (table-format alignment S7g). The schema no longer lists the
   reader's synthetic root, so its count matches the table's fields. Query

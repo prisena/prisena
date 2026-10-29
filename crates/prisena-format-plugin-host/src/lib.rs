@@ -18,6 +18,7 @@ mod description;
 mod descriptor_lane;
 mod diagnostic;
 mod file_read_lease;
+pub mod hdfs_reader_startup;
 mod operation;
 mod recognition;
 mod sandbox_extension;

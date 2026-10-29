@@ -63,6 +63,13 @@ preserved separately. Original caps remain unchanged. This exercises selected
 caller admissions; complete NN/native classification, new macOS codegen/cohort,
 registry/vault/Root/Reader and application activation remain unfinished.
 
+The [Reader startup/range foundation](research/hdfs-reader-foundation-verification-20261029.md)
+adds concrete same-binary startup, native Host process ownership, fixed range
+transport and SDK quarantine/fences. It remains uncalled by the application.
+Actual startup/source funding, typed FD grants, private credential supply, HDFS
+producer/final receipts, alias ownership and native Parquet/Preview/SQL remain
+subsequent implementation and qualification gates.
+
 ## Destination and standing choices
 
 The destination remains native HDFS directory browsing and a single remote Parquet file's Inspection Document, bounded Preview/detail/bytes and read-only SQL. A directory is discovery scope, not a SQL table. WebHDFS/HttpFS, proxy/object-store gateways and whole-file staging are not substitutes. Keytab input is native-only, vault-owned and bound to an explicit principal. First compatibility targets macOS Apple Silicon, exact Hadoop 3.5.0, one NameNode and ordinary replicated files; HA, EC, encryption zones/KMS and other platforms/versions need separate scope and evidence. One-DN prototype evidence does not certify a multi-DN deployment.
