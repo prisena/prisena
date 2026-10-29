@@ -1438,9 +1438,15 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let finished = Arc::clone(&stop);
         let server = std::thread::spawn(move || {
+            // A regression that opens a second connection while the first
+            // stays open would leave this one-connection server reading the
+            // first forever; the deadline drops the listener so the client
+            // fails instead of hanging.
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let live = || !finished.load(Ordering::Acquire) && std::time::Instant::now() < deadline;
             let mut accepts = 0;
             let mut requests = 0;
-            while !finished.load(Ordering::Acquire) {
+            while live() {
                 let (mut stream, _) = match listener.accept() {
                     Ok(stream) => stream,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -1456,7 +1462,7 @@ mod tests {
                     .unwrap();
                 let mut headers = Vec::new();
                 let mut byte = [0];
-                while !finished.load(Ordering::Acquire) {
+                while live() {
                     match stream.read(&mut byte) {
                         Ok(0) => break,
                         Ok(_) => headers.push(byte[0]),

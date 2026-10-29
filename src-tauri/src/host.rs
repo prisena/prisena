@@ -97,7 +97,9 @@ impl Default for SelectedHostState {
 
 /// Everything one object-store mount needs to become a Workspace Root: the
 /// non-secret facts, the display identities, and the engine-free client.
-#[derive(Clone)]
+/// Only tests clone it: a production copy would share one client and
+/// AccessLease between two Roots and defer that lease's cleanup.
+#[cfg_attr(test, derive(Clone))]
 pub(crate) struct RemoteWorkspaceBinding {
     pub(crate) facts: RemoteRootFacts,
     pub(crate) display_name: String,
