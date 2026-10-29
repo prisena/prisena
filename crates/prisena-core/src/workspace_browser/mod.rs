@@ -8,14 +8,14 @@
 //! This module list is not frozen: each wave-1 WP adds its own declaration;
 //! the coordinator merges declaration conflicts without a contract CR.
 
-// WP1/WP2 and the source Drivers consume these crate-private definitions in
-// later work packages. Keep this allowance confined to the inactive contract.
-#[allow(dead_code)]
-pub(crate) mod contract;
+// Nothing below is reachable from the application until WP7 adds the
+// commands, so each module keeps its own dead_code allowance until then.
 #[allow(dead_code)]
 pub(crate) mod authority;
 #[allow(dead_code)]
 pub(crate) mod browser;
+#[allow(dead_code)]
+pub(crate) mod contract;
 #[cfg(test)]
 mod core_tests;
 #[allow(dead_code)]
