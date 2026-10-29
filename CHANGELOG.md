@@ -6,6 +6,20 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add the read-only FTPS Namespace Driver for the Storage Browser (WP11a,
+  ADR-0236): a hand-written client on the Host's existing rustls/tokio-rustls
+  (ring), explicit or implicit TLS only, `PROT P` before credentials, root or
+  leaf-pin trust, control-peer data addresses, MLSD-only listings with raw
+  names, completion only on TLS `close_notify` plus 226/250, ServerReported or
+  KnownTruncated bases, and ABOR/NOOP settlement with retired connections.
+  Servers without MLSD are NotQualified with a bounded reason code. Stop and
+  the Slice wall gate every dispatch and publication; a window cut by a Slice
+  entry or byte limit publishes what it read within it, a failed transfer
+  window nothing. Reads stay within window, Slice and cleanup quotes, and an
+  unfinished host-name resolution is quarantined holding its permit, which
+  it releases itself as it exits. The container harness now drives this
+  Driver; nothing is installed in the application.
+
 - Add the Storage Browser deterministic observation simulator for WP1, compiled
   only in test builds: a virtual Tick clock, a hand-written seeded PRNG that
   prints replay seeds, a journaled namespace model, programmable fake Drivers for

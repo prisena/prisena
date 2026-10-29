@@ -1691,9 +1691,60 @@ stop/drain ownership; implementation awaits WP10a/D6 and integration WP10b.
 
 ### FTP
 
-The current RootSource has no FTP/FTPS path. The frozen contract distinguishes
-data/control/TLS completion, known truncation and ambiguous probes;
-implementation awaits WP11a/D7 and integration WP11b, without read authority.
+The current RootSource still has no FTP/FTPS path. WP11a implements the
+read-only FTPS Driver in `workspace_browser/driver/ftp/` under
+[ADR-0236](decisions/0236-browse-ftps-through-a-hand-written-tls-only-client.md):
+a hand-written client on the Host's existing tokio, tokio-rustls and rustls
+(ring) identities, with no FTP library. It is not installed in the
+application; Connection variants, vault-static credentials, certificate-trust
+records, Browser wiring and native acceptance are WP11b.
+
+- **Connections.** One Driver serves one FTPS endpoint, trust decision
+  (explicit roots with the configured name, or a SHA-256 leaf pin) and
+  original Binding. `prepare` reserves a control-plus-data permit, starts the
+  Slice clock and takes vault-static material into a move-only Grant; `begin`
+  admits only a whole-directory listing from the beginning (no marker,
+  continuation or probe). Each operation opens its own explicit or implicit
+  TLS control connection, sends `PBSZ 0`/`PROT P` before `USER`/`PASS`, and is
+  never reused: the permit returns only after both sockets close.
+- **Listing.** A FEAT reply without MLST, or MLSD answered with
+  500/502/504, makes the endpoint NotQualified with a bounded reason code
+  (user-facing copy awaits WP11b's i18n) and a new capability epoch; LIST is
+  never parsed. A configured host name resolves on a blocking task the
+  operation owns. EPSV comes first, PASV only
+  when EPSV is not implemented, and the data connection always dials the
+  control peer. Data TLS resumes the control session through a per-operation
+  cache, runs concurrently with the wait for 150, and streams MLSD through
+  one fixed buffer into raw-byte entries with `NoGlobalOrder` keys,
+  connection-scoped `unique` identity and file-only sizes.
+- **Evidence.** Each published batch is its own dispatch window, admitted
+  and completed with the authority before more of the stream is read; only
+  the opening window reports the MLSD request and data-connection attempt.
+  Stop and the Slice wall are checked before each dispatch, before buffered
+  lines are parsed and before publication. A window cut by the Slice's
+  entry or byte limit publishes the entries read within it and then fails
+  with that limit; a window whose transfer failed publishes nothing (a
+  conservative choice). Data reads are capped by the remaining window quote
+  and Slice source bytes, control reads by the remaining Slice bytes.
+  End requires the data connection's TLS `close_notify` plus a 226/250
+  reply and is ServerReported (mirror semantics) or KnownTruncated (Pure-FTPd
+  notice, client skips, unrepresentable names); a bare FIN or 426/451 after
+  the data end fails without End. A paused stream beyond its demand's
+  backpressure budget ends as a Backpressure limit.
+- **Cleanup.** A stop closes the data connection, returns Stopped, and
+  `finish` sends ABOR, reads replies to a 2xx/5xx and requires the NOOP
+  sentinel; each step spends no more commands or reply bytes than its
+  cleanup ticket and the Slice's remaining allowance permit. Only an in-step
+  connection gets QUIT, others are retired. A resolver task still running
+  is joined within the allowance or settled as Quarantined: it takes over
+  the connection permit and releases it itself as it exits, so the
+  quarantine's live resources reach zero on their own; an owner the
+  authority returns at settlement is kept beside it. Otherwise the permit
+  returns once both sockets close. Protocol input limits are the
+  prototype's structural ceilings until D8, and the application
+  qualification axis stays NotQualified until WP11b's native acceptance. The
+  [container harness](../spikes/storage-browser-ftp/README.md) drives this
+  Driver against vsftpd, Pure-FTPd and ProFTPD as protocol-library evidence.
 
 ### IPC
 

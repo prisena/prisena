@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""WP11a-0 container harness: vsftpd, Pure-FTPd and ProFTPD on 127.0.0.1.
+"""WP11a container harness: vsftpd, Pure-FTPd and ProFTPD on 127.0.0.1.
 
-Subcommands: up, matrix, perf, down, all (up + matrix + perf + down).
-Containers, the fixture volume and generated secrets are always removed by
-`down` (and by `all` in a finally block). Nothing here contacts a remote host
-except Docker/APK fetches while building the images.
+Subcommands: up, matrix, perf (the WP11a-0 prototype routes), driver (the
+formal prisena-core FTPS Driver: matrix through its ignored harness tests,
+with a [::1] truncation relay, then performance passes), down, and all
+(up + the selected routes + down; --driver formal|prototype|both, default
+formal). Containers, the fixture volume and generated secrets are always
+removed by `down` (and by `all` in a finally block). Nothing here contacts a
+remote host except Docker/APK fetches while building the images.
 """
 
 import argparse
@@ -26,6 +29,9 @@ SPIKE = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = SPIKE / "harness"
 WORK = SPIKE / "work"
 BINARY = SPIKE / "target" / "release" / "ftp-spike"
+REPOSITORY = SPIKE.parent.parent
+DRIVER_SOURCES = REPOSITORY / "crates" / "prisena-core" / "src" / "workspace_browser" / "driver" / "ftp"
+DRIVER_TESTS = "workspace_browser::driver::ftp::harness::"
 PREFIX = "prisena-ftp-spike"
 TAG = "20261029"
 BASE_IMAGE = (
@@ -168,6 +174,10 @@ def up():
         timeout=1800,
     )
     (WORK / "fixtures" / "small.manifest").write_text(seeded.stdout)
+    (WORK / "fixtures" / "skips.manifest").write_text("".join(
+        line[len("skips "):] + "\n"
+        for line in seeded.stderr.splitlines() if line.startswith("skips ")
+    ))
     (WORK / "fixtures" / "seed.log").write_text(seeded.stderr)
     log(f"seeded in {time.monotonic() - started:.1f}s: {seeded.stderr.strip()}")
     for server in SERVERS:
@@ -196,6 +206,7 @@ def up():
         "user": "spike",
         "password_file": str(password_file),
         "small_manifest": str(WORK / "fixtures" / "small.manifest"),
+        "skips_manifest": str(WORK / "fixtures" / "skips.manifest"),
         "servers": [
             {key: server[key] for key in (
                 "name", "explicit", "implicit", "plain", "passive", "implicit_passive", "mlsd",
@@ -305,6 +316,139 @@ def perf():
     (WORK / "perf.json").write_text(json.dumps(report, indent=2))
 
 
+def build_driver_harness():
+    """Builds prisena-core's unit-test binary (release, locked) and returns
+    its path; the formal Driver's ignored harness tests live in it."""
+    log("building the formal Driver harness (prisena-core lib tests, release, locked)")
+    result = run(
+        ["cargo", "test", "--release", "--locked", "-p", "prisena-core", "--lib", "--no-run",
+         "--message-format=json"],
+        capture=True,
+        timeout=5400,
+        cwd=REPOSITORY,
+    )
+    for line in result.stdout.splitlines():
+        if not line.startswith("{"):
+            continue
+        message = json.loads(line)
+        if (message.get("reason") == "compiler-artifact"
+                and message.get("target", {}).get("name") == "prisena_core"
+                and message.get("profile", {}).get("test")
+                and message.get("executable")):
+            return message["executable"]
+    raise SystemExit("prisena-core test executable not found")
+
+
+def relay_ports(config):
+    control, low, high = [], None, None
+    for server in config["servers"]:
+        for key in ("explicit", "implicit"):
+            if server.get(key):
+                control.append(str(server[key]))
+        for key in ("passive", "implicit_passive"):
+            if server.get(key):
+                low = server[key][0] if low is None else min(low, server[key][0])
+                high = server[key][1] if high is None else max(high, server[key][1])
+    return control, low, high
+
+
+def start_relay(config):
+    control, low, high = relay_ports(config)
+    process = subprocess.Popen(
+        [str(BINARY), "relay", "--control-ports", ",".join(control),
+         "--data-ports", f"{low}-{high}", "--hold-ms", "300"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    ready = process.stdout.readline().strip()
+    if ready != "ready":
+        process.kill()
+        raise SystemExit(f"relay did not start: {ready} {process.stderr.read()[-1000:]}")
+    log(f"[::1] truncation relay on {','.join(control)} and {low}-{high}")
+    return process
+
+
+def stop_relay(process):
+    try:
+        out, err = process.communicate(input="", timeout=30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        out, err = process.communicate()
+    lines = out.strip().splitlines()
+    try:
+        return json.loads(lines[-1])
+    except (IndexError, json.JSONDecodeError):
+        return {"stdout_tail": out[-500:], "stderr_tail": err[-500:]}
+
+
+def harness_env(config_path, out, **extra):
+    env = dict(os.environ)
+    env.update({"PRISENA_FTP_HARNESS_CONFIG": str(config_path), "PRISENA_FTP_HARNESS_OUT": str(out)})
+    env.update(extra)
+    return env
+
+
+def driver_matrix(executable):
+    log("running the formal Driver matrix")
+    started = time.monotonic()
+    config = json.loads((WORK / "config.json").read_text())
+    config["relay_host"] = "::1"
+    config_path = WORK / "driver-config.json"
+    config_path.write_text(json.dumps(config, indent=2))
+    out = WORK / "driver-matrix.json"
+    relay = start_relay(config)
+    try:
+        result = run(
+            [executable, "--ignored", "--exact", DRIVER_TESTS + "container_matrix", "--nocapture",
+             "--test-threads=1"],
+            check=False, capture=True, timeout=3600, env=harness_env(config_path, out),
+        )
+    finally:
+        relay_report = stop_relay(relay)
+    report = json.loads(out.read_text()) if out.exists() else {
+        "error": "no report", "stdout_tail": result.stdout[-2000:], "stderr_tail": result.stderr[-4000:]}
+    report["test_exit"] = result.returncode
+    report["relay"] = relay_report
+    report["server_established_connections_after"] = all_server_connections()
+    report["harness_wall_seconds"] = time.monotonic() - started
+    out.write_text(json.dumps(report, indent=2))
+    log(f"formal Driver matrix done in {report['harness_wall_seconds']:.1f}s (exit {result.returncode})")
+
+
+DRIVER_PERF_CASES = [
+    # (server, path, repetitions)
+    ("pure-ftpd-raised", "/n100k", 3),
+    ("pure-ftpd-raised", "/n1m", 2),
+    ("proftpd", "/n100k", 3),
+    ("proftpd", "/n1m", 2),
+]
+
+
+def driver_perf(executable):
+    log("running formal Driver performance passes (one process per pass)")
+    rows = []
+    for server, path, repetitions in DRIVER_PERF_CASES:
+        for repetition in range(repetitions):
+            out = WORK / f"driver-perf-{server}-{path.strip('/')}-{repetition}.json"
+            env = harness_env(WORK / "config.json", out, PRISENA_FTP_HARNESS_SERVER=server,
+                              PRISENA_FTP_HARNESS_PATH=path)
+            result = run(
+                ["/usr/bin/time", "-l", executable, "--ignored", "--exact",
+                 DRIVER_TESTS + "container_perf_pass", "--nocapture", "--test-threads=1"],
+                check=False, capture=True, timeout=900, env=env,
+            )
+            row = json.loads(out.read_text()) if out.exists() else {
+                "stdout_tail": result.stdout[-500:], "stderr_tail": result.stderr[-2000:]}
+            row["repetition"] = repetition
+            row["exit"] = result.returncode
+            match = re.search(r"(\d+)\s+maximum resident set size", result.stderr)
+            row["max_rss_bytes"] = int(match.group(1)) if match else None
+            rows.append(row)
+            log(f"driver perf {server} {path} #{repetition}: {row.get('elapsed_ms', 0):.0f} ms, "
+                f"{row.get('entries')} entries, rss {row['max_rss_bytes']}")
+    report = {"rows": rows, "server_established_connections_after": all_server_connections()}
+    (WORK / "driver-perf.json").write_text(json.dumps(report, indent=2))
+
+
 def environment():
     def output(args):
         result = run(args, check=False, capture=True)
@@ -336,12 +480,15 @@ def environment():
 
 
 def source_hashes():
-    """Binds the recorded result to the exact spike sources that produced it."""
+    """Binds the recorded result to the exact spike and Driver sources that
+    produced it."""
     paths = [SPIKE / "Cargo.toml", SPIKE / "Cargo.lock", SPIKE / "run.sh", SPIKE / "check.sh"]
     paths += sorted((SPIKE / "src").rglob("*.rs"))
     paths += sorted(path for path in HARNESS.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+    paths += [REPOSITORY / "Cargo.lock", REPOSITORY / "crates" / "prisena-core" / "Cargo.toml"]
+    paths += sorted(DRIVER_SOURCES.rglob("*.rs"))
     return {
-        str(path.relative_to(SPIKE)): hashlib.sha256(path.read_bytes()).hexdigest()
+        str(path.relative_to(REPOSITORY)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in paths
     }
 
@@ -367,8 +514,10 @@ def down(remove_images=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["up", "matrix", "perf", "down", "all"])
+    parser.add_argument("command", choices=["up", "matrix", "perf", "driver", "down", "all"])
     parser.add_argument("--remove-images", action="store_true")
+    parser.add_argument("--driver", choices=["formal", "prototype", "both"], default="formal",
+                        help="routes `all` runs (default: the formal prisena-core Driver)")
     parser.add_argument("--record", help="copy the combined result JSON to this path")
     args = parser.parse_args()
     if args.command == "up":
@@ -377,21 +526,31 @@ def main():
         matrix()
     elif args.command == "perf":
         perf()
+    elif args.command == "driver":
+        executable = build_driver_harness()
+        driver_matrix(executable)
+        driver_perf(executable)
     elif args.command == "down":
         down(args.remove_images)
     else:
-        combined = {}
+        combined = {"routes": args.driver}
+        executable = build_driver_harness() if args.driver in ("formal", "both") else None
         try:
             up()
             combined["environment"] = environment()
-            matrix()
-            perf()
+            combined["environment"]["driver_test_binary"] = executable
+            if args.driver in ("prototype", "both"):
+                matrix()
+                perf()
+            if executable:
+                driver_matrix(executable)
+                driver_perf(executable)
         finally:
             combined["cleanup"] = down(args.remove_images)
-        for name in ("matrix", "perf"):
+        for name in ("matrix", "perf", "driver-matrix", "driver-perf"):
             path = WORK / f"{name}.json"
             if path.exists():
-                combined[name] = json.loads(path.read_text())
+                combined[name.replace("-", "_")] = json.loads(path.read_text())
         (WORK / "results.json").write_text(json.dumps(combined, indent=2))
         if args.record:
             pathlib.Path(args.record).write_text(json.dumps(combined, indent=2) + "\n")
