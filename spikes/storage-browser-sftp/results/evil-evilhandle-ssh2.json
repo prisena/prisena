@@ -1,0 +1,28 @@
+{
+  "elapsedMs": 39.372707999999996,
+  "engine": "ssh2",
+  "evidence": "measured",
+  "fixtureUser": "evilhandle",
+  "maxRssBytes": 11485184,
+  "outcome": {
+    "finishedWithinWatchdog": true,
+    "phases": {
+      "dropFileReturnedMs": 16.277458000000003,
+      "dropFileStarted": true,
+      "dropSftpReturnedMs": 18.46175,
+      "namesSeen": [
+        "ok-1",
+        "ok-2"
+      ],
+      "opendirMs": 15.25875,
+      "readdirEnd": "eof (\"no more files\")",
+      "readdirEndMs": 15.913542
+    },
+    "watchdogSeconds": 70,
+    "whileHung": null
+  },
+  "rssBeforeBytes": 6946816,
+  "rssPeakSampledBytes": 10256384,
+  "rustLargestSingleAllocationBytes": 4096,
+  "rustPeakLiveBytes": 54809
+}

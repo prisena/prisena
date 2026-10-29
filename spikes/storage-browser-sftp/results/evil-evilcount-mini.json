@@ -1,0 +1,18 @@
+{
+  "elapsedMs": 29.248917,
+  "engine": "mini",
+  "evidence": "measured",
+  "fixtureUser": "evilcount",
+  "maxRssBytes": 9355264,
+  "outcome": {
+    "names": [],
+    "poisoned": null,
+    "result": {
+      "Err": "Wire(TooMany { what: \"names per reply\", declared: 4294967280, limit: 1024 })"
+    }
+  },
+  "rssBeforeBytes": 6930432,
+  "rssPeakSampledBytes": 7323648,
+  "rustLargestSingleAllocationBytes": 65536,
+  "rustPeakLiveBytes": 247397
+}

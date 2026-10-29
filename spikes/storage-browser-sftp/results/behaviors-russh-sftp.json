@@ -1,0 +1,118 @@
+{
+  "engine": "russh-sftp",
+  "evidence": "measured",
+  "groundTruthReaddirOnly": {
+    "deep": {
+      "path": "/data/deep/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "readdirEntries": 6
+    },
+    "noexec": {
+      "path": "/data/noexec",
+      "readdirEntries": 50
+    },
+    "nonutf8": {
+      "path": "/data/nonutf8",
+      "readdirEntries": 4
+    }
+  },
+  "result": {
+    "dropFuture": {
+      "explicitCloseOk": true,
+      "firstBatchOfUndisturbedPass": 100,
+      "futureDroppedBeforeReply": true,
+      "nextBatchOverlapsUndisturbedFirstBatch": false,
+      "nextReaddirOnSameHandleEntries": {
+        "Ok": 100
+      },
+      "serverAfterClose": {
+        "evilServers": [],
+        "sftpServers": [
+          {
+            "dataDirFds": 2,
+            "dataFds": 2,
+            "fds": 5,
+            "otherTargets": [],
+            "pid": 143,
+            "unreadableFds": 0
+          }
+        ],
+        "sshdSessionProcesses": 2
+      },
+      "serverAfterDrop": {
+        "evilServers": [],
+        "sftpServers": [
+          {
+            "dataDirFds": 3,
+            "dataFds": 3,
+            "fds": 6,
+            "otherTargets": [],
+            "pid": 143,
+            "unreadableFds": 0
+          }
+        ],
+        "sshdSessionProcesses": 2
+      },
+      "sessionUsableAfterDrop": true
+    },
+    "handles130": {
+      "closeFailures": 2,
+      "firstFailures": [
+        {
+          "handleBytesSeen": "\\x00\\x00\\x00\\xef\\xbf\\xbd",
+          "readdir": "Failure",
+          "slot": 128
+        },
+        {
+          "handleBytesSeen": "\\x00\\x00\\x00\\xef\\xbf\\xbd",
+          "readdir": "Failure",
+          "slot": 129
+        }
+      ],
+      "handlesWithNonAsciiAfterDecode": 2,
+      "opened": 130,
+      "readdirFailures": 2
+    },
+    "noexec": {
+      "report": {
+        "batches": 0,
+        "cancelled": false,
+        "close": "OK",
+        "drainedAfterCancel": 0,
+        "eof": true,
+        "error": null,
+        "firstBatchMs": null,
+        "totalMs": 2.4206250000000002
+      },
+      "tally": {
+        "entries": 0,
+        "entriesWithSize": 0,
+        "nameBytes": 0,
+        "namesWithReplacementChar": 0,
+        "residentWindow": 0,
+        "setHash": "0000000000000000"
+      }
+    },
+    "nonUtf8": {
+      "distinctReportedNames": 3,
+      "names": [
+        {
+          "lstat": "NoSuchFile",
+          "reported": "caf\\xef\\xbf\\xbd.parquet"
+        },
+        {
+          "lstat": "OK",
+          "reported": "ok.parquet"
+        },
+        {
+          "lstat": "NoSuchFile",
+          "reported": "\\xef\\xbf\\xbd"
+        },
+        {
+          "lstat": "NoSuchFile",
+          "reported": "\\xef\\xbf\\xbd"
+        }
+      ],
+      "reportedNames": 4
+    }
+  }
+}

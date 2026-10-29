@@ -1,0 +1,28 @@
+{
+  "elapsedMs": 30.941291999999997,
+  "engine": "openssh-sftp",
+  "evidence": "measured",
+  "fixtureUser": "evilhandle",
+  "maxRssBytes": 9584640,
+  "outcome": {
+    "result": {
+      "Ok": {
+        "error": null,
+        "firstEntryMs": 2.14025,
+        "totalMs": 3.2772919999999996
+      }
+    },
+    "tally": {
+      "entries": 2,
+      "entriesWithSize": 2,
+      "nameBytes": 8,
+      "namesWithReplacementChar": 0,
+      "residentWindow": 2,
+      "setHash": "6602c46907d05811"
+    }
+  },
+  "rssBeforeBytes": 6930432,
+  "rssPeakSampledBytes": 7323648,
+  "rustLargestSingleAllocationBytes": 29808,
+  "rustPeakLiveBytes": 218831
+}

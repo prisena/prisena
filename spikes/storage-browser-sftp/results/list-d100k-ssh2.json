@@ -1,0 +1,56 @@
+{
+  "clientAfter": {
+    "currentRssBytes": 11517952,
+    "maxRssBytes": 11517952,
+    "openFds": 6,
+    "osThreads": 4,
+    "rustAlloc": {
+      "allocations": 300279,
+      "liveBytes": 82633,
+      "maxSingleRequestBytes": 12288,
+      "peakLiveBytes": 83182
+    },
+    "tokioAliveTasks": 0
+  },
+  "clientBefore": {
+    "currentRssBytes": 7061504,
+    "maxRssBytes": 7077888,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 107,
+      "liveBytes": 48703,
+      "maxSingleRequestBytes": 32768,
+      "peakLiveBytes": 49252
+    },
+    "tokioAliveTasks": 0
+  },
+  "dir": "/data/d100k",
+  "engine": "ssh2",
+  "engineReport": {
+    "report": {
+      "closeMs": 0.321917,
+      "end": "eof",
+      "error": null,
+      "firstEntryMs": 3.4147079999999996,
+      "totalMs": 964.1860829999999
+    }
+  },
+  "evidence": "measured",
+  "readahead": 1,
+  "serverAfterDisconnect": {
+    "evilServers": [],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  },
+  "stopAfter": null,
+  "tally": {
+    "entries": 100000,
+    "entriesWithSize": 100000,
+    "nameBytes": 2900000,
+    "namesWithReplacementChar": 0,
+    "residentWindow": 500,
+    "setHash": "cbcd5925a9687e6a"
+  },
+  "wallMs": 990.007458
+}
