@@ -12,6 +12,15 @@
 
 This is a working execution plan for [Plan native HDFS browsing, Parquet inspection and SQL with Kerberos](https://github.com/prisena/prisena/issues/752). It distinguishes accepted scope, finite observations, open decisions and future implementation. It is not an adopted source, credential, cipher or wire contract. Every implementation stage below is unfinished until its own evidence is recorded. Commit, push, PR creation and merge after relevant checks are owner-authorized; individual source/security decisions remain with their named tickets.
 
+On 2026-10-29 the owner explicitly requested formal integration of all completed
+source increments. The [formal integration record](research/hdfs-foundation-formal-integration-20261029.md)
+records all ten source PRs merged into main at `ce4297de`, their inspected heads,
+checks and the source-bound native local Parquet/SQL regression.
+This authorization supersedes earlier instructions to retain these completed
+increments as Draft PRs. Native credential acceptance and application HDFS
+activation remain separate, unfinished gates; their historical records stay
+unchanged.
+
 The later [checked Host/provider cohort](../spikes/hdfs-pure-rust-client/checked-host/VERIFICATION.md)
 passes actual externally owned pure Rust AS/TGS and native NN/DN reads using the
 complete controlled source. The retained first failures identified an inner
@@ -28,8 +37,9 @@ and literal-path editors, stale-draft refusal, owner-window principal/keytab
 selection and a distinct bounded vault envelope. Native credential interaction
 acceptance is still required. The [partial native input record](research/hdfs-native-keytab-editor-verification-20261028.md)
 binds passing automated checks and actual setup cancellation; the owner deferred
-test-vault setup, so this input increment remains Draft. Host authentication/
-discovery and Reader/Parquet stages remain unfinished.
+test-vault setup, so positive native credential acceptance remains pending.
+The later formal integration authorization above covers the implemented input
+source. Host authentication/discovery and Reader/Parquet stages remain unfinished.
 
 The [owning observation/storage increment](research/hdfs-file-observation-storage-verification-20261029.md)
 is installed as internal leaves. The separately derived
@@ -318,7 +328,7 @@ source/Reader and native gates. It replaces the earlier client/MIT selection.
 | Rust normal protocol proof | [Merged PR](https://github.com/prisena/prisena/pull/856), `fbc9bf7f`: exact normal Linux keytab AS/TGS, NN/DN privacy, complete/range oracle reads, CRC/EOF and actual cleanup. [Evidence](../spikes/hdfs-pure-rust-client/integration-client/VERIFICATION.md). Not application/macOS acceptance. |
 | Shared identity/configuration/path contracts | [Merged contracts PR](https://github.com/prisena/prisena/pull/859): dependency-free `prisena-hdfs-contract`, strict public constructors and contained literal paths; no network or activation. Root locked/strict checks and independent review passed. |
 | Controlled Rust provider and Host authentication | [Implemented auth leaf and checked normal cohort](research/hdfs-auth-adapter-verification-20261028.md): exact root provider, original source/license inventory, current-key/subset and checked service-only output. The real native Host acquisition/funding/IO caller remains pending. |
-| Native keytab/vault and protocol-qualified Connections | [Merged settings PR](https://github.com/prisena/prisena/pull/871): local/portable S3-preserving migration and native saved display. Native bounded keytab copy, original Binding/OCC/cleanup and genuine HDFS auth/root checks remain pending. |
+| Native keytab/vault and protocol-qualified Connections | [Merged settings PR](https://github.com/prisena/prisena/pull/871): local/portable S3-preserving migration and native saved display. [Input PR](https://github.com/prisena/prisena/pull/877) implements bounded native keytab copy and original Binding/OCC/cleanup; its source integration follows the [formal integration record](research/hdfs-foundation-formal-integration-20261029.md). Positive native credential acceptance and genuine HDFS auth/root checks remain pending. |
 | Host directory discovery and activation | Bounded getListing with owned cursors/coverage, explicit mount/Entry/Open As and fresh complete observation before Session reuse. |
 | Same-binary Reader and range transport | Post-confinement Hello/private exact-service supply, numeric endpoint policy, shared ledger, actual stop/join/reap and Host publication receipt. |
 | Existing Parquet reader integration | Source-neutral Reader backing, getLocatedFileInfo witness, per-range/final fences; actual native Open then Preview/detail then read-only SQL, retaining existing capture and result evidence. |
@@ -537,9 +547,16 @@ answers or installed operator defaults. Its precise source/artifact/cohort recor
 and remaining limits stay in the leaf guide. All actual server, credential,
 source, Host/Reader and native application gates remain open.
 
-The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both remain unimplemented. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
+The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host acquisition task](https://github.com/prisena/prisena/issues/814) qualify the two new explicit seams separately. Both now have internal source foundations; their complete application callers and native qualification remain unfinished. The [Reader design snapshot](research/hdfs-reader-handoff-design-20261027.md) explains the existing bootstrap/supervision limits; selected role policy belongs only to HDFS Reader/ADR-0228. They add no per-plugin packages, broadened Tauri permissions, root dependencies or native capability.
 
 ## Current completion status
+
+The 2026-10-29 [formal integration record](research/hdfs-foundation-formal-integration-20261029.md)
+separates owner-authorized source merge from actual credential, Reader and
+application acceptance. All ten completed source increments are now integrated into
+main. The native HDFS form was displayed, and the existing local Parquet/SQL
+workflow passed its recorded regression. Positive native keytab/vault acceptance
+remains unrun; HDFS Check/browse/Open/Preview/SQL remain unavailable.
 
 The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. Protocol-qualified HDFS settings, inline editors, native keytab/vault input and the controlled authentication dependency are implemented, with native credential acceptance still pending. No HDFS browse/Open/Preview/SQL path or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
 
