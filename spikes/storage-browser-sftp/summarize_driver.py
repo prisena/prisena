@@ -107,7 +107,7 @@ for directory in ("d100k", "d1m"):
         )
         print(f"    {cost_line(outcome)}")
 
-for user in ("evilbig", "evilcount", "evilhandle", "evilorder", "evilskew", "evilstderr"):
+for user in ("evilbig", "evilcount", "evilhandle", "evilorder", "evilskew"):
     evil = load(f"evil-{user}")
     if evil and "result" in evil:
         outcome = evil["result"]["outcome"]

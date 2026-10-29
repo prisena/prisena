@@ -505,6 +505,24 @@ fn live_json(live: &LiveResources) -> Value {
     })
 }
 
+/// What one operation added to an authority's running cost totals (several
+/// operations of a scenario may share one authority).
+fn cost_delta(after: WorkCost, before: WorkCost) -> WorkCost {
+    WorkCost {
+        authentications: after.authentications - before.authentications,
+        logical_requests: after.logical_requests - before.logical_requests,
+        physical_attempts: after.physical_attempts - before.physical_attempts,
+        retries: after.retries - before.retries,
+        read_ahead: after.read_ahead - before.read_ahead,
+        source_bytes: after.source_bytes - before.source_bytes,
+        late_bytes: after.late_bytes - before.late_bytes,
+        decoded_bytes: after.decoded_bytes - before.decoded_bytes,
+        entries: after.entries - before.entries,
+        cleanup_calls: after.cleanup_calls - before.cleanup_calls,
+        cleanup_bytes: after.cleanup_bytes - before.cleanup_bytes,
+    }
+}
+
 fn settlement_json(facts: &SettlementFacts, remaining: bool) -> Value {
     json!({
         "resources": format!("{:?}", facts.resources),
@@ -551,6 +569,8 @@ async fn list(
     mut options: ListOptions,
 ) -> Value {
     let started = Instant::now();
+    let requests_before = setup.authority.request_cost();
+    let cleanups_before = setup.authority.cleanup_cost();
     let stop = setup.driver.new_stop_handle(OperationId(id));
     let timer = options.stop_at.map(|after| {
         let stop = stop.clone();
@@ -682,8 +702,8 @@ async fn list(
         "remainder": remainder,
         "authorityOutstandingDispatches": setup.authority.outstanding_dispatches(),
         "authorityInvalidTickets": setup.authority.invalid(),
-        "authorityRequestCost": cost_json(&setup.authority.request_cost()),
-        "authorityCleanupCost": cost_json(&setup.authority.cleanup_cost()),
+        "authorityRequestCost": cost_json(&cost_delta(setup.authority.request_cost(), requests_before)),
+        "authorityCleanupCost": cost_json(&cost_delta(setup.authority.cleanup_cost(), cleanups_before)),
     })
 }
 
@@ -1343,12 +1363,6 @@ async fn harness_evil() {
                 && outcome["tally"]["entries"] == 200
                 && stats["maxWindow"].as_u64() <= Some(2)
                 && stats["maxOutOfOrder"].as_u64() <= Some(1),
-        ),
-        "evilstderr" => (
-            "P0-3: a stderr flood ends at the input allowance (< 1 MiB read)",
-            failed_with(&outcome, "protocol", Some("protocolInput"))
-                && stats["networkBytesIn"].as_u64() < Some(1024 * 1024)
-                && elapsed < 15_000.0,
         ),
         _ => ("known hostile fixture", false),
     };

@@ -179,7 +179,7 @@ for line in sys.stdin:
         done
     fi
     if want evil; then
-        for u in evilbig evilcount evilhandle evilorder evilskew evilstderr; do
+        for u in evilbig evilcount evilhandle evilorder evilskew; do
             driver_run "evil-$u" harness_evil SB_EVIL_USER="$u"
         done
     fi

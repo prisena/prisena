@@ -12,9 +12,8 @@ The behaviour is selected by the authenticated account ($USER):
               (10 names each); releases the first only after 1 s without a
               new request; after 20 name replies answers EOF. A client that
               lets overtaking replies free read-ahead slots keeps sending.
-  evilstderr  On the first READDIR writes 64 MiB to stderr (SSH extended
-              data) and never answers.
-Only stdin/stdout/stderr of this process are used; it never touches /data.
+Only stdin/stdout of this process are used; it never touches /data. (sshd
+discards a subsystem's stderr, so a stderr flood never reaches the client.)
 """
 
 import os
@@ -70,11 +69,6 @@ def names(rid, ns):
 def readable(timeout):
     r, _, _ = select.select([0], [], [], timeout)
     return bool(r)
-
-
-def write_all(fd, data):
-    while data:
-        data = data[os.write(fd, data):]
 
 
 HANDLE = b"\xff\xfe\x80\x00" if USER == "evilhandle" else b"\x00\x00\x00\x01"
@@ -148,15 +142,6 @@ while True:
                 skew_names(rid)
             else:
                 status(rid, 1)
-        elif USER == "evilstderr":
-            chunk = b"e" * (64 << 10)
-            try:
-                for _ in range(1024):  # 64 MiB of SSH extended data
-                    write_all(2, chunk)
-            except OSError:
-                sys.exit(0)
-            time.sleep(30)
-            sys.exit(0)
         else:
             status(rid, 1)
     elif kind == 4:  # CLOSE

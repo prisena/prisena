@@ -549,10 +549,18 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
         self.inflight.len() as u64 * self.reply_budget()
     }
 
-    fn note_held(&self) {
+    /// Peak held plus reserved bytes.
+    fn note_peak(&self) {
         let held = self.held_bytes() + self.reserved_reply_bytes();
         let mut stats = lock(&self.stats);
         stats.max_held_bytes = stats.max_held_bytes.max(held);
+    }
+
+    /// Peaks of memory, the read-ahead window, replies held out of order
+    /// (after every in-order reply was delivered) and requests in flight.
+    fn note_held(&self) {
+        self.note_peak();
+        let mut stats = lock(&self.stats);
         stats.max_window = stats.max_window.max(self.window());
         stats.max_out_of_order = stats.max_out_of_order.max(self.arrived.len());
         stats.max_inflight = stats.max_inflight.max(self.inflight.len());
@@ -925,7 +933,9 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpOperation<S, T> {
                 kind: inflight.kind,
             },
         );
-        self.note_held();
+        // Memory peaks with the reply held; what stays out of order is what
+        // remains after delivering every reply that is now in order.
+        self.note_peak();
         self.deliver_in_order();
         self.note_held();
         Ok(())
