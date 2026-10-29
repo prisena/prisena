@@ -59,8 +59,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// workspace, authority/controller/native storage, the received descriptor and
 /// socket capacity under disjoint original local and aggregate subdivisions.
 /// Payment must outlive actual close; it cannot be a borrowed/refundable view.
+/// The authority owns that original hold independently; forgetting a Client must
+/// retain the debit, rather than end a borrow of a refundable outer scope.
 /// Output/quarantine storage and all later aliases have separate original holds.
-pub trait RangeAuthority: Send {
+pub trait RangeAuthority: Send + 'static {
     /// Check original cancellation, revocation, Binding/Revision, source/witness,
     /// Generation, both epochs/readiness and frozen local/issuer validity.
     fn check_current(&self, correlation: &Correlation, deadline_ns: u64) -> Result<()>;

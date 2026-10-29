@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.91"
 
 [dependencies]
+prisena-hdfs-auth = { path = "../prisena-hdfs-auth" }
 # The host owns Windows, Workspaces, Settings/Connection authority and Worker
 # supervision. It composes no format crate and no execution engine.
 prisena-model = { path = "../prisena-model" }

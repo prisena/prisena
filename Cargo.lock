@@ -5351,6 +5351,7 @@ dependencies = [
  "prisena-format-plugin-contract",
  "prisena-format-plugin-host",
  "prisena-format-worker-runtime",
+ "prisena-hdfs-auth",
  "prisena-hdfs-contract",
  "prisena-hdfs-nn",
  "prisena-model",
@@ -5533,7 +5534,9 @@ name = "prisena-hdfs-auth"
 version = "0.1.0"
 dependencies = [
  "krb5",
+ "prisena-format-plugin-contract",
  "prisena-hdfs-contract",
+ "zeroize",
 ]
 
 [[package]]

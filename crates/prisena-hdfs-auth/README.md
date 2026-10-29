@@ -3,9 +3,9 @@
 This engine-free workspace leaf implements ADR-0232's pure Rust configuration
 and strict-keytab adapter over the exact controlled krb5 1.0.0 provider. The root
 manifest disables defaults and patches that release to `third_party/krb5`; its
-complete archive, original manifests/licenses, inventory and exact reviewed
-patch remain unchanged. Application Host/Worker callers are not connected in
-this increment. No HDFS action is enabled by adding this library.
+original archive and manifests/licenses remain preserved. The controlled source
+inventory and exact patch are refrozen as described below. Application actions
+do not invoke the new helpers. No HDFS action is enabled by adding this library.
 
 The leaf has no filesystem, socket, DNS, profile/cache, JVM, MIT/Heimdal or system
 Kerberos entry point. `confirm_keytab(client, raw)` borrows native-owned bytes
@@ -89,7 +89,35 @@ remain Job/platform payments; neither is a physical/kernel/RSS bound. The frozen
 v3 macOS proof above used the old Host/KdcIo/v2-ledger caller. New helper/caller
 source needs new source-bound and cohort qualification; a corrected selected
 counter does not by itself establish complete native 16 MiB memory acceptance.
-Provider inventory and the 10 MiB numeric selection are unchanged.
+That historical caller-domain correction left the provider inventory and
+10 MiB numeric selection unchanged. The later source refreeze is described below.
+
+## Internal service-only Reader capsule
+
+The staged `reader_supply` module implements a bounded receive owner and checked
+service import for the private `hdfs_reader_supply` binary contract. The Host's
+`prisena_core::hdfs_reader_export` encodes only borrowed, checked service material
+under the same original `OperationAccount::reserve_kerberos_owned` payment.
+Complete frame/member/independent identity/DER preflight precedes the first
+imported credential. The receive owner and one-use slot retain exact original
+Correlation, supply nonce and local deadline. Wipe/free precede payment release. Payment types are independently owning,
+`Send + 'static` holds; that type bound alone does not prove a native payer.
+
+ReaderFunding deliberately has no implementation: a new per-Reader Core/global
+account would multiply the Host aggregate and is forbidden. The native
+Host-controlled partition, post-confinement private FD, live source/Job/readiness/
+Binding/Generation checks, full file witness/access supply and final process/
+source receipts remain unfinished. This capsule is not a complete source grant.
+Neither keytab nor TGT is exported. No app action invokes these entry points.
+
+Controlled provider v8 retains the allocation-free checked preflight and borrowed
+service-parts view, with ten equivalent production style/API corrections preserving
+its declared Rust 1.85 floor. The exact full-source verifier, production check and
+full-provider strict driver pass; the old v7 failed gate remains recorded. Its
+full source inventory/patch is separately refrozen. The old v3/v6 complete Working/caller proof
+does not qualify these changed paths or this new caller/cohort. Working stays
+10 MiB and the total stays 16 MiB; new requested-layout/native qualification
+remains required. See [the staged verification](../../docs/research/hdfs-service-capsule-verification-20261029.md).
 
 ## Source and compile gates
 

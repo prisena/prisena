@@ -9,6 +9,8 @@
 )]
 mod keytab;
 
+pub mod reader_supply;
+
 use core::fmt;
 use krb5::checked::CheckedServiceCredential;
 use krb5::host::{

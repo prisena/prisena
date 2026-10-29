@@ -148,6 +148,34 @@ impl CheckedServiceCredential {
         expected_service: &Principal,
         now: CheckedTime,
     ) -> Result<Self> {
+        Self::preflight(&parts, expected_client, expected_service, now)?;
+        // No secret copy occurs before all complete-input and policy checks.
+        let session_key =
+            Key::new(ENCTYPE, parts.session_key.to_vec()).map_err(|_| CheckedError::Algorithm)?;
+        let mut ticket = Zeroizing::new(parts.ticket.to_vec());
+        let credentials = Credentials {
+            client: parts.client.clone(),
+            server: parts.service.clone(),
+            session_key,
+            ticket: core::mem::take(&mut *ticket),
+            ticket_enctype: ENCTYPE,
+            flags: parts.flags,
+            authtime: parts.authtime,
+            starttime: parts.starttime,
+            endtime: parts.endtime,
+            renew_till: None,
+        };
+        Ok(Self { credentials })
+    }
+    /// Allocation-free complete validation for a finite service-only supply.
+    /// Native callers preflight every member before any import materialization.
+    /// This authenticates neither caller authority nor supplied issuer metadata.
+    pub fn preflight(
+        parts: &ServiceCredentialParts<'_>,
+        expected_client: &Principal,
+        expected_service: &Principal,
+        now: CheckedTime,
+    ) -> Result<()> {
         principal_shape(parts.client)?;
         principal_shape(parts.service)?;
         principal_shape(expected_client)?;
@@ -184,24 +212,29 @@ impl CheckedServiceCredential {
         }
         validity(parts.authtime, parts.starttime, parts.endtime, now)?;
         preflight_ticket(parts.ticket, expected_service)?;
-        // No secret copy occurs before all complete-input and policy checks.
-        let session_key =
-            Key::new(ENCTYPE, parts.session_key.to_vec()).map_err(|_| CheckedError::Algorithm)?;
-        let mut ticket = Zeroizing::new(parts.ticket.to_vec());
-        let credentials = Credentials {
-            client: parts.client.clone(),
-            server: parts.service.clone(),
-            session_key,
-            ticket: core::mem::take(&mut *ticket),
-            ticket_enctype: ENCTYPE,
-            flags: parts.flags,
-            authtime: parts.authtime,
-            starttime: parts.starttime,
-            endtime: parts.endtime,
-            renew_till: None,
-        };
-        Ok(Self { credentials })
+        Ok(())
     }
+
+    /// Borrow only this already checked service's fields for private native
+    /// encoding. The immutable original service owner outlives every span.
+    /// No TGT, raw Credentials, keytab, serialization or ambient acquisition API
+    /// escapes. Consumers separately fund every retained delivery copy.
+    pub fn service_parts(&self) -> ServiceCredentialParts<'_> {
+        ServiceCredentialParts {
+            client: &self.credentials.client,
+            service: &self.credentials.server,
+            ticket: &self.credentials.ticket,
+            ticket_enctype: self.credentials.ticket_enctype,
+            session_key_enctype: self.credentials.session_key.enctype(),
+            session_key: self.credentials.session_key.bytes(),
+            flags: self.credentials.flags,
+            authtime: self.credentials.authtime,
+            starttime: self.credentials.starttime,
+            endtime: self.credentials.endtime,
+            renew_till: self.credentials.renew_till,
+        }
+    }
+
     /// Recheck issuer validity before context creation, without refreshing it.
     pub fn validate_at(&self, now: CheckedTime) -> Result<()> {
         validity(
