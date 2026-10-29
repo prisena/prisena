@@ -6,6 +6,13 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Show a Delta table's schema from its own fields, and each file's declared
+  statistics (table-format alignment S7g). The schema no longer lists the
+  reader's synthetic root, so its count matches the table's fields. Query
+  completion and the first draft name only the table's top-level columns.
+  A data file's page lists each column's declared minimum, maximum and null
+  count, and its partition values open from its figure.
+
 - Open Hudi's deeper pages the way Parquet's do (table-format alignment
   S7f, Hudi). Property and raw windows, timeline and instant windows, the
   COW recipe, the declared schema and every evidence catalog now open with

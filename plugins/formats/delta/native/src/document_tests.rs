@@ -367,6 +367,10 @@ fn schema_paging_keeps_parent_context_without_dropping_late_nodes() {
             physical_name: None,
         });
     }
+    // A field the window lists keeps its struct as context, even when the
+    // struct is outside the window.
+    i.metadata.schema.nodes[50].data_type = "struct".into();
+    i.metadata.schema.nodes[150].parent = Some(50);
     let p = schema(&i, 100).unwrap();
     p.validate().unwrap();
     let Block::TreeTable {
@@ -375,14 +379,22 @@ fn schema_paging_keeps_parent_context_without_dropping_late_nodes() {
     else {
         panic!()
     };
-    assert_eq!(*total, Some(301));
+    // The leaf's synthetic root is neither listed nor counted (D27): the
+    // window holds declared nodes 101–200 and the struct they need.
+    assert_eq!(*total, Some(300));
     assert_eq!(rows.len(), 101);
-    assert_eq!(rows[0].id, "field-0");
-    assert_eq!(rows[1].id, "field-100");
-    assert_eq!(rows.last().unwrap().id, "field-199");
+    assert_eq!(rows[0].id, "field-50");
+    assert_eq!(rows[0].depth, 1);
+    assert_eq!(rows[0].parent_id, None);
+    assert_eq!(rows[1].id, "field-101");
+    assert_eq!(rows.last().unwrap().id, "field-200");
+    let nested = rows.iter().find(|row| row.id == "field-150").unwrap();
+    assert_eq!(nested.parent_id.as_deref(), Some("field-50"));
+    assert_eq!(nested.depth, 2);
+    assert!(!rows.iter().any(|row| row.id == "field-0"));
     assert!(more.is_some());
-    assert!(schema(&i, 301).is_err());
-    i.metadata.schema.nodes[100].parent = Some(100);
+    assert!(schema(&i, 300).is_err());
+    i.metadata.schema.nodes[101].parent = Some(101);
     assert!(schema(&i, 100).is_err());
 }
 
@@ -1579,4 +1591,92 @@ fn deeper_pages_open_with_figures_then_at_most_one_picture_then_details() {
             p.id
         );
     }
+}
+
+#[test]
+fn a_files_declared_statistics_list_each_top_level_column_without_sums() {
+    use prisena_delta::{
+        DeltaInput, DeltaListingLimits, DeltaLogEntry, DeltaLogEntryKind, DeltaOpenBudget,
+    };
+    struct Memory(Arc<[u8]>);
+    impl DeltaInput for Memory {
+        type Error = &'static str;
+        fn list_log(&mut self, _: DeltaListingLimits) -> Result<Vec<DeltaLogEntry>, Self::Error> {
+            Ok(vec![DeltaLogEntry {
+                name: "00000000000000000000.json".into(),
+                kind: DeltaLogEntryKind::File,
+                bytes: self.0.len() as u64,
+            }])
+        }
+        fn capture(&mut self, path: &str, limit: usize) -> Result<Arc<[u8]>, Self::Error> {
+            if path != "_delta_log/00000000000000000000.json" || self.0.len() > limit {
+                return Err("unexpected source capture");
+            }
+            Ok(Arc::clone(&self.0))
+        }
+        fn checkpoint(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+    // Statistics as an Add declares them: two columns, one with every
+    // reading, one with only its null count, and a third declaring none.
+    let schema = json!({"type":"struct","fields":[
+        {"name":"id","type":"long","nullable":true,"metadata":{}},
+        {"name":"label","type":"string","nullable":true,"metadata":{}},
+        {"name":"flag","type":"boolean","nullable":true,"metadata":{}}
+    ]});
+    let stats = json!({"numRecords":3,"minValues":{"id":1},"maxValues":{"id":9},"nullCount":{"id":0,"label":2}});
+    let actions = [
+        json!({"protocol":{"minReaderVersion":1,"minWriterVersion":2}}),
+        json!({"metaData":{"id":"stats","format":{"provider":"parquet","options":{}},"schemaString":schema.to_string(),"partitionColumns":[],"configuration":{}}}),
+        json!({"add":{"path":"part-0.parquet","size":10,"partitionValues":{},"modificationTime":0,"dataChange":true,"stats":stats.to_string()}}),
+    ];
+    let mut text = Vec::new();
+    for action in actions {
+        serde_json::to_writer(&mut text, &action).unwrap();
+        text.push(b'\n');
+    }
+    let i =
+        prisena_delta::inspect(&mut Memory(Arc::from(text)), &DeltaOpenBudget::default()).unwrap();
+    let page = file(&i, 0, &|_| None).unwrap();
+    page.validate().unwrap();
+    let Block::Table {
+        title, rows, total, ..
+    } = block_of(&page, |b| matches!(b, Block::Table { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(title.as_deref(), Some("Declared column statistics"));
+    assert_eq!(*total, Some(2));
+    assert_eq!(
+        rows,
+        &[
+            vec![
+                Value::text("id"),
+                Value::text("1"),
+                Value::text("9"),
+                Value::count(0)
+            ],
+            vec![
+                Value::text("label"),
+                Value::absent("not declared"),
+                Value::absent("not declared"),
+                Value::count(2)
+            ],
+        ]
+    );
+    // The file's partition values are its declared-values page's; its figure
+    // opens that page.
+    assert!(!page.blocks.iter().any(|b| matches!(b,
+        Block::Table { title: Some(title), .. } if title == "Declared partition values")));
+    assert!(matches!(
+        row_value(&page, "Partition values"),
+        Value::Link { label, target: LinkTarget::DeferredPage { page: d }, .. }
+            if label == "0" && d.id == state::file_fields_descriptor(&i, 0).id
+    ));
+    // A file without statistics draws no table.
+    let mut bare = i.clone();
+    bare.active_files[0].stats = None;
+    let page = file(&bare, 0, &|_| None).unwrap();
+    assert!(!page.blocks.iter().any(|b| matches!(b, Block::Table { .. })));
 }

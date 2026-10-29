@@ -482,7 +482,7 @@ fn delta_host_opens_a_real_directory_recipe_and_every_retained_function() {
     }
     let schema = projected(&hosted, &session, "delta.schema.v1", json!({}));
     assert!(
-        matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(),Block::TreeTable { total:Some(5),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")))
+        matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(),Block::TreeTable { total:Some(4),rows,.. } if rows.iter().any(|r| r.cells[0]==Value::text("score")) && rows.iter().all(|r| r.id != "field-0"))
     );
     let history = projected(&hosted, &session, "delta.history.v1", json!({}));
     // The page opens with its figures (D26); its picture draws each real

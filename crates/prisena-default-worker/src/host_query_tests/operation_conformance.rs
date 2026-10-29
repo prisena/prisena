@@ -1530,8 +1530,9 @@ fn delta_schema(
 ) {
     let schema = page(hosted, session, operation, json!({}), "schema");
     assert!(
-        matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(), Block::TreeTable { total: Some(5), rows, .. }
-        if rows.iter().any(|row| row.cells[0] == Value::text("score")))
+        matches!(schema.blocks.iter().find(|b| matches!(b, Block::TreeTable { .. })).unwrap(), Block::TreeTable { total: Some(4), rows, .. }
+        if rows.iter().any(|row| row.cells[0] == Value::text("score"))
+            && rows.iter().all(|row| row.id != "field-0"))
     );
 }
 #[cfg(feature = "plugin-delta")]

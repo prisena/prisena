@@ -710,7 +710,7 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
             icon: Some(icon.into()),
             page_id: Some(id.into()),
             count: match id {
-                "schema" => Some(i.metadata.schema.nodes.len() as u64),
+                "schema" => Some(i.metadata.schema.nodes.len().saturating_sub(1) as u64),
                 "history" => Some(i.history.len() as u64),
                 "files" => Some(i.active_files.len() as u64),
                 _ => None,
@@ -765,42 +765,52 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
     )
 }
 
+/// A node's parent among the declared fields: none for a top-level field,
+/// whose parent is the leaf's synthetic root struct (D27).
+fn declared_parent(node: &prisena_delta::DeltaSchemaNode) -> Option<usize> {
+    node.parent.filter(|parent| *parent != 0)
+}
+
 pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
     let nodes = &i.metadata.schema.nodes;
-    let offset = start(offset, nodes.len(), "delta-schema")?;
-    let end = (offset + WINDOW).min(nodes.len());
+    // The schema starts at its top-level fields: the leaf's synthetic root
+    // struct is not the table's, so it is neither listed nor counted (D27).
+    let declared = nodes.len().saturating_sub(1);
+    let offset = start(offset, declared, "delta-schema")?;
+    let end = (offset + WINDOW).min(declared);
     let mut ids = BTreeSet::new();
-    for selected in offset..end {
+    for selected in offset + 1..end + 1 {
         let mut current = Some(selected);
         while let Some(id) = current {
             let node = nodes
                 .get(id)
                 .ok_or_else(|| failure("delta-schema-parent"))?;
-            if node.ordinal != id || node.parent.is_some_and(|parent| parent >= id) {
+            if node.ordinal != id || node.parent.is_none_or(|parent| parent >= id) {
                 return Err(failure("delta-schema-parent"));
             }
             ids.insert(id);
-            current = node.parent;
+            current = declared_parent(node);
         }
     }
     let mut rows = Vec::new();
     for id in ids {
         let node = &nodes[id];
         let mut depth = 1u8;
-        let mut parent = node.parent;
+        let mut parent = declared_parent(node);
         while let Some(id) = parent {
             depth = depth
                 .checked_add(1)
                 .filter(|d| *d <= 32)
                 .ok_or_else(|| failure("delta-schema-depth"))?;
-            parent = nodes
-                .get(id)
-                .ok_or_else(|| failure("delta-schema-parent"))?
-                .parent;
+            parent = declared_parent(
+                nodes
+                    .get(id)
+                    .ok_or_else(|| failure("delta-schema-parent"))?,
+            );
         }
         rows.push(TreeTableRow {
             id: format!("field-{id}"),
-            parent_id: node.parent.map(|id| format!("field-{id}")),
+            parent_id: declared_parent(node).map(|id| format!("field-{id}")),
             depth,
             cells: vec![
                 cell(&node.name),
@@ -856,8 +866,8 @@ pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFa
         rows,
         expanded: TreeTableExpansion::All {},
         filterable: true,
-        total: Some(nodes.len() as u64),
-        more: (end < nodes.len()).then(|| operation("schema", json!({"offset":end}))),
+        total: Some(declared as u64),
+        more: (end < declared).then(|| operation("schema", json!({"offset":end}))),
         tool: None,
         icon: Some(SCHEMA.into()),
         tone: None,
@@ -1088,7 +1098,12 @@ pub(super) fn file(
                 .with_detail("Before any deletion vector"),
                 key(
                     "Partition values",
-                    Value::count(f.partition_values.len() as u64),
+                    Value::link(
+                        f.partition_values.len().to_string(),
+                        LinkTarget::DeferredPage {
+                            page: Box::new(state::file_fields_descriptor(i, ordinal)),
+                        },
+                    ),
                 )
                 .with_icon(SCHEMA)
                 .with_detail("Declared by its Add"),
@@ -1173,38 +1188,10 @@ pub(super) fn file(
             BlockProvenance::SourceArtifact,
         ),
     ];
-    let partitions = f
-        .partition_values
-        .iter()
-        .take(WINDOW)
-        .map(|(name, value)| {
-            vec![
-                cell(name),
-                Value::text(if value.is_some() { "string" } else { "null" }),
-                value.as_deref().map_or_else(|| Value::text("null"), cell),
-            ]
-        })
-        .collect();
-    blocks.push(Block::Table {
-        title: Some("Declared partition values".into()),
-        columns: vec![
-            column("name", "Name", ValueKind::Text),
-            column("type", "Value type", ValueKind::Text),
-            column("value", "Decoded value", ValueKind::Text),
-        ],
-        rows: partitions,
-        offset: None,
-        total: Some(f.partition_values.len() as u64),
-        more: None,
-        previous: None,
-        tool: None,
-        icon: Some(SCHEMA.into()),
-        tone: None,
-        provenance: Some(BlockProvenance::SourceArtifact),
-    });
-    if f.partition_values.len() > WINDOW {
-        blocks.push(warning("The first 100 declared partition values are shown here. The declared-values page provides every partition and tag with complete decoded name/value access.", "Partition representation"));
-    }
+    // Its declared column statistics, as the Add states them; never summed
+    // across files (D27, D2). Every partition value and tag is on its
+    // declared-values page, which its Partition values figure opens.
+    blocks.extend(column_statistics(i, f));
     blocks.push(dv(f));
     let mut p = page(
         format!("file-{ordinal}"),
@@ -1229,6 +1216,69 @@ pub(super) fn file(
     }
     draw_cards(&mut p, DATA_FILE);
     Ok(p)
+}
+/// A file's declared column statistics: each top-level column's minimum,
+/// maximum and null count as its Add's statistics declare them, in schema
+/// order, keyed by its physical name under column mapping. None without
+/// declared statistics or a column they name.
+fn column_statistics(i: &DeltaInspection, f: &DeltaFile) -> Option<Block> {
+    let stats = f.stats.as_deref()?;
+    let declared = |section: &str, key: &str| stats.get(section).and_then(|values| values.get(key));
+    let columns = i
+        .metadata
+        .schema
+        .nodes
+        .iter()
+        .filter(|node| node.parent == Some(0))
+        .filter_map(|node| {
+            let key = node.physical_name.as_deref().unwrap_or(&node.name);
+            let (minimum, maximum, nulls) = (
+                declared("minValues", key),
+                declared("maxValues", key),
+                declared("nullCount", key),
+            );
+            (minimum.is_some() || maximum.is_some() || nulls.is_some())
+                .then_some((node, minimum, maximum, nulls))
+        })
+        .collect::<Vec<_>>();
+    if columns.is_empty() {
+        return None;
+    }
+    let undeclared = || Value::absent("not declared");
+    let rows = columns
+        .iter()
+        .take(WINDOW)
+        .map(|(node, minimum, maximum, nulls)| {
+            vec![
+                cell(&node.name),
+                minimum.map_or_else(undeclared, json_cell),
+                maximum.map_or_else(undeclared, json_cell),
+                nulls.map_or_else(undeclared, |count| {
+                    count
+                        .as_u64()
+                        .map_or_else(|| json_cell(count), exact_integer)
+                }),
+            ]
+        })
+        .collect();
+    Some(Block::Table {
+        title: Some("Declared column statistics".into()),
+        columns: vec![
+            column("column", "Column", ValueKind::Text),
+            column("minimum", "Declared minimum", ValueKind::Text),
+            column("maximum", "Declared maximum", ValueKind::Text),
+            column("nulls", "Declared null count", ValueKind::Number),
+        ],
+        rows,
+        offset: None,
+        total: Some(columns.len() as u64),
+        more: None,
+        previous: None,
+        tool: None,
+        icon: Some(SCHEMA.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::SourceArtifact),
+    })
 }
 fn dv(f: &DeltaFile) -> Block {
     let rows = match &f.deletion_vector {
