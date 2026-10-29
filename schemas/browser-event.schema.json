@@ -1674,7 +1674,7 @@
     "epoch": {
       "format": "uint64",
       "maximum": 9007199254740991,
-      "minimum": 0,
+      "minimum": 1,
       "type": "integer"
     },
     "lease": {

@@ -632,6 +632,44 @@ mod tests {
     }
 
     #[test]
+    fn browser_exhaustion_has_no_numeric_echo_and_event_epochs_start_at_one() {
+        use prisena_core::workspace_browser::wire::{
+            BrowserCommandReceipt, BrowserEvent, MAX_BROWSER_SEQUENCE,
+        };
+        let rendered = render_roots(vec![
+            Root::output::<BrowserCommandReceipt>(),
+            Root::output::<BrowserEvent>(),
+        ])
+        .unwrap();
+        let receipt: Value = serde_json::from_str(&rendered[0].contents).unwrap();
+        let exhausted = receipt["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["properties"]["kind"]["enum"][0] == "sequenceExhausted")
+            .unwrap();
+        assert_eq!(exhausted["required"], serde_json::json!(["kind"]));
+        assert_eq!(exhausted["properties"].as_object().unwrap().len(), 1);
+        assert_eq!(exhausted["additionalProperties"], false);
+        let sequenced = receipt["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|variant| variant["properties"]["kind"]["enum"][0] == "sequenced")
+            .unwrap();
+        assert_eq!(
+            sequenced["properties"]["requestSequence"]["maximum"],
+            MAX_BROWSER_SEQUENCE
+        );
+        let event: Value = serde_json::from_str(&rendered[1].contents).unwrap();
+        assert_eq!(event["properties"]["epoch"]["minimum"], 1);
+        assert_eq!(
+            event["properties"]["epoch"]["maximum"],
+            MAX_BROWSER_SEQUENCE
+        );
+    }
+
+    #[test]
     fn file_names_are_kebab_case() {
         assert_eq!(
             kebab_case("OpenDocumentResultV1"),

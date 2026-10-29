@@ -27,8 +27,9 @@ pub const MAX_BROWSER_PIN_INTENTS: usize = 500;
 pub const MAX_BROWSER_CANDIDATES: usize = 64;
 pub const MAX_BROWSER_EVENT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_BROWSER_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
-// JSON Schema uses ECMAScript regexes, where $ alone also matches before a
-// final newline. The final assertion makes the byte alphabet exact.
+// JSON Schema uses ECMAScript regexes without multiline mode: $ already
+// anchors the input end. Keep the redundant assertion explicit; it is not a
+// workaround for trailing-newline matching in this mode.
 const REFERENCE_PATTERN: &str = r"^[A-Za-z0-9_-]+$(?![\s\S])";
 const HEX_PATTERN: &str = r"^(?:[0-9a-f]{2})+$(?![\s\S])";
 
@@ -752,11 +753,45 @@ pub enum BrowserCommandRefusal {
 
 /// All control commands use the same finite replay window and immediate
 /// receipt. Acceptance queues work; it does not claim that I/O has finished.
+/// SequenceExhausted has NO numeric echo: an unsafe request sequence cannot
+/// enter an output bounded to JavaScript's safe integers. The frontend resolves
+/// it through the invoking command's local promise/correlation, without moving
+/// its acknowledged sequence. Native rejects it before the replay ledger or
+/// high-water mark changes. Do not round, clamp or stringify the unsafe value.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserCommandReceipt {
-    pub request_sequence: u64,
-    pub outcome: BrowserReceiptOutcome,
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum BrowserCommandReceipt {
+    #[serde(rename_all = "camelCase")]
+    Sequenced {
+        // Zero can echo an invalid zero input; accepted commands still start at 1.
+        #[schemars(range(max = "MAX_BROWSER_SEQUENCE"))]
+        request_sequence: u64,
+        outcome: BrowserReceiptOutcome,
+    },
+    SequenceExhausted {},
+}
+
+impl BrowserCommandReceipt {
+    /// Build the wire-safe response after native validation/admission. The
+    /// sequence-exhaustion refusal is always unsequenced, even if supplied by
+    /// an internal ledger fence rather than the input's numeric bound check.
+    pub fn for_request(request_sequence: u64, outcome: BrowserReceiptOutcome) -> Self {
+        if request_sequence > MAX_BROWSER_SEQUENCE
+            || matches!(
+                outcome,
+                BrowserReceiptOutcome::Refused {
+                    refusal: BrowserCommandRefusal::SequenceExhausted
+                }
+            )
+        {
+            Self::SequenceExhausted {}
+        } else {
+            Self::Sequenced {
+                request_sequence,
+                outcome,
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -908,6 +943,7 @@ pub enum BrowserEventBody {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserEvent {
     pub lease: BrowserLeaseId,
+    #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub epoch: u64,
     #[schemars(range(min = 1, max = "MAX_BROWSER_SEQUENCE"))]
     pub sequence: u64,
@@ -1119,6 +1155,36 @@ mod tests {
             lease: BrowserLeaseId("lease_1".into()),
             epoch: 1,
         }
+    }
+
+    #[test]
+    fn exhausted_sequence_receipt_omits_the_unsafe_echo() {
+        let receipt = BrowserCommandReceipt::for_request(
+            MAX_BROWSER_SEQUENCE + 1,
+            BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::SequenceExhausted,
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(receipt).unwrap(),
+            serde_json::json!({"kind":"sequenceExhausted"})
+        );
+        let normal = BrowserCommandReceipt::for_request(
+            MAX_BROWSER_SEQUENCE,
+            BrowserReceiptOutcome::Released,
+        );
+        assert_eq!(
+            serde_json::to_value(normal).unwrap(),
+            serde_json::json!({
+                "kind":"sequenced", "requestSequence":MAX_BROWSER_SEQUENCE, "outcome":{"kind":"released"},
+            })
+        );
+        assert!(
+            serde_json::from_value::<BrowserCommandReceipt>(serde_json::json!({
+                "kind":"sequenceExhausted", "requestSequence":MAX_BROWSER_SEQUENCE + 1,
+            }))
+            .is_err()
+        );
     }
 
     fn observe() -> BrowserObserveRequest {

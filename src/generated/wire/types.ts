@@ -20,6 +20,19 @@ export type BrowserAdvanceIntent = ({
     readonly viewEpoch: number;
 });
 export type BrowserCalibrationMode = ("explicitAndManualOnly" | "budgetedWhileActivated");
+/**
+ * All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished. SequenceExhausted has NO numeric echo: an unsafe request sequence cannot enter an output bounded to JavaScript's safe integers. The frontend resolves it through the invoking command's local promise/correlation, without moving its acknowledged sequence. Native rejects it before the replay ledger or high-water mark changes. Do not round, clamp or stringify the unsafe value.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserCommandReceipt".
+ */
+export type BrowserCommandReceipt = ({
+    readonly kind: "sequenced";
+    readonly outcome: BrowserReceiptOutcome;
+    readonly requestSequence: number;
+} | {
+    readonly kind: "sequenceExhausted";
+});
 export type BrowserCommandRefusal = ({
     readonly kind: "retryWindowExpired";
 } | {
@@ -2287,16 +2300,6 @@ export interface BrowserCalibration {
     readonly finishedAtUnixMs: number;
     readonly scope: BrowserCoverageScope;
     readonly startedAtUnixMs: number;
-}
-/**
- * All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "BrowserCommandReceipt".
- */
-export interface BrowserCommandReceipt {
-    readonly outcome: BrowserReceiptOutcome;
-    readonly requestSequence: number;
 }
 export interface BrowserCoverage {
     readonly clientSkippedEntries: number;

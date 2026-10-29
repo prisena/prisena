@@ -445,6 +445,72 @@ pub(crate) struct PreparationRequest {
     pub reservation_deadline: Tick,
 }
 
+/// One preparation/watch-startup failure, correlated to its original account.
+/// Cost is cumulative for this operation's preparation, not an extra delta:
+/// record it once by operation id even if rejection follows a Ready result.
+/// Some retains all unfinished work/values/permits for endpoint quarantine;
+/// None is permitted only after actual release. Never serialize this owner.
+pub(crate) struct PreparationFailure {
+    pub operation: OperationId,
+    pub binding: Option<BindingRevision>,
+    pub failure: BrowserFailure,
+    pub cost: WorkCost,
+    pub retained: Option<Box<dyn RetainedOwnership>>,
+}
+
+/// A bounded original-account failure report; boxing keeps Result/futures from
+/// embedding the large Binding/cost snapshot in every success state.
+pub(crate) type PreparationResult<T> = Result<T, Box<PreparationFailure>>;
+
+impl std::fmt::Debug for PreparationFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreparationFailure")
+            .field("operation", &self.operation)
+            .field("failure", &self.failure)
+            .field("cost", &self.cost)
+            .field("has_retained_owner", &self.retained.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+// The original reservation quote includes the bounded failure report and this
+// grant/reservation holder, before acquisition starts.
+// Mutex allows a Send, non-Sync grant to remain owned without exposing it or
+// changing the RetainedOwnership seam. No lock is taken and no secret is logged.
+struct RejectedPreparationOwners<G> {
+    _grant: std::sync::Mutex<G>,
+    reservations: Box<dyn RetainedOwnership>,
+}
+
+impl<G: Send> RetainedOwnership for RejectedPreparationOwners<G> {
+    fn live_resources(&self) -> LiveResources {
+        self.reservations.live_resources()
+    }
+}
+
+impl PreparationFailure {
+    fn retaining_grant<G: Send + 'static>(
+        operation: OperationId,
+        binding: Option<BindingRevision>,
+        failure: BrowserFailure,
+        cost: WorkCost,
+        grant: G,
+        reservations: Box<dyn RetainedOwnership>,
+    ) -> Box<Self> {
+        Box::new(Self {
+            operation,
+            binding,
+            failure,
+            cost,
+            retained: Some(Box::new(RejectedPreparationOwners {
+                _grant: std::sync::Mutex::new(grant),
+                reservations,
+            })),
+        })
+    }
+}
+
 /// Native-only, move-only envelope: deliberately no Clone/Debug/serde.
 /// Remote G must itself be move-only, non-serializable, and either omit Debug
 /// or redact all secrets. Local G may be (). S3 G owns the exact AccessLease
@@ -473,25 +539,30 @@ pub(crate) struct PreparedOperation<G> {
     pub preparation_cost: WorkCost,
 }
 
-impl<G> Prepared<G> {
+impl<G: Send + 'static> Prepared<G> {
     /// Freezes the original clock/budgets without renewing time after login.
     /// The caller/Driver still verifies now < deadline and the grant's exact
     /// Binding/Generation correlation before beginning actual source work.
-    pub fn into_operation(self) -> Result<PreparedOperation<G>, BrowserFailure> {
-        let deadline = self
-            .started_at
-            .0
-            .checked_add(
-                u64::try_from(self.request.limits.wall.as_millis())
-                    .map_err(|_| failure(BrowserErrorCode::Limit))?,
-            )
-            .ok_or_else(|| failure(BrowserErrorCode::Limit))?;
-        let cleanup_deadline = deadline
-            .checked_add(
+    pub fn into_operation(self) -> PreparationResult<PreparedOperation<G>> {
+        let deadlines = u64::try_from(self.request.limits.wall.as_millis())
+            .ok()
+            .and_then(|wall| self.started_at.0.checked_add(wall))
+            .and_then(|deadline| {
                 u64::try_from(self.request.cleanup.grace.as_millis())
-                    .map_err(|_| failure(BrowserErrorCode::Limit))?,
-            )
-            .ok_or_else(|| failure(BrowserErrorCode::Limit))?;
+                    .ok()
+                    .and_then(|grace| deadline.checked_add(grace))
+                    .map(|cleanup| (deadline, cleanup))
+            });
+        let Some((deadline, cleanup_deadline)) = deadlines else {
+            return Err(PreparationFailure::retaining_grant(
+                self.request.id,
+                self.request.binding,
+                failure(BrowserErrorCode::Limit),
+                self.preparation_cost,
+                self.grant,
+                self.reservations,
+            ));
+        };
         let request = self.request;
         Ok(PreparedOperation {
             slice: OperationSlice {
@@ -520,6 +591,21 @@ impl<G> Prepared<G> {
             reservations: self.reservations,
             preparation_cost: self.preparation_cost,
         })
+    }
+}
+
+impl<G: Send + 'static> PreparedOperation<G> {
+    /// A begin admission failure must preserve the already incurred cost and
+    /// the original grant/reservations, just as a failed preparation does.
+    pub fn reject(self, failure: BrowserFailure) -> Box<PreparationFailure> {
+        PreparationFailure::retaining_grant(
+            self.slice.id,
+            self.slice.binding,
+            failure,
+            self.preparation_cost,
+            self.grant,
+            self.reservations,
+        )
     }
 }
 
@@ -1182,13 +1268,19 @@ pub(crate) trait StopHandle: Clone + Send + Sync + 'static {
 /// gets fresh NN credentials; KDC timeout is EndpointUnavailable, authentication
 /// rejection Unauthorized. S3 honors FreshPerOperation (D2) or its transitional
 /// MountedRootGeneration. SFTP/FTP use only approved vault-static material;
-/// Local needs no credential. Preparation failure stops/joins or transfers
-/// still-paid work into quarantine BEFORE returning its sanitized failure.
+/// Local needs no credential. Preparation failure returns cumulative cost and
+/// original Binding correlation plus any still-paid owner in PreparationFailure.
+/// The core records the cost (including failed KDC work) and transfers that
+/// owner into the original endpoint's quarantine; no failure refunds work.
 /// Never drop a pending prepare future: signal stop and poll to completion.
 /// prepare rejects an inadmissible scope before acquisition. begin does no I/O,
 /// verifies grant/Slice correlation and takes both grant and
 /// reservations from PreparedOperation, using a clone of the SAME stop handle
 /// used for prepare. next cannot replace the Generation.
+/// All Driver entry points borrow shared state: the core owns Arc<D> clones in
+/// separate async tasks, so a pending prepare never needs an exclusive lock
+/// before another operation can begin. Per-operation mutation belongs to the
+/// returned Operation; any Driver interior lock is short and never spans await.
 pub(crate) trait NamespaceDriver: Send + Sync {
     type Grant: Send + 'static;
     type Stop: StopHandle;
@@ -1203,14 +1295,14 @@ pub(crate) trait NamespaceDriver: Send + Sync {
         &self,
         request: PreparationRequest,
         stop: Self::Stop,
-    ) -> impl Future<Output = Result<Prepared<Self::Grant>, BrowserFailure>> + Send;
+    ) -> impl Future<Output = PreparationResult<Prepared<Self::Grant>>> + Send;
     fn begin(
-        &mut self,
+        &self,
         prepared: PreparedOperation<Self::Grant>,
         work: NamespaceWork<Self::Continuation>,
         stop: Self::Stop,
         authority: Arc<dyn OperationAuthority>,
-    ) -> Result<Self::Operation, BrowserFailure>;
+    ) -> PreparationResult<Self::Operation>;
 }
 
 /// Async network adapters await directly; Local offloads blocking syscalls to
@@ -1258,14 +1350,160 @@ pub(crate) enum InvalidationReason {
 pub(crate) struct SourceInvalidation {
     pub directory: DirectoryBinding,
     pub scope: NativeScope,
+    /// Dirty-interest extent only, never enumeration coverage or read authority.
+    pub extent: HintInvalidationExtent,
+    pub reason: InvalidationReason,
+    pub checkpoint: SourceCheckpoint,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HintInvalidationExtent {
+    Directory,
+    /// Only already-observed descendants, processed under the bounded dirty
+    /// queue. It never asks an adapter to discover/read an unobserved subtree.
+    ObservedSubtree,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SubtreeHintBounds {
+    /// Frozen from BrowserPolicy locator/observed-directory bounds, not new
+    /// defaults. Over-limit native notifications coalesce to root invalidation.
+    pub max_depth: usize,
+    pub max_relative_path_bytes: usize,
+    pub max_observed_directories: usize,
+}
+
+/// Native raw components relative to the watched root. No normalization,
+/// symlink resolution, lookup authority or persisted cursor is implied.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct HintPath(Vec<RawName>);
+
+impl HintPath {
+    /// Producer checks lengths/funds storage before constructing the buffers.
+    pub fn new(
+        components: Vec<RawName>,
+        bounds: SubtreeHintBounds,
+    ) -> Result<Self, BrowserFailure> {
+        let path = Self(components);
+        path.validate(bounds)?;
+        Ok(path)
+    }
+
+    fn validate(&self, bounds: SubtreeHintBounds) -> Result<(), BrowserFailure> {
+        if self.0.len() > bounds.max_depth {
+            return Err(failure(BrowserErrorCode::Limit));
+        }
+        let mut bytes = self.0.len().saturating_sub(1); // separators
+        for name in &self.0 {
+            let name = name.bytes();
+            if name.is_empty()
+                || matches!(name, b"." | b"..")
+                || name.contains(&b'/')
+                || name.contains(&0)
+            {
+                return Err(failure(BrowserErrorCode::UnsupportedPath));
+            }
+            bytes = bytes
+                .checked_add(name.len())
+                .ok_or_else(|| failure(BrowserErrorCode::Limit))?;
+        }
+        if bytes > bounds.max_relative_path_bytes {
+            return Err(failure(BrowserErrorCode::Limit));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ChangeHintScope {
+    Directory {
+        directory: DirectoryBinding,
+    },
+    /// One stream for one active owner/Root binding, including a bounded
+    /// subtree rooted there. Interest changes update the core's mapping set,
+    /// not the OS stream. Recursive OS notifications confer no recursive IO.
+    Subtree {
+        root: DirectoryBinding,
+        bounds: SubtreeHintBounds,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SubtreeHint {
+    pub root: DirectoryBinding,
+    pub relative_path: HintPath,
+    pub extent: HintInvalidationExtent,
     pub reason: InvalidationReason,
     pub checkpoint: SourceCheckpoint,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ChangeHint {
+    Directory(SourceInvalidation),
+    Subtree(SubtreeHint),
+}
+
+/// A bounded current-interest map, not a filesystem index. The core keeps
+/// only current bindings, deduplicated by relative path, under its existing
+/// resident/pinned directory budget. Changing it does not restart the watcher.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ObservedHintDirectory {
+    pub watched_root_epoch: DirectoryBindingEpoch,
+    pub directory: DirectoryBinding,
+    pub relative_path: HintPath,
+}
+
+/// Call only after checking the watch's owner/Root epoch is still current.
+/// Exact component-prefix matching picks the deepest observed directory; no
+/// match conservatively dirties the root. Spelling/normalization uncertainty
+/// falls back to an ancestor, never a new name binding. Overflow, root change,
+/// checkpoint loss, wake and watcher failure invalidate the whole observed
+/// subtree. On mapping/queue capacity failure the core keeps ONE root-dirty
+/// marker, then walks only its bounded current interests under scheduler
+/// budgets; it neither allocates one task per source entry nor claims coverage.
+pub(crate) fn route_subtree_hint(
+    hint: &SubtreeHint,
+    observed: &[ObservedHintDirectory],
+    bounds: SubtreeHintBounds,
+) -> Result<SourceInvalidation, BrowserFailure> {
+    hint.relative_path.validate(bounds)?;
+    if observed.len() > bounds.max_observed_directories {
+        return Err(failure(BrowserErrorCode::Limit));
+    }
+    let root_wide = hint.reason != InvalidationReason::Changed;
+    let mut directory = &hint.root;
+    let mut depth = 0;
+    for candidate in observed {
+        candidate.relative_path.validate(bounds)?;
+        if !root_wide
+            && candidate.watched_root_epoch == hint.root.directory_epoch
+            && candidate.directory.owner == hint.root.owner
+            && candidate.directory.root == hint.root.root
+            && candidate.directory.mount_epoch == hint.root.mount_epoch
+            && hint.relative_path.0.starts_with(&candidate.relative_path.0)
+            && candidate.relative_path.0.len() > depth
+        {
+            depth = candidate.relative_path.0.len();
+            directory = &candidate.directory;
+        }
+    }
+    Ok(SourceInvalidation {
+        directory: directory.clone(),
+        scope: NativeScope::Directory,
+        extent: if root_wide {
+            HintInvalidationExtent::ObservedSubtree
+        } else {
+            hint.extent
+        },
+        reason: hint.reason,
+        checkpoint: hint.checkpoint.clone(),
+    })
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ChangeHintRequest {
     pub watch: OperationId,
-    pub directory: DirectoryBinding,
+    pub scope: ChangeHintScope,
     pub capability_epoch: CapabilityEpoch,
     pub limits: ChangeHintLimits,
     pub startup_deadline: Tick,
@@ -1275,7 +1513,7 @@ pub(crate) struct ChangeHintRequest {
 /// invalidation (Overflow), never silently discarded. RootChanged and
 /// CheckpointExpired are explicit SourceInvalidation reasons.
 pub(crate) struct ChangeHintBatch {
-    pub hints: Vec<SourceInvalidation>,
+    pub hints: Vec<ChangeHint>,
     pub ownership: Box<dyn RetainedOwnership>,
 }
 
@@ -1313,6 +1551,9 @@ pub(crate) trait ChangeHintControl: StopHandle {
 /// supplies no HistoryDone sentinel. Stop/flush control exists during startup.
 /// Like Driver preparation, startup must be stopped and polled to completion,
 /// never cancelled by dropping its future. WP1 can implement the same seam.
+/// Startup failure reports actual cost and retained owners in PreparationFailure.
+/// subscribe and control creation both use &self, so Arc<S> needs no write lock
+/// while another subscription starts; state mutation lives in each Subscription.
 pub(crate) trait ChangeHintSource: Send + Sync {
     type Control: ChangeHintControl;
     type Subscription: ChangeHintSubscription<Control = Self::Control>;
@@ -1321,7 +1562,7 @@ pub(crate) trait ChangeHintSource: Send + Sync {
         &self,
         request: ChangeHintRequest,
         control: Self::Control,
-    ) -> impl Future<Output = Result<Self::Subscription, BrowserFailure>> + Send;
+    ) -> impl Future<Output = PreparationResult<Self::Subscription>> + Send;
 }
 
 pub(crate) trait ChangeHintSubscription: Send + Sized {
@@ -1784,46 +2025,421 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct ConcurrentStop(tokio::sync::watch::Sender<bool>);
+
+    impl StopHandle for ConcurrentStop {
+        fn request_stop(&self, _: StopReason) {
+            self.0.send_replace(true);
+        }
+    }
+
+    struct ConcurrentDriver {
+        reservation_waiting: tokio::sync::Notify,
+        drops: Arc<AtomicUsize>,
+    }
+
+    struct ConcurrentOperation {
+        prepared: PreparedOperation<()>,
+        stop: ConcurrentStop,
+    }
+
+    impl NamespaceDriver for ConcurrentDriver {
+        type Grant = ();
+        type Stop = ConcurrentStop;
+        type Continuation = ();
+        type Operation = ConcurrentOperation;
+
+        fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+            Ok(hdfs_traits())
+        }
+
+        fn new_stop_handle(&self, _: OperationId) -> Self::Stop {
+            ConcurrentStop(tokio::sync::watch::channel(false).0)
+        }
+
+        async fn prepare(
+            &self,
+            request: PreparationRequest,
+            stop: Self::Stop,
+        ) -> PreparationResult<Prepared<Self::Grant>> {
+            if request.id == OperationId(2) {
+                // No reservation will become available. Only stop completes it.
+                let mut cancelled = stop.0.subscribe();
+                self.reservation_waiting.notify_one();
+                cancelled.wait_for(|stopped| *stopped).await.unwrap();
+                return Err(Box::new(PreparationFailure {
+                    operation: request.id,
+                    binding: request.binding,
+                    failure: failure(BrowserErrorCode::Cancelled),
+                    cost: WorkCost::default(),
+                    retained: None,
+                }));
+            }
+            if request.id == OperationId(3) {
+                return Err(Box::new(PreparationFailure {
+                    operation: request.id,
+                    binding: request.binding,
+                    failure: failure(BrowserErrorCode::EndpointUnavailable),
+                    cost: WorkCost {
+                        authentications: 1,
+                        physical_attempts: 1,
+                        source_bytes: 12,
+                        ..WorkCost::default()
+                    },
+                    retained: Some(Box::new(TestOwnership {
+                        bytes: 64,
+                        drops: Arc::clone(&self.drops),
+                    })),
+                }));
+            }
+            Ok(Prepared {
+                request,
+                started_at: Tick(100),
+                generation: None,
+                grant: (),
+                reservations: Box::new(TestOwnership {
+                    bytes: 64,
+                    drops: Arc::clone(&self.drops),
+                }),
+                preparation_cost: WorkCost::default(),
+            })
+        }
+
+        fn begin(
+            &self,
+            prepared: PreparedOperation<Self::Grant>,
+            _: NamespaceWork<()>,
+            stop: Self::Stop,
+            _: Arc<dyn OperationAuthority>,
+        ) -> PreparationResult<Self::Operation> {
+            Ok(ConcurrentOperation { prepared, stop })
+        }
+    }
+
+    impl NamespaceOperation for ConcurrentOperation {
+        type Continuation = ();
+        type Stop = ConcurrentStop;
+        fn stop_handle(&self) -> Self::Stop {
+            self.stop.clone()
+        }
+        async fn next(&mut self, _: BatchDemand) -> DriverStep {
+            if *self.stop.0.borrow() {
+                DriverStep::Stopped
+            } else {
+                DriverStep::End(end(CompletenessBasis::ServerReported))
+            }
+        }
+        async fn finish(self, _: FinishReason) -> DriverSettlement<()> {
+            let operation = self.prepared.slice.id;
+            drop(self.prepared);
+            DriverSettlement {
+                settlement: Settlement {
+                    operation,
+                    facts: SettlementFacts {
+                        enumeration: None,
+                        projection: ProjectionSettlement::Refused,
+                        resources: ResourceSettlement::Released,
+                        live: LiveResources::default(),
+                        cost: WorkCost::default(),
+                    },
+                    remaining: None,
+                },
+                continuation: None,
+            }
+        }
+    }
+
+    impl ChangeHintControl for ConcurrentStop {
+        fn request_flush(&self, _: FlushId) -> Result<(), BrowserFailure> {
+            Err(failure(BrowserErrorCode::UnsupportedPath))
+        }
+    }
+
+    // This fixture exercises startup failure only; it cannot produce a live
+    // subscription. No unreachable runtime placeholders are needed.
+    enum FailedStartupSubscription {}
+
+    impl ChangeHintSubscription for FailedStartupSubscription {
+        type Control = ConcurrentStop;
+        fn control(&self) -> Self::Control {
+            match *self {}
+        }
+        async fn next(&mut self) -> ChangeHintStep {
+            match *self {}
+        }
+        async fn finish(self) -> Settlement {
+            match self {}
+        }
+    }
+
+    impl ChangeHintSource for ConcurrentDriver {
+        type Control = ConcurrentStop;
+        type Subscription = FailedStartupSubscription;
+        fn new_control(&self, watch: OperationId) -> Self::Control {
+            self.new_stop_handle(watch)
+        }
+        async fn subscribe(
+            &self,
+            request: ChangeHintRequest,
+            _: Self::Control,
+        ) -> PreparationResult<Self::Subscription> {
+            Err(Box::new(PreparationFailure {
+                operation: request.watch,
+                binding: None,
+                failure: failure(BrowserErrorCode::EndpointUnavailable),
+                cost: WorkCost {
+                    cleanup_calls: 1,
+                    ..WorkCost::default()
+                },
+                retained: Some(Box::new(TestOwnership {
+                    bytes: 64,
+                    drops: Arc::clone(&self.drops),
+                })),
+            }))
+        }
+    }
+
+    struct NoDispatchAuthority;
+
+    impl OperationAuthority for NoDispatchAuthority {
+        fn admit_request(
+            &self,
+            _: &OperationSlice,
+            _: RequestIntent,
+        ) -> Result<DispatchTicket, BrowserFailure> {
+            Err(failure(BrowserErrorCode::UnsupportedPath))
+        }
+        fn complete_request(&self, _: DispatchTicket, _: RequestOutcome) -> CompletionDecision {
+            CompletionDecision::InvalidTicket(TicketRefusal::UnknownOrRetired)
+        }
+        fn admit_cleanup(
+            &self,
+            _: OperationId,
+            _: CleanupAction,
+        ) -> Result<CleanupTicket, BrowserFailure> {
+            Err(failure(BrowserErrorCode::UnsupportedPath))
+        }
+        fn complete_cleanup(&self, _: CleanupTicket, _: WorkCost) -> Result<(), TicketRefusal> {
+            Err(TicketRefusal::UnknownOrRetired)
+        }
+        fn settle_operation(&self, operation: OperationId, facts: SettlementFacts) -> Settlement {
+            Settlement {
+                operation,
+                facts,
+                remaining: None,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_driver_begins_and_advances_while_another_prepare_waits() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let driver = Arc::new(ConcurrentDriver {
+            reservation_waiting: tokio::sync::Notify::new(),
+            drops: Arc::clone(&drops),
+        });
+        let background_stop = driver.new_stop_handle(OperationId(2));
+        let background = tokio::spawn({
+            let driver = Arc::clone(&driver);
+            let stop = background_stop.clone();
+            async move { driver.prepare(fixture_preparation_request(2), stop).await }
+        });
+        driver.reservation_waiting.notified().await;
+        let mut foreground = tokio::spawn({
+            let driver = Arc::clone(&driver);
+            async move {
+                let stop = driver.new_stop_handle(OperationId(1));
+                let prepared = driver
+                    .prepare(fixture_preparation_request(1), stop.clone())
+                    .await
+                    .unwrap();
+                let mut operation = driver
+                    .begin(
+                        prepared.into_operation().unwrap(),
+                        NamespaceWork::Enumerate(EnumerationStart::Beginning),
+                        stop,
+                        Arc::new(NoDispatchAuthority),
+                    )
+                    .unwrap();
+                let step = operation
+                    .next(BatchDemand {
+                        entries: 1,
+                        retained_bytes: 64,
+                        backpressure_deadline: Tick(200),
+                    })
+                    .await;
+                assert!(matches!(step, DriverStep::End(_)));
+                operation.finish(FinishReason::End).await;
+            }
+        });
+        // Watchdog only, not a performance target. The background has no wake
+        // path until stopped below; it must not gate the foreground's lifetime.
+        let completed = tokio::time::timeout(Duration::from_secs(1), &mut foreground).await;
+        assert!(!background.is_finished());
+        background_stop.request_stop(StopReason::Cancelled);
+        let background_result = background.await.unwrap();
+        assert!(matches!(
+            background_result,
+            Err(error) if error.failure.code == BrowserErrorCode::Cancelled
+        ));
+        completed
+            .expect("foreground blocked behind an unrelated reservation")
+            .unwrap();
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn failed_acquisition_and_watch_startup_return_cost_and_paid_owners() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let driver = Arc::new(ConcurrentDriver {
+            reservation_waiting: tokio::sync::Notify::new(),
+            drops: Arc::clone(&drops),
+        });
+        let mut request = fixture_preparation_request(3);
+        request.binding = Some(BindingRevision {
+            connection: "connection".into(),
+            revision: "revision".into(),
+            binding: "binding".into(),
+            endpoint: "endpoint".into(),
+            trust_epoch: 1,
+        });
+        let expected_binding = request.binding.clone();
+        let error = driver
+            .prepare(request, driver.new_stop_handle(OperationId(3)))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.operation, OperationId(3));
+        assert_eq!(error.binding, expected_binding);
+        assert_eq!(error.cost.authentications, 1);
+        assert_eq!(error.cost.physical_attempts, 1);
+        assert_eq!(error.retained.as_ref().unwrap().live_resources().permits, 1);
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 0);
+        drop(error);
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
+
+        let request = ChangeHintRequest {
+            watch: OperationId(4),
+            scope: ChangeHintScope::Directory {
+                directory: fixture_directory(),
+            },
+            capability_epoch: CapabilityEpoch(1),
+            limits: ChangeHintLimits {
+                batch: CountAndBytes {
+                    count: 1,
+                    bytes: 64,
+                },
+                pending_flushes: 1,
+            },
+            startup_deadline: Tick(100),
+        };
+        let error = driver
+            .subscribe(request, driver.new_control(OperationId(4)))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.operation, OperationId(4));
+        assert_eq!(error.cost.cleanup_calls, 1);
+        assert!(error.retained.is_some());
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
+        drop(error);
+        assert_eq!(drops.load(AtomicOrdering::SeqCst), 2);
+    }
+
+    #[test]
+    fn post_acquisition_rejections_keep_the_grant_cost_and_reservation() {
+        struct Grant {
+            drops: Arc<AtomicUsize>,
+            _not_sync: std::cell::Cell<u8>,
+        }
+        impl Drop for Grant {
+            fn drop(&mut self) {
+                self.drops.fetch_add(1, AtomicOrdering::SeqCst);
+            }
+        }
+        for overflow in [true, false] {
+            let drops = Arc::new(AtomicUsize::new(0));
+            let grant_drops = Arc::new(AtomicUsize::new(0));
+            let prepared = Prepared {
+                request: fixture_preparation_request(1),
+                started_at: if overflow { Tick(u64::MAX) } else { Tick(100) },
+                generation: None,
+                grant: Grant {
+                    drops: Arc::clone(&grant_drops),
+                    _not_sync: std::cell::Cell::new(0),
+                },
+                reservations: Box::new(TestOwnership {
+                    bytes: 64,
+                    drops: Arc::clone(&drops),
+                }),
+                preparation_cost: WorkCost {
+                    authentications: 1,
+                    ..WorkCost::default()
+                },
+            };
+            let error = if overflow {
+                prepared.into_operation().err().unwrap()
+            } else {
+                prepared
+                    .into_operation()
+                    .unwrap()
+                    .reject(failure(BrowserErrorCode::Revoked))
+            };
+            assert_eq!(error.cost.authentications, 1);
+            assert_eq!(error.retained.as_ref().unwrap().live_resources().bytes, 64);
+            assert_eq!(drops.load(AtomicOrdering::SeqCst), 0);
+            assert_eq!(grant_drops.load(AtomicOrdering::SeqCst), 0);
+            drop(error);
+            assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
+            assert_eq!(grant_drops.load(AtomicOrdering::SeqCst), 1);
+        }
+    }
+
+    fn fixture_preparation_request(id: u64) -> PreparationRequest {
+        PreparationRequest {
+            id: OperationId(id),
+            owner: fixture_directory().owner,
+            pass: PassId(1),
+            binding: None,
+            directory: fixture_directory(),
+            scope: NativeScope::Directory,
+            query: BrowserQuery {
+                sort: BrowserSort::SourceOrder,
+                name_filter: None,
+            },
+            purpose: OperationPurpose::InitialEnumeration,
+            limits: SliceLimits {
+                logical_requests: 64,
+                physical_attempts: 192,
+                batches: 64,
+                entries: 10_000,
+                source_bytes: 64 * 1024 * 1024,
+                retained_bytes: 32 * 1024 * 1024,
+                wall: HDFS_DISCOVERY_CEILINGS.wall,
+            },
+            // Fixture cleanup quote, not a D8 selection.
+            cleanup: CleanupLimits {
+                calls: 1,
+                bytes: 64,
+                tasks: 1,
+                grace: Duration::from_secs(5),
+            },
+            capability_epoch: CapabilityEpoch(1),
+            policy_epoch: PolicyEpoch(1),
+            completion_rule: CompletionRule::HdfsGenerationClamped,
+            acquisition: BrowserLeaseAcquisition::FreshPerOperation,
+            scheduling_class: BrowserInterest::VisibleDirectory,
+            reservation_deadline: Tick(1_000),
+        }
+    }
+
     #[test]
     fn preparation_freezes_time_and_moves_grant_and_original_reservation() {
         struct Grant(u64); // intentionally neither Clone nor Debug/serde
         let drops = Arc::new(AtomicUsize::new(0));
         let prepared = Prepared {
-            request: PreparationRequest {
-                id: OperationId(1),
-                owner: fixture_directory().owner,
-                pass: PassId(1),
-                binding: None,
-                directory: fixture_directory(),
-                scope: NativeScope::Directory,
-                query: BrowserQuery {
-                    sort: BrowserSort::SourceOrder,
-                    name_filter: None,
-                },
-                purpose: OperationPurpose::InitialEnumeration,
-                limits: SliceLimits {
-                    logical_requests: 64,
-                    physical_attempts: 192,
-                    batches: 64,
-                    entries: 10_000,
-                    source_bytes: 64 * 1024 * 1024,
-                    retained_bytes: 32 * 1024 * 1024,
-                    wall: HDFS_DISCOVERY_CEILINGS.wall,
-                },
-                // Fixture cleanup quote, not a D8 selection.
-                cleanup: CleanupLimits {
-                    calls: 1,
-                    bytes: 64,
-                    tasks: 1,
-                    grace: Duration::from_secs(5),
-                },
-                capability_epoch: CapabilityEpoch(1),
-                policy_epoch: PolicyEpoch(1),
-                completion_rule: CompletionRule::HdfsGenerationClamped,
-                acquisition: BrowserLeaseAcquisition::FreshPerOperation,
-                scheduling_class: BrowserInterest::VisibleDirectory,
-                reservation_deadline: Tick(1_000),
-            },
+            request: fixture_preparation_request(1),
             started_at: Tick(100),
             generation: Some(Generation {
                 id: GenerationId(7),
@@ -2025,12 +2641,13 @@ mod tests {
             InvalidationReason::CheckpointExpired,
         ] {
             let mut batch = ChangeHintBatch {
-                hints: vec![SourceInvalidation {
+                hints: vec![ChangeHint::Directory(SourceInvalidation {
                     directory: fixture_directory(),
                     scope: NativeScope::Directory,
+                    extent: HintInvalidationExtent::Directory,
                     reason,
                     checkpoint: SourceCheckpoint::None,
-                }],
+                })],
                 ownership: Box::new(TestOwnership {
                     bytes: 64,
                     drops: Arc::new(AtomicUsize::new(0)),
@@ -2050,6 +2667,163 @@ mod tests {
                         ..limits
                     })
                     .is_err()
+            );
+        }
+    }
+
+    fn subtree_bounds() -> SubtreeHintBounds {
+        SubtreeHintBounds {
+            max_depth: 4,
+            max_relative_path_bytes: 32,
+            max_observed_directories: 3,
+        }
+    }
+
+    fn hint_path(names: &[&[u8]]) -> HintPath {
+        HintPath::new(
+            names
+                .iter()
+                .map(|name| RawName::new(name.to_vec(), 32).unwrap())
+                .collect(),
+            subtree_bounds(),
+        )
+        .unwrap()
+    }
+
+    fn observed_hint_directory(epoch: u64, names: &[&[u8]]) -> ObservedHintDirectory {
+        let root = fixture_directory();
+        ObservedHintDirectory {
+            watched_root_epoch: root.directory_epoch,
+            directory: DirectoryBinding {
+                directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
+                ..root
+            },
+            relative_path: hint_path(names),
+        }
+    }
+
+    #[test]
+    fn root_hint_stream_routes_to_deepest_current_interest_by_components() {
+        let observed = [
+            observed_hint_directory(2, &[b"a"]),
+            observed_hint_directory(3, &[b"ab"]),
+            observed_hint_directory(4, &[b"a", b"b"]),
+        ];
+        let mut hint = SubtreeHint {
+            root: fixture_directory(),
+            relative_path: hint_path(&[b"a", b"b", b"file"]),
+            extent: HintInvalidationExtent::Directory,
+            reason: InvalidationReason::Changed,
+            checkpoint: SourceCheckpoint::Fsevents {
+                stream_incarnation: 1,
+                event_id: 10,
+            },
+        };
+        assert_eq!(
+            route_subtree_hint(&hint, &observed, subtree_bounds())
+                .unwrap()
+                .directory
+                .directory_epoch
+                .get(),
+            4
+        );
+        // Collapsing b updates the bounded interest set, not the root stream.
+        assert_eq!(
+            route_subtree_hint(&hint, &observed[..2], subtree_bounds())
+                .unwrap()
+                .directory
+                .directory_epoch
+                .get(),
+            2
+        );
+        hint.relative_path = hint_path(&[b"ab", b"file"]);
+        assert_eq!(
+            route_subtree_hint(&hint, &observed, subtree_bounds())
+                .unwrap()
+                .directory
+                .directory_epoch
+                .get(),
+            3
+        );
+        hint.relative_path = hint_path(&[b"abc", b"file"]);
+        assert_eq!(
+            route_subtree_hint(&hint, &observed, subtree_bounds())
+                .unwrap()
+                .directory
+                .directory_epoch
+                .get(),
+            1
+        );
+        hint.relative_path = hint_path(&[b"a", b"b", b"file"]);
+        let mut foreign = observed[2].clone();
+        foreign.directory.owner.window = OwnerId(2);
+        assert_eq!(
+            route_subtree_hint(&hint, &[foreign], subtree_bounds())
+                .unwrap()
+                .directory
+                .directory_epoch
+                .get(),
+            1
+        );
+        let mut retired = observed[2].clone();
+        retired.watched_root_epoch = DirectoryBindingEpoch::after(50).unwrap();
+        assert_eq!(
+            route_subtree_hint(&hint, &[retired], subtree_bounds())
+                .unwrap()
+                .directory
+                .directory_epoch
+                .get(),
+            1
+        );
+    }
+
+    #[test]
+    fn subtree_hint_bounds_and_gaps_never_become_coverage_or_unbounded_dirty_work() {
+        let bounds = subtree_bounds();
+        assert!(HintPath::new(vec![RawName::new(b"a".to_vec(), 1).unwrap(); 5], bounds).is_err());
+        assert!(
+            HintPath::new(
+                vec![
+                    RawName::new(vec![b'a'; 32], 32).unwrap(),
+                    RawName::new(b"b".to_vec(), 1).unwrap()
+                ],
+                bounds
+            )
+            .is_err()
+        );
+        for invalid in [b"..".as_slice(), b"a/b", b"a\0b"] {
+            assert!(
+                HintPath::new(vec![RawName::new(invalid.to_vec(), 32).unwrap()], bounds).is_err()
+            );
+        }
+        let observed = [observed_hint_directory(2, &[b"a"])];
+        for reason in [
+            InvalidationReason::Overflow,
+            InvalidationReason::RootChanged,
+            InvalidationReason::CheckpointExpired,
+            InvalidationReason::Wake,
+            InvalidationReason::WatchUnavailable,
+        ] {
+            let hint = SubtreeHint {
+                root: fixture_directory(),
+                relative_path: hint_path(&[b"a", b"file"]),
+                extent: HintInvalidationExtent::Directory,
+                reason,
+                checkpoint: SourceCheckpoint::None,
+            };
+            let dirty = route_subtree_hint(&hint, &observed, bounds).unwrap();
+            assert_eq!(dirty.directory.directory_epoch, hint.root.directory_epoch);
+            assert_eq!(dirty.extent, HintInvalidationExtent::ObservedSubtree);
+            assert!(
+                route_subtree_hint(
+                    &hint,
+                    &observed,
+                    SubtreeHintBounds {
+                        max_observed_directories: 0,
+                        ..bounds
+                    }
+                )
+                .is_err()
             );
         }
     }

@@ -1319,6 +1319,10 @@ Driver contract represents observation-owned forward streams, raw name/facet
 identity, per-directory/volume capabilities, bounded exact-name probe batches
 and a stop/flush hint-source seam; RootHandle and D5's hand-written FSEvents FFI
 await WP4, integration WP7 and automatic calibration WP8/measured D8 values.
+The hint contract admits one bounded Root/subtree stream per owner binding;
+the core maps raw path components to the deepest currently observed directory,
+with bounded Root-dirty coalescing for gaps/capacity failures. This grants no
+coverage, recursive source access or persistence.
 
 ### S3
 
@@ -1362,6 +1366,9 @@ implementation yet. Native input-root validators enforce bytes/counts/safe
 integers; generated validators cover output roots. Status names its committed
 view version, so a segmented snapshot retains old-view status until End, after
 which old-view Status is refused. Rebinding(AwaitingActivation) is D4's rule.
+Event epochs start at one. SequenceExhausted receipts omit the numeric echo
+and use the invoking command's local correlation; ordinary receipts are tagged
+Sequenced and retain a safe integer echo.
 
 ### Scheduler
 
@@ -1370,6 +1377,10 @@ calibration scheduler. WP2 will implement stopped authorization preparation,
 original-account reservations transferred with native Grants into finite Slices,
 registered one-use tickets, fairness, independent watermarks and paid quarantine; BrowserPolicy sections
 remain explicitly PendingD8, and HDFS consumes its original aggregate subaccount.
+Driver prepare/begin use shared receivers on `Arc<D>`; a pending reservation
+must not force a write lock before another operation begins. Preparation and
+watch-startup failures retain original operation/Binding costs and any paid
+owner for endpoint quarantine, including rejection after preparation succeeds.
 
 ## Workspace, Session and Run lifetime
 

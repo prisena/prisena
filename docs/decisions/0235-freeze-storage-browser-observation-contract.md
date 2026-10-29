@@ -33,7 +33,13 @@ FTP/Local streams. Ordinary protocol termination also cannot prove that a server
    installs no runtime, command, Driver or callable placeholder.
 2. Keep the native contract crate-private. `NamespaceDriver` statically
    selects a source-specific operation and continuation type; it is not a
-   dynamic plugin interface. `prepare(request, stop)` returns native-only
+   dynamic plugin interface. Both `prepare` and `begin` take `&self`: the core
+   clones `Arc<D>` into independent async tasks, so an unfinished background
+   reservation cannot require a write lock before a ready foreground operation
+   begins. Mutable protocol state belongs to the returned Operation; short
+   Driver interior locks never span await. `ChangeHintSource::subscribe` and
+   its control factory also use shared receivers.
+   `prepare(request, stop)` returns native-only
    `Prepared<Grant>` with the obtained Generation, exact original intent,
    reservations and preparation cost. Remote Grant is move-only, has no serde,
    and either has no Debug or redacts secrets; Local can use `()`. S3 carries
@@ -45,9 +51,19 @@ FTP/Local streams. Ordinary protocol termination also cannot prove that a server
    HDFS reserves an NN channel before starting the finite Slice clock, then
    charges KDC acquisition and subsequent queueing to it. The pre-Slice channel
    wait has a separate bounded deadline. The stop handle exists before either
-   stage; failed preparation joins or transfers still-paid work to quarantine.
+   stage. Preparation and watcher startup return `PreparationResult<T>`:
+   `Result<T, Box<PreparationFailure>>`. A failure carries the original operation
+   and Binding, sanitized category, cumulative preparation cost and any retained
+   owner. Failed KDC attempts remain chargeable to that Binding; costs are
+   recorded once per operation, not added twice when a later stage rejects it.
+   Retained work transfers to endpoint quarantine with its original payment;
+   None means actual release, never a timeout-based zero. Failure reporting and
+   the grant/reservation holder are included in the pre-reserved control quote.
    `Prepared::into_operation` freezes Generation/deadlines without renewing time
    and moves grant/reservations into `PreparedOperation`, consumed by `begin`.
+   Arithmetic rejection or begin admission failure preserves that cost and
+   grant/reservation owner through the same failure type (`reject`), instead
+   of dropping paid work on a bare error. Debug never prints the retained Grant.
    `begin` creates state without I/O, `next` owns bounded batches, and `finish`
    drains/settles even failures; begin cannot replace the Generation. Async
    futures admit S3/HDFS networking; Local uses an owned blocking worker. An independent
@@ -59,6 +75,17 @@ FTP/Local streams. Ordinary protocol termination also cannot prove that a server
    future through timeout/select. Optional `ChangeHintSource`/subscription/control
    expose bounded paid batches, overflow/RootChanged/checkpoint-loss reasons and
    correlated flush completion. Flush does not prove caught-up or a source barrier.
+   `ChangeHintRequest.scope` may name one directory or a Root/subtree with frozen
+   path-depth, raw relative-path byte and observed-directory count bounds.
+   One stream serves one owner/Root binding; changes to current interests update
+   the bounded core map without restarting it. Subtree hints carry raw relative
+   components, and `route_subtree_hint` picks the deepest current observed
+   directory by component prefix, conservatively falling back to the Root.
+   The core checks the watch's current owner/Root epoch first. Overflow, root
+   change, checkpoint loss, wake or watcher failure invalidate the already-
+   observed subtree. Path/map/dirty capacity failures retain one Root-dirty
+   marker; reconciliation walks only bounded existing interests under budgets.
+   These are hints, not coverage, persistence or recursive source/read authority.
 3. Freeze multi-axis `SourceTraits` for each directory/volume in a capability
    epoch; `source_traits(directory)` preserves Local cross-volume lookup rules.
    Client, server, configuration/authorization and application qualification are separate;
@@ -136,12 +163,18 @@ FTP/Local streams. Ordinary protocol termination also cannot prove that a server
    independent of a parent's later view reset/release. Pins stay in that view.
    Each input root has a native pure `validate` method: references, UTF-8 bytes,
    array counts, window rows and JavaScript-safe integers are checked before
-   accepting it. SequenceExhausted is a distinct refusal. The facade bounds
+   accepting it. Receipts distinguish `Sequenced { requestSequence, outcome }`
+   from `SequenceExhausted {}`. The latter never echoes an unsafe integer;
+   the frontend resolves the invoking command by its local correlation and
+   does not advance a delivery/request watermark from that reply. Native rejects
+   the request before changing the replay ledger/high-water mark, without
+   rounding, clamping or stringifying its sequence. The facade bounds
    encoded input before serde and applies live authority checks afterwards.
    Entry and Entry-directory-reference both use an optional child binding epoch:
    None means non-navigable and is refused, never replaced with an implicit
    current binding. One receipt union distinguishes accepted commands/refusals.
-8. Snapshot, Patch, Status and ResetRequired share lease/epoch/sequence.
+8. Snapshot, Patch, Status and ResetRequired share lease/epoch/sequence; event
+   epochs and sequences are both in 1..=2^53−1, matching view references.
    Segmented snapshots declare totals and ordered chunks with begin/end/abort;
    old views remain until atomic commit. Patch declares exact base and complete
    retained window order. Standalone Status carries the `(epoch, sequence)` of
@@ -240,9 +273,13 @@ Cross-owner network pooling and permanent identity maps are outside v1.
 WP0's pure tests cover signed/unsigned order and markers (B25), identity
 facets (B02), end/omission semantics (B04/B06/B21), ACK and patch bases (B09),
 receipt windows (B10), completion deadlines (B11/B30), state/evidence ordering
-(B05/B12), grant/reservation transfer, ticket registration, bounded probe/hint
+(B05/B12), concurrent prepare/begin on one Arc Driver, failed-acquisition cost
+and grant/reservation transfer, ticket registration, bounded probe/hint
 batches, input-root validation and Status/snapshot targeting, and recovery
-categories (B14/B28). Schema tests cover explicit bounds,
+categories (B14/B28). Root hint routing checks bounded current interests and
+component-prefix selection without claiming native FSEvents acceptance.
+Schema tests cover exhaustion receipts without numeric echoes, positive event
+epochs, explicit bounds,
 native-only field exclusion and drift (B16's contract portion). These are
 **design-correctness** evidence only, not completed scenario acceptance.
 
