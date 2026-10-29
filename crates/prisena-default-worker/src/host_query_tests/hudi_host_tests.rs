@@ -379,16 +379,48 @@ fn properties_fixture_scope(open: &OpenDocumentResultV1) {
         fact(page(open, "overview"), "Checksum"),
         Value::Absent { .. }
     ));
-    assert!(open.overview.warnings.iter().any(|warning| {
-        warning.contains("Preview and Query are not admitted")
-            && if active {
-                warning.contains("Active metadata only")
-                    && warning.contains("No Snapshot, active-file inventory or row counts")
-            } else {
-                warning.contains("Properties only")
-                    && warning.contains("Timeline, schemas, file groups, file slices, data and log files are not read")
-            }
-    }));
+    // Why rows are withheld leads the caveats, then what Open captured; the
+    // landing page states them as the Open Attempt's and its Rows card says
+    // why (D19).
+    let [withheld, captured] = open.overview.warnings.as_slice() else {
+        panic!("two caveats: {:?}", open.overview.warnings)
+    };
+    assert!(withheld.starts_with("Preview and Query are unavailable: "));
+    assert_eq!(
+        captured,
+        if active {
+            "Only the properties and the active timeline were read."
+        } else {
+            "Only hoodie.properties was read."
+        }
+    );
+    let landing = page(open, "overview");
+    assert!(landing.blocks.iter().any(|block| matches!(block,
+        Block::Warnings { items, scope, tool: Some(BlockTool::Properties), .. }
+            if *items == open.overview.warnings && scope.as_deref() == Some("Open Attempt"))));
+    let reason = landing
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::KeyValues {
+                title: Some(title),
+                rows,
+                tool: Some(BlockTool::Properties),
+                ..
+            } if title == "Rows" => rows.iter().find_map(|row| match &row.value {
+                Value::Absent { reason } if row.label == "Preview and Query" => Some(reason),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("the Rows card says why");
+    assert_eq!(
+        withheld,
+        &prisena_plugin_sdk::document_support::withheld_caveat(
+            "Preview and Query are unavailable",
+            reason
+        )
+    );
     for page in &open.document.pages {
         assert!(
             page.blocks.iter().any(|block| matches!(

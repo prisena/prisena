@@ -84,7 +84,7 @@ Mock beside Parquet.
 | S4 | Hudi Outline hierarchy over inline pages (revised D8) | 1 | Merged ([#863](https://github.com/prisena/prisena/pull/863)) |
 | S5 | Shared held-footer builder (D7, [ADR-0233](decisions/0233-build-held-parquet-footer-pages-in-one-leaf.md)). Delta and Iceberg switch to it first; Paimon and Hudi then gain held data-file footer reads | ADR plus 4: the leaf with Delta, then Iceberg, Paimon and Hudi | The leaf with Delta: merged ([#866](https://github.com/prisena/prisena/pull/866)). Iceberg: merged ([#867](https://github.com/prisena/prisena/pull/867)). Paimon: merged ([#869](https://github.com/prisena/prisena/pull/869)). Hudi: merged ([#872](https://github.com/prisena/prisena/pull/872)) |
 | S6 | SQL metadata tables, and Preview scoped to a data file or partition with row annotations (D9). Its [plan](#s6-plan-sql-metadata-tables-and-scoped-preview) sets D12–D18 | S6a–S6e (below) | Merged: S6a ([#876](https://github.com/prisena/prisena/pull/876)), S6b ([#878](https://github.com/prisena/prisena/pull/878)), S6c ([#880](https://github.com/prisena/prisena/pull/880)), S6d1 ([#881](https://github.com/prisena/prisena/pull/881)), S6d2 ([#882](https://github.com/prisena/prisena/pull/882)), S6e ([#883](https://github.com/prisena/prisena/pull/883)) |
-| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) proposes D19–D28 | S7a–S7g (below) | Proposed; awaiting the owner |
+| S7 | Second pass from the 2026-10-29 audit: caveats, ways in and back, names, column hints, landing Properties, Hudi's raw evidence, deeper pages and Delta's schema. Its [plan](#s7-plan-second-alignment-pass) sets D19–D28 | S7a–S7g (below) | Accepted; S7a implemented |
 
 ## Per-format targets (S1 and S3)
 
@@ -199,7 +199,7 @@ Open states no `query_columns` for Hudi.
 
 > **Owner request (2026-10-29):** "继续优化吧" (keep optimizing), after S6
 > completed. This section is the audit that request led to and the decisions
-> it recommends, awaiting the owner.
+> it recommended, which the owner accepted unchanged on 2026-10-29.
 
 ### Audit (`main` at `9e6bee75`)
 
@@ -257,7 +257,7 @@ Per format:
   groups have no way to their rows or footer. Every landing bar opens the
   recipe, and window paging sits in the page body rather than the subject bar.
 
-### Decisions (proposed)
+### Decisions (accepted 2026-10-29)
 
 | # | Decision | Recommended choice |
 | --- | --- | --- |
@@ -631,3 +631,38 @@ every new allocation paid as its plugin's rules require.
     never drawn, so no table plugin says why its rows are refused.
   - The costs note's partition-column sentence was stale and is corrected:
     neither `files` table gained partition columns.
+- 2026-10-29: the owner accepted D19–D28 as recommended. S7a starts.
+- 2026-10-29: S7a implemented: Open caveats, source titles and stale text.
+  - Delta, Paimon and Hudi state their Open's caveats as Parquet does: one
+    `warnings` block scoped "Open Attempt" in the Properties Tool, built by
+    the SDK's new `open_caveats`. Each caveat is one plain sentence. Why
+    Preview and Query are unavailable comes first, when they are. Then comes
+    the Version, Snapshot or instant the Session stays at, and for Hudi what
+    each read still checks.
+  - The reasons are specific and plain:
+    - Delta gives each of its leaf's eleven refusals its own sentence. The
+      row reader's internal profile reason stays out. Each sentence fits a
+      refused read's failure subject (ASCII, at most 96 bytes), which a test
+      checks.
+    - Paimon names its refusal's subject, or Preview's own column reason
+      when Query still reads the table.
+    - Hudi keeps its capture's reason sentences.
+  - A refused table's Rows card states the same reason under "Preview and
+    Query", or "Preview" when only Preview's columns refuse. Hudi gains that
+    card. Its two coverage cards stated the same reasons and are gone.
+  - Each Document is titled by its table directory's name, through the SDK's
+    `source_title`, which keeps a valid label.
+  - Stale text is gone:
+    - Delta no longer calls child-file detail unavailable;
+    - Paimon's Snapshot page says its logical rows are not counted and
+      Preview reads them;
+    - Hudi's timeline pages drop the Snapshot and payload-interpretation
+      rows that said slices and payloads were not admitted.
+  - Funding:
+    - Delta's and Paimon's caveats and titles are built within their
+      existing 8 MiB Document allowance, and Delta's row install no longer
+      prices a warning push.
+    - Hudi builds its caveats block once, in the Open's first page. Its
+      landing quote now names the title and the Rows card instead of a
+      cloned caveat. A test measures the pass with the widest title and the
+      card within it.

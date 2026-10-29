@@ -19,12 +19,12 @@ use datafusion::arrow::record_batch::RecordBatch;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentBytesRequestV1, DocumentBytesWindowV1,
-    DocumentError, DocumentOutlineResultV1, DocumentOverviewV1, DocumentPageResultV1,
-    DocumentQueryCatalogTableV1, DocumentQueryCatalogV1, DocumentQueryTableV1,
-    DocumentRowsAnnotation, DocumentRowsAnnotationTarget, DocumentRowsColumn, DocumentRowsHeaderV1,
-    DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1, MAX_COLUMNS_HINT,
-    MAX_LABEL_BYTES, MAX_QUERY_CATALOG_COLUMNS, MAX_QUERY_CATALOG_HINT_BYTES,
+    Block, BlockTool, Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentBytesRequestV1,
+    DocumentBytesWindowV1, DocumentError, DocumentOutlineResultV1, DocumentOverviewV1,
+    DocumentPageResultV1, DocumentQueryCatalogTableV1, DocumentQueryCatalogV1,
+    DocumentQueryTableV1, DocumentRowsAnnotation, DocumentRowsAnnotationTarget, DocumentRowsColumn,
+    DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1,
+    MAX_COLUMNS_HINT, MAX_LABEL_BYTES, MAX_QUERY_CATALOG_COLUMNS, MAX_QUERY_CATALOG_HINT_BYTES,
     MAX_QUERY_CATALOG_TABLES, MAX_QUERY_COLUMN_PATH_SEGMENTS, MAX_QUERY_TABLES,
     MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
     OperationRef, OutlineNode, Page, PageDescriptor, QueryColumnPathV1, QueryRelationV1,
@@ -197,6 +197,62 @@ pub fn bounded_utf8(value: &str, maximum: usize) -> String {
         end -= 1;
     }
     format!("{}…", &value[..end])
+}
+
+/// Whose caveats an Open's warnings are, as the Properties Tool names them.
+pub const OPEN_ATTEMPT: &str = "Open Attempt";
+
+/// The Open Attempt's caveats as the landing page's block, which the
+/// Properties Tool states with the page's other facts, as Parquet's are;
+/// none when the Open left none.
+pub fn open_caveats(warnings: &[String]) -> Option<Block> {
+    (!warnings.is_empty()).then(|| Block::Warnings {
+        items: warnings.to_vec(),
+        scope: Some(OPEN_ATTEMPT.into()),
+        tool: Some(BlockTool::Properties),
+        icon: None,
+        tone: None,
+        provenance: None,
+    })
+}
+
+/// The caveat that says which reads an Open withholds and why: `lead`, such
+/// as "Preview and Query are unavailable", then `reason` as its clause.
+/// A reason is written as a sentence without its full stop, as a withheld
+/// read's absent value states it; its first letter is lower-cased here
+/// unless it opens an acronym such as "MOR".
+pub fn withheld_caveat(lead: &str, reason: &str) -> String {
+    let mut characters = reason.chars();
+    let clause = match (characters.next(), characters.next()) {
+        (Some(first), second)
+            if first.is_uppercase() && !second.is_some_and(char::is_uppercase) =>
+        {
+            format!("{}{}", first.to_lowercase(), &reason[first.len_utf8()..])
+        }
+        _ => reason.to_owned(),
+    };
+    format!("{lead}: {clause}.")
+}
+
+/// A source's name as its Document's title: control characters become
+/// U+FFFD and the name is cut to the label bound; an empty name takes
+/// `fallback`.
+pub fn source_title(name: &str, fallback: &str) -> String {
+    let clean = name
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                '\u{FFFD}'
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    if clean.is_empty() {
+        fallback.to_owned()
+    } else {
+        bounded_utf8(&clean, MAX_LABEL_BYTES)
+    }
 }
 
 /// An ordered prefix of JSON table rows within both count and encoded-byte
@@ -843,6 +899,67 @@ mod tests {
         }
         assert_eq!(bounded_utf8("", 0), "");
         assert_eq!(bounded_utf8("a", 1), "a");
+    }
+
+    #[test]
+    fn open_caveats_are_the_open_attempts_and_go_to_the_properties_tool() {
+        assert!(open_caveats(&[]).is_none());
+        let warnings = vec!["First.".to_owned(), "Second.".to_owned()];
+        let Some(Block::Warnings {
+            items, scope, tool, ..
+        }) = open_caveats(&warnings)
+        else {
+            panic!("a warnings block")
+        };
+        assert_eq!(items, warnings);
+        assert_eq!(scope.as_deref(), Some(OPEN_ATTEMPT));
+        assert_eq!(tool, Some(BlockTool::Properties));
+    }
+
+    #[test]
+    fn a_withheld_reads_reason_becomes_the_clause_of_its_caveat() {
+        let lead = "Preview and Query are unavailable";
+        assert_eq!(
+            withheld_caveat(lead, "The data files are not plain Parquet"),
+            "Preview and Query are unavailable: the data files are not plain Parquet."
+        );
+        assert_eq!(
+            withheld_caveat(lead, "A table property is not supported"),
+            "Preview and Query are unavailable: a table property is not supported."
+        );
+        // An acronym, a lower-case start and an empty reason keep their case.
+        assert_eq!(
+            withheld_caveat(lead, "MOR capture admits no recipe"),
+            "Preview and Query are unavailable: MOR capture admits no recipe."
+        );
+        assert_eq!(
+            withheld_caveat("Preview is unavailable", "x"),
+            "Preview is unavailable: x."
+        );
+        assert_eq!(
+            withheld_caveat("Preview is unavailable", "É"),
+            "Preview is unavailable: é."
+        );
+        assert_eq!(
+            withheld_caveat("Preview is unavailable", ""),
+            "Preview is unavailable: ."
+        );
+    }
+
+    #[test]
+    fn a_source_title_is_a_valid_label_of_its_name() {
+        assert_eq!(source_title("orders", "Table"), "orders");
+        assert_eq!(source_title("", "Delta table"), "Delta table");
+        assert_eq!(source_title("a\nb", "Table"), "a\u{FFFD}b");
+        let long = "é".repeat(MAX_LABEL_BYTES);
+        let title = source_title(&long, "Table");
+        assert!(title.len() <= MAX_LABEL_BYTES && title.ends_with('…'));
+        // Every name gives what the model admits as a label.
+        for name in ["orders", "a\nb", long.as_str(), "\u{7}", ""] {
+            let title = source_title(name, "Table");
+            assert!(!title.is_empty() && title.len() <= MAX_LABEL_BYTES);
+            assert!(!title.chars().any(char::is_control));
+        }
     }
 
     #[test]

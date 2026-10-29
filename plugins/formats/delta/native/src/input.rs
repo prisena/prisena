@@ -199,12 +199,12 @@ impl<'a> NativeInput<'a> {
             self.checkpoint().map_err(|error| error.0)
         })?;
         if let DeltaSourceCandidate::Unsupported(reason) = eligibility {
-            return Ok(RowSources::Unadmitted { _reason: reason });
+            return Ok(RowSources::Unadmitted { reason });
         }
         if policy.normal_profile()
             && let Err(reason) = super::checked_rows::ordinary_source_profile(inspection, self.root)
         {
-            return Ok(RowSources::NativeUnadmitted(reason));
+            return Ok(RowSources::NativeUnadmitted { _profile: reason });
         }
         let metadata_count = self
             .selected

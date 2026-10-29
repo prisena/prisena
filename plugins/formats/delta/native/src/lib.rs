@@ -21,6 +21,7 @@ use prisena_model::document::DocumentOverviewV1;
 use prisena_parquet_admission::FooterError;
 use prisena_plugin_sdk::document_support::{
     decode_bytes_request, encode_document_page, encode_open_document, encode_outline_children,
+    withheld_caveat,
 };
 use prisena_plugin_sdk::local_table::{FrozenTableInput, TableInputCapture, TableInputLimits};
 use prisena_plugin_sdk::plugin::PluginSessions;
@@ -49,7 +50,21 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-const WARNING: &str = "Open captures bounded checkpoint state and complete JSON tail replay, or JSON action replay from Version 0. Eligible local sources expose bounded Preview and read-only SQL on demand. CDF payloads and child-file detail are unavailable.";
+/// The lead of the caveat that says why rows are refused (D19).
+const WITHHELD: &str = "Preview and Query are unavailable";
+
+/// What the Open could not settle, one plain sentence each (D19): why
+/// Preview and Query are unavailable first, when they are, then the Version
+/// the Session stays at.
+fn caveats(refusal: Option<&str>, version: u64) -> Vec<String> {
+    refusal
+        .map(|reason| withheld_caveat(WITHHELD, reason))
+        .into_iter()
+        .chain([format!(
+            "Frozen at Version {version}; later commits need a new Open."
+        )])
+        .collect()
+}
 
 pub(crate) struct DeltaAdapter {
     sessions: SessionStore<CoveredSession<DeltaSession>>,
@@ -542,7 +557,7 @@ impl DeltaFunctions for DeltaAdapter {
             source_revision,
             file_size: None,
             modified_at: None,
-            warnings: vec![WARNING.into()],
+            warnings: caveats(row_sources.refusal(), inspection.version),
             query_columns: Vec::new(),
             query_tables: Vec::new(),
             query_catalog: None,

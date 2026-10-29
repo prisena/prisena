@@ -10,6 +10,7 @@ use prisena_model::document::{
     MAX_LABEL_BYTES, MAX_OUTLINE_NODES, MAX_PAGE_BLOCKS, MAX_TEXT_BYTES, OperationRef, OutlineNode,
     Page, TableColumn, Value, ValueKind, hex_of,
 };
+use prisena_plugin_sdk::document_support::{open_caveats, source_title};
 
 pub(super) const PROPERTY_WINDOW: usize = 16;
 pub(super) const RAW_WINDOW: usize = 8192;
@@ -166,10 +167,15 @@ const _: () = assert!(LANDING_BARS <= prisena_model::document::MAX_KEY_VALUE_ROW
 const LANDING_BAR_TEXT: usize = 24 + FILE_ID_CAPTION + 16 + 24;
 const FILE_ID_CAPTION: usize = 128;
 /// Storage the final landing pass adds: four figure rows, their labels,
-/// captions, link labels and icons, the table's one-sentence caveat, and the
-/// picture of its base files (their borrowed names and bytes, one row and its
-/// text each, and room for one more block).
+/// captions, link labels and icons; the source's name as the title; the Rows
+/// card of withheld rows (its row, fixed text and reason, a text value); and
+/// the picture of its base files (their borrowed names and bytes, one row and
+/// its text each, and room for one more block).
 pub(super) const LANDING_WORKING_QUOTE: u64 = (4 * 1024
+    + MAX_LABEL_BYTES
+    + size_of::<KeyValueRow>()
+    + 64
+    + MAX_TEXT_BYTES
     + LANDING_BARS * (size_of::<KeyValueRow>() + size_of::<(&str, u64)>() + LANDING_BAR_TEXT)
     + 16 * size_of::<Block>()) as u64;
 
@@ -200,20 +206,23 @@ pub(super) struct Landing<'a> {
     /// Each of those base files' captured relative path and observed bytes,
     /// at most [`LANDING_BARS`]: the landing page's picture.
     pub base_parts: Vec<(&'a str, u64)>,
-    /// The table's one-sentence caveat for the Properties Tool.
-    pub caveat: &'static str,
+    /// The source's name, the Document's title (D20).
+    pub title: &'a str,
+    /// Why the page offers no rows, as its Rows card states it (D19).
+    pub withheld: Option<&'static str>,
 }
 
 /// Rewrites the landing page's head in the page grammar once every stage has
-/// appended its pages: the table's kind and four captioned figures, linked to
-/// the pages that hold their parts; the stage navigation lists the Outline
-/// already holds removed; and the Properties caveat cut to one sentence.
+/// appended its pages: the source's name as the title, the table's kind and
+/// four captioned figures, linked to the pages that hold their parts; the
+/// stage navigation lists the Outline already holds removed; and, when the
+/// page offers no rows, the Rows card that says why.
 pub(super) fn finish_landing(
     document: &mut InspectionDocumentV1,
     inspection: &PropertiesInspection,
     landing: &Landing<'_>,
 ) -> Result<(), AdapterFailure> {
-    document.title = "Hudi table".into();
+    document.title = source_title(landing.title, "Hudi table");
     if let Some(node) = document.outline.first_mut() {
         node.label = "Overview".into();
         node.icon = Some(TARGET.into());
@@ -230,24 +239,35 @@ pub(super) fn finish_landing(
             if NAVIGATION.contains(&title.as_str()))
     });
     for block in &mut overview.blocks {
-        match block {
-            Block::KeyValues {
-                title,
-                rows,
-                layout: Some(KeyValuesLayout::Metrics),
-                icon,
-                ..
-            } => {
-                *title = Some("Table".into());
-                *rows = figures(inspection, landing);
-                *icon = Some(TARGET.into());
-            }
-            Block::Warnings { items, scope, .. } => {
-                *scope = Some("Table".into());
-                *items = vec![landing.caveat.into()];
-            }
-            _ => {}
+        if let Block::KeyValues {
+            title,
+            rows,
+            layout: Some(KeyValuesLayout::Metrics),
+            icon,
+            ..
+        } = block
+        {
+            *title = Some("Table".into());
+            *rows = figures(inspection, landing);
+            *icon = Some(TARGET.into());
         }
+    }
+    // Withheld rows state why with the table's other properties, as the
+    // other table formats' do (D19).
+    if let Some(reason) = landing.withheld {
+        overview
+            .blocks
+            .try_reserve(1)
+            .map_err(|_| quote_failure())?;
+        overview.blocks.push(Block::KeyValues {
+            title: Some("Rows".into()),
+            rows: vec![KeyValueRow::new("Preview and Query", Value::absent(reason))],
+            layout: None,
+            tool: Some(BlockTool::Properties),
+            icon: Some(TARGET.into()),
+            tone: None,
+            provenance: Some(BlockProvenance::DecoderNative),
+        });
     }
     nest_outline(document)?;
     let Some(overview) = document.pages.first_mut() else {
@@ -945,15 +965,12 @@ pub(super) fn open(
                 ],
                 BlockProvenance::DecoderNative,
             ),
-            Block::Warnings {
-                items: vec![super::WARNING.into()],
-                scope: Some("Scope".into()),
-                tool: Some(BlockTool::Properties),
-                icon: None,
-                tone: None,
-                provenance: Some(BlockProvenance::DecoderNative),
-            },
-        ],
+        ]
+        .into_iter()
+        // What the Open could not settle is the table's, so the Properties
+        // Tool states it with the table's other properties (D19).
+        .chain(open_caveats(&overview.warnings))
+        .collect(),
     ));
     for index in 0..properties_count {
         pages.push(properties(inspection, index * PROPERTY_WINDOW));
@@ -996,26 +1013,22 @@ pub(super) fn append_mor(
     check()?;
     if let Some(overview) = document.pages.first_mut() {
         for block in &mut overview.blocks {
-            match block {
-                Block::KeyValues { rows, .. } => {
-                    for row in rows {
-                        check()?;
-                        if row.label == "Evidence scope" {
-                            set_evidence_scope(
-                                row,
-                                "Frozen MOR candidate members only",
-                                has_base_origins,
-                            );
-                        }
-                        if row.label == "Snapshot" {
-                            row.value = Value::absent(
-                                "Open retains base/log members and observed witnesses; Preview and Query separately validate framing, schemas, all admitted records and the complete merge",
-                            );
-                        }
+            if let Block::KeyValues { rows, .. } = block {
+                for row in rows {
+                    check()?;
+                    if row.label == "Evidence scope" {
+                        set_evidence_scope(
+                            row,
+                            "Frozen MOR candidate members only",
+                            has_base_origins,
+                        );
+                    }
+                    if row.label == "Snapshot" {
+                        row.value = Value::absent(
+                            "Open retains base/log members and observed witnesses; Preview and Query separately validate framing, schemas, all admitted records and the complete merge",
+                        );
                     }
                 }
-                Block::Warnings { items, .. } => *items = vec![crate::MOR_WARNING.into()],
-                _ => {}
             }
         }
         if has_base_origins {

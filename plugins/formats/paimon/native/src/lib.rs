@@ -60,7 +60,20 @@ const MIB: u64 = 1024 * 1024;
 const SEMANTIC_WORKING: u64 = 64 * MIB;
 const TRANSIENT_WORKING: u64 = 8 * MIB;
 const RETAINED_CEILING: u64 = 64 * MIB;
-pub(crate) const WARNING: &str = "Open captures fixed-Snapshot/schema-only metadata without data/DV reads. SQL supports finite append/PK profiles; others remain metadata-only. Preview admits 1–16 named Boolean/INT/BIGINT/STRING columns; totals require full EOF.";
+
+/// What the Open could not settle, one plain sentence each (D19): which
+/// reads it withholds and why first, when it does, then the Snapshot the
+/// Session stays at.
+fn caveats(withheld: Option<append_preview::Withheld>, snapshot: Option<i64>) -> Vec<String> {
+    withheld
+        .map(append_preview::Withheld::caveat)
+        .into_iter()
+        .chain([match snapshot {
+            Some(id) => format!("Frozen at Snapshot {id}; later commits need a new Open."),
+            None => "Frozen before the first Snapshot; later commits need a new Open.".to_owned(),
+        }])
+        .collect()
+}
 
 /// Caller-paid Rust-only observations from the existing private PK test slot.
 /// Fixed scalars carry no Task, source, owner, permission or additional credit.
@@ -589,13 +602,11 @@ impl PaimonFunctions for PaimonAdapter {
             .reserve(ResourceDelta::default().working_bytes(TRANSIENT_WORKING))
             .map_err(capture_failure)?;
         let id = format!("session-{}", job.job_id);
-        let mut warnings = vec![WARNING.into()];
-        if let append_sources::RowAdmission::MetadataOnly(reason) = &rows {
-            warnings.push(format!(
-                "No row source is admitted for this table: {}.",
-                row_refusal_subject(*reason)
-            ));
-        }
+        let preview = append_preview::withheld(&rows, &inspection);
+        let warnings = caveats(
+            preview.err(),
+            inspection.snapshot.as_ref().map(|snapshot| snapshot.id),
+        );
         let overview = DocumentOverviewV1 {
             session_id: id.clone(),
             source_name: root
@@ -611,11 +622,7 @@ impl PaimonFunctions for PaimonAdapter {
             query_tables: query_table_hints(&rows)?,
             query_catalog: None,
         };
-        let document = document::open(
-            &inspection,
-            &overview,
-            append_preview::availability(&rows, &inspection),
-        )?;
+        let document = document::open(&inspection, &overview, preview)?;
         let private_result = encode_open_document(overview.clone(), document)?;
         if private_result.len() as u64 > job.result_policy.payload_bytes {
             return Err(AdapterFailure::new("resultTooLarge", "paimon-document"));
@@ -723,7 +730,7 @@ impl PaimonFunctions for PaimonAdapter {
                 &session.inspection,
                 &session.overview,
                 &own,
-                append_preview::availability(&session.rows, &session.inspection),
+                append_preview::withheld(&session.rows, &session.inspection),
                 &|entry| footer::navigation(&session, entry),
                 append_preview::file_rows(&session.rows, &session.inspection),
             )?)?
@@ -772,7 +779,7 @@ mod tests {
             source_revision: "revision".into(),
             file_size: None,
             modified_at: None,
-            warnings: vec![WARNING.into()],
+            warnings: caveats(None, Some(1)),
             query_columns: Vec::new(),
             query_tables: Vec::new(),
             query_catalog: None,

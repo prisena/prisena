@@ -13,6 +13,7 @@ use prisena_model::document::{
     MAX_EXACT_INTEGER, MAX_KEY_VALUE_ROWS, MAX_TEXT_BYTES, OperationRef, OutlineNode, Page,
     PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value, ValueKind,
 };
+use prisena_plugin_sdk::document_support::{open_caveats, source_title};
 use serde_json::{Value as Json, json};
 
 mod checkpoint;
@@ -599,6 +600,9 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
         ));
         landing.actions.push(checkpoint::base_link());
     }
+    // What the Open could not settle is the table's, so the Properties Tool
+    // states it with the table's other properties (D19).
+    landing.blocks.extend(open_caveats(&overview.warnings));
     draw_cards(&mut landing, TARGET);
     landing.breadcrumbs.clear();
     let specifications = [
@@ -670,7 +674,11 @@ pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> Inspec
             json!({"section":id}),
         )));
     }
-    InspectionDocumentV1::new("Delta table", outline, pages)
+    InspectionDocumentV1::new(
+        source_title(&overview.source_name, "Delta table"),
+        outline,
+        pages,
+    )
 }
 
 pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {

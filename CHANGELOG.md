@@ -6,6 +6,17 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Say why a table's rows are unavailable, and title each table by its source
+  (table-format alignment S7a). Delta, Paimon and Hudi now state their Open's
+  caveats in the Properties Tool as "Open Attempt caveats", as Parquet does:
+  one plain sentence each. The reason Preview and Query are unavailable comes
+  first, when they are, then the Version, Snapshot or instant the table stays
+  at. A refused table's Rows card states the same reason. Each table's
+  Document is now titled by its directory's name. Stale text is gone: Delta
+  no longer calls data-file detail unavailable, Paimon's Snapshot page no
+  longer calls its rows unmeasured, and Hudi's timeline pages no longer say
+  its slices and payloads are unread.
+
 - Verify a separately frozen pure Rust HDFS directory normal cohort after the
   selected caller-account correction. Genuine authentication, zero-RPC Check,
   bounded listing and original payment/owned Docker retirement pass with the

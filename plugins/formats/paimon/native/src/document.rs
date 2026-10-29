@@ -1,5 +1,6 @@
 //! Pure bounded projections of retained Paimon metadata. No filesystem access.
 
+use super::append_preview::Withheld;
 use super::input::{Inspection, ListRole, MemberKind};
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
@@ -13,6 +14,7 @@ use prisena_paimon::json::{LogicalType, Schema};
 use prisena_paimon::manifest::{BinaryTableStats, FileKind, ManifestEntry};
 use prisena_paimon::normalize::IndexManifestEntry;
 use prisena_plugin_paimon_wire::{PageRequest, Section};
+use prisena_plugin_sdk::document_support::{open_caveats, source_title};
 use serde::ser::{Serialize, SerializeSeq, Serializer};
 use serde_json::json;
 use std::{borrow::Cow, io::Write};
@@ -736,7 +738,7 @@ fn manifest_counts(i: &Inspection) -> Option<Block> {
 pub(super) fn overview(
     i: &Inspection,
     overview: &DocumentOverviewV1,
-    preview: Result<(), &'static str>,
+    preview: Result<(), Withheld>,
 ) -> Page {
     let r = request(Section::Overview);
     let metadata_bytes = i
@@ -837,6 +839,9 @@ pub(super) fn overview(
         ],
     );
     result.breadcrumbs = Vec::new();
+    // What the Open could not settle is the table's, so the Properties Tool
+    // states it with the table's other properties (D19).
+    result.blocks.extend(open_caveats(&overview.warnings));
     match preview {
         Ok(()) => {
             let operation = OperationRef::with_request("paimon.preview", json!({}));
@@ -855,9 +860,9 @@ pub(super) fn overview(
                 provenance: None,
             });
         }
-        Err(reason) => result.blocks.push(properties(
+        Err(withheld) => result.blocks.push(properties(
             "Rows",
-            vec![key("Preview", Value::absent(reason))],
+            vec![key(withheld.reads(), Value::absent(withheld.reason()))],
         )),
     }
     // The landing page is about the table, so its cards draw the table's mark.
@@ -876,7 +881,7 @@ pub(super) fn overview(
 pub(super) fn open(
     i: &Inspection,
     overview: &DocumentOverviewV1,
-    preview: Result<(), &'static str>,
+    preview: Result<(), Withheld>,
 ) -> Result<InspectionDocumentV1, AdapterFailure> {
     let mut pages = vec![self::overview(i, overview, preview)];
     let mut nodes = vec![OutlineNode {
@@ -913,7 +918,11 @@ pub(super) fn open(
             ..Default::default()
         });
     }
-    let document = InspectionDocumentV1::new("Paimon table", nodes, pages);
+    let document = InspectionDocumentV1::new(
+        source_title(&overview.source_name, "Paimon table"),
+        nodes,
+        pages,
+    );
     document
         .validate()
         .map_err(|error| AdapterFailure::new("invalidDocument", error.code))?;
@@ -999,7 +1008,7 @@ pub(super) fn project(
     i: &Inspection,
     overview: &DocumentOverviewV1,
     request: &PageRequest,
-    preview: Result<(), &'static str>,
+    preview: Result<(), Withheld>,
     footer: &dyn Fn(usize) -> Option<Value>,
     file_rows: bool,
 ) -> Result<Page, AdapterFailure> {
@@ -1019,7 +1028,7 @@ pub(super) fn project(
             Ok(self::overview(i, overview, preview))
         }
         Section::Schema => schema_page(i, request),
-        Section::Snapshot => snapshot_page(i, request),
+        Section::Snapshot => snapshot_page(i, request, preview),
         Section::Manifests => manifests_page(i, request),
         Section::Files => files_page(i, request, footer, file_rows),
         Section::Index => index_page(i, request),
@@ -1331,7 +1340,11 @@ fn schema_options(schema: &Schema, request: &PageRequest) -> Result<Page, Adapte
     ))
 }
 
-fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterFailure> {
+fn snapshot_page(
+    i: &Inspection,
+    request: &PageRequest,
+    preview: Result<(), Withheld>,
+) -> Result<Page, AdapterFailure> {
     if request.member.is_some() || request.item.is_some() || request.offset != 0 {
         return Err(failure("paimon-snapshot-request"));
     }
@@ -1409,9 +1422,12 @@ fn snapshot_page(i: &Inspection, request: &PageRequest) -> Result<Page, AdapterF
         ),
         key("Next row ID", optional(snapshot.next_row_id)),
         key("Watermark", optional(snapshot.watermark)),
+        // Open counts no logical rows (D2); Preview reads them when it can.
         key(
             "Logical table rows",
-            Value::absent("Not measured; no data or deletion-vector body reads"),
+            Value::absent(preview.map_or_else(Withheld::reason, |()| {
+                "Not counted; Preview reads them".to_owned()
+            })),
         ),
         key(
             "Base manifest list",

@@ -20,7 +20,7 @@ fn overview() -> DocumentOverviewV1 {
         source_revision: REVISION.into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![crate::COW_WARNING.into()],
+        warnings: vec![crate::FROZEN.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
         query_catalog: None,

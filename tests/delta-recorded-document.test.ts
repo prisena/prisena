@@ -124,7 +124,15 @@ test("the Delta landing page states the table in the page grammar", () => {
     `File #${ordinal}`, { kind: "bytes", value: statSync(new URL(path, root)).size },
   ]));
   for (const row of sizes.rows) expect(row.link?.kind).toBe("deferredPage");
-  expect(landing.blocks.some((block) => block.type === "warnings")).toBe(false);
+  // The Open's caveats are one block in the Properties Tool, the Open
+  // Attempt's, as Parquet states its own (D19); the source names the
+  // Document (D20).
+  expect(landing.blocks.filter((block) => block.type === "warnings")).toEqual([
+    { type: "warnings", items: overview.warnings, scope: "Open Attempt", tool: "properties" },
+  ]);
+  expect(overview.warnings).toEqual(["Frozen at Version 2; later commits need a new Open."]);
+  expect(overview.document.title).toBe(overview.sourceName);
+  expect(overview.sourceName).toBe("delta-ordinary-v1");
   expect(landing.blocks.filter((block) => block.type === "rows")).toHaveLength(1);
 });
 

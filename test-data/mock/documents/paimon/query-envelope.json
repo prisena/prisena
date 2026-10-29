@@ -18,7 +18,7 @@
         "profileId": "target.paimon.append-held.v1",
         "sha256": "3603fc420910cce04529fd64ca20d3443804703383e0dadc91f5de63b3c79308"
       },
-      "revision": "revision-cef9c9165ebafe74995aa117"
+      "revision": "revision-430088e85e39106ac0a4d592"
     },
     "engine": {
       "engineId": "datafusion",
@@ -107,7 +107,7 @@
       "outcome": "complete"
     },
     "evidenceSegment": {
-      "bytes": 12348,
+      "bytes": 12343,
       "chunkBytes": 1048576,
       "chunks": 1,
       "planPhases": 4,

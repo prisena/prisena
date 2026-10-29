@@ -2305,6 +2305,15 @@ Runs, Documents and Arrow tables, never a format's pages:
 
 - The landing page is the target's `overview` route; every other page is the
   File Route `document/<pageId>`. An unknown page id lands on the overview.
+- A Document's `title` names its source, as a file's name does: the table
+  plugins title theirs by the table directory's name through
+  `document_support::source_title`, which keeps a valid label. Its Open's
+  caveats (`overview.warnings`) appear only as the landing page's `warnings`
+  block, scoped "Open Attempt" and routed to the Properties Tool
+  (`document_support::open_caveats`); the Workbench draws no other surface
+  for them. A table plugin that withholds Preview or Query states why first
+  (`withheld_caveat`), and its landing page's Rows card states the same
+  reason as its absent value.
 - The Outline follows `outline` (`label · count` when a count is stated) and
   lists a node's `more` children on expansion, with "load more" while a
   listing continues; a Session keeps at most 4,096 listed nodes and 128

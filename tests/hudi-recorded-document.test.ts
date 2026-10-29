@@ -89,7 +89,17 @@ test("real Hudi COW Open keeps its metadata inline and reads its snapshot rows f
     "_hoodie_commit_time", "_hoodie_commit_seqno", "_hoodie_record_key", "_hoodie_partition_path",
     "_hoodie_file_name", "id",
   ]);
-  expect(overview.warnings.join(" ")).toContain("Frozen v6 COW base-member recipe");
+  // The Open's caveats: the captured instant, then what each read checks;
+  // the landing page states them as the Open Attempt's (D19). The source
+  // names the Document (D20).
+  expect(overview.warnings).toEqual([
+    "Frozen at the captured instant; later commits need a new Open.",
+    "Preview and Query check the schema and data files when they read, and refuse what they do not support.",
+  ]);
+  expect(page("overview").blocks.filter((block) => block.type === "warnings")).toEqual([
+    { type: "warnings", items: overview.warnings, scope: "Open Attempt", tool: "properties" },
+  ]);
+  expect(overview.document.title).toBe("hudi-v6-cow");
   for (const entry of overview.document.pages) {
     expect(entry.load).toBeUndefined();
     expect(entry.detail).toBeUndefined();

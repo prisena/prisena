@@ -20,7 +20,7 @@ fn overview() -> DocumentOverviewV1 {
         source_revision: "hudi-properties-sha256:fixture".into(),
         file_size: None,
         modified_at: None,
-        warnings: vec![WARNING.into()],
+        warnings: vec![PROPERTIES_ONLY.into()],
         query_columns: Vec::new(),
         query_tables: Vec::new(),
         query_catalog: None,
@@ -68,11 +68,72 @@ fn properties_only_document_is_inline_valid_and_has_no_row_or_deferred_authority
         }
     }
     assert!(glyphs.assert_resolved(&[]) > 0);
-    assert!(decoded.overview.warnings.iter().any(|text| {
-        text.contains("Properties only")
-            && text.contains("Preview and Query are not admitted")
-            && text.contains("no source authority")
-    }));
+    // The Open's caveats are the landing page's, stated in the Properties
+    // Tool as the Open Attempt's (D19).
+    assert!(decoded.document.pages[0].blocks.iter().any(|block| matches!(
+        block,
+        Block::Warnings { items, scope, tool: Some(BlockTool::Properties), .. }
+            if *items == decoded.overview.warnings && scope.as_deref() == Some("Open Attempt")
+    )));
+}
+
+#[test]
+fn caveats_say_why_rows_are_withheld_first_then_what_open_captured() {
+    // An uncaptured timeline's reason comes first, as a clause.
+    assert_eq!(
+        caveats(
+            Some("Table version/layout declarations are outside the active-name capture profile"),
+            Captured::Properties,
+        ),
+        [
+            "Preview and Query are unavailable: table version/layout declarations are outside the active-name capture profile.",
+            PROPERTIES_ONLY,
+        ]
+    );
+    // A metadata-only recipe names its own reason, an acronym kept.
+    assert_eq!(
+        caveats(
+            Some("MOR candidate capture does not admit a COW base-member recipe"),
+            Captured::ActiveTimeline
+        ),
+        [
+            "Preview and Query are unavailable: MOR candidate capture does not admit a COW base-member recipe.",
+            ACTIVE_ONLY,
+        ]
+    );
+    // Offered rows: the frozen instant, then what each read still checks.
+    assert_eq!(
+        caveats(None, Captured::CowRecipe),
+        [FROZEN, CHECKED_ON_READ]
+    );
+    assert_eq!(
+        caveats(None, Captured::MorCandidate),
+        [FROZEN, MERGED_ON_READ]
+    );
+    // Withheld rows of a captured recipe keep only its frozen instant.
+    assert_eq!(
+        caveats(
+            Some("The captured instant holds no base files"),
+            Captured::CowRecipe
+        ),
+        [
+            "Preview and Query are unavailable: the captured instant holds no base files.",
+            FROZEN,
+        ]
+    );
+    // Every caveat is one plain statement within the model's bounds.
+    for withheld in [None, Some("No captured file group holds a base file")] {
+        for captured in [
+            Captured::Properties,
+            Captured::ActiveTimeline,
+            Captured::CowRecipe,
+            Captured::MorCandidate,
+        ] {
+            for caveat in caveats(withheld, captured) {
+                assert!(caveat.ends_with('.') && caveat.len() <= 160, "{caveat}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -346,12 +407,15 @@ fn derived_facts_and_warnings_are_not_labelled_as_unchanged_source_bytes() {
     for page in &decoded.document.pages {
         for block in &page.blocks {
             match block {
-                Block::KeyValues { provenance, .. }
-                | Block::Warnings { provenance, .. }
-                | Block::Table { provenance, .. } => assert_eq!(
-                    *provenance,
-                    Some(prisena_model::document::BlockProvenance::DecoderNative),
-                ),
+                Block::KeyValues { provenance, .. } | Block::Table { provenance, .. } => {
+                    assert_eq!(
+                        *provenance,
+                        Some(prisena_model::document::BlockProvenance::DecoderNative),
+                    )
+                }
+                // The Open's caveats take the warnings kind's own default, as
+                // every format's do; never the source's bytes.
+                Block::Warnings { provenance, .. } => assert_eq!(*provenance, None),
                 Block::Bytes { provenance, .. } => assert_eq!(
                     *provenance,
                     Some(prisena_model::document::BlockProvenance::SourceArtifact),

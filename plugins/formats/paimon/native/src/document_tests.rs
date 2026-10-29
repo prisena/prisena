@@ -191,7 +191,7 @@ fn checked(i: &Inspection, request: PageRequest) -> Page {
         i,
         &overview_value(),
         &request,
-        Err("No admitted source in this pure metadata fixture."),
+        Err(Withheld::Rows("pure metadata fixture")),
         &|_| None,
         false,
     )
@@ -241,12 +241,7 @@ fn assert_safe_numbers(value: &serde_json::Value) {
 fn open_and_all_retained_sections_validate_without_query_or_invented_table_facts() {
     let i = inspection();
     let overview = overview_value();
-    let document = open(
-        &i,
-        &overview,
-        Err("No admitted source in this pure metadata fixture."),
-    )
-    .unwrap();
+    let document = open(&i, &overview, Err(Withheld::Rows("pure metadata fixture"))).unwrap();
     document.validate().unwrap();
     assert_eq!(document.pages[0].id, "overview");
     assert!(
@@ -571,7 +566,7 @@ fn invalid_echoed_requests_and_no_snapshot_are_explicit() {
                 &i,
                 &overview_value(),
                 &r,
-                Err("No admitted source in this pure metadata fixture."),
+                Err(Withheld::Rows("pure metadata fixture")),
                 &|_| None,
                 false,
             )
@@ -836,26 +831,84 @@ fn rows_action_follows_explicit_admission_projection_and_preserves_unmeasured_op
     let available = super::overview(&i, &overview, Ok(()));
     assert!(available.blocks.iter().any(|block| matches!(block,
         Block::Rows { operation, .. } if operation.function_id == "paimon.preview")));
-    let unavailable = super::overview(&i, &overview, Err("Unsupported row profile."));
+    let withheld = Withheld::Rows("table options");
+    let unavailable = super::overview(&i, &overview, Err(withheld));
     assert!(
         !unavailable
             .blocks
             .iter()
             .any(|block| matches!(block, Block::Rows { .. }))
     );
+    // The Rows card names the withheld reads and says why (D19).
+    assert!(unavailable.blocks.iter().any(|block| matches!(block,
+        Block::KeyValues { title: Some(title), rows, tool: Some(BlockTool::Properties), .. }
+            if title == "Rows" && rows.iter().any(|row| row.label == "Preview and Query"
+                && row.value == Value::absent("Not supported for this table (table options)")))));
+    // Either way the Open's caveats are stated as the Open Attempt's.
+    for page in [&available, &unavailable] {
+        assert!(page.blocks.iter().any(|block| matches!(block,
+            Block::Warnings { items, scope, tool: Some(BlockTool::Properties), .. }
+                if *items == overview.warnings && scope.as_deref() == Some("Open Attempt"))));
+    }
     // The landing page names its read on its subject bar only while rows are
     // admitted; otherwise the Properties Tool states why.
     assert!(available.actions.iter().any(|action| matches!(action,
         Value::Link { label, target: LinkTarget::Rows { operation }, .. }
             if label == "Preview data" && operation.function_id == "paimon.preview")));
     assert!(unavailable.actions.is_empty());
-    assert!(
-        serde_json::to_string(&unavailable)
-            .unwrap()
-            .contains("Unsupported row profile.")
-    );
     available.validate().unwrap();
     unavailable.validate().unwrap();
+    // The Snapshot page counts no logical rows (D2) and says where they are
+    // read, or why they are not.
+    for (preview, expected) in [
+        (Ok(()), "Not counted; Preview reads them"),
+        (
+            Err(withheld),
+            "Not supported for this table (table options)",
+        ),
+    ] {
+        let page = project(
+            &i,
+            &overview,
+            &request(Section::Snapshot),
+            preview,
+            &|_| None,
+            false,
+        )
+        .unwrap();
+        let rows = page
+            .blocks
+            .iter()
+            .flat_map(|block| match block {
+                Block::KeyValues { rows, .. } => rows.as_slice(),
+                _ => &[],
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            rows.iter().any(
+                |row| row.label == "Logical table rows" && row.value == Value::absent(expected)
+            ),
+            "{expected}"
+        );
+    }
+}
+
+#[test]
+fn withheld_reads_state_their_reason_and_lead_the_caveats() {
+    // No row source: Preview and Query are both unavailable.
+    let rows = Withheld::Rows("table options");
+    assert_eq!(rows.reads(), "Preview and Query");
+    assert_eq!(
+        rows.caveat(),
+        "Preview and Query are unavailable: not supported for this table (table options)."
+    );
+    // An admitted source Preview's columns refuse: Query still reads it.
+    let preview = Withheld::Preview("Only tables of 1 to 16 columns are read");
+    assert_eq!(preview.reads(), "Preview");
+    assert_eq!(
+        preview.caveat(),
+        "Preview is unavailable: only tables of 1 to 16 columns are read."
+    );
 }
 
 /// A page's one picture: its layout and bars (ADR-0177).

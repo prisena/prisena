@@ -156,9 +156,12 @@ impl FormatWorkerAdapter for Adapter {
                         prisena_paimon::append::AppendRefusal::Options
                     ))
                 ));
-                assert!(
-                    session.overview.warnings.iter().any(|warning| warning
-                        == "No row source is admitted for this table: table options.")
+                // The specific refusal leads the Open's caveats (D19).
+                assert_eq!(
+                    session.overview.warnings.first().map(String::as_str),
+                    Some(
+                        "Preview and Query are unavailable: not supported for this table (table options)."
+                    )
                 );
                 assert!(session.overview.warnings.iter().all(
                     |warning| warning.len() < 256 && !warning.contains("private-source-poison")

@@ -470,6 +470,22 @@ disposable append and MOR tables:
 - on a MOR table, see no Data file column and no rows on a file's page;
 - check System/Light/Dark and the 400×270 window.
 
+### Table Open caveats and titles (2026-10-29, not yet accepted)
+
+The table plugins' caveats and titles (alignment S7a) came after each
+format's native qualification. Rust, Host and Browser Mock checks cover them.
+A native run would, on source-bound App/Worker pairs for Delta, Paimon and
+Hudi:
+- open each table and see its directory's name as the Tab title and the
+  breadcrumb root;
+- see the Properties Tool's "Open Attempt caveats", which name the Version,
+  Snapshot or instant the Session stays at;
+- open a table whose rows are refused and see why, first among the caveats
+  and in the Rows card's "Preview and Query";
+- open a Paimon Snapshot page and see its logical rows as not counted, read
+  by Preview;
+- check System/Light/Dark and the 400×270 window.
+
 ## Opaque-token path encoding regression (2026-10-25)
 
 Source d3582574 on #729 parent 4e9245ab has a fresh ordinary debug Host/release

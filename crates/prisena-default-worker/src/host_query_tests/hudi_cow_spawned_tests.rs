@@ -190,13 +190,12 @@ impl OfficialSource {
             fact(recipe, "Schema and rows"),
             Value::Absent { .. }
         ));
-        assert!(
-            open.overview
-                .warnings
-                .iter()
-                .any(|warning| warning.contains("Frozen v6 COW")
-                    && warning.contains("Open does not read Parquet rows")
-                    && warning.contains("Preview and Query validate independently"))
+        assert_eq!(
+            open.overview.warnings,
+            [
+                "Frozen at the captured instant; later commits need a new Open.",
+                "Preview and Query check the schema and data files when they read, and refuse what they do not support.",
+            ]
         );
     }
 }
@@ -290,7 +289,7 @@ fn raw(open: &OpenDocumentResultV1, reason: &str) {
             .any(|page| page.id == "cow-recipe")
     );
     assert!(
-        matches!(fact(page(open, "overview"), "Frozen COW recipe"), Value::Absent { reason: actual } if actual.contains(reason))
+        matches!(fact(page(open, "overview"), "Preview and Query"), Value::Absent { reason: actual } if actual.contains(reason))
     );
     hudi_query_hints(open, false);
     hudi_preview_links(open, false);
