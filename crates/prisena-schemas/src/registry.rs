@@ -34,6 +34,11 @@ use prisena_core::workbench_state::{
     PresentationChoiceChanged, RememberPresentationChoiceRequest, RememberWorkbenchLayoutRequest,
     WorkbenchStateView,
 };
+use prisena_core::workspace_browser::wire::{
+    BrowserAckRequest, BrowserAdvanceRequest, BrowserCommandReceipt, BrowserCoverage, BrowserEvent,
+    BrowserFreshness, BrowserIssue, BrowserObserveRequest, BrowserOpenSelection,
+    BrowserReleaseRequest, BrowserResetRequest,
+};
 use prisena_core::workspace_root::{
     WorkspaceEntryPage, WorkspaceEntryRecognitionBatch, WorkspaceRootSummary,
 };
@@ -102,6 +107,18 @@ pub fn roots() -> Vec<Root> {
         Root::output::<WorkspaceRootSummary>(),
         Root::output::<WorkspaceEntryPage>(),
         Root::output::<WorkspaceEntryRecognitionBatch>(),
+        // Accepted Storage Browser contract (ADR-0235, WP0); no commands wired yet.
+        Root::input::<BrowserObserveRequest>(),
+        Root::input::<BrowserAdvanceRequest>(),
+        Root::input::<BrowserReleaseRequest>(),
+        Root::input::<BrowserAckRequest>(),
+        Root::input::<BrowserResetRequest>(),
+        Root::input::<BrowserOpenSelection>(),
+        Root::output::<BrowserCommandReceipt>(),
+        Root::output::<BrowserEvent>(),
+        Root::output::<BrowserCoverage>(),
+        Root::output::<BrowserFreshness>(),
+        Root::output::<BrowserIssue>(),
         Root::input::<WorkspaceSourceRequest>(),
         Root::input::<LocalOpenSourceRequest>(),
         Root::input::<LocalOpenSourceCancelRequest>(),

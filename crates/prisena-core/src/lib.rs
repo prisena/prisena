@@ -24,6 +24,7 @@ pub mod remote_discovery;
 mod source_authority;
 /// The Workbench State Document: the remembered layout and presentation choices.
 pub mod workbench_state;
+pub mod workspace_browser;
 pub mod workspace_root;
 
 pub use host::*;

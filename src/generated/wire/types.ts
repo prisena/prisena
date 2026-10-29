@@ -10,6 +10,310 @@ export type Addressing = ("pathStyle" | "virtualHostedStyle");
  */
 export type AppearanceMode = (("light" | "dark") | "system");
 export type ArtifactAvailability = "available";
+export type BrowserActivationIntent = ("preserveActivation" | "activateForBrowsing");
+export type BrowserAdvanceIntent = ({
+    readonly cursor: BrowserViewCursor;
+    readonly kind: "next";
+} | {
+    readonly anchor: BrowserProjectionAnchor;
+    readonly kind: "atAnchor";
+    readonly viewEpoch: number;
+});
+export type BrowserCalibrationMode = ("explicitAndManualOnly" | "budgetedWhileActivated");
+/**
+ * All control commands use the same finite replay window and immediate receipt. Acceptance queues work; it does not claim that I/O has finished. SequenceExhausted has NO numeric echo: an unsafe request sequence cannot enter an output bounded to JavaScript's safe integers. The frontend resolves it through the invoking command's local promise/correlation, without moving its acknowledged sequence. Native rejects it before the replay ledger or high-water mark changes. Do not round, clamp or stringify the unsafe value.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserCommandReceipt".
+ */
+export type BrowserCommandReceipt = ({
+    readonly kind: "sequenced";
+    readonly outcome: BrowserReceiptOutcome;
+    readonly requestSequence: number;
+} | {
+    readonly kind: "sequenceExhausted";
+});
+export type BrowserCommandRefusal = ({
+    readonly kind: "retryWindowExpired";
+} | {
+    readonly kind: "sequenceExhausted";
+} | {
+    readonly kind: "ownerEpochGone";
+} | {
+    readonly kind: "payloadConflict";
+} | {
+    readonly expectedSequence: number;
+    readonly kind: "sequenceOutOfOrder";
+} | {
+    readonly kind: "unknownLease";
+} | {
+    readonly kind: "expiredLease";
+} | {
+    readonly kind: "wrongOwner";
+} | {
+    readonly kind: "staleViewEpoch";
+} | {
+    readonly kind: "staleDirectoryBinding";
+} | {
+    readonly kind: "invalidCursor";
+} | {
+    readonly kind: "anchorEvicted";
+    readonly relocation: BrowserRelocation;
+} | {
+    readonly kind: "ackBeyondLastSent";
+} | {
+    readonly kind: "snapshotIncomplete";
+} | {
+    readonly kind: "invalidPatchBase";
+} | {
+    readonly kind: "invalidReset";
+} | {
+    readonly kind: "pinLimit";
+} | {
+    readonly kind: "unsupportedProjection";
+} | {
+    readonly kind: "invalidRequest";
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "unavailable";
+});
+export type BrowserComparator = ("javaSignedBytes" | "utf8UnsignedBytes" | "noGlobalOrder");
+export type BrowserCompletenessBasis = ({
+    readonly kind: "qualified";
+    readonly profile: string;
+    readonly scope: BrowserCoverageScope;
+} | {
+    readonly kind: "serverReported";
+} | {
+    readonly kind: "knownTruncated";
+} | {
+    readonly kind: "unknown";
+});
+/**
+ * Coverage is relative to the lease's frozen directory/query. A key range is evidence in source order, not a UI sort or an arbitrary new path.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserCoverageScope".
+ */
+export type BrowserCoverageScope = ({
+    readonly kind: "retainedWindow";
+} | {
+    readonly kind: "queriedDirectory";
+} | {
+    readonly after?: BrowserKeyBoundary;
+    readonly comparator: BrowserComparator;
+    readonly kind: "keyRange";
+    readonly through?: BrowserKeyBoundary;
+});
+export type BrowserDirectoryRef = ({
+    readonly kind: "root";
+} | {
+    readonly kind: "existingObservation";
+} | {
+    /**
+     * Echo the Entry's optional child binding. None remains expressible but validation refuses navigation; native never invents a binding.
+     */
+    readonly directoryBindingEpoch?: number;
+    readonly displayId: BrowserDisplayId;
+    readonly kind: "entry";
+    /**
+     * Parent view that retained this entry; not a transferable grant.
+     */
+    readonly view: BrowserViewRef;
+});
+export type BrowserDisplayId = string;
+export type BrowserEntryKind = ("unknown" | "file" | "directory" | "prefix" | "symlink" | "unsupported");
+export type BrowserErrorCode = ("credentialUnavailable" | "unauthorized" | "revoked" | "expired" | "permissionDenied" | "endpointUnavailable" | "throttled" | "operationExpired" | "trustChanged" | "protocol" | "limit" | "unsupportedPath" | "notFound" | "cancelled" | "continuationInvalid" | "feedGap" | "unknownCause");
+export type BrowserEventBody = ({
+    readonly kind: "snapshot";
+    readonly snapshot: BrowserSnapshot;
+} | {
+    readonly kind: "patch";
+    readonly patch: BrowserPatch;
+} | {
+    readonly kind: "status";
+    readonly status: BrowserStatus;
+} | {
+    readonly kind: "resetRequired";
+    readonly reset: BrowserResetRequired;
+});
+export type BrowserFacet = (("object" | "prefix") | "name");
+export type BrowserFreshnessDemand = ("cachedAllowed" | "reconcile" | "explicitRetry");
+export type BrowserFreshnessState = ({
+    readonly kind: "unobserved";
+} | {
+    readonly kind: "observed";
+} | {
+    readonly kind: "catchingUp";
+} | {
+    readonly kind: "stale";
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "paused";
+});
+export type BrowserInterest = ("foregroundDirect" | "visibleDirectory" | "expandedDirectory" | "backgroundCalibration" | "backgroundRecognition");
+export type BrowserLeaseAcquisition = ("noCredential" | "mountedRootGeneration" | "freshPerOperation");
+export type BrowserLeaseId = string;
+export type BrowserLimitReason = ("entries" | "bytes" | "deadline" | "requests" | "residentCapacity" | "pinCapacity" | "directoryCapacity" | "protocolInput" | "unrepresentableEntries" | "serverTruncation" | "continuationLost" | "backpressure" | "authorization" | "resourceCapacity" | "quarantineCapacity" | "repeatedNoProgress" | "cancelled" | "sourceFailure");
+/**
+ * Consumed by the separate source-admission path in WP7/WP-H3. This is an intention, never a grant. SameObservedObject must refuse unprovable ABA.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserOpenSelection".
+ */
+export type BrowserOpenSelection = ({
+    readonly displayId: BrowserDisplayId;
+    readonly kind: "currentNameBinding";
+    readonly view: BrowserViewRef;
+} | {
+    readonly displayId: BrowserDisplayId;
+    readonly kind: "sameObservedObject";
+    readonly observationGeneration: number;
+    readonly view: BrowserViewRef;
+});
+export type BrowserProgress = ({
+    readonly kind: "available";
+} | {
+    readonly capabilityEpoch: number;
+    readonly kind: "coverageLimited";
+    readonly policyEpoch: number;
+    readonly reason: BrowserLimitReason;
+} | {
+    readonly kind: "progressLimited";
+    readonly reason: BrowserLimitReason;
+    readonly restartRequired: boolean;
+});
+export type BrowserProjectionAnchor = string;
+export type BrowserProjectionMode = ("residentWindow" | "quotaIndex");
+export type BrowserQualificationState = ("supported" | "unknown" | "unsupported" | "notQualified" | "disallowed");
+export type BrowserRangeSelection = ({
+    readonly anchor: BrowserProjectionAnchor;
+    readonly focus: BrowserProjectionAnchor;
+    readonly kind: "orderedKeys";
+    readonly viewEpoch: number;
+} | {
+    readonly first: BrowserDisplayId;
+    readonly kind: "residentRows";
+    readonly last: BrowserDisplayId;
+    readonly viewEpoch: number;
+});
+export type BrowserRebindingPhase = ("awaitingActivation" | "authorizing" | "drainingPrevious");
+export type BrowserReceiptOutcome = ({
+    readonly kind: "observed";
+    readonly view: BrowserViewRef;
+} | {
+    readonly kind: "advanced";
+    readonly view: BrowserViewRef;
+} | {
+    readonly kind: "released";
+} | {
+    readonly kind: "acknowledged";
+    readonly sequence: number;
+    readonly view: BrowserViewRef;
+} | {
+    readonly kind: "resetAccepted";
+    readonly view: BrowserViewRef;
+} | {
+    readonly kind: "refused";
+    readonly refusal: BrowserCommandRefusal;
+});
+export type BrowserRecognition = ({
+    readonly kind: "unknown";
+} | {
+    readonly kind: "checking";
+} | {
+    readonly kind: "notTarget";
+} | {
+    /**
+     * @minItems 1
+     * @maxItems 64
+     */
+    readonly candidates: [
+        BrowserFormatCandidate,
+        ...readonly (BrowserFormatCandidate)[]
+    ];
+    readonly kind: "candidates";
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "unavailable";
+});
+export type BrowserRecovery = ("boundedBackoff" | "awaitCredentialAvailability" | "authenticationPaused" | "awaitUserActivation" | "awaitTrustRepair" | "budgetedPermissionRecheck" | "rebuildPass" | "awaitCapacityOrScopeChange" | "explicitRetry" | "terminal");
+export type BrowserRelocation = ("retainedOnly" | "sourceKeySeek" | "restartTraversal" | "indexedWindow" | "unavailable");
+export type BrowserRemovalReason = ("absentInAuthorizedView" | "notObservedInQualifiedRange" | "serverReportedWithdrawal" | "filtered" | "windowEvicted" | "directoryRebound");
+export type BrowserResetId = string;
+export type BrowserResetReason = ("sequenceGap" | "snapshotAborted" | "slowConsumer" | "deliveryReconnect" | "invalidProjection");
+export type BrowserRootId = string;
+export type BrowserRootState = ({
+    readonly kind: "notActivated";
+} | {
+    readonly kind: "activating";
+} | {
+    readonly kind: "active";
+} | {
+    readonly kind: "rebinding";
+    readonly phase: BrowserRebindingPhase;
+} | {
+    readonly issue: BrowserIssue;
+    readonly kind: "paused";
+} | {
+    readonly kind: "stopping";
+} | {
+    readonly kind: "released";
+});
+/**
+ * Segmented snapshots are one transaction: ordered chunks, exact declared totals, one End. Until End validates, keep the old view marked stale.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserSnapshot".
+ */
+export type BrowserSnapshot = ({
+    readonly kind: "complete";
+    readonly window: BrowserSnapshotWindow;
+} | {
+    readonly chunks: number;
+    readonly kind: "begin";
+    readonly snapshotId: BrowserSnapshotId;
+    readonly status: BrowserViewStatus;
+    /**
+     * Sum of UTF-8 encoded Chunk event envelopes, excluding Begin/End. The receiver checks the exact total alongside rows/chunk ordinals.
+     */
+    readonly totalEncodedBytes: number;
+    readonly totalRows: number;
+} | {
+    /**
+     * @maxItems 500
+     */
+    readonly entries: readonly BrowserEntry[];
+    readonly kind: "chunk";
+    readonly ordinal: number;
+    readonly snapshotId: BrowserSnapshotId;
+} | {
+    readonly kind: "end";
+    readonly snapshotId: BrowserSnapshotId;
+} | {
+    readonly kind: "aborted";
+    readonly reason: BrowserResetReason;
+    readonly snapshotId: BrowserSnapshotId;
+});
+export type BrowserSnapshotId = string;
+export type BrowserSort = ("sourceOrder" | "nameWithinRetainedWindow" | "nameWithinQualifiedIndex");
+export type BrowserTimePrecision = ("nanoseconds" | "milliseconds" | "seconds" | "minutes" | "unknown");
+export type BrowserTraversal = ({
+    readonly kind: "notStarted";
+} | {
+    readonly kind: "inProgress";
+} | {
+    readonly kind: "partial";
+    readonly reason: BrowserLimitReason;
+    readonly restartRequired: boolean;
+} | {
+    readonly kind: "truncated";
+    readonly reason: BrowserLimitReason;
+} | {
+    readonly basis: BrowserCompletenessBasis;
+    readonly kind: "completedTraversal";
+});
+export type BrowserViewCursor = string;
 export type BucketPagingSemantics = ("serviceContinuation" | "boundedSnapshot");
 export type CapabilityDirectoryRootStatusV1 = ("ready" | "failed" | "stopping");
 /**
@@ -1794,7 +2098,18 @@ export type WorkspaceWindowEventKind = ("focused" | "closed");
  */
 export interface WireRoots {
     readonly ApplicationSettingsView: ApplicationSettingsView;
+    readonly BrowserAckRequest: BrowserAckRequest;
+    readonly BrowserAdvanceRequest: BrowserAdvanceRequest;
+    readonly BrowserCommandReceipt: BrowserCommandReceipt;
+    readonly BrowserCoverage: BrowserCoverage;
+    readonly BrowserEvent: BrowserEvent;
+    readonly BrowserFreshness: BrowserFreshness;
+    readonly BrowserIssue: BrowserIssue;
     readonly BrowserMockDocumentIndexV1: BrowserMockDocumentIndexV1;
+    readonly BrowserObserveRequest: BrowserObserveRequest;
+    readonly BrowserOpenSelection: BrowserOpenSelection;
+    readonly BrowserReleaseRequest: BrowserReleaseRequest;
+    readonly BrowserResetRequest: BrowserResetRequest;
     readonly BucketDiscoveryResponse: BucketDiscoveryResponse;
     readonly BucketRegionResolutionResponse: BucketRegionResolutionResponse;
     readonly CapabilityDirectoryInvalidationV1: CapabilityDirectoryInvalidationV1;
@@ -1971,6 +2286,98 @@ export interface BooleanSetting {
     readonly modified: boolean;
     readonly value: boolean;
 }
+export interface BrowserAckRequest {
+    readonly requestSequence: number;
+    readonly sequence: number;
+    readonly view: BrowserViewRef;
+}
+export interface BrowserAdvanceRequest {
+    readonly intent: BrowserAdvanceIntent;
+    readonly requestSequence: number;
+    readonly view: BrowserViewRef;
+}
+export interface BrowserCalibration {
+    readonly finishedAtUnixMs: number;
+    readonly scope: BrowserCoverageScope;
+    readonly startedAtUnixMs: number;
+}
+export interface BrowserCoverage {
+    readonly clientSkippedEntries: number;
+    readonly observedEntries: number;
+    readonly progress: BrowserProgress;
+    readonly scope: BrowserCoverageScope;
+    /**
+     * None means the peer did not disclose a count, not that it skipped zero.
+     */
+    readonly serverSkippedEntries?: number;
+    readonly traversal: BrowserTraversal;
+    readonly unrepresentableEntries: number;
+}
+/**
+ * Unknown fields are omitted, never synthesized as zero/empty validators.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserEntry".
+ */
+export interface BrowserEntry {
+    /**
+     * Some only when native has retained a navigable child-directory binding. None is unresolved/non-navigable; it is not a zero or a parent epoch.
+     */
+    readonly directoryBindingEpoch?: number;
+    readonly displayId: BrowserDisplayId;
+    readonly etag?: string;
+    readonly facet: BrowserFacet;
+    readonly kind: BrowserEntryKind;
+    readonly modified?: BrowserModifiedTime;
+    readonly name: BrowserName;
+    readonly observationGeneration: number;
+    /**
+     * Native supplies an endpoint for ordered range selection. Absent on an unordered/unsupported source; the renderer never manufactures anchors.
+     */
+    readonly projectionAnchor?: BrowserProjectionAnchor;
+    readonly recognition: BrowserRecognition;
+    readonly size?: number;
+}
+/**
+ * Every event, including every snapshot segment, has this same envelope. Sequence is monotonic within the epoch, starts at 1, and never wraps. A reset starts a fresh epoch. No protocol checkpoints travel here.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserEvent".
+ */
+export interface BrowserEvent {
+    readonly body: BrowserEventBody;
+    readonly epoch: number;
+    readonly lease: BrowserLeaseId;
+    readonly sequence: number;
+}
+export interface BrowserFormatCandidate {
+    /**
+     * Recognition is a hint. This separate state never grants source access.
+     */
+    readonly callability: BrowserQualificationState;
+    readonly formatId: string;
+}
+export interface BrowserFreshness {
+    readonly calibrationMode: BrowserCalibrationMode;
+    readonly lastCalibration?: BrowserCalibration;
+    readonly leaseAcquisition: BrowserLeaseAcquisition;
+    readonly state: BrowserFreshnessState;
+}
+export interface BrowserIssue {
+    readonly code: BrowserErrorCode;
+    /**
+     * Sanitized explanation; never a raw provider error, path or credential.
+     */
+    readonly message: string;
+    readonly recovery: BrowserRecovery;
+}
+export interface BrowserKeyBoundary {
+    /**
+     * Coverage of an object must not imply coverage of its same-name prefix.
+     */
+    readonly facet: BrowserFacet;
+    readonly name: BrowserName;
+}
 /**
  * One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, its recorded Runs.
  *
@@ -2003,6 +2410,169 @@ export interface BrowserMockDocumentIndexV1 {
     readonly rows: readonly RecordedRows[];
     readonly schemaVersion: "prisena-browser-mock-documents-v1";
     readonly source: string;
+}
+export interface BrowserModifiedTime {
+    readonly nanoseconds: number;
+    readonly precision: BrowserTimePrecision;
+    readonly unixSeconds: number;
+}
+export interface BrowserName {
+    readonly display: string;
+    /**
+     * Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.
+     */
+    readonly rawHex: string;
+}
+export interface BrowserNavigation {
+    readonly anchor?: BrowserProjectionAnchor;
+    readonly capabilityEpoch: number;
+    readonly comparator: BrowserComparator;
+    readonly mode: BrowserProjectionMode;
+    readonly next?: BrowserViewCursor;
+    readonly qualification: BrowserQualification;
+    readonly relocation: BrowserRelocation;
+}
+export interface BrowserObserveRequest {
+    readonly activation: BrowserActivationIntent;
+    readonly directory: BrowserDirectoryRef;
+    readonly existing?: BrowserViewRef;
+    readonly freshness: BrowserFreshnessDemand;
+    readonly interest: BrowserInterest;
+    /**
+     * Empty for a new observation. For an update, IDs and anchors resolve only within existing's current view; range.viewEpoch must match it.
+     */
+    readonly pins: BrowserPins;
+    readonly query: BrowserQuery;
+    readonly requestSequence: number;
+    readonly root: BrowserRootId;
+    readonly windowRows: number;
+}
+/**
+ * `order` is the COMPLETE bounded target window order after removals/upserts, not an append-only history. IDs are unique and exactly match retained rows. `base_sequence` is the precise last-applied event (including Status).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserPatch".
+ */
+export interface BrowserPatch {
+    readonly baseSequence: number;
+    /**
+     * @maxItems 20000
+     */
+    readonly order: readonly BrowserDisplayId[];
+    /**
+     * @maxItems 500
+     */
+    readonly removals: readonly BrowserRemoval[];
+    readonly status: BrowserViewStatus;
+    /**
+     * @maxItems 500
+     */
+    readonly upserts: readonly BrowserEntry[];
+}
+/**
+ * Range selection does not pin every covered row. Pins must be resident or already retained, and additions fail explicitly at the configured limit.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserPins".
+ */
+export interface BrowserPins {
+    /**
+     * @maxItems 500
+     */
+    readonly expanded: readonly BrowserDisplayId[];
+    readonly focus?: BrowserDisplayId;
+    readonly range?: BrowserRangeSelection;
+    /**
+     * @maxItems 500
+     */
+    readonly selected: readonly BrowserDisplayId[];
+}
+/**
+ * Four independent observations; one success cannot fill the other axes.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserQualification".
+ */
+export interface BrowserQualification {
+    readonly application: BrowserQualificationState;
+    readonly client: BrowserQualificationState;
+    readonly configuration: BrowserQualificationState;
+    readonly server: BrowserQualificationState;
+}
+export interface BrowserQuery {
+    /**
+     * A projection filter, never a provider query or a locator.
+     */
+    readonly nameFilter?: string;
+    readonly sort: BrowserSort;
+}
+export interface BrowserReleaseRequest {
+    readonly requestSequence: number;
+    readonly view: BrowserViewRef;
+}
+export interface BrowserRemoval {
+    readonly displayId: BrowserDisplayId;
+    readonly reason: BrowserRemovalReason;
+}
+export interface BrowserResetRequest {
+    /**
+     * Zero means no view has yet been applied; all other sequences start at one.
+     */
+    readonly lastAppliedSequence: number;
+    readonly reason: BrowserResetReason;
+    readonly requestSequence: number;
+    /**
+     * Echo a native ResetRequired latch when one was delivered; a gap can also initiate reset. Reset replaces a window, not the EnumerationPass.
+     */
+    readonly resetId?: BrowserResetId;
+    readonly view: BrowserViewRef;
+}
+export interface BrowserResetRequired {
+    readonly reason: BrowserResetReason;
+    readonly resetId: BrowserResetId;
+}
+export interface BrowserSnapshotWindow {
+    /**
+     * @maxItems 500
+     */
+    readonly entries: readonly BrowserEntry[];
+    readonly status: BrowserViewStatus;
+}
+/**
+ * A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserStatus".
+ */
+export interface BrowserStatus {
+    readonly committedView?: BrowserViewVersion;
+    readonly state: BrowserViewStatus;
+}
+/**
+ * Only the exact retained window of this lease may interpret these values.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserViewRef".
+ */
+export interface BrowserViewRef {
+    readonly epoch: number;
+    readonly lease: BrowserLeaseId;
+}
+export interface BrowserViewStatus {
+    readonly coverage: BrowserCoverage;
+    readonly freshness: BrowserFreshness;
+    readonly navigation: BrowserNavigation;
+    readonly root: BrowserRootState;
+}
+/**
+ * Identity of committed projection content, distinct from the event stream's last sequence (which also includes Status and uncommitted snapshot chunks).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "BrowserViewVersion".
+ */
+export interface BrowserViewVersion {
+    readonly epoch: number;
+    readonly sequence: number;
 }
 export interface BucketCandidate {
     readonly name: string;

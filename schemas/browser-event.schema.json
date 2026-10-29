@@ -1,0 +1,1699 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserCalibration": {
+      "additionalProperties": false,
+      "properties": {
+        "finishedAtUnixMs": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/definitions/BrowserCoverageScope"
+        },
+        "startedAtUnixMs": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "finishedAtUnixMs",
+        "scope",
+        "startedAtUnixMs"
+      ],
+      "type": "object"
+    },
+    "BrowserCalibrationMode": {
+      "oneOf": [
+        {
+          "description": "HDFS stays here until WP-H2 passes native acceptance and owner values exist for the per-Binding KDC budget and calibration cadence.",
+          "enum": [
+            "explicitAndManualOnly"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "D3's selected HDFS behavior, gated by those implementation/acceptance steps.",
+          "enum": [
+            "budgetedWhileActivated"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserComparator": {
+      "enum": [
+        "javaSignedBytes",
+        "utf8UnsignedBytes",
+        "noGlobalOrder"
+      ],
+      "type": "string"
+    },
+    "BrowserCompletenessBasis": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "qualified"
+              ],
+              "type": "string"
+            },
+            "profile": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/definitions/BrowserCoverageScope"
+            }
+          },
+          "required": [
+            "kind",
+            "profile",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "serverReported"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "knownTruncated"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "clientSkippedEntries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observedEntries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "progress": {
+          "$ref": "#/definitions/BrowserProgress"
+        },
+        "scope": {
+          "$ref": "#/definitions/BrowserCoverageScope"
+        },
+        "serverSkippedEntries": {
+          "description": "None means the peer did not disclose a count, not that it skipped zero.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "traversal": {
+          "$ref": "#/definitions/BrowserTraversal"
+        },
+        "unrepresentableEntries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clientSkippedEntries",
+        "observedEntries",
+        "progress",
+        "scope",
+        "traversal",
+        "unrepresentableEntries"
+      ],
+      "type": "object"
+    },
+    "BrowserCoverageScope": {
+      "description": "Coverage is relative to the lease's frozen directory/query. A key range is evidence in source order, not a UI sort or an arbitrary new path.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "retainedWindow"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "queriedDirectory"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "$ref": "#/definitions/BrowserKeyBoundary"
+            },
+            "comparator": {
+              "$ref": "#/definitions/BrowserComparator"
+            },
+            "kind": {
+              "enum": [
+                "keyRange"
+              ],
+              "type": "string"
+            },
+            "through": {
+              "$ref": "#/definitions/BrowserKeyBoundary"
+            }
+          },
+          "required": [
+            "comparator",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserDisplayId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserEntry": {
+      "additionalProperties": false,
+      "description": "Unknown fields are omitted, never synthesized as zero/empty validators.",
+      "properties": {
+        "directoryBindingEpoch": {
+          "description": "Some only when native has retained a navigable child-directory binding. None is unresolved/non-navigable; it is not a zero or a parent epoch.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "displayId": {
+          "$ref": "#/definitions/BrowserDisplayId"
+        },
+        "etag": {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "facet": {
+          "$ref": "#/definitions/BrowserFacet"
+        },
+        "kind": {
+          "$ref": "#/definitions/BrowserEntryKind"
+        },
+        "modified": {
+          "$ref": "#/definitions/BrowserModifiedTime"
+        },
+        "name": {
+          "$ref": "#/definitions/BrowserName"
+        },
+        "observationGeneration": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "projectionAnchor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BrowserProjectionAnchor"
+            }
+          ],
+          "description": "Native supplies an endpoint for ordered range selection. Absent on an unordered/unsupported source; the renderer never manufactures anchors."
+        },
+        "recognition": {
+          "$ref": "#/definitions/BrowserRecognition"
+        },
+        "size": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "displayId",
+        "facet",
+        "kind",
+        "name",
+        "observationGeneration",
+        "recognition"
+      ],
+      "type": "object"
+    },
+    "BrowserEntryKind": {
+      "enum": [
+        "unknown",
+        "file",
+        "directory",
+        "prefix",
+        "symlink",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "BrowserErrorCode": {
+      "oneOf": [
+        {
+          "description": "New credential acquisition is unavailable/locked; await availability.",
+          "enum": [
+            "credentialUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authentication rejected (including KDC preauth/key version/principal); pause authentication, with no automatic retry.",
+          "enum": [
+            "unauthorized"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Original Binding explicitly revoked; await authorized user activation.",
+          "enum": [
+            "revoked"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Generation expired; await a separately authorized fresh operation.",
+          "enum": [
+            "expired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Authenticated scope access denied; only budgeted permission rechecks.",
+          "enum": [
+            "permissionDenied"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Connection, individual request or KDC exchange timeout/unavailability; bounded backoff subject to the operation wall deadline and source policy.",
+          "enum": [
+            "endpointUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Peer throttling; bounded backoff within the original operation budget.",
+          "enum": [
+            "throttled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "ONLY the finite operation's wall deadline exhausted; explicit retry as a new operation. WP5/WP7 must remap the old remote_discovery.rs encoding: an individual request/KDC timeout is EndpointUnavailable, not this code.",
+          "enum": [
+            "operationExpired"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Host key/certificate/trust changed or rejected; await explicit repair.",
+          "enum": [
+            "trustChanged"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Malformed/incoherent protocol; explicit retry, never a network loop.",
+          "enum": [
+            "protocol"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Finite capacity/work bound reached; await capacity or scope change.",
+          "enum": [
+            "limit"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Path/profile cannot be safely represented or admitted; terminal refusal.",
+          "enum": [
+            "unsupportedPath"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Confirmed absence at the observed scope; terminal for this operation.",
+          "enum": [
+            "notFound"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Explicit stop/owner release; terminal, with actual cleanup still owed.",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Native enumeration continuation invalid; rebuild under source policy.",
+          "enum": [
+            "continuationInvalid"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Hint/checkpoint continuity lost; rebuild the affected observation.",
+          "enum": [
+            "feedGap"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ambiguous peer refusal, not proven absence; budgeted recheck only.",
+          "enum": [
+            "unknownCause"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserEventBody": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "snapshot"
+              ],
+              "type": "string"
+            },
+            "snapshot": {
+              "$ref": "#/definitions/BrowserSnapshot"
+            }
+          },
+          "required": [
+            "kind",
+            "snapshot"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "patch"
+              ],
+              "type": "string"
+            },
+            "patch": {
+              "$ref": "#/definitions/BrowserPatch"
+            }
+          },
+          "required": [
+            "kind",
+            "patch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "status"
+              ],
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/definitions/BrowserStatus"
+            }
+          },
+          "required": [
+            "kind",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "resetRequired"
+              ],
+              "type": "string"
+            },
+            "reset": {
+              "$ref": "#/definitions/BrowserResetRequired"
+            }
+          },
+          "required": [
+            "kind",
+            "reset"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserFacet": {
+      "oneOf": [
+        {
+          "enum": [
+            "object",
+            "prefix"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A filesystem name position; Unknown → File never changes this facet.",
+          "enum": [
+            "name"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserFormatCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "callability": {
+          "$ref": "#/definitions/BrowserQualificationState",
+          "description": "Recognition is a hint. This separate state never grants source access."
+        },
+        "formatId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "callability",
+        "formatId"
+      ],
+      "type": "object"
+    },
+    "BrowserFreshness": {
+      "additionalProperties": false,
+      "properties": {
+        "calibrationMode": {
+          "$ref": "#/definitions/BrowserCalibrationMode"
+        },
+        "lastCalibration": {
+          "$ref": "#/definitions/BrowserCalibration"
+        },
+        "leaseAcquisition": {
+          "$ref": "#/definitions/BrowserLeaseAcquisition"
+        },
+        "state": {
+          "$ref": "#/definitions/BrowserFreshnessState"
+        }
+      },
+      "required": [
+        "calibrationMode",
+        "leaseAcquisition",
+        "state"
+      ],
+      "type": "object"
+    },
+    "BrowserFreshnessState": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unobserved"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "observed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "catchingUp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "stale"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "paused"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/BrowserErrorCode"
+        },
+        "message": {
+          "description": "Sanitized explanation; never a raw provider error, path or credential.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "recovery": {
+          "$ref": "#/definitions/BrowserRecovery"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "recovery"
+      ],
+      "type": "object"
+    },
+    "BrowserKeyBoundary": {
+      "additionalProperties": false,
+      "properties": {
+        "facet": {
+          "$ref": "#/definitions/BrowserFacet",
+          "description": "Coverage of an object must not imply coverage of its same-name prefix."
+        },
+        "name": {
+          "$ref": "#/definitions/BrowserName"
+        }
+      },
+      "required": [
+        "facet",
+        "name"
+      ],
+      "type": "object"
+    },
+    "BrowserLeaseAcquisition": {
+      "oneOf": [
+        {
+          "enum": [
+            "noCredential"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Transitional S3 behavior until WP9 enables D2; Status discloses it.",
+          "enum": [
+            "mountedRootGeneration"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "D2 selects fresh acquisition for each finite S3 operation; HDFS also requires fresh original-Binding NN credentials for every Slice.",
+          "enum": [
+            "freshPerOperation"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserLimitReason": {
+      "enum": [
+        "entries",
+        "bytes",
+        "deadline",
+        "requests",
+        "residentCapacity",
+        "pinCapacity",
+        "directoryCapacity",
+        "protocolInput",
+        "unrepresentableEntries",
+        "serverTruncation",
+        "continuationLost",
+        "backpressure",
+        "authorization",
+        "resourceCapacity",
+        "quarantineCapacity",
+        "repeatedNoProgress",
+        "cancelled",
+        "sourceFailure"
+      ],
+      "type": "string"
+    },
+    "BrowserModifiedTime": {
+      "additionalProperties": false,
+      "properties": {
+        "nanoseconds": {
+          "format": "uint32",
+          "maximum": 999999999,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "precision": {
+          "$ref": "#/definitions/BrowserTimePrecision"
+        },
+        "unixSeconds": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "nanoseconds",
+        "precision",
+        "unixSeconds"
+      ],
+      "type": "object"
+    },
+    "BrowserName": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "rawHex": {
+          "description": "Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.",
+          "maxLength": 8192,
+          "minLength": 2,
+          "pattern": "^(?:[0-9a-f]{2})+$(?![\\s\\S])",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display",
+        "rawHex"
+      ],
+      "type": "object"
+    },
+    "BrowserNavigation": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/definitions/BrowserProjectionAnchor"
+        },
+        "capabilityEpoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "comparator": {
+          "$ref": "#/definitions/BrowserComparator"
+        },
+        "mode": {
+          "$ref": "#/definitions/BrowserProjectionMode"
+        },
+        "next": {
+          "$ref": "#/definitions/BrowserViewCursor"
+        },
+        "qualification": {
+          "$ref": "#/definitions/BrowserQualification"
+        },
+        "relocation": {
+          "$ref": "#/definitions/BrowserRelocation"
+        }
+      },
+      "required": [
+        "capabilityEpoch",
+        "comparator",
+        "mode",
+        "qualification",
+        "relocation"
+      ],
+      "type": "object"
+    },
+    "BrowserPatch": {
+      "additionalProperties": false,
+      "description": "`order` is the COMPLETE bounded target window order after removals/upserts, not an append-only history. IDs are unique and exactly match retained rows. `base_sequence` is the precise last-applied event (including Status).",
+      "properties": {
+        "baseSequence": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "items": {
+            "$ref": "#/definitions/BrowserDisplayId"
+          },
+          "maxItems": 20000,
+          "type": "array"
+        },
+        "removals": {
+          "items": {
+            "$ref": "#/definitions/BrowserRemoval"
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/definitions/BrowserViewStatus"
+        },
+        "upserts": {
+          "items": {
+            "$ref": "#/definitions/BrowserEntry"
+          },
+          "maxItems": 500,
+          "type": "array"
+        }
+      },
+      "required": [
+        "baseSequence",
+        "order",
+        "removals",
+        "status",
+        "upserts"
+      ],
+      "type": "object"
+    },
+    "BrowserProgress": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "available"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "capabilityEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "coverageLimited"
+              ],
+              "type": "string"
+            },
+            "policyEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            }
+          },
+          "required": [
+            "capabilityEpoch",
+            "kind",
+            "policyEpoch",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "progressLimited"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            },
+            "restartRequired": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "restartRequired"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserProjectionAnchor": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserProjectionMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "residentWindow"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shape reserved only; D9 must separately adopt an index implementation.",
+          "enum": [
+            "quotaIndex"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserQualification": {
+      "additionalProperties": false,
+      "description": "Four independent observations; one success cannot fill the other axes.",
+      "properties": {
+        "application": {
+          "$ref": "#/definitions/BrowserQualificationState"
+        },
+        "client": {
+          "$ref": "#/definitions/BrowserQualificationState"
+        },
+        "configuration": {
+          "$ref": "#/definitions/BrowserQualificationState"
+        },
+        "server": {
+          "$ref": "#/definitions/BrowserQualificationState"
+        }
+      },
+      "required": [
+        "application",
+        "client",
+        "configuration",
+        "server"
+      ],
+      "type": "object"
+    },
+    "BrowserQualificationState": {
+      "enum": [
+        "supported",
+        "unknown",
+        "unsupported",
+        "notQualified",
+        "disallowed"
+      ],
+      "type": "string"
+    },
+    "BrowserRebindingPhase": {
+      "enum": [
+        "awaitingActivation",
+        "authorizing",
+        "drainingPrevious"
+      ],
+      "type": "string"
+    },
+    "BrowserRecognition": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "checking"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "notTarget"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidates": {
+              "items": {
+                "$ref": "#/definitions/BrowserFormatCandidate"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "candidates"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidates",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserRecovery": {
+      "enum": [
+        "boundedBackoff",
+        "awaitCredentialAvailability",
+        "authenticationPaused",
+        "awaitUserActivation",
+        "awaitTrustRepair",
+        "budgetedPermissionRecheck",
+        "rebuildPass",
+        "awaitCapacityOrScopeChange",
+        "explicitRetry",
+        "terminal"
+      ],
+      "type": "string"
+    },
+    "BrowserRelocation": {
+      "enum": [
+        "retainedOnly",
+        "sourceKeySeek",
+        "restartTraversal",
+        "indexedWindow",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "BrowserRemoval": {
+      "additionalProperties": false,
+      "properties": {
+        "displayId": {
+          "$ref": "#/definitions/BrowserDisplayId"
+        },
+        "reason": {
+          "$ref": "#/definitions/BrowserRemovalReason"
+        }
+      },
+      "required": [
+        "displayId",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "BrowserRemovalReason": {
+      "enum": [
+        "absentInAuthorizedView",
+        "notObservedInQualifiedRange",
+        "serverReportedWithdrawal",
+        "filtered",
+        "windowEvicted",
+        "directoryRebound"
+      ],
+      "type": "string"
+    },
+    "BrowserResetId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserResetReason": {
+      "enum": [
+        "sequenceGap",
+        "snapshotAborted",
+        "slowConsumer",
+        "deliveryReconnect",
+        "invalidProjection"
+      ],
+      "type": "string"
+    },
+    "BrowserResetRequired": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "$ref": "#/definitions/BrowserResetReason"
+        },
+        "resetId": {
+          "$ref": "#/definitions/BrowserResetId"
+        }
+      },
+      "required": [
+        "reason",
+        "resetId"
+      ],
+      "type": "object"
+    },
+    "BrowserRootState": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "notActivated"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "activating"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "rebinding"
+              ],
+              "type": "string"
+            },
+            "phase": {
+              "$ref": "#/definitions/BrowserRebindingPhase"
+            }
+          },
+          "required": [
+            "kind",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "issue": {
+              "$ref": "#/definitions/BrowserIssue"
+            },
+            "kind": {
+              "enum": [
+                "paused"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "stopping"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "released"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserSnapshot": {
+      "description": "Segmented snapshots are one transaction: ordered chunks, exact declared totals, one End. Until End validates, keep the old view marked stale.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "complete"
+              ],
+              "type": "string"
+            },
+            "window": {
+              "$ref": "#/definitions/BrowserSnapshotWindow"
+            }
+          },
+          "required": [
+            "kind",
+            "window"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "chunks": {
+              "format": "uint32",
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "begin"
+              ],
+              "type": "string"
+            },
+            "snapshotId": {
+              "$ref": "#/definitions/BrowserSnapshotId"
+            },
+            "status": {
+              "$ref": "#/definitions/BrowserViewStatus"
+            },
+            "totalEncodedBytes": {
+              "description": "Sum of UTF-8 encoded Chunk event envelopes, excluding Begin/End. The receiver checks the exact total alongside rows/chunk ordinals.",
+              "format": "uint64",
+              "maximum": 67108864,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "totalRows": {
+              "format": "uint32",
+              "maximum": 20000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "chunks",
+            "kind",
+            "snapshotId",
+            "status",
+            "totalEncodedBytes",
+            "totalRows"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "items": {
+                "$ref": "#/definitions/BrowserEntry"
+              },
+              "maxItems": 500,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "chunk"
+              ],
+              "type": "string"
+            },
+            "ordinal": {
+              "format": "uint32",
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "snapshotId": {
+              "$ref": "#/definitions/BrowserSnapshotId"
+            }
+          },
+          "required": [
+            "entries",
+            "kind",
+            "ordinal",
+            "snapshotId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "end"
+              ],
+              "type": "string"
+            },
+            "snapshotId": {
+              "$ref": "#/definitions/BrowserSnapshotId"
+            }
+          },
+          "required": [
+            "kind",
+            "snapshotId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "aborted"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserResetReason"
+            },
+            "snapshotId": {
+              "$ref": "#/definitions/BrowserSnapshotId"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "snapshotId"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserSnapshotId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserSnapshotWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/definitions/BrowserEntry"
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/definitions/BrowserViewStatus"
+        }
+      },
+      "required": [
+        "entries",
+        "status"
+      ],
+      "type": "object"
+    },
+    "BrowserStatus": {
+      "additionalProperties": false,
+      "description": "A standalone Status describes exactly the committed content named here. During a segmented snapshot it may update only the old retained view, even if a reset has begun a new event epoch. It cannot mutate staged snapshot status. None is allowed only before any view has committed. End atomically replaces content and status; later Status must name End (or a later Patch) and have a later event sequence. A delayed old-view Status is refused.",
+      "properties": {
+        "committedView": {
+          "$ref": "#/definitions/BrowserViewVersion"
+        },
+        "state": {
+          "$ref": "#/definitions/BrowserViewStatus"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "BrowserTimePrecision": {
+      "enum": [
+        "nanoseconds",
+        "milliseconds",
+        "seconds",
+        "minutes",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "BrowserTraversal": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "notStarted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ordinary incremental progress; the Pass is still running, not limited.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "inProgress"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "partial"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            },
+            "restartRequired": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "restartRequired"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "truncated"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Completion describes a segmented traversal, never an atomic snapshot.",
+          "properties": {
+            "basis": {
+              "$ref": "#/definitions/BrowserCompletenessBasis"
+            },
+            "kind": {
+              "enum": [
+                "completedTraversal"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "basis",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserViewCursor": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserViewStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "$ref": "#/definitions/BrowserCoverage"
+        },
+        "freshness": {
+          "$ref": "#/definitions/BrowserFreshness"
+        },
+        "navigation": {
+          "$ref": "#/definitions/BrowserNavigation"
+        },
+        "root": {
+          "$ref": "#/definitions/BrowserRootState"
+        }
+      },
+      "required": [
+        "coverage",
+        "freshness",
+        "navigation",
+        "root"
+      ],
+      "type": "object"
+    },
+    "BrowserViewVersion": {
+      "additionalProperties": false,
+      "description": "Identity of committed projection content, distinct from the event stream's last sequence (which also includes Status and uncommitted snapshot chunks).",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "epoch",
+        "sequence"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Every event, including every snapshot segment, has this same envelope. Sequence is monotonic within the epoch, starts at 1, and never wraps. A reset starts a fresh epoch. No protocol checkpoints travel here.",
+  "properties": {
+    "body": {
+      "$ref": "#/definitions/BrowserEventBody"
+    },
+    "epoch": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "lease": {
+      "$ref": "#/definitions/BrowserLeaseId"
+    },
+    "sequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "body",
+    "epoch",
+    "lease",
+    "sequence"
+  ],
+  "title": "BrowserEvent",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

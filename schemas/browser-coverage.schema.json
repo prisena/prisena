@@ -1,0 +1,446 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserComparator": {
+      "enum": [
+        "javaSignedBytes",
+        "utf8UnsignedBytes",
+        "noGlobalOrder"
+      ],
+      "type": "string"
+    },
+    "BrowserCompletenessBasis": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "qualified"
+              ],
+              "type": "string"
+            },
+            "profile": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/definitions/BrowserCoverageScope"
+            }
+          },
+          "required": [
+            "kind",
+            "profile",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "serverReported"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "knownTruncated"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserCoverageScope": {
+      "description": "Coverage is relative to the lease's frozen directory/query. A key range is evidence in source order, not a UI sort or an arbitrary new path.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "retainedWindow"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "queriedDirectory"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "$ref": "#/definitions/BrowserKeyBoundary"
+            },
+            "comparator": {
+              "$ref": "#/definitions/BrowserComparator"
+            },
+            "kind": {
+              "enum": [
+                "keyRange"
+              ],
+              "type": "string"
+            },
+            "through": {
+              "$ref": "#/definitions/BrowserKeyBoundary"
+            }
+          },
+          "required": [
+            "comparator",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserFacet": {
+      "oneOf": [
+        {
+          "enum": [
+            "object",
+            "prefix"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A filesystem name position; Unknown → File never changes this facet.",
+          "enum": [
+            "name"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserKeyBoundary": {
+      "additionalProperties": false,
+      "properties": {
+        "facet": {
+          "$ref": "#/definitions/BrowserFacet",
+          "description": "Coverage of an object must not imply coverage of its same-name prefix."
+        },
+        "name": {
+          "$ref": "#/definitions/BrowserName"
+        }
+      },
+      "required": [
+        "facet",
+        "name"
+      ],
+      "type": "object"
+    },
+    "BrowserLimitReason": {
+      "enum": [
+        "entries",
+        "bytes",
+        "deadline",
+        "requests",
+        "residentCapacity",
+        "pinCapacity",
+        "directoryCapacity",
+        "protocolInput",
+        "unrepresentableEntries",
+        "serverTruncation",
+        "continuationLost",
+        "backpressure",
+        "authorization",
+        "resourceCapacity",
+        "quarantineCapacity",
+        "repeatedNoProgress",
+        "cancelled",
+        "sourceFailure"
+      ],
+      "type": "string"
+    },
+    "BrowserName": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "rawHex": {
+          "description": "Lowercase continuous hex of the complete raw name, including invalid UTF-8. Never a truncated/normalized lookup key or an authority token.",
+          "maxLength": 8192,
+          "minLength": 2,
+          "pattern": "^(?:[0-9a-f]{2})+$(?![\\s\\S])",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display",
+        "rawHex"
+      ],
+      "type": "object"
+    },
+    "BrowserProgress": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "available"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "capabilityEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "coverageLimited"
+              ],
+              "type": "string"
+            },
+            "policyEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            }
+          },
+          "required": [
+            "capabilityEpoch",
+            "kind",
+            "policyEpoch",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "progressLimited"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            },
+            "restartRequired": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "restartRequired"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserTraversal": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "notStarted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ordinary incremental progress; the Pass is still running, not limited.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "inProgress"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "partial"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            },
+            "restartRequired": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "restartRequired"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "truncated"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/definitions/BrowserLimitReason"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Completion describes a segmented traversal, never an atomic snapshot.",
+          "properties": {
+            "basis": {
+              "$ref": "#/definitions/BrowserCompletenessBasis"
+            },
+            "kind": {
+              "enum": [
+                "completedTraversal"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "basis",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "properties": {
+    "clientSkippedEntries": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "observedEntries": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "progress": {
+      "$ref": "#/definitions/BrowserProgress"
+    },
+    "scope": {
+      "$ref": "#/definitions/BrowserCoverageScope"
+    },
+    "serverSkippedEntries": {
+      "description": "None means the peer did not disclose a count, not that it skipped zero.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "traversal": {
+      "$ref": "#/definitions/BrowserTraversal"
+    },
+    "unrepresentableEntries": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "clientSkippedEntries",
+    "observedEntries",
+    "progress",
+    "scope",
+    "traversal",
+    "unrepresentableEntries"
+  ],
+  "title": "BrowserCoverage",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

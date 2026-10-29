@@ -1301,6 +1301,88 @@ engine summary or a real observation, beside each operator's share of the
 summed summaries and a cell's shade against its strip's highest (#655 Q1,
 Q2).
 
+## Storage Browser
+
+WP0 freezes definitions under `prisena-core/src/workspace_browser/{contract,wire}.rs`
+and their schema roots for downstream development; modifications after merge
+require a CR. Module lists in `workspace_browser/mod.rs` and `driver/mod.rs`
+are outside that freeze; each source WP adds its declaration. [ADR-0235](decisions/0235-freeze-storage-browser-observation-contract.md)
+is accepted (owner D1, 2026-10-29), and the
+[complete design](research/storage-browser-complete-design-20261029.md) owns
+the planned behavior. Only types, traits and pure validation rules exist here;
+the application still uses `workspace_root.rs`'s existing `RootSource` path.
+
+### Local
+
+Current `RootSource::Local` retains a bounded directory iterator. The frozen
+Driver contract represents observation-owned forward streams, raw name/facet
+identity, per-directory/volume capabilities, bounded exact-name probe batches
+and a stop/flush hint-source seam; RootHandle and D5's hand-written FSEvents FFI
+await WP4, integration WP7 and automatic calibration WP8/measured D8 values.
+The hint contract admits one bounded Root/subtree stream per owner binding;
+the core maps raw path components to the deepest currently observed directory
+(and, when the path is itself an observed directory, also its containing
+listing), with bounded Root-dirty coalescing for gaps/capacity failures. This grants no
+coverage, recursive source access or persistence.
+
+### S3
+
+Current `RootSource::Remote` retains `S3DiscoveryClient` and the mounted-root
+AccessLease. The frozen contract represents native token/StartAfter, object
+and prefix facets, and source-specific completion; WP5 implements the Driver,
+WP7 integrates it and WP9 enables windowed refresh with D2's per-operation
+lease acquisition once D8 values exist.
+
+### HDFS
+
+The current RootSource has no HDFS browsing path; settings and source foundations
+do not enable it. The frozen contract preserves signed-byte order and original
+HDFS ceilings: one directory per Slice, no caller marker or cross-Slice cursor,
+and a new traversal on the next Slice; interval re-listing needs qualification
+and an owner-approved native cursor form. The leaf's existing location-free
+getFileInfo kind check still awaits Host admission; WP-H1 implements the Driver and WP-H2
+integrates it. D3 selects budgeted discovery while activated, but until WP-H2
+passes native acceptance HDFS calibration stays explicit and manual.
+
+### SFTP
+
+The current RootSource has no SFTP path. The frozen contract represents owned
+connection handles, PathResolvable probes, ServerReported end and separate
+stop/drain ownership; implementation awaits WP10a/D6 and integration WP10b.
+
+### FTP
+
+The current RootSource has no FTP/FTPS path. The frozen contract distinguishes
+data/control/TLS completion, known truncation and ambiguous probes;
+implementation awaits WP11a/D7 and integration WP11b, without read authority.
+
+### IPC
+
+The current RootSource commands still return pages and recognition batches.
+WP0 defines generated observe/advance/release/ack/reset requests, typed receipts
+and lease/epoch/sequence events; WP6 implements projection, WP7 native owner and
+document-generation fencing. Wire ceilings are encoding envelopes documented in
+ADR-0235, not D8 policy defaults; segmented snapshots/ACK/reset have no runtime
+implementation yet. Native input-root validators enforce bytes/counts/safe
+integers; generated validators cover output roots. Status names its committed
+view version, so a segmented snapshot retains old-view status until End, after
+which old-view Status is refused. Rebinding(AwaitingActivation) is D4's rule.
+Event epochs start at one. SequenceExhausted receipts omit the numeric echo
+and use the invoking command's local correlation; ordinary receipts are tagged
+Sequenced and retain a safe integer echo.
+
+### Scheduler
+
+The current RootSource owns direct finite operations, with no Storage Browser
+calibration scheduler. WP2 will implement stopped authorization preparation,
+original-account reservations transferred with native Grants into finite Slices,
+registered one-use tickets, fairness, independent watermarks and paid quarantine; BrowserPolicy sections
+remain explicitly PendingD8, and HDFS consumes its original aggregate subaccount.
+Driver prepare/begin use shared receivers on `Arc<D>`; a pending reservation
+must not force a write lock before another operation begins. Preparation and
+watch-startup failures retain original operation/Binding costs and any paid
+owner for endpoint quarantine, including rejection after preparation succeeds.
+
 ## Workspace, Session and Run lifetime
 
 Quick Look's transient reading is a display-only native child panel on macOS,

@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "BrowserDisplayId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserViewRef": {
+      "additionalProperties": false,
+      "description": "Only the exact retained window of this lease may interpret these values.",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "lease": {
+          "$ref": "#/definitions/BrowserLeaseId"
+        }
+      },
+      "required": [
+        "epoch",
+        "lease"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Consumed by the separate source-admission path in WP7/WP-H3. This is an intention, never a grant. SameObservedObject must refuse unprovable ABA.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "displayId": {
+          "$ref": "#/definitions/BrowserDisplayId"
+        },
+        "kind": {
+          "enum": [
+            "currentNameBinding"
+          ],
+          "type": "string"
+        },
+        "view": {
+          "$ref": "#/definitions/BrowserViewRef"
+        }
+      },
+      "required": [
+        "displayId",
+        "kind",
+        "view"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "displayId": {
+          "$ref": "#/definitions/BrowserDisplayId"
+        },
+        "kind": {
+          "enum": [
+            "sameObservedObject"
+          ],
+          "type": "string"
+        },
+        "observationGeneration": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "view": {
+          "$ref": "#/definitions/BrowserViewRef"
+        }
+      },
+      "required": [
+        "displayId",
+        "kind",
+        "observationGeneration",
+        "view"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "BrowserOpenSelection",
+  "x-prisena-direction": "input"
+}

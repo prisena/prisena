@@ -1,0 +1,115 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "BrowserAdvanceIntent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cursor": {
+              "$ref": "#/definitions/BrowserViewCursor"
+            },
+            "kind": {
+              "enum": [
+                "next"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cursor",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "anchor": {
+              "$ref": "#/definitions/BrowserProjectionAnchor"
+            },
+            "kind": {
+              "enum": [
+                "atAnchor"
+              ],
+              "type": "string"
+            },
+            "viewEpoch": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "anchor",
+            "kind",
+            "viewEpoch"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BrowserLeaseId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserProjectionAnchor": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserViewCursor": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$(?![\\s\\S])",
+      "type": "string"
+    },
+    "BrowserViewRef": {
+      "additionalProperties": false,
+      "description": "Only the exact retained window of this lease may interpret these values.",
+      "properties": {
+        "epoch": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "lease": {
+          "$ref": "#/definitions/BrowserLeaseId"
+        }
+      },
+      "required": [
+        "epoch",
+        "lease"
+      ],
+      "type": "object"
+    }
+  },
+  "properties": {
+    "intent": {
+      "$ref": "#/definitions/BrowserAdvanceIntent"
+    },
+    "requestSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "view": {
+      "$ref": "#/definitions/BrowserViewRef"
+    }
+  },
+  "required": [
+    "intent",
+    "requestSequence",
+    "view"
+  ],
+  "title": "BrowserAdvanceRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}
