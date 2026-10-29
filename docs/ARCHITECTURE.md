@@ -1748,18 +1748,30 @@ records, Browser wiring and native acceptance are WP11b.
 
 ### IPC
 
-The current RootSource commands still return pages and recognition batches.
-WP0 defines generated observe/advance/release/ack/reset requests, typed receipts
-and lease/epoch/sequence events; WP6 implements projection, WP7 native owner and
-document-generation fencing. Wire ceilings are encoding envelopes documented in
-ADR-0235, not D8 policy defaults; segmented snapshots/ACK/reset have no runtime
-implementation yet. Native input-root validators enforce bytes/counts/safe
-integers; generated validators cover output roots. Status names its committed
-view version, so a segmented snapshot retains old-view status until End, after
-which old-view Status is refused. Rebinding(AwaitingActivation) is D4's rule.
-Event epochs start at one. SequenceExhausted receipts omit the numeric echo
-and use the invoking command's local correlation; ordinary receipts are tagged
-Sequenced and retain a safe integer echo.
+The application still uses RootSource commands. WP2 now implements the unwired
+native observation core in `prisena-core/src/workspace_browser/`; its
+[core guide](../crates/prisena-core/src/workspace_browser/README.md) describes
+WP1's injected-clock/fake-Driver API and WP7's integration seams. No Tauri
+command or new source-read authority is installed. WP0's frozen generated
+observe/advance/release/ack/reset inputs and events remain unchanged.
+
+Native supplies owner/document identity. A document epoch owns a bounded
+complete-payload receipt window and a constant-space request high-water mark;
+retired documents cannot replay or recreate leases. Query changes/reset advance
+the delivery epoch; independent leases and owners retain separate projections.
+Child bindings come from native source resolution, never a display-path join.
+D4 preserves NotActivated and Rebinding(AwaitingActivation) until a gesture.
+
+Delivery retains one outstanding transaction, an acknowledged baseline and a
+latest target. Slow updates coalesce against the actual ACK baseline, including
+ACKs arriving after a newer target; excessive differences latch one reserved
+ResetRequired. Segmented snapshots preflight totals, then emit Begin/ordered
+Chunks/End or Aborted. Partial snapshots cannot be acknowledged. Status names
+its committed content version; old-epoch ACKs cannot release new-epoch state.
+Snapshot/reset reservation failures preserve the old projection and report
+capacity. UI reset does not restart a valid EnumerationPass. Wire ceilings are
+encoding envelopes, not measured D8 defaults. Native input-root validators and
+generated output validators remain separate from these live authority checks.
 
 WP6 implements the WebView half, not yet wired to native:
 `src/workbench/workspaceBrowserReducer.ts` applies one lease's events,
@@ -1804,15 +1816,34 @@ it; WP7 supplies the Tauri port.
 
 ### Scheduler
 
-The current RootSource owns direct finite operations, with no Storage Browser
-calibration scheduler. WP2 will implement stopped authorization preparation,
-original-account reservations transferred with native Grants into finite Slices,
-registered one-use tickets, fairness, independent watermarks and paid quarantine; BrowserPolicy sections
-remain explicitly PendingD8, and HDFS consumes its original aggregate subaccount.
-Driver prepare/begin use shared receivers on `Arc<D>`; a pending reservation
-must not force a write lock before another operation begins. Preparation and
-watch-startup failures retain original operation/Binding costs and any paid
-owner for endpoint quarantine, including rejection after preparation succeeds.
+WP2 provides a process-shared pure budget scheduler, independent Window/Root
+operations, source-specific finite authority tickets and a single synchronous
+projection writer. Direct foreground, visible, expanded, calibration and
+recognition work have priority/age fairness, scoped concurrency/rate limits and
+reserved foreground-read capacity. There is no cross-owner network merging.
+All policy sections must be explicitly Decided; PendingD8 is not runnable.
+HDFS uses the existing ceilings and still requires its original aggregate
+subaccount and native qualification; the core grants no additional RPC scope.
+
+Projection reservations cover resident/pinned rows, bounded baselines/cursors,
+latest/acknowledged views, staged snapshots, serialization, controls and dirty/
+probe/negative queues. Full raw keys retain IDs only while resident or pinned;
+negative evidence uses intervals/generations, including a conservative floor
+when bounded negative history is retired. CoverageLimited survives ordinary
+timers; finite requalification/restart budgets prevent repeated prefix scans.
+Source receipt, native applied observation and delivery ACK advance separately.
+
+Driver prepare/next/finish run as owned tasks outside native commit locks. A
+StopHandle exists before prepare; pending futures are never aborted or dropped
+for cancellation. Vault Lock gates new acquisition, expiry gates new dispatch
+with frozen source completion deadlines, and revoke/owner release independently
+fence late projection commits. Cleanup has separate registered tickets. Tasks
+and returned resource owners retain original payment through actual join/live
+zero, including after a drain deadline; quarantine first pauses the affected
+Connection/endpoint. Resource-owner queries and final payment release run
+outside scheduler locks. These are fake-driven design proofs; application
+integration, production policy measurements and native acceptance remain WP7,
+D8 and the source-specific work packages.
 
 ## Workspace, Session and Run lifetime
 

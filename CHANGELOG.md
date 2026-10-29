@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the unwired Storage Browser observation core (WP2): bounded resident
+  identities/pins and evidence reconciliation, finite source-specific authority,
+  independent owner/document receipts and ACK/reset delivery, shared budget
+  scheduling and paid cancellation/quarantine. Add injected-clock/fake-Driver
+  unit coverage and a WP1 core API guide. No application command, dependency,
+  frozen wire contract or production policy default changes; native acceptance
+  and measured D8 values remain separate.
+
 - Offer an Explorer storage browser listing's earlier window whenever native
   sends an anchor, whatever its relocation: the anchor means the earlier rows
   are reachable now. Only an AtAnchor refused as evicted, on a source that

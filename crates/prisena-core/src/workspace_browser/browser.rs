@@ -1,0 +1,1561 @@
+//! Unwired native coordinator. All directory commits and commands require
+//! `&mut StorageBrowser`; asynchronous Drivers only send owned messages.
+use super::authority::{Authority, add_cost};
+use super::contract::*;
+use super::delivery::{Delivery, Receipts};
+use super::evidence::scope_contains;
+use super::policy::{
+    Clock, Policy, after, directory_epoch, encoded_size, failure, issue, limited, next_id, refusal,
+};
+use super::projection::{Applied, Projection, native_bytes};
+use super::reconcile::Reconcile;
+use super::scheduler::{Account, Reservation, Scheduler};
+use super::settle::{Launch, Message, Reaper, Running};
+use super::wire::*;
+use serde::Serialize;
+use std::sync::Arc;
+
+/// Native routing input, never a WebView DTO or a source-read grant.
+pub(crate) struct RootRegistration {
+    pub window: OwnerId,
+    pub root: BrowserRootId,
+    pub mount_epoch: MountAuthorityEpoch,
+    pub locator: Vec<u8>,
+    pub binding: Option<BindingRevision>,
+    pub acquisition: BrowserLeaseAcquisition,
+    pub calibration: BrowserCalibrationMode,
+    pub activated: bool,
+}
+struct Root {
+    registration: RootRegistration,
+    state: BrowserRootState,
+    _payment: Reservation,
+}
+struct Owner {
+    native: NativeOwner,
+    live: bool,
+    receipts: Receipts,
+    _payment: Reservation,
+}
+struct Pending<C> {
+    request: PreparationRequest,
+    work: NamespaceWork<C>,
+    previous_payment: Option<Reservation>,
+}
+struct Continuation<C> {
+    value: C,
+    _payment: Reservation,
+}
+struct Child {
+    display: BrowserDisplayId,
+    directory: DirectoryBinding,
+}
+struct Lease<D: NamespaceDriver> {
+    owner: NativeOwner,
+    root: BrowserRootId,
+    traits: SourceTraits,
+    query: BrowserQuery,
+    interest: BrowserInterest,
+    acquisition: BrowserLeaseAcquisition,
+    calibration: BrowserCalibrationMode,
+    rows: usize,
+    projection: Projection,
+    reconcile: Reconcile,
+    delivery: Delivery,
+    pending: Option<Pending<D::Continuation>>,
+    deferred: Option<(OperationPurpose, bool)>,
+    running: Option<Running<D>>,
+    continuation: Option<Continuation<D::Continuation>>,
+    cursor: Option<BrowserViewCursor>,
+    window_anchor: Option<BrowserDisplayId>,
+    children: Vec<Child>,
+    parent: Option<(BrowserLeaseId, BrowserDisplayId)>,
+    released: bool,
+    rebound: bool,
+    next_due: Tick,
+    pause: Option<BrowserFailure>,
+    _payment: Reservation,
+}
+
+/// Canonical native wrapper around frozen command roots; not exported as wire.
+#[derive(Serialize)]
+pub(crate) enum Command {
+    Observe(Box<BrowserObserveRequest>),
+    Advance(BrowserAdvanceRequest),
+    Release(BrowserReleaseRequest),
+    Ack(BrowserAckRequest),
+    Reset(BrowserResetRequest),
+}
+impl Command {
+    fn sequence(&self) -> u64 {
+        match self {
+            Self::Observe(r) => r.request_sequence,
+            Self::Advance(r) => r.request_sequence,
+            Self::Release(r) => r.request_sequence,
+            Self::Ack(r) => r.request_sequence,
+            Self::Reset(r) => r.request_sequence,
+        }
+    }
+    fn validate(&self) -> Result<(), BrowserCommandRefusal> {
+        match self {
+            Self::Observe(r) => r.validate(),
+            Self::Advance(r) => r.validate(),
+            Self::Release(r) => r.validate(),
+            Self::Ack(r) => r.validate(),
+            Self::Reset(r) => r.validate(),
+        }
+    }
+}
+
+pub(crate) struct StorageBrowser<D: NamespaceDriver> {
+    driver: Arc<D>,
+    clock: Arc<dyn Clock>,
+    policy: Policy,
+    pub authority: Arc<Authority>,
+    pub scheduler: Scheduler,
+    reaper: Reaper,
+    owners: Vec<Owner>,
+    roots: Vec<Root>,
+    leases: Vec<Lease<D>>,
+    pub total_cost: WorkCost,
+}
+impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
+    pub fn new(
+        driver: Arc<D>,
+        clock: Arc<dyn Clock>,
+        policy: BrowserPolicy,
+    ) -> Result<Self, BrowserFailure> {
+        let policy = Policy::resolve(&policy)?;
+        let scheduler = Scheduler::new(policy, clock.now());
+        Self::with_scheduler(driver, clock, scheduler)
+    }
+    pub fn with_scheduler(
+        driver: Arc<D>,
+        clock: Arc<dyn Clock>,
+        scheduler: Scheduler,
+    ) -> Result<Self, BrowserFailure> {
+        let policy = scheduler.policy();
+        let authority = Arc::new(Authority::new(scheduler.clone(), clock.clone())?);
+        Ok(Self {
+            driver,
+            clock,
+            policy,
+            authority,
+            reaper: Reaper::new(scheduler.clone()),
+            scheduler,
+            owners: Vec::new(),
+            roots: Vec::new(),
+            leases: Vec::new(),
+            total_cost: WorkCost::default(),
+        })
+    }
+    pub fn register_owner(&mut self, owner: NativeOwner) -> Result<(), BrowserFailure> {
+        if let Some(index) = self
+            .owners
+            .iter()
+            .position(|o| o.native.window == owner.window)
+        {
+            if self.owners[index].native == owner {
+                return if self.owners[index].live {
+                    Ok(())
+                } else {
+                    Err(failure(BrowserErrorCode::Cancelled))
+                };
+            }
+            if owner.document.0 <= self.owners[index].native.document.0 {
+                return Err(failure(BrowserErrorCode::Cancelled));
+            }
+            let previous = self.owners[index].native.clone();
+            self.retire_owner(&previous);
+            self.owners[index].native = owner;
+            self.owners[index].live = true;
+            self.owners[index].receipts = Receipts::new(self.policy.ipc);
+            return Ok(());
+        }
+        if self.owners.len() >= self.policy.projection.directories.count {
+            return Err(limited(BrowserLimitReason::DirectoryCapacity));
+        }
+        let account = Account {
+            owner: owner.clone(),
+            root: BrowserRootId("browser-control".into()),
+            pass: PassId(0),
+            connection: "browser-control".into(),
+            endpoint: "browser-control".into(),
+            binding: "browser-control".into(),
+        };
+        let payment = self.scheduler.reserve(
+            account,
+            LiveResources {
+                bytes: self.policy.ipc.request_receipts.bytes as u64,
+                ..LiveResources::default()
+            },
+        )?;
+        self.owners.push(Owner {
+            native: owner,
+            live: true,
+            receipts: Receipts::new(self.policy.ipc),
+            _payment: payment,
+        });
+        Ok(())
+    }
+    pub fn register_root(
+        &mut self,
+        mut registration: RootRegistration,
+    ) -> Result<(), BrowserFailure> {
+        registration
+            .root
+            .validate()
+            .map_err(|_| failure(BrowserErrorCode::UnsupportedPath))?;
+        if registration.locator.len() > self.policy.locators.locator_bytes
+            || self.roots.len() >= self.policy.projection.directories.count
+            || !self
+                .owners
+                .iter()
+                .any(|o| o.native.window == registration.window)
+            || self.roots.iter().any(|r| {
+                r.registration.window == registration.window
+                    && r.registration.root == registration.root
+            })
+        {
+            return Err(limited(BrowserLimitReason::DirectoryCapacity));
+        }
+        if registration.binding.is_some() && self.roots.iter().any(|r| r.registration.binding == registration.binding && matches!(&r.state, BrowserRootState::Paused { issue } if issue.code == BrowserErrorCode::Revoked)) {
+            return Err(failure(BrowserErrorCode::Revoked));
+        }
+        let payment = self.root_payment(&registration)?;
+        registration.locator = registration.locator.as_slice().to_vec();
+        let state = if registration.activated {
+            BrowserRootState::Active
+        } else {
+            BrowserRootState::NotActivated
+        };
+        self.roots.push(Root {
+            registration,
+            state,
+            _payment: payment,
+        });
+        Ok(())
+    }
+    fn root_payment(&self, registration: &RootRegistration) -> Result<Reservation, BrowserFailure> {
+        let owner = self
+            .owners
+            .iter()
+            .find(|o| o.live && o.native.window == registration.window)
+            .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+        let binding_bytes = registration.binding.as_ref().map_or(0, |b| {
+            b.connection
+                .capacity()
+                .saturating_add(b.revision.capacity())
+                .saturating_add(b.binding.capacity())
+                .saturating_add(b.endpoint.capacity())
+        });
+        if binding_bytes > self.policy.locators.metadata_bytes
+            || registration.locator.len() > self.policy.locators.locator_bytes
+        {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
+        let bytes = std::mem::size_of::<Root>()
+            .saturating_add(registration.locator.len())
+            .saturating_add(binding_bytes)
+            .saturating_add(registration.root.0.capacity());
+        if bytes > self.policy.projection.directories.bytes {
+            return Err(limited(BrowserLimitReason::DirectoryCapacity));
+        }
+        let account = Account {
+            owner: owner.native.clone(),
+            root: registration.root.clone(),
+            pass: PassId(0),
+            connection: registration
+                .binding
+                .as_ref()
+                .map_or_else(|| registration.root.0.clone(), |b| b.connection.clone()),
+            endpoint: registration
+                .binding
+                .as_ref()
+                .map_or_else(|| registration.root.0.clone(), |b| b.endpoint.clone()),
+            binding: registration
+                .binding
+                .as_ref()
+                .map_or_else(|| registration.root.0.clone(), |b| b.binding.clone()),
+        };
+        self.scheduler.reserve(
+            account,
+            LiveResources {
+                bytes: bytes as u64,
+                ..LiveResources::default()
+            },
+        )
+    }
+    pub fn remove_root(&mut self, window: OwnerId, root: &BrowserRootId) {
+        for i in 0..self.leases.len() {
+            if self.leases[i].owner.window == window && self.leases[i].root == *root {
+                self.release_at(i, StopReason::OwnerReleased);
+            }
+        }
+        self.roots
+            .retain(|r| r.registration.window != window || r.registration.root != *root);
+    }
+    fn owner_index(&self, owner: &NativeOwner) -> Result<usize, BrowserCommandRefusal> {
+        self.owners
+            .iter()
+            .position(|o| o.live && o.native == *owner)
+            .ok_or(BrowserCommandRefusal::OwnerEpochGone)
+    }
+    fn lease_index(
+        &self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<usize, BrowserCommandRefusal> {
+        self.owner_index(owner)?;
+        let index = self
+            .leases
+            .iter()
+            .position(|l| l.delivery.view.lease == view.lease)
+            .ok_or(BrowserCommandRefusal::UnknownLease)?;
+        let lease = &self.leases[index];
+        if lease.owner != *owner {
+            return Err(BrowserCommandRefusal::WrongOwner);
+        }
+        if lease.released {
+            return Err(BrowserCommandRefusal::ExpiredLease);
+        }
+        if lease.delivery.view.epoch != view.epoch {
+            return Err(BrowserCommandRefusal::StaleViewEpoch);
+        }
+        Ok(index)
+    }
+    pub fn command(&mut self, owner: &NativeOwner, command: Command) -> BrowserCommandReceipt {
+        let sequence = command.sequence();
+        let result = self.command_inner(owner, &command);
+        match result {
+            Ok(receipt) => receipt,
+            Err(refusal) => BrowserCommandReceipt::for_request(
+                sequence,
+                BrowserReceiptOutcome::Refused { refusal },
+            ),
+        }
+    }
+    fn command_inner(
+        &mut self,
+        owner: &NativeOwner,
+        command: &Command,
+    ) -> Result<BrowserCommandReceipt, BrowserCommandRefusal> {
+        let owner_index = self.owner_index(owner)?;
+        let sequence = command.sequence();
+        if sequence > MAX_BROWSER_SEQUENCE {
+            return Err(BrowserCommandRefusal::SequenceExhausted);
+        }
+        encoded_size(command, self.policy.ipc.request_payload_bytes).map_err(refusal)?;
+        let payload =
+            serde_json::to_vec(command).map_err(|_| BrowserCommandRefusal::InvalidRequest)?;
+        if let Some(receipt) = self.owners[owner_index]
+            .receipts
+            .check(sequence, &payload)?
+        {
+            return Ok(receipt);
+        }
+        let outcome = command
+            .validate()
+            .and_then(|()| match command {
+                Command::Observe(request) => self.observe(owner, request),
+                Command::Advance(request) => self.advance(owner, request),
+                Command::Release(request) => {
+                    let i = self.lease_index(owner, &request.view)?;
+                    self.release_at(i, StopReason::OwnerReleased);
+                    Ok(BrowserReceiptOutcome::Released)
+                }
+                Command::Ack(request) => {
+                    let i = self.lease_index(owner, &request.view)?;
+                    self.leases[i]
+                        .delivery
+                        .ack(request.view.epoch, request.sequence)?;
+                    Ok(BrowserReceiptOutcome::Acknowledged {
+                        view: request.view.clone(),
+                        sequence: request.sequence,
+                    })
+                }
+                Command::Reset(request) => {
+                    let i = self.lease_index(owner, &request.view)?;
+                    let view = self.leases[i].delivery.reset(request)?;
+                    Ok(BrowserReceiptOutcome::ResetAccepted { view })
+                }
+            })
+            .unwrap_or_else(|refusal| BrowserReceiptOutcome::Refused { refusal });
+        let receipt = BrowserCommandReceipt::for_request(sequence, outcome);
+        self.owners[owner_index]
+            .receipts
+            .record(sequence, payload, receipt.clone());
+        Ok(receipt)
+    }
+    fn observe(
+        &mut self,
+        owner: &NativeOwner,
+        request: &BrowserObserveRequest,
+    ) -> Result<BrowserReceiptOutcome, BrowserCommandRefusal> {
+        if request.query.sort == BrowserSort::NameWithinQualifiedIndex
+            || request.window_rows as usize > self.policy.projection.ui_window.count
+        {
+            return Err(BrowserCommandRefusal::UnsupportedProjection);
+        }
+        let root_index = self
+            .roots
+            .iter()
+            .position(|r| {
+                r.registration.window == owner.window && r.registration.root == request.root
+            })
+            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
+        if matches!(&self.roots[root_index].state, BrowserRootState::Paused { issue } if issue.code == BrowserErrorCode::Revoked)
+        {
+            return Err(refusal(failure(BrowserErrorCode::Revoked)));
+        }
+        let mut query_changed = false;
+        let i = if let Some(view) = &request.existing {
+            let i = self.lease_index(owner, view)?;
+            if self.leases[i].root != request.root || self.leases[i].rebound {
+                return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+            }
+            self.leases[i].projection.pin(&request.pins)?;
+            if self.leases[i].query != request.query {
+                query_changed = true;
+                let narrowed = match (
+                    &self.leases[i].query.name_filter,
+                    &request.query.name_filter,
+                ) {
+                    (None, Some(_)) => true,
+                    (Some(old), Some(new)) => new != old && new.contains(old),
+                    _ => false,
+                };
+                self.stop_work(i, StopReason::Cancelled);
+                if narrowed {
+                    self.leases[i].reconcile.verified_scope_change();
+                }
+                self.leases[i].query = request.query.clone();
+                self.leases[i].cursor = None;
+                self.leases[i].window_anchor = None;
+                self.leases[i].reconcile.pass = None;
+            }
+            self.leases[i].interest = request.interest;
+            self.leases[i].rows = request.window_rows as usize;
+            i
+        } else {
+            if self.leases.len() >= self.policy.projection.directories.count {
+                return Err(refusal(limited(BrowserLimitReason::DirectoryCapacity)));
+            }
+            let root = &self.roots[root_index].registration;
+            let directory = match &request.directory {
+                BrowserDirectoryRef::Root => DirectoryBinding {
+                    owner: owner.clone(),
+                    root: root.root.clone(),
+                    mount_epoch: root.mount_epoch,
+                    directory_epoch: directory_epoch().map_err(refusal)?,
+                    locator: root.locator.clone(),
+                },
+                BrowserDirectoryRef::Entry {
+                    view,
+                    display_id,
+                    directory_binding_epoch,
+                } => {
+                    let parent = self.lease_index(owner, view)?;
+                    self.leases[parent]
+                        .children
+                        .iter()
+                        .find(|c| {
+                            c.display == *display_id
+                                && Some(c.directory.directory_epoch.get())
+                                    == *directory_binding_epoch
+                        })
+                        .map(|c| c.directory.clone())
+                        .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?
+                }
+                BrowserDirectoryRef::ExistingObservation => {
+                    return Err(BrowserCommandRefusal::InvalidRequest);
+                }
+            };
+            if directory.root != root.root
+                || directory.mount_epoch != root.mount_epoch
+                || directory.owner != *owner
+            {
+                return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+            }
+            let traits = self.driver.source_traits(&directory).map_err(refusal)?;
+            if traits.binding != root.binding {
+                return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+            }
+            let payment = self
+                .scheduler
+                .reserve(
+                    Account::directory(&directory, traits.binding.as_ref(), PassId(0)),
+                    LiveResources {
+                        bytes: self.policy.lease_bytes().map_err(refusal)?,
+                        ..LiveResources::default()
+                    },
+                )
+                .map_err(refusal)?;
+            let view = BrowserViewRef {
+                lease: BrowserLeaseId(format!("lease-{}", next_id().map_err(refusal)?)),
+                epoch: 1,
+            };
+            if let BrowserDirectoryRef::Entry {
+                view, display_id, ..
+            } = &request.directory
+            {
+                let parent = self.lease_index(owner, view)?;
+                self.leases[parent]
+                    .projection
+                    .retain_child(display_id)
+                    .map_err(refusal)?;
+            }
+            self.leases.push(Lease {
+                owner: owner.clone(),
+                root: root.root.clone(),
+                traits,
+                query: request.query.clone(),
+                interest: request.interest,
+                acquisition: root.acquisition,
+                calibration: root.calibration,
+                rows: request.window_rows as usize,
+                projection: Projection::new(directory, self.policy),
+                reconcile: Reconcile::new(self.policy),
+                delivery: Delivery::new(view, self.policy),
+                pending: None,
+                deferred: None,
+                running: None,
+                continuation: None,
+                cursor: None,
+                window_anchor: None,
+                children: Vec::new(),
+                parent: match &request.directory {
+                    BrowserDirectoryRef::Entry {
+                        view, display_id, ..
+                    } => Some((view.lease.clone(), display_id.clone())),
+                    _ => None,
+                },
+                released: false,
+                rebound: false,
+                next_due: self.clock.now(),
+                pause: None,
+                _payment: payment,
+            });
+            self.leases.len() - 1
+        };
+        if request.activation == BrowserActivationIntent::ActivateForBrowsing
+            && !matches!(self.roots[root_index].state, BrowserRootState::Active)
+        {
+            self.roots[root_index].state = BrowserRootState::Activating;
+        }
+        let active = matches!(
+            self.roots[root_index].state,
+            BrowserRootState::Active | BrowserRootState::Activating
+        );
+        let wants_work = query_changed
+            || request.freshness != BrowserFreshnessDemand::CachedAllowed
+            || self.leases[i].reconcile.applied.is_none();
+        if active && wants_work && self.leases[i].running.is_some() {
+            self.leases[i].deferred = Some((
+                OperationPurpose::Reconcile,
+                request.freshness == BrowserFreshnessDemand::ExplicitRetry,
+            ));
+        }
+        if active
+            && wants_work
+            && self.leases[i].running.is_none()
+            && self.leases[i].pending.is_none()
+            && let Err(error) = self.queue(
+                i,
+                OperationPurpose::InitialEnumeration,
+                request.freshness == BrowserFreshnessDemand::ExplicitRetry,
+            )
+        {
+            self.leases[i].pause = Some(error);
+        }
+        if let Err(error) = self.publish(i) {
+            if request.existing.is_none() {
+                self.release_at(i, StopReason::Capacity);
+                self.leases.remove(i);
+                return Err(refusal(error));
+            }
+            self.leases[i].delivery.report_capacity(error.clone());
+            self.leases[i].pause = Some(error);
+        } else if query_changed {
+            let delivery = &mut self.leases[i].delivery;
+            delivery.reset(&BrowserResetRequest {
+                request_sequence: request.request_sequence,
+                view: delivery.view.clone(),
+                last_applied_sequence: delivery.watermark.acknowledged,
+                reason: BrowserResetReason::InvalidProjection,
+                reset_id: None,
+            })?;
+        }
+        Ok(BrowserReceiptOutcome::Observed {
+            view: self.leases[i].delivery.view.clone(),
+        })
+    }
+    fn advance(
+        &mut self,
+        owner: &NativeOwner,
+        request: &BrowserAdvanceRequest,
+    ) -> Result<BrowserReceiptOutcome, BrowserCommandRefusal> {
+        let i = self.lease_index(owner, &request.view)?;
+        if self.leases[i].rebound {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        match &request.intent {
+            BrowserAdvanceIntent::Next { cursor } => {
+                if self.leases[i].cursor.as_ref() != Some(cursor) {
+                    return Err(BrowserCommandRefusal::InvalidCursor);
+                }
+                if self.leases[i].running.is_none() && self.leases[i].pending.is_none() {
+                    self.queue(i, OperationPurpose::Advance, false)
+                        .map_err(refusal)?;
+                }
+                self.leases[i].cursor = None;
+                self.leases[i].window_anchor = None;
+            }
+            BrowserAdvanceIntent::AtAnchor { view_epoch, anchor } => {
+                if *view_epoch != request.view.epoch {
+                    return Err(BrowserCommandRefusal::StaleViewEpoch);
+                }
+                if !self.leases[i]
+                    .projection
+                    .rows
+                    .iter()
+                    .any(|r| r.wire.projection_anchor.as_ref() == Some(anchor))
+                {
+                    return Err(BrowserCommandRefusal::AnchorEvicted {
+                        relocation: self.relocation(i),
+                    });
+                }
+                // Retained anchors only. No source token/path is accepted here.
+                let position = self.leases[i]
+                    .projection
+                    .rows
+                    .iter()
+                    .position(|r| r.wire.projection_anchor.as_ref() == Some(anchor))
+                    .ok_or(BrowserCommandRefusal::InvalidCursor)?;
+                self.leases[i].window_anchor = Some(
+                    self.leases[i].projection.rows[position]
+                        .wire
+                        .display_id
+                        .clone(),
+                );
+            }
+        }
+        self.publish(i).map_err(refusal)?;
+        Ok(BrowserReceiptOutcome::Advanced {
+            view: request.view.clone(),
+        })
+    }
+    fn queue(
+        &mut self,
+        i: usize,
+        purpose: OperationPurpose,
+        requalify: bool,
+    ) -> Result<(), BrowserFailure> {
+        let lease = &mut self.leases[i];
+        if lease.released
+            || lease.rebound
+            || lease.running.is_some()
+            || lease.pending.is_some()
+            || lease.pause.as_ref().is_some_and(|e| {
+                matches!(
+                    e.code,
+                    BrowserErrorCode::Revoked
+                        | BrowserErrorCode::TrustChanged
+                        | BrowserErrorCode::Unauthorized
+                )
+            })
+        {
+            return Err(failure(BrowserErrorCode::Cancelled));
+        }
+        let probing = lease.reconcile.has_probes();
+        if !probing
+            && lease.continuation.is_none()
+            && !lease.reconcile.can_restart(self.clock.now(), requalify)
+        {
+            return Err(limited(BrowserLimitReason::RepeatedNoProgress));
+        }
+        self.authority.acquisition_allowed(lease.acquisition)?;
+        let id = OperationId(next_id()?);
+        let pass_id = if probing {
+            PassId(next_id()?)
+        } else if let Some(pass) = &lease.reconcile.pass {
+            pass.id
+        } else {
+            let pass_id = PassId(next_id()?);
+            let cut = lease
+                .projection
+                .rows
+                .iter()
+                .map(|r| r.evidence.native_sequence.0)
+                .max()
+                .unwrap_or(0);
+            lease.reconcile.begin(
+                EnumerationPass {
+                    id: pass_id,
+                    view: lease.delivery.view.clone(),
+                    directory: lease.projection.directory.clone(),
+                    query: lease.query.clone(),
+                    capability_epoch: lease.traits.epoch,
+                    baseline_cut: NativeObservationSequence(cut),
+                    scope: NativeScope::Directory,
+                },
+                &lease.projection,
+            )?;
+            pass_id
+        };
+        let account = Account::directory(
+            &lease.projection.directory,
+            lease.traits.binding.as_ref(),
+            pass_id,
+        );
+        let (limits, cleanup) = self.policy.source_limits(lease.traits.endpoint);
+        let mut request = PreparationRequest {
+            id,
+            owner: lease.owner.clone(),
+            pass: pass_id,
+            binding: lease.traits.binding.clone(),
+            directory: lease.projection.directory.clone(),
+            scope: NativeScope::Directory,
+            query: lease.query.clone(),
+            purpose,
+            limits,
+            cleanup,
+            capability_epoch: lease.traits.epoch,
+            policy_epoch: self.policy.epoch,
+            completion_rule: lease.traits.completion_rule,
+            acquisition: lease.acquisition,
+            scheduling_class: lease.interest,
+            reservation_deadline: after(self.clock.now(), limits.wall),
+        };
+        let resources = if !probing && lease.continuation.is_some() {
+            LiveResources::default()
+        } else {
+            LiveResources {
+                bytes: limits.retained_bytes,
+                tasks: self.policy.scheduler.per_pass.tasks,
+                permits: 1,
+                file_descriptors: self.policy.scheduler.per_pass.file_descriptors,
+                sockets: self.policy.scheduler.per_pass.sockets,
+            }
+        };
+        self.scheduler
+            .enqueue(id, account, lease.interest, resources, self.clock.now())?;
+        let mut previous_payment = None;
+        let work = if probing {
+            let probe_batch = lease
+                .reconcile
+                .take_probes()
+                .inspect_err(|_| self.scheduler.cancel(id))?;
+            let Some(batch) = probe_batch else {
+                self.scheduler.cancel(id);
+                return Err(failure(BrowserErrorCode::Protocol));
+            };
+            request.scope = batch.scope();
+            request.purpose = OperationPurpose::Probe;
+            NamespaceWork::Probes(batch)
+        } else if let Some(continuation) = lease.continuation.take() {
+            previous_payment = Some(continuation._payment);
+            NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation.value))
+        } else {
+            NamespaceWork::Enumerate(EnumerationStart::Beginning)
+        };
+        lease.pending = Some(Pending {
+            request,
+            work,
+            previous_payment,
+        });
+        lease.pause = None;
+        if requalify {
+            lease.reconcile.requalification_at = after(
+                self.clock.now(),
+                self.policy
+                    .calibration
+                    .limited_scope_requalification_interval,
+            );
+        }
+        Ok(())
+    }
+    fn relocation(&self, i: usize) -> BrowserRelocation {
+        match self.leases[i].traits.positioning.value {
+            Some(Positioning::StartAfter) => BrowserRelocation::RestartTraversal,
+            Some(Positioning::RetainedCheckpoint) => BrowserRelocation::RetainedOnly,
+            _ => BrowserRelocation::RestartTraversal,
+        }
+    }
+    fn publish(&mut self, i: usize) -> Result<(), BrowserFailure> {
+        let lease = &self.leases[i];
+        let root = self
+            .roots
+            .iter()
+            .find(|r| {
+                r.registration.window == lease.owner.window && r.registration.root == lease.root
+            })
+            .map_or(BrowserRootState::Released, |r| r.state.clone());
+        let freshness = if let Some(error) = &lease.pause {
+            BrowserFreshnessState::Paused {
+                issue: issue(error.clone()),
+            }
+        } else if lease.rebound {
+            BrowserFreshnessState::Stale
+        } else if lease.reconcile.applied.is_some() {
+            BrowserFreshnessState::Observed
+        } else {
+            BrowserFreshnessState::Unobserved
+        };
+        let status = BrowserViewStatus {
+            root,
+            coverage: lease.reconcile.coverage.clone(),
+            freshness: BrowserFreshness {
+                state: freshness,
+                last_calibration: None,
+                lease_acquisition: lease.acquisition,
+                calibration_mode: lease.calibration,
+            },
+            navigation: BrowserNavigation {
+                mode: BrowserProjectionMode::ResidentWindow,
+                relocation: self.relocation(i),
+                comparator: lease
+                    .traits
+                    .comparator
+                    .value
+                    .unwrap_or(BrowserComparator::NoGlobalOrder),
+                capability_epoch: lease.traits.epoch.0,
+                qualification: lease.traits.enumeration.qualification.clone(),
+                next: lease.cursor.clone(),
+                anchor: None,
+            },
+        };
+        let lease = &mut self.leases[i];
+        let rows =
+            lease
+                .projection
+                .window_at(lease.rows, &lease.query, lease.window_anchor.as_ref());
+        lease.delivery.publish(rows, status, |id| {
+            lease.projection.removal(id, &lease.query)
+        })
+    }
+    pub fn next_event(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<Option<BrowserEvent>, BrowserCommandRefusal> {
+        let i = self.lease_index(owner, view)?;
+        self.leases[i].delivery.next_event().map_err(refusal)
+    }
+    /// A native adapter resolves the retained raw child with its own locator /
+    /// descriptor rules. Core never concatenates display paths into authority.
+    pub fn bind_child(
+        &mut self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+        display: BrowserDisplayId,
+        mut directory: DirectoryBinding,
+    ) -> Result<(), BrowserCommandRefusal> {
+        let i = self.lease_index(owner, view)?;
+        let lease = &mut self.leases[i];
+        let row = lease
+            .projection
+            .by_id(&display)
+            .ok_or(BrowserCommandRefusal::StaleDirectoryBinding)?;
+        if row.wire.directory_binding_epoch != Some(directory.directory_epoch.get())
+            || directory.owner != *owner
+            || directory.root != lease.root
+            || directory.mount_epoch != lease.projection.directory.mount_epoch
+            || directory.locator.len() > self.policy.locators.locator_bytes
+            || lease.children.len() >= self.policy.projection.directories.count
+            || lease
+                .children
+                .iter()
+                .map(|c| {
+                    std::mem::size_of::<Child>()
+                        + c.directory.locator.capacity()
+                        + c.directory.root.0.capacity()
+                        + c.display.0.capacity()
+                })
+                .sum::<usize>()
+                .saturating_add(
+                    std::mem::size_of::<Child>()
+                        + directory.locator.len()
+                        + directory.root.0.len()
+                        + display.0.len(),
+                )
+                > self.policy.projection.directories.bytes
+        {
+            return Err(BrowserCommandRefusal::StaleDirectoryBinding);
+        }
+        directory.locator = directory.locator.as_slice().to_vec();
+        lease.children.retain(|child| child.display != display);
+        lease.children.push(Child { display, directory });
+        Ok(())
+    }
+    fn stop_work(&mut self, i: usize, reason: StopReason) {
+        let lease = &mut self.leases[i];
+        if let Some(pending) = lease.pending.take() {
+            self.scheduler.cancel(pending.request.id);
+        }
+        if let Some(running) = &mut lease.running {
+            running.stop(reason, &self.authority);
+        }
+        lease.continuation = None;
+        lease.deferred = None;
+    }
+    fn release_at(&mut self, i: usize, reason: StopReason) {
+        if !self.leases[i].released
+            && let Some((parent, display)) = self.leases[i].parent.clone()
+            && let Some(parent) = self
+                .leases
+                .iter_mut()
+                .find(|l| l.delivery.view.lease == parent)
+        {
+            parent.projection.release_child(&display);
+        }
+        self.stop_work(i, reason);
+        self.leases[i].released = true;
+    }
+    pub fn retire_owner(&mut self, owner: &NativeOwner) {
+        if let Some(record) = self.owners.iter_mut().find(|o| o.native == *owner) {
+            record.live = false;
+        }
+        for i in 0..self.leases.len() {
+            if self.leases[i].owner == *owner {
+                self.release_at(i, StopReason::OwnerReleased);
+            }
+        }
+    }
+    pub fn rebind_root(
+        &mut self,
+        mut registration: RootRegistration,
+    ) -> Result<(), BrowserFailure> {
+        if registration.locator.len() > self.policy.locators.locator_bytes {
+            return Err(limited(BrowserLimitReason::Bytes));
+        }
+        let i = self
+            .roots
+            .iter()
+            .position(|r| {
+                r.registration.window == registration.window
+                    && r.registration.root == registration.root
+            })
+            .ok_or_else(|| failure(BrowserErrorCode::NotFound))?;
+        if matches!(&self.roots[i].state, BrowserRootState::Paused { issue } if issue.code == BrowserErrorCode::Revoked)
+            && self.roots[i].registration.binding == registration.binding
+        {
+            return Err(failure(BrowserErrorCode::Revoked));
+        }
+        let payment = self.root_payment(&registration)?;
+        registration.locator = registration.locator.as_slice().to_vec();
+        let was_active = !matches!(self.roots[i].state, BrowserRootState::NotActivated);
+        for n in 0..self.leases.len() {
+            if self.leases[n].owner.window == registration.window
+                && self.leases[n].root == registration.root
+            {
+                self.stop_work(n, StopReason::Rebinding);
+                self.leases[n].rebound = true;
+            }
+        }
+        self.roots[i] = Root {
+            registration,
+            _payment: payment,
+            state: if was_active {
+                BrowserRootState::Rebinding {
+                    phase: BrowserRebindingPhase::AwaitingActivation,
+                }
+            } else {
+                BrowserRootState::NotActivated
+            },
+        };
+        for n in 0..self.leases.len() {
+            self.publish(n)?;
+        }
+        Ok(())
+    }
+    pub fn revoke(&mut self, binding: &BindingRevision) {
+        self.authority.revoke(binding);
+        for root in &mut self.roots {
+            if root.registration.binding.as_ref() == Some(binding) {
+                root.state = BrowserRootState::Paused {
+                    issue: issue(failure(BrowserErrorCode::Revoked)),
+                };
+            }
+        }
+        for i in 0..self.leases.len() {
+            if self.leases[i].traits.binding.as_ref() == Some(binding) {
+                self.stop_work(i, StopReason::Revoked);
+                self.leases[i].pause = Some(failure(BrowserErrorCode::Revoked));
+            }
+        }
+    }
+    pub fn invalidate(&mut self, invalidation: SourceInvalidation) {
+        for lease in &mut self.leases {
+            if lease.projection.directory == invalidation.directory {
+                lease.reconcile.invalidate(&invalidation);
+                lease.next_due = self.clock.now();
+            }
+        }
+    }
+    /// Nonblocking pump: bounded handoffs, clock/deadline checks, retirement,
+    /// then eligible launches. Call after a fake await-point or clock advance.
+    pub fn poll(&mut self) -> Result<(), BrowserFailure> {
+        self.reaper.collect();
+        for i in 0..self.leases.len() {
+            if let Some(mut running) = self.leases[i].running.take() {
+                running.tick(self.clock.now(), &self.authority);
+                if let Ok(message) = running.messages.try_recv() {
+                    match message {
+                        Message::Ready {
+                            deadline,
+                            cleanup_deadline,
+                        } => {
+                            running.deadline = deadline;
+                            running.cleanup_deadline = cleanup_deadline;
+                            if running.state == OperationState::Authorizing {
+                                running.state = OperationState::Running;
+                            }
+                            if let Some(root) = self.roots.iter_mut().find(|r| {
+                                r.registration.window == self.leases[i].owner.window
+                                    && r.registration.root == self.leases[i].root
+                            }) && matches!(root.state, BrowserRootState::Activating)
+                            {
+                                root.state = BrowserRootState::Active;
+                            }
+                        }
+                        Message::Step { step, resume } => {
+                            let stopped = matches!(step, DriverStep::Stopped);
+                            let terminal = matches!(
+                                step,
+                                DriverStep::End(_)
+                                    | DriverStep::ProbesFinished { .. }
+                                    | DriverStep::Failed(_)
+                                    | DriverStep::Stopped
+                            );
+                            let resources_fit = match &step {
+                                DriverStep::Batch(batch) => running
+                                    .payment
+                                    .observe_live(batch.ownership.live_resources()),
+                                _ => true,
+                            };
+                            if !resources_fit {
+                                self.leases[i].pause =
+                                    Some(limited(BrowserLimitReason::ResourceCapacity));
+                                running.stop(StopReason::Capacity, &self.authority);
+                            }
+                            if resources_fit
+                                && !self.leases[i].released
+                                && !self.leases[i].rebound
+                                && let Err(error) =
+                                    self.commit_step(i, running.id, running.purpose, step)
+                            {
+                                self.leases[i].pause = Some(error);
+                                running.stop(StopReason::Capacity, &self.authority);
+                            }
+                            if stopped && running.purpose != OperationPurpose::Probe {
+                                let reason = match running.reason() {
+                                    Some(StopReason::Deadline) => BrowserLimitReason::Deadline,
+                                    Some(StopReason::Capacity) => BrowserLimitReason::Entries,
+                                    _ => BrowserLimitReason::Cancelled,
+                                };
+                                self.leases[i]
+                                    .reconcile
+                                    .partial(reason, false, self.clock.now());
+                            }
+                            if terminal && running.state == OperationState::Running {
+                                running.state = OperationState::Completing;
+                            }
+                            self.invalidate_descendants();
+                            let _ = resume.send(());
+                        }
+                        Message::PreparationFailed(error) => {
+                            add_cost(&mut self.total_cost, error.cost);
+                            if let Some(retained) = error.retained {
+                                self.reaper.retain(running.payment.clone(), retained);
+                            }
+                            if running.purpose != OperationPurpose::Probe {
+                                self.leases[i].reconcile.partial(
+                                    error
+                                        .failure
+                                        .limiting_axis
+                                        .unwrap_or(BrowserLimitReason::Authorization),
+                                    true,
+                                    self.clock.now(),
+                                );
+                            }
+                            self.leases[i].pause = Some(error.failure);
+                            self.leases[i].next_due =
+                                after(self.clock.now(), self.policy.calibration.backoff_max);
+                            running.terminal_received = true;
+                        }
+                        Message::Finished(mut result) => {
+                            if !running.payment.observe_live(result.settlement.facts.live) {
+                                self.leases[i].pause =
+                                    Some(limited(BrowserLimitReason::ResourceCapacity));
+                            }
+                            add_cost(&mut self.total_cost, result.settlement.facts.cost);
+                            let resumable = matches!(
+                                self.leases[i].traits.continuation.value,
+                                Some(
+                                    CrossOperationContinuation::ValidatedToken
+                                        | CrossOperationContinuation::NameStartAfter
+                                        | CrossOperationContinuation::ObservationOwnedStream
+                                )
+                            );
+                            let continuation_allowed = running.purpose != OperationPurpose::Probe
+                                && !self.leases[i].released
+                                && !self.leases[i].rebound
+                                && resumable
+                                && matches!(
+                                    running.reason(),
+                                    None | Some(StopReason::Capacity | StopReason::Deadline)
+                                );
+                            let restart = running.purpose != OperationPurpose::Probe
+                                && (!continuation_allowed || result.continuation.is_none())
+                                && !matches!(
+                                    self.leases[i].reconcile.coverage.traversal,
+                                    BrowserTraversal::CompletedTraversal { .. }
+                                );
+                            if restart
+                                && let BrowserTraversal::Partial { reason, .. } =
+                                    self.leases[i].reconcile.coverage.traversal
+                            {
+                                self.leases[i]
+                                    .reconcile
+                                    .partial(reason, true, self.clock.now());
+                            }
+                            self.leases[i]
+                                .reconcile
+                                .finished_slice(result.settlement.facts.cost, restart);
+                            if continuation_allowed && let Some(value) = result.continuation.take()
+                            {
+                                self.leases[i].continuation = Some(Continuation {
+                                    value,
+                                    _payment: running.payment.clone(),
+                                });
+                            }
+                            if self.leases[i].continuation.is_some() {
+                                self.leases[i].cursor =
+                                    Some(BrowserViewCursor(format!("cursor-{}", next_id()?)));
+                            } else if restart {
+                                self.leases[i].cursor = None;
+                            }
+                            if let Some(retained) = result.settlement.remaining {
+                                self.reaper.retain(running.payment.clone(), retained);
+                            }
+                            running.terminal_received = true;
+                            self.leases[i].next_due = after(
+                                self.clock.now(),
+                                match self.leases[i].interest {
+                                    BrowserInterest::ForegroundDirect
+                                    | BrowserInterest::VisibleDirectory => {
+                                        self.policy.calibration.visible_interval
+                                    }
+                                    BrowserInterest::ExpandedDirectory => {
+                                        self.policy.calibration.expanded_interval
+                                    }
+                                    _ => self.policy.calibration.background_interval,
+                                },
+                            );
+                        }
+                    }
+                }
+                if running.terminal_received && running.join.is_finished() {
+                    if self.authority.cost(running.id).is_some()
+                        && self.authority.retire(running.id).is_err()
+                    {
+                        running.payment.quarantine();
+                        running.state = OperationState::Quarantined;
+                        self.leases[i].running = Some(running);
+                    }
+                } else {
+                    self.leases[i].running = Some(running);
+                }
+            }
+            if !self.leases[i].released
+                && let Err(error) = self.publish(i)
+            {
+                self.leases[i].delivery.report_capacity(error.clone());
+                self.leases[i].pause = Some(error);
+            }
+        }
+        self.invalidate_descendants();
+        for i in 0..self.leases.len() {
+            if self.leases[i].running.is_none()
+                && self.leases[i].pending.is_none()
+                && !self.leases[i].released
+                && !self.leases[i].rebound
+                && let Some((purpose, requalify)) = self.leases[i].deferred.take()
+                && let Err(error) = self.queue(i, purpose, requalify)
+            {
+                self.leases[i].pause = Some(error);
+            }
+        }
+        self.leases.retain(|l| !l.released || l.running.is_some());
+        for i in 0..self.leases.len() {
+            let lease = &self.leases[i];
+            let active = self.roots.iter().any(|r| {
+                r.registration.window == lease.owner.window
+                    && r.registration.root == lease.root
+                    && matches!(r.state, BrowserRootState::Active)
+            });
+            let recovery = lease.pause.as_ref().is_none_or(|e| {
+                matches!(
+                    e.code,
+                    BrowserErrorCode::EndpointUnavailable
+                        | BrowserErrorCode::Throttled
+                        | BrowserErrorCode::PermissionDenied
+                        | BrowserErrorCode::CredentialUnavailable
+                        | BrowserErrorCode::UnknownCause
+                        | BrowserErrorCode::Limit
+                )
+            });
+            if active
+                && !lease.released
+                && !lease.rebound
+                && lease.running.is_none()
+                && lease.pending.is_none()
+                && recovery
+                && self.clock.now() >= lease.next_due
+                && (lease.calibration == BrowserCalibrationMode::BudgetedWhileActivated
+                    || lease.reconcile.has_probes())
+            {
+                let limited = !matches!(
+                    lease.reconcile.coverage.progress,
+                    BrowserProgress::Available
+                );
+                if let Err(error) = self.queue(
+                    i,
+                    if limited {
+                        OperationPurpose::RequalifyLimitedScope
+                    } else {
+                        OperationPurpose::Reconcile
+                    },
+                    limited,
+                ) {
+                    self.leases[i].pause = Some(error);
+                    self.leases[i].next_due =
+                        after(self.clock.now(), self.policy.calibration.backoff_max);
+                }
+            }
+        }
+        while let Some((id, payment)) = self.scheduler.next_for(self.clock.now(), |id| {
+            self.leases
+                .iter()
+                .any(|l| l.pending.as_ref().is_some_and(|p| p.request.id == id))
+        })? {
+            let Some(i) = self
+                .leases
+                .iter()
+                .position(|l| l.pending.as_ref().is_some_and(|p| p.request.id == id))
+            else {
+                continue;
+            };
+            let mut pending = self.leases[i]
+                .pending
+                .take()
+                .ok_or_else(|| failure(BrowserErrorCode::Cancelled))?;
+            if self.clock.now() >= pending.request.reservation_deadline {
+                self.leases[i].pause = Some(failure(BrowserErrorCode::OperationExpired));
+                continue;
+            }
+            let admission = self
+                .authority
+                .acquisition_allowed(pending.request.acquisition)
+                .and_then(|()| {
+                    if pending.request.acquisition != BrowserLeaseAcquisition::FreshPerOperation {
+                        return Ok(());
+                    }
+                    self.scheduler.admit_rate(
+                        &Account::directory(
+                            &pending.request.directory,
+                            pending.request.binding.as_ref(),
+                            pending.request.pass,
+                        ),
+                        pending.request.scheduling_class,
+                        true,
+                        self.clock.now(),
+                    )
+                });
+            if let Err(error) = admission {
+                self.leases[i].pause = Some(error);
+                self.leases[i].next_due =
+                    after(self.clock.now(), self.policy.scheduler.rate_interval);
+                if pending.request.purpose != OperationPurpose::Probe {
+                    self.leases[i].reconcile.partial(
+                        BrowserLimitReason::Requests,
+                        true,
+                        self.clock.now(),
+                    );
+                }
+                continue;
+            }
+            // A sequential continuation transfers the original Pass reservation;
+            // no second full per-Pass envelope is acquired or prematurely freed.
+            let payment = pending.previous_payment.take().unwrap_or(payment);
+            self.leases[i].running = Some(
+                Launch {
+                    driver: self.driver.clone(),
+                    authority: self.authority.clone(),
+                    clock: self.clock.clone(),
+                    policy: self.policy,
+                    request: pending.request,
+                    work: pending.work,
+                    previous_payment: pending.previous_payment,
+                    payment,
+                    reaper: self.reaper.clone(),
+                }
+                .spawn(),
+            );
+        }
+        Ok(())
+    }
+    fn invalidate_descendants(&mut self) {
+        // A bounded fixed point over current interests, never a history tree.
+        // Parent release alone does not invalidate an independent child binding;
+        // observed replacement/rebinding does, including all retained descendants.
+        for _ in 0..self.leases.len() {
+            let mut changed = false;
+            for i in 0..self.leases.len() {
+                if self.leases[i].released || self.leases[i].rebound {
+                    continue;
+                }
+                let invalid = self.leases[i]
+                    .parent
+                    .as_ref()
+                    .is_some_and(|(parent, display)| {
+                        self.leases
+                            .iter()
+                            .find(|l| l.delivery.view.lease == *parent)
+                            .is_some_and(|p| {
+                                p.rebound
+                                    || p.projection.by_id(display).is_none_or(|r| {
+                                        r.wire.directory_binding_epoch
+                                            != Some(
+                                                self.leases[i]
+                                                    .projection
+                                                    .directory
+                                                    .directory_epoch
+                                                    .get(),
+                                            )
+                                    })
+                            })
+                    });
+                if invalid {
+                    self.stop_work(i, StopReason::Rebinding);
+                    self.leases[i].rebound = true;
+                    self.leases[i].cursor = None;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+    fn commit_step(
+        &mut self,
+        i: usize,
+        operation: OperationId,
+        purpose: OperationPurpose,
+        step: DriverStep,
+    ) -> Result<(), BrowserFailure> {
+        if purpose == OperationPurpose::Probe {
+            match step {
+                DriverStep::Failed(error) => {
+                    self.leases[i].pause = Some(error);
+                    return Ok(());
+                }
+                DriverStep::Stopped => return Ok(()),
+                _ => {}
+            }
+        }
+        if matches!(step, DriverStep::Failed(_) | DriverStep::Stopped) {
+            return self.apply_step(i, step);
+        }
+        let authority = self.authority.clone();
+        let result = authority.with_commit(operation, || self.apply_step(i, step));
+        if let Err(error) = &result
+            && purpose != OperationPurpose::Probe
+        {
+            self.leases[i].reconcile.partial(
+                error.limiting_axis.unwrap_or(
+                    if error.code == BrowserErrorCode::OperationExpired {
+                        BrowserLimitReason::Deadline
+                    } else {
+                        BrowserLimitReason::Authorization
+                    },
+                ),
+                true,
+                self.clock.now(),
+            );
+        }
+        result
+    }
+    fn apply_step(&mut self, i: usize, step: DriverStep) -> Result<(), BrowserFailure> {
+        let lease = &mut self.leases[i];
+        match step {
+            DriverStep::Batch(batch) => {
+                let pass = lease
+                    .reconcile
+                    .pass
+                    .as_ref()
+                    .ok_or_else(|| failure(BrowserErrorCode::ContinuationInvalid))?;
+                if batch.evidence.directory_epoch != lease.projection.directory.directory_epoch
+                    || batch.evidence.capability_epoch != lease.traits.epoch
+                    || batch.evidence.entry_generation.is_some()
+                    || batch.entries.capacity() > self.policy.projection.native_batch.count
+                    || batch.entries.iter().any(|e| {
+                        Some(e.key.comparator) != lease.traits.comparator.value
+                            || !super::evidence::contains_key(&batch.scope, &e.key)
+                    })
+                    || !scope_contains(&pass.scope, &batch.scope)
+                    || batch.entries.iter().map(native_bytes).sum::<usize>()
+                        > self.policy.projection.native_batch.bytes
+                {
+                    return Err(failure(BrowserErrorCode::Protocol));
+                }
+                if batch.directory != DirectoryObservation::Unchanged {
+                    lease.rebound = true;
+                    return Err(failure(BrowserErrorCode::ContinuationInvalid));
+                }
+                let count = batch.entries.len();
+                let pass_id = pass.id;
+                for entry in batch.entries {
+                    let key = entry.key.clone();
+                    let applied = lease.projection.apply(
+                        entry,
+                        batch.evidence.clone(),
+                        Some(pass_id),
+                        self.clock.now(),
+                    )?;
+                    if applied == Applied::Uncertain {
+                        lease.reconcile.probe_uncertain(
+                            &lease.projection,
+                            &key,
+                            lease.traits.probe.value,
+                        );
+                        lease.pause = Some(failure(BrowserErrorCode::UnknownCause));
+                    }
+                }
+                lease
+                    .reconcile
+                    .batch(&batch.evidence, &batch.scope, count, batch.omissions);
+                lease.children.retain(|child| {
+                    lease.projection.by_id(&child.display).is_some_and(|row| {
+                        row.wire.directory_binding_epoch
+                            == Some(child.directory.directory_epoch.get())
+                    })
+                });
+                lease.cursor = Some(BrowserViewCursor(format!("cursor-{}", next_id()?)));
+            }
+            DriverStep::Probe(result) => {
+                if result.probe.directory != lease.projection.directory {
+                    return Err(failure(BrowserErrorCode::Protocol));
+                }
+                let current = lease
+                    .projection
+                    .find(&result.probe.key)
+                    .map(|r| r.evidence.clone());
+                if let Some(current) = current {
+                    if result.proves_name_absence(&current) {
+                        lease.projection.withdraw(
+                            &result.probe.key,
+                            result.evidence,
+                            BrowserRemovalReason::AbsentInAuthorizedView,
+                            self.clock.now(),
+                        )?;
+                    } else if let ProbeFinding::PresentAt { entry, actual_name } = result.finding
+                        && result.probe.kind == ProbeKind::ExactName
+                        && entry.key == result.probe.key
+                        && result.evidence.entry_generation
+                            == Some(result.probe.expected_observation)
+                        && actual_name.as_ref().is_none_or(|n| *n == entry.key.name)
+                    {
+                        lease
+                            .projection
+                            .apply(entry, result.evidence, None, self.clock.now())?;
+                    }
+                }
+            }
+            DriverStep::End(end) => {
+                lease
+                    .reconcile
+                    .end(end, &mut lease.projection, &lease.traits, self.clock.now())?;
+                lease.cursor = None;
+            }
+            DriverStep::Failed(error) => {
+                lease.reconcile.partial(
+                    error
+                        .limiting_axis
+                        .unwrap_or(BrowserLimitReason::SourceFailure),
+                    true,
+                    self.clock.now(),
+                );
+                lease.pause = Some(error);
+            }
+            DriverStep::Stopped => {
+                lease
+                    .reconcile
+                    .partial(BrowserLimitReason::Cancelled, false, self.clock.now())
+            }
+            DriverStep::ProbesFinished { .. } => {}
+        }
+        Ok(())
+    }
+    pub fn stats(&self) -> BrowserStats {
+        BrowserStats {
+            leases: self.leases.iter().filter(|l| !l.released).count(),
+            resident: self.leases.iter().map(|l| l.projection.counts().0).sum(),
+            pinned: self.leases.iter().map(|l| l.projection.counts().1).sum(),
+            negative: self.leases.iter().map(|l| l.projection.counts().2).sum(),
+            receipts: self.owners.iter().map(|o| o.receipts.len()).sum(),
+            running: self.leases.iter().filter(|l| l.running.is_some()).count(),
+            quarantined: self.reaper.len()
+                + self
+                    .leases
+                    .iter()
+                    .filter(|l| {
+                        l.running
+                            .as_ref()
+                            .is_some_and(|r| r.state == OperationState::Quarantined)
+                    })
+                    .count(),
+            resources: self.scheduler.usage(),
+        }
+    }
+    pub fn view(
+        &self,
+        owner: &NativeOwner,
+        view: &BrowserViewRef,
+    ) -> Result<(&Projection, &Reconcile, DeliveryWatermark), BrowserCommandRefusal> {
+        let i = self.lease_index(owner, view)?;
+        let lease = &self.leases[i];
+        Ok((
+            &lease.projection,
+            &lease.reconcile,
+            lease.delivery.watermark,
+        ))
+    }
+}
+impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
+    fn drop(&mut self) {
+        for lease in &mut self.leases {
+            if let Some(pending) = lease.pending.take() {
+                self.scheduler.cancel(pending.request.id);
+            }
+            if let Some(running) = &mut lease.running {
+                running.stop(StopReason::OwnerReleased, &self.authority);
+            }
+        }
+        // JoinHandles detach, never abort. Each task still owns its payment,
+        // StopHandle and Reaper through actual next/finish completion.
+    }
+}
+#[derive(Debug)]
+pub(crate) struct BrowserStats {
+    pub leases: usize,
+    pub resident: usize,
+    pub pinned: usize,
+    pub negative: usize,
+    pub receipts: usize,
+    pub running: usize,
+    pub quarantined: usize,
+    pub resources: LiveResources,
+}

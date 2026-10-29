@@ -1,0 +1,1886 @@
+//! Private fixtures, not the WP1 simulation harness or production defaults.
+use super::authority::Authority;
+use super::browser::{Command, RootRegistration, StorageBrowser};
+use super::contract::*;
+use super::delivery::{Delivery, Receipts};
+use super::policy::{Clock, Policy, directory_epoch};
+use super::projection::{Applied, Projection};
+use super::reconcile::Reconcile;
+use super::scheduler::{Account, Scheduler};
+use super::wire::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+#[derive(Default)]
+struct TestClock(AtomicU64);
+impl Clock for TestClock {
+    fn now(&self) -> Tick {
+        Tick(self.0.load(Ordering::SeqCst))
+    }
+}
+impl TestClock {
+    fn set(&self, n: u64) {
+        self.0.store(n, Ordering::SeqCst);
+    }
+    fn advance(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+fn caps(count: usize) -> CountAndBytes {
+    CountAndBytes {
+        count,
+        bytes: 1_000_000,
+    }
+}
+fn resources() -> LiveResources {
+    LiveResources {
+        bytes: 1_000_000_000,
+        tasks: 64,
+        permits: 32,
+        sockets: 32,
+        file_descriptors: 32,
+    }
+}
+fn fixture_policy() -> BrowserPolicy {
+    let fairness = FairnessReservation {
+        permits: 1,
+        max_wait: Duration::from_millis(20),
+        requests_per_interval: 1000,
+    };
+    let slice = SliceLimits {
+        logical_requests: 1000,
+        physical_attempts: 1000,
+        batches: 1000,
+        entries: 1000,
+        source_bytes: 1_000_000,
+        retained_bytes: 1_000_000,
+        wall: Duration::from_millis(10000),
+    };
+    BrowserPolicy {
+        version: BROWSER_POLICY_VERSION,
+        epoch: PolicyEpoch(1),
+        projection: PolicyValue::Decided(ProjectionLimits {
+            ui_window: caps(4),
+            native_batch: caps(4),
+            resident: caps(4),
+            pinned: caps(2),
+            directories: caps(16),
+            cursors: caps(4),
+            snapshot_staging_bytes: 1_000_000,
+            acknowledged_baseline_bytes: 1_000_000,
+            pass_baseline_bytes: 1_000_000,
+        }),
+        locators: PolicyValue::Decided(LocatorLimits {
+            raw_name_bytes: 1024,
+            locator_bytes: 4096,
+            metadata_bytes: 1024,
+            depth: 16,
+        }),
+        protocol: PolicyValue::Decided(ProtocolInputLimits {
+            body_bytes: 1_000_000,
+            packet_bytes: 1_000_000,
+            line_bytes: 4096,
+            collection_items: 1000,
+            decoded_bytes: 1_000_000,
+            native_continuation_bytes: 4096,
+            read_ahead: caps(8),
+        }),
+        slice: PolicyValue::Decided(slice),
+        cleanup: PolicyValue::Decided(CleanupLimits {
+            calls: 4,
+            bytes: 4096,
+            tasks: 4,
+            grace: Duration::from_millis(10),
+        }),
+        ipc: PolicyValue::Decided(IpcLimits {
+            event: caps(4),
+            in_flight: caps(8),
+            unacknowledged: caps(8),
+            reset_control: caps(2),
+            request_receipts: caps(3),
+            request_payload_bytes: 8192,
+            snapshot_total: caps(8),
+            snapshot_chunks: 6,
+        }),
+        queues: PolicyValue::Decided(QueueLimits {
+            dirty: caps(2),
+            probes: caps(2),
+            negative_cache: caps(2),
+            negative_ttl: Duration::from_millis(20),
+        }),
+        probes: PolicyValue::Decided(ProbeLimits {
+            per_operation: caps(2),
+        }),
+        change_hints: PolicyValue::Decided(ChangeHintLimits {
+            batch: caps(2),
+            pending_flushes: 2,
+        }),
+        quarantine: PolicyValue::Decided(QuarantineLimits {
+            per_endpoint: LiveResources {
+                tasks: 1,
+                ..resources()
+            },
+            process: resources(),
+        }),
+        scheduler: PolicyValue::Decided(SchedulerLimits {
+            foreground_direct: fairness,
+            visible_directory: fairness,
+            expanded_directory: fairness,
+            background_calibration: fairness,
+            background_recognition: fairness,
+            rate_interval: Duration::from_millis(100),
+            per_connection: resources(),
+            per_root: resources(),
+            per_pass: LiveResources {
+                tasks: 1,
+                sockets: 1,
+                file_descriptors: 1,
+                ..resources()
+            },
+            per_window: resources(),
+            process: resources(),
+            foreground_read_reserved: LiveResources::default(),
+            credential_acquisitions_per_binding: 4,
+        }),
+        calibration: PolicyValue::Decided(CalibrationLimits {
+            visible_interval: Duration::from_millis(50),
+            expanded_interval: Duration::from_millis(100),
+            background_interval: Duration::from_millis(200),
+            permission_recheck_interval: Duration::from_millis(500),
+            limited_scope_requalification_interval: Duration::from_millis(1000),
+            backoff_max: Duration::from_millis(1000),
+            restart_attempts: 2,
+            restart_cost: slice,
+            stream_backpressure: Duration::from_millis(100),
+        }),
+    }
+}
+fn owner(n: u64) -> NativeOwner {
+    NativeOwner {
+        window: OwnerId(n),
+        document: OwnerDocumentEpoch(1),
+    }
+}
+fn directory() -> DirectoryBinding {
+    DirectoryBinding {
+        owner: owner(1),
+        root: BrowserRootId("root".into()),
+        mount_epoch: MountAuthorityEpoch(1),
+        directory_epoch: directory_epoch().unwrap(),
+        locator: b"/root".to_vec(),
+    }
+}
+fn query() -> BrowserQuery {
+    BrowserQuery {
+        sort: BrowserSort::SourceOrder,
+        name_filter: None,
+    }
+}
+fn pins() -> BrowserPins {
+    BrowserPins {
+        focus: None,
+        selected: vec![],
+        expanded: vec![],
+        range: None,
+    }
+}
+fn entry(name: &str) -> NativeEntry {
+    NativeEntry {
+        key: RawKey {
+            name: RawName::new(name.as_bytes().to_vec(), 1024).unwrap(),
+            comparator: BrowserComparator::Utf8UnsignedBytes,
+            facet: BrowserFacet::Name,
+        },
+        kind: BrowserEntryKind::File,
+        identity: None,
+        size: None,
+        modified: None,
+        etag: None,
+    }
+}
+fn evidence(directory: &DirectoryBinding, start: u64, end: u64) -> ObservationEvidence {
+    ObservationEvidence {
+        interval: ObservationInterval {
+            start: Tick(start),
+            end: Tick(end),
+        },
+        native_sequence: NativeObservationSequence(end),
+        entry_generation: None,
+        directory_epoch: directory.directory_epoch,
+        capability_epoch: CapabilityEpoch(1),
+    }
+}
+fn supported<T>(value: T) -> Capability<T> {
+    Capability {
+        value: Some(value),
+        qualification: qualification(),
+    }
+}
+fn qualification() -> BrowserQualification {
+    BrowserQualification {
+        client: BrowserQualificationState::Supported,
+        server: BrowserQualificationState::Supported,
+        configuration: BrowserQualificationState::Supported,
+        application: BrowserQualificationState::Supported,
+    }
+}
+fn traits() -> SourceTraits {
+    SourceTraits {
+        epoch: CapabilityEpoch(1),
+        endpoint: EndpointKind::LocalVolume,
+        binding: None,
+        enumeration: supported(EnumerationMode::BoundedComplete),
+        comparator: supported(BrowserComparator::Utf8UnsignedBytes),
+        continuation: supported(CrossOperationContinuation::RestartOnly),
+        positioning: supported(Positioning::ForwardOnly),
+        consistency: supported(PageConsistency::TraversalObservation),
+        completion: supported(CompletionSignal::BoundedResponseEnd),
+        probe: supported(ProbeSupport::None),
+        identity: supported(CrossOperationIdentity::None),
+        lookup: supported(NameLookup::ByteExact),
+        hints: supported(ChangeHints::None),
+        containment: supported(NamespaceContainment::DescriptorRelativeNoFollow),
+        metadata: supported(NaturalMetadata {
+            size: false,
+            modified: false,
+            etag: false,
+            native_identity: false,
+        }),
+        completion_rule: CompletionRule::LocalOperationDeadline,
+    }
+}
+fn pass(directory: &DirectoryBinding, id: u64, cut: u64) -> EnumerationPass {
+    EnumerationPass {
+        id: PassId(id),
+        view: BrowserViewRef {
+            lease: BrowserLeaseId("lease".into()),
+            epoch: 1,
+        },
+        directory: directory.clone(),
+        query: query(),
+        capability_epoch: CapabilityEpoch(1),
+        baseline_cut: NativeObservationSequence(cut),
+        scope: NativeScope::Directory,
+    }
+}
+fn end(directory: &DirectoryBinding, id: u64, basis: CompletenessBasis) -> EnumerationEndEvidence {
+    EnumerationEndEvidence {
+        pass: PassId(id),
+        directory_epoch: directory.directory_epoch,
+        capability_epoch: CapabilityEpoch(1),
+        scope: NativeScope::Directory,
+        interval: ObservationInterval {
+            start: Tick(10),
+            end: Tick(20),
+        },
+        signal: CompletionSignal::BoundedResponseEnd,
+        legal_protocol_end: true,
+        all_dispatched_results_processed: true,
+        binding_and_query_still_applicable: true,
+        consistency: PageConsistency::TraversalObservation,
+        basis,
+        omissions: OmissionCounts::default(),
+    }
+}
+fn status() -> BrowserViewStatus {
+    BrowserViewStatus {
+        root: BrowserRootState::Active,
+        coverage: Reconcile::new(Policy::resolve(&fixture_policy()).unwrap()).coverage,
+        freshness: BrowserFreshness {
+            state: BrowserFreshnessState::Observed,
+            last_calibration: None,
+            lease_acquisition: BrowserLeaseAcquisition::NoCredential,
+            calibration_mode: BrowserCalibrationMode::ExplicitAndManualOnly,
+        },
+        navigation: BrowserNavigation {
+            mode: BrowserProjectionMode::ResidentWindow,
+            relocation: BrowserRelocation::RetainedOnly,
+            comparator: BrowserComparator::Utf8UnsignedBytes,
+            capability_epoch: 1,
+            qualification: qualification(),
+            next: None,
+            anchor: None,
+        },
+    }
+}
+fn wire_entries(n: usize) -> Vec<BrowserEntry> {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    for i in 0..n {
+        p.apply(
+            entry(&format!("{i}")),
+            evidence(&d, i as u64, i as u64),
+            None,
+            Tick(i as u64),
+        )
+        .unwrap();
+    }
+    p.window(n, &query())
+}
+fn slice(directory: &DirectoryBinding, rule: CompletionRule) -> OperationSlice {
+    OperationSlice {
+        id: OperationId(1),
+        owner: directory.owner.clone(),
+        pass: PassId(1),
+        binding: None,
+        directory: directory.clone(),
+        scope: NativeScope::Directory,
+        query: query(),
+        purpose: OperationPurpose::InitialEnumeration,
+        limits: Policy::resolve(&fixture_policy()).unwrap().slice,
+        deadline: Tick(100),
+        generation: Some(Generation {
+            id: GenerationId(1),
+            expires: Some(Tick(20)),
+        }),
+        capability_epoch: CapabilityEpoch(1),
+        policy_epoch: PolicyEpoch(1),
+        completion_rule: rule,
+        cleanup: CleanupAllowance {
+            calls: 2,
+            bytes: 100,
+            tasks: 1,
+            deadline: Tick(110),
+        },
+    }
+}
+fn intent() -> RequestIntent {
+    RequestIntent {
+        action: AccessAction::Enumerate,
+        scope: NativeScope::Directory,
+        attempt: 1,
+        requested_deadline: Tick(100),
+        reserved_input_bytes: 10,
+    }
+}
+
+#[test]
+fn pending_d8_is_not_a_runnable_default() {
+    assert!(Policy::resolve(&BrowserPolicy::pending_d8(PolicyEpoch(1))).is_err());
+}
+#[test]
+fn b01_b02_resident_identity_is_bounded_full_key_and_facet_based() {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    let mut unknown = entry("same");
+    unknown.kind = BrowserEntryKind::Unknown;
+    p.apply(unknown, evidence(&d, 1, 1), None, Tick(1)).unwrap();
+    let id = p.rows[0].wire.display_id.clone();
+    p.apply(entry("same"), evidence(&d, 2, 2), None, Tick(2))
+        .unwrap();
+    assert_eq!(p.rows[0].wire.display_id, id);
+    let mut object = entry("same");
+    object.key.facet = BrowserFacet::Object;
+    p.apply(object, evidence(&d, 3, 3), None, Tick(3)).unwrap();
+    assert_eq!(p.rows.len(), 2);
+    p.pin(&BrowserPins {
+        focus: Some(id.clone()),
+        ..pins()
+    })
+    .unwrap();
+    for n in 4..100_000 {
+        p.apply(
+            entry(&format!("name-{n}")),
+            evidence(&d, n, n),
+            None,
+            Tick(n),
+        )
+        .unwrap();
+        assert!(p.rows.len() <= 4);
+    }
+    assert_eq!(p.by_id(&id).unwrap().wire.name.display, "same");
+    assert_eq!(p.counts(), (4, 1, 0));
+    let selected = p.rows.iter().map(|r| r.wire.display_id.clone()).collect();
+    assert_eq!(
+        p.pin(&BrowserPins { selected, ..pins() }),
+        Err(BrowserCommandRefusal::PinLimit)
+    );
+    assert!(p.by_id(&id).unwrap().pinned);
+}
+#[test]
+fn b05_negative_and_positive_use_intervals_in_both_directions() {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    p.apply(entry("a"), evidence(&d, 1, 2), None, Tick(2))
+        .unwrap();
+    let old = p.rows[0].evidence.clone();
+    let mut negative = old.clone();
+    negative.interval = ObservationInterval {
+        start: Tick(5),
+        end: Tick(6),
+    };
+    p.apply(entry("a"), evidence(&d, 8, 9), None, Tick(9))
+        .unwrap();
+    assert!(
+        !p.withdraw(
+            &entry("a").key,
+            negative,
+            BrowserRemovalReason::AbsentInAuthorizedView,
+            Tick(10)
+        )
+        .unwrap()
+    );
+    let mut negative = p.rows[0].evidence.clone();
+    negative.interval = ObservationInterval {
+        start: Tick(11),
+        end: Tick(12),
+    };
+    assert!(
+        p.withdraw(
+            &entry("a").key,
+            negative,
+            BrowserRemovalReason::AbsentInAuthorizedView,
+            Tick(12)
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        p.apply(entry("a"), evidence(&d, 3, 4), None, Tick(13))
+            .unwrap(),
+        Applied::Ignored
+    );
+    assert_eq!(
+        p.apply(entry("a"), evidence(&d, 10, 13), None, Tick(14))
+            .unwrap(),
+        Applied::Uncertain
+    );
+    assert_eq!(
+        p.apply(entry("a"), evidence(&d, 14, 15), None, Tick(15))
+            .unwrap(),
+        Applied::Updated
+    );
+    assert!(p.rows[0].visible);
+}
+#[test]
+fn b04_failure_truncation_and_server_reported_have_distinct_effects() {
+    for basis in [
+        CompletenessBasis::KnownTruncated,
+        CompletenessBasis::Unknown,
+        CompletenessBasis::ServerReported,
+    ] {
+        let d = directory();
+        let policy = Policy::resolve(&fixture_policy()).unwrap();
+        let mut p = Projection::new(d.clone(), policy);
+        let mut r = Reconcile::new(policy);
+        p.apply(entry("old"), evidence(&d, 1, 2), None, Tick(2))
+            .unwrap();
+        r.begin(pass(&d, 1, 2), &p).unwrap();
+        r.end(end(&d, 1, basis.clone()), &mut p, &traits(), Tick(21))
+            .unwrap();
+        assert_eq!(
+            p.rows[0].visible,
+            basis != CompletenessBasis::ServerReported
+        );
+        if basis == CompletenessBasis::ServerReported {
+            assert_eq!(
+                p.rows[0].removal,
+                Some(BrowserRemovalReason::ServerReportedWithdrawal)
+            );
+        } else {
+            assert!(matches!(
+                r.coverage.traversal,
+                BrowserTraversal::Partial { .. }
+            ));
+        }
+    }
+}
+#[test]
+fn b07_same_position_deadlines_exhaust_restart_budget_and_timer_does_not_clear_capacity() {
+    let d = directory();
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let p = Projection::new(d.clone(), policy);
+    let mut r = Reconcile::new(policy);
+    for n in 1..=3 {
+        r.begin(pass(&d, n, 0), &p).unwrap();
+        r.batch(
+            &evidence(&d, 1, 2),
+            &NativeScope::Directory,
+            3,
+            OmissionCounts::default(),
+        );
+        r.partial(BrowserLimitReason::Deadline, true, Tick(3));
+        r.finished_slice(
+            WorkCost {
+                entries: 3,
+                ..WorkCost::default()
+            },
+            true,
+        );
+    }
+    assert!(matches!(
+        r.coverage.progress,
+        BrowserProgress::ProgressLimited { .. }
+    ));
+    assert!(!r.can_restart(Tick(99999), true));
+    r.verified_scope_change();
+    r.partial(BrowserLimitReason::ResidentCapacity, true, Tick(3));
+    assert!(!r.can_restart(Tick(99999), false));
+    assert!(matches!(
+        r.coverage.progress,
+        BrowserProgress::CoverageLimited { .. }
+    ));
+}
+#[test]
+fn b11_lock_expiry_and_revocation_are_separate_fences() {
+    for rule in [
+        CompletionRule::S3DispatchedBeforeExpiry,
+        CompletionRule::HdfsGenerationClamped,
+    ] {
+        let c = Arc::new(TestClock::default());
+        let p = Policy::resolve(&fixture_policy()).unwrap();
+        let a = Authority::new(Scheduler::new(p, Tick(0)), c.clone()).unwrap();
+        let s = slice(&directory(), rule);
+        a.register(&s, BrowserInterest::VisibleDirectory, WorkCost::default())
+            .unwrap();
+        c.set(10);
+        let ticket = a.admit_request(&s, intent()).unwrap();
+        a.set_vault_locked(true);
+        assert!(
+            a.acquisition_allowed(BrowserLeaseAcquisition::FreshPerOperation)
+                .is_err()
+        );
+        c.set(21);
+        assert_eq!(
+            a.admit_request(&s, intent()).unwrap_err().code,
+            BrowserErrorCode::Expired
+        );
+        let decision = a.complete_request(
+            ticket,
+            RequestOutcome {
+                completed_at: Tick(21),
+                result: Ok(()),
+                cost: WorkCost {
+                    source_bytes: 9,
+                    ..WorkCost::default()
+                },
+            },
+        );
+        assert_eq!(
+            matches!(decision, CompletionDecision::Observed(_)),
+            rule == CompletionRule::S3DispatchedBeforeExpiry
+        );
+        assert_eq!(a.cost(s.id).unwrap().source_bytes, 9);
+    }
+    let c = Arc::new(TestClock::default());
+    let a = Authority::new(
+        Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
+        c.clone(),
+    )
+    .unwrap();
+    let s = slice(&directory(), CompletionRule::S3DispatchedBeforeExpiry);
+    a.register(&s, BrowserInterest::VisibleDirectory, WorkCost::default())
+        .unwrap();
+    let ticket = a.admit_request(&s, intent()).unwrap();
+    a.stop(s.id, BrowserErrorCode::Revoked);
+    assert!(matches!(
+        a.complete_request(
+            ticket,
+            RequestOutcome {
+                completed_at: Tick(0),
+                result: Ok(()),
+                cost: WorkCost::default()
+            }
+        ),
+        CompletionDecision::Refused(_)
+    ));
+    let cleanup = a
+        .admit_cleanup(s.id, CleanupAction::CloseOwnedChannel)
+        .unwrap();
+    assert!(a.complete_cleanup(cleanup, WorkCost::default()).is_ok());
+}
+#[test]
+fn b12_quarantine_pauses_only_its_endpoint_until_actual_last_owner_release() {
+    let p = Policy::resolve(&fixture_policy()).unwrap();
+    let scheduler = Scheduler::new(p, Tick(0));
+    let d = directory();
+    let a = Account::directory(&d, None, PassId(1));
+    let reservation = scheduler
+        .reserve(
+            a.clone(),
+            LiveResources {
+                tasks: 1,
+                permits: 1,
+                ..LiveResources::default()
+            },
+        )
+        .unwrap();
+    let alias = reservation.clone();
+    reservation.quarantine();
+    assert!(scheduler.quarantined(&a));
+    drop(reservation);
+    assert_eq!(scheduler.usage().tasks, 1);
+    let mut b = a.clone();
+    b.endpoint = "other".into();
+    assert!(!scheduler.quarantined(&b));
+    drop(alias);
+    assert_eq!(scheduler.usage().tasks, 0);
+    assert!(!scheduler.quarantined(&a));
+}
+#[test]
+fn b09_ack_boundaries_segmented_snapshot_reset_and_pass_independence() {
+    let mut p = Policy::resolve(&fixture_policy()).unwrap();
+    p.ipc.event.count = 1;
+    let view = BrowserViewRef {
+        lease: BrowserLeaseId("lease".into()),
+        epoch: 1,
+    };
+    let mut delivery = Delivery::new(view.clone(), p);
+    delivery
+        .publish(wire_entries(3), status(), |_| {
+            BrowserRemovalReason::WindowEvicted
+        })
+        .unwrap();
+    let begin = delivery.next_event().unwrap().unwrap();
+    assert!(matches!(
+        begin.body,
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Begin { .. }
+        }
+    ));
+    assert_eq!(
+        delivery.ack(1, begin.sequence),
+        Err(BrowserCommandRefusal::SnapshotIncomplete)
+    );
+    let mut last = begin.sequence;
+    while let Some(event) = delivery.next_event().unwrap() {
+        last = event.sequence;
+    }
+    assert_eq!(
+        delivery.ack(1, last + 1),
+        Err(BrowserCommandRefusal::AckBeyondLastSent)
+    );
+    assert_eq!(
+        delivery.ack(1, 2),
+        Err(BrowserCommandRefusal::SnapshotIncomplete)
+    );
+    delivery.ack(1, last).unwrap();
+    delivery
+        .require_reset(BrowserResetReason::SlowConsumer)
+        .unwrap();
+    delivery
+        .require_reset(BrowserResetReason::SlowConsumer)
+        .unwrap();
+    let reset = delivery.next_event().unwrap().unwrap();
+    let BrowserEventBody::ResetRequired { reset } = reset.body else {
+        panic!("control event")
+    };
+    assert!(delivery.next_event().unwrap().is_none());
+    let new = delivery
+        .reset(&BrowserResetRequest {
+            request_sequence: 1,
+            view,
+            last_applied_sequence: last,
+            reason: BrowserResetReason::SlowConsumer,
+            reset_id: Some(reset.reset_id),
+        })
+        .unwrap();
+    assert_eq!(new.epoch, 2);
+    assert_eq!(
+        delivery.ack(1, last),
+        Err(BrowserCommandRefusal::StaleViewEpoch)
+    );
+}
+#[test]
+fn b10_receipts_never_recreate_evicted_sequences() {
+    let p = Policy::resolve(&fixture_policy()).unwrap();
+    let mut receipts = Receipts::new(p.ipc);
+    for n in 1..=10 {
+        assert!(receipts.check(n, b"command").unwrap().is_none());
+        receipts.record(
+            n,
+            b"command".to_vec(),
+            BrowserCommandReceipt::for_request(n, BrowserReceiptOutcome::Released),
+        );
+    }
+    assert_eq!(receipts.len(), 3);
+    assert_eq!(
+        receipts.check(1, b"command"),
+        Err(BrowserCommandRefusal::RetryWindowExpired)
+    );
+    assert_eq!(
+        receipts.check(10, b"different"),
+        Err(BrowserCommandRefusal::PayloadConflict)
+    );
+    assert!(receipts.check(10, b"command").unwrap().is_some());
+}
+
+struct Empty;
+impl RetainedOwnership for Empty {
+    fn live_resources(&self) -> LiveResources {
+        LiveResources::default()
+    }
+}
+#[derive(Clone)]
+struct Stop(Arc<AtomicBool>, Arc<tokio::sync::Notify>);
+impl StopHandle for Stop {
+    fn request_stop(&self, _: StopReason) {
+        self.0.store(true, Ordering::SeqCst);
+        self.1.notify_one();
+    }
+}
+struct Fake {
+    clock: Arc<TestClock>,
+    prepares: AtomicUsize,
+    blocked: AtomicBool,
+    prepare_blocked: AtomicBool,
+    entered: AtomicUsize,
+    gate: tokio::sync::Notify,
+    total: usize,
+    binding: std::sync::Mutex<Option<BindingRevision>>,
+    directories: AtomicBool,
+    incarnation: AtomicU64,
+    resumable: AtomicBool,
+    same_name: AtomicBool,
+    probes: AtomicBool,
+    fail_probes: AtomicBool,
+}
+struct FakeOperation {
+    driver: Arc<Fake>,
+    stop: Stop,
+    slice: OperationSlice,
+    authority: Arc<dyn OperationAuthority>,
+    index: usize,
+    probes: Option<NameBindingProbeBatch>,
+}
+// Arc<Fake> is itself the injected Driver; this keeps fixtures and operations
+// on one controllable object without copying or serializing native authority.
+impl NamespaceDriver for Arc<Fake> {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = FakeOperation;
+    fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        let mut traits = traits();
+        traits.binding = self.binding.lock().unwrap().clone();
+        if self.probes.load(Ordering::SeqCst) {
+            traits.probe = supported(ProbeSupport::Name(ProbeKind::ExactName));
+        }
+        if self.resumable.load(Ordering::SeqCst) {
+            traits.continuation = supported(CrossOperationContinuation::ValidatedToken);
+        }
+        Ok(traits)
+    }
+    fn new_stop_handle(&self, _: OperationId) -> Stop {
+        Stop(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(tokio::sync::Notify::new()),
+        )
+    }
+    async fn prepare(
+        &self,
+        request: PreparationRequest,
+        stop: Stop,
+    ) -> PreparationResult<Prepared<()>> {
+        self.prepares.fetch_add(1, Ordering::SeqCst);
+        if request.purpose == OperationPurpose::Probe && self.fail_probes.load(Ordering::SeqCst) {
+            return Err(Box::new(PreparationFailure {
+                operation: request.id,
+                binding: request.binding,
+                failure: super::policy::failure(BrowserErrorCode::EndpointUnavailable),
+                cost: WorkCost::default(),
+                retained: None,
+            }));
+        }
+        if self.prepare_blocked.load(Ordering::SeqCst) {
+            while !stop.0.load(Ordering::SeqCst) {
+                stop.1.notified().await;
+            }
+            return Err(Box::new(PreparationFailure {
+                operation: request.id,
+                binding: request.binding,
+                failure: super::policy::failure(BrowserErrorCode::Cancelled),
+                cost: WorkCost::default(),
+                retained: None,
+            }));
+        }
+        Ok(Prepared {
+            request,
+            started_at: self.clock.now(),
+            generation: None,
+            grant: (),
+            reservations: Box::new(Empty),
+            preparation_cost: WorkCost::default(),
+        })
+    }
+    fn begin(
+        &self,
+        prepared: PreparedOperation<()>,
+        work: NamespaceWork<usize>,
+        stop: Stop,
+        authority: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<FakeOperation> {
+        let (index, probes) = match work {
+            NamespaceWork::Enumerate(EnumerationStart::Continuation(index)) => (index, None),
+            NamespaceWork::Probes(batch) => (0, Some(batch)),
+            _ => (0, None),
+        };
+        Ok(FakeOperation {
+            driver: self.clone(),
+            stop,
+            slice: prepared.slice,
+            authority,
+            index,
+            probes,
+        })
+    }
+}
+impl NamespaceOperation for FakeOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.stop.clone()
+    }
+    async fn next(&mut self, _: BatchDemand) -> DriverStep {
+        self.driver.entered.fetch_add(1, Ordering::SeqCst);
+        if self.driver.blocked.load(Ordering::SeqCst) {
+            self.driver.gate.notified().await;
+        }
+        if self.stop.0.load(Ordering::SeqCst) {
+            return DriverStep::Stopped;
+        }
+        if let Some(probes) = self.probes.take() {
+            return DriverStep::ProbesFinished {
+                completed: probes.probes().len(),
+            };
+        }
+        if self.index >= self.driver.total {
+            let mut end = end(
+                &self.slice.directory,
+                self.slice.pass.0,
+                CompletenessBasis::ServerReported,
+            );
+            end.interval = ObservationInterval {
+                start: Tick(0),
+                end: self.driver.clock.now(),
+            };
+            return DriverStep::End(end);
+        }
+        let ticket = match self.authority.admit_request(&self.slice, intent()) {
+            Ok(ticket) => ticket,
+            Err(error) => return DriverStep::Failed(error),
+        };
+        self.driver.clock.advance();
+        let decision = self.authority.complete_request(
+            ticket,
+            RequestOutcome {
+                completed_at: self.driver.clock.now(),
+                result: Ok(()),
+                cost: WorkCost {
+                    physical_attempts: 1,
+                    entries: 1,
+                    ..WorkCost::default()
+                },
+            },
+        );
+        match decision {
+            CompletionDecision::Observed(result) => {
+                let mut entry = entry(&format!(
+                    "name-{}",
+                    if self.driver.same_name.load(Ordering::SeqCst) {
+                        0
+                    } else {
+                        self.index
+                    }
+                ));
+                if self.driver.directories.load(Ordering::SeqCst) {
+                    entry.kind = BrowserEntryKind::Directory;
+                    entry.identity = Some(NativeObjectIdentity::Local {
+                        device: 1,
+                        inode: self.driver.incarnation.load(Ordering::SeqCst),
+                        birth_seconds: 1,
+                        birth_nanos: 0,
+                    });
+                }
+                self.index += 1;
+                DriverStep::Batch(NativeBatch {
+                    entries: vec![entry],
+                    scope: NativeScope::Directory,
+                    evidence: result.evidence,
+                    basis: CompletenessBasis::ServerReported,
+                    omissions: OmissionCounts::default(),
+                    directory: DirectoryObservation::Unchanged,
+                    ownership: Box::new(Empty),
+                })
+            }
+            CompletionDecision::Refused(result) => DriverStep::Failed(result.failure),
+            CompletionDecision::InvalidTicket(_) => panic!("registered ticket"),
+        }
+    }
+    async fn finish(self, _: FinishReason) -> DriverSettlement<usize> {
+        let continuation = (self.driver.resumable.load(Ordering::SeqCst)
+            && self.stop.0.load(Ordering::SeqCst))
+        .then_some(self.index);
+        DriverSettlement {
+            continuation,
+            settlement: self.authority.settle_operation(
+                self.slice.id,
+                SettlementFacts {
+                    enumeration: None,
+                    projection: ProjectionSettlement::Pending,
+                    resources: ResourceSettlement::Released,
+                    live: LiveResources::default(),
+                    cost: WorkCost::default(),
+                },
+            ),
+        }
+    }
+}
+fn fake(blocked: bool) -> Arc<Fake> {
+    Arc::new(Fake {
+        clock: Arc::new(TestClock::default()),
+        prepares: AtomicUsize::new(0),
+        blocked: AtomicBool::new(blocked),
+        prepare_blocked: AtomicBool::new(false),
+        entered: AtomicUsize::new(0),
+        gate: tokio::sync::Notify::new(),
+        total: 3,
+        binding: std::sync::Mutex::new(None),
+        directories: AtomicBool::new(false),
+        incarnation: AtomicU64::new(1),
+        resumable: AtomicBool::new(false),
+        same_name: AtomicBool::new(false),
+        probes: AtomicBool::new(false),
+        fail_probes: AtomicBool::new(false),
+    })
+}
+fn registration(window: u64, active: bool) -> RootRegistration {
+    RootRegistration {
+        window: OwnerId(window),
+        root: BrowserRootId("root".into()),
+        mount_epoch: MountAuthorityEpoch(1),
+        locator: b"/root".to_vec(),
+        binding: None,
+        acquisition: BrowserLeaseAcquisition::NoCredential,
+        calibration: BrowserCalibrationMode::ExplicitAndManualOnly,
+        activated: active,
+    }
+}
+fn observe(sequence: u64) -> Command {
+    Command::Observe(Box::new(BrowserObserveRequest {
+        request_sequence: sequence,
+        existing: None,
+        root: BrowserRootId("root".into()),
+        directory: BrowserDirectoryRef::Root,
+        interest: BrowserInterest::VisibleDirectory,
+        activation: BrowserActivationIntent::PreserveActivation,
+        query: query(),
+        freshness: BrowserFreshnessDemand::Reconcile,
+        window_rows: 3,
+        pins: pins(),
+    }))
+}
+fn observed(receipt: BrowserCommandReceipt) -> BrowserViewRef {
+    match receipt {
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Observed { view },
+            ..
+        } => view,
+        other => panic!("observe: {other:?}"),
+    }
+}
+async fn pump(browser: &mut StorageBrowser<Arc<Fake>>, n: usize) {
+    for _ in 0..n {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+}
+#[tokio::test]
+async fn b13_independent_leases_owners_replay_and_document_retirement() {
+    let fake = fake(false);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_owner(owner(2)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    b.register_root(registration(2, true)).unwrap();
+    let a = observed(b.command(&owner(1), observe(1)));
+    let replay = observed(b.command(&owner(1), observe(1)));
+    assert_eq!(a, replay);
+    let second = observed(b.command(&owner(1), observe(2)));
+    let other = observed(b.command(&owner(2), observe(1)));
+    assert_eq!(
+        b.view(&owner(2), &a).err(),
+        Some(BrowserCommandRefusal::WrongOwner)
+    );
+    b.command(
+        &owner(1),
+        Command::Release(BrowserReleaseRequest {
+            request_sequence: 3,
+            view: a,
+        }),
+    );
+    pump(&mut b, 30).await;
+    assert_eq!(b.stats().leases, 2);
+    assert!(!b.view(&owner(1), &second).unwrap().0.rows.is_empty());
+    assert!(!b.view(&owner(2), &other).unwrap().0.rows.is_empty());
+    b.register_owner(NativeOwner {
+        window: OwnerId(1),
+        document: OwnerDocumentEpoch(2),
+    })
+    .unwrap();
+    assert!(matches!(
+        b.command(&owner(1), observe(4)),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::OwnerEpochGone
+            },
+            ..
+        }
+    ));
+}
+#[tokio::test]
+async fn b12_cancel_does_not_drop_pending_next_or_refund_before_join() {
+    let fake = fake(true);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 8).await;
+    assert_eq!(fake.entered.load(Ordering::SeqCst), 1);
+    b.command(
+        &owner(1),
+        Command::Release(BrowserReleaseRequest {
+            request_sequence: 2,
+            view,
+        }),
+    );
+    fake.clock.set(20000);
+    pump(&mut b, 8).await;
+    assert_eq!(b.stats().resources.tasks, 1);
+    assert_eq!(b.stats().running, 1);
+    fake.blocked.store(false, Ordering::SeqCst);
+    fake.gate.notify_one();
+    pump(&mut b, 15).await;
+    assert_eq!(b.stats().running, 0);
+    assert_eq!(b.stats().resources.tasks, 0);
+}
+#[tokio::test]
+async fn d4_not_activated_and_rebinding_do_not_acquire_on_render() {
+    let fake = fake(false);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, false)).unwrap();
+    observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 4).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 0);
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.activation = BrowserActivationIntent::ActivateForBrowsing;
+    observed(b.command(&owner(1), Command::Observe(request)));
+    pump(&mut b, 30).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 1);
+    b.rebind_root(registration(1, true)).unwrap();
+    observed(b.command(&owner(1), observe(3)));
+    pump(&mut b, 8).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn ack_coalescing_rebases_removals_after_in_flight_addition() {
+    let p = Policy::resolve(&fixture_policy()).unwrap();
+    let mut d = Delivery::new(
+        BrowserViewRef {
+            lease: BrowserLeaseId("view".into()),
+            epoch: 1,
+        },
+        p,
+    );
+    d.publish(vec![], status(), |_| BrowserRemovalReason::WindowEvicted)
+        .unwrap();
+    let initial = d.next_event().unwrap().unwrap();
+    d.ack(1, initial.sequence).unwrap();
+    let rows = wire_entries(1);
+    let id = rows[0].display_id.clone();
+    d.publish(rows, status(), |_| BrowserRemovalReason::WindowEvicted)
+        .unwrap();
+    let addition = d.next_event().unwrap().unwrap();
+    d.publish(vec![], status(), |_| {
+        BrowserRemovalReason::AbsentInAuthorizedView
+    })
+    .unwrap();
+    d.ack(1, addition.sequence).unwrap();
+    let removal = d.next_event().unwrap().unwrap();
+    let BrowserEventBody::Patch { patch } = removal.body else {
+        panic!("patch")
+    };
+    assert_eq!(patch.base_sequence, addition.sequence);
+    assert_eq!(
+        patch.removals,
+        vec![BrowserRemoval {
+            display_id: id,
+            reason: BrowserRemovalReason::AbsentInAuthorizedView
+        }]
+    );
+    assert!(patch.order.is_empty());
+}
+#[test]
+fn tight_negative_byte_limits_never_panic_or_reanimate_retired_evidence() {
+    for bytes in 0..512 {
+        let mut policy = Policy::resolve(&fixture_policy()).unwrap();
+        policy.queues.negative_cache.bytes = bytes;
+        let d = directory();
+        let mut p = Projection::new(d.clone(), policy);
+        for n in 1..5 {
+            let name = format!("{n}");
+            p.apply(
+                entry(&name),
+                evidence(&d, n * 10, n * 10),
+                None,
+                Tick(n * 10),
+            )
+            .unwrap();
+            let mut negative = p.find(&entry(&name).key).unwrap().evidence.clone();
+            negative.interval = ObservationInterval {
+                start: Tick(n * 10 + 1),
+                end: Tick(n * 10 + 2),
+            };
+            p.withdraw(
+                &entry(&name).key,
+                negative,
+                BrowserRemovalReason::AbsentInAuthorizedView,
+                Tick(n * 10 + 2),
+            )
+            .unwrap();
+        }
+        assert!(p.counts().2 <= 2);
+        assert_ne!(
+            p.apply(entry("1"), evidence(&d, 1, 2), None, Tick(50))
+                .unwrap(),
+            Applied::Inserted
+        );
+    }
+}
+#[test]
+fn metadata_growth_rechecks_pinned_bytes_without_losing_focus() {
+    let d = directory();
+    let policy = Policy::resolve(&fixture_policy()).unwrap();
+    let mut p = Projection::new(d.clone(), policy);
+    p.apply(entry("a"), evidence(&d, 1, 1), None, Tick(1))
+        .unwrap();
+    let cap = super::projection::row_bytes(&p.rows[0]) + 16;
+    let mut policy = policy;
+    policy.projection.pinned.bytes = cap;
+    let mut p = Projection::new(d.clone(), policy);
+    p.apply(entry("a"), evidence(&d, 1, 1), None, Tick(1))
+        .unwrap();
+    let id = p.rows[0].wire.display_id.clone();
+    p.pin(&BrowserPins {
+        focus: Some(id.clone()),
+        ..pins()
+    })
+    .unwrap();
+    let mut larger = entry("a");
+    larger.etag = Some("x".repeat(512));
+    assert_eq!(
+        p.apply(larger, evidence(&d, 2, 2), None, Tick(2))
+            .unwrap_err()
+            .limiting_axis,
+        Some(BrowserLimitReason::PinCapacity)
+    );
+    assert!(p.by_id(&id).unwrap().pinned);
+    assert!(p.by_id(&id).unwrap().wire.etag.is_none());
+}
+#[test]
+fn fairness_selects_aged_background_and_rate_history_is_bounded() {
+    let p = Policy::resolve(&fixture_policy()).unwrap();
+    let scheduler = Scheduler::new(p, Tick(0));
+    let a = Account::directory(&directory(), None, PassId(1));
+    scheduler
+        .enqueue(
+            OperationId(1),
+            a.clone(),
+            BrowserInterest::BackgroundCalibration,
+            LiveResources {
+                permits: 1,
+                ..LiveResources::default()
+            },
+            Tick(0),
+        )
+        .unwrap();
+    scheduler
+        .enqueue(
+            OperationId(2),
+            a.clone(),
+            BrowserInterest::ForegroundDirect,
+            LiveResources {
+                permits: 1,
+                ..LiveResources::default()
+            },
+            Tick(21),
+        )
+        .unwrap();
+    assert_eq!(scheduler.next(Tick(21)).unwrap().unwrap().0, OperationId(1));
+    for _ in 0..p.scheduler.foreground_direct.requests_per_interval {
+        scheduler
+            .admit_rate(&a, BrowserInterest::ForegroundDirect, false, Tick(0))
+            .unwrap();
+    }
+    assert!(
+        scheduler
+            .admit_rate(&a, BrowserInterest::ForegroundDirect, false, Tick(0))
+            .is_err()
+    );
+    assert!(
+        scheduler
+            .admit_rate(&a, BrowserInterest::ForegroundDirect, false, Tick(101))
+            .is_ok()
+    );
+}
+#[tokio::test]
+async fn reset_leaves_a_valid_enumeration_pass_and_in_flight_next_intact() {
+    let fake = fake(true);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 6).await;
+    let pass = b
+        .view(&owner(1), &view)
+        .unwrap()
+        .1
+        .pass
+        .as_ref()
+        .unwrap()
+        .id;
+    let receipt = b.command(
+        &owner(1),
+        Command::Reset(BrowserResetRequest {
+            request_sequence: 2,
+            view,
+            last_applied_sequence: 0,
+            reason: BrowserResetReason::DeliveryReconnect,
+            reset_id: None,
+        }),
+    );
+    let BrowserCommandReceipt::Sequenced {
+        outcome: BrowserReceiptOutcome::ResetAccepted { view },
+        ..
+    } = receipt
+    else {
+        panic!("reset")
+    };
+    assert_eq!(
+        b.view(&owner(1), &view)
+            .unwrap()
+            .1
+            .pass
+            .as_ref()
+            .unwrap()
+            .id,
+        pass
+    );
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 1);
+    fake.blocked.store(false, Ordering::SeqCst);
+    fake.gate.notify_one();
+    pump(&mut b, 30).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 1);
+    assert_eq!(b.view(&owner(1), &view).unwrap().0.rows.len(), 3);
+}
+
+#[test]
+fn individual_attempt_timeout_is_network_failure_not_credential_expiry() {
+    let clock = Arc::new(TestClock::default());
+    let authority = Authority::new(
+        Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
+        clock.clone(),
+    )
+    .unwrap();
+    let mut slice = slice(&directory(), CompletionRule::S3DispatchedBeforeExpiry);
+    slice.generation = None;
+    authority
+        .register(
+            &slice,
+            BrowserInterest::VisibleDirectory,
+            WorkCost::default(),
+        )
+        .unwrap();
+    let mut request = intent();
+    request.requested_deadline = Tick(10);
+    let ticket = authority.admit_request(&slice, request).unwrap();
+    clock.set(11);
+    let CompletionDecision::Refused(result) = authority.complete_request(
+        ticket,
+        RequestOutcome {
+            completed_at: Tick(11),
+            result: Ok(()),
+            cost: WorkCost::default(),
+        },
+    ) else {
+        panic!("timeout")
+    };
+    assert_eq!(result.failure.code, BrowserErrorCode::EndpointUnavailable);
+}
+#[test]
+fn oversubscribed_fairness_guarantees_remain_work_conserving() {
+    let mut p = Policy::resolve(&fixture_policy()).unwrap();
+    p.scheduler.process.permits = 1;
+    let scheduler = Scheduler::new(p, Tick(0));
+    let a = Account::directory(&directory(), None, PassId(1));
+    for (id, class) in [
+        (1, BrowserInterest::ForegroundDirect),
+        (2, BrowserInterest::BackgroundCalibration),
+    ] {
+        scheduler
+            .enqueue(
+                OperationId(id),
+                a.clone(),
+                class,
+                LiveResources {
+                    permits: 1,
+                    ..LiveResources::default()
+                },
+                Tick(0),
+            )
+            .unwrap();
+    }
+    let (_, permit) = scheduler
+        .next(Tick(100))
+        .unwrap()
+        .expect("one eligible operation");
+    drop(permit);
+    assert!(scheduler.next(Tick(101)).unwrap().is_some());
+}
+#[test]
+fn dirty_hints_coarsen_large_scopes_before_retaining_and_keep_three_watermarks_separate() {
+    let d = directory();
+    let mut p = Policy::resolve(&fixture_policy()).unwrap();
+    p.queues.dirty = CountAndBytes {
+        count: 1,
+        bytes: 1024,
+    };
+    let mut r = Reconcile::new(p);
+    let scope = NativeScope::NameBindings {
+        keys: (0..1000).map(|n| entry(&format!("key-{n}")).key).collect(),
+    };
+    r.invalidate(&SourceInvalidation {
+        directory: d,
+        scope,
+        extent: HintInvalidationExtent::Directory,
+        reason: InvalidationReason::Changed,
+        checkpoint: SourceCheckpoint::Fsevents {
+            stream_incarnation: 1,
+            event_id: 3,
+        },
+    });
+    assert_eq!(r.dirty_count(), 1);
+    assert_eq!(r.source_applied, SourceCheckpoint::None);
+    assert!(r.applied.is_none());
+}
+#[tokio::test]
+async fn query_change_while_running_is_applied_after_the_original_operation_drains() {
+    let fake = fake(true);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 6).await;
+    let Command::Observe(mut update) = observe(2) else {
+        unreachable!()
+    };
+    update.existing = Some(view.clone());
+    update.directory = BrowserDirectoryRef::ExistingObservation;
+    update.query.name_filter = Some("name-2".into());
+    let view = observed(b.command(&owner(1), Command::Observe(update)));
+    fake.blocked.store(false, Ordering::SeqCst);
+    fake.gate.notify_one();
+    pump(&mut b, 40).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        b.view(&owner(1), &view)
+            .unwrap()
+            .0
+            .window(
+                4,
+                &BrowserQuery {
+                    sort: BrowserSort::SourceOrder,
+                    name_filter: Some("name-2".into())
+                }
+            )
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn blocked_prepare_gets_stop_at_the_reservation_deadline() {
+    let fake = fake(false);
+    fake.prepare_blocked.store(true, Ordering::SeqCst);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 5).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 1);
+    assert_eq!(fake.entered.load(Ordering::SeqCst), 0);
+    fake.clock.set(20000);
+    pump(&mut b, 15).await;
+    assert_eq!(b.stats().running, 0);
+    assert_eq!(b.stats().resources.tasks, 0);
+}
+#[tokio::test]
+async fn revoked_root_cannot_mint_fresh_leases_on_the_old_binding() {
+    let fake = fake(false);
+    let binding = BindingRevision {
+        connection: "c".into(),
+        revision: "r".into(),
+        binding: "b".into(),
+        endpoint: "endpoint".into(),
+        trust_epoch: 1,
+    };
+    *fake.binding.lock().unwrap() = Some(binding.clone());
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.binding = Some(binding.clone());
+    b.register_root(root).unwrap();
+    observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 30).await;
+    b.revoke(&binding);
+    let count = fake.prepares.load(Ordering::SeqCst);
+    assert!(matches!(
+        b.command(&owner(1), observe(2)),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused { .. },
+            ..
+        }
+    ));
+    pump(&mut b, 5).await;
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), count);
+}
+#[tokio::test]
+async fn child_navigation_rejects_cross_root_and_parent_replacement_retires_descendants() {
+    let fake = fake(false);
+    fake.directories.store(true, Ordering::SeqCst);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let mut other = registration(1, true);
+    other.root = BrowserRootId("other".into());
+    b.register_root(other).unwrap();
+    let parent = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 30).await;
+    let row = b.view(&owner(1), &parent).unwrap().0.rows[0].wire.clone();
+    let epoch = row.directory_binding_epoch.unwrap();
+    b.bind_child(
+        &owner(1),
+        &parent,
+        row.display_id.clone(),
+        DirectoryBinding {
+            owner: owner(1),
+            root: BrowserRootId("root".into()),
+            mount_epoch: MountAuthorityEpoch(1),
+            directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
+            locator: b"/root/child".to_vec(),
+        },
+    )
+    .unwrap();
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.directory = BrowserDirectoryRef::Entry {
+        view: parent.clone(),
+        display_id: row.display_id.clone(),
+        directory_binding_epoch: Some(epoch),
+    };
+    let child = observed(b.command(&owner(1), Command::Observe(request.clone())));
+    pump(&mut b, 30).await;
+    request.request_sequence = 3;
+    request.root = BrowserRootId("other".into());
+    assert!(matches!(
+        b.command(&owner(1), Command::Observe(request)),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::StaleDirectoryBinding
+            },
+            ..
+        }
+    ));
+    let anchor = b.view(&owner(1), &child).unwrap().0.rows[0]
+        .wire
+        .projection_anchor
+        .clone()
+        .unwrap();
+    fake.incarnation.store(2, Ordering::SeqCst);
+    let Command::Observe(mut refresh) = observe(4) else {
+        unreachable!()
+    };
+    refresh.existing = Some(parent);
+    refresh.directory = BrowserDirectoryRef::ExistingObservation;
+    observed(b.command(&owner(1), Command::Observe(refresh)));
+    pump(&mut b, 30).await;
+    assert!(matches!(
+        b.command(
+            &owner(1),
+            Command::Advance(BrowserAdvanceRequest {
+                request_sequence: 5,
+                view: child.clone(),
+                intent: BrowserAdvanceIntent::AtAnchor {
+                    view_epoch: child.epoch,
+                    anchor
+                }
+            })
+        ),
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::StaleDirectoryBinding
+            },
+            ..
+        }
+    ));
+}
+#[test]
+fn failed_snapshot_reservation_keeps_content_and_emits_capacity_status() {
+    let mut p = Policy::resolve(&fixture_policy()).unwrap();
+    p.projection.snapshot_staging_bytes = 2000;
+    let mut delivery = Delivery::new(
+        BrowserViewRef {
+            lease: BrowserLeaseId("lease".into()),
+            epoch: 1,
+        },
+        p,
+    );
+    delivery
+        .publish(wire_entries(1), status(), |_| {
+            BrowserRemovalReason::WindowEvicted
+        })
+        .unwrap();
+    let initial = delivery.next_event().unwrap().unwrap();
+    delivery.ack(1, initial.sequence).unwrap();
+    let mut big = wire_entries(4);
+    for row in &mut big {
+        row.etag = Some("x".repeat(512));
+    }
+    let error = delivery
+        .publish(big, status(), |_| BrowserRemovalReason::WindowEvicted)
+        .unwrap_err();
+    delivery.report_capacity(error);
+    let event = delivery.next_event().unwrap().unwrap();
+    let BrowserEventBody::Status { status } = event.body else {
+        panic!("capacity status")
+    };
+    assert_eq!(
+        status.committed_view,
+        Some(BrowserViewVersion {
+            epoch: 1,
+            sequence: initial.sequence
+        })
+    );
+    assert!(matches!(
+        status.state.coverage.progress,
+        BrowserProgress::CoverageLimited { .. }
+    ));
+}
+
+#[tokio::test]
+async fn finite_slices_transfer_continuation_payment_and_preserve_one_pass() {
+    let fake = fake(false);
+    fake.resumable.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.batches = 1;
+    }
+    let mut b = StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), policy).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 20).await;
+    let original = b
+        .view(&owner(1), &view)
+        .unwrap()
+        .1
+        .pass
+        .as_ref()
+        .unwrap()
+        .id;
+    for sequence in 2..=4 {
+        let mut cursor = None;
+        while let Some(event) = b.next_event(&owner(1), &view).unwrap() {
+            if let BrowserEventBody::Snapshot {
+                snapshot: BrowserSnapshot::Complete { window },
+            } = &event.body
+            {
+                cursor = window.status.navigation.next.clone();
+            }
+            if let BrowserEventBody::Patch { patch } = &event.body {
+                cursor = patch.status.navigation.next.clone();
+            }
+            if let BrowserEventBody::Status { status } = &event.body {
+                cursor = status.state.navigation.next.clone();
+            }
+            // Pure delivery ACK here keeps control request sequences reserved
+            // for advance; use command ACK in integration tests above.
+            if cursor.is_some() {
+                break;
+            }
+        }
+        // Native snapshot/navigation cursor stays in the latest target; first
+        // transaction is ACKed through the command ledger before advancing.
+        let watermark = b.view(&owner(1), &view).unwrap().2;
+        let ack_seq = sequence * 2 - 2;
+        b.command(
+            &owner(1),
+            Command::Ack(BrowserAckRequest {
+                request_sequence: ack_seq,
+                view: view.clone(),
+                sequence: watermark.last_sent,
+            }),
+        );
+        if cursor.is_none()
+            && let Some(event) = b.next_event(&owner(1), &view).unwrap()
+        {
+            cursor = match event.body {
+                BrowserEventBody::Patch { patch } => patch.status.navigation.next,
+                BrowserEventBody::Status { status } => status.state.navigation.next,
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => window.status.navigation.next,
+                _ => None,
+            };
+        }
+        let receipt = b.command(
+            &owner(1),
+            Command::Advance(BrowserAdvanceRequest {
+                request_sequence: ack_seq + 1,
+                view: view.clone(),
+                intent: BrowserAdvanceIntent::Next {
+                    cursor: cursor.expect("continuation cursor"),
+                },
+            }),
+        );
+        assert!(matches!(
+            receipt,
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Advanced { .. },
+                ..
+            }
+        ));
+        pump(&mut b, 20).await;
+        if let Some(pass) = &b.view(&owner(1), &view).unwrap().1.pass {
+            assert_eq!(pass.id, original);
+        }
+    }
+    assert_eq!(fake.prepares.load(Ordering::SeqCst), 4);
+    assert!(matches!(
+        b.view(&owner(1), &view).unwrap().1.coverage.traversal,
+        BrowserTraversal::CompletedTraversal { .. }
+    ));
+    assert_eq!(b.stats().resources.tasks, 0);
+}
+
+#[tokio::test]
+async fn probes_beside_a_retained_continuation_get_their_own_budget() {
+    let fake = fake(false);
+    fake.resumable.store(true, Ordering::SeqCst);
+    fake.same_name.store(true, Ordering::SeqCst);
+    fake.probes.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.batches = 2;
+    }
+    let mut b = StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), policy).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 25).await;
+    assert!(b.view(&owner(1), &view).unwrap().1.has_probes());
+    assert_eq!(b.stats().resources.tasks, 1);
+    let event = b.next_event(&owner(1), &view).unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot: BrowserSnapshot::Complete { window },
+    } = event.body
+    else {
+        panic!("snapshot")
+    };
+    fake.blocked.store(true, Ordering::SeqCst);
+    let receipt = b.command(
+        &owner(1),
+        Command::Advance(BrowserAdvanceRequest {
+            request_sequence: 2,
+            view: view.clone(),
+            intent: BrowserAdvanceIntent::Next {
+                cursor: window.status.navigation.next.unwrap(),
+            },
+        }),
+    );
+    assert!(matches!(
+        receipt,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Advanced { .. },
+            ..
+        }
+    ));
+    pump(&mut b, 8).await;
+    assert_eq!(b.stats().resources.tasks, 2);
+    b.remove_root(OwnerId(1), &BrowserRootId("root".into()));
+    fake.blocked.store(false, Ordering::SeqCst);
+    fake.gate.notify_one();
+    pump(&mut b, 20).await;
+    assert_eq!(b.stats().resources.tasks, 0);
+}
+
+#[test]
+fn retained_quarantine_owner_callbacks_run_outside_scheduler_lock_until_actual_zero() {
+    struct LateOwner {
+        live: Arc<AtomicBool>,
+        scheduler: Scheduler,
+    }
+    impl RetainedOwnership for LateOwner {
+        fn live_resources(&self) -> LiveResources {
+            let _usage = self.scheduler.usage();
+            if self.live.load(Ordering::SeqCst) {
+                LiveResources {
+                    tasks: 1,
+                    ..LiveResources::default()
+                }
+            } else {
+                LiveResources::default()
+            }
+        }
+    }
+    let scheduler = Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0));
+    let account = Account::directory(&directory(), None, PassId(1));
+    let payment = scheduler
+        .reserve(
+            account.clone(),
+            LiveResources {
+                tasks: 1,
+                permits: 1,
+                ..LiveResources::default()
+            },
+        )
+        .unwrap();
+    let live = Arc::new(AtomicBool::new(true));
+    scheduler.retain_until_released(
+        payment,
+        Box::new(LateOwner {
+            live: live.clone(),
+            scheduler: scheduler.clone(),
+        }),
+    );
+    scheduler.collect_retired();
+    assert_eq!(scheduler.retired_count(), 1);
+    assert!(scheduler.quarantined(&account));
+    live.store(false, Ordering::SeqCst);
+    scheduler.collect_retired();
+    assert_eq!(scheduler.retired_count(), 0);
+    assert_eq!(scheduler.usage(), LiveResources::default());
+}
+#[test]
+fn cleanup_allowance_is_separate_finite_and_cannot_zero_unreleased_work() {
+    let clock = Arc::new(TestClock::default());
+    let authority = Authority::new(
+        Scheduler::new(Policy::resolve(&fixture_policy()).unwrap(), Tick(0)),
+        clock.clone(),
+    )
+    .unwrap();
+    let mut slice = slice(&directory(), CompletionRule::S3DispatchedBeforeExpiry);
+    slice.cleanup.calls = 1;
+    authority
+        .register(
+            &slice,
+            BrowserInterest::VisibleDirectory,
+            WorkCost::default(),
+        )
+        .unwrap();
+    authority.stop(slice.id, BrowserErrorCode::Revoked);
+    let cleanup = authority
+        .admit_cleanup(slice.id, CleanupAction::JoinOwnedTask)
+        .unwrap();
+    authority
+        .complete_cleanup(
+            cleanup,
+            WorkCost {
+                cleanup_calls: 1,
+                ..WorkCost::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        authority
+            .admit_cleanup(slice.id, CleanupAction::CloseOwnedChannel)
+            .is_err()
+    );
+    clock.set(111);
+    let settlement = authority.settle_operation(
+        slice.id,
+        SettlementFacts {
+            enumeration: None,
+            projection: ProjectionSettlement::Refused,
+            resources: ResourceSettlement::Released,
+            live: LiveResources {
+                tasks: 1,
+                ..LiveResources::default()
+            },
+            cost: WorkCost::default(),
+        },
+    );
+    assert_eq!(settlement.facts.resources, ResourceSettlement::Quarantined);
+    assert_eq!(settlement.facts.live.tasks, 1);
+}
+
+#[tokio::test]
+async fn failed_probe_preparation_preserves_the_pass_owned_by_a_continuation() {
+    let fake = fake(false);
+    fake.resumable.store(true, Ordering::SeqCst);
+    fake.same_name.store(true, Ordering::SeqCst);
+    fake.probes.store(true, Ordering::SeqCst);
+    fake.fail_probes.store(true, Ordering::SeqCst);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(slice) = &mut policy.slice {
+        slice.batches = 2;
+    }
+    let mut b = StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), policy).unwrap();
+    b.register_owner(owner(1)).unwrap();
+    b.register_root(registration(1, true)).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    pump(&mut b, 25).await;
+    let pass = b
+        .view(&owner(1), &view)
+        .unwrap()
+        .1
+        .pass
+        .as_ref()
+        .unwrap()
+        .id;
+    let event = b.next_event(&owner(1), &view).unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot: BrowserSnapshot::Complete { window },
+    } = event.body
+    else {
+        panic!("snapshot")
+    };
+    b.command(
+        &owner(1),
+        Command::Advance(BrowserAdvanceRequest {
+            request_sequence: 2,
+            view: view.clone(),
+            intent: BrowserAdvanceIntent::Next {
+                cursor: window.status.navigation.next.unwrap(),
+            },
+        }),
+    );
+    pump(&mut b, 20).await;
+    assert_eq!(
+        b.view(&owner(1), &view)
+            .unwrap()
+            .1
+            .pass
+            .as_ref()
+            .unwrap()
+            .id,
+        pass
+    );
+    assert_eq!(b.stats().resources.tasks, 1);
+    b.remove_root(OwnerId(1), &BrowserRootId("root".into()));
+    pump(&mut b, 5).await;
+    assert_eq!(b.stats().resources.tasks, 0);
+}

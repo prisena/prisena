@@ -14,7 +14,27 @@
 pub(crate) mod contract;
 // The source WPs add implementations here after the contract merges.
 #[allow(dead_code)]
+pub(crate) mod authority;
+#[allow(dead_code)]
+pub(crate) mod browser;
+#[cfg(test)]
+mod core_tests;
+#[allow(dead_code)]
+pub(crate) mod delivery;
+#[allow(dead_code)]
 pub(crate) mod driver;
+#[allow(dead_code)]
+pub(crate) mod evidence;
+#[allow(dead_code)]
+pub(crate) mod policy;
+#[allow(dead_code)]
+pub(crate) mod projection;
+#[allow(dead_code)]
+pub(crate) mod reconcile;
+#[allow(dead_code)]
+pub(crate) mod scheduler;
+#[allow(dead_code)]
+pub(crate) mod settle;
 #[cfg(test)]
 mod sim;
 pub mod wire;
