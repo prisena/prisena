@@ -109,7 +109,8 @@ pub enum Operation {
 }
 
 impl Operation {
-    fn wall_nanos(self) -> u64 {
+    /// Existing selected maximum wall time, measured from the original start.
+    pub fn wall_nanos(self) -> u64 {
         match self {
             Self::Open | Self::Preview => 60_000_000_000,
             Self::Query => 300_000_000_000,
@@ -155,7 +156,9 @@ pub struct Budget {
 }
 
 impl Budget {
-    fn validate(&self) -> Result<(), Error> {
+    /// Validate the existing selected class and count/byte ceilings only.
+    /// This is not a payment, current authority or native admission.
+    pub fn validate(&self) -> Result<(), Error> {
         let (calls, attempts, decoded, stream) = self.operation.ceilings();
         if self.live_bytes == 0
             || self.live_bytes > 128 * 1024 * 1024
