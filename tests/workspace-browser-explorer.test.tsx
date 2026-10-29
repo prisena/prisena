@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { act, useState } from "react";
-import { I18nProvider } from "../src/i18n";
-import { StorageBrowserRootSection } from "../src/components/explorer/StorageBrowserTree";
+import { I18nProvider, interpolate, messages, type MessageKey } from "../src/i18n";
+import { createFormatters } from "../src/format";
+import { formatStorageBrowserFact, StorageBrowserRootSection } from "../src/components/explorer/StorageBrowserTree";
+import type { StorageBrowserFact } from "../src/components/explorer/storageBrowserRows";
 import { WorkspaceExplorer, useWorkspaceExplorerPresentation } from "../src/components/explorer/WorkspaceExplorer";
 import { useStorageBrowser, type StorageBrowserPort } from "../src/workbench/useStorageBrowser";
 import type { WorkspaceRootBinding } from "../src/types";
@@ -207,6 +209,44 @@ describe("the Explorer's Storage Browser projection", () => {
       await view.press("Enter");
       expect(opened).toBe(1);
     } finally { await view.dom.dispose(); }
+  });
+});
+
+describe("times on the projection", () => {
+  test("a timestamp no Date can hold renders as unknown instead of throwing (P1-3)", async () => {
+    const view = await mount();
+    try {
+      const far = Number.MAX_SAFE_INTEGER;
+      await view.emit(event(LEASE, 1, 1, complete(
+        [entry("f1", "a.parquet", { size: 1, modified: { unixSeconds: far, nanoseconds: 999_999_999, precision: "seconds" } })],
+        status({
+          freshness: {
+            ...status().freshness,
+            lastCalibration: { scope: { kind: "queriedDirectory" }, startedAtUnixMs: -far, finishedAtUnixMs: far },
+          },
+        }),
+      )));
+      expect(view.dom.container.querySelector(".storage-browser-summary")!.textContent)
+        .toBe("1 shown · as the server reported · folder checked (time unknown)");
+      // The modification time is left out rather than invented or thrown.
+      expect(view.button("a.parquet").getAttribute("aria-description")).toBe("File · 1 B");
+    } finally { await view.dom.dispose(); }
+  });
+
+  test("a check on another day carries its date; one today reads as a time (P2-7)", () => {
+    const formats = createFormatters("en");
+    const t = (key: MessageKey, params?: Record<string, string | number>) => interpolate(messages[key], params);
+    const now = new Date(2026, 9, 30, 12, 0, 0).getTime();
+    const checked = (unixMs: number): StorageBrowserFact => ({
+      tone: "info",
+      message: "storageBrowser.summary.checkedFolder",
+      params: { time: { kind: "time", unixMs } },
+    });
+    const earlier = formatStorageBrowserFact(checked(new Date(2020, 0, 2, 9, 30, 0).getTime()), t, formats, now);
+    expect(earlier).toContain("2020");
+    const today = formatStorageBrowserFact(checked(new Date(2026, 9, 30, 11, 59, 0).getTime()), t, formats, now);
+    expect(today).not.toContain("2026");
+    expect(today.startsWith("folder checked ")).toBe(true);
   });
 });
 

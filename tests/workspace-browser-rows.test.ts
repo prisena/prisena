@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { flattenStorageBrowser, rootSummaryFacts } from "../src/components/explorer/storageBrowserRows";
 import { STORAGE_BROWSER_ROOT, type StorageBrowserDirectory, type StorageBrowserSnapshot } from "../src/workbench/useStorageBrowser";
 import { applyBrowserEvent, createBrowserProjection, type BrowserProjection } from "../src/workbench/workspaceBrowserReducer";
-import type { BrowserEvent, BrowserViewStatus } from "../src/generated/wire/types";
+import type { BrowserCoverageScope, BrowserEvent, BrowserViewStatus } from "../src/generated/wire/types";
 import { complete, encodedBytes, entry, event, status, statusEvent, withNavigation } from "./workspace-browser-fixtures";
 
 function projectionOf(...events: BrowserEvent[]): BrowserProjection {
@@ -94,5 +94,98 @@ describe("the projection's facts", () => {
     expect(messages(projectionOf(event("lease-1", 1, 1, complete([entry("a"), entry("b")], qualified)))))
       .toEqual(["a", "b"]);
     expect(messages(projectionOf(event("lease-1", 1, 1, complete([], qualified))))).toEqual(["storageBrowser.empty"]);
+  });
+});
+
+/** A completed traversal with no rows, on the given basis and omission counts. */
+function nothingListed(
+  basis: Extract<BrowserViewStatus["coverage"]["traversal"], { kind: "completedTraversal" }>["basis"],
+  omissions: Partial<Pick<BrowserViewStatus["coverage"], "unrepresentableEntries" | "clientSkippedEntries" | "serverSkippedEntries">> = {},
+) {
+  return messages(projectionOf(event("lease-1", 1, 1, complete([], status({
+    coverage: { ...status().coverage, traversal: { kind: "completedTraversal", basis }, ...omissions },
+  })))));
+}
+
+describe("an empty listing needs evidence (P1-4)", () => {
+  const folder = { kind: "queriedDirectory" } as const;
+
+  test("only a qualified traversal of the whole folder with nothing omitted calls it empty", () => {
+    expect(nothingListed({ kind: "qualified", profile: "p", scope: folder })).toEqual(["storageBrowser.empty"]);
+    for (const omissions of [{ unrepresentableEntries: 1 }, { clientSkippedEntries: 2 }, { serverSkippedEntries: 3 }]) {
+      expect(nothingListed({ kind: "qualified", profile: "p", scope: folder }, omissions)).not.toContain("storageBrowser.empty");
+    }
+    // A narrower qualified scope proves nothing about the folder.
+    expect(nothingListed({ kind: "qualified", profile: "p", scope: { kind: "retainedWindow" } }))
+      .toEqual(["storageBrowser.noneListed"]);
+  });
+
+  test("a clean server report says only what the server reported", () => {
+    expect(nothingListed({ kind: "serverReported" })).toEqual(["storageBrowser.serverReportedEmpty"]);
+    expect(nothingListed({ kind: "serverReported" }, { serverSkippedEntries: 2 }))
+      .toEqual(["storageBrowser.serverSkipped"]);
+  });
+
+  test("known truncation and unknown completeness draw no empty-folder conclusion", () => {
+    expect(nothingListed({ kind: "knownTruncated" })).toEqual(["storageBrowser.serverTruncated"]);
+    expect(nothingListed({ kind: "unknown" })).toEqual(["storageBrowser.noneListed"]);
+    expect(nothingListed({ kind: "unknown" }, { unrepresentableEntries: 1 })).toEqual(["storageBrowser.unrepresentable"]);
+  });
+});
+
+describe("the Root summary", () => {
+  function summary(state: BrowserViewStatus) {
+    const projection = projectionOf(event("lease-1", 1, 1, complete([entry("a")], state)));
+    return rootSummaryFacts(snapshotOf(projection).directories.get(STORAGE_BROWSER_ROOT)).map((fact) => fact.message);
+  }
+
+  test("says complete only for what a qualified basis covers (P2-5)", () => {
+    const qualified = (scope: BrowserCoverageScope) => status({
+      coverage: { ...status().coverage, traversal: { kind: "completedTraversal", basis: { kind: "qualified", profile: "p", scope } } },
+    });
+    expect(summary(qualified({ kind: "queriedDirectory" }))).toContain("storageBrowser.summary.complete");
+    expect(summary(qualified({ kind: "keyRange", comparator: "utf8UnsignedBytes" })))
+      .toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.completeRange"]);
+    expect(summary(qualified({ kind: "retainedWindow" })))
+      .toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.completeShown"]);
+  });
+
+  test("discloses manual-only calibration and mount-time credentials while they hold (P2-6)", () => {
+    const transitional = status({
+      freshness: { ...status().freshness, calibrationMode: "explicitAndManualOnly", leaseAcquisition: "mountedRootGeneration" },
+    });
+    expect(summary(transitional)).toEqual([
+      "storageBrowser.summary.shown",
+      "storageBrowser.summary.serverReported",
+      "storageBrowser.summary.manualRefresh",
+      "storageBrowser.summary.mountedCredentials",
+    ]);
+    expect(summary(status())).toEqual(["storageBrowser.summary.shown", "storageBrowser.summary.serverReported"]);
+  });
+});
+
+describe("selection over a large unordered window (P2-4)", () => {
+  test("a resident range is computed once per listing, not once per row", () => {
+    const rows = 20_000;
+    const order = Array.from({ length: rows }, (_, index) => `r${index}`);
+    const unordered = withNavigation(status(), { comparator: "noGlobalOrder", relocation: "retainedOnly" });
+    // A projection carrying the whole window, as a segmented snapshot would commit it.
+    const base = projectionOf(event("lease-1", 1, 1, complete([], unordered)));
+    const view = {
+      version: { epoch: 1, sequence: 1 },
+      order,
+      entries: new Map(order.map((id) => [id, entry(id)])),
+    };
+    const snapshot = snapshotOf({ ...base, view });
+    const selected: StorageBrowserSnapshot = {
+      ...snapshot,
+      selection: { directoryKey: STORAGE_BROWSER_ROOT, explicit: new Set(), anchor: "r10", range: { kind: "residentRows", anchor: "r10", focus: "r19990" } },
+    };
+    const started = performance.now();
+    const flattened = flattenStorageBrowser(selected);
+    const elapsed = performance.now() - started;
+    expect(flattened.filter((row) => row.kind === "entry" && row.selected)).toHaveLength(19_981);
+    // Quadratic membership took seconds at this size; linear takes milliseconds.
+    expect(elapsed).toBeLessThan(1_500);
   });
 });

@@ -4,11 +4,11 @@ import { createStorageBrowserMockPort, storageBrowserPreviewPort, type StorageBr
 import {
   childDirectoryKey,
   createStorageBrowserController,
-  decodeBrowserEvent,
   STORAGE_BROWSER_ROOT,
   type StorageBrowserController,
   type StorageBrowserPort,
 } from "../src/workbench/useStorageBrowser";
+import { decodeBrowserEvent } from "../src/workbench/storageBrowserWire";
 import { projectionRows } from "../src/workbench/workspaceBrowserReducer";
 import { settle } from "./workspace-browser-port";
 

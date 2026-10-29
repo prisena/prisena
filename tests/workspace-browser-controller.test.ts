@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   childDirectoryKey,
-  compareRawHex,
   createStorageBrowserController,
   MAX_OBSERVED_DIRECTORIES,
-  rangeCovers,
   STORAGE_BROWSER_ROOT,
   type StorageBrowserController,
   type StorageBrowserPort,
 } from "../src/workbench/useStorageBrowser";
+import { compareRawHex, rangeCovers } from "../src/workbench/storageBrowserRanges";
 import { projectionRows } from "../src/workbench/workspaceBrowserReducer";
 import { flattenStorageBrowser } from "../src/components/explorer/storageBrowserRows";
 import {
@@ -123,7 +122,8 @@ describe("the Storage Browser controller's delivery (B09, WebView part)", () => 
     expect(rows(controller)).toEqual(["a"]);
     const resets = native.of("reset").map((call) => call.request);
     expect(resets).toHaveLength(1);
-    expect(resets[0]).toMatchObject({ view: { lease: ROOT_LEASE, epoch: 1 }, reason: "invalidProjection", lastAppliedSequence: 2 });
+    // The refused Patch (2) is not reported as applied: the last applied event is the snapshot.
+    expect(resets[0]).toMatchObject({ view: { lease: ROOT_LEASE, epoch: 1 }, reason: "invalidProjection", lastAppliedSequence: 1 });
     expect(resets[0].resetId).toBeUndefined();
     native.emit(event(ROOT_LEASE, 2, 1, complete([entry("a"), entry("b"), entry("c")])));
     await settle();
@@ -323,6 +323,57 @@ describe("the Storage Browser controller's control commands (B10, WebView part)"
     expect(native.of("advance")[0].request.intent).toEqual({ kind: "atAnchor", viewEpoch: 1, anchor: "anchor-9" });
     controller.dispose();
   });
+
+  test("Show more stays busy across its receipt until native moves past the spent cursor (P1-2)", async () => {
+    const native = scriptedPort();
+    const controller = start(native.port);
+    await settle();
+    const root = () => controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)!;
+    native.emit(event(ROOT_LEASE, 1, 1, complete([entry("a")], withNavigation(status(), { next: "cursor-1" }))));
+    await settle();
+    controller.showMore(STORAGE_BROWSER_ROOT);
+    await settle();
+    // The receipt has arrived, but the new window has not: the cursor is spent.
+    expect(native.of("advance")).toHaveLength(1);
+    expect(root().advancing).toBe(true);
+    controller.showMore(STORAGE_BROWSER_ROOT);
+    await settle();
+    expect(native.of("advance")).toHaveLength(1);
+    // A Status repeating the same cursor on the same view does not answer it either.
+    native.emit(event(ROOT_LEASE, 1, 2, statusEvent({ epoch: 1, sequence: 1 }, withNavigation(status(), { next: "cursor-1" }))));
+    await settle();
+    controller.showMore(STORAGE_BROWSER_ROOT);
+    await settle();
+    expect(native.of("advance")).toHaveLength(1);
+    // The new window brings the next cursor: the listing may advance again.
+    native.emit(event(ROOT_LEASE, 1, 3, patch(2, { upserts: [entry("b")], order: ["a", "b"] },
+      withNavigation(status(), { next: "cursor-2" }))));
+    await settle();
+    expect(root().advancing).toBe(false);
+    controller.showMore(STORAGE_BROWSER_ROOT);
+    await settle();
+    expect(native.of("advance").map((call) => call.request.intent)).toEqual([
+      { kind: "next", cursor: "cursor-1" },
+      { kind: "next", cursor: "cursor-2" },
+    ]);
+    controller.dispose();
+  });
+
+  test("a refused advance frees the listing at once and says so", async () => {
+    const native = scriptedPort();
+    const controller = start(native.port);
+    await settle();
+    native.emit(event(ROOT_LEASE, 1, 1, complete([entry("a")], withNavigation(status(), { next: "cursor-1" }))));
+    await settle();
+    native.script("advance", (call) => native.sequenced(call.request.requestSequence,
+      { kind: "refused", refusal: { kind: "invalidCursor" } }));
+    controller.showMore(STORAGE_BROWSER_ROOT);
+    await settle();
+    const root = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)!;
+    expect(root.advancing).toBe(false);
+    expect(root.navigationFailure).toEqual({ kind: "refused", refusal: { kind: "invalidCursor" } });
+    controller.dispose();
+  });
 });
 
 describe("expansion, focus and selection within the declared stable range (B20, WebView part)", () => {
@@ -434,7 +485,7 @@ describe("expansion, focus and selection within the declared stable range (B20, 
     controller.dispose();
   });
 
-  test("a lost lease is observed again once, then waits for a retry", async () => {
+  test("a lost lease is observed again once; lost again before any view, it waits for a retry", async () => {
     const { native, controller } = await rootWithFolders();
     native.script("observe", (call) => native.sequenced(call.request.requestSequence,
       { kind: "refused", refusal: { kind: "expiredLease" } }));
@@ -444,14 +495,38 @@ describe("expansion, focus and selection within the declared stable range (B20, 
     const recovered = native.of("observe").at(-1)!.request;
     expect(recovered.directory).toEqual({ kind: "root" });
     expect(recovered.activation).toBe("preserveActivation");
-    native.script("acknowledge", (call) => native.sequenced(call.request.requestSequence,
+    // The recovered lease is lost too before delivering anything.
+    native.script("observe", (call) => native.sequenced(call.request.requestSequence,
       { kind: "refused", refusal: { kind: "unknownLease" } }));
-    native.emit(event("lease-2", 1, 1, complete([entry("f1", "a.parquet")])));
+    controller.refresh(STORAGE_BROWSER_ROOT);
     await settle();
     expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.phase).toBe("failed");
     const observes = native.of("observe").length;
     await settle();
     expect(native.of("observe").length).toBe(observes);
+    controller.dispose();
+  });
+
+  test("a recovery that delivered a view resets the count, within a lifetime bound", async () => {
+    const { native, controller } = await rootWithFolders();
+    native.script("observe", (call) => native.sequenced(call.request.requestSequence,
+      { kind: "refused", refusal: { kind: "expiredLease" } }));
+    controller.focusEntry({ directoryKey: STORAGE_BROWSER_ROOT, displayId: "f1" });
+    await settle();
+    // Each recovered lease delivers a view, then loses its ACK to an unknown lease.
+    let recoveries = 0;
+    for (let lease = 2; lease <= 20; lease += 1) {
+      const root = controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT);
+      if (root?.phase !== "observed") break;
+      recoveries += 1;
+      native.script("acknowledge", (call) => native.sequenced(call.request.requestSequence,
+        { kind: "refused", refusal: { kind: "unknownLease" } }));
+      native.emit(event(`lease-${lease}`, 1, 1, complete([entry("f1", "a.parquet")])));
+      await settle();
+    }
+    // Recovered repeatedly (the count resets with each delivered view), never without end.
+    expect(recoveries).toBe(8);
+    expect(controller.getSnapshot().directories.get(STORAGE_BROWSER_ROOT)?.phase).toBe("failed");
     controller.dispose();
   });
 });
@@ -559,11 +634,11 @@ describe("range selection", () => {
       anchor: { displayId: "x", rawHex: hex("中"), facet: "name" as const },
       focus: { displayId: "y", rawHex: hex("b"), facet: "name" as const },
     };
-    expect(rangeCovers(range, entry("q", "a"), [])).toBe(true);
-    expect(rangeCovers(range, entry("r", "c"), [])).toBe(false);
+    expect(rangeCovers(range, entry("q", "a"), new Map())).toBe(true);
+    expect(rangeCovers(range, entry("r", "c"), new Map())).toBe(false);
     // Another facet of an end's name is not implied.
-    expect(rangeCovers(range, entry("s", "b", { facet: "prefix" }), [])).toBe(false);
-    expect(rangeCovers(range, entry("t", "b"), [])).toBe(true);
+    expect(rangeCovers(range, entry("s", "b", { facet: "prefix" }), new Map())).toBe(false);
+    expect(rangeCovers(range, entry("t", "b"), new Map())).toBe(true);
   });
 });
 

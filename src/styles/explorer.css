@@ -165,6 +165,13 @@
 .workspace-explorer-entry.is-selected,
 .workspace-explorer-entry.is-selected:hover { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
 .storage-browser-tree:focus-within .workspace-explorer-entry.is-selected { background: var(--list-active-selection-bg); }
+/* Forced colors paints none of the list's selection fill: a selected row
+   states itself with the system pair, as the active-source row does. */
+@media (forced-colors: active) {
+  .workspace-explorer-entry.is-selected,
+  .workspace-explorer-entry.is-selected:hover,
+  .storage-browser-tree:focus-within .workspace-explorer-entry.is-selected { color: HighlightText; background: Highlight; }
+}
 /* A failed request below a listing keeps the warning band's shape in the
    danger tone, so it reads as an error without a second row grammar. */
 .workspace-explorer__state.is-warning.storage-browser-note--error { color: var(--status-danger-fg); background: var(--status-danger-soft); border-color: var(--status-danger-border); }

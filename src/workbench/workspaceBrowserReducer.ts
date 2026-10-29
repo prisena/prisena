@@ -49,9 +49,7 @@ import type {
   BrowserViewStatus,
   BrowserViewVersion,
 } from "../generated/wire/types";
-
-/** `wire.rs` MAX_BROWSER_EVENT_ROWS: the most entries one event carries. */
-export const MAX_BROWSER_EVENT_ROWS = 500;
+import { MAX_BROWSER_EVENT_ROWS } from "./storageBrowserWire";
 
 /** Committed projection content: exactly the rows native retains, in its order. */
 export interface BrowserCommittedView {
@@ -83,7 +81,9 @@ export interface BrowserStagedSnapshot {
  * The one reset this lease is waiting on. It is latched once: further
  * ResetRequired events, gaps or refusals while it is held change nothing, so
  * a slow WebView never queues a stream of resets. A snapshot committed in a
- * later epoch is the end of the handshake and clears it.
+ * later epoch is the end of the handshake and clears it. A fresh snapshot in
+ * the same epoch also clears a WebView-detected latch whose request never
+ * left, and a refused or failed one: it is the view the reset would bring.
  */
 export interface BrowserResetLatch {
   /** The stream epoch the latch was raised in. */
@@ -103,8 +103,17 @@ export interface BrowserProjection {
   readonly lease: BrowserLeaseId;
   /** The event-stream epoch; a reset starts a fresh one. */
   readonly epoch: number;
-  /** The last event of `epoch` consumed in order; 0 before the first. */
+  /**
+   * The last event of `epoch` consumed in order, refused ones included; a
+   * Patch's base is checked against it. 0 before the first.
+   */
   readonly applied: number;
+  /**
+   * The last event of `epoch` this projection actually applied — a commit,
+   * an applied Status, a snapshot segment or a latched reset, never a refused
+   * one. A reset request reports it; 0 before any.
+   */
+  readonly lastApplied: number;
   /** Null until the first snapshot commits. */
   readonly view: BrowserCommittedView | null;
   /**
@@ -194,6 +203,7 @@ export function createBrowserProjection(view: BrowserViewRef): BrowserProjection
     reset: null,
     acknowledgeable: 0,
     acknowledged: 0,
+    lastApplied: 0,
     lastRemovals: [],
   };
 }
@@ -204,6 +214,18 @@ export function createBrowserProjection(view: BrowserViewRef): BrowserProjection
  * receiver checks exactly.
  */
 export function applyBrowserEvent(
+  state: BrowserProjection,
+  event: BrowserEvent,
+  encodedBytes: number,
+): BrowserEventResult {
+  const result = consumeBrowserEvent(state, event, encodedBytes);
+  // What was applied is in the epoch the state now has; nothing else counts.
+  return result.outcome.kind === "applied"
+    ? { state: { ...result.state, lastApplied: event.sequence }, outcome: result.outcome }
+    : result;
+}
+
+function consumeBrowserEvent(
   state: BrowserProjection,
   event: BrowserEvent,
   encodedBytes: number,
@@ -219,22 +241,26 @@ export function applyBrowserEvent(
     : null;
 
   if (event.epoch > state.epoch) {
-    // A reset starts a new epoch with a snapshot. The old view stays on
-    // screen (and, for a segmented snapshot, stays until End) while every
-    // late event of the old epoch is now ignored.
-    if (opening === null) {
+    // A reset starts a new epoch with a snapshot, or with a Status that still
+    // describes the retained old view (`validate_status_target` allows it).
+    // The old view stays on screen — for a segmented snapshot until End —
+    // while every late event of the old epoch is now ignored.
+    const opensWithStatus = body.kind === "status" && event.sequence === 1;
+    if (opening === null && !opensWithStatus) {
       return ignored(desynchronize(state, "sequenceGap"), "unopenedEpoch");
     }
     const opened: BrowserProjection = {
       ...state,
       epoch: event.epoch,
       applied: 0,
+      lastApplied: 0,
       staging: null,
       desynchronized: false,
       acknowledgeable: 0,
       acknowledged: 0,
     };
-    return applySnapshot(opened, event, opening, encodedBytes);
+    if (opening !== null) return applySnapshot(opened, event, opening, encodedBytes);
+    if (body.kind === "status") return applyStatus(opened, event, body.status);
   }
 
   if (event.sequence <= state.applied) return ignored(state, "duplicate");
@@ -533,9 +559,12 @@ export function noteResetSettled(
   return { ...state, reset: { ...state.reset, phase: outcome } };
 }
 
-/** What a reset request reports as already applied: 0 before any view. */
+/**
+ * What a reset request reports as applied: the last event of the current
+ * epoch this projection actually applied, never one it refused; 0 for none.
+ */
 export function lastAppliedSequence(state: BrowserProjection): number {
-  return state.applied;
+  return state.lastApplied;
 }
 
 /** The committed rows, in native's window order. */

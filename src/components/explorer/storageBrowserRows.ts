@@ -14,6 +14,8 @@
  * counts and times through the i18n formatters and translates nested reasons.
  */
 import type {
+  BrowserCoverage,
+  BrowserDisplayId,
   BrowserEntry,
   BrowserErrorCode,
   BrowserLimitReason,
@@ -24,7 +26,6 @@ import type {
 import type { MessageKey } from "../../i18n";
 import {
   childDirectoryKey,
-  rangeCovers,
   STORAGE_BROWSER_ROOT,
   type StorageBrowserDirectory,
   type StorageBrowserDirectoryKey,
@@ -33,6 +34,7 @@ import {
   type StorageBrowserSelection,
   type StorageBrowserSnapshot,
 } from "../../workbench/useStorageBrowser";
+import { rangeCovers, windowPositions } from "../../workbench/storageBrowserRanges";
 import { projectionRows, projectionStaleness } from "../../workbench/workspaceBrowserReducer";
 
 export const STORAGE_BROWSER_ROW_HEIGHT = 22;
@@ -137,8 +139,11 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
         : note(directoryKey, rowDepth, "earlierGone", { tone: "info", message: "storageBrowser.earlierNotKept" }, false));
     }
     const entries = projectionRows(projection);
-    const order = projection.view?.order ?? [];
     const selection = snapshot.selection?.directoryKey === directoryKey ? snapshot.selection : null;
+    // Positions once per listing: a resident range is then linear, not quadratic.
+    const positions = selection?.range?.kind === "residentRows"
+      ? windowPositions(projection.view?.order ?? [])
+      : NO_POSITIONS;
     entries.forEach((entry, position) => {
       const directoryLike = entry.kind === "directory" || entry.kind === "prefix";
       const navigable = directoryLike && entry.directoryBindingEpoch !== undefined;
@@ -156,7 +161,7 @@ export function flattenStorageBrowser(snapshot: StorageBrowserSnapshot, depth = 
         childKey,
         unresolvedDirectory: directoryLike && !navigable,
         expanded,
-        selected: selection !== null && selectionCovers(selection, entry, order),
+        selected: selection !== null && selectionCovers(selection, entry, positions),
       });
       if (expanded && childKey !== null) visit(childKey, rowDepth + 1);
     });
@@ -240,14 +245,26 @@ function count(value: number): StorageBrowserFactParam {
   return { kind: "count", value };
 }
 
+const NO_POSITIONS: ReadonlyMap<BrowserDisplayId, number> = new Map();
+
+/**
+ * An instant as ISO text, or `null` when it lies outside what a JavaScript
+ * Date represents (±8.64e15 ms). The wire admits any safe integer, so a
+ * far-off timestamp is shown as unknown rather than thrown at render.
+ */
+export function instantIso(unixMs: number): string | null {
+  const date = new Date(unixMs);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 /** Whether an entry is selected, explicitly or by the selection's range. */
 export function selectionCovers(
   selection: StorageBrowserSelection,
   entry: BrowserEntry,
-  order: readonly string[],
+  positions: ReadonlyMap<BrowserDisplayId, number>,
 ): boolean {
   if (selection.explicit.has(entry.displayId)) return true;
-  return selection.range !== null && rangeCovers(selection.range, entry, order);
+  return selection.range !== null && rangeCovers(selection.range, entry, positions);
 }
 
 interface RootFact {
@@ -395,7 +412,8 @@ export function directoryFacts(directory: StorageBrowserDirectory, shown: number
     });
   }
   if (shown === 0 && traversal.kind === "completedTraversal" && !status.navigation.next) {
-    add("empty", { tone: "info", message: "storageBrowser.empty" });
+    const nothing = emptyListingFact(traversal.basis, coverage);
+    if (nothing) add("empty", nothing);
   }
   if (directory.updateFailure) {
     add("updateFailed", directory.updateFailure.kind === "refused" && directory.updateFailure.refusal.kind === "pinLimit"
@@ -406,9 +424,51 @@ export function directoryFacts(directory: StorageBrowserDirectory, shown: number
 }
 
 /**
+ * What a completed listing with no rows may say about itself. Only a
+ * qualified traversal of the whole folder with nothing omitted proves it
+ * empty; a clean server report only says the server reported nothing.
+ * Anything else — known truncation, unknown completeness, a narrower
+ * qualified scope or any omission — draws no empty-folder conclusion.
+ */
+function emptyListingFact(
+  basis: Extract<BrowserCoverage["traversal"], { kind: "completedTraversal" }>["basis"],
+  coverage: BrowserCoverage,
+): StorageBrowserFact | null {
+  const omitted = coverage.unrepresentableEntries > 0 || coverage.clientSkippedEntries > 0
+    || (coverage.serverSkippedEntries ?? 0) > 0;
+  if (omitted) return null;
+  if (basis.kind === "qualified" && basis.scope.kind === "queriedDirectory") {
+    return { tone: "info", message: "storageBrowser.empty" };
+  }
+  if (basis.kind === "serverReported") return { tone: "info", message: "storageBrowser.serverReportedEmpty" };
+  if (basis.kind === "knownTruncated") return null;
+  return { tone: "info", message: "storageBrowser.noneListed" };
+}
+
+/** How complete a completed traversal is, in the scope its basis proves. */
+function completenessMessage(
+  basis: Extract<BrowserCoverage["traversal"], { kind: "completedTraversal" }>["basis"],
+): MessageKey {
+  switch (basis.kind) {
+    case "qualified":
+      return basis.scope.kind === "queriedDirectory"
+        ? "storageBrowser.summary.complete"
+        : basis.scope.kind === "keyRange"
+          ? "storageBrowser.summary.completeRange"
+          : "storageBrowser.summary.completeShown";
+    case "serverReported":
+      return "storageBrowser.summary.serverReported";
+    case "knownTruncated":
+      return "storageBrowser.summary.truncated";
+    case "unknown":
+      return "storageBrowser.summary.completenessUnknown";
+  }
+}
+
+/**
  * The Root's one-line summary under its header: how much is shown, whether
- * there is more, and the last calibration's scope and time. Empty until the
- * Root has a view.
+ * there is more, how complete it is, how it stays current and the last
+ * calibration's scope and time. Empty until the Root has a view.
  */
 export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined): StorageBrowserFact[] {
   const projection = directory?.projection;
@@ -420,17 +480,15 @@ export function rootSummaryFacts(directory: StorageBrowserDirectory | undefined)
   ];
   if (status.navigation.next) facts.push({ tone: "info", message: "storageBrowser.summary.more" });
   const traversal = status.coverage.traversal;
-  if (traversal.kind === "completedTraversal") {
-    facts.push({
-      tone: "info",
-      message: traversal.basis.kind === "qualified"
-        ? "storageBrowser.summary.complete"
-        : traversal.basis.kind === "serverReported"
-          ? "storageBrowser.summary.serverReported"
-          : traversal.basis.kind === "knownTruncated"
-            ? "storageBrowser.summary.truncated"
-            : "storageBrowser.summary.completenessUnknown",
-    });
+  if (traversal.kind === "completedTraversal") facts.push({ tone: "info", message: completenessMessage(traversal.basis) });
+  // Disclosed while true: a Root that only updates when asked (HDFS until
+  // D3's automatic calibration is accepted), and an S3 Root still on the
+  // credentials its mount acquired (D2's transition).
+  if (status.freshness.calibrationMode === "explicitAndManualOnly") {
+    facts.push({ tone: "info", message: "storageBrowser.summary.manualRefresh" });
+  }
+  if (status.freshness.leaseAcquisition === "mountedRootGeneration") {
+    facts.push({ tone: "info", message: "storageBrowser.summary.mountedCredentials" });
   }
   const calibration = status.freshness.lastCalibration;
   if (calibration) {

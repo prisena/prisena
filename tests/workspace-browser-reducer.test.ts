@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   applyBrowserEvent,
   createBrowserProjection,
+  lastAppliedSequence,
   noteAcknowledged,
   noteResetSent,
   noteResetSettled,
@@ -311,5 +312,45 @@ describe("applying Storage Browser events (B09, WebView part)", () => {
     const result = applyBrowserEvent(fresh(), item, encodedBytes(item));
     expect(result.outcome).toEqual({ kind: "refused", reason: "invalidSnapshot" });
     expect(result.state.view).toBeNull();
+  });
+});
+
+describe("what a reset reports and how a new epoch may open", () => {
+  test("a reset reports the last event actually applied, never a refused one (P2-1)", () => {
+    expect(lastAppliedSequence(fresh())).toBe(0);
+    let state = apply(fresh(),
+      event(LEASE, 1, 1, complete([entry("a")])),
+      event(LEASE, 1, 2, statusEvent({ epoch: 1, sequence: 1 })));
+    expect(lastAppliedSequence(state)).toBe(2);
+    // A refused Status, Patch or Chunk is consumed but not applied.
+    state = apply(state, event(LEASE, 1, 3, statusEvent(null)));
+    expect(state.applied).toBe(3);
+    expect(lastAppliedSequence(state)).toBe(2);
+    state = apply(state, event(LEASE, 1, 4, patch(1, { order: ["a"] })));
+    expect(lastAppliedSequence(state)).toBe(2);
+    // A new epoch starts the count again.
+    state = apply(state, event(LEASE, 2, 1, complete([entry("a")])));
+    expect(lastAppliedSequence(state)).toBe(1);
+    state = apply(state, ...segmented(LEASE, 3, 1, "s", [[entry("x")], [entry("y")]]).slice(0, 2));
+    expect(lastAppliedSequence(state)).toBe(2);
+  });
+
+  test("a new epoch may open with a Status about the retained old view (P2-2)", () => {
+    const base = apply(fresh(), event(LEASE, 1, 1, complete([entry("a")])));
+    const opening = event(LEASE, 2, 1, statusEvent({ epoch: 1, sequence: 1 }, paused));
+    const opened = applyBrowserEvent(base, opening, encodedBytes(opening));
+    expect(opened.outcome).toEqual({ kind: "applied", effect: "status" });
+    expect(opened.state.epoch).toBe(2);
+    expect(opened.state.reset).toBeNull();
+    expect(opened.state.desynchronized).toBe(false);
+    expect(opened.state.status?.freshness.state.kind).toBe("paused");
+    expect(ids(opened.state)).toEqual(["a"]);
+    // The epoch's snapshot then follows contiguously and replaces the window.
+    const next = apply(opened.state, ...segmented(LEASE, 2, 2, "s", [[entry("b")]]));
+    expect(ids(next)).toEqual(["b"]);
+    expect(next.view?.version).toEqual({ epoch: 2, sequence: 4 });
+    // A Status in an epoch whose start was missed is still a gap.
+    const missed = event(LEASE, 3, 2, statusEvent({ epoch: 2, sequence: 4 }));
+    expect(applyBrowserEvent(next, missed, encodedBytes(missed)).outcome).toEqual({ kind: "ignored", reason: "unopenedEpoch" });
   });
 });

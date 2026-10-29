@@ -104,3 +104,33 @@ export function scriptedPort() {
 export function settle() {
   return new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 }
+
+/**
+ * A transport that can stall: while closed, every call waits (unanswered,
+ * like a stuck bridge); opening it lets the waiting calls through in order.
+ * Events still flow, as a Channel's would.
+ */
+export function gatedPort(inner: StorageBrowserPort) {
+  let open = true;
+  const waiting: (() => void)[] = [];
+  const gate = (call: () => Promise<unknown>) => (open
+    ? call()
+    : new Promise<unknown>((resolve, reject) => { waiting.push(() => { call().then(resolve, reject); }); }));
+  const port: StorageBrowserPort = {
+    observe: (request) => gate(() => inner.observe(request)),
+    advance: (request) => gate(() => inner.advance(request)),
+    release: (request) => gate(() => inner.release(request)),
+    acknowledge: (request) => gate(() => inner.acknowledge(request)),
+    reset: (request) => gate(() => inner.reset(request)),
+    subscribe: (listener) => inner.subscribe(listener),
+  };
+  return {
+    port,
+    close() { open = false; },
+    open() {
+      open = true;
+      for (const run of waiting.splice(0)) run();
+    },
+    waiting: () => waiting.length,
+  };
+}

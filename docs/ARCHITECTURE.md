@@ -1514,23 +1514,37 @@ Sequenced and retain a safe integer echo.
 
 WP6 implements the WebView half, not yet wired to native:
 `src/workbench/workspaceBrowserReducer.ts` applies one lease's events,
-`useStorageBrowser.ts` drives commands through an injected port, and
+`storageBrowserWire.ts` proves events and receipts, `storageBrowserCommands.ts`
+sends commands through an injected port, `useStorageBrowser.ts` reconciles
+the Explorer's intent into them, and
 `src/components/explorer/StorageBrowserTree.tsx` presents the projection.
-Older epochs and consumed sequences are ignored. A Patch needs its exact,
-contiguous base; a gap, base mismatch or incoherent content keeps the view,
-marks it stale and latches one reset until a later epoch's snapshot commits. A
+Older epochs and consumed sequences are ignored. A new epoch opens with a
+snapshot, or with a Status about the retained old view. A Patch needs its
+exact, contiguous base; a gap, base mismatch or incoherent content keeps the
+view, marks it stale and latches one reset. The latch ends when a snapshot
+commits in a later epoch, or when a fresh same-epoch snapshot supersedes a
+latch whose request never left or was refused or failed; it is never
+re-sent on its own. The reset reports the last event actually applied. A
 Status applies only to the committed version it names. Begin, Chunk and a
 Status during a pending or aborted snapshot are never acknowledgeable; ACKs
 follow application, one in flight per lease. One monotonic request sequence
 per port orders all commands, sent one at a time; a lost reply is replayed once
-with the identical request, and SequenceOutOfOrder realigns once. Expansion,
-focus and selection are keyed by display IDs and pinned through observe
-updates; when their row leaves, they close with a stated reason. Ordered
-sources select an anchor plus a key range in the source's byte order;
-unordered windows select only resident rows. The WebView's own retention
-bounds (64 observed directories, 32 events awaiting a receipt, 64 remembered
-releases, 256 queued commands) are not D8 policy. Only the Browser Mock's
-`?storageBrowser=mock` preview drives it; WP7 supplies the Tauri port.
+with the identical request, SequenceOutOfOrder realigns once, and a retry of
+an observe lost twice re-sends it under its original sequence before observing
+anew. The queue holds 256 data commands (observe, update, advance) and,
+reserved apart, 192 delivery-control commands (ACK, reset, release); a full
+class refuses without settling, drops commands no longer needed and wakes
+refused owners once room appears. An advance stays busy until native moves
+past the cursor or anchor it spent, or refuses it. Expansion, focus and
+selection are keyed by display IDs and pinned through observe updates; when
+their row leaves, they close with a stated reason. Ordered sources select an
+anchor plus a key range in the source's byte order; unordered windows select
+only resident rows. Only a qualified traversal of the whole folder with
+nothing omitted is called empty. The WebView's own retention bounds (64
+observed directories, 32 events awaiting a receipt, 64 remembered and 64
+pending releases, one unasked lease recovery in a row and eight in all) are
+not D8 policy. Only the Browser Mock's `?storageBrowser=mock` preview drives
+it; WP7 supplies the Tauri port.
 
 ### Scheduler
 

@@ -38,7 +38,7 @@ import type {
 import { BROWSER_MOCK_RECORDINGS_SERVED } from "../api/browserMockRecordings";
 import { isTauri } from "../api/realm";
 import { utf8ByteLength } from "../api/wire";
-import type { StorageBrowserPort } from "./useStorageBrowser";
+import type { StorageBrowserPort } from "./storageBrowserCommands";
 
 export type StorageBrowserMockScenario = "default" | "rebinding" | "notActivated" | "paused" | "reset";
 

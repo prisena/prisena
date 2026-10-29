@@ -25,6 +25,7 @@ import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIc
 import { formatIcon } from "../primitives/targetKindIcon";
 import {
   flattenStorageBrowser,
+  instantIso,
   noticeFact,
   rootSummaryFacts,
   STORAGE_BROWSER_ROW_HEIGHT,
@@ -45,18 +46,37 @@ const OVERSCAN_PX = 224;
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
-/** A fact in words: counts and times through the i18n formatters, reasons translated. */
-export function formatStorageBrowserFact(fact: StorageBrowserFact, t: Translate, formats: Formatters): string {
+/**
+ * A fact in words: counts and times through the i18n formatters, reasons
+ * translated. A time of another day carries its date; one no Date can hold
+ * reads as unknown. `now` is injectable for tests.
+ */
+export function formatStorageBrowserFact(
+  fact: StorageBrowserFact,
+  t: Translate,
+  formats: Formatters,
+  now: number = Date.now(),
+): string {
   const params: Record<string, string> = {};
   for (const [name, param] of Object.entries(fact.params ?? {})) {
     switch (param.kind) {
       case "count": params[name] = formats.number(param.value); break;
-      case "time": params[name] = formats.sourceTime(new Date(param.unixMs).toISOString()); break;
+      case "time": {
+        const iso = instantIso(param.unixMs);
+        params[name] = iso === null
+          ? t("storageBrowser.timeUnknown")
+          : sameLocalDay(param.unixMs, now) ? formats.sourceTime(iso) : formats.sourceDateTime(iso);
+        break;
+      }
       case "text": params[name] = param.value; break;
       case "message": params[name] = t(param.key); break;
     }
   }
   return t(fact.message, params);
+}
+
+function sameLocalDay(left: number, right: number) {
+  return new Date(left).toDateString() === new Date(right).toDateString();
 }
 
 /**
@@ -617,8 +637,9 @@ function entryDescription(entry: BrowserEntry, t: Translate, formats: Formatters
   const parts = [t(KIND_MESSAGES[entry.kind])];
   if (entry.size !== undefined) parts.push(formats.bytes(entry.size));
   if (entry.modified) {
-    const unixMs = entry.modified.unixSeconds * 1000 + Math.floor(entry.modified.nanoseconds / 1_000_000);
-    parts.push(t("storageBrowser.modified", { time: formats.sourceDateTime(new Date(unixMs).toISOString()) }));
+    // Outside a Date's range the modification time is left out, not thrown.
+    const iso = instantIso(entry.modified.unixSeconds * 1000 + Math.floor(entry.modified.nanoseconds / 1_000_000));
+    if (iso !== null) parts.push(t("storageBrowser.modified", { time: formats.sourceDateTime(iso) }));
   }
   if ((entry.kind === "directory" || entry.kind === "prefix") && entry.directoryBindingEpoch === undefined) {
     parts.push(t("storageBrowser.unresolvedDirectory"));
