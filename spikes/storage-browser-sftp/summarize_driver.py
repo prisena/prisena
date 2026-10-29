@@ -2,6 +2,7 @@
 
 Usage: python3 -I summarize_driver.py [results/driver]
 Reads only the JSON this harness wrote; no network or container access.
+Exits 1 when any scenario's result records a failed semantic check.
 """
 
 import json
@@ -33,9 +34,30 @@ def outcome_line(outcome):
         f"entries={(outcome.get('tally') or {}).get('entries')} basis={end.get('basis')} "
         f"completed={end.get('completedBasis')} resources={settlement.get('resources')} "
         f"live={settlement.get('live')} close={stats.get('closeStatus')} "
-        f"refused={stats.get('cleanupRefused')}"
+        f"refused={stats.get('cleanupRefused')} short={stats.get('cleanupShort')}"
     )
 
+
+def cost_line(outcome):
+    cost = (outcome.get("settlement") or {}).get("cost") or {}
+    engine = (outcome.get("stats") or {}).get("engine") or {}
+    return (
+        f"cost: logical={cost.get('logicalRequests')} readAhead={cost.get('readAhead')} "
+        f"late={cost.get('lateBytes')} cleanupCalls={cost.get('cleanupCalls')} "
+        f"cleanupBytes={cost.get('cleanupBytes')} sourceBytes={cost.get('sourceBytes')}; "
+        f"engine requests={engine.get('requests')} replies={engine.get('replies')} "
+        f"stderr={engine.get('stderrBytes')}"
+    )
+
+
+failed = []
+for path in sorted(root.glob("*.json")):
+    data = json.loads(path.read_text())
+    if isinstance(data, dict) and (data.get("failedChecks") or data.get("error") or data.get("passed") is False):
+        failed.append((path.stem, data.get("failedChecks") or data.get("error")))
+    checks = data.get("checks") if isinstance(data, dict) else None
+    if checks:
+        print(f"{path.stem}: {sum(1 for c in checks if c['ok'])}/{len(checks)} checks passed")
 
 baseline = load("baseline")
 if baseline:
@@ -49,6 +71,10 @@ if auth and "result" in auth:
           "out-of-band match", first["observedFingerprintMatchesOutOfBand"])
     for case in result["credentials"]:
         print(f"  {case['credential']:<42} {case['terminal']:<14} {code(case['failure'])} connections={case['connections']}")
+    decode = result.get("stoppedKeyDecryption")
+    if decode:
+        print(f"  stopped key decryption (128 rounds): {decode['terminal']} {decode['settlement']['resources']} "
+              f"settle={round(decode['settleMs'])}ms remainder={decode['remainder']}")
     for name, endpoint in result["endpoints"].items():
         print(f"  endpoint {name:<34} {endpoint['terminal']:<14} {code(endpoint['failure'])} hostKeyObserved={endpoint['hostKeyObserved']}")
     print("  decoys", result["ambientDecoys"])
@@ -64,7 +90,7 @@ if behaviors and "result" in behaviors:
         print(f"  probe {case['case']:<32} {json.dumps(findings['finding']) if findings else case['summary']} provesAbsence={findings and findings['provesNameAbsence']}")
     print("  raw-name probes", [f["finding"] for f in result["rawNameProbes"]["findings"]])
 
-print("list: dir | ra | entries | setHash | pass s | first ms | maxRSS MiB | srv procs/fds after | tasks after")
+print("list: dir | ra | entries | setHash | pass s | first ms | maxRSS MiB | maxWindow | srv procs/fds after | tasks after")
 for directory in ("d100k", "d1m"):
     for readahead in (1, 4, 8):
         listing = load(f"list-{directory}-ra{readahead}")
@@ -76,18 +102,22 @@ for directory in ("d100k", "d1m"):
         print(
             f"  {directory} | {readahead} | {outcome['tally']['entries']} | {outcome['tally']['setHash']} | "
             f"{(outcome['terminalMs'] or 0) / 1000:.2f} | {outcome['firstBatchMs'] and round(outcome['firstBatchMs'], 1)} | "
-            f"{mib(listing['process']['maxRssBytes'])} | {server['sftpServerProcesses']}/{server['dataFds']} | "
-            f"{result['clientAfter']['tokioAliveTasks']}"
+            f"{mib(listing['process']['maxRssBytes'])} | {outcome['stats']['maxWindow']} | "
+            f"{server['sftpServerProcesses']}/{server['dataFds']} | {result['clientAfter']['tokioAliveTasks']}"
         )
+        print(f"    {cost_line(outcome)}")
 
-for user in ("evilbig", "evilcount", "evilhandle", "evilorder"):
+for user in ("evilbig", "evilcount", "evilhandle", "evilorder", "evilskew", "evilstderr"):
     evil = load(f"evil-{user}")
     if evil and "result" in evil:
         outcome = evil["result"]["outcome"]
-        print(f"evil {user}: {outcome_line(outcome)} eofBeforeEarlier={outcome['stats']['eofBeforeEarlierReply']} "
-              f"names={[n['name'] for n in (outcome.get('names') or [])]} maxRSS={mib(evil['process']['maxRssBytes'])} MiB")
+        stats = outcome["stats"]
+        print(f"evil {user}: {outcome_line(outcome)} eofBeforeEarlier={stats['eofBeforeEarlierReply']} "
+              f"maxWindow={stats['maxWindow']} maxOutOfOrder={stats['maxOutOfOrder']} maxHeld={stats['maxHeldBytes']} "
+              f"networkIn={stats['networkBytesIn']} elapsed={round(evil['result']['elapsedMs'])}ms "
+              f"names={[n['name'] for n in (outcome.get('names') or [])][:6]} maxRSS={mib(evil['process']['maxRssBytes'])} MiB")
 
-for mode in ("slow", "exhausted", "stalled"):
+for mode in ("slow", "exhausted", "stalled", "tight-bytes", "tight-deadline"):
     cancel = load(f"cancel-{mode}")
     if cancel and "result" in cancel:
         result = cancel["result"]
@@ -96,7 +126,8 @@ for mode in ("slow", "exhausted", "stalled"):
         print(f"cancel {mode}: {outcome_line(outcome)}")
         print(f"   stopAt={outcome['stopRequestedMs'] and round(outcome['stopRequestedMs'])}ms settle={round(outcome['settleMs'])}ms "
               f"stoppedWithInflight={stats['stoppedWithInflight']} late={stats['lateReplies']} abandoned={stats['abandonedRequests']} "
-              f"retired={stats['retired']} lateBytes={outcome['settlement']['cost']['lateBytes']}")
+              f"retired={stats['retired']} disconnect={stats['disconnectSent']} remainder={outcome['remainder']}")
+        print(f"   {cost_line(outcome)} authorityCleanup={outcome['authorityCleanupCost']}")
         print(f"   server afterFinish={result['serverAfterFinish']} afterContinue={result['serverAfterContinue']} afterDisconnect={result['serverAfterDisconnect']}")
 
 cleanup = load("cleanup")
@@ -113,3 +144,7 @@ if channels and "result" in channels:
 hostkey = load("hostkey-change")
 if hostkey and "result" in hostkey:
     print("hostkey-change:", hostkey["result"])
+
+if failed:
+    print("FAILED:", failed)
+    sys.exit(1)

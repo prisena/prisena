@@ -11,9 +11,11 @@
 //!
 //! The decoded private key exists only for the authentication call
 //! (`decode_for_authentication`), shortening how long a secret copy is held
-//! (russh R7); ssh-key zeroizes decrypted key material on drop.
+//! (russh R7); ssh-key zeroizes decrypted key material on drop. A protected
+//! key's key-derivation work is bounded at admission ([`MAX_KDF_ROUNDS`]), so
+//! no declared work factor can occupy a blocking thread for long.
 
-use russh::keys::ssh_key::{Algorithm, PrivateKey};
+use russh::keys::ssh_key::{Algorithm, Kdf, PrivateKey};
 use zeroize::Zeroizing;
 
 use super::super::super::contract::{BindingRevision, BrowserFailure};
@@ -24,6 +26,17 @@ pub(super) const MAX_PRIVATE_KEY_TEXT: usize = 16 * 1024;
 pub(super) const MAX_SECRET_TEXT: usize = 4 * 1024;
 pub(super) const MAX_HOST: usize = 253;
 pub(super) const MAX_USERNAME: usize = 256;
+
+/// Largest bcrypt-pbkdf work factor admitted for a protected key (WP10a
+/// prototype value, pending D8). `ssh-keygen` writes 16 rounds by default and
+/// `-a 100` is the usual hardening advice. Measured on Apple Silicon, one
+/// decryption costs about 7 ms of one core per round in a release build
+/// (two bcrypt blocks: the AES-256 key and IV), so 128 rounds is about 0.9 s
+/// and 16 about 0.1 s. A larger declared factor (the format allows up to
+/// `u32::MAX`) is refused before any connection.
+pub(super) const MAX_KDF_ROUNDS: u32 = 128;
+/// OpenSSH writes a 16-byte salt; the format bounds it only by the key text.
+pub(super) const MAX_KDF_SALT: usize = 64;
 
 pub(crate) enum SftpSecret {
     Password(Zeroizing<String>),
@@ -84,8 +97,25 @@ pub(super) fn admitted_user_key(algorithm: &Algorithm) -> bool {
     matches!(algorithm, Algorithm::Ed25519 | Algorithm::Ecdsa { .. })
 }
 
+/// An admitted key's decryption work: none for a plain key; for a protected
+/// one, bcrypt-pbkdf within [`MAX_KDF_ROUNDS`] and a cipher ssh-key can
+/// decrypt. Read from the container's cleartext header only.
+fn bounded_decryption(key: &PrivateKey) -> bool {
+    if !key.is_encrypted() {
+        return true;
+    }
+    let bounded_kdf = match key.kdf() {
+        Kdf::Bcrypt { salt, rounds } => {
+            (1..=MAX_KDF_ROUNDS).contains(rounds) && (1..=MAX_KDF_SALT).contains(&salt.len())
+        }
+        _ => false,
+    };
+    bounded_kdf && key.cipher().key_and_iv_size().is_some()
+}
+
 /// Parses only the OpenSSH container's public part (the private section of
-/// a protected key stays ciphertext) and refuses every non-v1 algorithm.
+/// a protected key stays ciphertext) and refuses every non-v1 algorithm and
+/// every unbounded key-derivation work factor.
 fn admit_private_key(
     openssh: &str,
     passphrase: Option<&Zeroizing<String>>,
@@ -97,7 +127,7 @@ fn admit_private_key(
     }
     let key = PrivateKey::from_openssh(openssh.as_bytes())
         .map_err(|_| refuse(BrowserErrorCode::UnsupportedPath))?;
-    if admitted_user_key(&key.algorithm()) {
+    if admitted_user_key(&key.algorithm()) && bounded_decryption(&key) {
         Ok(())
     } else {
         Err(refuse(BrowserErrorCode::UnsupportedPath))
@@ -144,7 +174,7 @@ pub(super) fn decode_for_authentication(
 ) -> Result<PrivateKey, BrowserFailure> {
     let key = PrivateKey::from_openssh(openssh.as_bytes())
         .map_err(|_| refuse(BrowserErrorCode::UnsupportedPath))?;
-    if !admitted_user_key(&key.algorithm()) {
+    if !admitted_user_key(&key.algorithm()) || !bounded_decryption(&key) {
         return Err(refuse(BrowserErrorCode::UnsupportedPath));
     }
     if !key.is_encrypted() {
@@ -180,6 +210,15 @@ pub(super) mod tests {
         algorithm: Algorithm,
         passphrase: Option<&str>,
     ) -> Zeroizing<String> {
+        generated_key_with_rounds(algorithm, passphrase, 1)
+    }
+
+    /// As [`generated_key`], with `rounds` bcrypt-pbkdf rounds.
+    pub(in super::super) fn generated_key_with_rounds(
+        algorithm: Algorithm,
+        passphrase: Option<&str>,
+        rounds: u32,
+    ) -> Zeroizing<String> {
         let mut rng = super::super::tests::OsRng;
         let key = PrivateKey::random(&mut rng, algorithm).unwrap();
         let key = match passphrase {
@@ -188,7 +227,7 @@ pub(super) mod tests {
                 getrandom::fill(&mut salt).unwrap();
                 key.encrypt_with(
                     Cipher::Aes256Ctr,
-                    Kdf::Bcrypt { salt, rounds: 1 },
+                    Kdf::Bcrypt { salt, rounds },
                     0x5eed_5eed,
                     passphrase,
                 )
@@ -197,6 +236,25 @@ pub(super) mod tests {
             None => key,
         };
         key.to_openssh(LineEnding::LF).unwrap()
+    }
+
+    /// `text` (a protected OpenSSH key) with its bcrypt rounds replaced, so a
+    /// work factor can be tested without running it: admission only parses.
+    pub(in super::super) fn with_kdf_rounds(text: &str, rounds: u32) -> Zeroizing<String> {
+        let key = PrivateKey::from_openssh(text.as_bytes()).unwrap();
+        let Kdf::Bcrypt { salt, .. } = key.kdf() else {
+            panic!("a protected key");
+        };
+        let mut bytes = key.to_bytes().unwrap();
+        // "openssh-key-v1\0", string cipher, string "bcrypt", string options
+        // (string salt, uint32 rounds).
+        let cipher = key.cipher().as_str().len();
+        let at = 15 + 4 + cipher + 4 + "bcrypt".len() + 4 + 4 + salt.len();
+        bytes[at..at + 4].copy_from_slice(&rounds.to_be_bytes());
+        PrivateKey::from_bytes(&bytes)
+            .unwrap()
+            .to_openssh(LineEnding::LF)
+            .unwrap()
     }
 
     /// A structurally valid OpenSSH RSA key container with random numbers.
@@ -332,6 +390,41 @@ pub(super) mod tests {
             decode_for_authentication(&text, None).unwrap_err().code,
             BrowserErrorCode::Unauthorized
         );
+    }
+
+    #[test]
+    fn an_unbounded_key_derivation_is_refused_before_any_work() {
+        let text = generated_key(Algorithm::Ed25519, Some("pw"));
+        for (rounds, admitted) in [
+            (1, true),
+            (MAX_KDF_ROUNDS, true),
+            (MAX_KDF_ROUNDS + 1, false),
+            (u32::MAX, false),
+            (0, false),
+        ] {
+            let patched = with_kdf_rounds(&text, rounds);
+            let admission = admit(
+                material(key_secret(patched.clone(), Some("pw"))),
+                &binding(),
+            );
+            assert_eq!(admission.is_ok(), admitted, "{rounds} rounds");
+            if !admitted {
+                assert_eq!(
+                    admission.err().unwrap().code,
+                    BrowserErrorCode::UnsupportedPath
+                );
+                // The decode path checks the same bound before any KDF work:
+                // u32::MAX rounds would otherwise run for days.
+                let started = std::time::Instant::now();
+                assert_eq!(
+                    decode_for_authentication(&patched, Some("pw"))
+                        .unwrap_err()
+                        .code,
+                    BrowserErrorCode::UnsupportedPath
+                );
+                assert!(started.elapsed() < std::time::Duration::from_secs(1));
+            }
+        }
     }
 
     #[test]

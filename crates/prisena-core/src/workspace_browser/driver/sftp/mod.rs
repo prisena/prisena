@@ -6,31 +6,39 @@
 //!
 //! - `prepare` reserves one connection permit, starts the Slice clock and
 //!   admits the Binding's vault-static material locally (RSA and other non-v1
-//!   user keys are refused here, before any connection). No network I/O.
+//!   user keys, and protected keys above `MAX_KDF_ROUNDS` bcrypt rounds, are
+//!   refused here, before any connection). No network I/O.
 //! - `begin` only validates the Grant/Slice correlation and the work.
 //! - `next` connects (DNS, TCP, SSH handshake with the pinned host key,
 //!   authentication), opens one SFTP channel for browsing only, then lists
 //!   the directory (OPENDIR + READDIR with bounded read-ahead) or runs the
 //!   LSTAT probe batch. Replies are attributed by request id and handle
 //!   incarnation and delivered in request order; an EOF that overtakes an
-//!   earlier READDIR never ends the pass early (B06). A normal end is only
-//!   `ServerReported` (OpenSSH skips entries whose lstat fails, B21).
-//! - `finish` settles: collect every outstanding reply, CLOSE the handle and
-//!   await its STATUS, retire the channel (EOF first), then disconnect and
-//!   join the session task. Work that has not exited stays paid (Quarantined).
+//!   earlier READDIR never ends the pass early (B06), and an overtaking reply
+//!   frees no read-ahead slot. A normal end is only `ServerReported`
+//!   (OpenSSH skips entries whose lstat fails, B21).
+//! - `finish` settles, each step under its own cleanup ticket's allowance
+//!   (deadline, calls, bytes): collect every outstanding reply, CLOSE the
+//!   handle and await its STATUS, retire the channel (EOF first), disconnect,
+//!   and join the operation's tasks. Work that has not exited stays paid
+//!   (Quarantined) with the connection permit.
 //!
 //! One SSH connection hosts exactly this operation's browse channel and ends
 //! with it (no cross-operation reuse of authentication, design §5/SFTP §7);
-//! reads (WP12) would use their own channel/connection.
+//! reads (WP12) would use their own channel/connection. The connection never
+//! reads past what is granted: the handshake allowance, then the outstanding
+//! replies' reservations plus a control allowance, then each cleanup ticket's
+//! bytes; more ends it as ProtocolInput.
 //!
 //! russh 0.65.0 issues and their Driver-level handling (upstream list in the
-//! WP10a verification record):
+//! WP10a verification record, decision in ADR-0237):
 //! - R1 client CLOSE confirmation invisible / session entry leak: retire is
 //!   EOF-first; a forced CLOSE happens only when the server stays silent, and
 //!   the connection always ends with the operation, which bounds the leak.
 //! - R2 one unconsumed channel stalls the connection, R3 receive window not
 //!   enforced: one channel per connection; its in-flight reply bytes
-//!   (read-ahead × max packet) must fit the russh channel queue.
+//!   (read-ahead × max packet) must fit the russh channel queue; every read of
+//!   the socket is bounded by the input allowance above.
 //! - R4 rekey does not re-check the host key: any re-exchange ends the
 //!   session (Protocol); Slice byte/wall bounds are capped at 768 MiB and
 //!   50 min so one connection ends before russh's own 1 GiB/1 h rekey.
@@ -38,7 +46,8 @@
 //!   refused and RSA-only host-key endpoints fail negotiation (NotQualified).
 //! - R6 permissive defaults: explicit algorithm lists, defaults disabled.
 //! - R7 key decoding copies: OpenSSH keys are decoded with ssh-key (no
-//!   intermediate base64 `String`) and only for the authentication call.
+//!   intermediate base64 `String`) and only for the authentication call, on a
+//!   blocking task that owns its secret copies and stays paid until it ends.
 
 mod account;
 mod credential;
@@ -343,7 +352,10 @@ impl<S: SftpBindingSource, T: SftpTransport> SftpDriver<S, T> {
         }
         if limits.retained_bytes
             < config.protocol.inflight_reply_bytes() / u64::from(config.protocol.readahead)
+            || limits.source_bytes < operation::minimum_source_bytes(&config.protocol)
         {
+            // Not even one reply (or the establishment) would fit: refused
+            // before any connection rather than after it.
             return Err(limit(BrowserLimitReason::Bytes));
         }
         Ok(())

@@ -14,8 +14,10 @@
 //!   `SB_CANCEL_MODE` (cancel).
 //!
 //! Every scenario is `#[ignore]`: `cargo test` never needs a container. Each
-//! prints one JSON object on a line starting `SFTP-DRIVER-HARNESS `. These
-//! runs are protocol-library evidence, not native application acceptance.
+//! prints one JSON object on a line starting `SFTP-DRIVER-HARNESS `, with its
+//! semantic `checks`, and then asserts them: a scenario whose evidence is
+//! wrong fails its process (and `run.sh` exits non-zero). These runs are
+//! protocol-library evidence, not native application acceptance.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -164,6 +166,11 @@ fn server_counts(probe: &Value) -> Value {
     })
 }
 
+/// No sftp-server process and no descriptor under /data.
+fn server_idle(counts: &Value) -> bool {
+    counts["sftpServerProcesses"] == 0 && counts["dataFds"] == 0 && counts["dataDirFds"] == 0
+}
+
 fn client_resources() -> Value {
     json!({
         "tokioAliveTasks": tokio::runtime::Handle::current().metrics().num_alive_tasks(),
@@ -189,10 +196,47 @@ fn escape(name: &[u8]) -> String {
         .collect()
 }
 
-fn emit(scenario: &str, result: Value) {
-    let line = json!({ "scenario": scenario, "evidence": "measured", "result": result });
-    // A fresh line: the test runner may still be on its `test … ...` line.
+/// A scenario's semantic checks: printed with its result, then asserted.
+#[derive(Default)]
+struct Checks(Vec<(String, bool)>);
+
+impl Checks {
+    fn check(&mut self, name: impl Into<String>, ok: bool) {
+        self.0.push((name.into(), ok));
+    }
+
+    fn json(&self) -> Value {
+        Value::Array(
+            self.0
+                .iter()
+                .map(|(name, ok)| json!({ "check": name, "ok": ok }))
+                .collect(),
+        )
+    }
+
+    fn failed(&self) -> Vec<&str> {
+        self.0
+            .iter()
+            .filter(|(_, ok)| !ok)
+            .map(|(name, _)| name.as_str())
+            .collect()
+    }
+}
+
+/// Print the result with its checks on a fresh line (the test runner may
+/// still be on its `test … ...` line), then fail the scenario if any check
+/// failed: the JSON is recorded either way.
+fn emit(scenario: &str, result: Value, checks: &Checks) {
+    let failed = checks.failed();
+    let line = json!({
+        "scenario": scenario,
+        "evidence": "measured",
+        "passed": failed.is_empty(),
+        "checks": checks.json(),
+        "result": result,
+    });
     println!("\nSFTP-DRIVER-HARNESS {line}");
+    assert!(failed.is_empty(), "{scenario}: failed checks {failed:?}");
 }
 
 fn ms(since: Instant) -> f64 {
@@ -290,6 +334,14 @@ fn setup(
     };
     let driver = SftpDriver::new(config, source, transport, Arc::clone(&clock)).unwrap();
     let mut authority = TestAuthority::new(clock);
+    // Enough for every cleanup message of one operation; the tight cancel
+    // modes narrow it.
+    authority.ticket_allowance = CleanupAllowance {
+        calls: 8,
+        bytes: 4 * 1024 * 1024,
+        tasks: 4,
+        deadline: Tick(u64::MAX),
+    };
     tune(&mut authority);
     Setup {
         driver: Arc::new(driver),
@@ -307,6 +359,23 @@ fn slice(entries: u64, wall: Duration) -> SliceLimits {
         retained_bytes: 64 * 1024 * 1024,
         wall,
     }
+}
+
+/// The preparation request with the harness's Slice cleanup allowance.
+fn harness_request(
+    id: u64,
+    locator: &[u8],
+    scope: NativeScope,
+    limits: SliceLimits,
+) -> PreparationRequest {
+    let mut request = request(id, locator, scope, limits);
+    request.cleanup = CleanupLimits {
+        calls: 16,
+        bytes: 16 * 1024 * 1024,
+        tasks: 4,
+        grace: Duration::from_secs(10),
+    };
+    request
 }
 
 fn demand() -> BatchDemand {
@@ -370,7 +439,9 @@ fn stats_json(stats: &OperationStats) -> Value {
         "readAheadRequests": stats.read_ahead_requests,
         "probeRequests": stats.probe_requests,
         "maxInflight": stats.max_inflight,
+        "maxWindow": stats.max_window,
         "maxOutOfOrder": stats.max_out_of_order,
+        "maxHeldBytes": stats.max_held_bytes,
         "eofBeforeEarlierReply": stats.eof_before_earlier_reply,
         "namesAfterEof": stats.names_after_eof,
         "dotEntries": stats.dot_entries,
@@ -385,14 +456,17 @@ fn stats_json(stats: &OperationStats) -> Value {
         "closeSent": stats.close_sent,
         "closeStatus": stats.close_status,
         "cleanupRefused": stats.cleanup_refused.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>(),
+        "cleanupShort": stats.cleanup_short.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>(),
         "retired": stats.retired.map(|retired| json!({
             "abandonedRequests": retired.abandoned_requests,
             "abandonedHandles": retired.abandoned_handles,
+            "messages": retired.messages,
             "eofSent": retired.eof_sent,
             "serverCloseSeen": retired.server_close_seen,
             "forcedCloseSent": retired.forced_close_sent,
             "lateBytes": retired.late_bytes,
         })),
+        "disconnectSent": stats.disconnect_sent,
         "transportExited": stats.transport_exited,
         "networkBytesIn": stats.source_bytes,
         "engine": stats.engine.map(|engine| json!({
@@ -400,36 +474,44 @@ fn stats_json(stats: &OperationStats) -> Value {
             "replies": engine.replies,
             "bytesIn": engine.bytes_in,
             "bytesOut": engine.bytes_out,
+            "stderrBytes": engine.stderr_bytes,
             "maxRxBuffer": engine.max_rx_buffer,
             "maxOutstanding": engine.max_outstanding,
         })),
     })
 }
 
+fn cost_json(cost: &WorkCost) -> Value {
+    json!({
+        "authentications": cost.authentications,
+        "logicalRequests": cost.logical_requests,
+        "physicalAttempts": cost.physical_attempts,
+        "readAhead": cost.read_ahead,
+        "sourceBytes": cost.source_bytes,
+        "lateBytes": cost.late_bytes,
+        "decodedBytes": cost.decoded_bytes,
+        "entries": cost.entries,
+        "cleanupCalls": cost.cleanup_calls,
+        "cleanupBytes": cost.cleanup_bytes,
+    })
+}
+
+fn live_json(live: &LiveResources) -> Value {
+    json!({
+        "bytes": live.bytes,
+        "sockets": live.sockets,
+        "tasks": live.tasks,
+        "permits": live.permits,
+    })
+}
+
 fn settlement_json(facts: &SettlementFacts, remaining: bool) -> Value {
-    let cost = facts.cost;
     json!({
         "resources": format!("{:?}", facts.resources),
         "projection": format!("{:?}", facts.projection),
-        "live": {
-            "bytes": facts.live.bytes,
-            "sockets": facts.live.sockets,
-            "tasks": facts.live.tasks,
-            "permits": facts.live.permits,
-        },
+        "live": live_json(&facts.live),
         "remainingOwner": remaining,
-        "cost": {
-            "authentications": cost.authentications,
-            "logicalRequests": cost.logical_requests,
-            "physicalAttempts": cost.physical_attempts,
-            "readAhead": cost.read_ahead,
-            "sourceBytes": cost.source_bytes,
-            "lateBytes": cost.late_bytes,
-            "decodedBytes": cost.decoded_bytes,
-            "entries": cost.entries,
-            "cleanupCalls": cost.cleanup_calls,
-            "cleanupBytes": cost.cleanup_bytes,
-        },
+        "cost": cost_json(&facts.cost),
     })
 }
 
@@ -451,13 +533,16 @@ fn end_json(end: &EnumerationEndEvidence) -> Value {
 #[derive(Default)]
 struct ListOptions {
     stop_after: Option<u64>,
+    /// Request a stop this long after `prepare` began, whatever is running.
+    stop_at: Option<Duration>,
     collect: bool,
     /// Runs after the first delivered batch (e.g. a mid-pass probe).
     after_first_batch: Option<Box<dyn FnOnce() -> Value + Send>>,
 }
 
 /// prepare → begin → next… → finish for one directory, as the core would
-/// drive it (stop through the handle, never by dropping `next`).
+/// drive it (stop through the handle, never by dropping `next`). Unexited
+/// work left by settlement is watched until it exits (at most 15 s).
 async fn list(
     setup: &Setup,
     id: u64,
@@ -467,10 +552,17 @@ async fn list(
 ) -> Value {
     let started = Instant::now();
     let stop = setup.driver.new_stop_handle(OperationId(id));
+    let timer = options.stop_at.map(|after| {
+        let stop = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(after).await;
+            stop.request_stop(StopReason::Cancelled);
+        })
+    });
     let prepared = match setup
         .driver
         .prepare(
-            request(id, locator, NativeScope::Directory, limits),
+            harness_request(id, locator, NativeScope::Directory, limits),
             stop.clone(),
         )
         .await
@@ -532,6 +624,9 @@ async fn list(
             step => break step,
         }
     };
+    if let Some(timer) = timer {
+        timer.abort();
+    }
     let terminal_ms = ms(started);
     let (label, failure, end, reason) = match terminal {
         DriverStep::End(end) => ("end", None, Some(end), FinishReason::End),
@@ -553,6 +648,24 @@ async fn list(
     let settlement = operation.finish(reason).await.settlement;
     let settle_ms = ms(settle_started);
     let stats = stats.lock().unwrap().clone();
+    // A Quarantined remainder must reach zero through actual exits only.
+    let remainder = match &settlement.remaining {
+        None => Value::Null,
+        Some(owner) => {
+            let watched = Instant::now();
+            let at_settle = owner.live_resources();
+            while owner.live_resources() != LiveResources::default()
+                && watched.elapsed() < Duration::from_secs(15)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            json!({
+                "liveAtSettle": live_json(&at_settle),
+                "releasedAfterMs": ms(watched),
+                "liveAfter": live_json(&owner.live_resources()),
+            })
+        }
+    };
     json!({
         "terminal": label,
         "failure": failure.as_ref().map(failure_json),
@@ -566,9 +679,56 @@ async fn list(
         "midPass": mid_pass,
         "stats": stats_json(&stats),
         "settlement": settlement_json(&settlement.facts, settlement.remaining.is_some()),
+        "remainder": remainder,
         "authorityOutstandingDispatches": setup.authority.outstanding_dispatches(),
         "authorityInvalidTickets": setup.authority.invalid(),
+        "authorityRequestCost": cost_json(&setup.authority.request_cost()),
+        "authorityCleanupCost": cost_json(&setup.authority.cleanup_cost()),
     })
+}
+
+/// Checks every settled outcome must pass: each ticket completed once and
+/// validly; nothing left paid once its remainder (if any) was released;
+/// fixed costs charged for exactly the requests sent (P0-4): one
+/// Authenticate dispatch plus every SFTP request except the cleanup CLOSE,
+/// and read-ahead for every read-ahead READDIR sent.
+fn settled_checks(checks: &mut Checks, label: &str, outcome: &Value) {
+    checks.check(
+        format!("{label}: every dispatch ticket completed once"),
+        outcome["authorityOutstandingDispatches"] == 0 && outcome["authorityInvalidTickets"] == 0,
+    );
+    let live_zero = |live: &Value| {
+        live["bytes"] == 0 && live["sockets"] == 0 && live["tasks"] == 0 && live["permits"] == 0
+    };
+    let released = match outcome["settlement"]["resources"].as_str() {
+        Some("Released") => live_zero(&outcome["settlement"]["live"]),
+        Some("Quarantined") => live_zero(&outcome["remainder"]["liveAfter"]),
+        _ => false,
+    };
+    checks.check(
+        format!("{label}: every owner released by actual exit"),
+        released,
+    );
+    let stats = &outcome["stats"];
+    if let Some(engine) = stats["engine"].as_object() {
+        let requests = engine["requests"].as_u64().unwrap_or(0);
+        let close = u64::from(stats["closeSent"] == true);
+        let cost = &outcome["settlement"]["cost"];
+        checks.check(
+            format!("{label}: logical requests = sent requests + authentication"),
+            cost["logicalRequests"].as_u64() == Some(requests - close + 1)
+                && cost["physicalAttempts"] == cost["logicalRequests"],
+        );
+        checks.check(
+            format!("{label}: read-ahead charged = read-ahead sent"),
+            cost["readAhead"] == stats["readAheadRequests"],
+        );
+        checks.check(
+            format!("{label}: the authority debited the same requests"),
+            outcome["authorityRequestCost"]["logicalRequests"] == cost["logicalRequests"]
+                && outcome["authorityRequestCost"]["readAhead"] == cost["readAhead"],
+        );
+    }
 }
 
 /// One NameBinding probe batch in `locator`.
@@ -604,7 +764,7 @@ async fn probes(
     let prepared = setup
         .driver
         .prepare(
-            request(
+            harness_request(
                 id,
                 locator,
                 batch.scope(),
@@ -712,6 +872,15 @@ async fn confirmed_pin(h: &Harness, address: &str, user: &str) -> (HostKeyPin, V
     (HostKeyPin::confirm(&observed), report)
 }
 
+fn failed_with(outcome: &Value, code: &str, axis: Option<&str>) -> bool {
+    outcome["terminal"] == "failed"
+        && outcome["failure"]["code"] == code
+        && match axis {
+            Some(axis) => outcome["failure"]["limitingAxis"] == axis,
+            None => true,
+        }
+}
+
 // ---- scenarios -------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -719,7 +888,11 @@ async fn confirmed_pin(h: &Harness, address: &str, user: &str) -> (HostKeyPin, V
 async fn harness_baseline() {
     // The same test binary and runtime doing no SFTP work: the process peak
     // the other scenarios' maximum resident set size is compared against.
-    emit("baseline", json!({ "client": client_resources() }));
+    emit(
+        "baseline",
+        json!({ "client": client_resources() }),
+        &Checks::default(),
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -740,37 +913,54 @@ async fn harness_auth() {
             }
         });
     }
+    let mut checks = Checks::default();
     let (pin, first_contact) = confirmed_pin(&h, &h.addr, &h.user).await;
+    checks.check(
+        "first contact stops as TrustChanged with the out-of-band fingerprint",
+        first_contact["decision"] == "FirstContact"
+            && first_contact["observedFingerprintMatchesOutOfBand"] == true
+            && failed_with(&first_contact["outcome"], "trustChanged", None)
+            && first_contact["outcome"]["settlement"]["cost"]["authentications"] == 0,
+    );
     let passphrase = || Some(h.secret("passphrase"));
-    let cases: Vec<(&str, SftpSecret)> = vec![
-        ("ed25519 key, passphrase", h.key("id_ed25519", passphrase())),
+    let cases: Vec<(&str, SftpSecret, &str)> = vec![
+        (
+            "ed25519 key, passphrase",
+            h.key("id_ed25519", passphrase()),
+            "end",
+        ),
         (
             "ecdsa p256 key, passphrase",
             h.key("id_ecdsa", passphrase()),
+            "end",
         ),
-        ("password", h.password()),
+        ("password", h.password(), "end"),
         (
             "ed25519 key, wrong passphrase",
             h.key(
                 "id_ed25519",
                 Some(Zeroizing::new("not-the-passphrase".into())),
             ),
+            "unauthorized",
         ),
         (
             "ed25519 key, passphrase withheld",
             h.key("id_ed25519", None),
+            "unauthorized",
         ),
         (
             "wrong password",
             SftpSecret::Password(Zeroizing::new("wrong".into())),
+            "unauthorized",
         ),
         (
             "rsa-3072 key (ssh-keygen), passphrase",
             h.key("id_rsa", passphrase()),
+            "prepareRefused",
         ),
     ];
     let mut credentials = Vec::new();
-    for (index, (label, secret)) in cases.into_iter().enumerate() {
+    for (index, (label, secret, expected)) in cases.into_iter().enumerate() {
         let run = setup(
             &h.addr,
             &h.user,
@@ -787,6 +977,19 @@ async fn harness_auth() {
             ListOptions::default(),
         )
         .await;
+        let ok = match expected {
+            "end" => outcome["terminal"] == "end" && outcome["tally"]["entries"] == 8,
+            "unauthorized" => failed_with(&outcome, "unauthorized", None),
+            _ => {
+                outcome["terminal"] == "prepareFailed"
+                    && outcome["failure"]["code"] == "unsupportedPath"
+                    && run.connects() == 0
+            }
+        };
+        checks.check(format!("{label}: {expected}"), ok);
+        if outcome["terminal"] != "prepareFailed" {
+            settled_checks(&mut checks, label, &outcome);
+        }
         credentials.push(json!({
             "credential": label,
             "terminal": outcome["terminal"],
@@ -796,6 +999,38 @@ async fn harness_auth() {
             "authentications": outcome["settlement"]["cost"]["authentications"],
         }));
     }
+    // A key decryption cut off by stop (128 bcrypt rounds: ~0.9 s of one
+    // core) keeps the task, its secret copies and the connection permit paid
+    // until it actually ends, never zeroed with the connection (P0-2).
+    let slow = setup(
+        &h.addr,
+        &h.user,
+        h.key("id_ed25519_slow", passphrase()),
+        Some(pin.clone()),
+        ProtocolLimits::PROTOTYPE,
+        |_| {},
+    );
+    let decode = list(
+        &slow,
+        20,
+        b"/data/small",
+        slice(1000, Duration::from_secs(30)),
+        ListOptions {
+            stop_at: Some(Duration::from_millis(300)),
+            ..ListOptions::default()
+        },
+    )
+    .await;
+    let at_settle = &decode["remainder"]["liveAtSettle"];
+    checks.check(
+        "a stopped key decryption stays paid until it ends",
+        decode["terminal"] == "stopped"
+            && decode["settlement"]["resources"] == "Quarantined"
+            && at_settle["tasks"].as_u64() >= Some(1)
+            && at_settle["bytes"].as_u64() > Some(0)
+            && at_settle["permits"] == 1,
+    );
+    settled_checks(&mut checks, "stopped key decryption", &decode);
     let mut endpoints = serde_json::Map::new();
     for (label, address) in [
         ("sshRsaSha1Only", &h.weak_addr),
@@ -817,28 +1052,47 @@ async fn harness_auth() {
             ListOptions::default(),
         )
         .await;
+        let observed = !run.reports().is_empty();
+        checks.check(
+            format!("{label}: refused at negotiation, no host key observed"),
+            failed_with(&outcome, "unsupportedPath", None) && !observed,
+        );
         endpoints.insert(
             label.into(),
             json!({
                 "terminal": outcome["terminal"],
                 "failure": outcome["failure"],
-                "hostKeyObserved": !run.reports().is_empty(),
+                "hostKeyObserved": observed,
             }),
         );
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
+    let home_is_decoy = std::env::var("HOME").is_ok_and(|home| home.ends_with("/decoy-home"));
+    let agent_connections = agent_hits.load(Ordering::SeqCst);
+    checks.check(
+        "decoy ~/.ssh and agent socket unused",
+        home_is_decoy && agent_path.is_some() && agent_connections == 0,
+    );
     emit(
         "auth",
         json!({
             "firstContact": first_contact,
             "credentials": credentials,
+            "stoppedKeyDecryption": {
+                "terminal": decode["terminal"],
+                "stopRequestedMs": 300,
+                "settleMs": decode["settleMs"],
+                "settlement": decode["settlement"],
+                "remainder": decode["remainder"],
+            },
             "endpoints": endpoints,
             "ambientDecoys": {
-                "homeIsDecoyTree": std::env::var("HOME").is_ok_and(|home| home.ends_with("/decoy-home")),
+                "homeIsDecoyTree": home_is_decoy,
                 "agentSocketConfigured": agent_path.is_some(),
-                "agentConnections": agent_hits.load(Ordering::SeqCst),
+                "agentConnections": agent_connections,
             },
         }),
+        &checks,
     );
 }
 
@@ -855,6 +1109,7 @@ async fn harness_behaviors() {
         ProtocolLimits::PROTOTYPE,
         |_| {},
     );
+    let mut checks = Checks::default();
     let deep = h.secret("deep_path").to_string();
     let mut listings = serde_json::Map::new();
     for (index, (label, path)) in [
@@ -877,10 +1132,28 @@ async fn harness_behaviors() {
             },
         )
         .await;
+        let truth = h.readdir_count(&path);
+        let readdir = truth["readdirEntries"].as_u64().unwrap_or(0);
+        let entries = outcome["tally"]["entries"].as_u64().unwrap_or(0);
+        let reported = outcome["terminal"] == "end"
+            && outcome["end"]["basis"] == "ServerReported"
+            && outcome["end"]["completedBasis"] == "ServerReported";
+        let expected = match label {
+            // B21: every lstat fails, OpenSSH skips the names, EOF still ends.
+            "noexec" => readdir > 0 && entries == 0,
+            // B21: one name skipped (sftp-server's PATH_MAX buffer).
+            "deep" => entries > 0 && entries < readdir,
+            _ => entries == readdir,
+        };
+        checks.check(
+            format!("{label}: ServerReported, never Qualified ({entries} of {readdir})"),
+            reported && expected,
+        );
+        settled_checks(&mut checks, label, &outcome);
         listings.insert(
             label.into(),
             json!({
-                "groundTruthReaddirOnly": h.readdir_count(&path),
+                "groundTruthReaddirOnly": truth,
                 "outcome": outcome,
             }),
         );
@@ -888,44 +1161,75 @@ async fn harness_behaviors() {
     // Raw non-UTF-8 names round-trip as LSTAT probes by their exact bytes.
     let raw: [&[u8]; 4] = [b"\xff", b"\xfe", b"caf\xe9.parquet", b"ok.parquet"];
     let (results, summary) = probes(&run, 200, b"/data/nonutf8", &raw).await;
-    let raw_names = json!({ "summary": summary, "findings": results.iter().map(finding_json).collect::<Vec<_>>() });
+    let raw_findings: Vec<Value> = results.iter().map(finding_json).collect();
+    checks.check(
+        "raw non-UTF-8 names probe as PresentAt",
+        raw_findings.len() == 4
+            && raw_findings
+                .iter()
+                .all(|finding| finding["finding"]["presentAt"].is_object()),
+    );
+    let raw_names = json!({ "summary": summary, "findings": raw_findings });
     // B22: NO_SUCH_FILE from a missing leaf, a file parent and a symlink-loop
     // parent; PERMISSION_DENIED from an unsearchable parent.
     let mut lookups = Vec::new();
-    for (index, (label, locator, name)) in [
-        ("existing", "/data/lookup", &b"regular.txt"[..]),
-        ("ENOENT leaf", "/data/lookup", b"missing"),
+    for (index, (label, locator, name, expected)) in [
+        ("existing", "/data/lookup", &b"regular.txt"[..], "presentAt"),
+        ("ENOENT leaf", "/data/lookup", b"missing", "unknownCause"),
         (
             "ENOTDIR parent is a file",
             "/data/lookup/regular.txt",
             b"child",
+            "unknownCause",
         ),
         (
             "ELOOP parent is a symlink loop",
             "/data/lookup/loop",
             b"child",
+            "unknownCause",
         ),
-        ("EACCES parent not searchable", "/data/noexec", b"f00"),
+        (
+            "EACCES parent not searchable",
+            "/data/noexec",
+            b"f00",
+            "permissionDenied",
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let (results, summary) =
             probes(&run, 300 + index as u64, locator.as_bytes(), &[name]).await;
+        let findings: Vec<Value> = results.iter().map(finding_json).collect();
+        let finding = findings.first().map(|finding| &finding["finding"]);
+        let ok = match expected {
+            "presentAt" => finding.is_some_and(|finding| finding["presentAt"].is_object()),
+            code => finding.is_some_and(|finding| finding["indeterminate"]["code"] == code),
+        };
+        checks.check(
+            format!("B22 {label}: {expected}, never absence"),
+            ok && findings
+                .iter()
+                .all(|finding| finding["provesNameAbsence"] == false),
+        );
         lookups.push(json!({
             "case": label,
             "summary": summary,
-            "findings": results.iter().map(finding_json).collect::<Vec<_>>(),
+            "findings": findings,
         }));
     }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let server_after = server_counts(&h.probe());
+    checks.check("server idle afterwards", server_idle(&server_after));
     emit(
         "behaviors",
         json!({
             "listings": listings,
             "rawNameProbes": raw_names,
             "lookups": lookups,
-            "serverAfter": server_counts(&h.probe()),
+            "serverAfter": server_after,
         }),
+        &checks,
     );
 }
 
@@ -951,6 +1255,31 @@ async fn harness_list() {
     )
     .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
+    let expected: u64 = match directory_path.as_str() {
+        "/data/d100k" => 100_000,
+        "/data/d1m" => 1_000_000,
+        _ => 0,
+    };
+    let server_after = server_counts(&h.probe());
+    let client_after = client_resources();
+    let mut checks = Checks::default();
+    checks.check(
+        format!("one pass ends with all {expected} entries, ServerReported"),
+        outcome["terminal"] == "end"
+            && outcome["tally"]["entries"] == expected
+            && outcome["end"]["completedBasis"] == "ServerReported"
+            && outcome["end"]["allDispatchedResultsProcessed"] == true,
+    );
+    checks.check(
+        "the read-ahead window never exceeds its bound",
+        outcome["stats"]["maxWindow"].as_u64() <= Some(u64::from(readahead)),
+    );
+    settled_checks(&mut checks, "list", &outcome);
+    checks.check("server idle afterwards", server_idle(&server_after));
+    checks.check(
+        "client tasks back to zero",
+        client_after["tokioAliveTasks"] == 0,
+    );
     emit(
         "list",
         json!({
@@ -958,9 +1287,10 @@ async fn harness_list() {
             "readahead": readahead,
             "outcome": outcome,
             "clientBefore": before,
-            "clientAfter": client_resources(),
-            "serverAfter": server_counts(&h.probe()),
+            "clientAfter": client_after,
+            "serverAfter": server_after,
         }),
+        &checks,
     );
 }
 
@@ -983,19 +1313,56 @@ async fn harness_evil() {
         b"/x",
         slice(10_000, Duration::from_secs(60)),
         ListOptions {
-            collect: true,
+            collect: user != "evilskew",
             ..ListOptions::default()
         },
     )
     .await;
+    let elapsed = ms(started);
+    let mut checks = Checks::default();
+    let stats = &outcome["stats"];
+    let (label, ok) = match user.as_str() {
+        "evilbig" | "evilcount" => (
+            "a hostile declaration fails before allocation (ProtocolInput)",
+            failed_with(&outcome, "protocol", Some("protocolInput")),
+        ),
+        "evilhandle" => (
+            "raw handle bytes round-trip: 2 entries",
+            outcome["terminal"] == "end" && outcome["tally"]["entries"] == 2,
+        ),
+        "evilorder" => (
+            "B06: an overtaking EOF does not end the pass early",
+            outcome["terminal"] == "end"
+                && outcome["tally"]["entries"] == 3
+                && stats["eofBeforeEarlierReply"].as_u64() >= Some(1)
+                && outcome["end"]["allDispatchedResultsProcessed"] == true,
+        ),
+        "evilskew" => (
+            "P0-1: overtaking replies never widen the window (200 entries)",
+            outcome["terminal"] == "end"
+                && outcome["tally"]["entries"] == 200
+                && stats["maxWindow"].as_u64() <= Some(2)
+                && stats["maxOutOfOrder"].as_u64() <= Some(1),
+        ),
+        "evilstderr" => (
+            "P0-3: a stderr flood ends at the input allowance (< 1 MiB read)",
+            failed_with(&outcome, "protocol", Some("protocolInput"))
+                && stats["networkBytesIn"].as_u64() < Some(1024 * 1024)
+                && elapsed < 15_000.0,
+        ),
+        _ => ("known hostile fixture", false),
+    };
+    checks.check(label, ok);
+    settled_checks(&mut checks, &user, &outcome);
     emit(
         "evil",
         json!({
             "fixtureUser": user,
             "outcome": outcome,
-            "elapsedMs": ms(started),
+            "elapsedMs": elapsed,
             "clientAfter": client_resources(),
         }),
+        &checks,
     );
 }
 
@@ -1009,22 +1376,26 @@ async fn harness_cancel() {
         readahead: 8,
         ..ProtocolLimits::PROTOTYPE
     };
-    let exhausted = mode == "exhausted";
     let run = setup(
         &h.addr,
         &h.user,
         h.password(),
         Some(pin),
         protocol,
-        |authority| {
-            if exhausted {
-                authority.cleanup_allowance = Some(0);
-            }
+        |authority| match mode.as_str() {
+            "exhausted" => authority.cleanup_allowance = Some(0),
+            // 4 KiB per cleanup ticket: the late replies of 7 READDIRs
+            // (~15 KiB each) do not fit; the channel retires locally.
+            "tight-bytes" => authority.ticket_allowance.bytes = 4 * 1024,
+            // Every cleanup ticket ends 200 ms after admission, well before
+            // the configured 5 s settle and 2 s retire waits.
+            "tight-deadline" => authority.ticket_wait = Some(Duration::from_millis(200)),
+            _ => {}
         },
     );
     let baseline = server_counts(&h.probe());
     let stalled = Arc::new(Mutex::new(None::<u64>));
-    let options = if mode == "stalled" {
+    let options = if matches!(mode.as_str(), "stalled" | "tight-deadline") {
         // After the first batch, stop the session's sftp-server with
         // read-ahead in flight: its replies never come.
         let h2 = Harness::from_env();
@@ -1064,6 +1435,67 @@ async fn harness_cancel() {
         after_continue = server_counts(&h.probe());
     }
     tokio::time::sleep(Duration::from_millis(300)).await;
+    let after_disconnect = server_counts(&h.probe());
+    let mut checks = Checks::default();
+    let stats = &outcome["stats"];
+    let in_flight = stats["stoppedWithInflight"].as_u64().unwrap_or(0);
+    checks.check(
+        "stopped with read-ahead in flight",
+        outcome["terminal"] == "stopped" && in_flight > 0,
+    );
+    let settle_ms = outcome["settleMs"].as_f64().unwrap_or(f64::MAX);
+    match mode.as_str() {
+        "slow" => {
+            checks.check(
+                "every late reply collected, then CLOSE OK and EOF-first retirement",
+                stats["lateReplies"] == in_flight
+                    && stats["closeStatus"] == 0
+                    && stats["retired"]["serverCloseSeen"] == true,
+            );
+            checks.check("server idle after finish", server_idle(&after_finish));
+        }
+        "exhausted" => {
+            checks.check(
+                "no cleanup ticket: no CLOSE, EOF or DISCONNECT, unanswered requests abandoned",
+                stats["closeSent"] == false
+                    && stats["retired"].is_null()
+                    && stats["disconnectSent"] == false
+                    && stats["abandonedRequests"] == in_flight
+                    && outcome["settlement"]["cost"]["cleanupCalls"] == 0,
+            );
+        }
+        "stalled" => {
+            checks.check(
+                "silent server: CLOSE abandoned after the settle wait, channel force-closed",
+                stats["closeSent"] == true
+                    && stats["closeStatus"].is_null()
+                    && stats["retired"]["forcedCloseSent"] == true
+                    && settle_ms < 9_000.0,
+            );
+        }
+        "tight-bytes" => {
+            checks.check(
+                "the drain stops at its ticket's bytes: no CLOSE, local retirement",
+                stats["lateReplies"].as_u64() < Some(in_flight) && stats["closeSent"] == false,
+            );
+            checks.check(
+                "cleanup input stayed within the tickets' bytes",
+                outcome["authorityCleanupCost"]["lateBytes"].as_u64() <= Some(3 * 4 * 1024),
+            );
+        }
+        "tight-deadline" => {
+            checks.check(
+                "every cleanup wait ends at its ticket deadline (200 ms), not the 5 s/2 s waits",
+                stats["closeSent"] == true && settle_ms < 2_000.0,
+            );
+        }
+        _ => checks.check("known cancel mode", false),
+    }
+    settled_checks(&mut checks, &mode, &outcome);
+    checks.check(
+        "server idle once the connection is gone",
+        server_idle(&after_disconnect),
+    );
     emit(
         "cancel",
         json!({
@@ -1073,9 +1505,10 @@ async fn harness_cancel() {
             "serverBaseline": baseline,
             "serverAfterFinish": after_finish,
             "serverAfterContinue": after_continue,
-            "serverAfterDisconnect": server_counts(&h.probe()),
+            "serverAfterDisconnect": after_disconnect,
             "clientAfter": client_resources(),
         }),
+        &checks,
     );
 }
 
@@ -1111,15 +1544,34 @@ async fn harness_cleanup() {
     )
     .await;
     tokio::time::sleep(Duration::from_millis(500)).await;
+    let client_after = client_resources();
+    let server_after = server_counts(&h.probe());
+    let mut checks = Checks::default();
+    checks.check(
+        "mid-pass: one sftp-server holds the directory",
+        outcome["midPass"]["server"]["sftpServerProcesses"] == 1
+            && outcome["midPass"]["server"]["dataDirFds"] == 1,
+    );
+    checks.check(
+        "client descriptors and tasks back to their baseline",
+        client_after["openFds"] == client_before["openFds"] && client_after["tokioAliveTasks"] == 0,
+    );
+    checks.check(
+        "server handles, processes and channels back to zero",
+        server_idle(&server_after),
+    );
+    checks.check("the pass ended", outcome["terminal"] == "end");
+    settled_checks(&mut checks, "cleanup", &outcome);
     emit(
         "cleanup",
         json!({
             "clientBefore": client_before,
             "serverBefore": server_before,
             "outcome": outcome,
-            "clientAfterFinish": client_resources(),
-            "serverAfterFinish": server_counts(&h.probe()),
+            "clientAfterFinish": client_after,
+            "serverAfterFinish": server_after,
         }),
+        &checks,
     );
 }
 
@@ -1215,11 +1667,15 @@ async fn harness_channels() {
             limits: &limits,
             deadline,
             stop: &stop,
+            input_limit: 64 * 1024,
         })
         .await
     else {
         panic!("connect with the confirmed pin");
     };
+    // Raw engines (not an operation) drive this connection: they grant
+    // themselves the whole listing's input.
+    connection.set_input_limit(u64::MAX);
     let before = h.sftp_server_pids();
     let mut other = Engine::start(
         connection.open_sftp(deadline).await.unwrap(),
@@ -1251,6 +1707,7 @@ async fn harness_channels() {
         .retire(
             Instant::now() + Duration::from_secs(2),
             Instant::now() + Duration::from_secs(3),
+            2,
         )
         .await;
     let browse_after_retire = raw_lstat(&mut browse, b"/data", Duration::from_secs(5)).await;
@@ -1262,13 +1719,18 @@ async fn harness_channels() {
         .retire(
             Instant::now() + Duration::from_secs(2),
             Instant::now() + Duration::from_secs(3),
+            2,
         )
         .await;
-    let exited = connection
-        .close(true, Instant::now() + Duration::from_secs(5))
-        .await
-        .is_none();
+    let closed = connection
+        .close(Some(Instant::now() + Duration::from_secs(5)))
+        .await;
+    let exited = match closed.unexited {
+        None => true,
+        Some(watch) => timeout(Duration::from_secs(5), watch.wait()).await.is_ok(),
+    };
     tokio::time::sleep(Duration::from_millis(500)).await;
+    let server_after = server_counts(&h.probe());
     let retired_json = |retired: Retired| {
         json!({
             "abandonedRequests": retired.abandoned_requests,
@@ -1277,6 +1739,23 @@ async fn harness_channels() {
             "forcedCloseSent": retired.forced_close_sent,
         })
     };
+    let mut checks = Checks::default();
+    checks.check(
+        "the stopped channel's LSTAT gets no reply",
+        other_stalled == "no reply before the deadline",
+    );
+    checks.check(
+        "the browse channel lists all 100,000 entries meanwhile",
+        browse_while_stalled == Ok(100_000),
+    );
+    checks.check(
+        "the browse channel answers after the other is retired",
+        browse_after_retire == "attrs",
+    );
+    checks.check(
+        "connection exited and the server is idle",
+        exited && server_idle(&server_after),
+    );
     emit(
         "channels",
         json!({
@@ -1290,9 +1769,10 @@ async fn harness_channels() {
             "serverAfterOtherContinued": server_after_continue,
             "browseRetired": retired_json(browse_retired),
             "connectionExited": exited,
-            "serverAfterDisconnect": server_counts(&h.probe()),
+            "serverAfterDisconnect": server_after,
             "clientAfter": client_resources(),
         }),
+        &checks,
     );
 }
 
@@ -1336,6 +1816,19 @@ async fn harness_hostkey_change() {
     )
     .await;
     let reports = after.reports();
+    let decision = reports.first().map(|(_, decision)| format!("{decision:?}"));
+    let observed_new = reports
+        .first()
+        .map(|(observed, _)| rotated.contains(&observed.fingerprint));
+    let mut checks = Checks::default();
+    checks.check("the pinned key lists", pinned["terminal"] == "end");
+    checks.check(
+        "a rotated key stops before authentication (Changed, TrustChanged)",
+        decision.as_deref() == Some("Changed")
+            && observed_new == Some(true)
+            && failed_with(&changed, "trustChanged", None)
+            && changed["settlement"]["cost"]["authentications"] == 0,
+    );
     emit(
         "hostkey-change",
         json!({
@@ -1344,9 +1837,10 @@ async fn harness_hostkey_change() {
                 "terminal": changed["terminal"],
                 "failure": changed["failure"],
                 "authentications": changed["settlement"]["cost"]["authentications"],
-                "decision": reports.first().map(|(_, decision)| format!("{decision:?}")),
-                "observedIsNewKey": reports.first().map(|(observed, _)| rotated.contains(&observed.fingerprint)),
+                "decision": decision,
+                "observedIsNewKey": observed_new,
             },
         }),
+        &checks,
     );
 }

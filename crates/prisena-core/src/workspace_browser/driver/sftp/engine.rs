@@ -131,6 +131,8 @@ pub(super) struct EngineStats {
 pub(super) struct Retired {
     pub abandoned_requests: usize,
     pub abandoned_handles: usize,
+    /// Channel messages attempted (EOF, forced CLOSE): cleanup calls.
+    pub messages: u64,
     pub eof_sent: bool,
     pub server_close_seen: bool,
     pub forced_close_sent: bool,
@@ -427,16 +429,28 @@ impl<P: Pipe> Engine<P> {
         })
     }
 
-    /// Retire the channel without touching any other: EOF first, so the
-    /// server (OpenSSH sftp-server exits on stdin EOF, closing its handles)
-    /// initiates the CLOSE that russh can confirm; if none arrives by `wait`,
-    /// send CLOSE ourselves (its confirmation is never visible: russh R1).
-    pub(super) async fn retire(mut self, wait: Instant, force_by: Instant) -> Retired {
+    /// Retire the channel without touching any other, sending at most
+    /// `messages` channel messages (the cleanup allowance's calls): EOF first,
+    /// so the server (OpenSSH sftp-server exits on stdin EOF, closing its
+    /// handles) initiates the CLOSE that russh can confirm; if none arrives by
+    /// `wait` and a message remains, send CLOSE ourselves (its confirmation is
+    /// never visible: russh R1). With none, nothing is sent: the channel ends
+    /// with its connection.
+    pub(super) async fn retire(
+        mut self,
+        wait: Instant,
+        force_by: Instant,
+        messages: u64,
+    ) -> Retired {
         let mut retired = Retired {
             abandoned_requests: self.outstanding.len(),
             abandoned_handles: self.handles.len(),
             ..Retired::default()
         };
+        if messages == 0 {
+            return retired;
+        }
+        retired.messages = 1;
         retired.eof_sent = matches!(timeout_at(wait, self.pipe.send_eof()).await, Ok(Ok(())));
         loop {
             match timeout_at(wait, self.pipe.recv()).await {
@@ -450,7 +464,8 @@ impl<P: Pipe> Engine<P> {
                 Err(_) => break,
             }
         }
-        if !retired.server_close_seen {
+        if !retired.server_close_seen && messages >= 2 {
+            retired.messages = 2;
             retired.forced_close_sent = matches!(
                 timeout_at(force_by, self.pipe.send_close()).await,
                 Ok(Ok(()))
@@ -801,7 +816,7 @@ mod tests {
         );
         server_tx.send(PipeEvent::Data(vec![1; 7])).unwrap();
         server_tx.send(PipeEvent::Closed).unwrap();
-        let retired = engine.retire(deadline(), deadline()).await;
+        let retired = engine.retire(deadline(), deadline(), 2).await;
         assert!(retired.eof_sent && retired.server_close_seen && !retired.forced_close_sent);
         assert_eq!(retired.late_bytes, 7);
     }

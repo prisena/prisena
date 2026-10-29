@@ -5,6 +5,10 @@ Reads the `SFTP-DRIVER-HARNESS ` object the scenario printed (the test
 harness may print its own `test … ...` prefix on the same line) and the
 process peak from `/usr/bin/time -l` (macOS reports bytes). Writes JSON to
 stdout. Reads only files the harness wrote; no network or container access.
+
+Exits 1 (after writing what it found) when the scenario did not pass: a
+missing result line, a non-zero process exit, a test runner result other than
+`ok`, or a failed semantic check in the scenario's own `checks`.
 """
 
 import json
@@ -35,6 +39,12 @@ process = {
 if result is None:
     tail = (log + stderr.splitlines())[-40:]
     print(json.dumps({"error": "no harness line", "process": process, "logTail": tail}, indent=2))
-else:
-    result["process"] = process
-    print(json.dumps(result, indent=2))
+    sys.exit(1)
+
+result["process"] = process
+failed_checks = [check["check"] for check in result.get("checks", []) if not check.get("ok")]
+if failed_checks:
+    result["failedChecks"] = failed_checks
+print(json.dumps(result, indent=2))
+passed = exit_code == 0 and test == "ok" and not failed_checks and result.get("passed", True)
+sys.exit(0 if passed else 1)

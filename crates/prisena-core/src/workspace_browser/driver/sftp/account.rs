@@ -169,6 +169,47 @@ impl ExitWatch {
     }
 }
 
+/// Keep `owner` paid until every one of `watches` has exited: it is parked on
+/// the first, and each exit in turn hands it on to the next (a [`Relay`]), so
+/// it is reported exactly once at any time and released only by the last
+/// exit. With no watch it is released at once.
+pub(super) fn park_until_all_exit(watches: &[ExitWatch], owner: Box<dyn RetainedOwnership>) {
+    let mut owner = owner;
+    for next in watches.iter().skip(1).rev() {
+        owner = Box::new(Relay {
+            next: next.clone(),
+            owner: Some(owner),
+        });
+    }
+    match watches.first() {
+        Some(first) => first.park(owner),
+        None => drop(owner),
+    }
+}
+
+/// An owner parked on one piece of work that, when that work exits and drops
+/// its parked owners, parks itself on the next instead of releasing.
+struct Relay {
+    next: ExitWatch,
+    owner: Option<Box<dyn RetainedOwnership>>,
+}
+
+impl RetainedOwnership for Relay {
+    fn live_resources(&self) -> LiveResources {
+        self.owner
+            .as_ref()
+            .map_or(LiveResources::default(), |owner| owner.live_resources())
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        if let Some(owner) = self.owner.take() {
+            self.next.park(owner);
+        }
+    }
+}
+
 /// What an unsettled operation still owns after its cleanup allowance or
 /// deadline ran out: work that has not exited (with the owners parked on it)
 /// and anything else not yet released. Its report reaches zero only through
@@ -264,6 +305,35 @@ mod tests {
         assert_eq!(remainder.live_resources(), LiveResources::default());
         // Parking after the exit releases at once.
         watch.park(Box::new(Probe(Arc::clone(&drops))));
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn an_owner_parked_on_several_works_waits_for_the_last_exit() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let running = LiveResources {
+            tasks: 1,
+            ..LiveResources::default()
+        };
+        let (first, first_guard) = exit_pair(running);
+        let (second, second_guard) = exit_pair(running);
+        let (third, third_guard) = exit_pair(running);
+        let watches = vec![first, second, third];
+        park_until_all_exit(&watches, Box::new(Probe(Arc::clone(&drops))));
+        let remainder = OperationRemainder::new(watches, Vec::new());
+        let permits = |remainder: &OperationRemainder| remainder.live_resources().permits;
+        assert_eq!(permits(&remainder), 1, "reported once");
+        // Exits in any order: the owner moves on and stays reported once.
+        drop(second_guard);
+        assert_eq!((permits(&remainder), drops.load(Ordering::SeqCst)), (1, 0));
+        drop(first_guard);
+        assert_eq!((permits(&remainder), drops.load(Ordering::SeqCst)), (1, 0));
+        assert_eq!(remainder.live_resources().tasks, 1, "the third still runs");
+        drop(third_guard);
+        assert_eq!(drops.load(Ordering::SeqCst), 1, "released by the last exit");
+        assert_eq!(remainder.live_resources(), LiveResources::default());
+        // No unexited work: released at once.
+        park_until_all_exit(&[], Box::new(Probe(Arc::clone(&drops))));
         assert_eq!(drops.load(Ordering::SeqCst), 2);
     }
 

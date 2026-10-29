@@ -6,7 +6,7 @@
 set -eu
 
 S=/secrets
-USERS="browse evilbig evilcount evilhandle evilorder"
+USERS="browse evilbig evilcount evilhandle evilorder evilskew evilstderr"
 
 for u in $USERS; do
     adduser -D -s /bin/sh "$u"

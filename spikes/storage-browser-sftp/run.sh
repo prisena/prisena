@@ -76,6 +76,9 @@ PASSPHRASE="$(cat "$WORK/client/passphrase")"
 ssh-keygen -q -t ed25519 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_ed25519"
 ssh-keygen -q -t ecdsa -b 256 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_ecdsa"
 ssh-keygen -q -t rsa -b 3072 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_rsa"
+# 128 bcrypt rounds (the Driver's admitted maximum, about 0.9 s to decrypt):
+# the driver auth scenario stops an authentication while this key decrypts.
+ssh-keygen -q -t ed25519 -a 128 -N "$PASSPHRASE" -C prisena-spike -f "$WORK/client/id_ed25519_slow"
 cat "$WORK"/client/id_*.pub > "$WORK/server/authorized_keys"
 for k in ed25519 ecdsa rsa; do
     ssh-keygen -q -t "$k" -N '' -f "$WORK/server/ssh_host_${k}_key"
@@ -146,16 +149,23 @@ for line in sys.stdin:
             and message.get("profile", {}).get("test") and message.get("executable"):
         print(message["executable"])')"
     [ -x "$TEST_BIN" ] || { echo "prisena-core test binary not built" >&2; exit 1; }
-    # One process per scenario (its own peak RSS) with a hard 600 s alarm.
+    # One process per scenario (its own peak RSS) with a hard 600 s alarm. A
+    # scenario fails when its process fails (each one asserts its semantic
+    # checks after printing them) or its result cannot be read; the run goes
+    # on, records every result and exits 1 at the end.
+    DRIVER_FAILED=""
     driver_run() {
         local out="$1" test="$2"; shift 2
         echo "  driver/$out" >&2
-        local rc=0
+        local rc=0 parsed=0
         env "$@" perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 600 \
             /usr/bin/time -l "$TEST_BIN" --ignored --exact "workspace_browser::driver::sftp::harness::$test" \
             --nocapture --test-threads=1 > "$WORK/$out.log" 2> "$WORK/$out.err" || rc=$?
-        [ "$rc" -eq 0 ] || echo "    exit $rc" >&2
-        python3 -I "$HERE/driver_result.py" "$WORK/$out.log" "$WORK/$out.err" "$rc" > "$RESULTS/$out.json"
+        python3 -I "$HERE/driver_result.py" "$WORK/$out.log" "$WORK/$out.err" "$rc" > "$RESULTS/$out.json" || parsed=$?
+        if [ "$rc" -ne 0 ] || [ "$parsed" -ne 0 ]; then
+            echo "    FAILED (process exit $rc, result check $parsed)" >&2
+            DRIVER_FAILED="$DRIVER_FAILED $out"
+        fi
     }
     echo "driver scenarios:" >&2
     driver_run baseline harness_baseline
@@ -169,7 +179,9 @@ for line in sys.stdin:
         done
     fi
     if want evil; then
-        for u in evilbig evilcount evilhandle evilorder; do driver_run "evil-$u" harness_evil SB_EVIL_USER="$u"; done
+        for u in evilbig evilcount evilhandle evilorder evilskew evilstderr; do
+            driver_run "evil-$u" harness_evil SB_EVIL_USER="$u"
+        done
     fi
     if want cancel; then
         # Slow network: netem delay on the server's egress (25 ms per reply).
@@ -181,8 +193,9 @@ for line in sys.stdin:
         "$DOCKER" exec "$CONTAINER" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
         printf '{"netem": %s}\n' "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$NETEM")" \
             > "$RESULTS/cancel-slow.netem.json"
-        driver_run cancel-exhausted harness_cancel SB_CANCEL_MODE=exhausted
-        driver_run cancel-stalled harness_cancel SB_CANCEL_MODE=stalled
+        for mode in exhausted stalled tight-bytes tight-deadline; do
+            driver_run "cancel-$mode" harness_cancel SB_CANCEL_MODE="$mode"
+        done
     fi
     if want cleanup; then driver_run cleanup harness_cleanup; fi
     if want channels; then driver_run channels harness_channels; fi
@@ -274,3 +287,7 @@ json.dump({
 }, open(sys.argv[1], "w"), indent=2)
 EOF
 echo "results in $RESULTS" >&2
+if [ -n "${DRIVER_FAILED:-}" ]; then
+    echo "failed driver scenarios:$DRIVER_FAILED" >&2
+    exit 1
+fi
