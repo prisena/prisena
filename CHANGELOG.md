@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open Delta's deeper pages the way Parquet's do (table-format alignment
+  S7f, Delta). Files, a file, Schema, History, Metadata, Tombstones,
+  Transactions, Domain actions, Actions, an action and the change data feed
+  now open with a few figures. Where a page lists sized parts, a picture
+  follows: bytes per data file, and top-level fields per type family. Each
+  page's own declarations are in the Properties Tool, and the Actions and
+  change data feed pages drop their coverage paragraphs.
+
 - Read Hudi's captured metadata as text (table-format alignment S7e). A
   commit's captured bytes now read as JSON beside their byte view, and the
   properties file as text, instead of a hex block that repeated the byte

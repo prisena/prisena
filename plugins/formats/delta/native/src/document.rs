@@ -453,6 +453,42 @@ fn file_sizes(i: &DeltaInspection) -> Block {
     );
     picture(TITLE, DATA_FILE, layout, rows)
 }
+/// The Schema page's picture: the top-level fields of each Data Type
+/// family, in the families' own order; none for a schema without fields.
+fn field_families(i: &DeltaInspection) -> Option<Block> {
+    let mut counts = [0u64; DataTypeFamily::ALL.len()];
+    for node in i
+        .metadata
+        .schema
+        .nodes
+        .iter()
+        .filter(|n| n.parent == Some(0))
+    {
+        let family = type_family(&node.data_type);
+        if let Some(n) = DataTypeFamily::ALL.iter().position(|f| *f == family) {
+            counts[n] += 1;
+        }
+    }
+    let rows = DataTypeFamily::ALL
+        .iter()
+        .zip(counts)
+        .filter(|(_, n)| *n > 0)
+        .map(|(family, n)| {
+            let name = family.as_str();
+            let mut label = name[..1].to_ascii_uppercase();
+            label.push_str(&name[1..]);
+            KeyValueRow::new(label, Value::count(n)).with_icon(SCHEMA)
+        })
+        .collect::<Vec<_>>();
+    (!rows.is_empty()).then(|| {
+        picture(
+            "Top-level fields per type family",
+            SCHEMA,
+            KeyValuesLayout::Bars,
+            rows,
+        )
+    })
+}
 /// The History page's picture: the actions each captured JSON commit
 /// declares, in version order, each opening that commit's JSON.
 fn commit_actions(i: &DeltaInspection) -> Option<Block> {
@@ -510,15 +546,18 @@ fn add_log_action(i: &DeltaInspection, page: &mut Page, version: Option<u64>) {
     }
 }
 
-pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> InspectionDocumentV1 {
-    let log_bytes = i.captured_logs.iter().map(|l| l.bytes.len() as u64).sum();
-    // The active Adds' declared sizes; one past the exact range leaves the
-    // whole unstated rather than rounded.
-    let declared = i
-        .active_files
+/// The active Adds' declared sizes; one past the exact range leaves the
+/// whole unstated rather than rounded.
+fn declared_bytes(i: &DeltaInspection) -> Option<u64> {
+    i.active_files
         .iter()
         .try_fold(0u64, |sum, f| sum.checked_add(f.size))
-        .filter(|sum| *sum <= MAX_EXACT_INTEGER);
+        .filter(|sum| *sum <= MAX_EXACT_INTEGER)
+}
+
+pub(super) fn open(i: &DeltaInspection, overview: &DocumentOverviewV1) -> InspectionDocumentV1 {
+    let log_bytes = i.captured_logs.iter().map(|l| l.bytes.len() as u64).sum();
+    let declared = declared_bytes(i);
     let nodes = &i.metadata.schema.nodes;
     let fields = nodes.iter().filter(|node| node.parent == Some(0)).count();
     let replay = match &i.recipe.base {
@@ -779,31 +818,52 @@ pub(super) fn schema(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFa
             icon: Some(SCHEMA.into()),
         });
     }
-    let mut p = page(
-        "schema",
+    // Figures, the fields by family, then the nodes (D26, ADR-0177).
+    let fields = nodes.iter().filter(|node| node.parent == Some(0)).count();
+    let mut blocks = vec![facts(
         "Schema",
-        SCHEMA,
-        vec![Block::TreeTable {
-            title: Some("Declared schema nodes".into()),
-            columns: vec![
-                column("name", "Name", ValueKind::Text),
-                column("ordinal", "Ordinal", ValueKind::Number),
-                column("type", "Type", ValueKind::Type),
-                column("nullable", "Nullable", ValueKind::Boolean),
-                column("mapping", "Mapping ID", ValueKind::Number),
-                column("physical", "Physical name", ValueKind::Text),
-            ],
-            rows,
-            expanded: TreeTableExpansion::All {},
-            filterable: true,
-            total: Some(nodes.len() as u64),
-            more: (end < nodes.len()).then(|| operation("schema", json!({"offset":end}))),
-            tool: None,
-            icon: Some(SCHEMA.into()),
-            tone: None,
-            provenance: Some(BlockProvenance::SourceArtifact),
-        }],
-    );
+        vec![
+            key("Top-level fields", Value::count(fields as u64))
+                .with_icon(SCHEMA)
+                .with_detail("Declared by the schema"),
+            key(
+                "Nested fields",
+                Value::count(nodes.len().saturating_sub(1 + fields) as u64),
+            )
+            .with_icon(SCHEMA)
+            .with_detail("Inside a struct, array or map"),
+            key(
+                "Partition columns",
+                Value::count(i.metadata.partition_columns.len() as u64),
+            )
+            .with_icon(SCHEMA)
+            .with_detail("Declared by the metadata"),
+        ],
+        true,
+        BlockProvenance::SourceArtifact,
+    )];
+    blocks.extend(field_families(i));
+    blocks.push(Block::TreeTable {
+        title: Some("Declared schema nodes".into()),
+        columns: vec![
+            column("name", "Name", ValueKind::Text),
+            column("ordinal", "Ordinal", ValueKind::Number),
+            column("type", "Type", ValueKind::Type),
+            column("nullable", "Nullable", ValueKind::Boolean),
+            column("mapping", "Mapping ID", ValueKind::Number),
+            column("physical", "Physical name", ValueKind::Text),
+        ],
+        rows,
+        expanded: TreeTableExpansion::All {},
+        filterable: true,
+        total: Some(nodes.len() as u64),
+        more: (end < nodes.len()).then(|| operation("schema", json!({"offset":end}))),
+        tool: None,
+        icon: Some(SCHEMA.into()),
+        tone: None,
+        provenance: Some(BlockProvenance::SourceArtifact),
+    });
+    let mut p = page("schema", "Schema", SCHEMA, blocks);
     p.actions
         .push(link(raw_descriptor(i, "schema", 0, None, None)));
     checkpoint::source_action(i, &mut p, true);
@@ -833,7 +893,29 @@ pub(super) fn history(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterF
             ]
         })
         .collect();
-    let mut blocks = Vec::new();
+    // Figures, each commit's actions, then the commits (D26, ADR-0177).
+    let mut blocks = vec![facts(
+        "History",
+        vec![
+            key("Commits", Value::count(i.history.len() as u64))
+                .with_icon(HISTORY)
+                .with_detail("Captured JSON commits listed"),
+            key("Selected Version", exact_integer(i.version))
+                .with_icon(COMMIT)
+                .with_detail("The Version this Open reads"),
+            key(
+                "Checkpoint",
+                i.recipe.base.as_ref().map_or_else(
+                    || Value::absent("No checkpoint is read"),
+                    |base| exact_integer(base.version),
+                ),
+            )
+            .with_icon(COMMIT)
+            .with_detail("The Version replay starts from"),
+        ],
+        true,
+        BlockProvenance::DecoderNative,
+    )];
     blocks.extend(commit_actions(i));
     blocks.push(table(
         "Captured commit declarations",
@@ -901,28 +983,59 @@ pub(super) fn files(
             ]
         })
         .collect();
+    // Figures, the files' bytes, then the listing (D26, ADR-0177).
+    let deletion_vectors = i
+        .active_files
+        .iter()
+        .filter(|f| f.deletion_vector.is_some())
+        .count();
     Ok(page(
         "files",
         "Files",
         DATA_FILE,
-        vec![table(
-            "Active Add references",
-            DATA_FILE,
-            vec![
-                column("file", "File", ValueKind::Link),
-                column("path", "Decoded relative reference", ValueKind::Text),
-                column("version", "Added version", ValueKind::Number),
-                column("size", "Declared file bytes", ValueKind::Bytes),
-                column("records", "Declared physical records", ValueKind::Number),
-                column("dv", "DV declaration", ValueKind::Boolean),
-                column("partitions", "Partition values", ValueKind::Number),
-                column("footer", "Footer", ValueKind::Link),
-            ],
-            rows,
-            offset,
-            i.active_files.len(),
-            "files",
-        )],
+        vec![
+            facts(
+                "Data files",
+                vec![
+                    key("Data files", Value::count(i.active_files.len() as u64))
+                        .with_icon(DATA_FILE)
+                        .with_detail(format!("Active at Version {}", i.version)),
+                    key(
+                        "Declared data bytes",
+                        declared_bytes(i).map_or_else(
+                            || Value::absent("A declared size is past the exact range"),
+                            Value::bytes,
+                        ),
+                    )
+                    .with_icon(DATA_FILE)
+                    .with_detail("Of the active Adds"),
+                    key("Deletion vectors", Value::count(deletion_vectors as u64))
+                        .with_icon(DATA_FILE)
+                        .with_detail("Files that declare one"),
+                ],
+                true,
+                BlockProvenance::DecoderNative,
+            ),
+            file_sizes(i),
+            table(
+                "Active Add references",
+                DATA_FILE,
+                vec![
+                    column("file", "File", ValueKind::Link),
+                    column("path", "Decoded relative reference", ValueKind::Text),
+                    column("version", "Added version", ValueKind::Number),
+                    column("size", "Declared file bytes", ValueKind::Bytes),
+                    column("records", "Declared physical records", ValueKind::Number),
+                    column("dv", "DV declaration", ValueKind::Boolean),
+                    column("partitions", "Partition values", ValueKind::Number),
+                    column("footer", "Footer", ValueKind::Link),
+                ],
+                rows,
+                offset,
+                i.active_files.len(),
+                "files",
+            ),
+        ],
     ))
 }
 
@@ -958,6 +1071,40 @@ pub(super) fn file(
         .get(ordinal as usize)
         .ok_or_else(|| failure("delta-file"))?;
     let mut blocks = vec![
+        // The file's figures; its declarations are the Properties Tool's
+        // (D26, ADR-0158).
+        facts(
+            "Data file",
+            vec![
+                key("Declared file bytes", byte_value(f.size))
+                    .with_icon(DATA_FILE)
+                    .with_detail("Declared by its Add"),
+                key(
+                    "Declared physical records",
+                    f.declared_records
+                        .map_or_else(|| Value::absent("not declared"), exact_integer),
+                )
+                .with_icon(DATA_FILE)
+                .with_detail("Before any deletion vector"),
+                key(
+                    "Partition values",
+                    Value::count(f.partition_values.len() as u64),
+                )
+                .with_icon(SCHEMA)
+                .with_detail("Declared by its Add"),
+                key(
+                    "Deleted rows",
+                    f.deletion_vector.as_ref().map_or_else(
+                        || Value::absent("No deletion vector is declared"),
+                        |dv| exact_integer(dv.cardinality),
+                    ),
+                )
+                .with_icon(DATA_FILE)
+                .with_detail("Its deletion vector's cardinality"),
+            ],
+            true,
+            BlockProvenance::SourceArtifact,
+        ),
         properties(
             "Declared Add",
             vec![
@@ -1004,11 +1151,6 @@ pub(super) fn file(
         facts(
             "Declared statistics",
             vec![
-                key(
-                    "Physical records",
-                    f.declared_records
-                        .map_or_else(|| Value::absent("not declared"), exact_integer),
-                ),
                 key(
                     "Stats string bytes",
                     f.stats_raw.as_ref().map_or_else(
@@ -1116,10 +1258,9 @@ fn dv(f: &DeltaFile) -> Block {
             key("Payload", Value::absent("not read")),
         ],
     };
-    facts(
+    properties(
         "Deletion vector declaration",
         rows,
-        false,
         BlockProvenance::SourceArtifact,
     )
 }
@@ -1168,11 +1309,35 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
             ])
         })
         .collect::<Result<Vec<_>, AdapterFailure>>()?;
+    // Figures, then the entries; the table's declarations are the
+    // Properties Tool's (D26, ADR-0158).
     let mut p = page(
         "metadata",
         "Metadata",
         FILE,
         vec![
+            facts(
+                "Metadata",
+                vec![
+                    key("Metadata entries", Value::count(total as u64))
+                        .with_icon(FILE)
+                        .with_detail("Decoded from the selected metaData"),
+                    key(
+                        "Configuration entries",
+                        Value::count(m.configuration.len() as u64),
+                    )
+                    .with_icon(FILE)
+                    .with_detail("Declared table properties"),
+                    key(
+                        "Partition columns",
+                        Value::count(m.partition_columns.len() as u64),
+                    )
+                    .with_icon(SCHEMA)
+                    .with_detail("Declared by the metadata"),
+                ],
+                true,
+                BlockProvenance::SourceArtifact,
+            ),
             properties(
                 "Declared table metadata",
                 vec![
@@ -1194,7 +1359,7 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
                 ],
                 BlockProvenance::SourceArtifact,
             ),
-            facts(
+            properties(
                 "Declared protocol",
                 vec![
                     key(
@@ -1206,7 +1371,6 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
                         Value::count(i.protocol.min_writer_version.into()),
                     ),
                 ],
-                false,
                 BlockProvenance::SourceArtifact,
             ),
             table(
@@ -1225,7 +1389,7 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
                 total,
                 "metadata",
             ),
-            facts(
+            properties(
                 "Observed log selection",
                 vec![
                     key("Selected version", exact_integer(i.version)),
@@ -1253,7 +1417,6 @@ pub(super) fn metadata(i: &DeltaInspection, offset: u32) -> Result<Page, Adapter
                         },
                     ),
                 ],
-                false,
                 BlockProvenance::ObservedRead,
             ),
         ],

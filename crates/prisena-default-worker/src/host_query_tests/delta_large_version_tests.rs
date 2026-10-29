@@ -85,7 +85,12 @@ fn delta_large_log_versions_survive_javascript_before_actual_raw_and_byte_reques
     let history: DocumentPageResultV1 =
         serde_json::from_value(hosted.project("delta.history.v1", &session, b"{}")).unwrap();
     history.validate().unwrap();
-    let Block::Table { rows, .. } = &history.page.blocks[0] else {
+    let Some(Block::Table { rows, .. }) = history
+        .page
+        .blocks
+        .iter()
+        .find(|b| matches!(b, Block::Table { .. }))
+    else {
         panic!()
     };
     let Value::Link {

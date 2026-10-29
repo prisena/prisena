@@ -443,7 +443,48 @@ fn action_and_cdf_pages_state_their_kind_and_own_crumb() {
             page.breadcrumbs.len(),
             1 + usize::from(kind == "Captured action")
         );
+        // Each opens with its figures; its declarations are the Properties
+        // Tool's, and no scope prose is drawn (D26, D3).
+        assert!(
+            matches!(
+                page.blocks.first(),
+                Some(Block::KeyValues {
+                    layout: Some(KeyValuesLayout::Metrics),
+                    rows,
+                    ..
+                }) if rows.iter().all(|row| row.detail.is_some())
+            ),
+            "{title}"
+        );
+        assert!(
+            !page.blocks.iter().any(|block| matches!(
+                block,
+                Block::KeyValues {
+                    layout: None,
+                    tool: None,
+                    ..
+                }
+            )),
+            "{title}"
+        );
     }
+    // Figures state the page's own readings: its table's total, its line.
+    let total = listing
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Table { total, .. } => *total,
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        fact_value(&listing, "Captured actions"),
+        &count(total as usize)
+    );
+    assert_eq!(
+        fact_value(&detail, "Physical line"),
+        fact_value(&detail, "Original physical line")
+    );
     // A listing's link names the page it opens with that page's title and kind.
     let link = table_rows(&listing)[1]
         .iter()

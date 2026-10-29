@@ -208,6 +208,13 @@ fn first_table(p: &Page) -> &Vec<Vec<Value>> {
         })
         .unwrap()
 }
+/// A page's first block of a kind, wherever the page's figures put it.
+fn block_of(p: &Page, kind: fn(&Block) -> bool) -> &Block {
+    p.blocks
+        .iter()
+        .find(|b| kind(b))
+        .expect("a block of that kind")
+}
 fn row_value<'a>(p: &'a Page, label: &str) -> &'a Value {
     p.blocks
         .iter()
@@ -282,7 +289,11 @@ fn every_retained_page_and_file_outline_obeys_the_generic_document_contract() {
         .validate()
         .unwrap();
     let detail = file(&i, 0, &|_| None).unwrap();
-    assert_eq!(row_value(&detail, "Physical records"), &Value::count(1000));
+    // The file's records are one of its figures (D26).
+    assert_eq!(
+        row_value(&detail, "Declared physical records"),
+        &Value::count(1000)
+    );
     assert_eq!(row_value(&detail, "Declared cardinality"), &Value::count(8));
     assert_eq!(row_value(&detail, "Payload"), &Value::absent("not read"));
 }
@@ -296,13 +307,15 @@ fn a_held_files_footer_opens_from_its_listing_and_its_own_page() {
     let held = |n: usize| (n == 0).then(|| footer.clone());
     let listing = files(&i, 0, &held).unwrap();
     listing.validate().unwrap();
-    let Block::Table { columns, rows, .. } = &listing.blocks[0] else {
+    let Block::Table { columns, rows, .. } =
+        block_of(&listing, |b| matches!(b, Block::Table { .. }))
+    else {
         panic!("the Files listing")
     };
     assert_eq!(columns.last().map(|c| c.label.as_str()), Some("Footer"));
     assert_eq!(rows[0].last(), Some(&footer));
     let unheld = files(&i, 0, &|_| None).unwrap();
-    let Block::Table { rows, .. } = &unheld.blocks[0] else {
+    let Block::Table { rows, .. } = block_of(&unheld, |b| matches!(b, Block::Table { .. })) else {
         panic!("the Files listing")
     };
     assert_eq!(
@@ -358,7 +371,7 @@ fn schema_paging_keeps_parent_context_without_dropping_late_nodes() {
     p.validate().unwrap();
     let Block::TreeTable {
         rows, total, more, ..
-    } = &p.blocks[0]
+    } = block_of(&p, |b| matches!(b, Block::TreeTable { .. }))
     else {
         panic!()
     };
@@ -390,7 +403,7 @@ fn long_and_null_metadata_remain_distinct_and_source_text_is_available() {
     refresh_log(&mut i);
     let p = metadata(&i, 0).unwrap();
     p.validate().unwrap();
-    let Block::Table { rows, .. } = &p.blocks[2] else {
+    let Block::Table { rows, .. } = block_of(&p, |b| matches!(b, Block::Table { .. })) else {
         panic!()
     };
     assert!(
@@ -418,7 +431,7 @@ fn long_and_null_metadata_remain_distinct_and_source_text_is_available() {
     assert_eq!(page.load.function_id, "delta.value");
     let complete = value(&i, own(page.load.request.clone())).unwrap();
     complete.validate().unwrap();
-    let Block::Code { text, .. } = &complete.blocks[1] else {
+    let Block::Code { text, .. } = block_of(&complete, |b| matches!(b, Block::Code { .. })) else {
         panic!()
     };
     assert_eq!(text, &long);
@@ -430,7 +443,7 @@ fn long_and_null_metadata_remain_distinct_and_source_text_is_available() {
         .is_err()
     );
     let source = raw(&i, "log", 0, None, Some(0)).unwrap();
-    let Block::Code { text, .. } = &source.blocks[1] else {
+    let Block::Code { text, .. } = block_of(&source, |b| matches!(b, Block::Code { .. })) else {
         panic!()
     };
     assert!(text.contains(&long));
@@ -461,7 +474,8 @@ fn raw_windows_are_canonical_utf8_and_preserve_the_exact_retained_text() {
     assert!(files(&i, 999, &|_| None).is_err());
     assert!(file_outline(&i, 999).is_err());
     let first = raw(&i, "schema", 0, None, None).unwrap();
-    let Block::Code { text: actual, .. } = &first.blocks[1] else {
+    let Block::Code { text: actual, .. } = block_of(&first, |b| matches!(b, Block::Code { .. }))
+    else {
         panic!()
     };
     assert_eq!(actual, &text[..end]);
@@ -490,7 +504,7 @@ fn file_and_metadata_windows_keep_exact_totals_and_lazy_outline_limits() {
     }
     let Block::Table {
         rows, total, more, ..
-    } = &first.blocks[0]
+    } = block_of(&first, |b| matches!(b, Block::Table { .. }))
     else {
         panic!()
     };
@@ -502,7 +516,7 @@ fn file_and_metadata_windows_keep_exact_totals_and_lazy_outline_limits() {
         more,
         previous,
         ..
-    } = &last.blocks[0]
+    } = block_of(&last, |b| matches!(b, Block::Table { .. }))
     else {
         panic!()
     };
@@ -522,7 +536,7 @@ fn file_and_metadata_windows_keep_exact_totals_and_lazy_outline_limits() {
         total,
         previous,
         ..
-    } = &meta.blocks[2]
+    } = block_of(&meta, |b| matches!(b, Block::Table { .. }))
     else {
         panic!()
     };
@@ -766,7 +780,7 @@ fn checkpoint_document_distinguishes_base_state_tail_and_unknown_original_add_ve
             .unwrap()
             .contains("not used for replay")
     );
-    let Block::Table { rows, .. } = &source.blocks[2] else {
+    let Block::Table { rows, .. } = block_of(&source, |b| matches!(b, Block::Table { .. })) else {
         panic!()
     };
     assert!(rows.iter().any(|r| r[1] == Value::text("Checkpoint tag")));
@@ -829,7 +843,7 @@ fn checkpoint_member_bytes_and_json_windows_preserve_retained_sources_without_fa
         panic!()
     };
     let tail = checkpoint(&i, own(page.load.request.clone())).unwrap();
-    let Block::Code { text, .. } = &tail.blocks[1] else {
+    let Block::Code { text, .. } = block_of(&tail, |b| matches!(b, Block::Code { .. })) else {
         panic!()
     };
     let offset = page.load.request["offset"].as_u64().unwrap() as usize;
@@ -853,12 +867,12 @@ fn complete_decoded_values_and_state_keep_signed_transactions_and_domain_removal
         state(&i, own(payload)).unwrap().validate().unwrap();
     }
     let tx = state(&i, own(json!({"section":"transactions"}))).unwrap();
-    let Block::Table { rows, .. } = &tx.blocks[0] else {
+    let Block::Table { rows, .. } = block_of(&tx, |b| matches!(b, Block::Table { .. })) else {
         panic!()
     };
     assert_eq!(rows[0][2], Value::text("-2"));
     let domains = state(&i, own(json!({"section":"domains"}))).unwrap();
-    let Block::Table { rows, .. } = &domains.blocks[0] else {
+    let Block::Table { rows, .. } = block_of(&domains, |b| matches!(b, Block::Table { .. })) else {
         panic!()
     };
     assert_eq!(rows[0][2], Value::boolean(true));
@@ -871,7 +885,8 @@ fn complete_decoded_values_and_state_keep_signed_transactions_and_domain_removal
         )
         .unwrap();
         p.validate().unwrap();
-        let Block::Code { text: window, .. } = &p.blocks[1] else {
+        let Block::Code { text: window, .. } = block_of(&p, |b| matches!(b, Block::Code { .. }))
+        else {
             panic!()
         };
         text.push_str(window);
@@ -939,7 +954,7 @@ fn checkpoint_empty_tail_and_all_new_catalogs_retain_bounded_paging() {
     }
     let Block::Table {
         rows, total, more, ..
-    } = &first.blocks[0]
+    } = block_of(&first, |b| matches!(b, Block::Table { .. }))
     else {
         panic!()
     };
@@ -951,7 +966,7 @@ fn checkpoint_empty_tail_and_all_new_catalogs_retain_bounded_paging() {
         previous,
         more,
         ..
-    } = &last.blocks[0]
+    } = block_of(&last, |b| matches!(b, Block::Table { .. }))
     else {
         panic!()
     };
@@ -994,7 +1009,7 @@ fn control_character_values_have_complete_valid_escaped_windows_with_fixed_stora
         assert_eq!(row_value(&p, "Source value type"), &Value::text("string"));
         let Block::Code {
             text, provenance, ..
-        } = &p.blocks[1]
+        } = block_of(&p, |b| matches!(b, Block::Code { .. }))
         else {
             panic!()
         };
@@ -1111,7 +1126,7 @@ fn literal_c1_original_json_and_decoded_schema_stats_use_exact_retained_byte_vie
     assert!(!page.blocks.iter().any(|b| matches!(b, Block::Code { .. })));
     let Block::Bytes {
         views, provenance, ..
-    } = &page.blocks[1]
+    } = block_of(&page, |b| matches!(b, Block::Bytes { .. }))
     else {
         panic!()
     };
@@ -1178,7 +1193,8 @@ fn original_logs_and_decoded_string_code_keep_distinct_provenance() {
     ] {
         let p = raw(&i, section, 0, file, version).unwrap();
         p.validate().unwrap();
-        let Block::Code { provenance, .. } = &p.blocks[1] else {
+        let Block::Code { provenance, .. } = block_of(&p, |b| matches!(b, Block::Code { .. }))
+        else {
             panic!()
         };
         assert_eq!(*provenance, Some(expected));
@@ -1192,7 +1208,7 @@ fn assert_retained_value_type(page: &Page, kind: &str, text: &str) {
         text: actual,
         provenance,
         ..
-    } = &page.blocks[1]
+    } = block_of(page, |b| matches!(b, Block::Code { .. }))
     else {
         panic!()
     };
@@ -1297,7 +1313,7 @@ fn metadata_nullable_and_json_values_keep_their_actual_type_in_complete_value_pa
         .insert("0-null".into(), DeltaJsonValue::null());
     let page = metadata(&i, 0).unwrap();
     page.validate().unwrap();
-    let Block::Table { rows, .. } = &page.blocks[2] else {
+    let Block::Table { rows, .. } = block_of(&page, |b| matches!(b, Block::Table { .. })) else {
         panic!()
     };
     for section in ["Configuration", "Format option"] {
@@ -1479,5 +1495,88 @@ fn pages_are_titled_by_their_subject_and_trails_read_alike() {
         raw(&i, "stats", 0, Some(0), None).unwrap(),
     ] {
         page.validate().unwrap();
+    }
+}
+
+#[test]
+fn deeper_pages_open_with_figures_then_at_most_one_picture_then_details() {
+    // Every deeper retained page reads as Parquet's layer pages do: a few
+    // figures, a picture where it lists sized parts, then its details. Its
+    // own declarations without a way on are the Properties Tool's (D26).
+    let i = fixture();
+    // The checkpoint fixture holds tombstones, transactions and domains.
+    let c = checkpoint_fixture();
+    let pages = [
+        schema(&i, 0).unwrap(),
+        history(&i, 0).unwrap(),
+        files(&i, 0, &|_| None).unwrap(),
+        file(&i, 0, &|_| None).unwrap(),
+        metadata(&i, 0).unwrap(),
+        state(&c, own(json!({"section": "tombstones"}))).unwrap(),
+        state(&c, own(json!({"section": "tombstones", "entry": 0}))).unwrap(),
+        state(&c, own(json!({"section": "transactions"}))).unwrap(),
+        state(&c, own(json!({"section": "domains"}))).unwrap(),
+        state(&c, own(json!({"section": "transactions", "entry": 0}))).unwrap(),
+        state(&c, own(json!({"section": "domains", "entry": 0}))).unwrap(),
+        state(&c, own(json!({"section": "fileFields", "entry": 0}))).unwrap(),
+    ];
+    for p in &pages {
+        p.validate().unwrap();
+        assert!(
+            matches!(
+                p.blocks.first(),
+                Some(Block::KeyValues {
+                    layout: Some(KeyValuesLayout::Metrics),
+                    rows,
+                    ..
+                }) if !rows.is_empty() && rows.iter().all(|row| row.detail.is_some())
+            ),
+            "{} opens with its figures",
+            p.id
+        );
+        let pictures = p
+            .blocks
+            .iter()
+            .filter(|b| {
+                matches!(
+                    b,
+                    Block::KeyValues {
+                        layout: Some(KeyValuesLayout::Bars | KeyValuesLayout::Series),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert!(pictures <= 1, "{}", p.id);
+        for b in &p.blocks {
+            if let Block::KeyValues {
+                layout: None,
+                tool: None,
+                rows,
+                title,
+                ..
+            } = b
+            {
+                assert!(
+                    rows.iter().any(|r| matches!(r.value, Value::Link { .. })),
+                    "{} draws {title:?} on the page without a way on",
+                    p.id
+                );
+            }
+        }
+    }
+    // The listings that list sized parts draw them; the schema its fields by
+    // family.
+    for (p, picture) in [
+        (&pages[0], "Top-level fields per type family"),
+        (&pages[2], "Declared bytes per data file"),
+    ] {
+        assert!(
+            p.blocks.iter().any(|b| matches!(b,
+                Block::KeyValues { title: Some(title), layout: Some(KeyValuesLayout::Bars | KeyValuesLayout::Series), .. }
+                    if title == picture)),
+            "{}",
+            p.id
+        );
     }
 }
