@@ -84,6 +84,37 @@ fn decided<T: Copy>(value: &PolicyValue<T>) -> Result<T, BrowserFailure> {
 }
 
 impl Policy {
+    pub fn calibration_interval(&self, interest: BrowserInterest) -> Duration {
+        match interest {
+            BrowserInterest::ForegroundDirect | BrowserInterest::VisibleDirectory => {
+                self.calibration.visible_interval
+            }
+            BrowserInterest::ExpandedDirectory => self.calibration.expanded_interval,
+            _ => self.calibration.background_interval,
+        }
+    }
+    pub fn recovery_interval(
+        &self,
+        error: &BrowserFailure,
+        failures: u32,
+        interest: BrowserInterest,
+    ) -> Duration {
+        match error.code.recovery() {
+            BrowserRecovery::BudgetedPermissionRecheck => {
+                self.calibration.permission_recheck_interval
+            }
+            BrowserRecovery::BoundedBackoff => self
+                .calibration_interval(interest)
+                .saturating_mul(2u32.saturating_pow(failures.saturating_sub(1)))
+                .min(self.calibration.backoff_max),
+            BrowserRecovery::AwaitCapacityOrScopeChange
+                if error.limiting_axis == Some(BrowserLimitReason::Requests) =>
+            {
+                self.scheduler.rate_interval
+            }
+            _ => self.calibration.backoff_max,
+        }
+    }
     pub fn resolve(policy: &BrowserPolicy) -> Result<Self, BrowserFailure> {
         let p = Self {
             epoch: policy.epoch,
@@ -123,6 +154,11 @@ impl Policy {
             || p.ipc.request_payload_bytes == 0
             || p.ipc.request_payload_bytes > p.ipc.request_receipts.bytes
             || p.scheduler.rate_interval.is_zero()
+            || p.calibration.visible_interval.is_zero()
+            || p.calibration.expanded_interval.is_zero()
+            || p.calibration.background_interval.is_zero()
+            || p.calibration.permission_recheck_interval.is_zero()
+            || p.calibration.backoff_max.is_zero()
             || p.scheduler.process.permits == 0
             || p.slice.wall.is_zero()
             || p.slice.physical_attempts == 0

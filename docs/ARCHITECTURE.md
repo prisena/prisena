@@ -1757,10 +1757,17 @@ observe/advance/release/ack/reset inputs and events remain unchanged.
 
 Native supplies owner/document identity. A document epoch owns a bounded
 complete-payload receipt window and a constant-space request high-water mark;
-retired documents cannot replay or recreate leases. Query changes/reset advance
+retired documents cannot replay or recreate leases. Document replacement keeps
+Root activation; Window destruction frees control/Root reservations and moves
+unjoined operations to a separately paid retirement collection. Query changes/reset advance
 the delivery epoch; independent leases and owners retain separate projections.
 Child bindings come from native source resolution, never a display-path join.
 D4 preserves NotActivated and Rebinding(AwaitingActivation) until a gesture.
+The current window starts at the retained prefix and does not follow the scan
+tail. Next pages cached rows before source work; navigation.anchor is only an
+earlier retained-window position, including for unordered sources. AtAnchor
+moves backward. Delivery's bounded native window records preserve cursor
+boundaries while the latest target grows; no historical cursor map is kept.
 
 Delivery retains one outstanding transaction, an acknowledged baseline and a
 latest target. Slow updates coalesce against the actual ACK baseline, including
@@ -1769,7 +1776,12 @@ ResetRequired. Segmented snapshots preflight totals, then emit Begin/ordered
 Chunks/End or Aborted. Partial snapshots cannot be acknowledged. Status names
 its committed content version; old-epoch ACKs cannot release new-epoch state.
 Snapshot/reset reservation failures preserve the old projection and report
-capacity. UI reset does not restart a valid EnumerationPass. Wire ceilings are
+capacity. Every new delivery epoch starts with Complete/Begin. A missing-view
+Status requires no ACK before that first snapshot. Reset's lastAppliedSequence
+is diagnostic, and ID-less abort/gap recovery can satisfy the native latch.
+Chunk ordinals start at zero and totals count compact serde_json Chunk event
+bytes; WP7 must preserve that encoding and deliver receipts before first events.
+UI reset does not restart a valid EnumerationPass. Wire ceilings are
 encoding envelopes, not measured D8 defaults. Native input-root validators and
 generated output validators remain separate from these live authority checks.
 
@@ -1828,9 +1840,15 @@ subaccount and native qualification; the core grants no additional RPC scope.
 Projection reservations cover resident/pinned rows, bounded baselines/cursors,
 latest/acknowledged views, staged snapshots, serialization, controls and dirty/
 probe/negative queues. Full raw keys retain IDs only while resident or pinned;
-negative evidence uses intervals/generations, including a conservative floor
+optional metadata loss does not erase the last identity witness, and Unknown
+kind is not replacement evidence. Batch basis/omissions are validated before
+qualified-range reconciliation; End cannot erase earlier truncation evidence.
+Negative evidence uses intervals/generations, including a conservative floor
 when bounded negative history is retired. CoverageLimited survives ordinary
 timers; finite requalification/restart budgets prevent repeated prefix scans.
+Temporary failures do not spend that traversal budget. Permission recovery uses
+its independent recheck interval, and network/throttle recovery uses capped
+exponential backoff for both preparation and running failures.
 Source receipt, native applied observation and delivery ACK advance separately.
 
 Driver prepare/next/finish run as owned tasks outside native commit locks. A

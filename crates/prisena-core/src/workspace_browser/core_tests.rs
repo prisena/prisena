@@ -1884,3 +1884,1414 @@ async fn failed_probe_preparation_preserves_the_pass_owned_by_a_continuation() {
     pump(&mut b, 5).await;
     assert_eq!(b.stats().resources.tasks, 0);
 }
+
+struct ReviewBasisDriver {
+    inner: Arc<Fake>,
+    truncated: AtomicBool,
+}
+struct ReviewBasisOperation {
+    inner: FakeOperation,
+    truncated: bool,
+    start: Tick,
+}
+impl NamespaceDriver for ReviewBasisDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReviewBasisOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        self.inner.source_traits(d)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReviewBasisOperation> {
+        Ok(ReviewBasisOperation {
+            start: self.inner.clock.now(),
+            truncated: self.truncated.load(Ordering::SeqCst),
+            inner: self.inner.begin(p, w, s, a)?,
+        })
+    }
+}
+impl NamespaceOperation for ReviewBasisOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        let step = self.inner.next(d).await;
+        match step {
+            DriverStep::Batch(mut b) if self.truncated => {
+                // The driver explicitly discloses a known incomplete range.
+                b.entries.clear();
+                b.basis = CompletenessBasis::KnownTruncated;
+                DriverStep::Batch(b)
+            }
+            DriverStep::End(mut e) => {
+                e.interval.start = self.start;
+                DriverStep::End(e)
+            }
+            other => other,
+        }
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.inner.finish(r).await
+    }
+}
+#[tokio::test]
+async fn review_batch_known_truncated_must_not_withdraw_old_rows() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewBasisDriver {
+        inner: inner.clone(),
+        truncated: AtomicBool::new(false),
+    });
+    let mut browser =
+        StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        browser
+            .view(&owner(1), &view)
+            .unwrap()
+            .0
+            .rows
+            .iter()
+            .filter(|r| r.visible)
+            .count(),
+        3
+    );
+    inner.clock.advance();
+    driver.truncated.store(true, Ordering::SeqCst);
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.existing = Some(view.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    observed(browser.command(&owner(1), Command::Observe(request)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let (projection, reconcile, _) = browser.view(&owner(1), &view).unwrap();
+    assert_eq!(
+        projection.rows.iter().filter(|r| r.visible).count(),
+        3,
+        "known-truncated batch was lost: coverage = {:?}",
+        reconcile.coverage
+    );
+    assert!(matches!(
+        reconcile.coverage.traversal,
+        BrowserTraversal::Partial { .. }
+    ));
+}
+
+#[test]
+fn review_retired_windows_do_not_permanently_consume_owner_capacity() {
+    let fake = fake(false);
+    let mut b =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    for n in 1..=16 {
+        b.register_owner(owner(n)).unwrap();
+        b.retire_owner(&owner(n));
+    }
+    assert_eq!(b.stats().leases, 0);
+    assert!(
+        b.register_owner(owner(17)).is_ok(),
+        "all 16 former owners retired, but no capacity for a new live window"
+    );
+}
+
+struct ReviewFailureDriver {
+    code: BrowserErrorCode,
+    prepare_failure: bool,
+    clock: Arc<TestClock>,
+    prepares: AtomicUsize,
+    fail: AtomicBool,
+}
+struct ReviewFailureOperation {
+    driver: Arc<ReviewFailureDriver>,
+    slice: OperationSlice,
+    stop: Stop,
+    authority: Arc<dyn OperationAuthority>,
+}
+impl NamespaceDriver for Arc<ReviewFailureDriver> {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReviewFailureOperation;
+    fn source_traits(&self, _: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        Ok(traits())
+    }
+    fn new_stop_handle(&self, _: OperationId) -> Stop {
+        Stop(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(tokio::sync::Notify::new()),
+        )
+    }
+    async fn prepare(
+        &self,
+        request: PreparationRequest,
+        _: Stop,
+    ) -> PreparationResult<Prepared<()>> {
+        self.prepares.fetch_add(1, Ordering::SeqCst);
+        if self.prepare_failure && self.fail.load(Ordering::SeqCst) {
+            return Err(Box::new(PreparationFailure {
+                operation: request.id,
+                binding: request.binding,
+                failure: super::policy::failure(self.code),
+                cost: WorkCost::default(),
+                retained: None,
+            }));
+        }
+        Ok(Prepared {
+            request,
+            started_at: self.clock.now(),
+            generation: None,
+            grant: (),
+            reservations: Box::new(Empty),
+            preparation_cost: WorkCost::default(),
+        })
+    }
+    fn begin(
+        &self,
+        prepared: PreparedOperation<()>,
+        _: NamespaceWork<usize>,
+        stop: Stop,
+        authority: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReviewFailureOperation> {
+        Ok(ReviewFailureOperation {
+            driver: self.clone(),
+            slice: prepared.slice,
+            stop,
+            authority,
+        })
+    }
+}
+impl NamespaceOperation for ReviewFailureOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.stop.clone()
+    }
+    async fn next(&mut self, _: BatchDemand) -> DriverStep {
+        if self.driver.fail.load(Ordering::SeqCst) {
+            return DriverStep::Failed(super::policy::failure(self.driver.code));
+        }
+        let mut evidence = end(
+            &self.slice.directory,
+            self.slice.pass.0,
+            CompletenessBasis::ServerReported,
+        );
+        evidence.interval = ObservationInterval {
+            start: self.driver.clock.now(),
+            end: self.driver.clock.now(),
+        };
+        DriverStep::End(evidence)
+    }
+    async fn finish(self, _: FinishReason) -> DriverSettlement<usize> {
+        DriverSettlement {
+            continuation: None,
+            settlement: self.authority.settle_operation(
+                self.slice.id,
+                SettlementFacts {
+                    enumeration: None,
+                    projection: ProjectionSettlement::Pending,
+                    resources: ResourceSettlement::Released,
+                    live: LiveResources::default(),
+                    cost: WorkCost::default(),
+                },
+            ),
+        }
+    }
+}
+async fn review_failure_pump(b: &mut StorageBrowser<Arc<ReviewFailureDriver>>) {
+    for _ in 0..30 {
+        b.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+}
+fn review_failure_browser() -> (
+    Arc<ReviewFailureDriver>,
+    StorageBrowser<Arc<ReviewFailureDriver>>,
+    BrowserViewRef,
+) {
+    review_failure_browser_with(BrowserErrorCode::PermissionDenied, false)
+}
+fn review_failure_browser_with(
+    code: BrowserErrorCode,
+    prepare_failure: bool,
+) -> (
+    Arc<ReviewFailureDriver>,
+    StorageBrowser<Arc<ReviewFailureDriver>>,
+    BrowserViewRef,
+) {
+    let driver = Arc::new(ReviewFailureDriver {
+        code,
+        prepare_failure,
+        clock: Arc::new(TestClock::default()),
+        prepares: AtomicUsize::new(0),
+        fail: AtomicBool::new(true),
+    });
+    let mut b = StorageBrowser::new(
+        Arc::new(driver.clone()),
+        driver.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    b.register_owner(owner(1)).unwrap();
+    let mut root = registration(1, true);
+    root.calibration = BrowserCalibrationMode::BudgetedWhileActivated;
+    b.register_root(root).unwrap();
+    let view = observed(b.command(&owner(1), observe(1)));
+    (driver, b, view)
+}
+#[tokio::test]
+async fn review_permission_recheck_respects_configured_interval() {
+    let (driver, mut b, _) = review_failure_browser();
+    review_failure_pump(&mut b).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 1);
+    driver.clock.set(50); // visible interval 50; permission_recheck_interval is 500.
+    review_failure_pump(&mut b).await;
+    assert_eq!(
+        driver.prepares.load(Ordering::SeqCst),
+        1,
+        "permission failure must not retry at ordinary visible calibration interval"
+    );
+}
+#[tokio::test]
+async fn review_permission_recovery_is_not_permanently_progress_limited() {
+    let (driver, mut b, view) = review_failure_browser();
+    review_failure_pump(&mut b).await;
+    driver.clock.set(500);
+    review_failure_pump(&mut b).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 2);
+    driver.fail.store(false, Ordering::SeqCst);
+    driver.clock.set(10_000);
+    review_failure_pump(&mut b).await;
+    assert!(
+        driver.prepares.load(Ordering::SeqCst) > 2,
+        "server permission recovered, but two failures permanently exhausted traversal restart budget: {:?}",
+        b.view(&owner(1), &view).unwrap().1.coverage.progress
+    );
+}
+
+#[tokio::test]
+async fn review_resident_prefix_remains_reachable_after_scan() {
+    let fake = fake(false);
+    let mut browser =
+        StorageBrowser::new(Arc::new(fake.clone()), fake.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 1;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    pump(&mut browser, 80).await;
+    assert_eq!(browser.view(&owner(1), &view).unwrap().0.rows.len(), 3);
+    let event = browser.next_event(&owner(1), &view).unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot: BrowserSnapshot::Complete { window },
+    } = event.body
+    else {
+        panic!("expected complete window")
+    };
+    assert_eq!(window.entries.len(), 1);
+    assert!(
+        window.entries[0].name.display == "name-0" || window.status.navigation.anchor.is_some(),
+        "first two resident entries were never delivered and no relocation anchor is available"
+    );
+}
+
+struct ReviewRangeDriver {
+    inner: Arc<Fake>,
+    range_only: AtomicBool,
+    omissions: OmissionCounts,
+}
+struct ReviewRangeOperation {
+    inner: FakeOperation,
+    range_only: bool,
+    omissions: OmissionCounts,
+}
+impl NamespaceDriver for ReviewRangeDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReviewRangeOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        let mut t = self.inner.source_traits(d)?;
+        t.consistency = supported(PageConsistency::NamespaceConsistentRange);
+        Ok(t)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReviewRangeOperation> {
+        Ok(ReviewRangeOperation {
+            range_only: self.range_only.load(Ordering::SeqCst),
+            omissions: self.omissions,
+            inner: self.inner.begin(p, w, s, a)?,
+        })
+    }
+}
+impl NamespaceOperation for ReviewRangeOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        let step = self.inner.next(d).await;
+        match step {
+            DriverStep::Batch(mut b)
+                if self.range_only
+                    && b.entries
+                        .first()
+                        .is_some_and(|e| e.key == entry("name-0").key) =>
+            {
+                b.entries.clear();
+                b.scope = NativeScope::KeyRange {
+                    after: None,
+                    through: Some(entry("name-0").key),
+                };
+                b.basis = CompletenessBasis::Qualified {
+                    profile: "review-consistent-range".into(),
+                    scope: b.scope.clone(),
+                };
+                b.omissions = self.omissions;
+                DriverStep::Batch(b)
+            }
+            // A later network failure does not undo a previously qualified range.
+            DriverStep::End(_) if self.range_only => DriverStep::Failed(super::policy::failure(
+                BrowserErrorCode::EndpointUnavailable,
+            )),
+            other => other,
+        }
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.inner.finish(r).await
+    }
+}
+#[tokio::test]
+async fn review_qualified_range_must_reconcile_its_retained_baseline() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewRangeDriver {
+        inner: inner.clone(),
+        range_only: AtomicBool::new(false),
+        omissions: OmissionCounts::default(),
+    });
+    let mut browser =
+        StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        browser
+            .view(&owner(1), &view)
+            .unwrap()
+            .0
+            .rows
+            .iter()
+            .filter(|r| r.visible)
+            .count(),
+        3
+    );
+    inner.clock.advance();
+    driver.range_only.store(true, Ordering::SeqCst);
+    let Command::Observe(mut request) = observe(2) else {
+        unreachable!()
+    };
+    request.existing = Some(view.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    observed(browser.command(&owner(1), Command::Observe(request)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let (projection, reconcile, _) = browser.view(&owner(1), &view).unwrap();
+    assert!(matches!(
+        reconcile.coverage.traversal,
+        BrowserTraversal::Partial { .. }
+    ));
+    let old = projection.find(&entry("name-0").key).unwrap();
+    assert!(
+        !old.visible,
+        "qualified range proving name-0 missing was ignored"
+    );
+    assert_eq!(
+        old.removal,
+        Some(BrowserRemovalReason::NotObservedInQualifiedRange)
+    );
+}
+
+struct ReviewBulkDriver {
+    inner: Arc<Fake>,
+    unordered: bool,
+}
+struct ReviewBulkOperation {
+    inner: FakeOperation,
+    first: bool,
+    unordered: bool,
+}
+impl NamespaceDriver for ReviewBulkDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReviewBulkOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        let mut traits = self.inner.source_traits(d)?;
+        if self.unordered {
+            traits.comparator = supported(BrowserComparator::NoGlobalOrder);
+        }
+        Ok(traits)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReviewBulkOperation> {
+        Ok(ReviewBulkOperation {
+            inner: self.inner.begin(p, w, s, a)?,
+            first: true,
+            unordered: self.unordered,
+        })
+    }
+}
+impl NamespaceOperation for ReviewBulkOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        if !self.first {
+            return self.inner.next(d).await;
+        }
+        self.first = false;
+        let DriverStep::Batch(mut first) = self.inner.next(d).await else {
+            panic!("first batch");
+        };
+        for _ in 0..2 {
+            let DriverStep::Batch(next) = self.inner.next(d).await else {
+                panic!("batch");
+            };
+            first.entries.extend(next.entries);
+            first.evidence.interval.end = next.evidence.interval.end;
+            first.evidence.native_sequence = next.evidence.native_sequence;
+        }
+        if self.unordered {
+            for entry in &mut first.entries {
+                entry.key.comparator = BrowserComparator::NoGlobalOrder;
+            }
+        }
+        DriverStep::Batch(first)
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.inner.finish(r).await
+    }
+}
+#[tokio::test]
+async fn review_one_native_batch_can_be_split_into_ui_windows() {
+    let inner = fake(false);
+    let driver = Arc::new(ReviewBulkDriver {
+        inner: inner.clone(),
+        unordered: false,
+    });
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 1;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    // Receive and ACK every atomic event immediately; no slow consumer involved.
+    let mut request_sequence = 2;
+    let mut names = Vec::new();
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+        if let Some(event) = browser.next_event(&owner(1), &view).unwrap() {
+            let entries = match &event.body {
+                BrowserEventBody::Snapshot {
+                    snapshot: BrowserSnapshot::Complete { window },
+                } => window.entries.clone(),
+                BrowserEventBody::Patch { patch } => patch.upserts.clone(),
+                _ => Vec::new(),
+            };
+            names.extend(entries.into_iter().map(|e| e.name.display));
+            browser.command(
+                &owner(1),
+                Command::Ack(BrowserAckRequest {
+                    request_sequence,
+                    view: view.clone(),
+                    sequence: event.sequence,
+                }),
+            );
+            request_sequence += 1;
+        }
+    }
+    assert!(
+        names.iter().any(|n| n == "name-0"),
+        "batch prefix was never delivered despite immediate event consumption"
+    );
+}
+
+#[test]
+fn review_unknown_type_is_not_directory_replacement_evidence() {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    let mut child = entry("child");
+    child.kind = BrowserEntryKind::Directory;
+    p.apply(child, evidence(&d, 1, 2), None, Tick(2)).unwrap();
+    let old_epoch = p.rows[0].wire.directory_binding_epoch;
+    assert!(old_epoch.is_some());
+    let mut unknown = entry("child");
+    unknown.kind = BrowserEntryKind::Unknown;
+    p.apply(unknown, evidence(&d, 3, 4), None, Tick(4)).unwrap();
+    assert_eq!(
+        p.rows[0].wire.directory_binding_epoch, old_epoch,
+        "Unknown supplies no evidence of replacement"
+    );
+}
+
+#[test]
+fn review_missing_optional_identity_does_not_erase_replacement_witness() {
+    let d = directory();
+    let mut p = Projection::new(d.clone(), Policy::resolve(&fixture_policy()).unwrap());
+    let mut first = entry("child");
+    first.kind = BrowserEntryKind::Directory;
+    first.identity = Some(NativeObjectIdentity::Local {
+        device: 1,
+        inode: 10,
+        birth_seconds: 1,
+        birth_nanos: 0,
+    });
+    p.apply(first, evidence(&d, 1, 2), None, Tick(2)).unwrap();
+    let old_epoch = p.rows[0].wire.directory_binding_epoch;
+    let mut no_identity = entry("child");
+    no_identity.kind = BrowserEntryKind::Directory;
+    p.apply(no_identity, evidence(&d, 3, 4), None, Tick(4))
+        .unwrap();
+    let mut replaced = entry("child");
+    replaced.kind = BrowserEntryKind::Directory;
+    replaced.identity = Some(NativeObjectIdentity::Local {
+        device: 1,
+        inode: 20,
+        birth_seconds: 2,
+        birth_nanos: 0,
+    });
+    p.apply(replaced, evidence(&d, 5, 6), None, Tick(6))
+        .unwrap();
+    assert_ne!(
+        p.rows[0].wire.directory_binding_epoch, old_epoch,
+        "later known inode 20 conflicts with previously witnessed inode 10"
+    );
+}
+
+struct ReviewIdentityDriver {
+    inner: Arc<Fake>,
+    mode: AtomicUsize,
+}
+struct ReviewIdentityOperation {
+    inner: FakeOperation,
+    mode: usize,
+}
+impl NamespaceDriver for ReviewIdentityDriver {
+    type Grant = ();
+    type Stop = Stop;
+    type Continuation = usize;
+    type Operation = ReviewIdentityOperation;
+    fn source_traits(&self, d: &DirectoryBinding) -> Result<SourceTraits, BrowserFailure> {
+        let mut t = self.inner.source_traits(d)?;
+        t.identity = supported(CrossOperationIdentity::DevInoBirthtime);
+        t.metadata.value.as_mut().unwrap().native_identity = true;
+        Ok(t)
+    }
+    fn new_stop_handle(&self, id: OperationId) -> Stop {
+        self.inner.new_stop_handle(id)
+    }
+    async fn prepare(&self, r: PreparationRequest, s: Stop) -> PreparationResult<Prepared<()>> {
+        self.inner.prepare(r, s).await
+    }
+    fn begin(
+        &self,
+        p: PreparedOperation<()>,
+        w: NamespaceWork<usize>,
+        s: Stop,
+        a: Arc<dyn OperationAuthority>,
+    ) -> PreparationResult<ReviewIdentityOperation> {
+        Ok(ReviewIdentityOperation {
+            mode: self.mode.load(Ordering::SeqCst),
+            inner: self.inner.begin(p, w, s, a)?,
+        })
+    }
+}
+impl NamespaceOperation for ReviewIdentityOperation {
+    type Continuation = usize;
+    type Stop = Stop;
+    fn stop_handle(&self) -> Stop {
+        self.inner.stop_handle()
+    }
+    async fn next(&mut self, d: BatchDemand) -> DriverStep {
+        let step = self.inner.next(d).await;
+        match step {
+            DriverStep::Batch(mut b) => {
+                for entry in &mut b.entries {
+                    if self.mode == 1 {
+                        entry.kind = BrowserEntryKind::Unknown;
+                    }
+                    if self.mode == 2 {
+                        entry.identity = None;
+                    }
+                }
+                DriverStep::Batch(b)
+            }
+            other => other,
+        }
+    }
+    async fn finish(self, r: FinishReason) -> DriverSettlement<usize> {
+        self.inner.finish(r).await
+    }
+}
+async fn review_identity_core(unknown: bool) {
+    let inner = fake(false);
+    inner.directories.store(true, Ordering::SeqCst);
+    let driver = Arc::new(ReviewIdentityDriver {
+        inner: inner.clone(),
+        mode: AtomicUsize::new(0),
+    });
+    let mut browser =
+        StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let parent = observed(browser.command(&owner(1), observe(1)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let row = browser.view(&owner(1), &parent).unwrap().0.rows[0]
+        .wire
+        .clone();
+    let epoch = row.directory_binding_epoch.unwrap();
+    browser
+        .bind_child(
+            &owner(1),
+            &parent,
+            row.display_id.clone(),
+            DirectoryBinding {
+                owner: owner(1),
+                root: BrowserRootId("root".into()),
+                mount_epoch: MountAuthorityEpoch(1),
+                directory_epoch: DirectoryBindingEpoch::after(epoch - 1).unwrap(),
+                locator: b"/root/child".to_vec(),
+            },
+        )
+        .unwrap();
+    let Command::Observe(mut child_request) = observe(2) else {
+        unreachable!()
+    };
+    child_request.directory = BrowserDirectoryRef::Entry {
+        view: parent.clone(),
+        display_id: row.display_id.clone(),
+        directory_binding_epoch: Some(epoch),
+    };
+    let child = observed(browser.command(&owner(1), Command::Observe(child_request)));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    driver
+        .mode
+        .store(if unknown { 1 } else { 2 }, Ordering::SeqCst);
+    let Command::Observe(mut refresh) = observe(3) else {
+        unreachable!()
+    };
+    refresh.existing = Some(parent.clone());
+    refresh.directory = BrowserDirectoryRef::ExistingObservation;
+    observed(browser.command(&owner(1), Command::Observe(refresh.clone())));
+    for _ in 0..80 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    if !unknown {
+        driver.mode.store(0, Ordering::SeqCst);
+        inner.incarnation.store(2, Ordering::SeqCst);
+        refresh.request_sequence = 4;
+        observed(browser.command(&owner(1), Command::Observe(refresh)));
+        for _ in 0..80 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+    }
+    let Command::Observe(mut check) = observe(if unknown { 4 } else { 5 }) else {
+        unreachable!()
+    };
+    check.existing = Some(child);
+    check.directory = BrowserDirectoryRef::ExistingObservation;
+    check.freshness = BrowserFreshnessDemand::CachedAllowed;
+    let result = browser.command(&owner(1), Command::Observe(check));
+    let is_stale = matches!(
+        result,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Refused {
+                refusal: BrowserCommandRefusal::StaleDirectoryBinding
+            },
+            ..
+        }
+    );
+    if unknown {
+        assert!(
+            matches!(
+                result,
+                BrowserCommandReceipt::Sequenced {
+                    outcome: BrowserReceiptOutcome::Observed { .. },
+                    ..
+                }
+            ),
+            "Same native identity with Unknown type incorrectly retired child: {result:?}"
+        );
+    } else {
+        assert!(
+            is_stale,
+            "identity1 -> missing optional identity -> identity2 failed to retire child: {result:?}"
+        );
+    }
+}
+#[tokio::test]
+async fn review_core_unknown_type_must_not_retire_bound_child() {
+    review_identity_core(true).await;
+}
+#[tokio::test]
+async fn review_core_missing_identity_must_not_hide_replacement() {
+    review_identity_core(false).await;
+}
+
+fn next_page<D: NamespaceDriver + 'static>(
+    browser: &mut StorageBrowser<D>,
+    view: &BrowserViewRef,
+    request: &mut u64,
+    names: &[&str],
+) -> BrowserViewStatus {
+    let event = browser
+        .next_event(&owner(1), view)
+        .unwrap()
+        .expect("page event");
+    let (entries, status) = match event.body {
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Complete { window },
+        } => (window.entries, window.status),
+        BrowserEventBody::Patch { patch } => (patch.upserts, patch.status),
+        other => panic!("expected changed page, got {other:?}"),
+    };
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| e.name.display.as_str())
+            .collect::<Vec<_>>(),
+        names
+    );
+    let receipt = browser.command(
+        &owner(1),
+        Command::Ack(BrowserAckRequest {
+            request_sequence: *request,
+            view: view.clone(),
+            sequence: event.sequence,
+        }),
+    );
+    *request += 1;
+    assert!(matches!(
+        receipt,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Acknowledged { .. },
+            ..
+        }
+    ));
+    status
+}
+fn page_next<D: NamespaceDriver + 'static>(
+    browser: &mut StorageBrowser<D>,
+    view: &BrowserViewRef,
+    sequence: &mut u64,
+    cursor: BrowserViewCursor,
+) {
+    let receipt = browser.command(
+        &owner(1),
+        Command::Advance(BrowserAdvanceRequest {
+            request_sequence: *sequence,
+            view: view.clone(),
+            intent: BrowserAdvanceIntent::Next { cursor },
+        }),
+    );
+    *sequence += 1;
+    assert!(matches!(
+        receipt,
+        BrowserCommandReceipt::Sequenced {
+            outcome: BrowserReceiptOutcome::Advanced { .. },
+            ..
+        }
+    ));
+}
+#[tokio::test]
+async fn resident_pages_have_forward_cursors_and_only_backward_navigation_anchors() {
+    for unordered in [false, true] {
+        let inner = fake(false);
+        let driver = Arc::new(ReviewBulkDriver {
+            inner: inner.clone(),
+            unordered,
+        });
+        let mut browser =
+            StorageBrowser::new(driver, inner.clock.clone(), fixture_policy()).unwrap();
+        browser.register_owner(owner(1)).unwrap();
+        browser.register_root(registration(1, true)).unwrap();
+        let Command::Observe(mut request) = observe(1) else {
+            unreachable!()
+        };
+        request.window_rows = 1;
+        let view = observed(browser.command(&owner(1), Command::Observe(request)));
+        for _ in 0..40 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+        let mut sequence = 2;
+        let first = next_page(&mut browser, &view, &mut sequence, &["name-0"]);
+        assert!(first.navigation.anchor.is_none());
+        page_next(
+            &mut browser,
+            &view,
+            &mut sequence,
+            first.navigation.next.unwrap(),
+        );
+        let second = next_page(&mut browser, &view, &mut sequence, &["name-1"]);
+        assert!(second.navigation.anchor.is_some());
+        page_next(
+            &mut browser,
+            &view,
+            &mut sequence,
+            second.navigation.next.unwrap(),
+        );
+        let third = next_page(&mut browser, &view, &mut sequence, &["name-2"]);
+        assert!(third.navigation.next.is_none());
+        assert_eq!(third.navigation.relocation, BrowserRelocation::RetainedOnly);
+        let receipt = browser.command(
+            &owner(1),
+            Command::Advance(BrowserAdvanceRequest {
+                request_sequence: sequence,
+                view: view.clone(),
+                intent: BrowserAdvanceIntent::AtAnchor {
+                    view_epoch: view.epoch,
+                    anchor: third.navigation.anchor.unwrap(),
+                },
+            }),
+        );
+        sequence += 1;
+        assert!(matches!(
+            receipt,
+            BrowserCommandReceipt::Sequenced {
+                outcome: BrowserReceiptOutcome::Advanced { .. },
+                ..
+            }
+        ));
+        let previous = next_page(&mut browser, &view, &mut sequence, &["name-1"]);
+        browser.command(
+            &owner(1),
+            Command::Advance(BrowserAdvanceRequest {
+                request_sequence: sequence,
+                view: view.clone(),
+                intent: BrowserAdvanceIntent::AtAnchor {
+                    view_epoch: view.epoch,
+                    anchor: previous.navigation.anchor.unwrap(),
+                },
+            }),
+        );
+        sequence += 1;
+        assert!(
+            next_page(&mut browser, &view, &mut sequence, &["name-0"])
+                .navigation
+                .anchor
+                .is_none()
+        );
+        assert_eq!(
+            inner.prepares.load(Ordering::SeqCst),
+            1,
+            "cached paging must not reacquire a source operation"
+        );
+    }
+}
+#[tokio::test]
+async fn sent_cursor_keeps_its_window_boundary_while_the_native_target_grows() {
+    let inner = fake(false);
+    let mut browser = StorageBrowser::new(
+        Arc::new(inner.clone()),
+        inner.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 2;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    for _ in 0..30 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+        if browser.view(&owner(1), &view).unwrap().0.rows.len() == 1 {
+            break;
+        }
+    }
+    let event = browser.next_event(&owner(1), &view).unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot: BrowserSnapshot::Complete { window },
+    } = event.body
+    else {
+        panic!("snapshot")
+    };
+    assert_eq!(window.entries.len(), 1);
+    pump(&mut browser, 40).await;
+    let mut sequence = 2;
+    page_next(
+        &mut browser,
+        &view,
+        &mut sequence,
+        window.status.navigation.next.unwrap(),
+    );
+    browser.command(
+        &owner(1),
+        Command::Ack(BrowserAckRequest {
+            request_sequence: sequence,
+            view: view.clone(),
+            sequence: event.sequence,
+        }),
+    );
+    sequence += 1;
+    next_page(&mut browser, &view, &mut sequence, &["name-1", "name-2"]);
+    assert_eq!(inner.prepares.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn full_resident_capacity_keeps_the_current_prefix_and_reports_partial_coverage() {
+    let inner = fake(false);
+    let mut policy = fixture_policy();
+    if let PolicyValue::Decided(limits) = &mut policy.projection {
+        limits.resident.count = 2;
+    }
+    let driver = Arc::new(ReviewBulkDriver {
+        inner: inner.clone(),
+        unordered: false,
+    });
+    let mut browser = StorageBrowser::new(driver, inner.clock.clone(), policy).unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let Command::Observe(mut request) = observe(1) else {
+        unreachable!()
+    };
+    request.window_rows = 1;
+    let view = observed(browser.command(&owner(1), Command::Observe(request)));
+    for _ in 0..40 {
+        browser.poll().unwrap();
+        tokio::task::yield_now().await;
+    }
+    let mut sequence = 2;
+    let first = next_page(&mut browser, &view, &mut sequence, &["name-0"]);
+    assert!(matches!(
+        first.coverage.traversal,
+        BrowserTraversal::Partial {
+            reason: BrowserLimitReason::ResidentCapacity,
+            ..
+        }
+    ));
+    page_next(
+        &mut browser,
+        &view,
+        &mut sequence,
+        first.navigation.next.unwrap(),
+    );
+    assert!(
+        next_page(&mut browser, &view, &mut sequence, &["name-1"])
+            .navigation
+            .next
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn qualified_batches_with_any_disclosed_omission_do_not_remove_a_name() {
+    for omissions in [
+        OmissionCounts {
+            unrepresentable: 1,
+            ..OmissionCounts::default()
+        },
+        OmissionCounts {
+            client_skipped: 1,
+            ..OmissionCounts::default()
+        },
+        OmissionCounts {
+            server_skipped: Some(1),
+            ..OmissionCounts::default()
+        },
+        OmissionCounts {
+            known_truncated: true,
+            ..OmissionCounts::default()
+        },
+    ] {
+        let inner = fake(false);
+        let driver = Arc::new(ReviewRangeDriver {
+            inner: inner.clone(),
+            range_only: AtomicBool::new(false),
+            omissions,
+        });
+        let mut browser =
+            StorageBrowser::new(driver.clone(), inner.clock.clone(), fixture_policy()).unwrap();
+        browser.register_owner(owner(1)).unwrap();
+        browser.register_root(registration(1, true)).unwrap();
+        let view = observed(browser.command(&owner(1), observe(1)));
+        for _ in 0..40 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+        inner.clock.advance();
+        driver.range_only.store(true, Ordering::SeqCst);
+        let Command::Observe(mut refresh) = observe(2) else {
+            unreachable!()
+        };
+        refresh.existing = Some(view.clone());
+        refresh.directory = BrowserDirectoryRef::ExistingObservation;
+        observed(browser.command(&owner(1), Command::Observe(refresh)));
+        for _ in 0..40 {
+            browser.poll().unwrap();
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            browser
+                .view(&owner(1), &view)
+                .unwrap()
+                .0
+                .find(&entry("name-0").key)
+                .unwrap()
+                .visible,
+            "omission-qualified absence: {omissions:?}"
+        );
+    }
+}
+#[tokio::test]
+async fn network_recovery_uses_capped_backoff_then_returns_to_normal_calibration() {
+    for prepare_failure in [false, true] {
+        let (driver, mut browser, view) =
+            review_failure_browser_with(BrowserErrorCode::EndpointUnavailable, prepare_failure);
+        review_failure_pump(&mut browser).await;
+        for (time, count) in [
+            (49, 1),
+            (50, 2),
+            (149, 2),
+            (150, 3),
+            (349, 3),
+            (350, 4),
+            (749, 4),
+            (750, 5),
+            (1549, 5),
+            (1550, 6),
+            (2549, 6),
+            (2550, 7),
+        ] {
+            driver.clock.set(time);
+            review_failure_pump(&mut browser).await;
+            assert_eq!(
+                driver.prepares.load(Ordering::SeqCst),
+                count,
+                "attempt at {time}, prepare failure={prepare_failure}"
+            );
+        }
+        assert!(!matches!(
+            browser.view(&owner(1), &view).unwrap().1.coverage.progress,
+            BrowserProgress::ProgressLimited { .. }
+        ));
+        driver.fail.store(false, Ordering::SeqCst);
+        driver.clock.set(3550);
+        review_failure_pump(&mut browser).await;
+        assert_eq!(driver.prepares.load(Ordering::SeqCst), 8);
+        driver.clock.set(3599);
+        review_failure_pump(&mut browser).await;
+        assert_eq!(driver.prepares.load(Ordering::SeqCst), 8);
+        driver.clock.set(3600);
+        review_failure_pump(&mut browser).await;
+        assert_eq!(driver.prepares.load(Ordering::SeqCst), 9);
+    }
+}
+#[tokio::test]
+async fn preparation_permission_failures_use_the_permission_recheck_budget() {
+    let (driver, mut browser, _) =
+        review_failure_browser_with(BrowserErrorCode::PermissionDenied, true);
+    review_failure_pump(&mut browser).await;
+    driver.clock.set(499);
+    review_failure_pump(&mut browser).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 1);
+    driver.clock.set(500);
+    review_failure_pump(&mut browser).await;
+    assert_eq!(driver.prepares.load(Ordering::SeqCst), 2);
+}
+#[tokio::test]
+async fn destroying_a_window_reclaims_control_state_but_keeps_unjoined_work_paid() {
+    let inner = fake(true);
+    let mut browser = StorageBrowser::new(
+        Arc::new(inner.clone()),
+        inner.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let view = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 8).await;
+    browser.destroy_window(OwnerId(1));
+    assert_eq!(browser.stats().leases, 0);
+    assert_eq!(browser.stats().receipts, 0);
+    assert_eq!(browser.stats().resident, 0);
+    assert_eq!(
+        browser.stats().resources.bytes,
+        Policy::resolve(&fixture_policy())
+            .unwrap()
+            .slice
+            .retained_bytes
+    );
+    assert_eq!(browser.stats().resources.tasks, 1);
+    assert_eq!(
+        browser.view(&owner(1), &view).err(),
+        Some(BrowserCommandRefusal::OwnerEpochGone)
+    );
+    for window in 2..=32 {
+        browser.register_owner(owner(window)).unwrap();
+        browser.destroy_window(OwnerId(window));
+    }
+    inner.clock.set(20000);
+    pump(&mut browser, 5).await;
+    assert_eq!(browser.stats().resources.tasks, 1);
+    assert_eq!(browser.stats().quarantined, 1);
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_one();
+    pump(&mut browser, 20).await;
+    assert_eq!(browser.stats().resources, LiveResources::default());
+}
+#[tokio::test]
+async fn document_replacement_keeps_root_activation_and_cannot_be_destroyed_by_old_epoch() {
+    let inner = fake(true);
+    let mut browser = StorageBrowser::new(
+        Arc::new(inner.clone()),
+        inner.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 8).await;
+    let replacement = NativeOwner {
+        window: OwnerId(1),
+        document: OwnerDocumentEpoch(2),
+    };
+    browser.register_owner(replacement.clone()).unwrap();
+    browser.retire_owner(&owner(1));
+    let view = observed(browser.command(&replacement, observe(1)));
+    pump(&mut browser, 8).await;
+    assert_eq!(inner.prepares.load(Ordering::SeqCst), 2);
+    assert_eq!(browser.stats().leases, 1);
+    assert_eq!(browser.stats().resources.tasks, 2);
+    inner.blocked.store(false, Ordering::SeqCst);
+    inner.gate.notify_waiters();
+    pump(&mut browser, 40).await;
+    assert_eq!(browser.view(&replacement, &view).unwrap().0.rows.len(), 3);
+    browser.destroy_window(OwnerId(1));
+    assert_eq!(browser.stats().resources, LiveResources::default());
+}
+
+#[test]
+fn snapshot_chunk_totals_match_compact_wire_events_and_an_abort_reset_needs_no_latch_id() {
+    let mut policy = Policy::resolve(&fixture_policy()).unwrap();
+    policy.ipc.event.count = 1;
+    let view = BrowserViewRef {
+        lease: BrowserLeaseId("wire-view".into()),
+        epoch: 1,
+    };
+    let mut delivery = Delivery::new(view, policy);
+    let mut rows = wire_entries(3);
+    rows[0].etag = Some("quote\" / 中\n".into());
+    delivery
+        .publish(rows.clone(), status(), |_| {
+            BrowserRemovalReason::WindowEvicted
+        })
+        .unwrap();
+    let begin = delivery.next_event().unwrap().unwrap();
+    let BrowserEventBody::Snapshot {
+        snapshot:
+            BrowserSnapshot::Begin {
+                chunks,
+                total_encoded_bytes,
+                ..
+            },
+    } = begin.body
+    else {
+        panic!("Begin")
+    };
+    let mut bytes = 0;
+    for ordinal in 0..chunks {
+        let chunk = delivery.next_event().unwrap().unwrap();
+        bytes += serde_json::to_vec(&chunk).unwrap().len() as u64;
+        assert!(
+            matches!(chunk.body,BrowserEventBody::Snapshot { snapshot: BrowserSnapshot::Chunk { ordinal: actual, .. } } if actual == ordinal)
+        );
+    }
+    assert_eq!(bytes, total_encoded_bytes);
+    let end = delivery.next_event().unwrap().unwrap();
+    delivery.ack(1, end.sequence).unwrap();
+    let view = delivery
+        .reset(&BrowserResetRequest {
+            request_sequence: 1,
+            view: delivery.view.clone(),
+            last_applied_sequence: end.sequence,
+            reason: BrowserResetReason::DeliveryReconnect,
+            reset_id: None,
+        })
+        .unwrap();
+    assert!(matches!(
+        delivery.next_event().unwrap().unwrap().body,
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Begin { .. }
+        }
+    ));
+    delivery
+        .require_reset(BrowserResetReason::SlowConsumer)
+        .unwrap();
+    let aborted = delivery.next_event().unwrap().unwrap();
+    assert!(matches!(
+        aborted.body,
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Aborted { .. }
+        }
+    ));
+    assert!(matches!(
+        delivery.next_event().unwrap().unwrap().body,
+        BrowserEventBody::ResetRequired { .. }
+    ));
+    assert!(delivery.next_event().unwrap().is_none());
+    let reset = delivery
+        .reset(&BrowserResetRequest {
+            request_sequence: 2,
+            view,
+            last_applied_sequence: aborted.sequence,
+            reason: BrowserResetReason::SnapshotAborted,
+            reset_id: None,
+        })
+        .unwrap();
+    assert_eq!(
+        delivery.watermark.acknowledged, 0,
+        "diagnostic sequence is not ACK"
+    );
+    let first = delivery.next_event().unwrap().unwrap();
+    assert_eq!(first.epoch, reset.epoch);
+    assert_eq!(first.sequence, 1);
+    assert!(matches!(
+        first.body,
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Begin { .. }
+        }
+    ));
+}
+#[test]
+fn no_ack_is_needed_before_a_first_snapshot_when_no_content_has_committed() {
+    let mut delivery = Delivery::new(
+        BrowserViewRef {
+            lease: BrowserLeaseId("empty-view".into()),
+            epoch: 1,
+        },
+        Policy::resolve(&fixture_policy()).unwrap(),
+    );
+    delivery.report_capacity(super::policy::limited(BrowserLimitReason::Bytes));
+    assert!(delivery.next_event().unwrap().is_none());
+    delivery
+        .publish(wire_entries(1), status(), |_| {
+            BrowserRemovalReason::WindowEvicted
+        })
+        .unwrap();
+    assert_eq!(delivery.watermark.acknowledged, 0);
+    assert!(matches!(
+        delivery.next_event().unwrap().unwrap().body,
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Complete { .. }
+        }
+    ));
+}
+#[tokio::test]
+async fn an_observe_query_update_starts_its_new_epoch_with_a_snapshot() {
+    let inner = fake(false);
+    let mut browser = StorageBrowser::new(
+        Arc::new(inner.clone()),
+        inner.clock.clone(),
+        fixture_policy(),
+    )
+    .unwrap();
+    browser.register_owner(owner(1)).unwrap();
+    browser.register_root(registration(1, true)).unwrap();
+    let old = observed(browser.command(&owner(1), observe(1)));
+    pump(&mut browser, 30).await;
+    let event = browser.next_event(&owner(1), &old).unwrap().unwrap();
+    browser.command(
+        &owner(1),
+        Command::Ack(BrowserAckRequest {
+            request_sequence: 2,
+            view: old.clone(),
+            sequence: event.sequence,
+        }),
+    );
+    let Command::Observe(mut request) = observe(3) else {
+        unreachable!()
+    };
+    request.existing = Some(old.clone());
+    request.directory = BrowserDirectoryRef::ExistingObservation;
+    request.query.name_filter = Some("name-1".into());
+    let new = observed(browser.command(&owner(1), Command::Observe(request)));
+    assert!(new.epoch > old.epoch);
+    let first = browser.next_event(&owner(1), &new).unwrap().unwrap();
+    assert_eq!(first.sequence, 1);
+    assert!(matches!(
+        first.body,
+        BrowserEventBody::Snapshot {
+            snapshot: BrowserSnapshot::Complete { .. } | BrowserSnapshot::Begin { .. }
+        }
+    ));
+}

@@ -52,6 +52,27 @@ fn view_bytes(entries: &[BrowserEntry]) -> usize {
             .sum::<usize>()
 }
 impl Delivery {
+    /// Native window records already owned by delivery retain the meaning of
+    /// a sent cursor while a newer target is being built. No history map and
+    /// no provider continuation is reconstructed from the opaque reference.
+    fn retained_views(&self) -> impl Iterator<Item = &View> {
+        self.acknowledged
+            .iter()
+            .map(Arc::as_ref)
+            .chain(self.sent.iter().map(|sent| sent.view.as_ref()))
+            .chain(self.snapshot.iter().map(|snapshot| snapshot.view.as_ref()))
+            .chain(self.target.iter().map(Arc::as_ref))
+    }
+    pub fn next_boundary(&self, cursor: &BrowserViewCursor) -> Option<BrowserDisplayId> {
+        self.retained_views()
+            .find(|view| view.status.navigation.next.as_ref() == Some(cursor))
+            .and_then(|view| view.entries.last())
+            .map(|entry| entry.display_id.clone())
+    }
+    pub fn retains_back_anchor(&self, anchor: &BrowserProjectionAnchor) -> bool {
+        self.retained_views()
+            .any(|view| view.status.navigation.anchor.as_ref() == Some(anchor))
+    }
     pub fn new(view: BrowserViewRef, policy: Policy) -> Self {
         Self {
             watermark: DeliveryWatermark {

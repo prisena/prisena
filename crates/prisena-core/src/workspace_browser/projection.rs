@@ -5,6 +5,12 @@ use super::policy::{Policy, after, directory_epoch, failure, limited, next_id};
 use super::wire::*;
 use std::mem::size_of;
 
+#[derive(Clone)]
+struct IdentityWitness {
+    identity: NativeObjectIdentity,
+    evidence: ObservationEvidence,
+}
+
 pub(crate) struct Resident {
     pub native: NativeEntry,
     pub wire: BrowserEntry,
@@ -16,6 +22,8 @@ pub(crate) struct Resident {
     pub uncertain: bool,
     pub seen: Option<PassId>,
     pub removal: Option<BrowserRemovalReason>,
+    identity_witness: Option<IdentityWitness>,
+    known_kind: BrowserEntryKind,
 }
 struct Negative {
     key: ResidentKey,
@@ -28,6 +36,11 @@ pub(crate) enum Applied {
     Updated,
     Ignored,
     Uncertain,
+}
+pub(crate) struct WindowPage {
+    pub entries: Vec<BrowserEntry>,
+    pub previous: Option<BrowserDisplayId>,
+    pub next: Option<BrowserDisplayId>,
 }
 pub(crate) struct Projection {
     pub directory: DirectoryBinding,
@@ -63,6 +76,13 @@ pub(crate) fn row_bytes(row: &Resident) -> usize {
                 .map_or(0, |a| a.0.capacity()),
         )
         .saturating_add(row.wire.etag.as_ref().map_or(0, String::capacity))
+        .saturating_add(row.identity_witness.as_ref().map_or(
+            0,
+            |witness| match &witness.identity {
+                NativeObjectIdentity::ConnectionScoped { value, .. } => value.capacity(),
+                _ => 0,
+            },
+        ))
 }
 impl Projection {
     pub fn new(directory: DirectoryBinding, policy: Policy) -> Self {
@@ -156,10 +176,22 @@ impl Projection {
     }
     pub fn apply(
         &mut self,
+        entry: NativeEntry,
+        evidence: ObservationEvidence,
+        pass: Option<PassId>,
+        now: Tick,
+    ) -> Result<Applied, BrowserFailure> {
+        self.apply_reclaiming(entry, evidence, pass, now, None)
+    }
+    /// A live window only reclaims already browsed rows. Unread rows and the
+    /// current window are not silently replaced by the tail of a later batch.
+    pub fn apply_reclaiming(
+        &mut self,
         mut entry: NativeEntry,
         mut evidence: ObservationEvidence,
         pass: Option<PassId>,
         now: Tick,
+        reclaimable: Option<&[BrowserDisplayId]>,
     ) -> Result<Applied, BrowserFailure> {
         self.expire_negatives(now);
         if evidence.directory_epoch != self.directory.directory_epoch
@@ -233,29 +265,34 @@ impl Projection {
         };
         let mut child = index.and_then(|i| self.rows[i].wire.directory_binding_epoch);
         let changed = index.is_some_and(|i| {
-            let old = &self.rows[i].native;
-            old.kind != entry.kind && old.kind != BrowserEntryKind::Unknown
-                || match (&old.identity, &entry.identity) {
-                    (
-                        Some(a @ NativeObjectIdentity::Local { .. }),
-                        Some(b @ NativeObjectIdentity::Local { .. }),
-                    )
-                    | (
-                        Some(a @ NativeObjectIdentity::Hdfs { .. }),
-                        Some(b @ NativeObjectIdentity::Hdfs { .. }),
-                    ) => a != b,
-                    (
-                        Some(NativeObjectIdentity::ConnectionScoped {
-                            incarnation: a,
-                            value: av,
-                        }),
-                        Some(NativeObjectIdentity::ConnectionScoped {
-                            incarnation: b,
-                            value: bv,
-                        }),
-                    ) => a == b && av != bv,
-                    _ => false,
-                }
+            let old = &self.rows[i];
+            (old.known_kind != entry.kind
+                && old.known_kind != BrowserEntryKind::Unknown
+                && entry.kind != BrowserEntryKind::Unknown)
+                || old.identity_witness.as_ref().is_some_and(|witness| {
+                    witness.evidence.interval.precedes(evidence.interval)
+                        && match (&witness.identity, &entry.identity) {
+                            (
+                                a @ NativeObjectIdentity::Local { .. },
+                                Some(b @ NativeObjectIdentity::Local { .. }),
+                            )
+                            | (
+                                a @ NativeObjectIdentity::Hdfs { .. },
+                                Some(b @ NativeObjectIdentity::Hdfs { .. }),
+                            ) => a != b,
+                            (
+                                NativeObjectIdentity::ConnectionScoped {
+                                    incarnation: a,
+                                    value: av,
+                                },
+                                Some(NativeObjectIdentity::ConnectionScoped {
+                                    incarnation: b,
+                                    value: bv,
+                                }),
+                            ) => a == b && av != bv,
+                            _ => false,
+                        }
+                })
         });
         if changed {
             child = None;
@@ -274,6 +311,24 @@ impl Projection {
             child = None;
         }
         evidence.entry_generation = Some(ObservationGeneration(generation));
+        // Missing optional metadata is not evidence that an earlier identity
+        // ceased to hold. Keep one bounded, ordered witness per resident slot.
+        let identity_witness = entry.identity.as_ref().map_or_else(
+            || index.and_then(|i| self.rows[i].identity_witness.clone()),
+            |identity| {
+                Some(IdentityWitness {
+                    identity: identity.clone(),
+                    evidence: evidence.clone(),
+                })
+            },
+        );
+        let known_kind = if entry.kind == BrowserEntryKind::Unknown {
+            index.map_or(BrowserEntryKind::Unknown, |i| self.rows[i].known_kind)
+        } else {
+            entry.kind
+        };
+        let uncertain = entry.kind == BrowserEntryKind::Unknown
+            || (entry.identity.is_none() && identity_witness.is_some());
         let wire = BrowserEntry {
             display_id: id.clone(),
             projection_anchor: (entry.key.comparator != BrowserComparator::NoGlobalOrder)
@@ -296,9 +351,11 @@ impl Projection {
             explicit_pin: index.is_some_and(|i| self.rows[i].explicit_pin),
             child_pins: index.map_or(0, |i| self.rows[i].child_pins),
             visible: true,
-            uncertain: false,
+            uncertain,
             seen: pass,
             removal: None,
+            identity_witness,
+            known_kind,
         };
         let new_bytes = row_bytes(&row);
         if new_bytes > self.policy.projection.resident.bytes {
@@ -331,7 +388,11 @@ impl Projection {
             while self.rows.len() >= self.policy.projection.resident.count
                 || self.bytes().saturating_add(new_bytes) > self.policy.projection.resident.bytes
             {
-                let Some(index) = self.rows.iter().position(|row| !row.pinned) else {
+                let Some(index) = self.rows.iter().position(|row| {
+                    !row.pinned
+                        && (!row.visible
+                            || reclaimable.is_none_or(|ids| ids.contains(&row.wire.display_id)))
+                }) else {
                     return Err(limited(BrowserLimitReason::ResidentCapacity));
                 };
                 self.rows.remove(index);
@@ -437,6 +498,9 @@ impl Projection {
         query: &BrowserQuery,
         anchor: Option<&BrowserDisplayId>,
     ) -> Vec<BrowserEntry> {
+        self.window_page(rows, query, anchor).entries
+    }
+    fn ordered_rows(&self, query: &BrowserQuery) -> Vec<&Resident> {
         let mut visible: Vec<_> = self
             .rows
             .iter()
@@ -457,24 +521,56 @@ impl Projection {
                     .unwrap_or_else(|| a.native.key.name.bytes().cmp(b.native.key.name.bytes()))
             });
         }
-        if let Some(anchor) = anchor
-            && let Some(start) = visible.iter().position(|r| r.wire.display_id == *anchor)
-        {
-            return visible
+        visible
+    }
+    pub fn window_page(
+        &self,
+        rows: usize,
+        query: &BrowserQuery,
+        start: Option<&BrowserDisplayId>,
+    ) -> WindowPage {
+        let visible = self.ordered_rows(query);
+        let start = start
+            .and_then(|id| visible.iter().position(|r| r.wire.display_id == *id))
+            .unwrap_or(0);
+        WindowPage {
+            previous: (start > 0)
+                .then(|| visible[start.saturating_sub(rows)].wire.display_id.clone()),
+            next: visible
+                .get(start.saturating_add(rows))
+                .map(|r| r.wire.display_id.clone()),
+            entries: visible
                 .into_iter()
                 .skip(start)
                 .take(rows)
                 .map(|r| r.wire.clone())
-                .collect();
+                .collect(),
         }
+    }
+    pub fn after(
+        &self,
+        boundary: &BrowserDisplayId,
+        query: &BrowserQuery,
+    ) -> Option<BrowserDisplayId> {
+        let visible = self.ordered_rows(query);
+        let position = visible
+            .iter()
+            .position(|r| r.wire.display_id == *boundary)?;
+        visible.get(position + 1).map(|r| r.wire.display_id.clone())
+    }
+    pub fn before_window(
+        &self,
+        start: Option<&BrowserDisplayId>,
+        query: &BrowserQuery,
+    ) -> Vec<BrowserDisplayId> {
+        let visible = self.ordered_rows(query);
+        let position = start
+            .and_then(|id| visible.iter().position(|r| r.wire.display_id == *id))
+            .unwrap_or(0);
         visible
             .into_iter()
-            .rev()
-            .take(rows)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|r| r.wire.clone())
+            .take(position)
+            .map(|r| r.wire.display_id.clone())
             .collect()
     }
     pub fn removal(&self, id: &BrowserDisplayId, query: &BrowserQuery) -> BrowserRemovalReason {

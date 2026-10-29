@@ -10,7 +10,11 @@ interfaces are still experimental.
   identities/pins and evidence reconciliation, finite source-specific authority,
   independent owner/document receipts and ACK/reset delivery, shared budget
   scheduling and paid cancellation/quarantine. Add injected-clock/fake-Driver
-  unit coverage and a WP1 core API guide. No application command, dependency,
+  unit coverage and a WP1 core API guide. Preserve prefix paging and backward
+  anchors across native batches, retain identity witnesses through unknown
+  attributes, apply omission-qualified batch evidence, separate transient-error
+  recovery from traversal restart limits, and reclaim destroyed Window control
+  state while its work drains. No application command, dependency,
   frozen wire contract or production policy default changes; native acceptance
   and measured D8 values remain separate.
 

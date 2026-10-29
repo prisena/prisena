@@ -68,11 +68,14 @@ struct Lease<D: NamespaceDriver> {
     continuation: Option<Continuation<D::Continuation>>,
     cursor: Option<BrowserViewCursor>,
     window_anchor: Option<BrowserDisplayId>,
+    cursor_boundary: Option<BrowserDisplayId>,
+    window_after: Option<BrowserDisplayId>,
     children: Vec<Child>,
     parent: Option<(BrowserLeaseId, BrowserDisplayId)>,
     released: bool,
     rebound: bool,
     next_due: Tick,
+    recovery_failures: u32,
     pause: Option<BrowserFailure>,
     _payment: Reservation,
 }
@@ -117,6 +120,7 @@ pub(crate) struct StorageBrowser<D: NamespaceDriver> {
     owners: Vec<Owner>,
     roots: Vec<Root>,
     leases: Vec<Lease<D>>,
+    retired: Vec<Running<D>>,
     pub total_cost: WorkCost,
 }
 impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
@@ -146,6 +150,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             owners: Vec::new(),
             roots: Vec::new(),
             leases: Vec::new(),
+            retired: Vec::new(),
             total_cost: WorkCost::default(),
         })
     }
@@ -166,7 +171,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 return Err(failure(BrowserErrorCode::Cancelled));
             }
             let previous = self.owners[index].native.clone();
-            self.retire_owner(&previous);
+            self.retire_document(&previous);
             self.owners[index].native = owner;
             self.owners[index].live = true;
             self.owners[index].receipts = Receipts::new(self.policy.ipc);
@@ -432,6 +437,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 self.leases[i].query = request.query.clone();
                 self.leases[i].cursor = None;
                 self.leases[i].window_anchor = None;
+                self.leases[i].cursor_boundary = None;
+                self.leases[i].window_after = None;
                 self.leases[i].reconcile.pass = None;
             }
             self.leases[i].interest = request.interest;
@@ -523,6 +530,8 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 continuation: None,
                 cursor: None,
                 window_anchor: None,
+                cursor_boundary: None,
+                window_after: None,
                 children: Vec::new(),
                 parent: match &request.directory {
                     BrowserDirectoryRef::Entry {
@@ -533,6 +542,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 released: false,
                 rebound: false,
                 next_due: self.clock.now(),
+                recovery_failures: 0,
                 pause: None,
                 _payment: payment,
             });
@@ -601,43 +611,55 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         match &request.intent {
             BrowserAdvanceIntent::Next { cursor } => {
-                if self.leases[i].cursor.as_ref() != Some(cursor) {
+                let boundary = self.leases[i]
+                    .delivery
+                    .next_boundary(cursor)
+                    .ok_or(BrowserCommandRefusal::InvalidCursor)?;
+                if !self.leases[i]
+                    .projection
+                    .by_id(&boundary)
+                    .is_some_and(|r| r.visible)
+                {
                     return Err(BrowserCommandRefusal::InvalidCursor);
                 }
-                if self.leases[i].running.is_none() && self.leases[i].pending.is_none() {
-                    self.queue(i, OperationPurpose::Advance, false)
-                        .map_err(refusal)?;
+                if let Some(next) = self.leases[i]
+                    .projection
+                    .after(&boundary, &self.leases[i].query)
+                {
+                    self.leases[i].window_anchor = Some(next);
+                    self.leases[i].window_after = None;
+                } else {
+                    if !self.source_available(i) {
+                        return Err(BrowserCommandRefusal::InvalidCursor);
+                    }
+                    if self.leases[i].running.is_none() && self.leases[i].pending.is_none() {
+                        self.queue(i, OperationPurpose::Advance, false)
+                            .map_err(refusal)?;
+                    }
+                    self.leases[i].window_after = Some(boundary);
                 }
                 self.leases[i].cursor = None;
-                self.leases[i].window_anchor = None;
+                self.leases[i].cursor_boundary = None;
             }
             BrowserAdvanceIntent::AtAnchor { view_epoch, anchor } => {
                 if *view_epoch != request.view.epoch {
                     return Err(BrowserCommandRefusal::StaleViewEpoch);
                 }
-                if !self.leases[i]
+                let target = BrowserDisplayId(anchor.0.clone());
+                let earlier = self.leases[i]
                     .projection
-                    .rows
-                    .iter()
-                    .any(|r| r.wire.projection_anchor.as_ref() == Some(anchor))
+                    .before_window(self.leases[i].window_anchor.as_ref(), &self.leases[i].query);
+                if !self.leases[i].delivery.retains_back_anchor(anchor)
+                    || !earlier.contains(&target)
                 {
                     return Err(BrowserCommandRefusal::AnchorEvicted {
-                        relocation: self.relocation(i),
+                        relocation: BrowserRelocation::RestartTraversal,
                     });
                 }
-                // Retained anchors only. No source token/path is accepted here.
-                let position = self.leases[i]
-                    .projection
-                    .rows
-                    .iter()
-                    .position(|r| r.wire.projection_anchor.as_ref() == Some(anchor))
-                    .ok_or(BrowserCommandRefusal::InvalidCursor)?;
-                self.leases[i].window_anchor = Some(
-                    self.leases[i].projection.rows[position]
-                        .wire
-                        .display_id
-                        .clone(),
-                );
+                self.leases[i].window_anchor = Some(target);
+                self.leases[i].window_after = None;
+                self.leases[i].cursor = None;
+                self.leases[i].cursor_boundary = None;
             }
         }
         self.publish(i).map_err(refusal)?;
@@ -775,14 +797,40 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         }
         Ok(())
     }
-    fn relocation(&self, i: usize) -> BrowserRelocation {
-        match self.leases[i].traits.positioning.value {
-            Some(Positioning::StartAfter) => BrowserRelocation::RestartTraversal,
-            Some(Positioning::RetainedCheckpoint) => BrowserRelocation::RetainedOnly,
-            _ => BrowserRelocation::RestartTraversal,
-        }
+    fn source_available(&self, i: usize) -> bool {
+        let lease = &self.leases[i];
+        lease.continuation.is_some()
+            || (lease.reconcile.pass.is_some()
+                && (lease.pending.is_some() || lease.running.is_some()))
     }
     fn publish(&mut self, i: usize) -> Result<(), BrowserFailure> {
+        let source_available = self.source_available(i);
+        let lease = &mut self.leases[i];
+        if let Some(boundary) = &lease.window_after {
+            if let Some(next) = lease.projection.after(boundary, &lease.query) {
+                lease.window_anchor = Some(next);
+                lease.window_after = None;
+            } else if !source_available {
+                lease.window_after = None;
+            }
+        }
+        let page =
+            lease
+                .projection
+                .window_page(lease.rows, &lease.query, lease.window_anchor.as_ref());
+        lease.window_anchor = page.entries.first().map(|entry| entry.display_id.clone());
+        let boundary = page.entries.last().map(|entry| entry.display_id.clone());
+        let next_available = !lease.rebound
+            && lease.window_after.is_none()
+            && boundary.is_some()
+            && (page.next.is_some() || source_available);
+        if !next_available {
+            lease.cursor = None;
+            lease.cursor_boundary = None;
+        } else if lease.cursor.is_none() || lease.cursor_boundary != boundary {
+            lease.cursor = Some(BrowserViewCursor(format!("cursor-{}", next_id()?)));
+            lease.cursor_boundary = boundary;
+        }
         let lease = &self.leases[i];
         let root = self
             .roots
@@ -813,7 +861,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             },
             navigation: BrowserNavigation {
                 mode: BrowserProjectionMode::ResidentWindow,
-                relocation: self.relocation(i),
+                relocation: if lease.rebound {
+                    BrowserRelocation::Unavailable
+                } else {
+                    BrowserRelocation::RetainedOnly
+                },
                 comparator: lease
                     .traits
                     .comparator
@@ -822,15 +874,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 capability_epoch: lease.traits.epoch.0,
                 qualification: lease.traits.enumeration.qualification.clone(),
                 next: lease.cursor.clone(),
-                anchor: None,
+                anchor: page
+                    .previous
+                    .filter(|_| !lease.rebound)
+                    .map(|id| BrowserProjectionAnchor(id.0)),
             },
         };
         let lease = &mut self.leases[i];
-        let rows =
-            lease
-                .projection
-                .window_at(lease.rows, &lease.query, lease.window_anchor.as_ref());
-        lease.delivery.publish(rows, status, |id| {
+        lease.delivery.publish(page.entries, status, |id| {
             lease.projection.removal(id, &lease.query)
         })
     }
@@ -912,14 +963,49 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
         self.stop_work(i, reason);
         self.leases[i].released = true;
     }
-    pub fn retire_owner(&mut self, owner: &NativeOwner) {
+    /// Document replacement fences the old epoch but preserves the live
+    /// Window's Root activation and its slot for a newer document epoch.
+    pub fn retire_document(&mut self, owner: &NativeOwner) {
         if let Some(record) = self.owners.iter_mut().find(|o| o.native == *owner) {
             record.live = false;
+            record.receipts = Receipts::new(self.policy.ipc);
         }
         for i in 0..self.leases.len() {
             if self.leases[i].owner == *owner {
                 self.release_at(i, StopReason::OwnerReleased);
             }
+        }
+        let mut i = 0;
+        while i < self.leases.len() {
+            if self.leases[i].owner == *owner {
+                let mut lease = self.leases.remove(i);
+                if let Some(running) = lease.running.take() {
+                    self.retired.push(running);
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    /// Native Window destruction, unlike a document reload, returns its Root
+    /// and control reservations immediately. Native Window IDs are not reused.
+    pub fn destroy_window(&mut self, window: OwnerId) {
+        if let Some(owner) = self
+            .owners
+            .iter()
+            .find(|o| o.native.window == window)
+            .map(|o| o.native.clone())
+        {
+            self.retire_document(&owner);
+        }
+        self.owners.retain(|o| o.native.window != window);
+        self.roots.retain(|r| r.registration.window != window);
+    }
+    /// Compatibility entry point for destroying the current native owner.
+    /// A delayed retirement of an old document cannot destroy its replacement.
+    pub fn retire_owner(&mut self, owner: &NativeOwner) {
+        if self.owners.iter().any(|o| o.native == *owner) {
+            self.destroy_window(owner.window);
         }
     }
     pub fn rebind_root(
@@ -993,10 +1079,72 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             }
         }
     }
+    fn schedule_next(&mut self, i: usize) {
+        let lease = &mut self.leases[i];
+        let delay = if let Some(error) = &lease.pause {
+            lease.recovery_failures = lease.recovery_failures.saturating_add(1);
+            self.policy
+                .recovery_interval(error, lease.recovery_failures, lease.interest)
+        } else {
+            lease.recovery_failures = 0;
+            self.policy.calibration_interval(lease.interest)
+        };
+        lease.next_due = after(self.clock.now(), delay);
+    }
+    fn poll_retired(&mut self) {
+        let mut i = 0;
+        while i < self.retired.len() {
+            let running = &mut self.retired[i];
+            running.tick(self.clock.now(), &self.authority);
+            if let Ok(message) = running.messages.try_recv() {
+                match message {
+                    Message::Ready {
+                        deadline,
+                        cleanup_deadline,
+                    } => {
+                        running.deadline = deadline;
+                        running.cleanup_deadline = cleanup_deadline;
+                    }
+                    Message::Step { resume, .. } => {
+                        let _ = resume.send(());
+                    }
+                    Message::PreparationFailed(error) => {
+                        add_cost(&mut self.total_cost, error.cost);
+                        if let Some(retained) = error.retained {
+                            self.reaper.retain(running.payment.clone(), retained);
+                        }
+                        running.terminal_received = true;
+                    }
+                    Message::Finished(result) => {
+                        running.payment.observe_live(result.settlement.facts.live);
+                        add_cost(&mut self.total_cost, result.settlement.facts.cost);
+                        if let Some(retained) = result.settlement.remaining {
+                            self.reaper.retain(running.payment.clone(), retained);
+                        }
+                        // No observation can receive a continuation after retirement.
+                        drop(result.continuation);
+                        running.terminal_received = true;
+                    }
+                }
+            }
+            if running.terminal_received && running.join.is_finished() {
+                if self.authority.cost(running.id).is_none()
+                    || self.authority.retire(running.id).is_ok()
+                {
+                    self.retired.remove(i);
+                    continue;
+                }
+                running.payment.quarantine();
+                running.state = OperationState::Quarantined;
+            }
+            i += 1;
+        }
+    }
     /// Nonblocking pump: bounded handoffs, clock/deadline checks, retirement,
     /// then eligible launches. Call after a fake await-point or clock advance.
     pub fn poll(&mut self) -> Result<(), BrowserFailure> {
         self.reaper.collect();
+        self.poll_retired();
         for i in 0..self.leases.len() {
             if let Some(mut running) = self.leases[i].running.take() {
                 running.tick(self.clock.now(), &self.authority);
@@ -1049,14 +1197,21 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 running.stop(StopReason::Capacity, &self.authority);
                             }
                             if stopped && running.purpose != OperationPurpose::Probe {
-                                let reason = match running.reason() {
-                                    Some(StopReason::Deadline) => BrowserLimitReason::Deadline,
-                                    Some(StopReason::Capacity) => BrowserLimitReason::Entries,
-                                    _ => BrowserLimitReason::Cancelled,
-                                };
-                                self.leases[i]
-                                    .reconcile
-                                    .partial(reason, false, self.clock.now());
+                                let reason = self.leases[i]
+                                    .pause
+                                    .as_ref()
+                                    .and_then(|e| e.limiting_axis)
+                                    .unwrap_or(match running.reason() {
+                                        Some(StopReason::Deadline) => BrowserLimitReason::Deadline,
+                                        Some(StopReason::Capacity) => BrowserLimitReason::Entries,
+                                        _ => BrowserLimitReason::Cancelled,
+                                    });
+                                let restart_required = self.leases[i].reconcile.pass.is_none();
+                                self.leases[i].reconcile.partial(
+                                    reason,
+                                    restart_required,
+                                    self.clock.now(),
+                                );
                             }
                             if terminal && running.state == OperationState::Running {
                                 running.state = OperationState::Completing;
@@ -1080,8 +1235,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 );
                             }
                             self.leases[i].pause = Some(error.failure);
-                            self.leases[i].next_due =
-                                after(self.clock.now(), self.policy.calibration.backoff_max);
+                            self.schedule_next(i);
                             running.terminal_received = true;
                         }
                         Message::Finished(mut result) => {
@@ -1102,6 +1256,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                 && !self.leases[i].released
                                 && !self.leases[i].rebound
                                 && resumable
+                                && self.leases[i].reconcile.pass.is_some()
                                 && matches!(
                                     running.reason(),
                                     None | Some(StopReason::Capacity | StopReason::Deadline)
@@ -1130,29 +1285,11 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                                     _payment: running.payment.clone(),
                                 });
                             }
-                            if self.leases[i].continuation.is_some() {
-                                self.leases[i].cursor =
-                                    Some(BrowserViewCursor(format!("cursor-{}", next_id()?)));
-                            } else if restart {
-                                self.leases[i].cursor = None;
-                            }
                             if let Some(retained) = result.settlement.remaining {
                                 self.reaper.retain(running.payment.clone(), retained);
                             }
                             running.terminal_received = true;
-                            self.leases[i].next_due = after(
-                                self.clock.now(),
-                                match self.leases[i].interest {
-                                    BrowserInterest::ForegroundDirect
-                                    | BrowserInterest::VisibleDirectory => {
-                                        self.policy.calibration.visible_interval
-                                    }
-                                    BrowserInterest::ExpandedDirectory => {
-                                        self.policy.calibration.expanded_interval
-                                    }
-                                    _ => self.policy.calibration.background_interval,
-                                },
-                            );
+                            self.schedule_next(i);
                         }
                     }
                 }
@@ -1230,8 +1367,7 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     limited,
                 ) {
                     self.leases[i].pause = Some(error);
-                    self.leases[i].next_due =
-                        after(self.clock.now(), self.policy.calibration.backoff_max);
+                    self.schedule_next(i);
                 }
             }
         }
@@ -1415,15 +1551,23 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                     lease.rebound = true;
                     return Err(failure(BrowserErrorCode::ContinuationInvalid));
                 }
+                let basis =
+                    lease
+                        .reconcile
+                        .batch_basis(&batch.basis, &batch.scope, batch.omissions)?;
                 let count = batch.entries.len();
                 let pass_id = pass.id;
+                let reclaimable = lease
+                    .projection
+                    .before_window(lease.window_anchor.as_ref(), &lease.query);
                 for entry in batch.entries {
                     let key = entry.key.clone();
-                    let applied = lease.projection.apply(
+                    let applied = lease.projection.apply_reclaiming(
                         entry,
                         batch.evidence.clone(),
                         Some(pass_id),
                         self.clock.now(),
+                        Some(&reclaimable),
                     )?;
                     if applied == Applied::Uncertain {
                         lease.reconcile.probe_uncertain(
@@ -1437,13 +1581,20 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 lease
                     .reconcile
                     .batch(&batch.evidence, &batch.scope, count, batch.omissions);
+                lease.reconcile.range_evidence(
+                    &basis,
+                    &batch.evidence,
+                    &batch.scope,
+                    &mut lease.projection,
+                    &lease.traits,
+                    self.clock.now(),
+                )?;
                 lease.children.retain(|child| {
                     lease.projection.by_id(&child.display).is_some_and(|row| {
                         row.wire.directory_binding_epoch
                             == Some(child.directory.directory_epoch.get())
                     })
                 });
-                lease.cursor = Some(BrowserViewCursor(format!("cursor-{}", next_id()?)));
             }
             DriverStep::Probe(result) => {
                 if result.probe.directory != lease.projection.directory {
@@ -1478,13 +1629,16 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
                 lease
                     .reconcile
                     .end(end, &mut lease.projection, &lease.traits, self.clock.now())?;
-                lease.cursor = None;
             }
             DriverStep::Failed(error) => {
                 lease.reconcile.partial(
-                    error
-                        .limiting_axis
-                        .unwrap_or(BrowserLimitReason::SourceFailure),
+                    match error.code {
+                        BrowserErrorCode::OperationExpired => BrowserLimitReason::Deadline,
+                        BrowserErrorCode::Limit => error
+                            .limiting_axis
+                            .unwrap_or(BrowserLimitReason::ResourceCapacity),
+                        _ => BrowserLimitReason::SourceFailure,
+                    },
                     true,
                     self.clock.now(),
                 );
@@ -1506,8 +1660,14 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
             pinned: self.leases.iter().map(|l| l.projection.counts().1).sum(),
             negative: self.leases.iter().map(|l| l.projection.counts().2).sum(),
             receipts: self.owners.iter().map(|o| o.receipts.len()).sum(),
-            running: self.leases.iter().filter(|l| l.running.is_some()).count(),
+            running: self.leases.iter().filter(|l| l.running.is_some()).count()
+                + self.retired.len(),
             quarantined: self.reaper.len()
+                + self
+                    .retired
+                    .iter()
+                    .filter(|r| r.state == OperationState::Quarantined)
+                    .count()
                 + self
                     .leases
                     .iter()
@@ -1536,6 +1696,9 @@ impl<D: NamespaceDriver + 'static> StorageBrowser<D> {
 }
 impl<D: NamespaceDriver> Drop for StorageBrowser<D> {
     fn drop(&mut self) {
+        for running in &mut self.retired {
+            running.stop(StopReason::OwnerReleased, &self.authority);
+        }
         for lease in &mut self.leases {
             if let Some(pending) = lease.pending.take() {
                 self.scheduler.cancel(pending.request.id);

@@ -106,7 +106,10 @@ impl Reconcile {
         entries: usize,
         omissions: OmissionCounts,
     ) {
-        self.saw_truncation |= omissions.known_truncated;
+        self.saw_truncation |= omissions.known_truncated
+            || omissions.unrepresentable > 0
+            || omissions.client_skipped > 0
+            || omissions.server_skipped.is_some_and(|count| count > 0);
         self.pass_progress = self.pass_progress.saturating_add(entries as u64);
         self.coverage.observed_entries = self.pass_progress;
         self.coverage.unrepresentable_entries = self
@@ -141,6 +144,29 @@ impl Reconcile {
             });
         }
     }
+    pub fn batch_basis(
+        &self,
+        basis: &CompletenessBasis,
+        scope: &NativeScope,
+        omissions: OmissionCounts,
+    ) -> Result<CompletenessBasis, BrowserFailure> {
+        if let CompletenessBasis::Qualified {
+            profile,
+            scope: qualified,
+        } = basis
+            && (profile.is_empty()
+                || profile.len()
+                    > self
+                        .policy
+                        .locators
+                        .metadata_bytes
+                        .min(MAX_BROWSER_TEXT_BYTES)
+                || qualified != scope)
+        {
+            return Err(failure(BrowserErrorCode::Protocol));
+        }
+        Ok(basis.clone().after_end(omissions))
+    }
     pub fn range_evidence(
         &mut self,
         basis: &CompletenessBasis,
@@ -169,15 +195,13 @@ impl Reconcile {
         {
             return Err(failure(BrowserErrorCode::Protocol));
         }
-        if self.saw_truncation
-            || !matches!(
-                traits.consistency.value,
-                Some(
-                    PageConsistency::NamespaceConsistentRange
-                        | PageConsistency::SnapshotWithinDeclaredScope
-                )
+        if !matches!(
+            traits.consistency.value,
+            Some(
+                PageConsistency::NamespaceConsistentRange
+                    | PageConsistency::SnapshotWithinDeclaredScope
             )
-            || traits.consistency.qualification.application != BrowserQualificationState::Supported
+        ) || traits.consistency.qualification.application != BrowserQualificationState::Supported
         {
             return Ok(());
         }
@@ -362,7 +386,25 @@ impl Reconcile {
         }
     }
     pub fn finished_slice(&mut self, cost: WorkCost, restart_required: bool) {
-        if !restart_required {
+        // This budget detects repeatedly exhausting a finite traversal at the
+        // same prefix. Permission/network/authentication failures are handled
+        // by recovery scheduling, not evidence that the tail is unreachable.
+        if !restart_required
+            || !matches!(
+                self.coverage.traversal,
+                BrowserTraversal::Partial {
+                    reason: BrowserLimitReason::Deadline
+                        | BrowserLimitReason::Entries
+                        | BrowserLimitReason::Bytes
+                        | BrowserLimitReason::Requests
+                        | BrowserLimitReason::ResidentCapacity
+                        | BrowserLimitReason::Backpressure
+                        | BrowserLimitReason::ContinuationLost
+                        | BrowserLimitReason::ResourceCapacity,
+                    ..
+                }
+            )
+        {
             return;
         }
         super::authority::add_cost(&mut self.restart_cost, cost);

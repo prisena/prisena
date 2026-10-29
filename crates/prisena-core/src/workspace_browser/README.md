@@ -23,21 +23,31 @@ use them without making the native contract public outside prisena-core.
    command enum small. Sequence all command kinds through the same owner
    ledger. Save `Observed.view`; a query change or reset can return a new epoch.
    Repeat a command to test replay; reuse its sequence with a different payload
-   to test conflict. Retire a document by installing a newer native epoch.
+   to test conflict. Replace a document by installing a newer native epoch;
+   `retire_document` can fence its old epoch before replacement. These preserve
+   the Window's Root activation. `destroy_window` removes its control/Root
+   state and reservations; `retire_owner` is the current-owner compatibility
+   entry point for destruction, and ignores a stale document's retirement.
+   Native must not reuse a destroyed Window identity. Unjoined work moves to
+   an independent bounded retirement collection and is still pumped/paid.
 4. Inside a Tokio test runtime, call `poll()`, yield the executor, release a
    chosen fake await point, advance the injected clock, then call `poll()`
    again. `poll` never waits for I/O. It launches owned prepare/next/finish
    tasks, processes bounded handoffs and collects actually released resources.
    Never abort these tasks or drop an unfinished Driver future in the harness.
-   `release`, `retire_owner`, `remove_root`, `rebind_root`, and `revoke` signal
+   `release`, document/window retirement, `remove_root`, `rebind_root`, and `revoke` signal
    the already-created StopHandle; still pump until actual settlement. A
    blocked preparation is also stopped at its reservation deadline.
 5. Pull events with `next_event(&owner, &view)` only when the test consumer can
    accept them. This is the native send boundary. ACK only an applied atomic
    Snapshot/End/Patch/Status boundary. Begin/Chunk are not ACK boundaries, even
-   after End has been sent. `ResetRequired` latches once; echo its reset ID in
-   Reset. An incomplete snapshot is aborted before a reset control message.
-   UI reset keeps the same valid EnumerationPass and pending `next` future.
+   after End has been sent. No ACK is required before the first snapshot;
+   a Status with no committed view must not gate that snapshot. Reset latches
+   once; echo its ID when available, but an ID-less SnapshotAborted/SequenceGap
+   reset also satisfies the latch. An aborted snapshot is not retried in its
+   old epoch. `lastAppliedSequence` is diagnostic, not an ACK or patch base.
+   Every reset/query-update epoch starts with Complete/Begin. UI reset keeps
+   the same valid EnumerationPass and pending `next` future.
 6. Read `view()` for the resident evidence, coverage, Pass and independent
    native/source/delivery watermarks; read `stats()` and `scheduler.usage()`
    for bounded retention and live payment. `total_cost` includes failed
@@ -64,16 +74,30 @@ facts once. Work is charged even if publication is refused.
 Implicit child interests and explicit focus/selection share the pin cap. Larger
 metadata rechecks pinned bytes without evicting focus. Names are copied into
 bounded allocations because the frozen RawName API exposes length, not backing
-capacity. Negatives have count/byte/TTL bounds; retirement raises a constant
+capacity. Each row separately retains its last known kind and one identity
+witness with evidence: Unknown/None updates current attributes without erasing
+that witness or proving directory replacement. A later conflicting witness
+rebinds the child and retires descendants. Negatives have count/byte/TTL bounds; retirement raises a constant
 conservative interval floor, so old positive replies cannot resurrect evicted
 negative history. Overlapping observations stay uncertain.
 
-`reconcile.rs` freezes only the resident baseline. Known omissions, failure and
-partial results cannot produce missing candidates. Qualified range evidence
-and completed server-reported projection withdrawals retain different reasons;
-neither means physical deletion. Exact-name probes are bounded across the queue
+`reconcile.rs` freezes only the resident baseline. Every committed batch has
+its basis/scope validated and qualification downgraded by disclosed omissions
+before applying range evidence. Truncation/omission knowledge is latched for the
+Pass; a later End cannot erase it. Qualified ranges can reconcile independently
+of a later traversal failure. Completed server-reported projection withdrawals
+retain their weaker reason; neither means physical deletion. Exact-name probes are bounded across the queue
 and each operation. Hints coarsen to bounded directory invalidation before
 copying any arbitrary name-list scope. No watcher barrier implies caught-up.
+
+The window starts at the first retained row and holds its position while the
+Driver scans. Next first pages retained rows, then advances an admitted source
+continuation if needed. `navigation.anchor` names an earlier retained window;
+AtAnchor only moves backward, never to an arbitrary entry anchor. Unordered
+sources also support this bounded retained-row navigation. Sent/ACK/target
+window records retain cursor boundaries while a newer target grows, without a
+history map. Current and unread rows are not silently replaced by a scan tail:
+capacity refusal preserves the retained prefix and reports partial coverage.
 
 `delivery.rs` keeps one outstanding view transaction, an ACK baseline and one
 latest target. It recomputes removals from the actual ACK baseline after late
@@ -96,7 +120,11 @@ quarantine blocks that Connection/endpoint before the process backstop.
 CoverageLimited is not cleared by ordinary timers or network recovery. A
 completed traversal, verified narrowing, or explicit native scope/capability
 requalification is required. Requalification attempts and repeated fixed-prefix
-restarts remain bounded by policy. Source-specific HDFS ceilings clamp the
+restarts remain bounded by policy. Permission and transient network failures
+never consume this fixed-prefix restart budget. Both preparation and running
+failures schedule recovery by error category: permission uses
+`permission_recheck_interval`, network/throttle errors use capped exponential
+backoff, and successful recovery resets the backoff. Source-specific HDFS ceilings clamp the
 policy Slice; these are not additional HDFS credits or RPC admission.
 
 ## Native integration seams and evidence limits
@@ -106,6 +134,28 @@ retained raw child using the source's native descriptor/locator rules, then
 call `bind_child` with the exact owner/Root/mount/child epoch. The core never
 concatenates a display path. Parent replacement stops bounded existing
 descendant interests, including already-running child operations.
+
+WP7 must deliver the command receipt before the lease's first Channel event,
+use one port per document epoch, resolve native refusals as receipts, and derive
+ForegroundDirect only from native browsing gestures rather than trusting a
+WebView interest as authority. Global directory/lease limits also cap each
+owner's live leases if a receipt is lost. Chunk ordinals are 0..chunks-1;
+`totalEncodedBytes` is the sum of compact serde_json Chunk event bytes. WP7's
+Channel serialization must preserve that exact envelope/encoding. These native
+transport obligations are not application acceptance supplied by this core.
+
+The coordinator's CRs remain separate from these fixes: CR-1 adds a bounded,
+pure child-locator seam; CR-2 carries the parent's expected identity in the
+native binding for every operation; CR-3 separates a physical stream request's
+single ticket from non-consuming intermediate delivery fences; CR-4 makes the
+core settle after projection with retained ownership. The core's saved identity
+witness does not implement CR-2's Driver revalidation. RawName capacity, probe
+result ownership, failure/settlement omissions, interest/clock/backpressure
+semantics, user-facing failure reasons and CapabilityEpoch allocation also
+remain contract-owner work. Until omissions' wire/source convention is frozen,
+this core treats per-batch counts as increments and preserves any known omission
+for the Pass. Generated TS constants and the Channel ordering/port work belong
+to the CR/WP6/WP7 owners; none of the frozen files is changed here.
 
 D8 values, WP1's full five-driver property matrix, native Driver qualification,
 watcher startup/flush integration, frontend acceptance and performance measures
