@@ -732,6 +732,51 @@ fn bar_count(count: Option<u64>) -> Value {
             Value::count,
         )
 }
+/// The Data files listing's picture: each active file's declared bytes, in
+/// the listing's order, each opening its page; a long listing's runs.
+fn file_sizes(i: &Inspection) -> Block {
+    const TITLE: &str = "Declared bytes per data file";
+    let files = i
+        .files
+        .active_indices
+        .iter()
+        .filter_map(|&ordinal| Some((ordinal, i.entries.get(ordinal)?)))
+        .collect::<Vec<_>>();
+    if files.is_empty() {
+        return facts(
+            TITLE,
+            vec![key(
+                "Data files",
+                Value::absent("The Snapshot has no active data files"),
+            )],
+            false,
+            BlockProvenance::DecoderNative,
+        );
+    }
+    let layout = if files.len() <= 16 {
+        KeyValuesLayout::Bars
+    } else {
+        KeyValuesLayout::Series
+    };
+    let declared = |entry: &ManifestEntry| u64::try_from(entry.file.file_size).unwrap_or(0);
+    let rows = bars(
+        &files,
+        |n, (ordinal, entry)| {
+            let mut detail = request(Section::Files);
+            detail.item = Some(*ordinal as u32);
+            KeyValueRow::new(format!("File #{n}"), declared_bytes(entry.file.file_size))
+                .with_icon(DATA_FILE)
+                .with_link(LinkTarget::deferred(descriptor(i, &detail)))
+        },
+        |(_, entry)| declared(entry),
+        |first, last, mean| {
+            KeyValueRow::new(format!("Files #{first}–#{last}"), bytes(mean))
+                .with_icon(DATA_FILE)
+                .with_detail_parts(mean_of(last - first + 1, "files"))
+        },
+    );
+    picture(TITLE, DATA_FILE, layout, rows)
+}
 /// The landing page's picture: the active data files at each LSM level, each
 /// captioned with the bytes they declare and opening the data files.
 fn level_files(i: &Inspection) -> Block {
@@ -1171,6 +1216,277 @@ pub(super) fn outline(
     Ok((nodes, more))
 }
 
+/// Gives a deeper page Parquet's layer grammar (D26, ADR-0177, ADR-0158): its
+/// figures first when it states none, and its declarations that offer no
+/// way on in the Properties Tool. A window of captured bytes or decoded text
+/// already opens with its own figures.
+fn compose(i: &Inspection, request: &PageRequest, page: &mut Page) {
+    let stated = page.blocks.iter().any(|block| {
+        matches!(
+            block,
+            Block::KeyValues {
+                layout: Some(KeyValuesLayout::Metrics),
+                ..
+            }
+        )
+    });
+    if !stated && let Some(figures) = figures(i, request) {
+        page.blocks.insert(0, figures);
+    }
+    for block in &mut page.blocks {
+        if let Block::KeyValues {
+            layout: None,
+            tool: tool @ None,
+            rows,
+            ..
+        } = block
+            && !rows
+                .iter()
+                .any(|row| matches!(row.value, Value::Link { .. }))
+        {
+            *tool = Some(BlockTool::Properties);
+        }
+    }
+}
+
+/// One figure: its reading, its mark and the caption saying what it counts.
+fn figure(label: &str, value: Value, icon: &str, detail: &str) -> KeyValueRow {
+    key(label, value).with_icon(icon).with_detail(detail)
+}
+
+/// A deeper page's figures, by what it lists or states; none for a window of
+/// captured bytes or decoded text, which states its own.
+fn figures(i: &Inspection, request: &PageRequest) -> Option<Block> {
+    let count = |n: usize| Value::count(n as u64);
+    let (title, rows) = match (
+        request.section,
+        request.member,
+        request.item,
+        request.field.as_deref(),
+    ) {
+        (Section::Snapshot, None, None, None) => (
+            "Snapshot",
+            vec![
+                figure(
+                    "Snapshot",
+                    i.snapshot.as_ref().map_or_else(
+                        || Value::absent("No Snapshot was present at capture"),
+                        |snapshot| exact(snapshot.id),
+                    ),
+                    COMMIT,
+                    "Selected at capture",
+                ),
+                figure(
+                    "Data files",
+                    count(i.files.active_indices.len()),
+                    DATA_FILE,
+                    "Active in the Snapshot",
+                ),
+                figure(
+                    "Schema",
+                    exact(i.schema().id),
+                    SCHEMA,
+                    "Selected by the Snapshot",
+                ),
+            ],
+        ),
+        (Section::Schema, None, None, None) => (
+            "Schemas",
+            vec![
+                figure(
+                    "Captured schemas",
+                    count(i.schemas.len()),
+                    SCHEMA,
+                    "Read by this Open",
+                ),
+                figure(
+                    "Selected schema",
+                    exact(i.schema().id),
+                    SCHEMA,
+                    "Read by the Snapshot",
+                ),
+            ],
+        ),
+        (Section::Schema, Some(member), Some(item), None) => {
+            let schema = &i
+                .schemas
+                .iter()
+                .find(|captured| captured.member == member as usize)?
+                .schema;
+            let field = schema.fields.get(item as usize)?;
+            (
+                "Field",
+                vec![
+                    figure(
+                        "Field ID",
+                        exact(i64::from(field.id)),
+                        SCHEMA,
+                        "Declared by the schema",
+                    ),
+                    figure(
+                        "Position",
+                        count(item as usize),
+                        SCHEMA,
+                        "Among the top-level fields",
+                    ),
+                ],
+            )
+        }
+        (Section::Schema, Some(member), None, Some("options")) => {
+            let schema = &i
+                .schemas
+                .iter()
+                .find(|captured| captured.member == member as usize)?
+                .schema;
+            (
+                "Options",
+                vec![figure(
+                    "Options",
+                    count(schema.options.len()),
+                    SCHEMA,
+                    "Declared by the schema",
+                )],
+            )
+        }
+        (Section::Manifests, None, None, None) => (
+            "Manifests",
+            vec![
+                figure(
+                    "Manifest lists",
+                    count(i.lists.len()),
+                    MANIFEST,
+                    "Read for the Snapshot",
+                ),
+                figure(
+                    "Listed manifests",
+                    count(i.lists.iter().map(|list| list.entries.len()).sum()),
+                    MANIFEST,
+                    "Declared by the lists",
+                ),
+                figure(
+                    "Captured manifests",
+                    count(i.manifests.len()),
+                    MANIFEST,
+                    "Read by this Open",
+                ),
+            ],
+        ),
+        (Section::Manifests, Some(member), Some(item), None) => {
+            if let Some(list) = i.lists.iter().find(|list| list.member == member as usize) {
+                let entry = list.entries.get(item as usize)?;
+                (
+                    "Manifest list record",
+                    vec![
+                        figure(
+                            "Declared manifest bytes",
+                            declared_bytes(entry.file_size),
+                            MANIFEST,
+                            "Of the manifest it lists",
+                        ),
+                        figure(
+                            "Added files",
+                            exact(entry.num_added_files),
+                            DATA_FILE,
+                            "Declared by the record",
+                        ),
+                        figure(
+                            "Deleted files",
+                            exact(entry.num_deleted_files),
+                            DATA_FILE,
+                            "Declared by the record",
+                        ),
+                    ],
+                )
+            } else {
+                let capture = i
+                    .manifests
+                    .iter()
+                    .find(|capture| capture.member == member as usize)?;
+                file_figures(i.entries.get(capture.entries.start + item as usize)?)
+            }
+        }
+        (Section::Files, None, Some(item), None) => file_figures(i.entries.get(item as usize)?),
+        (Section::Index, None, None, None) => (
+            "Index manifests",
+            vec![
+                figure(
+                    "Index manifests",
+                    count(i.indexes.len()),
+                    MANIFEST,
+                    "Read for the Snapshot",
+                ),
+                figure(
+                    "Index entries",
+                    count(i.indexes.iter().map(|index| index.entries.len()).sum()),
+                    MANIFEST,
+                    "Declared by them",
+                ),
+            ],
+        ),
+        (Section::Raw, None, None, None) => (
+            "Captured metadata",
+            vec![
+                figure(
+                    "Captured members",
+                    count(i.members.len()),
+                    BYTES,
+                    "Read by this Open",
+                ),
+                figure(
+                    "Original metadata bytes",
+                    bytes(
+                        i.members
+                            .iter()
+                            .map(|member| member.bytes.len() as u64)
+                            .sum(),
+                    ),
+                    BYTES,
+                    "As captured",
+                ),
+            ],
+        ),
+        _ => return None,
+    };
+    Some(facts(title, rows, true, BlockProvenance::DecoderNative))
+}
+
+/// A data file's figures, as its manifest entry declares them.
+fn file_figures(entry: &ManifestEntry) -> (&'static str, Vec<KeyValueRow>) {
+    (
+        "Data file",
+        vec![
+            figure(
+                "Declared file bytes",
+                declared_bytes(entry.file.file_size),
+                DATA_FILE,
+                "Declared by its entry",
+            ),
+            figure(
+                "Declared rows",
+                if entry.file.row_count < 0 {
+                    Value::absent("not declared")
+                } else {
+                    exact(entry.file.row_count)
+                },
+                DATA_FILE,
+                "Before any deletion or merge",
+            ),
+            figure(
+                "Level",
+                exact(i64::from(entry.file.level)),
+                DATA_FILE,
+                "Of the LSM tree",
+            ),
+            figure(
+                "Bucket",
+                exact(i64::from(entry.bucket)),
+                DATA_FILE,
+                "Declared by its entry",
+            ),
+        ],
+    )
+}
+
 /// `footer` gives a held data file's link to its Parquet footer pages, by its
 /// manifest entry ordinal, or `None` when the entry is not a held data file.
 /// `file_rows` says whether each held file's page offers its own rows: an
@@ -1205,6 +1521,10 @@ pub(super) fn project(
         Section::Index => index_page(i, request),
         Section::Raw => raw_page(i, request),
     }?;
+    // A deeper page reads as Parquet's layer pages do (D26).
+    if request.section != Section::Overview {
+        compose(i, request, &mut result);
+    }
     // A page's cards draw its level's mark, not the placeholder (D22).
     if request.section != Section::Overview {
         let icon = level_icon(i, request);
@@ -2000,6 +2320,8 @@ fn files_page(
                 true,
                 BlockProvenance::DecoderNative,
             ),
+            // The files it lists, by the bytes each declares (D26).
+            file_sizes(i),
             table(
                 i,
                 "Active data-file declarations",

@@ -1233,3 +1233,110 @@ fn the_landing_states_the_declared_table_in_the_properties_tool() {
         Block::KeyValues { title: Some(title), icon: Some(icon), .. }
             if title == "Declared table" && icon == TARGET)));
 }
+
+#[test]
+fn deeper_pages_open_with_figures_then_at_most_one_picture_then_details() {
+    // Every deeper page reads as Parquet's layer pages do: a few figures, a
+    // picture where it lists sized parts, then its details. Its declarations
+    // without a way on are the Properties Tool's (D26).
+    let i = inspection();
+    let mut requests = vec![
+        request(Section::Snapshot),
+        request(Section::Schema),
+        request(Section::Manifests),
+        request(Section::Files),
+        request(Section::Index),
+        request(Section::Raw),
+    ];
+    let mut schema = request(Section::Schema);
+    schema.member = Some(i.schemas[0].member as u32);
+    requests.push(schema.clone());
+    let mut field = schema.clone();
+    field.item = Some(0);
+    requests.push(field);
+    let mut options = schema;
+    options.field = Some("options".into());
+    requests.push(options);
+    let mut file = request(Section::Files);
+    file.item = Some(i.files.active_indices[0] as u32);
+    requests.push(file);
+    let mut record = request(Section::Manifests);
+    record.member = Some(i.lists[0].member as u32);
+    record.item = Some(0);
+    requests.push(record);
+    let mut body = request(Section::Manifests);
+    body.member = Some(i.manifests[0].member as u32);
+    body.item = Some(0);
+    requests.push(body);
+    for request in requests {
+        let page = checked(&i, request);
+        assert!(
+            matches!(
+                page.blocks.first(),
+                Some(Block::KeyValues {
+                    layout: Some(KeyValuesLayout::Metrics),
+                    rows,
+                    ..
+                }) if !rows.is_empty() && rows.iter().all(|row| row.detail.is_some())
+            ),
+            "{} opens with its figures",
+            page.id
+        );
+        let pictures = page
+            .blocks
+            .iter()
+            .filter(|block| {
+                matches!(
+                    block,
+                    Block::KeyValues {
+                        layout: Some(KeyValuesLayout::Bars | KeyValuesLayout::Series),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert!(pictures <= 1, "{}", page.id);
+        for block in &page.blocks {
+            if let Block::KeyValues {
+                layout: None,
+                tool: None,
+                rows,
+                title,
+                ..
+            } = block
+            {
+                assert!(
+                    rows.iter()
+                        .any(|row| matches!(row.value, Value::Link { .. })),
+                    "{} draws {title:?} on the page without a way on",
+                    page.id
+                );
+            }
+        }
+    }
+    // The Data files listing draws the bytes each file declares.
+    assert!(
+        checked(&i, request(Section::Files))
+            .blocks
+            .iter()
+            .any(|block| matches!(block,
+                Block::KeyValues { title: Some(title), layout: Some(KeyValuesLayout::Series), rows, .. }
+                    if title == "Declared bytes per data file" && !rows.is_empty()))
+    );
+    // A data file's figures are its entry's declarations.
+    let mut file = request(Section::Files);
+    file.item = Some(3);
+    let page = checked(&i, file);
+    let figures = match page.blocks.first() {
+        Some(Block::KeyValues { rows, .. }) => rows,
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        figures
+            .iter()
+            .map(|row| row.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Declared file bytes", "Declared rows", "Level", "Bucket"]
+    );
+    assert_eq!(figures[1].value, Value::absent("not declared"));
+}
