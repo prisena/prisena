@@ -41,6 +41,12 @@ import {
 import {
   explorerDisclosureKey, explorerEntryRowKey, planExplorerReveal,
 } from "./explorerReveal";
+import type { BrowserOpenSelection } from "../../generated/wire/types";
+import {
+  STORAGE_BROWSER_ROOT, useStorageBrowser, type StorageBrowserHandle,
+} from "../../workbench/useStorageBrowser";
+import { storageBrowserPreviewPort } from "../../workbench/storageBrowserMock";
+import { StorageBrowserRootSection } from "./StorageBrowserTree";
 
 type EntryOpenMode = "focusOrOpen" | "fresh";
 type ActivateExplorerEntry = (
@@ -81,6 +87,12 @@ interface WorkspaceExplorerProps {
    * welcome pane's Connection paragraph and its action.
    */
   onOpenConnection?(): void;
+  /**
+   * Where a Storage Browser row's activation hands its Open intention: the
+   * separate source-admission path WP7/WP-H3 wires. Without it, the
+   * projection's file rows are shown but not activatable.
+   */
+  onOpenStorageSelection?(selection: BrowserOpenSelection): void;
 }
 
 /**
@@ -116,6 +128,15 @@ export interface WorkspaceExplorerPresentation {
   readonly setActiveRowKey: Dispatch<SetStateAction<string | null>>;
   readonly setRevealedKey: Dispatch<SetStateAction<string | null>>;
   readonly setRevealRowKey: Dispatch<SetStateAction<string | null>>;
+  /**
+   * The Root's Storage Browser projection (ADR-0235), when this document has
+   * a Storage Browser port. Only the Browser Mock's `?storageBrowser=mock`
+   * preview supplies one until WP7 wires native; otherwise it is `null` and
+   * the Explorer lists the Root through its current Workspace Root path.
+   * Held here, above the Dock host, so its leases, expansion, focus and
+   * selection survive the View moving.
+   */
+  readonly storageBrowser: StorageBrowserHandle | null;
 }
 
 /**
@@ -126,6 +147,7 @@ export interface WorkspaceExplorerPresentation {
 export function useWorkspaceExplorerPresentation(
   rootId: string | null,
 ): WorkspaceExplorerPresentation {
+  const storageBrowser = useStorageBrowser(storageBrowserPreviewPort(), rootId);
   const [rootExpanded, setRootExpanded] = useState(true);
   const [expandedPaths, setExpandedPaths] = useState<
     ReadonlySet<string>
@@ -161,6 +183,7 @@ export function useWorkspaceExplorerPresentation(
     setActiveRowKey,
     setRevealedKey,
     setRevealRowKey,
+    storageBrowser,
   };
 }
 
@@ -180,6 +203,7 @@ export function WorkspaceExplorer({
   onEntryDragStart,
   onEntryDragEnd,
   onOpenConnection,
+  onOpenStorageSelection,
 }: WorkspaceExplorerProps) {
   const { t } = useI18n();
   const showContextMenu = useContextMenu();
@@ -195,6 +219,7 @@ export function WorkspaceExplorer({
     setAnnouncement,
     setRevealedKey,
     setRevealRowKey,
+    storageBrowser,
   } = presentation;
   // Changes when a hidden Explorer is shown again: Code-OSS reveals the
   // active file only into a visible tree, and so does this one.
@@ -211,7 +236,9 @@ export function WorkspaceExplorer({
       if (revealedKey !== null) setRevealedKey(null);
       return;
     }
-    if (!revealPending || !root || root.removing) return;
+    // The Storage Browser projection names rows by display ID, not path; it
+    // has no path reveal until its Open path exists (WP7).
+    if (!revealPending || !root || root.removing || storageBrowser) return;
     if ((explorerRef.current?.clientHeight ?? 0) === 0) return;
     const step = planExplorerReveal(root, activeSource.path);
     if (step.kind !== "outside") {
@@ -226,7 +253,7 @@ export function WorkspaceExplorer({
     setRevealedKey(activeSource.revealKey);
   }, [
     activeSource, expandedPaths, explorerHeight, revealPending, revealedKey, root, rootExpanded,
-    setExpandedPaths, setRevealRowKey, setRevealedKey, setRootExpanded,
+    setExpandedPaths, setRevealRowKey, setRevealedKey, setRootExpanded, storageBrowser,
   ]);
 
   // Whatever the reader does in the tree outranks a reveal still waiting on a
@@ -270,7 +297,9 @@ export function WorkspaceExplorer({
    */
   const refreshRoot = (rootId: string, name: string) => {
     setAnnouncement(t("explorer.rootRefreshing", { name }));
-    void onLoadEntries(rootId);
+    // The projection's refresh is a diagnostic re-observation of its Root.
+    if (storageBrowser) storageBrowser.refresh(STORAGE_BROWSER_ROOT);
+    else void onLoadEntries(rootId);
   };
 
   const removeRoot = async (target: WorkspaceRootBinding) => {
@@ -345,7 +374,17 @@ export function WorkspaceExplorer({
         </header>
       )}
       <div className="workspace-explorer__roots">
-        {root ? (
+        {root && storageBrowser ? (
+          <StorageBrowserRootSection
+            root={root}
+            browser={storageBrowser}
+            presentation={presentation}
+            expanded={rootExpanded}
+            onToggle={() => setRootExpanded((current) => !current)}
+            onRemove={() => void removeRoot(root)}
+            onOpenSelection={onOpenStorageSelection}
+          />
+        ) : root ? (
           <WorkspaceRootSection
             root={root}
             queryBusy={queryBusy || rootSelectionInFlight}

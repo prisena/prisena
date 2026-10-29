@@ -152,6 +152,29 @@
 .workspace-explorer__load-more:hover:not([aria-disabled="true"]) { background: var(--list-hover-bg); }
 .workspace-explorer__load-more[aria-disabled="true"] { color: var(--text-faint); }
 .workspace-explorer__state[tabindex]:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+/* The Storage Browser projection (ADR-0235) reuses the tree's rows and state
+   rows. Its summary is one faint line under the Root header, on the state
+   rows' rail: what is shown, whether there is more and the last check — or,
+   until the next gesture, the notice saying why something the reader was
+   using went away. Protocol facts never reach it. */
+.storage-browser-root__contents { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.storage-browser-summary { min-width: 0; margin: 0 4px; padding: 0 4px 2px 30px; overflow: hidden; color: var(--text-faint); font-size: 11px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.storage-browser-summary.is-notice { color: var(--text-secondary); }
+/* Selection is the list's own neutral fill, the active one while the tree
+   holds focus; accent stays on focus, primary action and drag. */
+.workspace-explorer-entry.is-selected,
+.workspace-explorer-entry.is-selected:hover { color: var(--list-selection-fg); background: var(--list-inactive-selection-bg); }
+.storage-browser-tree:focus-within .workspace-explorer-entry.is-selected { background: var(--list-active-selection-bg); }
+/* Forced colors paints none of the list's selection fill: a selected row
+   states itself with the system pair, as the active-source row does. */
+@media (forced-colors: active) {
+  .workspace-explorer-entry.is-selected,
+  .workspace-explorer-entry.is-selected:hover,
+  .storage-browser-tree:focus-within .workspace-explorer-entry.is-selected { color: HighlightText; background: Highlight; }
+}
+/* A failed request below a listing keeps the warning band's shape in the
+   danger tone, so it reads as an error without a second row grammar. */
+.workspace-explorer__state.is-warning.storage-browser-note--error { color: var(--status-danger-fg); background: var(--status-danger-soft); border-color: var(--status-danger-border); }
 /* With no Root bound the Explorer is a pane, not a centred notice: the header
    above carries the Root's own 28px grammar, and the body is upstream's
    `welcome-view-content` column (`views.css`) — 20px of side padding, one

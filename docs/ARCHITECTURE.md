@@ -1512,6 +1512,47 @@ Event epochs start at one. SequenceExhausted receipts omit the numeric echo
 and use the invoking command's local correlation; ordinary receipts are tagged
 Sequenced and retain a safe integer echo.
 
+WP6 implements the WebView half, not yet wired to native:
+`src/workbench/workspaceBrowserReducer.ts` applies one lease's events,
+`storageBrowserWire.ts` proves events and receipts, `storageBrowserCommands.ts`
+sends commands through an injected port, `useStorageBrowser.ts` reconciles
+the Explorer's intent into them, and
+`src/components/explorer/StorageBrowserTree.tsx` presents the projection.
+Older epochs and consumed sequences are ignored. A new epoch opens with a
+snapshot, or with a Status about the retained old view. A Patch needs its
+exact, contiguous base; a gap, base mismatch or incoherent content keeps the
+view, marks it stale and latches one reset. The latch ends when a snapshot
+commits in a later epoch, or when a fresh same-epoch snapshot supersedes a
+latch whose request never left or was refused or failed; it is never
+re-sent on its own. The reset reports the last event actually applied. A
+Status applies only to the committed version it names. Begin, Chunk and a
+Status during a pending or aborted snapshot are never acknowledgeable; ACKs
+follow application, one in flight per lease. One monotonic request sequence
+per port orders all commands, sent one at a time; a lost reply is replayed once
+with the identical request, and SequenceOutOfOrder realigns once. A retry of
+an observe whose reply was lost twice first re-sends it under its original
+sequence; any answer but another lost reply ends that replay. An observed
+receipt adopts the lease; RetryWindowExpired or PayloadConflict (the receipt
+is gone, or the request never arrived and its number now holds another)
+leads to a fresh observation; any other answer is that request's own outcome.
+The queue holds 256 data commands (observe, update, advance) and,
+reserved apart, 192 delivery-control commands (ACK, reset, release); a full
+class refuses without settling, drops commands no longer needed and wakes
+refused owners once room appears. A failing owner callback is reported
+through the port and never stops the stream or another owner's wake-up. An
+advance refused for room stays visibly busy and leaves once there is room;
+it stays busy until native moves past the cursor or anchor it spent, or
+refuses it. Expansion, focus and
+selection are keyed by display IDs and pinned through observe updates; when
+their row leaves, they close with a stated reason. Ordered sources select an
+anchor plus a key range in the source's byte order; unordered windows select
+only resident rows. Only a qualified traversal of the whole folder with
+nothing omitted is called empty. The WebView's own retention bounds (64
+observed directories, 32 events awaiting a receipt, 64 remembered and 64
+pending releases, one unasked lease recovery in a row and eight in all) are
+not D8 policy. Only the Browser Mock's `?storageBrowser=mock` preview drives
+it; WP7 supplies the Tauri port.
+
 ### Scheduler
 
 The current RootSource owns direct finite operations, with no Storage Browser
