@@ -4,7 +4,7 @@
 //! roots registered in `prisena-schemas`. After WP0 merges, changes to this
 //! scope require a contract change request (CR), including downstream impact
 //! and migration, under the storage-browser execution plan §5.2.
-//! No Driver, scheduler, command or application path is installed here.
+//! Nothing here is wired into the application yet: WP7 adds the commands.
 //! This module list is not frozen: each wave-1 WP adds its own declaration;
 //! the coordinator merges declaration conflicts without a contract CR.
 
@@ -12,7 +12,6 @@
 // later work packages. Keep this allowance confined to the inactive contract.
 #[allow(dead_code)]
 pub(crate) mod contract;
-// The source WPs add implementations here after the contract merges.
 #[allow(dead_code)]
 pub(crate) mod authority;
 #[allow(dead_code)]
@@ -21,6 +20,7 @@ pub(crate) mod browser;
 mod core_tests;
 #[allow(dead_code)]
 pub(crate) mod delivery;
+// The source Drivers (one module each) sit under driver/.
 #[allow(dead_code)]
 pub(crate) mod driver;
 #[allow(dead_code)]
