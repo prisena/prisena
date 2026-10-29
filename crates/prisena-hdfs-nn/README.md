@@ -116,9 +116,16 @@ production and ledger-test checks. Historical V2/installation and normal/caller
 results are not relabelled as new verification. The original [NN installation record](../../docs/research/hdfs-nn-install-verification-20261029.md)
 remains historical. No external source test tail is imported into this leaf.
 
+The appended `signedNameOrderCorrection` binds the listing preflight's batch
+order and continuation progress to Hadoop's Java signed-byte name order
+(`DFSUtilClient.compareBytes`) instead of Rust's unsigned byte order. Its
+in-crate unit tests use synthetic responses only; RPC methods, caps, quotes and
+funding are unchanged.
+
 ```sh
 cargo +1.98.1 check -p prisena-hdfs-nn --lib --offline --locked
 cargo +1.98.1 clippy -p prisena-hdfs-nn --lib --offline --locked -- -D warnings
+cargo +1.98.1 test -p prisena-hdfs-nn --offline --locked
 rustfmt +1.98.1 --edition 2024 --check crates/prisena-hdfs-nn/src/*.rs
 ```
 
