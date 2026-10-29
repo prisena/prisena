@@ -41,6 +41,7 @@ pub mod plugin_support;
 pub mod query_funding;
 mod query_funding_driver;
 pub mod range_channel;
+pub mod range_storage;
 #[cfg(feature = "remote")]
 pub mod remote_store;
 mod rows_annotation_funding;
