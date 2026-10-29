@@ -1,0 +1,54 @@
+[package]
+name = "prisena-storage-browser-ftp-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+rust-version = "1.95"
+description = "WP11a-0: FTP/FTPS read-only browsing library-selection prototype (excluded, not adopted)"
+
+# Isolated from the application workspace, its lockfile and dependency policy.
+[workspace]
+
+[features]
+default = ["harness", "suppaftp-route"]
+# The candidate published client. Without it the crate builds only the
+# hand-written route, so `cargo tree --no-default-features` is that route's
+# exact footprint.
+suppaftp-route = ["dep:suppaftp"]
+# Spike-only harness: throwaway certificate generation and JSON reports.
+harness = ["dep:rcgen", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+# Hand-written route: only identities and features the Host graph already
+# resolves (`cargo tree -p prisena -e features -i rustls`): rustls with the
+# ring provider, std and tls12; tokio-rustls with ring and tls12.
+ring = "=0.17.14"
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "=1.15.1", features = ["std"] }
+tokio = { version = "=1.53.1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
+
+# Candidate published client (tokio + rustls/ring). `deprecated` is required
+# for its implicit-FTPS constructor.
+suppaftp = { version = "=12.2.1", default-features = false, features = ["tokio-rustls-ring", "deprecated"], optional = true }
+
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"], optional = true }
+serde = { version = "=1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "=1.0.151", optional = true }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+
+[[bin]]
+name = "ftp-spike"
+path = "src/bin/ftp-spike.rs"
+required-features = ["harness", "suppaftp-route"]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
+
+[profile.release]
+debug = 1
