@@ -24,8 +24,14 @@ binds the V6/V5 migration, native persisted display/restart and local Parquet
 regression to their actual source and App/Worker pair. It enables no HDFS access.
 The [native input verification record](research/hdfs-native-keytab-editor-verification-20261028.md)
 records passing automated checks, actual canceled vault setup and presentation
-observations. Positive native import/replacement/restart remain pending; this
-input increment stays a Draft PR until those gates pass.
+observations. Positive native import/replacement/vault-read/restart acceptance
+remains pending. On 2026-10-29 the owner explicitly requested formal integration
+of the completed source increments, including this input slice. The
+[formal integration record](research/hdfs-foundation-formal-integration-20261029.md)
+records all ten source PRs merged into main at `ce4297de`, the native HDFS form
+display and the local Parquet/SQL regression. This later authorization supersedes
+the earlier requirement to retain a Draft PR; positive native keytab/vault
+acceptance remains unrun, and HDFS Check/browse/Open/Preview/SQL remain disabled.
 
 The internal Host acquisition composition now retains original
 Connection/Binding/Revision and native vault-read holds through the actual

@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Integrate the ten reviewed HDFS source increments into main and record their
+  exact commits and local Parquet/SQL native regression. Client/authentication
+  remain pure Rust; HDFS Check, browsing, Open, Preview and SQL stay unavailable
+  pending production wiring and native qualification.
+
 - Add original-account matching NN-RPC/DN-segment transport assignments with
   disjoint final control. Preserve separate KDC/NN-connection facts and every
   cap; unified whole-operation allowance export/native import stays closed.
