@@ -435,6 +435,16 @@ impl S3DiscoveryClient {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_browser_test_gates(
+        &mut self,
+        authorize: impl Fn() -> Result<(), AccessLeaseError> + Send + Sync + 'static,
+        complete: impl Fn() -> bool + Send + Sync + 'static,
+    ) {
+        self.authorize = Box::new(authorize);
+        self.complete = Box::new(complete);
+    }
+
     pub fn connection_revision(&self) -> &str {
         &self.connection_revision
     }
@@ -443,6 +453,70 @@ impl S3DiscoveryClient {
     /// request. The Root must repeat this check under its commit lock.
     pub(crate) fn admit_completion(&self) -> bool {
         (self.complete)()
+    }
+
+    /// Private Storage Browser seam. The caller gates each physical attempt
+    /// with its OperationAuthority as well as this original AccessLease.
+    pub(crate) fn authorize_browser_attempt(&self) -> Result<(), RemoteDiscoveryError> {
+        (self.authorize)().map_err(map_lease_error)
+    }
+
+    pub(crate) fn browser_endpoint_kind(&self) -> crate::workspace_browser::contract::EndpointKind {
+        use crate::workspace_browser::contract::EndpointKind;
+        if self
+            .bucket
+            .as_deref()
+            .is_some_and(|bucket| bucket.ends_with("--x-s3"))
+        {
+            EndpointKind::S3DirectoryBucket
+        } else if self.aws_regional {
+            EndpointKind::S3GeneralBucket
+        } else {
+            EndpointKind::S3Compatible
+        }
+    }
+
+    /// Raw key bytes are query data, never a URL path or a lossy UTF-8 name.
+    /// Keep the old listing/recognition entry points unchanged until WP7.
+    pub(crate) fn browser_list_request(
+        &self,
+        relative_prefix: &[u8],
+        max_keys: usize,
+        start_after: Option<&[u8]>,
+        continuation: Option<&str>,
+    ) -> Result<reqwest::Request, RemoteDiscoveryError> {
+        if !(1..=1_000).contains(&max_keys)
+            || self.prefix.len().saturating_add(relative_prefix.len()) > MAX_KEY_BYTES
+            || start_after.is_some_and(|key| key.len() > MAX_KEY_BYTES)
+            || continuation.is_some_and(|token| token.is_empty() || token.len() > MAX_TOKEN_BYTES)
+            || (start_after.is_some() && continuation.is_some())
+        {
+            return Err(RemoteDiscoveryError::new(
+                RemoteDiscoveryErrorCode::InvalidRequest,
+            ));
+        }
+        let mut url = self.bucket_url(self.mounted_bucket()?)?;
+        let mut query =
+            format!("list-type=2&encoding-type=url&delimiter=%2F&max-keys={max_keys}&prefix=");
+        query.push_str(&uri_encode_bytes(self.prefix.as_bytes(), true));
+        query.push_str(&uri_encode_bytes(relative_prefix, true));
+        if let Some(key) = start_after {
+            query.push_str("&start-after=");
+            query.push_str(&uri_encode_bytes(key, true));
+        }
+        if let Some(token) = continuation {
+            query.push_str("&continuation-token=");
+            query.push_str(&uri_encode(token, true));
+        }
+        url.set_query(Some(&query));
+        self.signed_request(http::Method::GET, &url)
+    }
+
+    pub(crate) async fn execute_browser_attempt(
+        &self,
+        request: reqwest::Request,
+    ) -> Result<reqwest::Response, reqwest::Error> {
+        self.http.execute(request).await
     }
 
     /// The mounted prefix this client is contained to, with no leading slash
@@ -1015,16 +1089,7 @@ fn sign_v4(
         .collect::<Vec<_>>()
         .join(";");
     let canonical_uri = canonical_uri(url.path());
-    let mut query: Vec<(String, String)> = url
-        .query_pairs()
-        .map(|(key, value)| (uri_encode(&key, true), uri_encode(&value, true)))
-        .collect();
-    query.sort();
-    let canonical_query = query
-        .iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join("&");
+    let canonical_query = canonical_query(url);
     let mut canonical_request = format!("{method}\n{canonical_uri}\n{canonical_query}\n");
     for (name, value) in &canonical_headers {
         canonical_request.push_str(&format!("{name}:{value}\n"));
@@ -1066,8 +1131,12 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
 
 /// AWS URI encoding: unreserved bytes pass, everything else is `%XX`.
 fn uri_encode(input: &str, encode_slash: bool) -> String {
+    uri_encode_bytes(input.as_bytes(), encode_slash)
+}
+
+fn uri_encode_bytes(input: &[u8], encode_slash: bool) -> String {
     let mut output = String::with_capacity(input.len());
-    for byte in input.bytes() {
+    for &byte in input {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                 output.push(byte as char)
@@ -1091,6 +1160,34 @@ fn canonical_uri(path: &str) -> String {
 }
 
 fn percent_decode(input: &str) -> String {
+    String::from_utf8_lossy(&percent_decode_bytes(input, false)).into_owned()
+}
+
+fn canonical_query(url: &Url) -> String {
+    // query_pairs() uses replacement characters for non-UTF-8 keys. Signing
+    // must cover the same exact bytes sent in StartAfter/prefix instead.
+    let mut pairs = url
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (
+                uri_encode_bytes(&percent_decode_bytes(key, true), true),
+                uri_encode_bytes(&percent_decode_bytes(value, true), true),
+            )
+        })
+        .collect::<Vec<_>>();
+    pairs.sort();
+    pairs
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn percent_decode_bytes(input: &str, form_plus: bool) -> Vec<u8> {
     let bytes = input.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -1104,12 +1201,16 @@ fn percent_decode(input: &str) -> String {
                 index += 3;
             }
             None => {
-                output.push(bytes[index]);
+                output.push(if form_plus && bytes[index] == b'+' {
+                    b' '
+                } else {
+                    bytes[index]
+                });
                 index += 1;
             }
         }
     }
-    String::from_utf8_lossy(&output).into_owned()
+    output
 }
 
 fn hex_pair(high: u8, low: u8) -> Option<u8> {
@@ -1573,6 +1674,13 @@ mod tests {
         assert_eq!(
             uri_encode("prefix/with space", true),
             "prefix%2Fwith%20space"
+        );
+        let url: Url = "https://example.test/?start-after=%FF%00%25%2B&prefix=with+space"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            canonical_query(&url),
+            "prefix=with%20space&start-after=%FF%00%25%2B"
         );
     }
 

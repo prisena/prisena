@@ -1328,10 +1328,91 @@ coverage, recursive source access or persistence.
 ### S3
 
 Current `RootSource::Remote` retains `S3DiscoveryClient` and the mounted-root
-AccessLease. The frozen contract represents native token/StartAfter, object
-and prefix facets, and source-specific completion; WP5 implements the Driver,
-WP7 integrates it and WP9 enables windowed refresh with D2's per-operation
-lease acquisition once D8 values exist.
+AccessLease. WP5 implements the separate, native-only
+[`driver/s3`](../crates/prisena-core/src/workspace_browser/driver/s3/mod.rs)
+`NamespaceDriver`; WP7 integration and WP9 windowed refresh remain pending.
+The existing listing/recognition APIs, WP3 stop seams and completion closure
+are preserved. The shared SigV4 query canonicalizer now retains raw percent
+decoded bytes instead of substituting UTF-8 replacement characters.
+
+`S3Driver` accepts decided protocol/locator/page limits, the original directory
+and Binding, a monotonic clock, and an original-account reservation callback.
+There are no runnable D8 policy defaults. Preparation reserves the entire Slice,
+including sparse batches' unused Vec capacity, both copies of range evidence,
+parser working space and native checkpoint/correlation copies. Transferred
+batches and continuations retain that reservation; settlement retains both the
+authority's unfinished owner and a watcher of actual final payload release.
+Every attempt, including retries, obtains an `OperationAuthority` ticket and
+passes the original AccessLease gate. Every outcome consumes its ticket, and
+publication additionally checks WP3's `admit_completion`. Stop drains the issued
+attempt and prevents another dispatch. Explicit revocation rejects late results;
+natural credential expiry blocks subsequent attempts without recalling an
+already dispatched result. The finite operation deadline still applies.
+
+`access::AccessLeaseSource` defaults to `FreshPerOperation` (D2), resolving from
+the original `SessionAccessIntent`, never mutable current Connection settings.
+The Host resolver must call `begin_reacquire_session` under its short registry
+lock and await resolution outside that lock. The explicit transitional
+`MountedRootGeneration` mode retains the mount's AccessLease. The Driver exposes
+`lease_acquisition()` for the existing `BrowserFreshness.lease_acquisition`
+Status field, so WP7/WP9 can disclose mount-generation reuse. A vault lock blocks
+fresh acquisition; it does not revoke already issued material. Offline tests
+exercise the real AccessLease adapter with an in-memory credential store,
+including access edit separately from explicit revocation. This does not change
+the current Root lifecycle or the current S3/Credential Vault product contract.
+
+ListObjectsV2 always requests `encoding-type=url` and delimiter `/`. The
+incremental parser uses the already selected `quick-xml` **0.39.4**, with a
+bounded lexical-unit buffer and structural stack; body, element, aggregate text,
+depth, collection, raw-name, metadata and token growth are checked before
+application allocation. There is no response-body collect. Percent decoding is
+byte-exact (`+` is literal), including encoded controls and non-UTF-8 bytes.
+`CommonPrefixes` names retain their trailing `/`, including the raw name `/`
+for an empty path segment, so batches, StartAfter and the frozen unsigned-byte
+comparator agree. Size, LastModified and ETag remain optional source metadata;
+ETag supplies no object identity. Invalid key encoding or names beyond the
+accepted bound increment unrepresentable counts and degrade completeness.
+Malformed XML, including invalid XML characters in a key, rejects the entire
+200 response as `Protocol`; diagnostics retain detected unrepresentable counts
+without publishing an empty directory. The frozen generic failure/settlement
+types have no omission field: WP7 must capture the private
+`S3Operation::diagnostics()` before consuming `finish`, or request that field
+from the contract owner. DTDs, extension entities, non-UTF-8 XML
+documents and timestamps outside the frozen time representation are refused.
+
+AWS general buckets use unsigned raw-byte ordering, bounded StartAfter windows,
+and move-only native tokens bound to owner, directory, Binding, query, Pass and
+policy/capability epochs. A changed scope or rejected/repeated token rebuilds the
+Pass; no token becomes a UI cursor or snapshot guarantee. `IsTruncated=false`
+is legal end evidence for the declared AWS general-bucket profile. An ordered
+window whose upper boundary has been reached uses `BoundedResponseEnd` for that
+range only. Omissions degrade either basis to `KnownTruncated`. Unqualified
+compatible endpoints keep ordering and consistency Unknown and can report at
+most `ServerReported`. Directory buckets are `NotQualified` and are refused
+before credential acquisition or HTTP: their unordered listings, lack of
+StartAfter and multipart-upload CommonPrefixes are not admitted as this profile.
+Exact-name probes and application qualification remain separate; the Driver
+does not add a body-read path.
+
+The fake HTTP prototype separates actual attempts, native batches and UI window
+consumption (B16; complete design §11). These are deterministic test observations,
+**not** D8 policy values, latency targets, allocator peaks or native acceptance:
+
+| Fixture / demand | Logical requests / actual attempts | Native batches / 50-row UI windows | Sampled parser retained capacity |
+| --- | --- | --- | --- |
+| 500 entries, native demand 500, one scripted 503 then success | 1 / 2 | 1 / 10; first window causes both attempts, the remaining nine reuse the batch | 90,878 bytes |
+| 50 entries, native demand 25, two successful responses | 2 / 2 | 2 / 1 | 16,782 bytes |
+
+Reproduce with `cargo test -p prisena-core --locked workspace_browser::driver::s3::tests::d8_ -- --nocapture`.
+The injected transport delivers 17-byte chunks; the first fixture delivers
+75,149 response-body bytes. Capacity sampling counts the parser's owned buffers,
+stack, entry Vec, raw names and ETags at lexical-unit boundaries. It excludes
+short-lived allocation overlap, allocator overhead and HTTP/TLS buffers; it is
+not a measured allocation/RSS peak. Source-byte accounting counts delivered body
+chunks, including late chunks, rather than socket/TLS/header read volume.
+Request, scope, omission, stop/revoke/expiry and resource tests provide Driver
+design/protocol evidence for B16/B24. Live endpoint and native application
+acceptance belong to WP7/WP9 and remain unclaimed.
 
 ### HDFS
 

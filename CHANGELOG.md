@@ -6,6 +6,15 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Implement the native-only WP5 S3 Namespace Driver with bounded streaming XML,
+  exact URL-decoded key bytes, metadata and omission evidence, scoped native
+  continuation/StartAfter, and per-attempt/late-result fences. Support fresh
+  per-operation credentials by default plus explicit mount-generation reuse;
+  reject directory buckets and retain Unknown compatible-endpoint guarantees.
+  Add fake HTTP and original-AccessLease tests and record D8 prototype request
+  and parser-capacity observations. Existing Root browsing stays on its current
+  path; application integration and automatic refresh await WP7/WP9.
+
 - Add the Storage Browser WebView projection for WP6 (ADR-0235): a pure
   per-lease reducer that applies Snapshot, Patch and Status only on their epoch,
   exact base and committed view, keeps the old view marked stale until a

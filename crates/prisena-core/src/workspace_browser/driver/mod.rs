@@ -4,3 +4,4 @@
 //! `hdfs`, `sftp` and `ftp` submodule declarations here. The coordinator merges
 //! module-list conflicts; no source is installed by this skeleton.
 pub(crate) mod hdfs;
+pub(crate) mod s3;
