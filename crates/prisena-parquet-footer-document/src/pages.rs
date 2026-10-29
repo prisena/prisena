@@ -17,6 +17,7 @@ use prisena_model::document::{
     Block, BlockProvenance, BlockTool, Breadcrumb, DetailPart, KeyValueRow, KeyValuesLayout,
     LinkTarget, MAX_LABEL_BYTES, MAX_PAGE_TAGS, Page, TableColumn, TypeLayer, Value, ValueKind,
 };
+use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet_admission::physical::{
     FooterColumn, FooterEvidence, FooterRowGroup, FooterSchemaNode,
 };
@@ -50,9 +51,14 @@ const COLUMN_CHUNK: &str = "columnChunk";
 const RESULTS: &str = "results";
 
 const SCHEMA_KIND: &str = "Physical schema";
-const ROW_GROUPS_KIND: &str = "Row Groups";
-const ROW_GROUP_KIND: &str = "Row Group";
-const COLUMN_CHUNK_KIND: &str = "Column Chunk";
+/// Page kinds read as Parquet's do, in sentence case; titles, crumbs and
+/// card titles keep the format's capitals, as Parquet's pages do.
+const ROW_GROUPS_KIND: &str = "Row groups";
+const ROW_GROUP_KIND: &str = "Row group";
+const COLUMN_CHUNK_KIND: &str = "Column chunk";
+const ROW_GROUPS_TITLE: &str = "Row Groups";
+const ROW_GROUP_TITLE: &str = "Row Group";
+const COLUMN_CHUNK_TITLE: &str = "Column Chunk";
 
 /// What a consumer says about the member whose footer this is.
 pub struct Subject<'a> {
@@ -456,6 +462,27 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
             Some(len) if len <= CELL => Ok(Value::text(self.m.format(format_args!("{value:?}"))?)),
             _ => self.absent(OMITTED),
         }
+    }
+
+    /// A codec's or encoding's Debug name beside its storage mark, as
+    /// Parquet's pages draw them; the mark names the token before any
+    /// parameters (`ZSTD` of `ZSTD(ZstdLevel(1))`), and an absent name keeps
+    /// its reason.
+    fn marked(
+        &mut self,
+        value: &dyn fmt::Debug,
+        mark: fn(&str) -> &'static str,
+    ) -> Result<Value, P::Error> {
+        Ok(match self.debug(value)? {
+            Value::Text { value, mark: None } => {
+                let mark = self.text(mark(codec_token(&value)))?;
+                Value::Text {
+                    value,
+                    mark: Some(mark),
+                }
+            }
+            other => other,
+        })
     }
 
     /// A type's Debug name with its family's mark, or as plain text when it
@@ -1157,7 +1184,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let row = self.compressed_figure(compressed, uncompressed)?;
         self.push(&mut figures, row)?;
         let figures = self.key_values(
-            ROW_GROUPS_KIND,
+            ROW_GROUPS_TITLE,
             ROW_GROUP,
             figures,
             Some(KeyValuesLayout::Metrics),
@@ -1237,7 +1264,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
             self.push(&mut rows, cells)?;
         }
         let table = self.table(
-            ROW_GROUPS_KIND,
+            ROW_GROUPS_TITLE,
             ROW_GROUP,
             &ROW_GROUP_COLUMNS,
             rows,
@@ -1265,8 +1292,8 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
             ROW_GROUPS_KIND,
             ROW_GROUP,
         )?;
-        let breadcrumbs = self.trail([(Crumb::Fixed(ROW_GROUPS_KIND), ROW_GROUP)])?;
-        let title = self.text(ROW_GROUPS_KIND)?;
+        let breadcrumbs = self.trail([(Crumb::Fixed(ROW_GROUPS_TITLE), ROW_GROUP)])?;
+        let title = self.text(ROW_GROUPS_TITLE)?;
         self.finish(
             FooterPage::RowGroups {
                 offset: offset as u32,
@@ -1304,7 +1331,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let row = self.compressed_figure(stored, decoded)?;
         self.push(&mut figures, row)?;
         let figures = self.key_values(
-            ROW_GROUP_KIND,
+            ROW_GROUP_TITLE,
             ROW_GROUP,
             figures,
             Some(KeyValuesLayout::Metrics),
@@ -1361,7 +1388,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let row = self.key("Uncompressed", value)?;
         self.push(&mut facts, row)?;
         let facts = self
-            .key_values(ROW_GROUP_KIND, ROW_GROUP, facts, None)?
+            .key_values(ROW_GROUP_TITLE, ROW_GROUP, facts, None)?
             .with_tool(BlockTool::Properties);
 
         let end = (offset + WINDOW).min(total);
@@ -1384,7 +1411,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
             self.push(&mut cells, link)?;
             let physical = self.physical_type(chunk.physical_type())?;
             self.push(&mut cells, physical)?;
-            let codec = self.debug(&chunk.codec())?;
+            let codec = self.marked(&chunk.codec(), compression_codec_mark)?;
             self.push(&mut cells, codec)?;
             let values = self.count(chunk.declared_values())?;
             self.push(&mut cells, values)?;
@@ -1425,7 +1452,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         self.push(&mut actions, back)?;
         let up = self.link(
             FooterPage::RowGroups { offset: 0 },
-            ROW_GROUPS_KIND,
+            ROW_GROUPS_TITLE,
             ROW_GROUPS_KIND,
             ROW_GROUP,
         )?;
@@ -1441,7 +1468,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let title = self.m.format(format_args!("Row Group #{index}"))?;
         let crumb = self.m.format(format_args!("Row Group #{index}"))?;
         let breadcrumbs = self.trail([
-            (Crumb::Fixed(ROW_GROUPS_KIND), ROW_GROUP),
+            (Crumb::Fixed(ROW_GROUPS_TITLE), ROW_GROUP),
             (Crumb::Made(crumb), ROW_GROUP),
         ])?;
         self.finish(
@@ -1476,7 +1503,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let row = self.compressed_figure(stored, decoded)?;
         self.push(&mut figures, row)?;
         let figures = self.key_values(
-            COLUMN_CHUNK_KIND,
+            COLUMN_CHUNK_TITLE,
             COLUMN_CHUNK,
             figures,
             Some(KeyValuesLayout::Metrics),
@@ -1490,7 +1517,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let physical = self.physical_type(chunk.physical_type())?;
         let row = self.key("Physical type", physical)?;
         self.push(&mut identity, row)?;
-        let codec = self.debug(&chunk.codec())?;
+        let codec = self.marked(&chunk.codec(), compression_codec_mark)?;
         let row = self.key("Codec", codec)?;
         self.push(&mut identity, row)?;
         let list = if encodings == 0 {
@@ -1500,7 +1527,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
                 .m
                 .vec::<Value>(encodings.min(prisena_model::document::MAX_LIST_ITEMS))?;
             for encoding in chunk.encodings().take(items.capacity()) {
-                let item = self.debug(&encoding)?;
+                let item = self.marked(&encoding, value_encoding_mark)?;
                 self.push(&mut items, item)?;
             }
             Value::list(items)
@@ -1588,7 +1615,7 @@ impl<'f, P: Payer, N: Navigator<P>> Builder<'_, '_, 'f, '_, P, N> {
         let crumb = self.path_label(chunk.path(), column)?;
         let group_crumb = self.m.format(format_args!("Row Group #{index}"))?;
         let breadcrumbs = self.trail([
-            (Crumb::Fixed(ROW_GROUPS_KIND), ROW_GROUP),
+            (Crumb::Fixed(ROW_GROUPS_TITLE), ROW_GROUP),
             (Crumb::Made(group_crumb), ROW_GROUP),
             (Crumb::Made(crumb), COLUMN_CHUNK),
         ])?;

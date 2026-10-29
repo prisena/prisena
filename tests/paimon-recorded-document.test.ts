@@ -219,7 +219,7 @@ test("a held Paimon data file reads like a Parquet footer, down to one Column Ch
 
   // Row Groups → Row Group → Column Chunk, each with the trail above it.
   const groups = projected(target(fact(file, "Row Groups")).load);
-  expect(groups.kind).toBe("Row Groups");
+  expect(groups.kind).toBe("Row groups");
   const listing = table(groups);
   expect(listing.columns[0]?.level).toBe("rowGroup");
   const group = projected(target(listing.rows[0]?.[0]).load);
@@ -227,7 +227,7 @@ test("a held Paimon data file reads like a Parquet footer, down to one Column Ch
   const chunks = table(group);
   expect(chunks.columns[0]?.level).toBe("columnChunk");
   const chunk = projected(target(chunks.rows[0]?.[0]).load);
-  expect(chunk.kind).toBe("Column Chunk");
+  expect(chunk.kind).toBe("Column chunk");
   expect(chunk.breadcrumbs.map((crumb) => crumb.label)).toEqual([
     file.title, "Row Groups", "Row Group #0", chunk.title,
   ]);

@@ -619,6 +619,76 @@ fn the_data_file_page_draws_figures_its_columns_and_its_declarations() {
 }
 
 #[test]
+fn pages_take_parquets_kinds_and_codecs_and_encodings_draw_its_storage_marks() {
+    with_footer(small(), |footer| {
+        let page = |selected| build_page(footer, selected, usize::MAX).unwrap().page;
+        // Kinds in Parquet's sentence case; titles keep the capitals.
+        let groups = page(FooterPage::RowGroups { offset: 0 });
+        assert_eq!(
+            (groups.kind.as_deref(), groups.title.as_str()),
+            (Some("Row groups"), "Row Groups")
+        );
+        let group = page(FooterPage::RowGroup {
+            row_group: 0,
+            offset: 0,
+        });
+        assert_eq!(group.kind.as_deref(), Some("Row group"));
+        let chunk = page(FooterPage::ColumnChunk {
+            row_group: 0,
+            column: 0,
+        });
+        assert_eq!(chunk.kind.as_deref(), Some("Column chunk"));
+        // The codec and each encoding draw the mark Parquet's pages draw.
+        let Value::Text {
+            value: codec,
+            mark: Some(mark),
+        } = value(&chunk, "Identity and encoding", "Codec")
+        else {
+            panic!("a marked codec")
+        };
+        assert_eq!(
+            mark,
+            prisena_model::storage_mark::compression_codec_mark(
+                prisena_model::storage_mark::codec_token(codec)
+            )
+        );
+        let Value::List { items, .. } = value(&chunk, "Identity and encoding", "Encodings") else {
+            panic!("the encodings")
+        };
+        assert!(!items.is_empty());
+        for item in items {
+            let Value::Text {
+                value: encoding,
+                mark: Some(mark),
+            } = item
+            else {
+                panic!("a marked encoding: {item:?}")
+            };
+            assert_eq!(
+                mark,
+                prisena_model::storage_mark::value_encoding_mark(encoding)
+            );
+        }
+        // The Column Chunks table marks each row's codec too.
+        let Some(Block::Table { rows, columns, .. }) = group
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("the Column Chunks table")
+        };
+        let at = columns
+            .iter()
+            .position(|column| column.id == "codec")
+            .unwrap();
+        assert!(
+            rows.iter()
+                .all(|row| matches!(&row[at], Value::Text { mark: Some(_), .. }))
+        );
+    });
+}
+
+#[test]
 fn listings_page_through_windows_and_link_every_record() {
     with_footer(wide(), |footer| {
         let groups = build_page(footer, FooterPage::RowGroups { offset: 0 }, usize::MAX)
