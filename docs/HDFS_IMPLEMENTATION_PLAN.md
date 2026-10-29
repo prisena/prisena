@@ -70,6 +70,13 @@ Actual startup/source funding, typed FD grants, private credential supply, HDFS
 producer/final receipts, alias ownership and native Parquet/Preview/SQL remain
 subsequent implementation and qualification gates.
 
+The [per-Job Reader range grant](research/hdfs-job-range-grant-verification-20261029.md)
+adds concrete private wire/control and move-only descriptor ownership. It binds
+independent actual Job/Worker/source identities and consumes one attempt for a
+known Job, including refusal. Runtime installation remains refused until native
+source/readiness/witness and original shared funding exist; this is not an
+application feature or completed Reader handoff.
+
 The [service-only Reader capsule](research/hdfs-service-capsule-verification-20261029.md)
 adds complete private binary preflight, original-account Host encoding and pure
 Rust checked import behind an unimplemented authenticated Host-controlled Reader

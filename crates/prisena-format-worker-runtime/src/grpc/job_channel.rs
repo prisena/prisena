@@ -194,6 +194,13 @@ impl Channel {
             }
             _ => None,
         };
+        let reader_descriptor = match request.body.as_ref() {
+            Some(job_request::Body::ReaderRange(supply)) => {
+                self.authorize(supply.context.as_ref()).await?;
+                Some(self.shared.jobs.claim_reader_range_descriptor(supply))
+            }
+            _ => None,
+        };
         if request.request <= self.last_request {
             return Err(End::Failed(Status::invalid_argument(
                 "Job channel requests must increase",
@@ -218,6 +225,15 @@ impl Channel {
                     }
                     Err(status) => (None, Err(status)),
                 }
+            }
+            job_request::Body::ReaderRange(request) => {
+                let named = named(request.job.as_ref());
+                let descriptor = reader_descriptor
+                    .expect("an authenticated Reader supply claimed its descriptor");
+                let outcome = self
+                    .owned(request.job.as_ref())
+                    .and_then(|_| jobs.supply_reader_range(request, descriptor));
+                (named, outcome)
             }
             job_request::Body::Credentials(request) => {
                 self.authorize(request.context.as_ref()).await?;

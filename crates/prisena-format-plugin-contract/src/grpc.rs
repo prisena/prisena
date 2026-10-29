@@ -138,6 +138,14 @@ impl std::fmt::Debug for wire::LocalSourceAuthority {
     }
 }
 
+// The descriptor ticket is a private bearer capability even though this frame
+// contains no credentials. Keep nested JobRequest diagnostics redacted too.
+impl std::fmt::Debug for wire::SupplyReaderRangeRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SupplyReaderRangeRequest([REDACTED])")
+    }
+}
+
 pub const FILE_DESCRIPTOR_SET: &[u8] =
     tonic::include_file_descriptor_set!("prisena_format_worker_descriptor");
 

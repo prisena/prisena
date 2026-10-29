@@ -436,7 +436,7 @@ fn validate_correlation(correlation: &Correlation) -> Result<(), Error> {
     }
     Ok(())
 }
-fn correlation_members(value: &Correlation) -> [&[u8; 32]; 12] {
+pub(crate) fn correlation_members(value: &Correlation) -> [&[u8; 32]; 12] {
     [
         &value.launch_nonce,
         &value.reader_epoch,
