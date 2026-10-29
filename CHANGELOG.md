@@ -6,6 +6,14 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Read Hudi's captured metadata as text (table-format alignment S7e). A
+  commit's captured bytes now read as JSON beside their byte view, and the
+  properties file as text, instead of a hex block that repeated the byte
+  view. The byte view marks the tokens the evidence pages read: each file
+  group's partition path, file ID and base file path, and the schema. A
+  timeline listing no longer repeats every file name as hex, and each
+  window page's Previous and Next windows are in its subject bar.
+
 - Name each table's columns before its rows are read, and state what kind of
   table it is (table-format alignment S7d). The landing Rows blocks of
   Delta, Paimon and Hudi list the columns their Preview reads, as Parquet's

@@ -170,11 +170,46 @@ fn duplicate_occurrences_and_control_values_keep_exact_decoded_and_source_eviden
         .iter()
         .find(|page| page.id == "raw-0")
         .unwrap();
+    // The source window reads once as its bytes and once as its text, which
+    // escapes rather than holds its control characters (D25).
     assert!(raw.blocks.iter().any(|block| matches!(
         block,
-        Block::Code { text, provenance: Some(prisena_model::document::BlockProvenance::SourceArtifact), .. }
-        if text == &prisena_model::document::hex_of(bytes)
+        Block::Bytes { views, provenance: Some(prisena_model::document::BlockProvenance::SourceArtifact), .. }
+        if views[0].first_window.as_deref() == Some(prisena_model::document::hex_of(bytes).as_str())
     )));
+    let codes = raw
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Code { title, text, .. } => Some((title.as_deref(), text.as_str())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        codes,
+        [(
+            Some("Original properties text decoded as UTF-8"),
+            std::str::from_utf8(bytes).unwrap()
+        )]
+    );
+    // A window holding a control character reads only as its bytes.
+    let control = decoded_document(b"key=value\x01\n");
+    let raw = control
+        .document
+        .pages
+        .iter()
+        .find(|page| page.id == "raw-0")
+        .unwrap();
+    assert!(
+        !raw.blocks
+            .iter()
+            .any(|block| matches!(block, Block::Code { .. }))
+    );
+    assert!(
+        raw.blocks
+            .iter()
+            .any(|block| matches!(block, Block::Bytes { .. }))
+    );
 }
 
 #[test]
@@ -649,12 +684,30 @@ fn actual_document_routes_subject_facts_to_properties_without_hiding_page_naviga
                         );
                         if page.id == "overview" {
                             central_targets.push(page_id.as_str());
-                        } else {
-                            paging_links += 1;
                         }
                     }
                 }
             }
+        }
+        // A window's previous and next windows are its subject bar's (D25).
+        for action in &page.actions {
+            let Value::Link {
+                label,
+                target: LinkTarget::Page { page_id },
+                ..
+            } = action
+            else {
+                continue;
+            };
+            assert!(label == "Previous window" || label == "Next window");
+            assert!(
+                decoded
+                    .document
+                    .pages
+                    .iter()
+                    .any(|page| page.id == *page_id)
+            );
+            paging_links += 1;
         }
         let (first_label, end_label, offset, end) =
             if let Some(offset) = page.id.strip_prefix("properties-") {

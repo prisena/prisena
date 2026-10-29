@@ -259,7 +259,40 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
             add(mul(shells, 4)?, mul(entities, 4)?)?,
         )?,
     )?;
-    u64::try_from(bytes).map_err(|_| limited("arithmetic"))
+    // Each selected file's three tokens, marked in their instant's windows.
+    let marks = super::timeline::payload_marks_quote(mul(selected, 3)?, MARK_LABEL_BYTES)
+        .ok_or_else(|| limited("arithmetic"))?;
+    u64::try_from(add(bytes, marks)?).map_err(|_| limited("arithmetic"))
+}
+
+/// A token mark's label at most: "Group #" and an ordinal, then what it reads.
+const MARK_LABEL_BYTES: usize = 64;
+
+/// Marks the tokens each selected base file's pages read, its partition
+/// path, file ID and path, in its instant's captured windows (D25). Each is
+/// labelled with its group, as the landing page's bars number them.
+fn mark_sources<C: FnMut() -> Result<(), AdapterFailure>>(
+    document: &mut InspectionDocumentV1,
+    recipe: &FrozenCowRecipe,
+    meter: &mut Meter<C>,
+) -> Result<(), AdapterFailure> {
+    let selected = recipe.selection.selected();
+    let mut tokens = reserve(mul(selected.len(), 3)?)?;
+    for (group, entry) in selected.iter().enumerate() {
+        for (range, reads) in [
+            (entry.partition, "partition path"),
+            (entry.file_id, "file ID"),
+            (entry.path, "base file path"),
+        ] {
+            meter.step(1)?;
+            tokens.push(super::timeline::PayloadToken {
+                ordinal: range.active_ordinal,
+                range: range.start..range.end,
+                label: format!("Group #{group} {reads}"),
+            });
+        }
+    }
+    super::timeline::mark_payload_tokens(document, &tokens, &mut meter.check)
 }
 struct Meter<C> {
     used: usize,
@@ -778,9 +811,6 @@ where
                 KeyValueRow::new("Catalog entries", Value::count(total as u64)),
             ],
         ));
-        if let Some(browse) = navigation(catalog.prefix(), offset, total, WINDOW) {
-            blocks.push(browse);
-        }
         blocks.push(Block::Table {
             title: Some(catalog.title().into()),
             columns: catalog.columns(),
@@ -800,6 +830,8 @@ where
             blocks,
         );
         result.kind = Some(catalog.kind().into());
+        // The previous and next windows are the subject bar's (D25).
+        result.actions = paging(catalog.prefix(), offset, total, WINDOW);
         document.outline.push(OutlineNode {
             id: result.id.clone(),
             label: result.title.clone(),
@@ -978,6 +1010,7 @@ pub(crate) fn append<'a>(
         }
         group_partition.push(found.ok_or_else(|| refused("partition-index"))?);
     }
+    mark_sources(document, recipe, &mut meter)?;
     // The tree comes first among the evidence rows. Its rows open their own
     // pages while the document has room for them.
     let entity = declared.len() <= ENTITY_GROUPS

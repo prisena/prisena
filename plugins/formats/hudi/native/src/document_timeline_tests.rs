@@ -133,21 +133,41 @@ fn active_document_and_encoder_requested_storage_fit_named_prior_components() {
 #[test]
 fn original_raw_payloads_keep_exact_bounded_windows_including_empty_and_multibyte_sources() {
     let timeline = timeline(1);
-    for length in [
+    // Binary bytes, and JSON whose three-byte characters the windows' edges
+    // cut, at each length.
+    let sources = [
         0,
         1,
         RAW_WINDOW,
         RAW_WINDOW + 1,
         timeline_capture::MAX_PAYLOAD_BYTES,
-    ] {
-        let source = (0..length).map(|n| (n % 256) as u8).collect::<Vec<_>>();
+    ]
+    .into_iter()
+    .flat_map(|length| {
+        let binary = (0..length).map(|n| (n % 256) as u8).collect::<Vec<_>>();
+        let json = (length >= 8).then(|| {
+            let mut text = String::from("{\"p\":\"");
+            while text.len() + "€".len() + 2 <= length {
+                text.push('€');
+            }
+            while text.len() + 2 < length {
+                text.push('x');
+            }
+            text.push_str("\"}");
+            text.into_bytes()
+        });
+        [Some(binary), json].into_iter().flatten()
+    });
+    for source in sources {
+        let length = source.len();
+        let json = member_json(&source);
         let quote = working_quote(1, length).unwrap()
             + open_working_quote(8, 24, 0, 0, 0).unwrap()
             + timeline_capture::working_quote().unwrap();
         let (encoded, peak, _) = test_alloc::measure(|| {
             let mut document = project(&timeline, || Ok(())).unwrap();
             for offset in (0..source.len().max(1)).step_by(RAW_WINDOW) {
-                let page = payload_page(&timeline, &timeline.entries[0], &source, offset);
+                let page = payload_page(&timeline, &timeline.entries[0], &source, offset, json);
                 document.outline.push(OutlineNode {
                     id: page.id.clone(),
                     label: page.title.clone(),
@@ -172,12 +192,33 @@ fn original_raw_payloads_keep_exact_bounded_windows_including_empty_and_multibyt
             .iter()
             .filter(|page| page.id.starts_with("timeline-raw-"))
         {
+            let end = (offset + RAW_WINDOW).min(length);
+            // A JSON member's window also reads as its text, less the
+            // characters its edges cut; a binary one only as its bytes (D25).
+            let codes = page
+                .blocks
+                .iter()
+                .filter_map(|block| match block {
+                    Block::Code { language, text, .. } => Some((language, text)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if json && end > offset {
+                let [(language, text)] = codes.as_slice() else {
+                    panic!("one JSON reading of {}", page.id)
+                };
+                assert_eq!(language.as_str(), "json");
+                let whole = std::str::from_utf8(&source).unwrap();
+                assert!(whole.contains(text.as_str()));
+                assert!(text.len() + 6 >= end - offset && text.len() <= end - offset);
+            } else {
+                assert!(codes.is_empty(), "{}", page.id);
+            }
             for block in &page.blocks {
                 if let Block::Bytes { views, .. } = block {
                     assert_eq!(views.len(), 1);
                     let view = &views[0];
                     assert_eq!(view.file_offset, Some(offset as u64));
-                    let end = (offset + RAW_WINDOW).min(length);
                     assert_eq!(
                         view.first_window.as_deref(),
                         Some(hex_of(&source[offset..end]).as_str())
@@ -238,7 +279,10 @@ fn combined_maximum_properties_names_and_payload_population_fits_document_and_re
         )
         .unwrap();
     let stats = properties.stats();
-    let payload = vec![0x1f; timeline_capture::MAX_PAYLOAD_BYTES];
+    // JSON members, whose windows read twice: as bytes and as text.
+    let mut payload = br#"{"pad":""#.to_vec();
+    payload.resize(timeline_capture::MAX_PAYLOAD_BYTES - 2, b'x');
+    payload.extend_from_slice(br#""}"#);
     let raw_total = timeline_capture::MAX_PAYLOAD_TOTAL;
     let quote = working_quote(MAX_ENTRIES, raw_total).unwrap()
         + open_working_quote(
@@ -266,7 +310,7 @@ fn combined_maximum_properties_names_and_payload_population_fits_document_and_re
                 &[]
             };
             for offset in (0..source.len().max(1)).step_by(RAW_WINDOW) {
-                let page = payload_page(&timeline, entry, source, offset);
+                let page = payload_page(&timeline, entry, source, offset, member_json(source));
                 document.outline.push(OutlineNode {
                     id: page.id.clone(),
                     label: page.title.clone(),
@@ -390,5 +434,144 @@ fn the_first_timeline_page_draws_instants_per_action_within_its_quote() {
             .iter()
             .flat_map(|page| &page.blocks)
             .all(|block| !matches!(block, Block::KeyValues { layout: Some(layout), .. } if layout.draws_bars()))
+    );
+}
+
+#[test]
+fn referenced_tokens_are_marked_in_their_windows_within_their_quote() {
+    // Every captured payload byte, in windows: as many members of the largest
+    // payload as the capture holds.
+    let members = timeline_capture::MAX_PAYLOAD_TOTAL / timeline_capture::MAX_PAYLOAD_BYTES;
+    let captured = timeline(members);
+    let source = vec![b'x'; timeline_capture::MAX_PAYLOAD_BYTES];
+    let mut document = project(&captured, || Ok(())).unwrap();
+    for entry in &captured.entries {
+        for offset in (0..source.len()).step_by(RAW_WINDOW) {
+            document
+                .pages
+                .push(payload_page(&captured, entry, &source, offset, false));
+        }
+    }
+    // As many disjoint tokens as the COW pass marks, labelled at its bound,
+    // spread so that some cross a window's edge.
+    let count = 3 * crate::cow_capture::MAX_SELECTED;
+    let step = members * source.len() / count;
+    let tokens = (0..count)
+        .map(|n| {
+            let start = n * step % source.len();
+            PayloadToken {
+                ordinal: n * step / source.len(),
+                range: start..(start + step - 1).min(source.len()),
+                label: format!("{n:064}"),
+            }
+        })
+        .collect::<Vec<_>>();
+    let ((), peak, _) =
+        test_alloc::measure(|| mark_payload_tokens(&mut document, &tokens, || Ok(())).unwrap());
+    let quote = payload_marks_quote(count, 64).unwrap();
+    assert!(peak <= quote, "requested {peak} > {quote}");
+    let views = |document: &InspectionDocumentV1| {
+        document
+            .pages
+            .iter()
+            .filter(|page| page.id.starts_with("timeline-raw-"))
+            .map(|page| {
+                let view = page
+                    .blocks
+                    .iter()
+                    .find_map(|block| match block {
+                        Block::Bytes { views, .. } => views.first(),
+                        _ => None,
+                    })
+                    .unwrap();
+                (page.id.clone(), view.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    // Each window keeps its first marks in byte order, each apart and inside.
+    for (id, view) in views(&document) {
+        assert!(
+            !view.ranges.is_empty() && view.ranges.len() <= MAX_BYTE_SEGMENTS,
+            "{id}"
+        );
+        let mut end = 0;
+        for range in &view.ranges {
+            assert!(range.offset >= end && range.length > 0, "{id}");
+            end = range.offset + range.length;
+        }
+        assert!(end <= view.length, "{id}");
+    }
+    // A token crossing a window's edge is marked in both: its tail opens the
+    // next window.
+    let crossing = tokens
+        .iter()
+        .find(|token| token.range.start / RAW_WINDOW != (token.range.end - 1) / RAW_WINDOW)
+        .unwrap();
+    let next = crossing.range.end / RAW_WINDOW * RAW_WINDOW;
+    let (_, view) = views(&document)
+        .into_iter()
+        .find(|(id, _)| *id == payload_id(crossing.ordinal, next))
+        .unwrap();
+    assert_eq!(view.ranges[0].label, crossing.label);
+    assert_eq!(view.ranges[0].offset, 0);
+    assert_eq!(view.ranges[0].length, (crossing.range.end - next) as u64);
+    OpenDocumentResultV1::new(overview(), document)
+        .validate()
+        .unwrap();
+
+    // A later pass's long token merges with marks already there: the
+    // earlier offset wins where they overlap.
+    let single = timeline(1);
+    let mut document = project(&single, || Ok(())).unwrap();
+    for offset in (0..source.len()).step_by(RAW_WINDOW) {
+        document.pages.push(payload_page(
+            &single,
+            &single.entries[0],
+            &source,
+            offset,
+            false,
+        ));
+    }
+    let token = |range: Range<usize>, label: &str| PayloadToken {
+        ordinal: 0,
+        range,
+        label: label.into(),
+    };
+    mark_payload_tokens(
+        &mut document,
+        &[token(50..60, "first"), token(200..210, "second")],
+        || Ok(()),
+    )
+    .unwrap();
+    mark_payload_tokens(&mut document, &[token(100..20_000, "long")], || Ok(())).unwrap();
+    let marked = views(&document)
+        .into_iter()
+        .map(|(id, view)| {
+            (
+                id,
+                view.ranges
+                    .iter()
+                    .map(|range| (range.label.clone(), range.offset, range.length))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        marked,
+        [
+            (
+                "timeline-raw-0-0".to_owned(),
+                vec![("first".to_owned(), 50, 10), ("long".to_owned(), 100, 8092)]
+            ),
+            (
+                "timeline-raw-0-8192".to_owned(),
+                vec![("long".to_owned(), 0, 8192)]
+            ),
+            (
+                "timeline-raw-0-16384".to_owned(),
+                vec![("long".to_owned(), 0, 20_000 - 16_384)]
+            ),
+            ("timeline-raw-0-24576".to_owned(), vec![]),
+        ]
     );
 }

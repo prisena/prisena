@@ -39,7 +39,7 @@ raw acceptance is retained separately and does not supply row qualification.
 Every Open captures literal `.hoodie/hoodie.properties` through the original
 Host-delivered local table descriptor. Fixed declared profiles 6/1, 8/2, 9/2 retain
 the complete bounded active namespace and original raw instant bytes, with all
-existing inline Properties/Timeline/hex/Bytes windows. Property values never
+existing inline Properties/Timeline/Bytes windows. Property values never
 grant paths or source authority. Other profiles remain labelled properties.
 
 ## Raw metadata compatibility and earlier acceptance
@@ -54,14 +54,23 @@ The fixed active profiles are exact declared 6/1 at `.hoodie`, and 8/2 or 9/2 at
 `.hoodie/timeline` with absent/default `hoodie.timeline.path`. Other declarations
 remain labelled properties-only. Layout-2 absence comes from the complete
 parent listing before member I/O; an actual SDK failure never becomes absence.
-Names retain original listing ordinals/kinds/witnesses and exact UTF-8 hex.
+Names retain original listing ordinals/kinds/witnesses; a name its listing
+cell cannot show also reads as exact UTF-8 hex (D25).
 Requested/completion/action/state are filename declarations; mtime does not
 supply an unadmitted completion. Canonical payloads remain original raw bytes,
 including empty members; unknown noncanonical payloads stay unread.
 
 All pages are inline: 16-occurrence Properties windows, 16-entry active catalog
-windows and at most 8 KiB original bytes per raw window, complete hex Code/Bytes
-and original offsets. There is no deferred metadata/source callback. Long/control
+windows and at most 8 KiB original bytes per raw window, each read once as its
+Bytes view with original offsets, and once more as text when it decodes as
+UTF-8 without control characters: a JSON instant member's windows as JSON
+Code, the properties member's as text, less a character either window edge
+cuts (D25). A window's Previous/Next windows are its subject bar's actions.
+An instant window's Bytes view marks the tokens the evidence pages read from
+it: each selected COW base file's partition path, file ID and path, each MOR
+associated BASE declaration, and the schema declaration. At most 16 marks
+per window, in byte order and apart; each marking pass prices its marks in
+its own quote. There is no deferred metadata/source callback. Long/control
 properties use complete Code or labelled UTF-8 hex; duplicates and original
 intervals retain last-key lookup semantics. Observed lengths outside exact
 numeric display range retain their exact decimal in an explicit absence.

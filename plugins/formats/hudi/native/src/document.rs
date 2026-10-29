@@ -786,12 +786,38 @@ fn representable(text: &str) -> bool {
         .all(|character| !character.is_control() || matches!(character, '\t' | '\r' | '\n'))
 }
 
+/// Whether a table cell shows `text` as it is.
+fn shown(text: &str) -> bool {
+    text.len() <= MAX_TEXT_BYTES && representable(text)
+}
+
 fn cell(text: &str) -> Value {
-    if text.len() <= MAX_TEXT_BYTES && representable(text) {
+    if shown(text) {
         Value::text(text)
     } else {
         Value::absent("complete decoded evidence is below this table")
     }
+}
+
+/// A captured window as text: its bytes decoded as UTF-8, less a character
+/// either edge of the window cuts. None when another byte is not UTF-8 or the
+/// text holds a control character other than a tab or line break, when the
+/// window's one reading is its bytes (D25).
+fn window_text(window: &[u8]) -> Option<&str> {
+    let lead = window
+        .iter()
+        .take(3)
+        .take_while(|byte| **byte & 0xC0 == 0x80)
+        .count();
+    let body = &window[lead..];
+    let text = match std::str::from_utf8(body) {
+        Ok(text) => text,
+        Err(error) if error.error_len().is_none() => {
+            std::str::from_utf8(&body[..error.valid_up_to()]).ok()?
+        }
+        Err(_) => return None,
+    };
+    (!text.is_empty() && representable(text)).then_some(text)
 }
 
 fn declared(inspection: &PropertiesInspection, key: &str) -> Value {
@@ -817,22 +843,24 @@ fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
     }
 }
 
-fn navigation(prefix: &str, offset: usize, total: usize, window: usize) -> Option<Block> {
-    let mut rows = Vec::with_capacity(2);
+/// A window page's previous and next windows, which its subject bar offers
+/// (D25), as Parquet's listings page.
+fn paging(prefix: &str, offset: usize, total: usize, window: usize) -> Vec<Value> {
+    let mut actions = Vec::with_capacity(2);
     if offset > 0 {
         let previous = offset.saturating_sub(window);
-        rows.push(KeyValueRow::new(
+        actions.push(Value::link(
             "Previous window",
-            link(format!("{prefix}-{previous}"), "Previous window".into()),
+            LinkTarget::page(format!("{prefix}-{previous}")),
         ));
     }
     if let Some(next) = offset.checked_add(window).filter(|next| *next < total) {
-        rows.push(KeyValueRow::new(
+        actions.push(Value::link(
             "Next window",
-            link(format!("{prefix}-{next}"), "Next window".into()),
+            LinkTarget::page(format!("{prefix}-{next}")),
         ));
     }
-    (!rows.is_empty()).then(|| facts("Browse windows", rows, BlockProvenance::DecoderNative))
+    actions
 }
 
 fn full_decoded(kind: &str, ordinal: usize, value: &str) -> Block {
@@ -872,9 +900,6 @@ fn properties(inspection: &PropertiesInspection, offset: usize) -> Page {
             KeyValueRow::new("Total property occurrences", Value::count(all.len() as u64)),
         ],
     ));
-    if let Some(navigation) = navigation("properties", offset, all.len(), PROPERTY_WINDOW) {
-        blocks.push(navigation);
-    }
     let rows = selected
         .iter()
         .enumerate()
@@ -924,12 +949,14 @@ fn properties(inspection: &PropertiesInspection, offset: usize) -> Page {
             }
         }
     }
-    kind(
+    let mut page = kind(
         "Properties",
         format!("properties-{offset}"),
         format!("Properties · occurrences {offset}–{end}"),
         blocks,
-    )
+    );
+    page.actions = paging("properties", offset, all.len(), PROPERTY_WINDOW);
+    page
 }
 
 fn raw(bytes: &[u8], offset: usize) -> Page {
@@ -948,44 +975,45 @@ fn raw(bytes: &[u8], offset: usize) -> Page {
             ),
         ],
     ));
-    if let Some(navigation) = navigation("raw", offset, bytes.len(), RAW_WINDOW) {
-        blocks.push(navigation);
-    }
-    blocks.extend([
-        Block::Code {
-            title: Some("Original properties bytes (hex)".into()),
+    // The window's bytes, and its text when they decode as such: each reading
+    // once (D25).
+    blocks.push(Block::Bytes {
+        title: Some("Captured source window".into()),
+        views: vec![ByteView {
+            label: "Captured source window".into(),
+            offset_label: "Window byte".into(),
+            length: window.len() as u64,
+            file_offset: Some(offset as u64),
+            ranges: Vec::new(),
+            fields: Vec::new(),
+            first_window: Some(hex_of(window)),
+            read: None,
+            unavailable: None,
+        }],
+        tool: None,
+        icon: Some("dataFile".into()),
+        tone: None,
+        provenance: Some(BlockProvenance::SourceArtifact),
+    });
+    if let Some(text) = window_text(window) {
+        blocks.push(Block::Code {
+            title: Some("Original properties text decoded as UTF-8".into()),
             language: "text".into(),
-            text: hex_of(window),
+            text: text.to_owned(),
             tool: None,
             icon: Some("dataFile".into()),
             tone: None,
             provenance: Some(BlockProvenance::SourceArtifact),
-        },
-        Block::Bytes {
-            title: Some("Captured source window".into()),
-            views: vec![ByteView {
-                label: "Captured source window".into(),
-                offset_label: "Window byte".into(),
-                length: window.len() as u64,
-                file_offset: Some(offset as u64),
-                ranges: Vec::new(),
-                fields: Vec::new(),
-                first_window: Some(hex_of(window)),
-                read: None,
-                unavailable: None,
-            }],
-            tool: None,
-            icon: Some("dataFile".into()),
-            tone: None,
-            provenance: Some(BlockProvenance::SourceArtifact),
-        },
-    ]);
-    kind(
+        });
+    }
+    let mut page = kind(
         "Captured properties",
         format!("raw-{offset}"),
         format!("Captured properties · bytes {offset}–{end}"),
         blocks,
-    )
+    );
+    page.actions = paging("raw", offset, bytes.len(), RAW_WINDOW);
+    page
 }
 
 pub(super) fn open(

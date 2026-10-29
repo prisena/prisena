@@ -51,13 +51,24 @@ fn initial(ordinal: usize, bytes: &[u8]) -> InspectionDocumentV1 {
     let mut out = crate::document::open(&properties, b"", &overview());
     for offset in (0..bytes.len().max(1)).step_by(RAW_WINDOW) {
         let end = (offset + RAW_WINDOW).min(bytes.len());
+        // The window's bytes, as the timeline pass draws them, where the
+        // schema pass marks its token (D25).
         out.pages.push(page(
             format!("timeline-raw-{ordinal}-{offset}"),
             "Original captured unit bytes".into(),
-            vec![Block::Code {
+            vec![Block::Bytes {
                 title: Some("Original metadata".into()),
-                language: "text".into(),
-                text: hex_of(&bytes[offset..end]),
+                views: vec![prisena_model::document::ByteView {
+                    label: "Captured instant payload".into(),
+                    offset_label: "Window byte".into(),
+                    length: (end - offset) as u64,
+                    file_offset: Some(offset as u64),
+                    ranges: Vec::new(),
+                    fields: Vec::new(),
+                    first_window: Some(hex_of(&bytes[offset..end])),
+                    read: None,
+                    unavailable: None,
+                }],
                 tool: None,
                 icon: None,
                 tone: None,
@@ -154,6 +165,43 @@ fn authentic_latest_mor_token_preserves_exact_member_span_and_user_declaration()
     assert!(tree_rows(&out).iter().all(
         |r| !matches!(&r.cells[0], Value::Text { value, .. } if value.starts_with("_hoodie_"))
     ));
+    // The token the page reads is marked where the member's bytes show it.
+    let number = |label: &str| {
+        out.pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .find_map(|block| match block {
+                Block::KeyValues { rows, .. } => rows.iter().find(|row| row.label == label),
+                _ => None,
+            })
+            .and_then(|row| match row.value {
+                Value::Number { value, .. } => Some(value as u64),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (first, end) = (
+        number("Original schema token first byte"),
+        number("Original schema token end byte"),
+    );
+    assert!(end <= RAW_WINDOW as u64);
+    let marks = out
+        .page("timeline-raw-11-0")
+        .unwrap()
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Bytes { views, .. } => Some(&views[0].ranges),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        marks
+            .iter()
+            .map(|mark| (mark.label.as_str(), mark.offset, mark.length))
+            .collect::<Vec<_>>(),
+        [("Schema declaration", first, end - first)]
+    );
     let encoded =
         crate::document::encode_open_bounded(overview(), out, 2 * 1024 * 1024, || Ok(())).unwrap();
     let text = std::str::from_utf8(&encoded).unwrap();

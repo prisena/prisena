@@ -163,6 +163,9 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
         append,
         tree_validation_quote()?,
         validation_refs,
+        // The schema token, marked in its instant's windows (D25).
+        super::timeline::payload_marks_quote(1, "Schema declaration".len())
+            .ok_or_else(|| limited("schema-arithmetic"))?,
     ]
     .into_iter()
     .try_fold(0, add)?;
@@ -478,6 +481,19 @@ fn render<C: FnMut() -> Result<(), AdapterFailure>>(
         );
         if !document.pages.iter().any(|p| p.id == target) {
             return Err(mismatch("schema-original-page"));
+        }
+        // The token this page reads, marked where the member's captured
+        // bytes show it (D25).
+        if e.schema_token {
+            super::timeline::mark_payload_tokens(
+                document,
+                &[super::timeline::PayloadToken {
+                    ordinal: e.entry.ordinal,
+                    range: e.range.clone(),
+                    label: "Schema declaration".into(),
+                }],
+                &mut meter.check,
+            )?;
         }
         rows.push(KeyValueRow::new(
             "Captured completed member",
