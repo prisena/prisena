@@ -1,0 +1,59 @@
+{
+  "evidence": "measured",
+  "result": {
+    "browseListD100kWhileOtherStopped": {
+      "Ok": 100000
+    },
+    "browseLstatAfterOtherRetired": "attrs",
+    "browseRetired": {
+      "abandonedRequests": 0,
+      "eofSent": true,
+      "forcedCloseSent": false,
+      "serverCloseSeen": true
+    },
+    "clientAfter": {
+      "openFds": 6,
+      "tokioAliveTasks": 0
+    },
+    "connectionExited": true,
+    "otherChannelWaitMs": 2001.102708,
+    "otherChannelWhileStopped": "no reply before the deadline",
+    "otherRetired": {
+      "abandonedRequests": 1,
+      "eofSent": true,
+      "forcedCloseSent": true,
+      "serverCloseSeen": false
+    },
+    "serverAfterDisconnect": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverAfterOtherContinued": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 1,
+      "sshdSessionProcesses": 2
+    },
+    "serverWhileOtherStopped": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 2,
+      "sshdSessionProcesses": 2
+    },
+    "serverWithBothChannels": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 2,
+      "sshdSessionProcesses": 2
+    }
+  },
+  "scenario": "channels",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 29458432,
+    "wallSeconds": 6.93
+  }
+}

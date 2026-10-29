@@ -1,0 +1,23 @@
+{
+  "evidence": "measured",
+  "result": {
+    "afterRotation": {
+      "authentications": 0,
+      "decision": "Changed",
+      "failure": {
+        "code": "trustChanged",
+        "limitingAxis": null
+      },
+      "observedIsNewKey": true,
+      "terminal": "failed"
+    },
+    "pinnedBeforeRotation": "end"
+  },
+  "scenario": "hostkey-change",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 28442624,
+    "wallSeconds": 1.26
+  }
+}

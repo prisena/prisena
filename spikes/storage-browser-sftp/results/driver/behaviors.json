@@ -1,0 +1,810 @@
+{
+  "evidence": "measured",
+  "result": {
+    "listings": {
+      "deep": {
+        "groundTruthReaddirOnly": {
+          "path": "/data/deep/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "readdirEntries": 6
+        },
+        "outcome": {
+          "authorityInvalidTickets": 0,
+          "authorityOutstandingDispatches": 0,
+          "end": {
+            "allDispatchedResultsProcessed": true,
+            "basis": "ServerReported",
+            "completedBasis": "ServerReported",
+            "legalProtocolEnd": true,
+            "omissions": {
+              "clientSkipped": 0,
+              "serverSkipped": null,
+              "unrepresentable": 0
+            },
+            "signal": "EofAndAllPriorReplies"
+          },
+          "failure": null,
+          "firstBatchMs": 23.06325,
+          "midPass": null,
+          "names": [
+            {
+              "kind": "file",
+              "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-long-name-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 7
+            },
+            {
+              "kind": "file",
+              "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "size": 7
+            },
+            {
+              "kind": "file",
+              "name": "s3",
+              "size": 5
+            },
+            {
+              "kind": "file",
+              "name": "s2",
+              "size": 5
+            },
+            {
+              "kind": "file",
+              "name": "s1",
+              "size": 5
+            }
+          ],
+          "settleMs": 0.8505,
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 17,
+              "cleanupCalls": 2,
+              "decodedBytes": 1382,
+              "entries": 5,
+              "lateBytes": 28,
+              "logicalRequests": 7,
+              "physicalAttempts": 7,
+              "readAhead": 4,
+              "sourceBytes": 5618
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "stats": {
+            "abandonedRequests": 0,
+            "batches": 1,
+            "cleanupRefused": [],
+            "closeSent": true,
+            "closeStatus": 0,
+            "connected": true,
+            "decodedEntries": 5,
+            "deliveredEntries": 5,
+            "dotEntries": 2,
+            "engine": {
+              "bytesIn": 1786,
+              "bytesOut": 4124,
+              "maxOutstanding": 4,
+              "maxRxBuffer": 1387,
+              "replies": 7,
+              "requests": 7
+            },
+            "eofBeforeEarlierReply": 0,
+            "hostKey": "Matched",
+            "lateReplies": 0,
+            "maxInflight": 4,
+            "maxOutOfOrder": 1,
+            "namesAfterEof": 0,
+            "networkBytesIn": 5618,
+            "probeRequests": 0,
+            "readAheadRequests": 4,
+            "readdirRequests": 5,
+            "refusedCompletions": 0,
+            "retired": {
+              "abandonedHandles": 0,
+              "abandonedRequests": 0,
+              "eofSent": true,
+              "forcedCloseSent": false,
+              "lateBytes": 0,
+              "serverCloseSeen": true
+            },
+            "stoppedWithInflight": 0,
+            "transportExited": true,
+            "unrepresentable": 0
+          },
+          "stopRequestedMs": null,
+          "tally": {
+            "entries": 5,
+            "entriesWithSize": 5,
+            "nameBytes": 300,
+            "residentWindow": 5,
+            "setHash": "7333717fb848d9fb"
+          },
+          "terminal": "end",
+          "terminalMs": 23.446917000000003
+        }
+      },
+      "noexec": {
+        "groundTruthReaddirOnly": {
+          "path": "/data/noexec",
+          "readdirEntries": 50
+        },
+        "outcome": {
+          "authorityInvalidTickets": 0,
+          "authorityOutstandingDispatches": 0,
+          "end": {
+            "allDispatchedResultsProcessed": true,
+            "basis": "ServerReported",
+            "completedBasis": "ServerReported",
+            "legalProtocolEnd": true,
+            "omissions": {
+              "clientSkipped": 0,
+              "serverSkipped": null,
+              "unrepresentable": 0
+            },
+            "signal": "EofAndAllPriorReplies"
+          },
+          "failure": null,
+          "firstBatchMs": null,
+          "midPass": null,
+          "names": [],
+          "settleMs": 0.669625,
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 17,
+              "cleanupCalls": 2,
+              "decodedBytes": 100,
+              "entries": 0,
+              "lateBytes": 28,
+              "logicalRequests": 6,
+              "physicalAttempts": 6,
+              "readAhead": 3,
+              "sourceBytes": 4286
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "stats": {
+            "abandonedRequests": 0,
+            "batches": 0,
+            "cleanupRefused": [],
+            "closeSent": true,
+            "closeStatus": 0,
+            "connected": true,
+            "decodedEntries": 0,
+            "deliveredEntries": 0,
+            "dotEntries": 0,
+            "engine": {
+              "bytesIn": 495,
+              "bytesOut": 119,
+              "maxOutstanding": 4,
+              "maxRxBuffer": 322,
+              "replies": 6,
+              "requests": 6
+            },
+            "eofBeforeEarlierReply": 0,
+            "hostKey": "Matched",
+            "lateReplies": 0,
+            "maxInflight": 4,
+            "maxOutOfOrder": 1,
+            "namesAfterEof": 0,
+            "networkBytesIn": 4286,
+            "probeRequests": 0,
+            "readAheadRequests": 3,
+            "readdirRequests": 4,
+            "refusedCompletions": 0,
+            "retired": {
+              "abandonedHandles": 0,
+              "abandonedRequests": 0,
+              "eofSent": true,
+              "forcedCloseSent": false,
+              "lateBytes": 0,
+              "serverCloseSeen": true
+            },
+            "stoppedWithInflight": 0,
+            "transportExited": true,
+            "unrepresentable": 0
+          },
+          "stopRequestedMs": null,
+          "tally": {
+            "entries": 0,
+            "entriesWithSize": 0,
+            "nameBytes": 0,
+            "residentWindow": 0,
+            "setHash": "0000000000000000"
+          },
+          "terminal": "end",
+          "terminalMs": 23.422790999999997
+        }
+      },
+      "nonutf8": {
+        "groundTruthReaddirOnly": {
+          "path": "/data/nonutf8",
+          "readdirEntries": 4
+        },
+        "outcome": {
+          "authorityInvalidTickets": 0,
+          "authorityOutstandingDispatches": 0,
+          "end": {
+            "allDispatchedResultsProcessed": true,
+            "basis": "ServerReported",
+            "completedBasis": "ServerReported",
+            "legalProtocolEnd": true,
+            "omissions": {
+              "clientSkipped": 0,
+              "serverSkipped": null,
+              "unrepresentable": 0
+            },
+            "signal": "EofAndAllPriorReplies"
+          },
+          "failure": null,
+          "firstBatchMs": 21.154666,
+          "midPass": null,
+          "names": [
+            {
+              "kind": "file",
+              "name": "ok.parquet",
+              "size": 0
+            },
+            {
+              "kind": "file",
+              "name": "caf\\xe9.parquet",
+              "size": 0
+            },
+            {
+              "kind": "file",
+              "name": "\\xfe",
+              "size": 0
+            },
+            {
+              "kind": "file",
+              "name": "\\xff",
+              "size": 0
+            }
+          ],
+          "settleMs": 0.600708,
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 17,
+              "cleanupCalls": 2,
+              "decodedBytes": 734,
+              "entries": 4,
+              "lateBytes": 28,
+              "logicalRequests": 7,
+              "physicalAttempts": 7,
+              "readAhead": 4,
+              "sourceBytes": 5006
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "stats": {
+            "abandonedRequests": 0,
+            "batches": 1,
+            "cleanupRefused": [],
+            "closeSent": true,
+            "closeStatus": 0,
+            "connected": true,
+            "decodedEntries": 4,
+            "deliveredEntries": 4,
+            "dotEntries": 2,
+            "engine": {
+              "bytesIn": 1138,
+              "bytesOut": 137,
+              "maxOutstanding": 4,
+              "maxRxBuffer": 707,
+              "replies": 7,
+              "requests": 7
+            },
+            "eofBeforeEarlierReply": 0,
+            "hostKey": "Matched",
+            "lateReplies": 0,
+            "maxInflight": 4,
+            "maxOutOfOrder": 1,
+            "namesAfterEof": 0,
+            "networkBytesIn": 5006,
+            "probeRequests": 0,
+            "readAheadRequests": 4,
+            "readdirRequests": 5,
+            "refusedCompletions": 0,
+            "retired": {
+              "abandonedHandles": 0,
+              "abandonedRequests": 0,
+              "eofSent": true,
+              "forcedCloseSent": false,
+              "lateBytes": 0,
+              "serverCloseSeen": true
+            },
+            "stoppedWithInflight": 0,
+            "transportExited": true,
+            "unrepresentable": 0
+          },
+          "stopRequestedMs": null,
+          "tally": {
+            "entries": 4,
+            "entriesWithSize": 4,
+            "nameBytes": 24,
+            "residentWindow": 4,
+            "setHash": "97992d4138026336"
+          },
+          "terminal": "end",
+          "terminalMs": 21.386665999999998
+        }
+      },
+      "small": {
+        "groundTruthReaddirOnly": {
+          "path": "/data/small",
+          "readdirEntries": 8
+        },
+        "outcome": {
+          "authorityInvalidTickets": 0,
+          "authorityOutstandingDispatches": 0,
+          "end": {
+            "allDispatchedResultsProcessed": true,
+            "basis": "ServerReported",
+            "completedBasis": "ServerReported",
+            "legalProtocolEnd": true,
+            "omissions": {
+              "clientSkipped": 0,
+              "serverSkipped": null,
+              "unrepresentable": 0
+            },
+            "signal": "EofAndAllPriorReplies"
+          },
+          "failure": null,
+          "firstBatchMs": 23.66025,
+          "midPass": null,
+          "names": [
+            {
+              "kind": "symlink",
+              "name": "dangling",
+              "size": 4
+            },
+            {
+              "kind": "symlink",
+              "name": "link-to-sub",
+              "size": 3
+            },
+            {
+              "kind": "file",
+              "name": ".hidden",
+              "size": 1
+            },
+            {
+              "kind": "file",
+              "name": "cafe\\xcc\\x81-nfd.parquet",
+              "size": 1
+            },
+            {
+              "kind": "file",
+              "name": "caf\\xc3\\xa9-nfc.parquet",
+              "size": 1
+            },
+            {
+              "kind": "file",
+              "name": "b c.parquet",
+              "size": 1
+            },
+            {
+              "kind": "file",
+              "name": "a.parquet",
+              "size": 1
+            },
+            {
+              "kind": "directory",
+              "name": "sub",
+              "size": 40
+            }
+          ],
+          "settleMs": 0.620667,
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 17,
+              "cleanupCalls": 2,
+              "decodedBytes": 1238,
+              "entries": 8,
+              "lateBytes": 28,
+              "logicalRequests": 7,
+              "physicalAttempts": 7,
+              "readAhead": 4,
+              "sourceBytes": 5510
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "stats": {
+            "abandonedRequests": 0,
+            "batches": 1,
+            "cleanupRefused": [],
+            "closeSent": true,
+            "closeStatus": 0,
+            "connected": true,
+            "decodedEntries": 8,
+            "deliveredEntries": 8,
+            "dotEntries": 2,
+            "engine": {
+              "bytesIn": 1642,
+              "bytesOut": 135,
+              "maxOutstanding": 4,
+              "maxRxBuffer": 1211,
+              "replies": 7,
+              "requests": 7
+            },
+            "eofBeforeEarlierReply": 0,
+            "hostKey": "Matched",
+            "lateReplies": 0,
+            "maxInflight": 4,
+            "maxOutOfOrder": 1,
+            "namesAfterEof": 0,
+            "networkBytesIn": 5510,
+            "probeRequests": 0,
+            "readAheadRequests": 4,
+            "readdirRequests": 5,
+            "refusedCompletions": 0,
+            "retired": {
+              "abandonedHandles": 0,
+              "abandonedRequests": 0,
+              "eofSent": true,
+              "forcedCloseSent": false,
+              "lateBytes": 0,
+              "serverCloseSeen": true
+            },
+            "stoppedWithInflight": 0,
+            "transportExited": true,
+            "unrepresentable": 0
+          },
+          "stopRequestedMs": null,
+          "tally": {
+            "entries": 8,
+            "entriesWithSize": 8,
+            "nameBytes": 84,
+            "residentWindow": 8,
+            "setHash": "b2372834d835ad9c"
+          },
+          "terminal": "end",
+          "terminalMs": 23.91875
+        }
+      }
+    },
+    "lookups": [
+      {
+        "case": "existing",
+        "findings": [
+          {
+            "finding": {
+              "presentAt": {
+                "kind": "file",
+                "size": 5
+              }
+            },
+            "kind": "PathResolvable",
+            "name": "regular.txt",
+            "provesNameAbsence": false
+          }
+        ],
+        "summary": {
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 0,
+              "cleanupCalls": 1,
+              "decodedBytes": 32,
+              "entries": 0,
+              "lateBytes": 0,
+              "logicalRequests": 2,
+              "physicalAttempts": 2,
+              "readAhead": 0,
+              "sourceBytes": 4078
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "terminal": {
+            "probesFinished": 1
+          }
+        }
+      },
+      {
+        "case": "ENOENT leaf",
+        "findings": [
+          {
+            "finding": {
+              "indeterminate": {
+                "code": "unknownCause",
+                "limitingAxis": null
+              }
+            },
+            "kind": "PathResolvable",
+            "name": "missing",
+            "provesNameAbsence": false
+          }
+        ],
+        "summary": {
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 0,
+              "cleanupCalls": 1,
+              "decodedBytes": 24,
+              "entries": 0,
+              "lateBytes": 0,
+              "logicalRequests": 2,
+              "physicalAttempts": 2,
+              "readAhead": 0,
+              "sourceBytes": 4070
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "terminal": {
+            "probesFinished": 1
+          }
+        }
+      },
+      {
+        "case": "ENOTDIR parent is a file",
+        "findings": [
+          {
+            "finding": {
+              "indeterminate": {
+                "code": "unknownCause",
+                "limitingAxis": null
+              }
+            },
+            "kind": "PathResolvable",
+            "name": "child",
+            "provesNameAbsence": false
+          }
+        ],
+        "summary": {
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 0,
+              "cleanupCalls": 1,
+              "decodedBytes": 24,
+              "entries": 0,
+              "lateBytes": 0,
+              "logicalRequests": 2,
+              "physicalAttempts": 2,
+              "readAhead": 0,
+              "sourceBytes": 4070
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "terminal": {
+            "probesFinished": 1
+          }
+        }
+      },
+      {
+        "case": "ELOOP parent is a symlink loop",
+        "findings": [
+          {
+            "finding": {
+              "indeterminate": {
+                "code": "unknownCause",
+                "limitingAxis": null
+              }
+            },
+            "kind": "PathResolvable",
+            "name": "child",
+            "provesNameAbsence": false
+          }
+        ],
+        "summary": {
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 0,
+              "cleanupCalls": 1,
+              "decodedBytes": 24,
+              "entries": 0,
+              "lateBytes": 0,
+              "logicalRequests": 2,
+              "physicalAttempts": 2,
+              "readAhead": 0,
+              "sourceBytes": 4070
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "terminal": {
+            "probesFinished": 1
+          }
+        }
+      },
+      {
+        "case": "EACCES parent not searchable",
+        "findings": [
+          {
+            "finding": {
+              "indeterminate": {
+                "code": "permissionDenied",
+                "limitingAxis": null
+              }
+            },
+            "kind": "PathResolvable",
+            "name": "f00",
+            "provesNameAbsence": false
+          }
+        ],
+        "summary": {
+          "settlement": {
+            "cost": {
+              "authentications": 1,
+              "cleanupBytes": 0,
+              "cleanupCalls": 1,
+              "decodedBytes": 29,
+              "entries": 0,
+              "lateBytes": 0,
+              "logicalRequests": 2,
+              "physicalAttempts": 2,
+              "readAhead": 0,
+              "sourceBytes": 4078
+            },
+            "live": {
+              "bytes": 0,
+              "permits": 0,
+              "sockets": 0,
+              "tasks": 0
+            },
+            "projection": "Pending",
+            "remainingOwner": false,
+            "resources": "Released"
+          },
+          "terminal": {
+            "probesFinished": 1
+          }
+        }
+      }
+    ],
+    "rawNameProbes": {
+      "findings": [
+        {
+          "finding": {
+            "presentAt": {
+              "kind": "file",
+              "size": 0
+            }
+          },
+          "kind": "PathResolvable",
+          "name": "\\xff",
+          "provesNameAbsence": false
+        },
+        {
+          "finding": {
+            "presentAt": {
+              "kind": "file",
+              "size": 0
+            }
+          },
+          "kind": "PathResolvable",
+          "name": "\\xfe",
+          "provesNameAbsence": false
+        },
+        {
+          "finding": {
+            "presentAt": {
+              "kind": "file",
+              "size": 0
+            }
+          },
+          "kind": "PathResolvable",
+          "name": "caf\\xe9.parquet",
+          "provesNameAbsence": false
+        },
+        {
+          "finding": {
+            "presentAt": {
+              "kind": "file",
+              "size": 0
+            }
+          },
+          "kind": "PathResolvable",
+          "name": "ok.parquet",
+          "provesNameAbsence": false
+        }
+      ],
+      "summary": {
+        "settlement": {
+          "cost": {
+            "authentications": 1,
+            "cleanupBytes": 0,
+            "cleanupCalls": 1,
+            "decodedBytes": 128,
+            "entries": 0,
+            "lateBytes": 0,
+            "logicalRequests": 5,
+            "physicalAttempts": 5,
+            "readAhead": 0,
+            "sourceBytes": 4206
+          },
+          "live": {
+            "bytes": 0,
+            "permits": 0,
+            "sockets": 0,
+            "tasks": 0
+          },
+          "projection": "Pending",
+          "remainingOwner": false,
+          "resources": "Released"
+        },
+        "terminal": {
+          "probesFinished": 4
+        }
+      }
+    },
+    "serverAfter": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    }
+  },
+  "scenario": "behaviors",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 29392896,
+    "wallSeconds": 0.59
+  }
+}

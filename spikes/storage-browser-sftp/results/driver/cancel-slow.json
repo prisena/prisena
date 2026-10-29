@@ -1,0 +1,121 @@
+{
+  "evidence": "measured",
+  "result": {
+    "clientAfter": {
+      "openFds": 6,
+      "tokioAliveTasks": 0
+    },
+    "mode": "slow",
+    "outcome": {
+      "authorityInvalidTickets": 0,
+      "authorityOutstandingDispatches": 0,
+      "end": null,
+      "failure": null,
+      "firstBatchMs": 356.085916,
+      "midPass": null,
+      "names": null,
+      "settleMs": 101.23091600000001,
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 17,
+          "cleanupCalls": 2,
+          "decodedBytes": 785502,
+          "entries": 5098,
+          "lateBytes": 107919,
+          "logicalRequests": 60,
+          "physicalAttempts": 60,
+          "readAhead": 50,
+          "sourceBytes": 900226
+        },
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "projection": "Pending",
+        "remainingOwner": false,
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 0,
+        "batches": 51,
+        "cleanupRefused": [],
+        "closeSent": true,
+        "closeStatus": 0,
+        "connected": true,
+        "decodedEntries": 5098,
+        "deliveredEntries": 5098,
+        "dotEntries": 2,
+        "engine": {
+          "bytesIn": 894211,
+          "bytesOut": 1034,
+          "maxOutstanding": 8,
+          "maxRxBuffer": 15413,
+          "replies": 60,
+          "requests": 60
+        },
+        "eofBeforeEarlierReply": 0,
+        "hostKey": "Matched",
+        "lateReplies": 7,
+        "maxInflight": 8,
+        "maxOutOfOrder": 1,
+        "namesAfterEof": 0,
+        "networkBytesIn": 900226,
+        "probeRequests": 0,
+        "readAheadRequests": 57,
+        "readdirRequests": 58,
+        "refusedCompletions": 0,
+        "retired": {
+          "abandonedHandles": 0,
+          "abandonedRequests": 0,
+          "eofSent": true,
+          "forcedCloseSent": false,
+          "lateBytes": 0,
+          "serverCloseSeen": true
+        },
+        "stoppedWithInflight": 7,
+        "transportExited": true,
+        "unrepresentable": 0
+      },
+      "stopRequestedMs": 580.172541,
+      "tally": {
+        "entries": 5098,
+        "entriesWithSize": 5098,
+        "nameBytes": 147842,
+        "residentWindow": 500,
+        "setHash": "32fbdc63b6e36886"
+      },
+      "terminal": "stopped",
+      "terminalMs": 580.173375
+    },
+    "readahead": 8,
+    "serverAfterContinue": null,
+    "serverAfterDisconnect": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverAfterFinish": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    },
+    "serverBaseline": {
+      "dataDirFds": 0,
+      "dataFds": 0,
+      "sftpServerProcesses": 0,
+      "sshdSessionProcesses": 0
+    }
+  },
+  "scenario": "cancel",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 29163520,
+    "wallSeconds": 1.35
+  }
+}

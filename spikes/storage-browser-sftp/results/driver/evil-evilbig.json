@@ -1,0 +1,98 @@
+{
+  "evidence": "measured",
+  "result": {
+    "clientAfter": {
+      "openFds": 6,
+      "tokioAliveTasks": 0
+    },
+    "elapsedMs": 37.729625000000006,
+    "fixtureUser": "evilbig",
+    "outcome": {
+      "authorityInvalidTickets": 0,
+      "authorityOutstandingDispatches": 0,
+      "end": null,
+      "failure": {
+        "code": "protocol",
+        "limitingAxis": "protocolInput"
+      },
+      "firstBatchMs": null,
+      "midPass": null,
+      "names": [],
+      "settleMs": 0.157917,
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 0,
+          "cleanupCalls": 1,
+          "decodedBytes": 8,
+          "entries": 0,
+          "lateBytes": 0,
+          "logicalRequests": 2,
+          "physicalAttempts": 2,
+          "readAhead": 0,
+          "sourceBytes": 69226
+        },
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "projection": "Pending",
+        "remainingOwner": false,
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 2,
+        "batches": 0,
+        "cleanupRefused": [],
+        "closeSent": false,
+        "closeStatus": null,
+        "connected": true,
+        "decodedEntries": 0,
+        "deliveredEntries": 0,
+        "dotEntries": 0,
+        "engine": {
+          "bytesIn": 32794,
+          "bytesOut": 58,
+          "maxOutstanding": 2,
+          "maxRxBuffer": 32768,
+          "replies": 1,
+          "requests": 3
+        },
+        "eofBeforeEarlierReply": 0,
+        "hostKey": "Matched",
+        "lateReplies": 0,
+        "maxInflight": 2,
+        "maxOutOfOrder": 0,
+        "namesAfterEof": 0,
+        "networkBytesIn": 69226,
+        "probeRequests": 0,
+        "readAheadRequests": 1,
+        "readdirRequests": 2,
+        "refusedCompletions": 0,
+        "retired": null,
+        "stoppedWithInflight": 0,
+        "transportExited": true,
+        "unrepresentable": 0
+      },
+      "stopRequestedMs": null,
+      "tally": {
+        "entries": 0,
+        "entriesWithSize": 0,
+        "nameBytes": 0,
+        "residentWindow": 0,
+        "setHash": "0000000000000000"
+      },
+      "terminal": "failed",
+      "terminalMs": 37.536209
+    }
+  },
+  "scenario": "evil",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 10731520,
+    "wallSeconds": 0.05
+  }
+}

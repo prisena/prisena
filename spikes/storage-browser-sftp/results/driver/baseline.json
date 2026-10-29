@@ -1,0 +1,16 @@
+{
+  "evidence": "measured",
+  "result": {
+    "client": {
+      "openFds": 6,
+      "tokioAliveTasks": 0
+    }
+  },
+  "scenario": "baseline",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 7634944,
+    "wallSeconds": 0.54
+  }
+}

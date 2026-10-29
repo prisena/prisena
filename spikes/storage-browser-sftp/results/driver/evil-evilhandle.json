@@ -1,0 +1,124 @@
+{
+  "evidence": "measured",
+  "result": {
+    "clientAfter": {
+      "openFds": 6,
+      "tokioAliveTasks": 0
+    },
+    "elapsedMs": 30.618541999999998,
+    "fixtureUser": "evilhandle",
+    "outcome": {
+      "authorityInvalidTickets": 0,
+      "authorityOutstandingDispatches": 0,
+      "end": {
+        "allDispatchedResultsProcessed": true,
+        "basis": "ServerReported",
+        "completedBasis": "ServerReported",
+        "legalProtocolEnd": true,
+        "omissions": {
+          "clientSkipped": 0,
+          "serverSkipped": null,
+          "unrepresentable": 0
+        },
+        "signal": "EofAndAllPriorReplies"
+      },
+      "failure": null,
+      "firstBatchMs": 28.254416000000003,
+      "midPass": null,
+      "names": [
+        {
+          "kind": "unknown",
+          "name": "ok-1",
+          "size": 7
+        },
+        {
+          "kind": "unknown",
+          "name": "ok-2",
+          "size": 7
+        }
+      ],
+      "settleMs": 1.975292,
+      "settlement": {
+        "cost": {
+          "authentications": 1,
+          "cleanupBytes": 17,
+          "cleanupCalls": 2,
+          "decodedBytes": 92,
+          "entries": 2,
+          "lateBytes": 21,
+          "logicalRequests": 5,
+          "physicalAttempts": 5,
+          "readAhead": 2,
+          "sourceBytes": 3986
+        },
+        "live": {
+          "bytes": 0,
+          "permits": 0,
+          "sockets": 0,
+          "tasks": 0
+        },
+        "projection": "Pending",
+        "remainingOwner": false,
+        "resources": "Released"
+      },
+      "stats": {
+        "abandonedRequests": 0,
+        "batches": 1,
+        "cleanupRefused": [],
+        "closeSent": true,
+        "closeStatus": 0,
+        "connected": true,
+        "decodedEntries": 2,
+        "deliveredEntries": 2,
+        "dotEntries": 0,
+        "engine": {
+          "bytesIn": 158,
+          "bytesOut": 92,
+          "maxOutstanding": 2,
+          "maxRxBuffer": 90,
+          "replies": 5,
+          "requests": 5
+        },
+        "eofBeforeEarlierReply": 0,
+        "hostKey": "Matched",
+        "lateReplies": 0,
+        "maxInflight": 2,
+        "maxOutOfOrder": 1,
+        "namesAfterEof": 0,
+        "networkBytesIn": 3986,
+        "probeRequests": 0,
+        "readAheadRequests": 2,
+        "readdirRequests": 3,
+        "refusedCompletions": 0,
+        "retired": {
+          "abandonedHandles": 0,
+          "abandonedRequests": 0,
+          "eofSent": true,
+          "forcedCloseSent": false,
+          "lateBytes": 0,
+          "serverCloseSeen": true
+        },
+        "stoppedWithInflight": 0,
+        "transportExited": true,
+        "unrepresentable": 0
+      },
+      "stopRequestedMs": null,
+      "tally": {
+        "entries": 2,
+        "entriesWithSize": 2,
+        "nameBytes": 8,
+        "residentWindow": 2,
+        "setHash": "6602c46907d05811"
+      },
+      "terminal": "end",
+      "terminalMs": 28.608625
+    }
+  },
+  "scenario": "evil",
+  "process": {
+    "exit": 0,
+    "testResult": "ok",
+    "maxRssBytes": 10813440,
+    "wallSeconds": 0.04
+  }
+}

@@ -4,7 +4,7 @@
 
 - **决定依据**：owner 的 D6 结论（2026-10-29）：路线 B，russh 做 SSH 传输，SFTP v3 浏览子集由 Prisena 自己实现；v1 只接受 Ed25519/ECDSA 私钥（可带口令）与密码；首次信任显式确认，之后变化即停止。前序资料：[库选型原型](storage-browser-sftp-library-spike-20261029.md)、[SFTP/SSH 约束](storage-browser-sftp-ssh-20261029.md)、[完整设计](storage-browser-complete-design-20261029.md)第 3、5、6.2、6.4、7、10、11、14、16 节、[ADR-0235](../decisions/0235-freeze-storage-browser-observation-contract.md)。
 - **证据类别**：【设计正确性】`cargo test` 中的单元测试（脚本化内存服务端与 transport、登记式测试 authority，无网络）；【协议库证明】`spikes/storage-browser-sftp/run.sh --driver` 用正式 Driver 驱动容器化 OpenSSH 10.3p1；【性能测试】同一 harness 的单遍时间与进程峰值 RSS（本机回环，单次运行，不是 BrowserPolicy/D8 数值）。没有原生应用验收。
-- **原始结果**：[`spikes/storage-browser-sftp/results/driver/`](../../spikes/storage-browser-sftp/results/driver/)（`python3 -I summarize_driver.py` 汇总）；russh 版本复测在 `results/russh-0.64.1/`、`results/russh-0.65.0/`。
+- **原始结果**：[`spikes/storage-browser-sftp/results/driver/`](../../spikes/storage-browser-sftp/results/driver/)（`python3 -I summarize_driver.py` 汇总），来自 2026-10-29T17:34Z（UTC）的一次完整运行；被测 Driver 是 WP10a 分支提交 `f61b1daf`，运行时核心路径没有未提交改动（`environment.json` 的 `driverCommit`、`driverUncommittedPaths`）。russh 版本复测在 `results/russh-0.64.1/`、`results/russh-0.65.0/`。
 
 ## 1. 结论
 
@@ -110,7 +110,7 @@
 
 ## 6. 协议库证明（容器化 OpenSSH 10.3p1）
 
-**环境**：Apple Silicon，macOS 27.0.1，Rust 1.98.1 release 测试二进制；Docker Desktop 29.3.1，Alpine 3.24（digest 固定）OpenSSH 10.3p1、`iproute2-tc 7.0.0-r0`；端口 2222/2223/2224 只绑定 `127.0.0.1`；`/data` 为 tmpfs；全部秘密在 `mktemp -d` 中运行时生成，退出时连同容器删除。每个场景一个进程，`/usr/bin/time -l` 取峰值 RSS；同一二进制不做 SFTP 工作的 baseline 为 7.2 MiB。命令：
+**环境**：Apple Silicon，macOS 27.0.1，Rust 1.98.1 release 测试二进制；Docker Desktop 29.3.1，Alpine 3.24（digest 固定）OpenSSH 10.3p1、`iproute2-tc 7.0.0-r0`；端口 2222/2223/2224 只绑定 `127.0.0.1`；`/data` 为 tmpfs；全部秘密在 `mktemp -d` 中运行时生成，退出时连同容器删除。每个场景一个进程，`/usr/bin/time -l` 取峰值 RSS；同一二进制不做 SFTP 工作的 baseline 为 7.3 MiB。命令：
 
 ```sh
 cd spikes/storage-browser-sftp
@@ -118,7 +118,7 @@ cd spikes/storage-browser-sftp
 python3 -I summarize_driver.py
 ```
 
-**认证与信任**（`auth.json`、`hostkey-change.json`）：首次接触以 TrustChanged 停止，报告 `ssh-ed25519` 与和 `ssh-keygen -lf` 一致的指纹；确认后：Ed25519 + 口令、ECDSA P-256 + 口令、密码均列出 `/data/small`；错误口令、缺失口令在本地以 Unauthorized 失败，错误密码被服务端拒绝（Unauthorized）；ssh-keygen 生成的 RSA-3072 私钥在 `prepare` 以 UnsupportedPath 拒绝，连接次数 0；仅 `ssh-rsa` 与仅 `rsa-sha2-*` 的端点都在协商时拒绝且没有观察到 host key；`HOME` 指向诱饵 `~/.ssh`、`SSH_AUTH_SOCK` 指向计数 socket 时 agent 连接 0。换 host key 后以 Changed/TrustChanged 停止，观察到的是新 key，认证次数 0。
+**认证与信任**（`auth.json`、`hostkey-change.json`）：首次接触以 TrustChanged 停止，报告 `ssh-ed25519` 与和 `ssh-keygen -lf` 一致的指纹；确认后：Ed25519 + 口令、ECDSA P-256 + 口令、密码均列出 `/data/small`；错误口令、缺失口令在握手之后、发出任何认证请求之前于本地解密失败（Unauthorized），错误密码被服务端拒绝（Unauthorized）；ssh-keygen 生成的 RSA-3072 私钥在 `prepare` 以 UnsupportedPath 拒绝，连接次数 0；仅 `ssh-rsa` 与仅 `rsa-sha2-*` 的端点都在协商时拒绝且没有观察到 host key；`HOME` 指向诱饵 `~/.ssh`、`SSH_AUTH_SOCK` 指向计数 socket 时 agent 连接 0。换 host key 后以 Changed/TrustChanged 停止，观察到的是新 key，认证次数 0。
 
 **B21**（`behaviors.json`）：`/data/noexec`（`r--`）readdir(3) 50 项，SFTP 0 项 + EOF → End，basis ServerReported，`completed_basis` 为 ServerReported；4000 字节路径的目录 readdir(3) 6 项，SFTP 5 项 → ServerReported。没有 Qualified。
 
@@ -128,27 +128,27 @@ python3 -I summarize_driver.py
 
 | fixture | 结果 | 峰值 RSS |
 | --- | --- | --- |
-| evilbig（NAME 声明 512 MiB 并流出 256 MiB） | 长度头处拒绝，Failed(Protocol/ProtocolInput)，资源 Released | 10.2 MiB |
-| evilcount（声明 0xFFFFFFF0 个名字） | Failed(Protocol/ProtocolInput) | 10.2 MiB |
-| evilhandle（handle 字节 `ff fe 80 00`） | 2 项，End ServerReported | 10.1 MiB |
+| evilbig（NAME 声明 512 MiB 并流出 256 MiB） | 长度头处拒绝，Failed(Protocol/ProtocolInput)；channel 毒化后不再读取，随连接结束；资源 Released | 10.2 MiB |
+| evilcount（声明 0xFFFFFFF0 个名字） | Failed(Protocol/ProtocolInput)；CLOSE OK，EOF 退役得到服务端 CLOSE | 10.1 MiB |
+| evilhandle（handle 字节 `ff fe 80 00`） | 2 项，End ServerReported | 10.3 MiB |
 | evilorder（EOF 先于更早的 NAME） | 3 项，EOF 越序 1 次，End ServerReported，没有提前完成 | 10.2 MiB |
 
 **单遍列举**（`list-*.json`；时间从 `prepare` 起含连接与认证；集合哈希与原型完全相同）：
 
 | 目录 | read-ahead | 单遍 | 首批 | 峰值 RSS | 结束后服务端进程/fd、客户端任务 |
 | --- | --- | --- | --- | --- | --- |
-| 10 万 | 1 / 4 / 8 | 0.79 / 0.36 / 0.42 s | 18.8–21.6 ms | 27.7–27.9 MiB | 0/0、0 |
-| 100 万 | 1 / 4 / 8 | 7.23 / 3.33 / 3.34 s | 19.8–24.4 ms | 27.2–27.6 MiB | 0/0、0 |
+| 10 万 | 1 / 4 / 8 | 0.77 / 0.37 / 0.36 s | 22.4–25.7 ms | 26.7–28.0 MiB | 0/0、0 |
+| 100 万 | 1 / 4 / 8 | 7.53 / 3.41 / 3.54 s | 25.1–25.8 ms | 26.8–27.6 MiB | 0/0、0 |
 
-100 万项约 1 万次 READDIR、网络读入 154.5 MB；重组缓冲峰值 32 KiB；峰值 RSS 不随目录规模增长（10 万与 100 万相同）。比原型（9.3 MiB）高的部分来自测试二进制、运行时与每项 `NativeEntry` 的分配器高水位，不是保留的目录内容。
+100 万项 10,004–10,011 个 SFTP 请求（约 1 万次 READDIR）、网络读入 154.5 MB；重组缓冲峰值 15,413–34,710 字节；峰值 RSS 不随目录规模增长（10 万与 100 万在同一范围）。read-ahead 4 与 8 在本机回环上没有可分辨的差别，与原型的观察一致（大目录耗时主要在服务端逐项 lstat 与 `ls -l` 格式化）。比原型（9.3 MiB）高的部分来自测试二进制、运行时与每项 `NativeEntry` 的分配器高水位，不是保留的目录内容。
 
 **B12**（`cancel-*.json`，`/data/d1m`，read-ahead 8）：
 
 | 场景 | 结果 |
 | --- | --- |
-| slow（netem 回复方向 +25 ms） | 5,098 项后 stop，7 个 READDIR 在途；收齐 7 个迟到回复（107,919 字节计入 late bytes）→ CLOSE OK → EOF 退役得到服务端 CLOSE → 断开，89 ms；Released，live 0；服务端 sftp-server 0、data fd 0 |
-| exhausted（authority 拒绝全部清理票据） | 不发 CLOSE、不发 EOF、不发 DISCONNECT；7 个未回复派发仍各完成一次；连接在本地结束，服务端随会话结束释放 handle（进程 0、fd 0）；成本不退还 |
-| stalled（首批后 SIGSTOP sftp-server） | 7 个已在途的回复收齐后发出的 CLOSE 无应答；5 s 后放弃 CLOSE，EOF 退役 2 s 无应答后强制 CLOSE，DISCONNECT 后会话任务退出：结算 7.0 s，Released；服务端被停住的 sftp-server 仍持有目录 fd，SIGCONT 后退出归零 |
+| slow（netem 回复方向 +25 ms） | 5,098 项后 stop，7 个 READDIR 在途；收齐 7 个迟到回复（107,919 字节计入 late bytes）→ CLOSE OK → EOF 退役得到服务端 CLOSE → 断开，101 ms；Released，live 0；服务端 sftp-server 0、data fd 0 |
+| exhausted（authority 拒绝全部清理票据） | `ConsumeFinalControlReply` 与 `CloseOwnedChannel` 被拒：不发 CLOSE、不发 EOF、不发 DISCONNECT，清理调用 0；7 个未回复派发仍各完成一次（abandoned）；连接在本地结束，服务端随会话结束释放 handle（进程 0、fd 0）；成本不退还 |
+| stalled（首批 98 项后 SIGSTOP sftp-server） | 7 个已在途的回复收齐（107,891 字节）后发出的 CLOSE 无应答；5 s 后放弃 CLOSE，EOF 退役 2 s 无应答后强制 CLOSE，DISCONNECT 后会话任务退出：结算 7,006 ms，Released；服务端被停住的 sftp-server 仍持有目录 fd，SIGCONT 后退出归零 |
 
 客户端只能为自己拥有的资源计费：被停住的服务端进程在 SIGCONT 之前一直存在，这一点由服务端探针如实记录。客户端未退出工作持续计费（Quarantined、许可随实际退出才归还）由单元测试 `unexited_work_stays_paid_until_it_actually_exits` 证明；修正前的一次运行曾因清理 deadline 已过而把正在退出的会话任务报为 Quarantined（live socket 1、task 1、permit 1），此后加入 `join_grace` 与 `settle_wait` 上限。
 
