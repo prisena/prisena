@@ -1320,8 +1320,9 @@ identity, per-directory/volume capabilities, bounded exact-name probe batches
 and a stop/flush hint-source seam; RootHandle and D5's hand-written FSEvents FFI
 await WP4, integration WP7 and automatic calibration WP8/measured D8 values.
 The hint contract admits one bounded Root/subtree stream per owner binding;
-the core maps raw path components to the deepest currently observed directory,
-with bounded Root-dirty coalescing for gaps/capacity failures. This grants no
+the core maps raw path components to the deepest currently observed directory
+(and, when the path is itself an observed directory, also its containing
+listing), with bounded Root-dirty coalescing for gaps/capacity failures. This grants no
 coverage, recursive source access or persistence.
 
 ### S3

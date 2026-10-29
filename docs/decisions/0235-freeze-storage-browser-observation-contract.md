@@ -56,14 +56,17 @@ FTP/Local streams. Ordinary protocol termination also cannot prove that a server
    and Binding, sanitized category, cumulative preparation cost and any retained
    owner. Failed KDC attempts remain chargeable to that Binding; costs are
    recorded once per operation, not added twice when a later stage rejects it.
-   Retained work transfers to endpoint quarantine with its original payment;
-   None means actual release, never a timeout-based zero. Failure reporting and
-   the grant/reservation holder are included in the pre-reserved control quote.
+   Preparation work that has not exited (an unjoined KDC or connect task)
+   transfers to endpoint quarantine with its original payment; None means
+   actual release, never a timeout-based zero. Failure reporting is included in
+   the pre-reserved control quote.
    `Prepared::into_operation` freezes Generation/deadlines without renewing time
    and moves grant/reservations into `PreparedOperation`, consumed by `begin`.
-   Arithmetic rejection or begin admission failure preserves that cost and
-   grant/reservation owner through the same failure type (`reject`), instead
-   of dropping paid work on a bare error. Debug never prints the retained Grant.
+   Arithmetic rejection or begin admission failure (`reject`) keeps that cost
+   in the same failure type and drops the idle grant and reservations at once:
+   a Ready preparation has no unfinished work, so the drop is the actual
+   release and, for example, an HDFS NN channel permit is available again
+   before the failure returns. Debug never prints a Grant.
    `begin` creates state without I/O, `next` owns bounded batches, and `finish`
    drains/settles even failures; begin cannot replace the Generation. Async
    futures admit S3/HDFS networking; Local uses an owned blocking worker. An independent
@@ -81,6 +84,9 @@ FTP/Local streams. Ordinary protocol termination also cannot prove that a server
    the bounded core map without restarting it. Subtree hints carry raw relative
    components, and `route_subtree_hint` picks the deepest current observed
    directory by component prefix, conservatively falling back to the Root.
+   A path that is itself an observed directory also dirties the observed
+   listing that contains it, since the event may name a changed directory or
+   the item itself (deleted, renamed or replaced).
    The core checks the watch's current owner/Root epoch first. Overflow, root
    change, checkpoint loss, wake or watcher failure invalidate the already-
    observed subtree. Path/map/dirty capacity failures retain one Root-dirty

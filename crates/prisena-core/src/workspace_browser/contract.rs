@@ -448,8 +448,12 @@ pub(crate) struct PreparationRequest {
 /// One preparation/watch-startup failure, correlated to its original account.
 /// Cost is cumulative for this operation's preparation, not an extra delta:
 /// record it once by operation id even if rejection follows a Ready result.
-/// Some retains all unfinished work/values/permits for endpoint quarantine;
-/// None is permitted only after actual release. Never serialize this owner.
+/// Some retains preparation work that has not exited (an unjoined KDC or
+/// connect task and the values/permits it pays for) for endpoint quarantine,
+/// which ends only when its live resources reach zero. None means everything
+/// was actually released before return: idle grants and reservations are
+/// dropped synchronously, so a permit is available again at once. Never
+/// serialize this owner.
 pub(crate) struct PreparationFailure {
     pub operation: OperationId,
     pub binding: Option<BindingRevision>,
@@ -474,23 +478,14 @@ impl std::fmt::Debug for PreparationFailure {
     }
 }
 
-// The original reservation quote includes the bounded failure report and this
-// grant/reservation holder, before acquisition starts.
-// Mutex allows a Send, non-Sync grant to remain owned without exposing it or
-// changing the RetainedOwnership seam. No lock is taken and no secret is logged.
-struct RejectedPreparationOwners<G> {
-    _grant: std::sync::Mutex<G>,
-    reservations: Box<dyn RetainedOwnership>,
-}
-
-impl<G: Send> RetainedOwnership for RejectedPreparationOwners<G> {
-    fn live_resources(&self) -> LiveResources {
-        self.reservations.live_resources()
-    }
-}
-
 impl PreparationFailure {
-    fn retaining_grant<G: Send + 'static>(
+    /// Refusal after a Ready preparation but before any source work. A Ready
+    /// grant and its pre-Slice reservations hold no unfinished work, so
+    /// dropping them here IS the actual, synchronous release: an HDFS NN
+    /// channel permit returns before this failure does. Only the incurred cost
+    /// survives. Quarantine is for work that has not exited, never for idle
+    /// owners whose live resources could not reach zero while held.
+    fn releasing_idle<G>(
         operation: OperationId,
         binding: Option<BindingRevision>,
         failure: BrowserFailure,
@@ -498,15 +493,14 @@ impl PreparationFailure {
         grant: G,
         reservations: Box<dyn RetainedOwnership>,
     ) -> Box<Self> {
+        drop(grant);
+        drop(reservations);
         Box::new(Self {
             operation,
             binding,
             failure,
             cost,
-            retained: Some(Box::new(RejectedPreparationOwners {
-                _grant: std::sync::Mutex::new(grant),
-                reservations,
-            })),
+            retained: None,
         })
     }
 }
@@ -525,7 +519,9 @@ pub(crate) struct Prepared<G> {
     pub grant: G,
     /// Includes HDFS NN channel/permit and original aggregate-account owners.
     /// Transfer into begin and settlement; never release on a timer or hide
-    /// pending work behind Drop. A pending task retains its payment until join.
+    /// pending work behind Drop. A pending task retains its payment until join,
+    /// so a Driver returns Ready only after its preparation work has exited:
+    /// what remains here is idle, and dropping it is a real release.
     pub reservations: Box<dyn RetainedOwnership>,
     pub preparation_cost: WorkCost,
 }
@@ -554,7 +550,7 @@ impl<G: Send + 'static> Prepared<G> {
                     .map(|cleanup| (deadline, cleanup))
             });
         let Some((deadline, cleanup_deadline)) = deadlines else {
-            return Err(PreparationFailure::retaining_grant(
+            return Err(PreparationFailure::releasing_idle(
                 self.request.id,
                 self.request.binding,
                 failure(BrowserErrorCode::Limit),
@@ -595,10 +591,10 @@ impl<G: Send + 'static> Prepared<G> {
 }
 
 impl<G: Send + 'static> PreparedOperation<G> {
-    /// A begin admission failure must preserve the already incurred cost and
-    /// the original grant/reservations, just as a failed preparation does.
+    /// A begin admission failure keeps the already incurred cost and releases
+    /// the idle grant/reservations at once (see `releasing_idle`).
     pub fn reject(self, failure: BrowserFailure) -> Box<PreparationFailure> {
-        PreparationFailure::retaining_grant(
+        PreparationFailure::releasing_idle(
             self.slice.id,
             self.slice.binding,
             failure,
@@ -1453,6 +1449,17 @@ pub(crate) struct ObservedHintDirectory {
     pub relative_path: HintPath,
 }
 
+/// Where one routed hint lands. FSEvents may name a directory whose contents
+/// changed or the item itself (deleted, renamed, replaced), so a path that is
+/// itself an observed directory also dirties the observed directory whose
+/// listing contains it; otherwise the parent would learn of the change only
+/// after the child's re-list. Both stay dirty markers, never coverage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RoutedHint {
+    pub target: SourceInvalidation,
+    pub containing: Option<SourceInvalidation>,
+}
+
 /// Call only after checking the watch's owner/Root epoch is still current.
 /// Exact component-prefix matching picks the deepest observed directory; no
 /// match conservatively dirties the root. Spelling/normalization uncertainty
@@ -1465,29 +1472,36 @@ pub(crate) fn route_subtree_hint(
     hint: &SubtreeHint,
     observed: &[ObservedHintDirectory],
     bounds: SubtreeHintBounds,
-) -> Result<SourceInvalidation, BrowserFailure> {
+) -> Result<RoutedHint, BrowserFailure> {
     hint.relative_path.validate(bounds)?;
     if observed.len() > bounds.max_observed_directories {
         return Err(failure(BrowserErrorCode::Limit));
     }
     let root_wide = hint.reason != InvalidationReason::Changed;
-    let mut directory = &hint.root;
-    let mut depth = 0;
+    // Deepest observed directory at or above the path, and the deepest one
+    // strictly above it (the listing that contains an observed directory).
+    let mut target = (&hint.root, 0);
+    let mut containing = (&hint.root, 0);
     for candidate in observed {
         candidate.relative_path.validate(bounds)?;
-        if !root_wide
-            && candidate.watched_root_epoch == hint.root.directory_epoch
-            && candidate.directory.owner == hint.root.owner
-            && candidate.directory.root == hint.root.root
-            && candidate.directory.mount_epoch == hint.root.mount_epoch
-            && hint.relative_path.0.starts_with(&candidate.relative_path.0)
-            && candidate.relative_path.0.len() > depth
+        let depth = candidate.relative_path.0.len();
+        if root_wide
+            || candidate.watched_root_epoch != hint.root.directory_epoch
+            || candidate.directory.owner != hint.root.owner
+            || candidate.directory.root != hint.root.root
+            || candidate.directory.mount_epoch != hint.root.mount_epoch
+            || !hint.relative_path.0.starts_with(&candidate.relative_path.0)
         {
-            depth = candidate.relative_path.0.len();
-            directory = &candidate.directory;
+            continue;
+        }
+        if depth > target.1 {
+            target = (&candidate.directory, depth);
+        }
+        if depth < hint.relative_path.0.len() && depth > containing.1 {
+            containing = (&candidate.directory, depth);
         }
     }
-    Ok(SourceInvalidation {
+    let invalidation = |directory: &DirectoryBinding| SourceInvalidation {
         directory: directory.clone(),
         scope: NativeScope::Directory,
         extent: if root_wide {
@@ -1497,6 +1511,11 @@ pub(crate) fn route_subtree_hint(
         },
         reason: hint.reason,
         checkpoint: hint.checkpoint.clone(),
+    };
+    let names_observed_directory = target.1 > 0 && target.1 == hint.relative_path.0.len();
+    Ok(RoutedHint {
+        target: invalidation(target.0),
+        containing: names_observed_directory.then(|| invalidation(containing.0)),
     })
 }
 
@@ -2348,7 +2367,7 @@ mod tests {
     }
 
     #[test]
-    fn post_acquisition_rejections_keep_the_grant_cost_and_reservation() {
+    fn post_acquisition_rejections_keep_the_cost_and_release_idle_owners_at_once() {
         struct Grant {
             drops: Arc<AtomicUsize>,
             _not_sync: std::cell::Cell<u8>,
@@ -2387,12 +2406,13 @@ mod tests {
                     .reject(failure(BrowserErrorCode::Revoked))
             };
             assert_eq!(error.cost.authentications, 1);
-            assert_eq!(error.retained.as_ref().unwrap().live_resources().bytes, 64);
-            assert_eq!(drops.load(AtomicOrdering::SeqCst), 0);
-            assert_eq!(grant_drops.load(AtomicOrdering::SeqCst), 0);
-            drop(error);
+            // The reservation (an NN channel permit, say) is back before the
+            // failure is handled: nothing idle waits in quarantine.
+            assert!(error.retained.is_none());
             assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
             assert_eq!(grant_drops.load(AtomicOrdering::SeqCst), 1);
+            drop(error);
+            assert_eq!(drops.load(AtomicOrdering::SeqCst), 1);
         }
     }
 
@@ -2722,6 +2742,7 @@ mod tests {
         assert_eq!(
             route_subtree_hint(&hint, &observed, subtree_bounds())
                 .unwrap()
+                .target
                 .directory
                 .directory_epoch
                 .get(),
@@ -2731,6 +2752,7 @@ mod tests {
         assert_eq!(
             route_subtree_hint(&hint, &observed[..2], subtree_bounds())
                 .unwrap()
+                .target
                 .directory
                 .directory_epoch
                 .get(),
@@ -2740,6 +2762,7 @@ mod tests {
         assert_eq!(
             route_subtree_hint(&hint, &observed, subtree_bounds())
                 .unwrap()
+                .target
                 .directory
                 .directory_epoch
                 .get(),
@@ -2749,6 +2772,7 @@ mod tests {
         assert_eq!(
             route_subtree_hint(&hint, &observed, subtree_bounds())
                 .unwrap()
+                .target
                 .directory
                 .directory_epoch
                 .get(),
@@ -2760,6 +2784,7 @@ mod tests {
         assert_eq!(
             route_subtree_hint(&hint, &[foreign], subtree_bounds())
                 .unwrap()
+                .target
                 .directory
                 .directory_epoch
                 .get(),
@@ -2770,11 +2795,48 @@ mod tests {
         assert_eq!(
             route_subtree_hint(&hint, &[retired], subtree_bounds())
                 .unwrap()
+                .target
                 .directory
                 .directory_epoch
                 .get(),
             1
         );
+    }
+
+    #[test]
+    fn a_hint_naming_an_observed_directory_also_dirties_its_containing_listing() {
+        let observed = [
+            observed_hint_directory(2, &[b"a"]),
+            observed_hint_directory(4, &[b"a", b"b"]),
+        ];
+        let hint = SubtreeHint {
+            root: fixture_directory(),
+            relative_path: hint_path(&[b"a", b"b"]),
+            extent: HintInvalidationExtent::Directory,
+            reason: InvalidationReason::Changed,
+            checkpoint: SourceCheckpoint::None,
+        };
+        let routed = route_subtree_hint(&hint, &observed, subtree_bounds()).unwrap();
+        assert_eq!(routed.target.directory.directory_epoch.get(), 4);
+        assert_eq!(
+            routed.containing.unwrap().directory.directory_epoch.get(),
+            2
+        );
+        // Without an observed parent, the Root listing contains it.
+        let routed = route_subtree_hint(&hint, &observed[1..], subtree_bounds()).unwrap();
+        assert_eq!(routed.target.directory.directory_epoch.get(), 4);
+        assert_eq!(
+            routed.containing.unwrap().directory.directory_epoch.get(),
+            1
+        );
+        // A path below an observed directory dirties only that directory.
+        let below = SubtreeHint {
+            relative_path: hint_path(&[b"a", b"b", b"file"]),
+            ..hint
+        };
+        let routed = route_subtree_hint(&below, &observed, subtree_bounds()).unwrap();
+        assert_eq!(routed.target.directory.directory_epoch.get(), 4);
+        assert_eq!(routed.containing, None);
     }
 
     #[test]
@@ -2812,6 +2874,8 @@ mod tests {
                 checkpoint: SourceCheckpoint::None,
             };
             let dirty = route_subtree_hint(&hint, &observed, bounds).unwrap();
+            assert_eq!(dirty.containing, None);
+            let dirty = dirty.target;
             assert_eq!(dirty.directory.directory_epoch, hint.root.directory_epoch);
             assert_eq!(dirty.extent, HintInvalidationExtent::ObservedSubtree);
             assert!(
