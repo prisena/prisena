@@ -360,6 +360,8 @@ fn id<P: Payer>(
 struct Links<'r> {
     request: &'r FooterRequest,
     rows: bool,
+    /// The held file's relative path, which titles its Data file page.
+    path: &'r str,
 }
 impl Links<'_> {
     /// The table's page for this file's manifest entry, as the Data files
@@ -378,9 +380,14 @@ impl Links<'_> {
             serde_json::to_value(super::document::file_request(entry))
                 .map_err(|_| refused("request"))
         })?;
+        // Titled as the Data files page titles it (`document::file_title`).
+        let title = match super::document::named(super::document::file_name(self.path)) {
+            Some(name) => model.text(name)?,
+            None => model.format(format_args!("Data file #{entry}"))?,
+        };
         let descriptor = PageDescriptor {
             id: model.format(format_args!("paimon-files-item-{entry}"))?,
-            title: model.format(format_args!("Data files · item #{entry}"))?,
+            title,
             kind: Some(model.text(KIND)?),
             icon: Some(model.text(NAVIGATION_ICON)?),
             breadcrumbs: Vec::new(),
@@ -695,6 +702,7 @@ pub(super) fn execute(
         let links = Links {
             request: &request,
             rows: super::append_preview::file_rows(&session.rows, &session.inspection),
+            path: &file.relative_path,
         };
         let subject = Subject {
             name: &file.relative_path,

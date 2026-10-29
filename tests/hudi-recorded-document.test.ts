@@ -327,3 +327,13 @@ test("every slice offers its rows and footer from the Slices catalog, and the fo
     { kind: "link", label: "File slice", target: { kind: "page", pageId: "cow-slice-0" }, icon: "fileSlice" },
   ]);
 });
+
+test("recorded Hudi pages trail the Outline rows that nest them", () => {
+  const crumbs = (id: string) => page(id).breadcrumbs.map((crumb) => crumb.label);
+  // An instant member's window sits under the timeline; a catalog window
+  // under the evidence row; a slice under its partition and file group (D22).
+  expect(crumbs("timeline-raw-0-0")).toEqual(["Active timeline", page("timeline-raw-0-0").title]);
+  expect(crumbs("cow-partitions-0")).toEqual(["Captured COW evidence", page("cow-partitions-0").title]);
+  expect(crumbs("cow-slice-0")[0]).toBe("Partitions");
+  expect(crumbs("cow-slice-0").at(-1)).toBe(page("cow-slice-0").title);
+});

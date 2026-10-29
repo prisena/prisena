@@ -38,19 +38,42 @@ fn section_name(section: StateSection) -> &'static str {
         StateSection::FileFields => "fileFields",
     }
 }
-fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
-    let (id, title) = match section {
-        StateSection::Tombstones => (format!("tombstone-{entry}"), format!("Tombstone #{entry}")),
+/// An entry page's title by its subject (D22): a tombstone by its file's
+/// name, a transaction by its application ID and a domain by its name, or
+/// the entry's ordinal when the subject has no name a label holds; a
+/// file's declared values under the file's title.
+pub(super) fn entry_title(i: &DeltaInspection, section: StateSection, entry: u32) -> String {
+    let at = entry as usize;
+    let (name, noun) = match section {
+        StateSection::Tombstones => (
+            i.tombstones
+                .get(at)
+                .map(|tombstone| super::file_name(&tombstone.relative_path)),
+            "Tombstone",
+        ),
         StateSection::Transactions => (
-            format!("transaction-{entry}"),
-            format!("Transaction #{entry}"),
+            i.transactions
+                .get(at)
+                .map(|transaction| transaction.app_id.as_str()),
+            "Transaction",
         ),
-        StateSection::Domains => (format!("domain-{entry}"), format!("Domain #{entry}")),
-        StateSection::FileFields => (
-            format!("file-fields-{entry}"),
-            format!("File #{entry} declared values"),
+        StateSection::Domains => (
+            i.domains.get(at).map(|domain| domain.domain.as_str()),
+            "Domain",
         ),
+        StateSection::FileFields => return super::suffixed(i, entry, "declared values"),
     };
+    name.and_then(super::named)
+        .map_or_else(|| format!("{noun} #{entry}"), str::to_owned)
+}
+fn descriptor(i: &DeltaInspection, section: StateSection, entry: u32) -> PageDescriptor {
+    let id = match section {
+        StateSection::Tombstones => format!("tombstone-{entry}"),
+        StateSection::Transactions => format!("transaction-{entry}"),
+        StateSection::Domains => format!("domain-{entry}"),
+        StateSection::FileFields => format!("file-fields-{entry}"),
+    };
+    let title = entry_title(i, section, entry);
     let mut d = super::descriptor(
         id,
         title,
@@ -72,7 +95,7 @@ fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
             "Domain action",
             vec![Breadcrumb::with_icon("Domain actions", FILE)],
         ),
-        StateSection::FileFields => ("Declared values", super::file_trail(entry)),
+        StateSection::FileFields => ("Declared values", super::file_trail(i, entry)),
     };
     trail.push(Breadcrumb::with_icon(
         d.title.clone(),
@@ -82,13 +105,20 @@ fn descriptor(section: StateSection, entry: u32) -> PageDescriptor {
     d.breadcrumbs = trail;
     d
 }
-pub(super) fn file_fields_link(file: u32) -> Value {
-    link(descriptor(StateSection::FileFields, file))
+/// The File page's way to its declared values: a short action label, since
+/// the page title already names the file (D22).
+pub(super) fn file_fields_link(i: &DeltaInspection, file: u32) -> Value {
+    let d = descriptor(i, StateSection::FileFields, file);
+    Value::icon_link(
+        "Declared values",
+        LinkTarget::DeferredPage { page: Box::new(d) },
+        DATA_FILE,
+    )
 }
 pub(crate) fn state(i: &DeltaInspection, request: StateRequest) -> Result<Page, AdapterFailure> {
     let mut page = select(i, &request)?;
     if let Some(entry) = request.entry {
-        super::adopt(&mut page, descriptor(request.section, entry));
+        super::adopt(&mut page, descriptor(i, request.section, entry));
     }
     Ok(page)
 }
@@ -150,7 +180,7 @@ fn tombstones(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> 
         .take(WINDOW)
         .map(|(n, t)| {
             vec![
-                link(descriptor(StateSection::Tombstones, n as u32)),
+                link(descriptor(i, StateSection::Tombstones, n as u32)),
                 cell(&t.relative_path),
                 timestamp(t.deletion_timestamp),
                 t.data_change
@@ -158,7 +188,7 @@ fn tombstones(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> 
                 t.size
                     .map_or_else(|| Value::absent("not declared"), byte_cell),
                 Value::boolean(t.deletion_vector.is_some()),
-                checkpoint::origin(&t.origin),
+                checkpoint::origin(i, &t.origin),
             ]
         })
         .collect();
@@ -199,11 +229,11 @@ fn transactions(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure
         .take(WINDOW)
         .map(|(n, t)| {
             vec![
-                link(descriptor(StateSection::Transactions, n as u32)),
+                link(descriptor(i, StateSection::Transactions, n as u32)),
                 cell(&t.app_id),
                 Value::text(t.version.to_string()),
                 timestamp(t.last_updated),
-                checkpoint::origin(&t.origin),
+                checkpoint::origin(i, &t.origin),
             ]
         })
         .collect();
@@ -238,17 +268,18 @@ fn domains(i: &DeltaInspection, offset: u32) -> Result<Page, AdapterFailure> {
         .take(WINDOW)
         .map(|(n, d)| {
             vec![
-                link(descriptor(StateSection::Domains, n as u32)),
+                link(descriptor(i, StateSection::Domains, n as u32)),
                 cell(&d.domain),
                 Value::boolean(d.removed),
                 link(value::descriptor(
+                    i,
                     value::ValueRequest::DomainConfiguration {
                         entry: n as u32,
                         part: value::TextPart::Value,
                         offset: 0,
                     },
                 )),
-                checkpoint::origin(&d.origin),
+                checkpoint::origin(i, &d.origin),
             ]
         })
         .collect();
@@ -278,7 +309,7 @@ fn transaction(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> 
         .transactions
         .get(entry as usize)
         .ok_or_else(|| failure("delta-transaction"))?;
-    let d = descriptor(StateSection::Transactions, entry);
+    let d = descriptor(i, StateSection::Transactions, entry);
     let mut p = page(
         d.id,
         d.title,
@@ -292,15 +323,16 @@ fn transaction(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> 
                     Value::text(t.version.to_string()),
                 ),
                 key("Declared last updated", timestamp(t.last_updated)),
-                key("Action origin", checkpoint::origin(&t.origin)),
+                key("Action origin", checkpoint::origin(i, &t.origin)),
             ],
             BlockProvenance::SourceArtifact,
         )],
     );
     p.actions.push(link(value::descriptor(
+        i,
         value::ValueRequest::TransactionAppId { entry, offset: 0 },
     )));
-    p.actions.push(checkpoint::origin(&t.origin));
+    p.actions.push(checkpoint::origin(i, &t.origin));
     Ok(p)
 }
 fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
@@ -308,7 +340,7 @@ fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
         .domains
         .get(entry as usize)
         .ok_or_else(|| failure("delta-domain"))?;
-    let descriptor = descriptor(StateSection::Domains, entry);
+    let descriptor = descriptor(i, StateSection::Domains, entry);
     let mut p = page(
         descriptor.id,
         descriptor.title,
@@ -322,22 +354,24 @@ fn domain(i: &DeltaInspection, entry: u32) -> Result<Page, AdapterFailure> {
                     "Configuration bytes",
                     byte_value(d.configuration.len() as u64),
                 ),
-                key("Action origin", checkpoint::origin(&d.origin)),
+                key("Action origin", checkpoint::origin(i, &d.origin)),
             ],
             BlockProvenance::SourceArtifact,
         )],
     );
     p.actions.push(link(value::descriptor(
+        i,
         value::ValueRequest::DomainConfiguration {
             entry,
             part: value::TextPart::Value,
             offset: 0,
         },
     )));
-    p.actions.push(checkpoint::origin(&d.origin));
+    p.actions.push(checkpoint::origin(i, &d.origin));
     Ok(p)
 }
 fn declared_values(
+    i: &DeltaInspection,
     partitions: &std::collections::BTreeMap<String, Option<String>>,
     tags: Option<&std::collections::BTreeMap<String, Option<String>>>,
     offset: usize,
@@ -358,7 +392,7 @@ fn declared_values(
             let tag = n >= partitions.len();
             let item = if tag { n - partitions.len() } else { n };
             vec![
-                link(value::descriptor(request(tag, item as u32))),
+                link(value::descriptor(i, request(tag, item as u32))),
                 Value::text(section),
                 cell(name),
                 Value::text(if text.is_some() { "string" } else { "null" }),
@@ -384,24 +418,30 @@ fn file_fields(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Ada
     let total =
         f.partition_values.len() + f.tags.as_ref().map_or(0, std::collections::BTreeMap::len);
     let offset = start(offset, total, "delta-file-values")?;
-    let rows = declared_values(&f.partition_values, f.tags.as_ref(), offset, |tag, item| {
-        if tag {
-            value::ValueRequest::FileTag {
-                file: entry,
-                entry: item,
-                part: value::TextPart::Value,
-                offset: 0,
+    let rows = declared_values(
+        i,
+        &f.partition_values,
+        f.tags.as_ref(),
+        offset,
+        |tag, item| {
+            if tag {
+                value::ValueRequest::FileTag {
+                    file: entry,
+                    entry: item,
+                    part: value::TextPart::Value,
+                    offset: 0,
+                }
+            } else {
+                value::ValueRequest::FilePartition {
+                    file: entry,
+                    entry: item,
+                    part: value::TextPart::Value,
+                    offset: 0,
+                }
             }
-        } else {
-            value::ValueRequest::FilePartition {
-                file: entry,
-                entry: item,
-                part: value::TextPart::Value,
-                offset: 0,
-            }
-        }
-    });
-    let d = descriptor(StateSection::FileFields, entry);
+        },
+    );
+    let d = descriptor(i, StateSection::FileFields, entry);
     let mut p = page(
         d.id,
         d.title,
@@ -416,8 +456,8 @@ fn file_fields(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Ada
             Some(entry),
         )],
     );
-    p.actions.push(link(file_descriptor(entry)));
-    p.actions.push(checkpoint::origin(&f.origin));
+    p.actions.push(link(file_descriptor(i, entry)));
+    p.actions.push(checkpoint::origin(i, &f.origin));
     Ok(p)
 }
 fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, AdapterFailure> {
@@ -427,24 +467,30 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
         .ok_or_else(|| failure("delta-tombstone"))?;
     let total = t.partition_values.len() + t.tags.len();
     let offset = start(offset, total, "delta-tombstone-values")?;
-    let rows = declared_values(&t.partition_values, Some(&t.tags), offset, |tag, item| {
-        if tag {
-            value::ValueRequest::TombstoneTag {
-                entry,
-                item,
-                part: value::TextPart::Value,
-                offset: 0,
+    let rows = declared_values(
+        i,
+        &t.partition_values,
+        Some(&t.tags),
+        offset,
+        |tag, item| {
+            if tag {
+                value::ValueRequest::TombstoneTag {
+                    entry,
+                    item,
+                    part: value::TextPart::Value,
+                    offset: 0,
+                }
+            } else {
+                value::ValueRequest::TombstonePartition {
+                    entry,
+                    item,
+                    part: value::TextPart::Value,
+                    offset: 0,
+                }
             }
-        } else {
-            value::ValueRequest::TombstonePartition {
-                entry,
-                item,
-                part: value::TextPart::Value,
-                offset: 0,
-            }
-        }
-    });
-    let d = descriptor(StateSection::Tombstones, entry);
+        },
+    );
+    let d = descriptor(i, StateSection::Tombstones, entry);
     let mut p = page(
         d.id,
         d.title,
@@ -489,7 +535,7 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
                         t.default_row_commit_version
                             .map_or_else(|| Value::absent("not declared"), exact_integer),
                     ),
-                    key("Action origin", checkpoint::origin(&t.origin)),
+                    key("Action origin", checkpoint::origin(i, &t.origin)),
                 ],
                 BlockProvenance::SourceArtifact,
             ),
@@ -530,15 +576,17 @@ fn tombstone(i: &DeltaInspection, entry: u32, offset: u32) -> Result<Page, Adapt
             BlockProvenance::SourceArtifact,
         ));
         p.actions.push(link(value::descriptor(
+            i,
             value::ValueRequest::TombstoneDeletionVector { entry, offset: 0 },
         )));
     }
     if t.stats_raw.is_some() {
         p.actions.push(link(value::descriptor(
+            i,
             value::ValueRequest::TombstoneStats { entry, offset: 0 },
         )));
     }
-    p.actions.push(checkpoint::origin(&t.origin));
+    p.actions.push(checkpoint::origin(i, &t.origin));
     draw_cards(&mut p, TOMBSTONE);
     Ok(p)
 }

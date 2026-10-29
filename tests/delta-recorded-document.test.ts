@@ -208,7 +208,10 @@ test("recorded data files trail under Files, and the replaced file is a tombston
   })));
   const file = projected(target(files.rows[0]?.[0]).load);
   expect(file.kind).toBe("Data file");
-  expect(file.breadcrumbs.map((crumb) => crumb.label)).toEqual(["Files", "File #0"]);
+  // A data file is titled by its name, in its trail too (D22).
+  const name = active[0].slice(active[0].lastIndexOf("/") + 1);
+  expect(file.title).toBe(name);
+  expect(file.breadcrumbs.map((crumb) => crumb.label)).toEqual(["Files", name]);
   const tombstones = table(listed("tombstones"));
   expect(tombstones.rows).toHaveLength(1);
 });

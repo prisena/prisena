@@ -343,3 +343,49 @@ fn nesting_the_largest_flat_outline_stays_within_its_quote() {
     );
     document.validate().unwrap();
 }
+
+#[test]
+fn every_listed_page_trails_the_outline_rows_above_it() {
+    let mut document = flat(&[
+        ("overview", "Overview"),
+        ("properties-0", "Properties · occurrences 0–16"),
+        ("properties-16", "Properties · occurrences 16–18"),
+        ("timeline-0", "Active namespace · entries 0–16"),
+        ("timeline-raw-0-0", "Active member #0 · bytes 0–8192"),
+        ("timeline-raw-0-8192", "Active member #0 · bytes 8192–9000"),
+        ("cow-partitions-0", "Selected partition declarations · 0–1"),
+    ]);
+    nest_outline(&mut document).unwrap();
+    document.validate().unwrap();
+    let crumbs = |id: &str| {
+        document
+            .pages
+            .iter()
+            .find(|page| page.id == id)
+            .unwrap()
+            .breadcrumbs
+            .iter()
+            .map(|crumb| crumb.label.as_str())
+            .collect::<Vec<_>>()
+    };
+    // Every listed page but the landing one ends with its own title under
+    // the rows that nest it (D22).
+    assert_eq!(
+        crumbs("properties-16"),
+        ["Properties", "Properties · occurrences 16–18"]
+    );
+    assert_eq!(
+        crumbs("properties-0"),
+        ["Properties", "Properties · occurrences 0–16"]
+    );
+    let member = crumbs("timeline-raw-0-8192");
+    assert_eq!(member.first(), Some(&"Active timeline"));
+    assert_eq!(member.last(), Some(&"Active member #0 · bytes 8192–9000"));
+    assert_eq!(
+        crumbs("cow-partitions-0"),
+        [
+            "Captured COW evidence",
+            "Selected partition declarations · 0–1"
+        ]
+    );
+}

@@ -404,6 +404,7 @@ fn raw_windows_keep_exact_utf8_boundaries_and_label_control_bytes_as_hex() {
     let mut r = raw_request(0);
     let text = format!("{}中tail", "a".repeat(RAW_BYTES - 1));
     let first = code_window(
+        &inspection(),
         &r,
         text.as_bytes(),
         "Captured source",
@@ -416,6 +417,7 @@ fn raw_windows_keep_exact_utf8_boundaries_and_label_control_bytes_as_hex() {
     );
     r.raw_offset = (RAW_BYTES - 1) as u32;
     let second = code_window(
+        &inspection(),
         &r,
         text.as_bytes(),
         "Captured source",
@@ -426,6 +428,7 @@ fn raw_windows_keep_exact_utf8_boundaries_and_label_control_bytes_as_hex() {
     r.raw_offset = RAW_BYTES as u32;
     assert!(
         code_window(
+            &inspection(),
             &r,
             text.as_bytes(),
             "Captured source",
@@ -435,6 +438,7 @@ fn raw_windows_keep_exact_utf8_boundaries_and_label_control_bytes_as_hex() {
     );
     let control = b"{\"validJsonString\":\"\x7f\"}";
     let page = code_window(
+        &inspection(),
         &raw_request(0),
         control,
         "Captured source",
@@ -448,6 +452,7 @@ fn raw_windows_keep_exact_utf8_boundaries_and_label_control_bytes_as_hex() {
             .contains("captured source bytes")
     );
     let decoded = code_window(
+        &inspection(),
         &PageRequest {
             section: Section::Schema,
             member: Some(0),
@@ -1001,4 +1006,139 @@ fn a_long_run_of_parts_folds_into_bounded_means() {
         |_, _, _| unreachable!(),
     );
     assert_eq!(few.len(), 3);
+}
+
+#[test]
+fn pages_are_titled_by_their_subject_and_their_outline_rows_read_alike() {
+    let mut i = inspection();
+    let at = |section, member: Option<u32>, item: Option<u32>| PageRequest {
+        section,
+        member,
+        item,
+        ..Default::default()
+    };
+    let named = |i: &Inspection, request: &PageRequest| {
+        (
+            title(i, request),
+            page_kind(i, request),
+            level_icon(i, request),
+        )
+    };
+    // A data file by its name, the very page a row annotation names.
+    let file = file_request(7);
+    assert_eq!(title(&i, &file), "data-7.parquet");
+    assert_eq!(
+        descriptor(&i, &file),
+        file_page("bucket-0/data-7.parquet", 7)
+    );
+    // A schema by its id and a field by its name.
+    let schema = &i.schemas[0].schema;
+    assert_eq!(
+        title(&i, &at(Section::Schema, Some(0), None)),
+        format!("Schema {}", schema.id)
+    );
+    assert_eq!(
+        title(&i, &at(Section::Schema, Some(0), Some(0))),
+        schema.fields[0].name
+    );
+    // A manifest list's record references a manifest; a manifest's record
+    // names a data file.
+    assert_eq!(
+        named(&i, &at(Section::Manifests, Some(2), None)),
+        ("manifest-list-base".to_owned(), "Manifest list", MANIFEST)
+    );
+    assert_eq!(
+        named(&i, &at(Section::Manifests, Some(2), Some(0))),
+        ("manifest-one".to_owned(), "Manifest list record", MANIFEST)
+    );
+    assert_eq!(
+        named(&i, &at(Section::Manifests, Some(3), None)),
+        ("manifest-one".to_owned(), "Manifest", MANIFEST)
+    );
+    assert_eq!(
+        named(&i, &at(Section::Manifests, Some(3), Some(4))),
+        ("data-4.parquet".to_owned(), "Manifest record", DATA_FILE)
+    );
+    // An index manifest and its record, a captured member, and a field.
+    assert_eq!(
+        title(&i, &at(Section::Index, Some(4), None)),
+        "index-manifest-one"
+    );
+    assert_eq!(
+        title(&i, &at(Section::Index, Some(4), Some(0))),
+        "index-one"
+    );
+    assert_eq!(title(&i, &at(Section::Raw, Some(1), None)), "snapshot-test");
+    let mut field = file_request(7);
+    field.field = Some("fileName".into());
+    assert_eq!(title(&i, &field), "data-7.parquet · fileName");
+    // Outline rows read as the pages they open are titled.
+    for section in [
+        Section::Files,
+        Section::Manifests,
+        Section::Index,
+        Section::Raw,
+    ] {
+        let (nodes, _) = outline(
+            &i,
+            &PageRequest {
+                section,
+                outline: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for node in nodes {
+            assert_eq!(
+                Some(node.label.as_str()),
+                node.deferred_page.as_ref().map(|page| page.title.as_str())
+            );
+        }
+    }
+    // A name no label holds keeps the subject's ordinal, as a row
+    // annotation's target does.
+    i.entries[7].file.file_name = "data\n7.parquet".into();
+    assert_eq!(title(&i, &file), "Data file #7");
+    assert_eq!(
+        file_page("bucket-0/data\n7.parquet", 7).title,
+        "Data file #7"
+    );
+    // A name that leaves a field no room keeps the ordinal with the field.
+    i.entries[7].file.file_name = "x".repeat(250);
+    assert_eq!(title(&i, &file).len(), 250);
+    assert_eq!(title(&i, &field), "Data file #7 · fileName");
+}
+
+#[test]
+fn projected_cards_draw_their_level_and_deletion_vector_ranges_are_bytes() {
+    let i = inspection();
+    let index = PageRequest {
+        section: Section::Index,
+        member: Some(4),
+        item: Some(0),
+        ..Default::default()
+    };
+    for request in [file_request(0), index.clone()] {
+        let page = checked(&i, request);
+        for block in &page.blocks {
+            if let Block::KeyValues { icon, .. } | Block::Table { icon, .. } = block {
+                assert_ne!(icon.as_deref(), Some(CARD), "{}", page.id);
+            }
+        }
+    }
+    let page = checked(&i, index);
+    let Some(Block::Table { columns, rows, .. }) = page.blocks.iter().find(|block| {
+        matches!(block, Block::Table { title: Some(title), .. }
+            if title == "Declared deletion-vector ranges")
+    }) else {
+        panic!("the deletion-vector ranges")
+    };
+    assert_eq!(
+        columns[2..4]
+            .iter()
+            .map(|column| column.kind)
+            .collect::<Vec<_>>(),
+        [ValueKind::Bytes, ValueKind::Bytes]
+    );
+    assert_eq!(rows[0][2..4], [Value::bytes(1), Value::bytes(24)]);
 }

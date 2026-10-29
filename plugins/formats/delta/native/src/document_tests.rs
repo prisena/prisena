@@ -1414,3 +1414,55 @@ fn ordinary_rows_document_additions_are_prior_paid_and_q_minus_one_keeps_origina
     assert!(original.query_tables.is_empty());
     assert_eq!(short.progress().working_bytes, 0);
 }
+
+#[test]
+fn pages_are_titled_by_their_subject_and_trails_read_alike() {
+    use super::state::{StateSection, entry_title};
+    let mut i = checkpoint_fixture();
+    // A data file by its name, in its page, its Outline row and its trail.
+    let page = file(&i, 0, &|_| None).unwrap();
+    assert_eq!(page.title, "part zero.parquet");
+    assert_eq!(
+        page.breadcrumbs
+            .iter()
+            .map(|crumb| crumb.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Files", "part zero.parquet"]
+    );
+    let (nodes, _) = file_outline(&i, 0).unwrap();
+    assert_eq!(nodes[0].label, page.title);
+    // A tombstone by its file's name, a transaction by its application ID,
+    // a domain by its name, and a file's declared values under the file.
+    assert_eq!(
+        entry_title(&i, StateSection::Tombstones, 0),
+        "retired.parquet"
+    );
+    assert_eq!(
+        entry_title(&i, StateSection::Transactions, 0),
+        "fixture-app"
+    );
+    assert_eq!(entry_title(&i, StateSection::Domains, 0), "fixture-domain");
+    assert_eq!(
+        entry_title(&i, StateSection::FileFields, 0),
+        "part zero.parquet declared values"
+    );
+    // A name no label holds keeps the ordinal; a name that leaves no room
+    // for a suffix keeps the ordinal with it.
+    i.transactions[0].app_id = "app\nid".into();
+    assert_eq!(
+        entry_title(&i, StateSection::Transactions, 0),
+        "Transaction #0"
+    );
+    i.active_files[0].relative_path = format!("data/{}", "x".repeat(250));
+    assert_eq!(file(&i, 0, &|_| None).unwrap().title.len(), 250);
+    assert_eq!(
+        entry_title(&i, StateSection::FileFields, 0),
+        "File #0 declared values"
+    );
+    for page in [
+        file(&i, 0, &|_| None).unwrap(),
+        raw(&i, "stats", 0, Some(0), None).unwrap(),
+    ] {
+        page.validate().unwrap();
+    }
+}
