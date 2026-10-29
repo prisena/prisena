@@ -6,6 +6,10 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add internal Host HDFS vault-read ownership, a fixed-capacity Check supervisor
+  and original aggregate-paid process controls. Runtime/source/native gates stay
+  closed; no application action starts authentication or file access.
+
 - Add inline HDFS configuration and literal mounted-path editors with explicit
   endpoint/service mappings. Native owner-window principal confirmation and
   keytab selection store a bounded distinct vault envelope; no keytab path or

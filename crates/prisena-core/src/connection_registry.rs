@@ -7,6 +7,8 @@
 //! stops at an explicit native handoff until the native input presenter and
 //! credential-vault operation bundle are composed.
 
+pub mod hdfs_access;
+
 use crate::application_preferences::{
     AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveEvidence, EffectiveOpenBudget,
     EffectiveQueryEngine, EvidenceSetting, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
@@ -422,6 +424,12 @@ type NativeCredentialRead = dyn Fn(
     ) -> NativeCredentialFuture<Result<NativeCredentialPayload, NativeCredentialStoreError>>
     + Send
     + Sync;
+type NativeHdfsCredentialRead = dyn Fn(
+        hdfs_access::HdfsVaultReadHold,
+    ) -> NativeCredentialFuture<
+        Result<hdfs_access::HdfsVaultReadResult, NativeCredentialStoreError>,
+    > + Send
+    + Sync;
 type NativeCredentialDelete =
     dyn Fn(String) -> NativeCredentialFuture<Result<(), NativeCredentialStoreError>> + Send + Sync;
 type NativeStaticCredentialPresent = Box<
@@ -436,6 +444,7 @@ type NativeStaticCredentialPresent = Box<
 pub struct NativeCredentialStore {
     add: Arc<NativeCredentialAdd>,
     read: Arc<NativeCredentialRead>,
+    hdfs_read: Option<Arc<NativeHdfsCredentialRead>>,
     delete: Arc<NativeCredentialDelete>,
 }
 
@@ -1899,16 +1908,29 @@ impl ConnectionAuthority {
     }
 
     fn revision_gate(&mut self, connection: &ConnectionRecord) -> Arc<RevocationGate> {
+        self.revision_gate_for(
+            &connection.connection_id,
+            &connection.connection_revision,
+            &connection.credential_binding.binding_id,
+        )
+    }
+
+    fn revision_gate_for(
+        &mut self,
+        connection_id: &str,
+        connection_revision: &str,
+        binding_id: &str,
+    ) -> Arc<RevocationGate> {
         self.remove_dead_revision_gates();
         let key = RevisionKey {
-            connection_id: connection.connection_id.clone(),
-            connection_revision: connection.connection_revision.clone(),
+            connection_id: connection_id.to_owned(),
+            connection_revision: connection_revision.to_owned(),
         };
         if let Some(gate) = self.revision_gates.get(&key).and_then(Weak::upgrade) {
             return gate;
         }
         let gate = Arc::new(RevocationGate {
-            credential_binding_id: connection.credential_binding.binding_id.clone(),
+            credential_binding_id: binding_id.to_owned(),
             revoked: AtomicBool::new(false),
             changed: Notify::new(),
             active_leases: AtomicUsize::new(0),
@@ -2014,8 +2036,23 @@ impl NativeCredentialStore {
         Self {
             add: Arc::new(move |binding_id, payload| Box::pin(add(binding_id, payload))),
             read: Arc::new(move |binding_id| Box::pin(read(binding_id))),
+            hdfs_read: None,
             delete: Arc::new(move |binding_id| Box::pin(delete(binding_id))),
         }
+    }
+
+    /// Adds the HDFS-only owned reader. The exact native adapter must move this
+    /// hold into its actual blocking IO closure and retain it in the result.
+    /// Existing S3 readers keep their original three-operation interface.
+    pub fn with_hdfs_read<ReadFn, ReadFuture>(mut self, read: ReadFn) -> Self
+    where
+        ReadFn: Fn(hdfs_access::HdfsVaultReadHold) -> ReadFuture + Send + Sync + 'static,
+        ReadFuture: Future<Output = Result<hdfs_access::HdfsVaultReadResult, NativeCredentialStoreError>>
+            + Send
+            + 'static,
+    {
+        self.hdfs_read = Some(Arc::new(move |hold| Box::pin(read(hold))));
+        self
     }
 
     async fn add(

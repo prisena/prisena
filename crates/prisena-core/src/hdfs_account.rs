@@ -4,6 +4,9 @@
 //! kernel release, source authority, or cross-process aggregate enforcement.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod persistent_tests;
+
 use krb5::host::{AllocationKind, HostFailure, HostFunding, HostResult};
 use prisena_hdfs_nn::{
     CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, Claim, ConnectionAllowance,
@@ -408,6 +411,56 @@ impl HdfsAggregate {
             accounting_fault: state.fault,
         }
     }
+    /// Exact identified process-owned Rust/storage request, with no source,
+    /// credential, Root, per-operation deadline or IO authority. Native backing
+    /// must be included by the selected caller's source-qualified Layout.
+    pub fn reserve_persistent_owned(
+        &'static self,
+        layout: std::alloc::Layout,
+    ) -> BudgetResult<PersistentReservation> {
+        self.reserve_persistent(layout, 0)
+    }
+    /// The same original aggregate task slot and byte ceiling, acquired before
+    /// an actual long-lived producer is created. This is not a Tokio/native task
+    /// quote by itself. Only the native sole-join owner can retire such a claim.
+    pub fn reserve_persistent_task(
+        &'static self,
+        layout: std::alloc::Layout,
+    ) -> BudgetResult<PersistentReservation> {
+        self.reserve_persistent(layout, 1)
+    }
+    fn reserve_persistent(
+        &'static self,
+        layout: std::alloc::Layout,
+        tasks: usize,
+    ) -> BudgetResult<PersistentReservation> {
+        let bytes = layout.size();
+        if bytes == 0 || tasks > 1 {
+            return Err(BudgetFailure::Limit);
+        }
+        let claim = Live {
+            bytes,
+            tasks,
+            ..Live::default()
+        };
+        let mut aggregate = lock(&self.state);
+        if aggregate.fault {
+            return Err(BudgetFailure::Accounting);
+        }
+        let live = aggregate
+            .live
+            .add(claim)
+            .filter(|live| live.fits(AGGREGATE_LIMITS))
+            .ok_or(BudgetFailure::Limit)?;
+        aggregate.live = live;
+        aggregate.peak = aggregate.peak.maximum(live);
+        drop(aggregate);
+        Ok(PersistentReservation {
+            aggregate: self,
+            claim,
+            retired: false,
+        })
+    }
     /// Native registry retains exactly one account for an original Root generation.
     /// Root identity/authorization are independent caller obligations.
     pub fn begin_root(&'static self) -> BudgetResult<RootAccount> {
@@ -498,6 +551,51 @@ impl HdfsAggregate {
         })))
     }
 }
+/// One aggregate-only original debit. This has no Clone, deadline, Root or
+/// access/source identity. Drop without a proven resource-retirement path
+/// latches the singleton fault and retains the claim; it never manufactures zero.
+/// Current external callers have no public retirement acknowledgement: the
+/// concrete native owned-resource/sole-join adapters must provide that proof.
+#[must_use = "retain until real backing destruction or actual producer join"]
+pub struct PersistentReservation {
+    aggregate: &'static HdfsAggregate,
+    claim: Live,
+    retired: bool,
+}
+impl PersistentReservation {
+    pub fn claim(&self) -> Live {
+        self.claim
+    }
+    pub fn checkpoint(&self) -> BudgetResult<()> {
+        if lock(&self.aggregate.state).fault {
+            Err(BudgetFailure::Accounting)
+        } else {
+            Ok(())
+        }
+    }
+    pub(crate) fn abandon(&self) {
+        lock(&self.aggregate.state).fault = true;
+    }
+    /// Private native composition only. Call after the exact selected resource
+    /// and all of its backing/aliases were destroyed; tasks additionally require
+    /// the actual sole JoinHandle's completed join. A callback/timer is no proof.
+    pub(crate) fn retired_after_owned_drop(&mut self) {
+        self.retired = true;
+    }
+}
+impl Drop for PersistentReservation {
+    fn drop(&mut self) {
+        let mut aggregate = lock(&self.aggregate.state);
+        if !self.retired || aggregate.fault {
+            aggregate.fault = true;
+            return;
+        }
+        if !remove(&mut aggregate.live, self.claim) {
+            aggregate.fault = true;
+        }
+    }
+}
+
 struct RootInner {
     aggregate: &'static HdfsAggregate,
     state: OwnedMutex<RootState>,

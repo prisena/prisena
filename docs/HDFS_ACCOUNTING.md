@@ -86,6 +86,20 @@ permit Drop only retires live resource obligations. Shared physical admissions
 cover KDC and NN here; a later real DN controller needs its own complete attempt
 and spending integration, rather than inferring it from `reserve_dn_attempt`.
 
+## Persistent Host control
+
+`reserve_persistent_owned` and `reserve_persistent_task` charge the same sole
+Host aggregate for actual process-owned controller storage/task counts. They
+create no operation, Root, credential/source grant or extra allowance. The
+noncloneable `PersistentReservation` has no public retirement acknowledgement.
+An abandoned owner retains its debit and latches the existing aggregate fault;
+only the crate-private actual resource destruction path may acknowledge release.
+The native driver conservatively retains its TaskCell obligation for process
+life even after actual join; a ready JoinHandle does not prove last runtime-waker
+backing release. The current full process qualification is unconstructible, so
+no application action starts that driver. The selected controller quote is not
+a complete task/native/allocator or RSS bound. See [its source record](research/hdfs-host-owned-acquisition-verification-20261029.md).
+
 ## Frozen ceilings and retirement
 
 | Original constraint | Ceiling |
