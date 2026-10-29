@@ -160,7 +160,7 @@
     "schema": "prisena-hdfs-nn-purpose-classification-v1",
     "baselineCommit": "80f3aade5800cb48ce21627f42e573f77a52ccae",
     "patch": "purpose-classification.patch",
-    "patchSha256": "973a9743ae8063157368d76c1dfa429297875e71dc957cb1cc8cd3b912b0b4b1",
+    "patchSha256": "fee5a99318740876daa1f71b37e4bb0f77d6d804dd77d623e3dbc8f847dff4a0",
     "reason": "Include actual NN Rust authentication/configuration/SASL frame/protection outputs and mixed IO controller in the existing original Kerberos dimension; retain ordinary HDFS metadata and selected platform ownership in their existing original accounts",
     "productionInputs": [
       {
@@ -255,6 +255,8 @@
     "reviewedProductionOnlyPatchSha256": "62b755cbf4a7db33ae4e7142cdb009d4569c21408aaf6eef6325847f3593414f",
     "claimFieldsChanged": false,
     "newAbiOrLayoutQualified": false,
-    "nonsecretUnitCoverage": "two original global\u2192operation\u2192NN ledger normal-path tests; no IO, fake payer or authentication; written before actual installed execution"
+    "nonsecretUnitCoverage": "two original global\u2192operation\u2192NN ledger normal-path tests; no IO, fake payer or authentication; written before actual installed execution",
+    "initialContextPatchSha256": "973a9743ae8063157368d76c1dfa429297875e71dc957cb1cc8cd3b912b0b4b1",
+    "applyOption": "--unidiff-zero; zero-context representation keeps blank context lines out of whitespace gates"
   }
 }

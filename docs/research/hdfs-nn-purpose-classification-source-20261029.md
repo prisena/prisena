@@ -26,7 +26,11 @@ retirement with assigned allowance retained. There is no IO, fake funding,
 protocol/authentication fault workload or process-global return-to-zero claim.
 
 The complete production+test three-file patch SHA is
-`973a9743ae8063157368d76c1dfa429297875e71dc957cb1cc8cd3b912b0b4b1`.
+`fee5a99318740876daa1f71b37e4bb0f77d6d804dd77d623e3dbc8f847dff4a0`.
+The patch uses zero context (`git apply --unidiff-zero`). Its initial contextual
+representation had a blank context line rejected by the staged whitespace check;
+a follow-up correction changes only patch encoding/metadata, preserving all
+production and test bytes and the earlier successful test/Clippy cohort.
 SOURCE.prisena.json updates the exact current five production-file hashes and
 appends correction provenance, preserving frozen V2 inputs, original correction,
 Hadoop declarations, historical provider/lock and prior results. Its new current

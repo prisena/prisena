@@ -1,130 +1,57 @@
 --- a/crates/prisena-hdfs-nn/src/lib.rs
 +++ b/crates/prisena-hdfs-nn/src/lib.rs
-@@ -131,11 +131,20 @@
-     fn checkpoint(&self) -> Result<CheckedTime>;
-     fn changed(&self) -> impl Future<Output = ()> + Send;
- }
+@@ -133,0 +134,5 @@
 +/// Selected platform/socket backing and Rust IO-owner portions of the existing
 +/// mixed connection quote. These are requested ownership, not kernel/RSS bounds.
 +pub const CONNECTION_PLATFORM_BYTES: usize = 2 * 1024 * 1024;
 +pub const CONNECTION_RUST_OWNER_BYTES: usize = 16 * 1024;
 +
- /// Independent resource/account claims; generic permit internals stay caller-paid.
- #[derive(Clone, Copy, Debug, Eq, PartialEq)]
- pub enum ResourceKind {
-     Connection,
-     Context,
+@@ -138,0 +144,4 @@
 +    /// Rust authentication/configuration, SASL frame or message-protection work.
 +    /// The full conservative selected quote competes for the Kerberos sublimit.
 +    CryptoControl,
 +    /// Ordinary protobuf RPC requests and listing projection scratch.
-     Control,
-     LogicalResponse,
-     DecodedRecord,
 --- a/crates/prisena-hdfs-nn/src/transport.rs
 +++ b/crates/prisena-hdfs-nn/src/transport.rs
-@@ -3,8 +3,9 @@
- use crate::mechanism::{Mechanism, OutboundToken};
- use crate::proto::{self, Budget, Builder, Message, Value};
- use crate::{
+@@ -6,2 +6,3 @@
 -    CheckProof, Claim, CloseReport, Control, DiscoveryScope, Failure, Funding, Limits,
 -    NameNodeBinding, Progress, ResourceKind, Result, Spending,
 +    CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, CheckProof, Claim, CloseReport,
 +    Control, DiscoveryScope, Failure, Funding, Limits, NameNodeBinding, Progress, ResourceKind,
 +    Result, Spending,
- };
- use krb5::checked::{CheckedServiceCredential, CheckedTime};
- use prisena_hdfs_contract::HdfsAbsolutePath;
-@@ -17,7 +18,7 @@
- const CONTROL_BYTES: usize = 1024 * 1024;
- const MAX_SASL: usize = 128 * 1024;
- const CONTEXT_BYTES: usize = 2 * 1024 * 1024;
+@@ -20 +21 @@
 -const CONNECTION_BYTES: usize = 2 * 1024 * 1024 + 16 * 1024;
 +const CONNECTION_BYTES: usize = CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES;
- struct PaidFrame<P> {
-     bytes: Vec<u8>,
-     start: usize,
-@@ -140,7 +141,7 @@
-         let context_payment =
-             funding.reserve(Claim::bytes(ResourceKind::Context, CONTEXT_BYTES))?;
-         let initial_payment =
+@@ -143 +144 @@
 -            funding.reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
 +            funding.reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
-         let now = control.checkpoint()?;
-         if wall_tick(now)? < connect_clock {
-             return Err(Failure::Clock);
-@@ -378,7 +379,7 @@
-     ) -> Result<()> {
-         let _payment = self
-             .funding
+@@ -381 +382 @@
 -            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
 +            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
-         let mut message = Builder::new();
-         message.uint(2, state)?;
-         if let Some(v) = token {
-@@ -396,7 +397,7 @@
-     async fn receive_sasl(&mut self) -> Result<PaidFrame<F::Permit>> {
-         let payment = self
-             .funding
+@@ -399 +400 @@
 -            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
 +            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
-         let mut prefix = [0; 4];
-         self.read_raw(&mut prefix).await?;
-         let length = u32::from_be_bytes(prefix) as usize;
-@@ -456,7 +457,7 @@
-         let mut selected = None;
-         let _payment = self
-             .funding
+@@ -459 +460 @@
 -            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
 +            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
-         let mut count = 0;
-         for field in fields.iter() {
-             let field = field?;
-@@ -545,7 +546,7 @@
-     async fn send_plain_frame(&mut self, body: &[u8]) -> Result<()> {
-         let _payment = self
-             .funding
+@@ -548 +549 @@
 -            .reserve(Claim::bytes(ResourceKind::Control, CONTROL_BYTES))?;
 +            .reserve(Claim::bytes(ResourceKind::CryptoControl, CONTROL_BYTES))?;
-         if body.is_empty() || body.len() > proto::MAX_REQUEST {
-             return Err(Failure::Limit);
-         }
 --- a/crates/prisena-core/src/hdfs_account.rs
 +++ b/crates/prisena-core/src/hdfs_account.rs
-@@ -6,7 +6,8 @@
- 
- use krb5::host::{AllocationKind, HostFailure, HostFunding, HostResult};
- use prisena_hdfs_nn::{
+@@ -9 +9,2 @@
 -    Claim, ConnectionAllowance, Failure as NnFailure, Funding, ResourceKind, Spending,
 +    CONNECTION_PLATFORM_BYTES, CONNECTION_RUST_OWNER_BYTES, Claim, ConnectionAllowance,
 +    Failure as NnFailure, Funding, ResourceKind, Spending,
- };
- use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
- use std::time::{Duration, Instant};
-@@ -710,6 +711,9 @@
-         let payment = self.reserve_live(
-             Live {
-                 bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
+@@ -712,0 +714,3 @@
 +                // This dedicated mixed NN controller owns authentication IO too.
 +                // Keep its entire existing Rust/control quote in the sublimit.
 +                kerberos_bytes: std::mem::size_of::<NnFunding>() + MUTEX_BACKING_BYTES,
-                 ..Live::default()
-             },
-             Reservation::Nn(allowance),
-@@ -1070,7 +1074,8 @@
-         );
-         let shape_ok = match claim.kind {
-             ResourceKind::Connection => {
+@@ -1073 +1077,2 @@
 -                claim.channels == 1
 +                claim.bytes == CONNECTION_PLATFORM_BYTES + CONNECTION_RUST_OWNER_BYTES
 +                    && claim.channels == 1
-                     && claim.directories == 0
-                     && claim.entries == 0
-                     && claim.cursors == 0
-@@ -1106,10 +1111,12 @@
-         self.operation.reserve_live(
-             Live {
-                 bytes: claim.bytes,
+@@ -1109,4 +1114,6 @@
 -                kerberos_bytes: if claim.kind == ResourceKind::Context {
 -                    claim.bytes
 -                } else {
@@ -135,13 +62,7 @@
 +                    | ResourceKind::CryptoControl
 +                    | ResourceKind::DecodedRecord => claim.bytes,
 +                    _ => 0,
-                 },
-                 retained_bytes: if retained { claim.bytes } else { 0 },
-                 nn_channels: claim.channels,
-@@ -1174,3 +1181,115 @@
-         self.operation.record(Event::Nn(spending), !state.fault);
-     }
- }
+@@ -1176,0 +1184,112 @@
 +
 +#[cfg(test)]
 +mod tests {
