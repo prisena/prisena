@@ -26,10 +26,35 @@ range keeps its original authority/deadline. Complete validation and the post-se
 fence precede returned bytes. ReaderDone yields only AwaitHostCompletion; it
 cannot issue a Host completion receipt or publish a result.
 
+The separate native `reader_grant` frame is exactly 492 bytes and carries the
+complete original startup correlation, source length, absolute deadlines,
+unreset range/IPC limits and a one-use descriptor ticket, below the 1024-byte
+pending-descriptor bound. The known generated Job-control supply also fits
+1024 bytes; re-encoded size does not count discarded protobuf unknown fields,
+and the raw outer gRPC envelope retains its separate 64 KiB limit. Strict raw
+supply-envelope qualification remains a gate. The Worker authenticates the private control request, claims the SCM_RIGHTS right
+before ordering/ownership/admission refusal, and checks an actual connected
+AF_UNIX/SOCK_STREAM. It independently compares the actual runtime Job ID,
+Worker epoch and retained Source Reference, and burns the original Job's one
+supply attempt on refusal too. Duplicate/stale/wrong-kind deliveries close;
+ending the Job channel closes unread/pending rights with the existing epoch.
+
+A move-only pending descriptor can become a `DescriptorLease` only after an
+independent complete original `FrozenSource` match and the actual native
+`RangeAuthority` check. `Client::attach` takes only that lease; it accepts no raw
+FD or local-file source grant. Attachment failures close the physical FD before
+retiring the lease's real authority/payment owner. No Reader FD is installed in
+a retained Session/source grant or replaces its immutable original witness.
+The current Job runtime deliberately rejects every Reader supply: the genuine
+HDFS retained-source/readiness/witness and cross-role payment gate does not yet
+exist. This transport implementation activates no source or renderer action.
+
 These are concrete internal implementations with mandatory caller ownership
-adapters. They do not implement the actual typed descriptor grant, private
-credential import, Host-controlled cross-role funding, Reader HDFS producer,
-last-Bytes/Arrow payment or registered async Parquet source. Startup still needs
+adapters. They do not implement private credential import, genuine native
+source preparation/admission, Host-controlled cross-role funding, Reader HDFS
+producer, last-Bytes/Arrow payment or registered async Parquet source. Pending
+physical rights require real original payment before delivery; the typed wire
+and transport checks do not create it. Startup still needs
 its complete source-bound resource quote, original singleton adapter and actual
 native FD/profile/Hello/Stop/reap workflow. No arbitrary partial quote admits a
 process. [The verification record](research/hdfs-reader-foundation-verification-20261029.md)

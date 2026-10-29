@@ -1,16 +1,19 @@
 //! A serial source-neutral AF_UNIX range client. No hostnames, credentials,
 //! protocol-specific requests, source paths or publication receipts occur here.
 //!
-//! This module intentionally supplies no source-grant constructor, payment
-//! implementation or Host final-receipt adapter. The actual native runtime must
-//! authenticate a one-use typed Reader grant before calling `attach` and retain
-//! its original source/Job/aggregate obligations through every physical owner.
+//! An authenticated Job-control claim produces a move-only pending descriptor;
+//! only a complete original-source match and an actual authority/payment adapter
+//! can bind it into a Client lease. No payment implementation or Host final
+//! receipt adapter is supplied. Application activation remains disconnected.
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
+use prisena_format_plugin_contract::grpc::valid_descriptor_ticket;
+use prisena_format_plugin_contract::grpc_wire::SupplyReaderRangeRequest;
 use prisena_format_plugin_contract::hdfs_reader::Correlation;
+use prisena_format_plugin_contract::reader_grant::{self, Grant};
 use prisena_format_plugin_contract::reader_range::{
     self, FrozenSource, HEADER_BYTES, Header, Kind, Sequence,
 };
@@ -18,6 +21,7 @@ use prisena_format_plugin_contract::reader_range::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     Contract(reader_range::Error),
+    Grant(reader_grant::Error),
     Authority,
     Funding,
     Descriptor,
@@ -37,6 +41,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Contract(_) => "Reader source protocol refused",
+            Self::Grant(_) => "Reader source native grant refused",
             Self::Authority => "Reader source authority ended",
             Self::Funding => "Reader source original funding refused",
             Self::Descriptor => "Reader source descriptor refused",
@@ -134,22 +139,121 @@ pub struct Client<A: RangeAuthority> {
     received: u64,
     authority: A,
 }
-// All attach failures close the delivered FD BEFORE releasing its original
-// controller/payment. Function-parameter reverse Drop order is insufficient.
-struct PendingAttach<A: RangeAuthority> {
+/// One consumed physical right, with a fully preflighted typed native grant.
+/// Only the authenticated Job channel can construct it. It is never installed
+/// into retained AdapterSourceAuthority or a Session, and cannot clone its FD.
+///
+/// This transport owner is not a payment: actual native admission must already
+/// fund pending descriptors/IPC under the original cross-role account BEFORE
+/// delivery. The current application has no such gate and refuses all supplies.
+pub struct PendingDescriptorLease {
     descriptor: Option<OwnedFd>,
+    grant: Grant,
+}
+impl PendingDescriptorLease {
+    /// The private Job channel has authenticated context and consumed the one-use
+    /// ticket before calling this, including on out-of-order or rejected supply.
+    pub(crate) fn decode_claimed(
+        descriptor: OwnedFd,
+        request: &SupplyReaderRangeRequest,
+    ) -> Result<Self> {
+        // Bound the decoded known native supply and leave 16 bytes for the
+        // outer number/oneof. The exact grant itself is always 492 bytes. This
+        // re-encoded size does not count discarded protobuf unknown fields;
+        // the received outer gRPC envelope retains its separate 64KiB limit.
+        if prisena_format_plugin_contract::grpc::encoded_message_bytes(request)
+            > reader_grant::MAX_PENDING_DESCRIPTOR_BYTES - 16
+        {
+            return Err(Error::Descriptor);
+        }
+        let ticket = request.descriptor_ticket.as_deref().unwrap_or_default();
+        if !valid_descriptor_ticket(ticket) {
+            return Err(Error::Descriptor);
+        }
+        let grant = Grant::decode(&request.grant_frame, monotonic_ns()?).map_err(Error::Grant)?;
+        if grant.ticket.as_bytes().as_slice() != ticket.as_bytes() {
+            return Err(Error::Descriptor);
+        }
+        // Inspect the actual received right. A regular file, AF_INET socket,
+        // datagram or unconnected Unix stream cannot masquerade as this source.
+        validate_connected_unix_stream(&descriptor)?;
+        Ok(Self {
+            descriptor: Some(descriptor),
+            grant,
+        })
+    }
+
+    pub(crate) fn verify_actual_job(
+        &self,
+        job: &str,
+        worker_epoch: &str,
+        retained_source: &str,
+    ) -> Result<()> {
+        self.grant
+            .verify_actual_job(job, worker_epoch, retained_source)
+            .map_err(Error::Grant)
+    }
+
+    /// Move into one ephemeral per-Job lease only after the concrete native
+    /// gate has frozen the complete expected source independently. Exact source
+    /// equality includes original length, witness, all startup correlation and
+    /// unreset remaining limits/deadlines. Never obtain `expected` by copying
+    /// this received grant; it comes from the original live Job/source owners.
+    ///
+    /// A must own actual already-paid pending/right/controller storage and the
+    /// original local AND aggregate obligations. There is no default adapter.
+    pub fn bind<A: RangeAuthority>(
+        mut self,
+        expected: FrozenSource,
+        authority: A,
+    ) -> Result<DescriptorLease<A>> {
+        let lease = DescriptorLease {
+            descriptor: self.descriptor.take(),
+            source: self.grant.source,
+            authority: Some(authority),
+        };
+        // Construct the ordered owner first, so all failures close the physical
+        // FD before A can retire its real payment. No replacement/reset exists.
+        if lease.source != expected {
+            return Err(Error::Authority);
+        }
+        lease.source.validate(monotonic_ns()?)?;
+        lease
+            .authority
+            .as_ref()
+            .ok_or(Error::Authority)?
+            .check_current(&lease.source.correlation, lease.source.deadline_ns())?;
+        Ok(lease)
+    }
+}
+impl std::fmt::Debug for PendingDescriptorLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PendingReaderRangeDescriptor([REDACTED])")
+    }
+}
+
+/// One physical range FD bound to the exact original Job/source and controller.
+/// No public constructor, Clone, raw-FD accessor or reusable source-grant form.
+/// The only constructor consumes the authenticated pending ticket owner.
+pub struct DescriptorLease<A: RangeAuthority> {
+    descriptor: Option<OwnedFd>,
+    source: FrozenSource,
     authority: Option<A>,
+}
+impl<A: RangeAuthority> Drop for DescriptorLease<A> {
+    fn drop(&mut self) {
+        // Actual close precedes the original authority/payment retirement even
+        // on expired/revoked/mismatched attachment and after partial setup.
+        self.descriptor.take();
+        self.authority.take();
+    }
 }
 
 impl<A: RangeAuthority> Client<A> {
-    /// Plumbing only, NOT descriptor/source admission. Actual runtime call site
-    /// must first authenticate/consume the exact one-use typed native grant and
-    /// pending right; LocalSourceAuthority/regular-file grants are not accepted.
-    pub fn attach(descriptor: OwnedFd, source: FrozenSource, authority: A) -> Result<Self> {
-        let mut pending = PendingAttach {
-            descriptor: Some(descriptor),
-            authority: Some(authority),
-        };
+    /// Only the distinct move-only per-Job descriptor lease can attach. A raw
+    /// FD or retained LocalSourceAuthority cannot construct a range Client.
+    pub fn attach(mut pending: DescriptorLease<A>) -> Result<Self> {
+        let source = pending.source;
         let now_ns = monotonic_ns()?;
         source.validate(now_ns)?;
         pending

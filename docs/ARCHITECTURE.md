@@ -103,8 +103,14 @@ the application composition is unfinished. Startup parses a bounded non-secret
 bootstrap before endpoint-specific confinement, then exchanges Hello/Stop/Stopped
 and exits without consuming private supply or ranges. The separate range client
 requires exact correlation, one request at a time, prepaid quarantine and a
-post-seal authority/deadline fence. ReaderDone only awaits Host completion. Actual
-source grants, credentials, cross-role debits, producer/final receipts, alias
+post-seal authority/deadline fence. A distinct fixed 492-byte native grant now
+reaches an authenticated ordered Job-control claim/refusal path, independently
+binds actual runtime Job/source/Worker IDs and validates its connected Unix
+stream. A one-use per-Job descriptor lease supplies the only Client attachment
+form; it never becomes retained Session/source identity. Runtime admission
+currently refuses all supplies until genuine retained-witness/readiness and
+shared original-payment adapters exist. ReaderDone only awaits Host completion. Actual
+native source-admission gates, credentials, cross-role debits, producer/final receipts, alias
 payments and Parquet/Query adapters remain absent. The complete startup quote,
 real singleton caller and native workflow remain qualification gates. See
 [HDFS Reader](HDFS_READER.md#implemented-internal-foundation). Frozen numeric NN/DN TCP access grants no KDC, DNS,

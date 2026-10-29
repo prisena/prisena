@@ -22,7 +22,8 @@ use prisena_format_plugin_contract::grpc_wire::{
     JobPolicySnapshot, JobProgress, JobReference, JobSnapshot, JobState, OwnerKind, OwnerReference,
     ProjectRetainedRequest, QueryResourceStatus, ResourceReport, ResourceUsage, ResultDisposition,
     ResultReference, RevokeConnectionRevisionRequest, SessionReference, SubmitJobRequest,
-    SupplyCredentialsRequest, TransferReference, WorkerJobTiming, source_authority,
+    SupplyCredentialsRequest, SupplyReaderRangeRequest, TransferReference, WorkerJobTiming,
+    source_authority,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -945,6 +946,9 @@ struct JobRecord {
     /// That channel still reports the Job, so the Job is not reaped before
     /// the channel has sent its settled snapshot.
     channel_open: bool,
+    /// A Reader source has one supply attempt per original Job. Refusal burns
+    /// that attempt too; no fresh ticket/Reader/Generation can retry this Job.
+    reader_range_attempted: bool,
     terminal_at: Option<Instant>,
     received_at: Instant,
     execution_micros: Option<u64>,
@@ -1420,6 +1424,96 @@ impl JobRuntime {
         let source = source?;
         let output = output?;
         Ok(SubmissionDescriptors { source, output })
+    }
+
+    /// Called only after Job-channel context authentication, before ordering,
+    /// ownership or admission rejection. A supplied right never waits for a
+    /// later successful request merely because this request is stale/invalid.
+    pub(crate) fn claim_reader_range_descriptor(
+        &self,
+        request: &SupplyReaderRangeRequest,
+    ) -> Result<crate::source_range::PendingDescriptorLease, Status> {
+        let ticket = request.descriptor_ticket.as_deref().unwrap_or_default();
+        let descriptor = self.descriptors.claim(ticket);
+        if descriptor
+            .as_ref()
+            .is_err_and(|error| *error == DescriptorClaimError::LaneFailed)
+        {
+            self.worker_shutdown.cancel();
+        }
+        // Claim first even for malformed ticket text, draining malformed rights.
+        if !valid_descriptor_ticket(ticket) {
+            return Err(Status::invalid_argument(
+                "Reader range descriptor ticket is required",
+            ));
+        }
+        let descriptor = descriptor
+            .map_err(|_| Status::failed_precondition("Reader range descriptor is unavailable"))?;
+        crate::source_range::PendingDescriptorLease::decode_claimed(descriptor, request)
+            .map_err(|_| Status::failed_precondition("Reader range native grant refused"))
+    }
+
+    pub(crate) fn supply_reader_range(
+        &self,
+        request: SupplyReaderRangeRequest,
+        descriptor: Result<crate::source_range::PendingDescriptorLease, Status>,
+    ) -> Result<ControlAck, Status> {
+        let mut state = self.lock()?;
+        let job_id = request
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.as_deref())
+            .ok_or_else(|| Status::invalid_argument("Job id is required"))?;
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| Status::not_found("unknown Job"))?;
+        if job.reader_range_attempted {
+            return Err(Status::failed_precondition(
+                "Reader range supply was already consumed",
+            ));
+        }
+        job.reader_range_attempted = true;
+        // Burn the known original Job's attempt even if descriptor/frame
+        // admission failed. Fresh rights cannot restart a failed Reader Job.
+        let descriptor = descriptor?;
+        let job = state
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| Status::not_found("unknown Job"))?;
+        let source_reference = job
+            .source_reference
+            .as_deref()
+            .ok_or_else(|| Status::failed_precondition("Reader Job source is unavailable"))?;
+        // These are actual runtime identities. The declared frame cannot
+        // authorize itself by echoing only its own Job/source/Worker fields.
+        descriptor
+            .verify_actual_job(&job.id, &job.process_epoch, source_reference)
+            .map_err(|_| Status::failed_precondition("Reader range original Job mismatch"))?;
+        if job.terminal()
+            || job.owner_released
+            || job.cancellation.is_cancelled()
+            || job
+                .connection_revision
+                .as_ref()
+                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            return Err(Status::failed_precondition(
+                "Reader range original Job ended",
+            ));
+        }
+        if let Some(source) = &job.source {
+            source
+                .authorize_live()
+                .map_err(|_| Status::failed_precondition("Reader range original source ended"))?;
+        }
+        // No HDFS retained-source/readiness/witness or shared original cross-role
+        // payment adapter is installed in this runtime. In particular an S3
+        // credential request is not a Reader grant. Refuse and close this right;
+        // do not install it in AdapterSourceAuthority or fabricate a controller.
+        Err(Status::failed_precondition(
+            "Reader range source admission is not installed",
+        ))
     }
 
     pub(crate) fn close_descriptor_lane(&self) {
@@ -1957,6 +2051,7 @@ impl JobRuntime {
                 owner_released: false,
                 channel,
                 channel_open: true,
+                reader_range_attempted: false,
                 terminal_at: None,
                 received_at,
                 execution_micros: None,
@@ -8668,6 +8763,7 @@ mod tests {
             owner_released: false,
             channel: TEST_CHANNEL,
             channel_open: true,
+            reader_range_attempted: false,
             terminal_at: Some(Instant::now()),
             received_at: Instant::now(),
             execution_micros: Some(u64::MAX),

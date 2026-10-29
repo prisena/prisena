@@ -126,6 +126,15 @@ native profile/FD/process proof is pending; compilation does not verify those OS
 properties. No application HDFS action or Tauri capability is enabled. See the
 [staged verification](docs/research/hdfs-reader-foundation-verification-20261029.md).
 
+The separate staged per-Job Reader range grant is a private contract, never a
+WebView credential or retained Session authority. SCM_RIGHTS ownership is claimed
+before ordering/ownership refusal, and a known Job consumes its single attempt
+even on refusal. A move-only lease replaces arbitrary raw-FD attachment. Its
+runtime still refuses installation: native source/readiness/witness and shared
+original cross-role funding are not yet available. Known protobuf re-encoded
+length excludes discarded unknown fields; the existing raw outer64 KiB cap
+remains. No complete startup/source/payment or native security acceptance follows.
+
 The staged service-only capsule has full allocation-free frame/member/identity/
 ticket preflight before any credential import, and concrete original-account
 Host encoding. Receiver owner and one-use slot bind original correlation, nonce

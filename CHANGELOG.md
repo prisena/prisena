@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Add a private per-Job Reader range grant with exact native Job/Worker/source
+  identity, one consumed supply attempt and move-only descriptor ownership.
+  Source installation remains refused until its native authority and funding
+  adapter are implemented; this adds no application HDFS read capability.
+
 - Add an internal bounded service-only Host-to-Reader capsule with full
   preflight, original Host payment and pure Rust checked import. Its controlled
   provider borrowed-view/preflight surface is source-refrozen; native Reader
