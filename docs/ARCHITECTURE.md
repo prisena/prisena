@@ -1328,10 +1328,14 @@ validation, listing, recognition callbacks, native window creation/focus and
 iterator/client destruction run outside these state locks. `current()` and
 remote Root facts are in-memory snapshots, not source liveness checks. The
 Host reserves a pending owner before native window creation; duplicate opens
-wait outside the ownership lock, and creation revalidates the original
-Workbench/Root before publishing the live owner. Retirement/shutdown refuses
-the pending publication and wakes its waiters. The
-synchronous `get_window_workspace_root` reads that snapshot; Root removal runs
+wait outside the ownership lock, handing off Tauri's multi-thread Tokio worker
+with `block_in_place` when invoked by an async command. A pending synchronous
+wait from a current-thread async runtime refuses with existing `workerFailure`
+instead of blocking that runtime. After one failed pending creation a waiter
+may retry binding once; another failed pending creation ends that request.
+Creation revalidates the original Workbench/Root before publishing the live
+owner. Retirement/shutdown refuses the pending publication and wakes its waiters.
+The synchronous `get_window_workspace_root` reads that snapshot; Root removal runs
 on a blocking worker and detaches the Root and its Window ownership together,
 then drops its cached resources outside the locks. Window retirement also
 detaches its Root before scheduling cleanup. Delayed browser commands cannot
@@ -1346,10 +1350,24 @@ committing entries, cursors or recognition. Removal/rebinding requests stop and
 wakes queued callers; it does not release the active slot. Local iteration checks
 stop at entry checkpoints; S3 checks it before each HTTP attempt/retry. Already
 dispatched work drains on its blocking caller, rejects late results, releases its
-iterator/runtime/source, and only then frees the slot, including across a rebind.
+iterator and per-operation source reference, and only then frees the slot.
+Rebinding in the same Window can install a new Root immediately, but its first
+listing/recognition still waits for the old operation to drain. A slow S3 request
+can therefore delay browsing the new Root for approximately one in-flight
+attempt (the current attempt timeout is 30 seconds); other Windows and Root
+snapshots remain responsive. This is the stop/drain limitation in §10 of the
+[storage browser design](research/storage-browser-complete-design-20261029.md).
 This is cooperative stop/drain, not a hard cancellation deadline or the proposed
 StorageBrowser quarantine scheduler. Existing paging, sorting and cache bounds
 remain unchanged.
+
+Each remote Root lazily creates one runtime on its first blocking listing and
+reuses it across pages/expansions so the HTTP pool can keep its connections.
+Preparation creates no runtime. Active operations retain the shared source;
+the runtime's final drop uses `shutdown_background`, which is safe even when
+the last Root owner is released in an async context. Local root-path authority
+is revalidated by Root ID after filesystem checks; entry/generation checks still
+apply to discovered entries, but a listing refresh does not revoke the root path.
 
 S3 publication additionally checks the retained AccessLease's `admit_completion`
 under the Root commit lock, before changing discovery state. Revocation rejects

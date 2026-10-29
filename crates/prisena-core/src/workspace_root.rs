@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -165,9 +165,42 @@ enum RootSource {
     },
     Remote {
         client: Arc<S3DiscoveryClient>,
+        runtime: RemoteRootRuntime,
         facts: RemoteRootFacts,
         recognition: RemoteRecognition,
     },
+}
+
+/// Created lazily by a blocking listing, never while preparing a mount in an
+/// async command. The shared RootSource keeps the same HTTP driver across pages.
+#[derive(Default)]
+struct RemoteRootRuntime(OnceLock<tokio::runtime::Runtime>);
+
+impl RemoteRootRuntime {
+    fn get(&self) -> Result<&tokio::runtime::Runtime, SelectedHostError> {
+        if let Some(runtime) = self.0.get() {
+            return Ok(runtime);
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| {
+                SelectedHostError::new(SelectedHostErrorCode::WorkerFailure, "workspace-runtime")
+            })?;
+        // The registry's operation slot serializes this initialization.
+        Ok(self.0.get_or_init(|| runtime))
+    }
+}
+
+impl Drop for RemoteRootRuntime {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            // Active operations retain the RootSource until their I/O returns.
+            // Its last owner may nevertheless be an async caller; never perform
+            // a blocking Runtime drop there (including unused/retired bindings).
+            runtime.shutdown_background();
+        }
+    }
 }
 
 struct RootRecord {
@@ -284,7 +317,7 @@ impl WorkspaceOperation<'_> {
 
 impl Drop for WorkspaceOperation<'_> {
     fn drop(&mut self) {
-        // The blocking caller has returned and dropped its iterator/runtime.
+        // The blocking caller has returned and dropped its iterator.
         // Release the retained source before admitting another operation.
         drop(self.source.take());
         if let Ok(mut operation) = self.registry.operation.lock() {
@@ -374,6 +407,7 @@ impl SelectedWorkspaceRegistry {
             display_path,
             source: RootSource::Remote {
                 client,
+                runtime: RemoteRootRuntime::default(),
                 facts,
                 recognition,
             },
@@ -439,6 +473,26 @@ impl SelectedWorkspaceRegistry {
         &self,
         root_id: &str,
     ) -> Result<PathBuf, SelectedHostError> {
+        self.authorized_local_root_path_checked(root_id, |path| {
+            if path.canonicalize().ok().as_deref() != Some(path)
+                || fs::symlink_metadata(path).map_or(true, |metadata| {
+                    !metadata.is_dir() || metadata.file_type().is_symlink()
+                })
+            {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::InvalidAuthority,
+                    "workspace-root",
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn authorized_local_root_path_checked(
+        &self,
+        root_id: &str,
+        check: impl FnOnce(&Path) -> Result<(), SelectedHostError>,
+    ) -> Result<PathBuf, SelectedHostError> {
         let state = lock(&self.root)?;
         let root = state
             .as_ref()
@@ -447,19 +501,19 @@ impl SelectedWorkspaceRegistry {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "workspace-root")
             })?;
         let path = root.local_path()?.to_path_buf();
-        let generation = root.generation;
         drop(state);
-        if path.canonicalize().ok().as_deref() != Some(path.as_path())
-            || fs::symlink_metadata(&path).map_or(true, |metadata| {
-                !metadata.is_dir() || metadata.file_type().is_symlink()
-            })
+        check(&path)?;
+        // A discovery refresh changes entries/generation, not this root-path
+        // authority. Removal or replacement must still invalidate the result.
+        if !lock(&self.root)?
+            .as_ref()
+            .is_some_and(|root| root.summary.root_id == root_id)
         {
             return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidAuthority,
+                SelectedHostErrorCode::OwnerMismatch,
                 "workspace-root",
             ));
         }
-        self.validate_reference(root_id, generation, None)?;
         Ok(path)
     }
 
@@ -557,22 +611,17 @@ impl SelectedWorkspaceRegistry {
                 relative_prefix,
                 token,
             } => {
-                let RootSource::Remote { client, .. } = operation.source() else {
+                let RootSource::Remote {
+                    client, runtime, ..
+                } = operation.source()
+                else {
                     return Err(SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
                         "workspace-root",
                     ));
                 };
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|_| {
-                        SelectedHostError::new(
-                            SelectedHostErrorCode::WorkerFailure,
-                            "workspace-runtime",
-                        )
-                    })?;
                 runtime
+                    .get()?
                     .block_on(client.list_directory_until_stopped(
                         relative_prefix,
                         limit,
@@ -1373,6 +1422,133 @@ mod tests {
     }
 
     const OBJECT_PAGE: &str = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>part.parquet</Key></Contents></ListBucketResult>";
+
+    #[test]
+    fn remote_pages_reuse_one_keep_alive_connection() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        let registry = SelectedWorkspaceRegistry::default();
+        let root = bind_test_remote(
+            &registry,
+            S3DiscoveryClient::for_test(url, Some("bucket"), ""),
+        );
+        let stop = Arc::new(AtomicBool::new(false));
+        let finished = Arc::clone(&stop);
+        let server = std::thread::spawn(move || {
+            let mut accepts = 0;
+            let mut requests = 0;
+            while !finished.load(Ordering::Acquire) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(stream) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("test endpoint accept failed: {error}"),
+                };
+                accepts += 1;
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(100)))
+                    .unwrap();
+                let mut headers = Vec::new();
+                let mut byte = [0];
+                while !finished.load(Ordering::Acquire) {
+                    match stream.read(&mut byte) {
+                        Ok(0) => break,
+                        Ok(_) => headers.push(byte[0]),
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                            ) =>
+                        {
+                            continue;
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => break,
+                        Err(error) => panic!("test endpoint read failed: {error}"),
+                    }
+                    assert!(headers.len() < 16_384);
+                    if !headers.ends_with(b"\r\n\r\n") {
+                        continue;
+                    }
+                    requests += 1;
+                    let body = if requests == 1 {
+                        "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken><Contents><Key>first.parquet</Key></Contents></ListBucketResult>"
+                    } else {
+                        OBJECT_PAGE
+                    };
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}", body.len()).unwrap();
+                    headers.clear();
+                    if requests == 2 {
+                        return accepts;
+                    }
+                }
+            }
+            accepts
+        });
+        let pages = (|| -> Result<_, SelectedHostError> {
+            let first = registry.list(&root.root_id, None, None, None)?;
+            let second = registry.list(&root.root_id, None, first.next_cursor.as_deref(), None)?;
+            Ok((first, second))
+        })();
+        stop.store(true, Ordering::Release);
+        let accepts = server.join().unwrap();
+        let (first, second) = pages.unwrap();
+        assert_eq!(first.items[0].name, "first.parquet");
+        assert_eq!(second.items[0].name, "part.parquet");
+        assert_eq!(accepts, 1, "one Root lost its HTTP pool between pages");
+        // Both unused preparations and an initialized Root may be dropped by
+        // an async caller; runtime cleanup must never panic there.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let prepared = SelectedWorkspaceRegistry::prepare_remote(
+                root.remote.clone().unwrap(),
+                root.display_name.clone(),
+                root.display_path.clone(),
+                Arc::new(S3DiscoveryClient::for_test(
+                    "http://127.0.0.1:9".parse().unwrap(),
+                    Some("bucket"),
+                    "",
+                )),
+                RemoteRecognition::default(),
+            );
+            drop(prepared);
+            assert!(registry.remove(&root.root_id).unwrap());
+        });
+    }
+
+    #[test]
+    fn root_path_authorization_survives_refresh_but_refuses_rebinding() {
+        let directory = tempfile::tempdir().unwrap();
+        let registry = SelectedWorkspaceRegistry::default();
+        let root = registry
+            .bind_local(directory.path().to_owned(), &Recognizer)
+            .unwrap();
+        let first = registry.list(&root.root_id, None, None, None).unwrap();
+        let path = registry
+            .authorized_local_root_path_checked(&root.root_id, |path| {
+                assert_eq!(path, directory.path().canonicalize().unwrap());
+                let refreshed = registry.list(&root.root_id, None, None, None)?;
+                assert_eq!(refreshed.generation, first.generation + 1);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(path, directory.path().canonicalize().unwrap());
+        let rebound = registry
+            .authorized_local_root_path_checked(&root.root_id, |_| {
+                registry.bind_local(directory.path().to_owned(), &Recognizer)?;
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(rebound.code, SelectedHostErrorCode::OwnerMismatch);
+    }
 
     fn bind_test_remote(
         registry: &SelectedWorkspaceRegistry,

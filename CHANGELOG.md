@@ -10,7 +10,9 @@ interfaces are still experimental.
   locks; keep Root snapshots and other Windows responsive during slow discovery.
   Closing/rebinding a Root or retiring its Window stops new attempts while issued
   work drains, and S3 completion admission rejects revoked late pages before
-  updating entries/cursors. Native slow-S3 acceptance remains separate.
+  updating entries/cursors. Fix the existing stale Mounted Root owner left by
+  Window retirement, so reopening that Mount creates a live owner. Native
+  slow-S3 acceptance remains separate.
 
 - Align the HDFS discovery, recovery and Stage E contracts with the storage
   browser: Java signed-byte child order, location-free browsing within the
