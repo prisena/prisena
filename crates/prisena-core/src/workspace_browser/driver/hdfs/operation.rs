@@ -44,6 +44,7 @@ pub(crate) struct HdfsOperation<R: Runtime> {
     opened: bool,
     server_end: bool,
     server_remaining: u32,
+    last_batch_entries: u32,
     payment: Box<dyn RetainedOwnership>,
 }
 
@@ -82,6 +83,7 @@ impl<R: Runtime> HdfsOperation<R> {
             opened: false,
             server_end: false,
             server_remaining: 0,
+            last_batch_entries: 0,
             payment,
         }
     }
@@ -195,9 +197,15 @@ impl<R: Runtime> HdfsOperation<R> {
         error.browser()
     }
 
+    /// Whether the next batch can no longer fit the visible-entry ceiling.
+    /// The NameNode returns min(remaining, dfs.ls.limit) per batch, and a
+    /// non-final batch is exactly that limit, so the next one is the smaller of
+    /// the reported remainder and the last batch. Comparing the whole
+    /// remainder instead would stop a large directory after its first batch.
     fn exceeds_visible_entries(&self) -> bool {
+        let next = self.server_remaining.min(self.last_batch_entries);
         self.entries
-            .checked_add(u64::from(self.server_remaining))
+            .checked_add(u64::from(next))
             .is_none_or(|total| total > self.slice.limits.entries)
     }
 
@@ -556,8 +564,8 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                 return self.failed(limited(BrowserLimitReason::Requests));
             }
             // Remaining is a server-reported reachability bound, not absence
-            // evidence. Do not dispatch a continuation when this traversal is
-            // already known to exceed its visible-entry allowance.
+            // evidence. Do not dispatch a continuation whose batch cannot fit
+            // the visible-entry allowance.
             if self.entries >= self.slice.limits.entries || self.exceeds_visible_entries() {
                 return self.failed(limited(BrowserLimitReason::Entries));
             }
@@ -609,6 +617,8 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
                     };
                     self.entries = total;
                     self.server_remaining = listing.remaining();
+                    self.last_batch_entries =
+                        u32::try_from(listing.total_entries()).unwrap_or(u32::MAX);
                     self.listing = Some(listing);
                 }
                 Err(error) => {

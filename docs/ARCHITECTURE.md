@@ -1365,11 +1365,13 @@ UI backpressure, funding and projection-capacity failures do not establish an
 unreachable directory: explicit retry can acquire fresh same-Revision
 authorization. Limited-scope requalification can start over, and any legally
 completed traversal clears the limit, including an already-admitted ordinary
-operation. After delivering the retained public pages, a known listed-plus-
-remaining total above the Slice's visible-entry ceiling refuses continuation
-with `Entries` and retains that coverage limit. This avoids prefix rescans when
-the 5000-entry ceiling is not divisible by the server's batch size; exactly
-5000 remains completable. If the directory grows between batches, a leaf Limit
+operation. After delivering the retained public pages, a continuation whose
+next batch (the smaller of the reported remainder and the last batch, since
+the NameNode returns min(remaining, dfs.ls.limit)) would pass the Slice's
+visible-entry ceiling is refused with `Entries`, retaining that coverage limit.
+This avoids prefix rescans when the 5000-entry ceiling is not divisible by the
+server's batch size while still listing 5000 entries at the default 1000-entry
+batch; exactly 5000 remains completable. If the directory grows between batches, a leaf Limit
 uses the original inspected count against that same visible ceiling, rather
 than waiting for the unreachable 10000-inspected threshold. Remaining counts
 remain ServerReported evidence, not qualified absence or snapshot evidence.

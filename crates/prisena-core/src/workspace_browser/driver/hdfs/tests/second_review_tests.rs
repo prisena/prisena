@@ -35,8 +35,11 @@ fn directory_events(total: usize, batch_size: usize) -> Vec<Event> {
 }
 
 #[tokio::test]
-async fn six_thousand_entries_stop_after_the_first_batch_without_restarting_the_prefix() {
-    for batch_size in [4096, 2000, 3000] {
+async fn six_thousand_entries_stop_at_the_last_batch_that_fits_without_restarting_the_prefix() {
+    // 1000 is Hadoop's default dfs.ls.limit; the others do not divide 5000.
+    for batch_size in [1000, 4096, 2000, 3000] {
+        let fitting = 5000 / batch_size;
+        let delivered_cap = fitting * batch_size;
         let h = harness(directory_events(6000, batch_size));
         let mut op = start(&h, request(1)).await;
         let mut delivered = 0;
@@ -48,14 +51,14 @@ async fn six_thousand_entries_stop_after_the_first_batch_without_restarting_the_
             }
         };
         assert_eq!(error.limiting_axis, Some(BrowserLimitReason::Entries));
-        assert_eq!(delivered, batch_size);
+        assert_eq!(delivered, delivered_cap, "batch size {batch_size}");
         assert_eq!(
             h.runtime.fixture.calls.lock().unwrap().len(),
-            2,
-            "no doomed continuation RPC"
+            1 + fitting,
+            "no doomed continuation RPC for batch size {batch_size}"
         );
         let settled = op.finish(FinishReason::Failed(error)).await;
-        assert_eq!(settled.settlement.facts.cost.entries, batch_size as u64);
+        assert_eq!(settled.settlement.facts.cost.entries, delivered_cap as u64);
         assert_eq!(
             settled.settlement.facts.resources,
             ResourceSettlement::Released
@@ -71,13 +74,13 @@ async fn six_thousand_entries_stop_after_the_first_batch_without_restarting_the_
             Some(BrowserLimitReason::Entries)
         );
         assert_eq!(h.runtime.fixture.acquisitions.load(Ordering::SeqCst), 1);
-        assert_eq!(h.runtime.fixture.calls.lock().unwrap().len(), 2);
+        assert_eq!(h.runtime.fixture.calls.lock().unwrap().len(), 1 + fitting);
     }
 }
 
 #[tokio::test]
 async fn exactly_five_thousand_entries_remain_completable_for_each_batch_size() {
-    for batch_size in [4096, 2000, 3000] {
+    for batch_size in [1000, 4096, 2000, 3000] {
         let h = harness(directory_events(5000, batch_size));
         let mut op = start(&h, request(1)).await;
         assert_eq!(collect(&mut op).await.len(), 5000);
