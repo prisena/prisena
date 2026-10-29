@@ -643,6 +643,16 @@ fn catalog_pages<C: FnMut() -> Result<(), AdapterFailure>>(
             rows.push(row(catalog, n, model, meter)?);
         }
         let mut blocks = reserve(PAGE_BLOCKS)?;
+        // The catalog's figure opens each of its windows (D26).
+        blocks.push(page_figures(
+            catalog.title(),
+            "dataFile",
+            vec![
+                KeyValueRow::new(catalog.title(), Value::count(total as u64))
+                    .with_icon("dataFile")
+                    .with_detail("In the frozen MOR candidate"),
+            ],
+        ));
         blocks.push(properties_facts(
             "Catalog scope",
             vec![

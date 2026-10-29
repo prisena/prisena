@@ -6,6 +6,11 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Open Hudi's deeper pages the way Parquet's do (table-format alignment
+  S7f, Hudi). Property and raw windows, timeline and instant windows, the
+  COW recipe, the declared schema and every evidence catalog now open with
+  a few figures. The COW recipe also draws each base file's bytes.
+
 - Open Paimon's deeper pages the way Parquet's do (table-format alignment
   S7f, Paimon). Snapshot, Schemas, a field, a schema's options, Manifests,
   a manifest-list record, a data file, Index manifests and Captured

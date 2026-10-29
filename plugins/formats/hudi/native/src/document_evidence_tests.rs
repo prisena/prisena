@@ -1061,3 +1061,50 @@ fn a_slice_pages_rows_and_action_fit_their_price() {
     assert_eq!(operation, read);
     assert_eq!(operation.request, serde_json::json!({ "slice": 127 }));
 }
+#[test]
+fn the_recipe_page_opens_with_figures_then_its_base_files_within_its_quote() {
+    // The recipe lists its base files, so it reads as Parquet's listings do:
+    // its figures, then each base file's bytes, then its table (D26).
+    for fixture in crate::cow_original_fixtures::ALL {
+        let scope = fixture_scope(fixture.input);
+        let CowScope::Frozen(recipe) = &scope else {
+            panic!("a frozen recipe")
+        };
+        let selected = recipe.selection.selected().len();
+        let mut document = initial(fixture.input);
+        document.pages.retain(|page| page.id != "cow-recipe");
+        let ((), peak, _) = crate::test_alloc::measure(|| {
+            crate::document::append_cow(&mut document, &scope, REVISION, || Ok(())).unwrap()
+        });
+        assert!(peak as u64 <= crate::document::cow_working_quote().unwrap());
+        let page = document
+            .pages
+            .iter()
+            .find(|page| page.id == "cow-recipe")
+            .unwrap();
+        assert!(matches!(
+            page.blocks.first(),
+            Some(Block::KeyValues {
+                layout: Some(KeyValuesLayout::Metrics),
+                ..
+            })
+        ));
+        let bars = page.blocks.iter().find_map(|block| match block {
+            Block::KeyValues {
+                title: Some(title),
+                rows,
+                ..
+            } if title == "Base-file bytes per base file" => Some(rows),
+            _ => None,
+        });
+        // The fixture scope holds no selected members, so the recipe's
+        // table is not validated here; its picture follows the selection.
+        if selected == 0 {
+            assert!(bars.is_none());
+        } else {
+            let bars = bars.unwrap();
+            assert_eq!(bars.len(), selected);
+            assert_eq!(bars[0].label, "Group #0");
+        }
+    }
+}

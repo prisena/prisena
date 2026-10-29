@@ -30,9 +30,16 @@ pub(crate) fn working_quote() -> Result<u64, AdapterFailure> {
     let links = cow_capture::MAX_SELECTED
         .checked_mul(crate::footer::link_bytes())
         .ok_or_else(quote_failure)?;
+    // The recipe's picture: a bar, its label and icon for each base file,
+    // and the block it moves the page's others for (D26).
+    let bars = cow_capture::MAX_SELECTED
+        .checked_mul(size_of::<KeyValueRow>() + 32)
+        .and_then(|n| n.checked_add(4 * size_of::<Block>() + 64))
+        .ok_or_else(quote_failure)?;
     text.checked_mul(24)
         .and_then(|n| n.checked_add(shells.checked_mul(4)?))
         .and_then(|n| n.checked_add(links))
+        .and_then(|n| n.checked_add(bars))
         .and_then(|n| u64::try_from(n).ok())
         .ok_or_else(quote_failure)
 }
@@ -91,10 +98,68 @@ pub(crate) fn append(
             crate::footer::link(selected.physical_ordinal, revision)?,
         ]);
     }
+    // The recipe's figures open its page (D26).
+    let held = recipe
+        .selection
+        .selected()
+        .iter()
+        .filter_map(|selected| recipe.physical.get(selected.physical_ordinal))
+        .map(|physical| physical.witness.length)
+        .fold(0u64, u64::saturating_add);
+    // The base files it lists, by their observed bytes, numbered as the
+    // landing page's bars number their groups (D26).
+    let mut bars = Vec::new();
+    bars.try_reserve_exact(recipe.selection.selected().len())
+        .map_err(|_| quote_failure())?;
+    for (group, selected) in recipe.selection.selected().iter().enumerate() {
+        check()?;
+        let length = recipe
+            .physical
+            .get(selected.physical_ordinal)
+            .map_or(0, |physical| physical.witness.length);
+        bars.push(
+            KeyValueRow::new(format!("Group #{group}"), observed_bytes(length))
+                .with_icon(DATA_FILE),
+        );
+    }
+    let picture = (!bars.is_empty()).then(|| Block::KeyValues {
+        title: Some("Base-file bytes per base file".into()),
+        layout: Some(if bars.len() <= 16 {
+            KeyValuesLayout::Bars
+        } else {
+            KeyValuesLayout::Series
+        }),
+        rows: bars,
+        tool: None,
+        icon: Some(DATA_FILE.into()),
+        tone: None,
+        provenance: None,
+    });
     let mut result = page(
         "cow-recipe".into(),
         "Frozen COW base members".into(),
         vec![
+            page_figures(
+                "COW recipe",
+                DATA_FILE,
+                vec![
+                    KeyValueRow::new(
+                        "Base files",
+                        Value::count(recipe.selected_members.len() as u64),
+                    )
+                    .with_icon(DATA_FILE)
+                    .with_detail("Held for the snapshot"),
+                    KeyValueRow::new("Base-file bytes", observed_bytes(held))
+                        .with_icon(DATA_FILE)
+                        .with_detail("Observed at capture"),
+                    KeyValueRow::new(
+                        "Write transitions",
+                        Value::count(recipe.selection.transitions().len() as u64),
+                    )
+                    .with_icon(COMMIT)
+                    .with_detail("Grouped by instant"),
+                ],
+            ),
             properties_facts(
                 "Recipe evidence",
                 vec![
@@ -149,6 +214,10 @@ pub(crate) fn append(
             },
         ],
     );
+    if let Some(picture) = picture {
+        result.blocks.try_reserve(1).map_err(|_| quote_failure())?;
+        result.blocks.insert(1, picture);
+    }
     // The landing page holds the snapshot's rows; the recipe offers the same read.
     if offers_rows {
         result.actions = vec![preview_action()];
