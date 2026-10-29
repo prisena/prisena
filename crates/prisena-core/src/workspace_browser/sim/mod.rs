@@ -23,7 +23,8 @@
 //! - `run`: a generic lifecycle runner and `SourceTraits` conformance check
 //!   for any Driver, fake or real (WP-H1, WP10a, WP11a). With `RunAccounts`
 //!   it judges by the authority's tickets and the ledger, not by what the
-//!   Driver reports; `missing_names` judges completeness by the journal.
+//!   Driver reports; `missing_names` judges a whole traversal from
+//!   Beginning by the journal (a resumed run is not judged alone).
 //! - `browser`: the stage-two `BrowserUnderTest` seam WP2 implements (its
 //!   `drive` returns Ready once work waits on the harness and owns no Driver
 //!   future), registry-event announcements, the `SimWebView` reference

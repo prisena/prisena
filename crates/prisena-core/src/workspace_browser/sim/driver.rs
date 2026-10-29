@@ -2267,7 +2267,8 @@ impl SimOperation {
     /// Collects every attempt still in flight: stopped-while-held replies and
     /// SFTP read-ahead. Each is waited for until its reply arrives or the
     /// drain deadline passes; a reply that never comes leaves its waiting
-    /// task stuck and paid until the hold is released.
+    /// task stuck and paid (with a Local stream's descriptor, which its
+    /// blocked read still holds) until the hold is released.
     async fn drain(&mut self) {
         let deadline = self.slice.cleanup.deadline;
         let mut waiting = std::mem::take(&mut self.unanswered);
@@ -2319,12 +2320,29 @@ impl SimOperation {
                         Err(sim_failure(BrowserErrorCode::EndpointUnavailable)),
                         cost,
                     );
+                    // A Local read blocked in its syscall still holds the
+                    // stream's descriptor: it can be neither closed under the
+                    // read nor handed to a continued read, so the descriptor's
+                    // payment moves to the stuck task until that task exits.
+                    let descriptor = if self.profile.is_local() {
+                        self.connection.take()
+                    } else {
+                        None
+                    };
+                    let working = add_resources(
+                        UNANSWERED_REQUEST,
+                        descriptor
+                            .as_ref()
+                            .map(RetainedOwnership::live_resources)
+                            .unwrap_or_default(),
+                    );
                     let (owner, task) = self.env.ledger().own_work(
                         "stuck-request",
                         Some(self.slice.id),
                         LiveResources::default(),
-                        UNANSWERED_REQUEST,
+                        working,
                     );
+                    drop(descriptor);
                     self.env.injector().abandon(id, Some(task));
                     self.stuck.push(Box::new(owner));
                 }
@@ -2466,8 +2484,11 @@ impl NamespaceOperation for SimOperation {
             !matches!(reason, FinishReason::End | FinishReason::Failed(_)) && self.end.is_none();
         let mut continuation = None;
         let mut transferred = false;
+        // Stuck work is quarantined first: the stream never moves to a
+        // continuation while any of this operation's work has not exited.
         if self.profile.is_local()
             && resumable
+            && self.stuck.is_empty()
             && self.stream.opened
             && !self.connection_lost
             && let (Some(descriptor), Some(directory)) =

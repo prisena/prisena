@@ -8,8 +8,8 @@
 //!
 //! The checks do not trust what a Driver reports about itself: with
 //! `RunAccounts` the runner reads the authority's ticket account when End
-//! arrives and the ledger after `finish`, and `missing_names` judges
-//! completeness against the namespace journal.
+//! arrives and the ledger after `finish`, and `missing_names` judges a
+//! whole-directory traversal from Beginning against the namespace journal.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -18,11 +18,11 @@ use std::time::Duration;
 use crate::workspace_browser::contract::{
     BatchDemand, BrowserFailure, CapabilityEpoch, CompletenessBasis, CompletionSignal,
     CrossOperationContinuation, CrossOperationIdentity, DirectoryBindingEpoch,
-    DirectoryObservation, DriverStep, EnumerationEndEvidence, FinishReason, LiveResources,
-    NameBindingProbeResult, NamespaceDriver, NamespaceOperation, NamespaceWork, NativeEntry,
-    NativeObjectIdentity, NativeScope, ObservationEvidence, OmissionCounts, OperationAuthority,
-    OperationId, PreparationFailure, PreparationRequest, ProbeSupport, ResourceSettlement,
-    Settlement, SourceTraits, StopHandle, StopReason,
+    DirectoryObservation, DriverStep, EnumerationEndEvidence, EnumerationStart, FinishReason,
+    LiveResources, NameBindingProbeResult, NamespaceDriver, NamespaceOperation, NamespaceWork,
+    NativeEntry, NativeObjectIdentity, NativeScope, ObservationEvidence, OmissionCounts,
+    OperationAuthority, OperationId, PreparationFailure, PreparationRequest, ProbeSupport,
+    ResourceSettlement, Settlement, SourceTraits, StopHandle, StopReason,
 };
 use crate::workspace_browser::wire::{BrowserComparator, BrowserFacet};
 
@@ -108,6 +108,10 @@ pub(crate) struct OperationRun<C> {
     pub outstanding_at_end: Option<u64>,
     /// Ledger resources still attributed to the operation after `finish`.
     pub live_after_finish: Option<LiveResources>,
+    /// A whole-directory enumeration that started from Beginning: not a
+    /// continuation, StartAfter, key range or probe batch. Only such a run
+    /// alone can be judged for names it never delivered.
+    pub from_beginning: bool,
 }
 
 impl<C> OperationRun<C> {
@@ -177,6 +181,8 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
     plan: &RunPlan,
 ) -> OperationRun<D::Continuation> {
     let operation_id = request.id;
+    let from_beginning = request.scope == NativeScope::Directory
+        && matches!(work, NamespaceWork::Enumerate(EnumerationStart::Beginning));
     let mut run = OperationRun {
         operation: operation_id,
         directory_epoch: request.directory.directory_epoch,
@@ -189,6 +195,7 @@ pub(crate) async fn run_operation<D: NamespaceDriver>(
         preparation_failure: None,
         outstanding_at_end: None,
         live_after_finish: None,
+        from_beginning,
     };
     let stop = driver.new_stop_handle(operation_id);
     let prepared = match driver.prepare(request, stop.clone()).await {
@@ -324,8 +331,19 @@ pub(crate) enum ConformanceViolation {
         live: LiveResources,
     },
     QuarantineWithoutOwner,
+    /// Draining is a legal settlement while in-flight work has not exited
+    /// (Draining → Settled | Quarantined), but only with its original owner
+    /// retained in the settlement.
+    DrainingWithoutOwner,
     TransferWithoutContinuation,
-    SettledWhileDraining,
+    /// An observation-owned stream handed to a continuation must carry the
+    /// operation's last payment: settled TransferredToObservation with no
+    /// retained owner. Work still draining or quarantined may hold the very
+    /// descriptor the continuation would read.
+    StreamTransferMismatch {
+        resources: ResourceSettlement,
+        retained: bool,
+    },
     /// A Qualified completion missed names bound throughout the traversal.
     QualifiedButIncomplete(Vec<Vec<u8>>),
 }
@@ -462,11 +480,25 @@ pub(crate) fn check_run<C>(run: &OperationRun<C>) -> Vec<ConformanceViolation> {
             ResourceSettlement::Quarantined if settlement.remaining.is_none() => {
                 violations.push(V::QuarantineWithoutOwner);
             }
+            ResourceSettlement::Draining if settlement.remaining.is_none() => {
+                violations.push(V::DrainingWithoutOwner);
+            }
             ResourceSettlement::TransferredToObservation if run.continuation.is_none() => {
                 violations.push(V::TransferWithoutContinuation);
             }
-            ResourceSettlement::Draining => violations.push(V::SettledWhileDraining),
             _ => {}
+        }
+        let resources = settlement.facts.resources;
+        let retained = settlement.remaining.is_some();
+        let stream_handed_on = run.continuation.is_some()
+            && traits.continuation.value
+                == Some(CrossOperationContinuation::ObservationOwnedStream);
+        let transfer_claimed = resources == ResourceSettlement::TransferredToObservation;
+        if (stream_handed_on || transfer_claimed) && (retained || !transfer_claimed) {
+            violations.push(V::StreamTransferMismatch {
+                resources,
+                retained,
+            });
         }
     }
     violations
@@ -481,35 +513,44 @@ pub(crate) struct ListingOracle<'a> {
 }
 
 /// Names bound throughout the End interval and not withheld by a declared
-/// quirk that the run never delivered. Any traversal that reached a legal
-/// end must have seen every such name, whatever its basis claims.
-pub(crate) fn missing_names<C>(run: &OperationRun<C>, oracle: &ListingOracle<'_>) -> Vec<Vec<u8>> {
-    let Some(end) = run.end() else {
-        return Vec::new();
-    };
+/// quirk that the run never delivered. A whole-directory traversal from
+/// Beginning that reached a legal end must have seen every such name,
+/// whatever its basis claims. None when this run alone cannot be judged:
+/// it has no End, or it resumed (continuation, StartAfter) or listed a
+/// narrower scope and so only covers names after its position; such a pass
+/// is judged across its operations, never by its last one.
+pub(crate) fn missing_names<C>(
+    run: &OperationRun<C>,
+    oracle: &ListingOracle<'_>,
+) -> Option<Vec<Vec<u8>>> {
+    if !run.from_beginning {
+        return None;
+    }
+    let end = run.end()?;
     let delivered: HashSet<Vec<u8>> = run.names().into_iter().collect();
-    oracle
-        .namespace
-        .names_bound_throughout(oracle.directory, end.interval)
-        .into_iter()
-        .filter(|name| !delivered.contains(name) && !(oracle.hidden)(name))
-        .collect()
+    Some(
+        oracle
+            .namespace
+            .names_bound_throughout(oracle.directory, end.interval)
+            .into_iter()
+            .filter(|name| !delivered.contains(name) && !(oracle.hidden)(name))
+            .collect(),
+    )
 }
 
 /// A Qualified completion must not miss a name the journal proves present.
+/// Only a run `missing_names` can judge alone is checked here.
 pub(crate) fn check_qualified_coverage<C>(
     run: &OperationRun<C>,
     oracle: &ListingOracle<'_>,
 ) -> Vec<ConformanceViolation> {
     match run.end().and_then(EnumerationEndEvidence::completed_basis) {
-        Some(CompletenessBasis::Qualified { .. }) => {
-            let missing = missing_names(run, oracle);
-            if missing.is_empty() {
-                Vec::new()
-            } else {
+        Some(CompletenessBasis::Qualified { .. }) => match missing_names(run, oracle) {
+            Some(missing) if !missing.is_empty() => {
                 vec![ConformanceViolation::QualifiedButIncomplete(missing)]
             }
-        }
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }

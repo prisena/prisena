@@ -14,11 +14,14 @@ interfaces are still experimental.
   payment-ledger doubles, a Driver conformance runner, and the
   `BrowserUnderTest` seam with a minimal reference oracle. Fakes resume only
   after delivered batches, keep stopped in-flight work paid until drained,
-  complete cleanup tickets on results, and never probe through a replaced
-  directory binding; conformance checks read the authority, ledger and journal
-  rather than Driver self-reports. Harness self-checks and rule-level
-  properties (B25, B21, B30, B22, B09, B10) are design-correctness evidence
-  only; the core property suite follows WP2. No runtime path changes.
+  quarantine a Local descriptor whose read is still blocked instead of resuming
+  from it, complete cleanup tickets on results, and never probe through a
+  replaced directory binding; conformance checks read the authority, ledger and
+  journal rather than Driver self-reports, accept Draining only with its
+  retained owner, and judge completeness only for whole traversals from
+  Beginning. Harness self-checks and rule-level properties (B25, B21, B30, B22,
+  B09, B10) are design-correctness evidence only; the core property suite
+  follows WP2. No runtime path changes.
 
 - Repair Local Browser continuation admission and pause semantics, preserve
   per-entry omission counts, release probe reservations at settlement, and scope

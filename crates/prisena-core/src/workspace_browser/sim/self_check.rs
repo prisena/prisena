@@ -11,8 +11,9 @@ use std::time::Duration;
 use crate::workspace_browser::contract::{
     CompletenessBasis, CompletionSignal, DirectoryObservation, EnumerationStart,
     HintInvalidationExtent, InvalidationReason, LiveResources, NameBindingProbeResult,
-    NamespaceDriver, NamespaceWork, ObservationGeneration, ProbeFinding, ProbeKind, RawKey,
-    RawName, ResourceSettlement, StopReason, validate_hdfs_capabilities,
+    NamespaceDriver, NamespaceWork, NativeScope, ObservationGeneration, OperationPurpose,
+    ProbeFinding, ProbeKind, RawKey, RawName, ResourceSettlement, StopReason,
+    validate_hdfs_capabilities,
 };
 use crate::workspace_browser::wire::{
     BrowserComparator, BrowserErrorCode, BrowserFacet, BrowserLimitReason, BrowserRecovery,
@@ -708,7 +709,7 @@ fn batches_are_truthful_against_the_journal_under_seeded_churn() {
                     };
                     assert_eq!(
                         missing_names(&run, &oracle),
-                        Vec::<Vec<u8>>::new(),
+                        Some(Vec::<Vec<u8>>::new()),
                         "{:?} missed names bound throughout its traversal",
                         profile.class
                     );
@@ -1323,6 +1324,233 @@ fn continuations_never_skip_batches_read_but_not_delivered() {
 }
 
 #[test]
+fn a_stuck_local_read_keeps_its_descriptor_and_is_never_resumed() {
+    // A Local chunk read still blocked at the drain deadline holds the
+    // stream's descriptor: it is quarantined with that read, never closed
+    // under it and never handed to a continued read.
+    let env = SimEnv::new(47);
+    let mut profile = SimSourceProfile::non_resumable_stream(StreamFlavor::Local);
+    profile.page_entries = 4;
+    let source = SimSource::new(&env, profile, LookupBehavior::ByteExact);
+    source
+        .namespace
+        .populate_files(&[], (b'a'..=b'l').map(|letter| vec![letter]), 1)
+        .unwrap();
+    env.injector().once(
+        PointMatch::kind(PointKind::Reply).ordinal(2),
+        vec![Injection::Cancel(StopReason::Capacity), Injection::Hold],
+    );
+    let root = source.bind(&[]);
+    let plan = RunPlan::listing(4);
+    let mut running = pin!(source.list(&root, &plan));
+    assert!(run_until_parked(running.as_mut(), env.clock()).is_pending());
+    assert_eq!(env.injector().parked().len(), 1);
+    env.clock().advance(Duration::from_secs(3_610));
+    let Poll::Ready(run) = run_until_parked(running.as_mut(), env.clock()) else {
+        panic!("the drain deadline ends the wait");
+    };
+    assert_eq!(check_run(&run), Vec::new());
+    assert!(matches!(run.terminal(), Some(StepRecord::Stopped)));
+    assert!(
+        run.continuation.is_none(),
+        "a descriptor a stuck read holds is never handed on"
+    );
+    assert_eq!(
+        run.settlement_resources(),
+        Some(ResourceSettlement::Quarantined)
+    );
+    // The blocked read's buffer and task, and the descriptor it still holds.
+    let stuck = LiveResources {
+        bytes: 4_096,
+        file_descriptors: 1,
+        tasks: 1,
+        ..LiveResources::default()
+    };
+    let remaining = run
+        .settlement
+        .as_ref()
+        .and_then(|settlement| settlement.remaining.as_ref())
+        .expect("quarantine keeps the stuck read's owner");
+    assert_eq!(remaining.live_resources(), stuck);
+    assert_eq!(env.ledger().live(), stuck);
+    assert_eq!(env.injector().stuck().len(), 1);
+    // The read returning is the descriptor's actual release.
+    env.injector().release(&PointMatch::kind(PointKind::Reply));
+    assert!(is_zero(remaining.live_resources()));
+    drop(run);
+    assert_released(&env);
+}
+
+#[test]
+fn settlement_checks_accept_owned_draining_and_refuse_a_shared_stream_transfer() {
+    let env = SimEnv::new(53);
+    let local = SimSource::new(
+        &env,
+        SimSourceProfile::non_resumable_stream(StreamFlavor::Local),
+        LookupBehavior::ByteExact,
+    );
+    local
+        .namespace
+        .populate_files(&[], (b'a'..=b'h').map(|letter| vec![letter]), 1)
+        .unwrap();
+    let root = local.bind(&[]);
+    let in_flight = LiveResources {
+        tasks: 1,
+        ..LiveResources::default()
+    };
+    // Draining is legal while in-flight work keeps its original owner; only
+    // an ownerless Draining contradicts the accounts.
+    let mut ended = block_on(local.list(&root, &RunPlan::listing(10)), env.clock());
+    assert_eq!(check_run(&ended), Vec::new());
+    ended.settlement.as_mut().unwrap().facts.resources = ResourceSettlement::Draining;
+    assert_eq!(
+        check_run(&ended),
+        vec![ConformanceViolation::DrainingWithoutOwner]
+    );
+    let (owner, task) = env.ledger().own_work(
+        "draining",
+        Some(ended.operation),
+        LiveResources::default(),
+        in_flight,
+    );
+    ended.settlement.as_mut().unwrap().remaining = Some(Box::new(owner));
+    assert_eq!(check_run(&ended), Vec::new());
+    task.exit();
+    drop(ended);
+    // A stream handed to a continuation while work stays retained is caught,
+    // whatever the settlement claims.
+    let partial = RunPlan {
+        stop_after_batches: Some((1, StopReason::Capacity)),
+        ..RunPlan::listing(3)
+    };
+    let mut stopped = block_on(local.list(&root, &partial), env.clock());
+    assert_eq!(
+        stopped.settlement_resources(),
+        Some(ResourceSettlement::TransferredToObservation)
+    );
+    assert_eq!(check_run(&stopped), Vec::new());
+    let (owner, task) = env.ledger().own_work(
+        "stuck-read",
+        Some(stopped.operation),
+        LiveResources::default(),
+        in_flight,
+    );
+    let settlement = stopped.settlement.as_mut().unwrap();
+    settlement.facts.resources = ResourceSettlement::Quarantined;
+    settlement.remaining = Some(Box::new(owner));
+    assert_eq!(
+        check_run(&stopped),
+        vec![ConformanceViolation::StreamTransferMismatch {
+            resources: ResourceSettlement::Quarantined,
+            retained: true,
+        }]
+    );
+    stopped.settlement.as_mut().unwrap().facts.resources =
+        ResourceSettlement::TransferredToObservation;
+    assert_eq!(
+        check_run(&stopped),
+        vec![ConformanceViolation::StreamTransferMismatch {
+            resources: ResourceSettlement::TransferredToObservation,
+            retained: true,
+        }]
+    );
+    task.exit();
+    drop(stopped);
+    assert_released(&env);
+}
+
+#[test]
+fn only_a_whole_traversal_from_beginning_is_judged_for_missing_names() {
+    // A resumed run (token continuation, StartAfter) or a narrower key range
+    // covers only names after its position: judged alone, the names its
+    // predecessors delivered would look missing.
+    let env = SimEnv::new(59);
+    let mut profile = SimSourceProfile::ordered_token();
+    profile.page_entries = 4;
+    profile.end_basis = EndBasis::Qualified("sim-qualified".into());
+    let s3 = SimSource::new(&env, profile, LookupBehavior::ByteExact);
+    s3.namespace
+        .populate_files(&[], (b'a'..=b'l').map(|letter| vec![letter]), 1)
+        .unwrap();
+    let all = names(&s3.namespace.entries(s3.namespace.root()));
+    let root = s3.bind(&[]);
+    let never = |_: &[u8]| false;
+    let oracle = ListingOracle {
+        namespace: &s3.namespace,
+        directory: s3.namespace.root(),
+        hidden: &never,
+    };
+    let whole = block_on(s3.list(&root, &RunPlan::listing(4)), env.clock());
+    assert!(whole.from_beginning);
+    assert_eq!(missing_names(&whole, &oracle), Some(Vec::new()));
+    assert_eq!(check_qualified_coverage(&whole, &oracle), Vec::new());
+    let partial = RunPlan {
+        stop_after_batches: Some((1, StopReason::Capacity)),
+        ..RunPlan::listing(4)
+    };
+    let mut first = block_on(s3.list(&root, &partial), env.clock());
+    assert!(first.from_beginning);
+    // Stopped before End: nothing to judge.
+    assert_eq!(missing_names(&first, &oracle), None);
+    assert_eq!(first.names(), all[..4].to_vec());
+    let continuation = first
+        .continuation
+        .take()
+        .expect("a stopped token listing resumes");
+    let key = |name: &[u8]| RawKey {
+        name: RawName::new(name.to_vec(), 64).unwrap(),
+        comparator: BrowserComparator::Utf8UnsignedBytes,
+        facet: BrowserFacet::Object,
+    };
+    let resumed = block_on(
+        s3.run(
+            s3.listing_request(&root),
+            NamespaceWork::Enumerate(EnumerationStart::Continuation(continuation)),
+            &RunPlan::listing(4),
+        ),
+        env.clock(),
+    );
+    let after = block_on(
+        s3.run(
+            s3.listing_request(&root),
+            NamespaceWork::Enumerate(EnumerationStart::StartAfter(key(&all[3]))),
+            &RunPlan::listing(4),
+        ),
+        env.clock(),
+    );
+    let ranged = block_on(
+        s3.run(
+            s3.driver.request(
+                &root,
+                NativeScope::KeyRange {
+                    after: Some(key(&all[3])),
+                    through: None,
+                },
+                OperationPurpose::InitialEnumeration,
+            ),
+            NamespaceWork::Enumerate(EnumerationStart::Beginning),
+            &RunPlan::listing(4),
+        ),
+        env.clock(),
+    );
+    for run in [&resumed, &after, &ranged] {
+        assert_eq!(check_run(run), Vec::new());
+        assert_eq!(run.names(), all[4..].to_vec());
+        assert!(matches!(
+            run.end().and_then(|end| end.completed_basis()),
+            Some(CompletenessBasis::Qualified { .. })
+        ));
+        assert!(!run.from_beginning);
+        // The journal still binds the first four names, yet this run alone
+        // was never asked for them.
+        assert_eq!(missing_names(run, &oracle), None);
+        assert_eq!(check_qualified_coverage(run, &oracle), Vec::new());
+    }
+    drop((whole, first, resumed, after, ranged));
+    assert_released(&env);
+}
+
+#[test]
 fn exact_name_probes_never_follow_a_replaced_directory_binding() {
     // P1-2: a probe through an old binding must not silently rebind by path.
     let env = SimEnv::new(47);
@@ -1646,7 +1874,10 @@ fn conformance_checks_rest_on_accounts_and_the_journal_not_driver_reports() {
         hidden: &never,
     };
     assert_eq!(check_qualified_coverage(&run, &oracle), Vec::new());
-    assert_eq!(missing_names(&run, &oracle).len(), 5);
+    assert_eq!(
+        missing_names(&run, &oracle).map(|missing| missing.len()),
+        Some(5)
+    );
 }
 
 #[test]
