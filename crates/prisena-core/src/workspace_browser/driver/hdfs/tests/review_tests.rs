@@ -398,11 +398,7 @@ async fn invalid_nn_scope_does_not_pause_other_directories_of_the_binding() {
 
 #[tokio::test]
 async fn leaf_limit_uses_actual_original_counters_when_they_reach_a_known_ceiling() {
-    for axis in [
-        BrowserLimitReason::Requests,
-        BrowserLimitReason::Bytes,
-        BrowserLimitReason::Entries,
-    ] {
+    for axis in [BrowserLimitReason::Requests, BrowserLimitReason::Bytes] {
         let h = harness(vec![opened(), Event::Error(NnFailure::Limit)]);
         let mut req = request(1);
         if axis == BrowserLimitReason::Requests {
@@ -412,12 +408,6 @@ async fn leaf_limit_uses_actual_original_counters_when_they_reach_a_known_ceilin
             req.limits.source_bytes = 300;
         }
         let mut op = start(&h, req).await;
-        if axis == BrowserLimitReason::Entries {
-            h.runtime.fixture.accounts.lock().unwrap()[0].record(WorkCost {
-                entries: 10_000,
-                ..WorkCost::default()
-            });
-        }
         let DriverStep::Failed(error) = op.next(demand()).await else {
             panic!("known exhausted counter");
         };

@@ -1,93 +1,121 @@
-//! The leaf's synthetic constructors are crate-private. Compile its ORIGINAL
-//! five source files plus our production page adapter in a disposable test
-//! crate, without changing the leaf, Cargo graph or any production visibility.
-//! Exact dependency artifacts come from the running test's Cargo fingerprint;
-//! never choose an arbitrary rlib from another feature build in target/.
+//! Optional component fixture pending a leaf-owned test-support constructor.
+//! Uses ONLY Cargo's public compiler-artifact JSON and metadata resolve graph.
+//! Collect reports before cargo test; never run nested Cargo while the test
+//! runner may hold its build lock. No Cargo fingerprint/file-name parsing.
+//!
+//! From the repository root:
+//! cargo build -p prisena-hdfs-nn --lib --locked --message-format=json > target/wph1-leaf-artifacts.jsonl
+//! cargo metadata --locked --format-version=1 > target/wph1-leaf-metadata.json
+//! PRISENA_HDFS_LEAF_ARTIFACTS="$PWD/target/wph1-leaf-artifacts.jsonl" PRISENA_HDFS_LEAF_METADATA="$PWD/target/wph1-leaf-metadata.json" cargo test -p prisena-core --locked workspace_browser::driver::hdfs::tests::leaf_fixture::leaf_listing_uses_real_synthetic_batches_and_paid_cursors -- --ignored
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[derive(serde::Deserialize)]
-struct Fingerprint {
-    deps: Vec<(u64, String, bool, u64)>,
+struct Target {
+    name: String,
+    kind: Vec<String>,
+}
+#[derive(serde::Deserialize)]
+struct Artifact {
+    package_id: String,
+    target: Target,
+    filenames: Vec<PathBuf>,
+}
+#[derive(serde::Deserialize)]
+struct Metadata {
+    resolve: Resolve,
+}
+#[derive(serde::Deserialize)]
+struct Resolve {
+    nodes: Vec<Node>,
+}
+#[derive(serde::Deserialize)]
+struct Node {
+    id: String,
+    deps: Vec<Dependency>,
+}
+#[derive(serde::Deserialize)]
+struct Dependency {
+    name: String,
+    pkg: String,
 }
 
-fn metadata(path: &Path) -> Fingerprint {
-    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+fn report(variable: &str) -> Vec<u8> {
+    let path = std::env::var_os(variable)
+        .unwrap_or_else(|| panic!("set {variable} using the documented Cargo JSON commands"));
+    std::fs::read(path).unwrap()
 }
 
-fn library(profile: &Path, name: &str, expected: u64) -> (PathBuf, Fingerprint) {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(profile.join(".fingerprint")).unwrap() {
-        let directory = entry.unwrap().path();
-        let fingerprint = directory.join(format!("lib-{name}"));
-        let Ok(text) = std::fs::read_to_string(&fingerprint) else {
-            continue;
-        };
-        let raw: [u8; 8] = hex::decode(text.trim()).unwrap().try_into().unwrap();
-        if u64::from_le_bytes(raw) != expected {
-            continue;
-        }
-        let suffix = directory
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .rsplit_once('-')
-            .unwrap()
-            .1;
-        let artifact = profile
-            .join("deps")
-            .join(format!("lib{name}-{suffix}.rlib"));
-        if artifact.exists() {
-            found.push((artifact, metadata(&fingerprint.with_extension("json"))));
-        }
-    }
+fn library<'a>(artifacts: &'a [Artifact], package: Option<&str>, name: &str) -> &'a Artifact {
+    let selected: Vec<_> = artifacts
+        .iter()
+        .filter(|artifact| {
+            artifact.target.name == name
+                && artifact.target.kind.iter().any(|kind| kind == "lib")
+                && package.is_none_or(|id| artifact.package_id == id)
+        })
+        .collect();
     assert_eq!(
-        found.len(),
+        selected.len(),
         1,
-        "one exact compiled {name} dependency is required"
+        "the public Cargo report must identify one {name} library; ambiguous cohorts are refused"
     );
-    found.pop().unwrap()
+    selected[0]
+}
+
+fn rlib(artifact: &Artifact) -> &Path {
+    let files: Vec<_> = artifact
+        .filenames
+        .iter()
+        .filter(|file| {
+            file.extension()
+                .is_some_and(|extension| extension == "rlib")
+        })
+        .collect();
+    assert_eq!(files.len(), 1, "Cargo must report one compiled rlib");
+    assert!(
+        files[0].is_file(),
+        "rebuild the artifact report after cleaning target"
+    );
+    files[0]
 }
 
 #[test]
+#[ignore = "manual public-Cargo-JSON component fixture; leaf test-support constructor pending"]
 fn leaf_listing_uses_real_synthetic_batches_and_paid_cursors() {
-    let executable = std::env::current_exe().unwrap();
-    let dependencies = executable.parent().unwrap();
-    let profile = dependencies.parent().unwrap();
-    let fingerprint = profile
-        .join(".fingerprint")
-        .join(executable.file_name().unwrap())
-        .join("test-lib-prisena_core.json");
-    // Cargo's fingerprint directory uses the package spelling, unlike the binary.
-    let fingerprint = if fingerprint.exists() {
-        fingerprint
-    } else {
-        let suffix = executable
-            .file_stem()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .strip_prefix("prisena_core-")
-            .unwrap();
-        profile
-            .join(".fingerprint")
-            .join(format!("prisena-core-{suffix}"))
-            .join("test-lib-prisena_core.json")
-    };
-    let caller = metadata(&fingerprint);
-    let nn = caller
-        .deps
+    let mut artifacts = Vec::new();
+    for message in String::from_utf8(report("PRISENA_HDFS_LEAF_ARTIFACTS"))
+        .unwrap()
+        .lines()
+    {
+        let value: serde_json::Value = serde_json::from_str(message).unwrap();
+        if value["reason"] == "compiler-artifact" {
+            artifacts.push(serde_json::from_value::<Artifact>(value).unwrap());
+        }
+    }
+    let metadata: Metadata = serde_json::from_slice(&report("PRISENA_HDFS_LEAF_METADATA")).unwrap();
+    let nn = library(&artifacts, None, "prisena_hdfs_nn");
+    let node = metadata
+        .resolve
+        .nodes
         .iter()
-        .find(|dependency| dependency.1 == "prisena_hdfs_nn")
+        .find(|node| node.id == nn.package_id)
         .unwrap();
-    let (_, nn_metadata) = library(profile, "prisena_hdfs_nn", nn.3);
     let core = Path::new(env!("CARGO_MANIFEST_DIR"));
     let leaf = core.join("../prisena-hdfs-nn/src").canonicalize().unwrap();
     let adapter = core.join("src/workspace_browser/driver/hdfs/leaf_pages.rs");
     let fixture = core.join("src/workspace_browser/driver/hdfs/tests/leaf_fixture_cases.rs");
+    let output_directory = rlib(nn).parent().unwrap();
+    assert!(
+        output_directory
+            .canonicalize()
+            .unwrap()
+            .starts_with(core.join("../..").canonicalize().unwrap()),
+        "fixture output must stay in this checkout"
+    );
     let scratch = tempfile::Builder::new()
         .prefix("hdfs-leaf-fixture-")
-        .tempdir_in(profile)
+        .tempdir_in(output_directory)
         .unwrap();
     for source in ["listing.rs", "proto.rs", "mechanism.rs", "transport.rs"] {
         std::fs::copy(leaf.join(source), scratch.path().join(source)).unwrap();
@@ -110,14 +138,22 @@ fn leaf_listing_uses_real_synthetic_batches_and_paid_cursors() {
         ])
         .arg(&root)
         .arg("-o")
-        .arg(&binary)
-        .arg("-L")
-        .arg(format!("dependency={}", dependencies.display()));
-    for (_, name, _, hash) in nn_metadata.deps {
-        let (artifact, _) = library(profile, &name, hash);
+        .arg(&binary);
+    let directories: BTreeSet<_> = artifacts
+        .iter()
+        .flat_map(|artifact| &artifact.filenames)
+        .filter_map(|file| file.parent())
+        .collect();
+    for directory in directories {
+        rustc
+            .arg("-L")
+            .arg(format!("dependency={}", directory.display()));
+    }
+    for dependency in &node.deps {
+        let artifact = library(&artifacts, Some(&dependency.pkg), &dependency.name);
         rustc
             .arg("--extern")
-            .arg(format!("{name}={}", artifact.display()));
+            .arg(format!("{}={}", dependency.name, rlib(artifact).display()));
     }
     let built = rustc.output().unwrap();
     assert!(

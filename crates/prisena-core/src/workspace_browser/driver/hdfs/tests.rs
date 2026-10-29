@@ -11,6 +11,7 @@ use super::*;
 
 mod leaf_fixture;
 mod review_tests;
+mod second_review_tests;
 
 #[derive(Default)]
 struct Clock {
@@ -148,6 +149,7 @@ enum Event {
         bytes: u64,
     },
     Error(NnFailure),
+    LimitAfterInspection(u64),
     TraversalError(policy::TraversalLimit),
 }
 enum Login {
@@ -394,6 +396,14 @@ impl NameNode for MockNn {
                 Err(error.into())
             }
             Event::TraversalError(limit) => Err(NnError::Traversal(limit)),
+            Event::LimitAfterInspection(entries) => {
+                self.account.record(WorkCost {
+                    entries,
+                    source_bytes: 100,
+                    ..WorkCost::default()
+                });
+                Err(NnFailure::Limit.into())
+            }
             Event::Batch {
                 entries,
                 remaining,

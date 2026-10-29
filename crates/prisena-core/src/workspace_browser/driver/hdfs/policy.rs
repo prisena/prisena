@@ -3,6 +3,10 @@ use std::time::Duration;
 
 use super::*;
 
+/// Provisional D3 number awaiting owner acceptance. This is independently
+/// pending, not an allowance derived from the HDFS operation/retry window.
+const PENDING_D3_BACKOFF_MAX: Duration = Duration::from_secs(15);
+
 pub(super) fn failure(code: BrowserErrorCode) -> BrowserFailure {
     BrowserFailure {
         code,
@@ -103,8 +107,10 @@ impl NnError {
     }
 }
 
-/// The core tags explicit gestures (including expansion) ForegroundDirect.
-/// Visible/expanded interests and reconciliation timers are automatic work.
+/// Interim Driver rule, pending a BrowserInterest CR: explicit means ONLY
+/// ForegroundDirect. WP2/WP7 must derive it from native gesture commands and
+/// apply a foreground rate limit; a caller/renderer interest label is no grant.
+/// ExpandedDirectory describes retained interest, not a fresh expansion gesture.
 pub(super) fn automatic(class: BrowserInterest) -> bool {
     class != BrowserInterest::ForegroundDirect
 }
@@ -197,11 +203,11 @@ impl BindingBudget {
             binding,
             policy: AcquisitionPolicy::from_browser(policy),
             // A finite failure cooldown, not a D3 polling cadence or automatic
-            // acquisition allowance. Pending explicit work uses the existing
-            // discovery retry-window ceiling until a calibration policy exists.
+            // acquisition allowance. The provisional value itself awaits the
+            // owner's D3 numeric decision; no HDFS retry limit selects it.
             backoff_max: calibration
                 .filter(|value| value.backoff_max.as_millis() > 0)
-                .map_or(HDFS_DISCOVERY_CEILINGS.wall, |value| value.backoff_max),
+                .map_or(PENDING_D3_BACKOFF_MAX, |value| value.backoff_max),
             permission_recheck: calibration
                 .filter(|value| value.permission_recheck_interval.as_millis() > 0)
                 .map(|value| value.permission_recheck_interval),
@@ -271,15 +277,18 @@ impl BindingBudget {
         if error.code == BrowserErrorCode::EndpointUnavailable
             && getrandom::fill(&mut entropy).is_err()
         {
-            if let Ok(mut state) = self.state.lock() {
-                state.paused = Some(failure(BrowserErrorCode::Protocol));
-            }
+            self.failed_with_entropy(error, now, None);
             return;
         }
-        self.failed_with_sample(error, now, u64::from_ne_bytes(entropy));
+        self.failed_with_entropy(error, now, Some(u64::from_ne_bytes(entropy)));
     }
 
-    pub(super) fn failed_with_sample(&self, error: &BrowserFailure, now: Tick, sample: u64) {
+    pub(super) fn failed_with_entropy(
+        &self,
+        error: &BrowserFailure,
+        now: Tick,
+        sample: Option<u64>,
+    ) {
         if let Ok(mut state) = self.state.lock() {
             match error.code {
                 BrowserErrorCode::Unauthorized
@@ -297,7 +306,10 @@ impl BindingBudget {
                         .saturating_mul(1 << exponent)
                         .min(maximum);
                     let low = cap.div_ceil(2);
-                    let delay = low + sample % (cap - low + 1);
+                    // Jitter entropy is not authentication. On entropy loss,
+                    // wait the finite maximum without jitter, never latch a
+                    // permanent Protocol/authentication pause.
+                    let delay = sample.map_or(maximum, |value| low + value % (cap - low + 1));
                     state.retry_after =
                         Some(add(now, Duration::from_millis(delay)).unwrap_or(Tick(u64::MAX)));
                     state.consecutive_failures = state.consecutive_failures.saturating_add(1);
@@ -305,6 +317,11 @@ impl BindingBudget {
                 _ => {}
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn failed_with_sample(&self, error: &BrowserFailure, now: Tick, sample: u64) {
+        self.failed_with_entropy(error, now, Some(sample));
     }
 
     pub(super) fn recovery_epoch(&self) -> Result<Option<u64>, BrowserFailure> {

@@ -1365,8 +1365,16 @@ UI backpressure, funding and projection-capacity failures do not establish an
 unreachable directory: explicit retry can acquire fresh same-Revision
 authorization. Limited-scope requalification can start over, and any legally
 completed traversal clears the limit, including an already-admitted ordinary
-operation. No single-name/marker probe, disk index or persisted discovery
-reference is implemented.
+operation. After delivering the retained public pages, a known listed-plus-
+remaining total above the Slice's visible-entry ceiling refuses continuation
+with `Entries` and retains that coverage limit. This avoids prefix rescans when
+the 5000-entry ceiling is not divisible by the server's batch size; exactly
+5000 remains completable. If the directory grows between batches, a leaf Limit
+uses the original inspected count against that same visible ceiling, rather
+than waiting for the unreachable 10000-inspected threshold. Remaining counts
+remain ServerReported evidence, not qualified absence or snapshot evidence.
+No single-name/marker probe, disk index or persisted discovery reference is
+implemented.
 
 The locations prohibition is structural: `NameNode` exposes only open/list/
 retire, and the unchanged leaf fixes `getListing(needLocation=false)` and uses
@@ -1415,18 +1423,32 @@ No lifetime extension, leaked owner or detached task is required or admitted.
 
 A shared `BindingBudget` preflights pause/backoff/rate without spending before
 channel reservation, then checks and debits automatic acquisition after the
-wait. Native explicit gestures, including expansion, use `ForegroundDirect`
-and spend no automatic quota. Pending D3 values disable automatic acquisition
-only. Automatic requests are spaced by ceil(interval/count), a constant-space
+wait. The interim Driver rule is **explicit = ForegroundDirect**, pending a
+BrowserInterest contract change. WP2/WP7 must derive that class only from an
+authorized native gesture command and enforce a separate foreground rate limit;
+a renderer-supplied interest label is insufficient. A user's expansion gesture
+should be explicit because it requests fresh access. `ExpandedDirectory` also
+denotes retained interest and automatic maintenance, so the Driver treats that
+class as automatic and refuses it while D3 is pending. The CR must distinguish
+gesture origin from observation interest; it must not make every expanded
+directory an exemption from D3. Explicit requests spend no automatic quota.
+Pending D3 values disable automatic acquisition only. Automatic requests are
+spaced by ceil(interval/count), a constant-space
 no-burst rate that cannot double the allowance at window boundaries. Network
 backoff applies to every class: its ceiling doubles from max/32 up to max,
 with random half-to-full-ceiling jitter. Without a decided backoff ceiling,
-explicit work uses the existing 15 s discovery retry-window ceiling; this is
-a failure cooldown, not an automatic acquisition count or polling cadence.
+the implementation retains **15 s as a provisional D3 number awaiting owner
+acceptance**; the HDFS operation deadline/retry window does not select this
+cooldown. If jitter entropy fails, use the finite maximum without jitter and
+keep the network-failure category; entropy loss does not permanently pause the
+Binding. This changes no cryptographic entropy or protection requirement.
 Preauthentication/key-version/principal failures pause the Binding, including
 late failures. NN permission refusal pauses automatic discovery of its scope;
-foreground retry remains available, and `Reconcile` can recheck after the
-configured permission interval under the same automatic acquisition budget.
+foreground retry remains available, and `Reconcile` or `RequalifyLimitedScope`
+can recheck after the configured permission interval under the same automatic
+acquisition budget. The latter also permits recovery when permission pause and
+coverage limitation coexist; ordinary Reconcile still cannot bypass the
+coverage limit.
 A successful complete traversal clears that permission pause only if no newer
 refusal occurred since its source request. Binding recovery instead freezes its
 failure epoch before fresh credential acquisition: an old Generation's later
@@ -1437,12 +1459,27 @@ remain WP-H2.
 The mock tests cover B25/B26/B27/B28/B30, including charged retained remainders,
 foreground contention, expiry/no new dispatch and no successful End on late
 results. They provide design-correctness evidence and the inputs for a Partial
-projection. A test-only fixture compiles the unchanged leaf sources and the
-same `leaf_pages.rs` adapter against the running Core test's exact Cargo
-dependency fingerprints. It constructs synthetic responses through the real
-preflight/materializer and exercises 4096-entry paging, one-use cursors,
-payment retirement and locations-field refusal. These are separate protocol-
-component checks, not a live authenticated transport. Actual WP2-to-wire Partial
+projection. The optional leaf-source fixture is ignored in ordinary test runs.
+Its explicit invocation uses Cargo's public `compiler-artifact` JSON plus
+`metadata` resolve graph to locate the selected dependency artifacts; it neither
+reads `.fingerprint` nor guesses hashed filenames. It compiles unchanged leaf
+sources and the same `leaf_pages.rs` adapter in disposable checkout-local output,
+then constructs synthetic responses through the real preflight/materializer.
+It exercises 4096-entry paging, one-use cursors, payment retirement and
+locations-field refusal. A leaf-owned, bounded test-support constructor remains
+a CR so these tests can eventually use the ordinary leaf dependency directly.
+Run the optional component fixture from the repository root:
+
+```sh
+cargo build -p prisena-hdfs-nn --lib --locked --message-format=json > target/wph1-leaf-artifacts.jsonl
+cargo metadata --locked --format-version=1 > target/wph1-leaf-metadata.json
+PRISENA_HDFS_LEAF_ARTIFACTS="$PWD/target/wph1-leaf-artifacts.jsonl" \
+PRISENA_HDFS_LEAF_METADATA="$PWD/target/wph1-leaf-metadata.json" \
+cargo test -p prisena-core --locked workspace_browser::driver::hdfs::tests::leaf_fixture::leaf_listing_uses_real_synthetic_batches_and_paid_cursors -- --ignored
+```
+
+These are separate protocol-component checks, not a live authenticated
+transport. Actual WP2-to-wire Partial
 projection, Hadoop interoperability, NN audit/atime, no-DN native execution and
 performance acceptance remain unverified here.
 

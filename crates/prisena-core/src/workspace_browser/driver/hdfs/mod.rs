@@ -1,6 +1,14 @@
 //! WP-H1: native browser adapter over the admitted NN listing, mock-qualified
 //! only. Stage E supplies the original Host acquisition/aggregate/transport
 //! caller; there is deliberately no production Runtime implementation.
+//!
+//! Interim scheduling contract (CR pending): explicit means ForegroundDirect.
+//! WP2/WP7 must derive it ONLY from an authorized native gesture command and
+//! rate-limit foreground acquisition separately. A renderer interest value or
+//! a retained ExpandedDirectory observation cannot grant that classification.
+//! A user expansion gesture is explicit; later maintenance of the expanded
+//! directory is automatic. The frozen BrowserInterest contract needs to name
+//! this distinction; this Driver does not infer gestures from interest alone.
 
 pub(crate) mod leaf_pages;
 pub(crate) mod listing;
@@ -195,8 +203,10 @@ struct PermissionPause {
 impl PermissionPause {
     fn permits(&self, request: &PreparationRequest, now: Tick) -> bool {
         !automatic(request.scheduling_class)
-            || (request.purpose == OperationPurpose::Reconcile
-                && self.recheck_after.is_some_and(|next| now >= next))
+            || (matches!(
+                request.purpose,
+                OperationPurpose::Reconcile | OperationPurpose::RequalifyLimitedScope
+            ) && self.recheck_after.is_some_and(|next| now >= next))
     }
 }
 
@@ -295,7 +305,8 @@ impl<R: Runtime> HdfsDriver<R> {
             return Err(pause.failure.clone());
         }
         // Limited directories do not spin through prefix-only scans. Only the
-        // core's separately budgeted explicit requalification may try again.
+        // core's separately budgeted requalification may try again, including
+        // an interval-admitted permission recheck of a limited directory.
         if request.purpose != OperationPurpose::RequalifyLimitedScope
             && let Some(error) = &state.limited
         {

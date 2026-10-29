@@ -13,9 +13,12 @@ interfaces are still experimental.
   retry after transient failures and permission refusal; apply pending D3 quotas
   only to automatic work, with pre-reservation checks and capped jittered backoff.
   Directory replacement retires its binding, and only actual traversal bounds
-  limit restart. Mock regressions and a real leaf-source paging fixture cover
-  B25/B26/B27/B28/B30; production Stage E/WP-H2 wiring and native acceptance remain
-  pending. HDFS browsing and automatic calibration stay disabled.
+  limit restart. Known remaining counts stop oversized-directory prefix rescans;
+  budgeted requalification can recover combined coverage/permission pauses,
+  and missing jitter entropy uses finite backoff. Mock regressions and an optional
+  public-Cargo-JSON leaf-source fixture cover B25/B26/B27/B28/B30; production
+  Stage E/WP-H2 wiring and native acceptance remain pending. HDFS browsing and
+  automatic calibration stay disabled.
 
 - Define the Storage Browser native Driver/observation contract and generated
   bounded wire protocol for WP0 (ADR-0235, accepted), including stopped Grant

@@ -176,9 +176,12 @@ impl<R: Runtime> HdfsOperation<R> {
     fn nn_error(&self, error: NnError) -> BrowserFailure {
         if error == NnError::Leaf(prisena_hdfs_nn::Failure::Limit) {
             // Classify only bounds that the original ledger actually reached.
-            // Smaller internal frame/quote/visible-count bounds still need a
+            // Smaller internal frame/quote bounds still need a
             // typed leaf reason; their generic Limit is not reachability proof.
             let cost = self.account.cost();
+            if cost.entries > self.slice.limits.entries || self.exceeds_visible_entries() {
+                return limited(BrowserLimitReason::Entries);
+            }
             if cost.source_bytes >= self.slice.limits.source_bytes {
                 return limited(BrowserLimitReason::Bytes);
             }
@@ -188,11 +191,14 @@ impl<R: Runtime> HdfsOperation<R> {
             {
                 return limited(BrowserLimitReason::Requests);
             }
-            if cost.entries >= HDFS_DISCOVERY_CEILINGS.inspected_per_traversal as u64 {
-                return limited(BrowserLimitReason::Entries);
-            }
         }
         error.browser()
+    }
+
+    fn exceeds_visible_entries(&self) -> bool {
+        self.entries
+            .checked_add(u64::from(self.server_remaining))
+            .is_none_or(|total| total > self.slice.limits.entries)
     }
 
     fn completed(
@@ -549,7 +555,10 @@ impl<R: Runtime> NamespaceOperation for HdfsOperation<R> {
             if self.batches >= self.slice.limits.batches {
                 return self.failed(limited(BrowserLimitReason::Requests));
             }
-            if self.entries >= self.slice.limits.entries {
+            // Remaining is a server-reported reachability bound, not absence
+            // evidence. Do not dispatch a continuation when this traversal is
+            // already known to exceed its visible-entry allowance.
+            if self.entries >= self.slice.limits.entries || self.exceeds_visible_entries() {
                 return self.failed(limited(BrowserLimitReason::Entries));
             }
             let Some(input) = self.input.take() else {
