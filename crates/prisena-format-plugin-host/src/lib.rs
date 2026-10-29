@@ -14,6 +14,8 @@
 
 mod availability;
 mod candidate_fs;
+#[cfg(target_os = "macos")]
+pub use candidate_fs::root_handle;
 mod description;
 mod descriptor_lane;
 mod diagnostic;

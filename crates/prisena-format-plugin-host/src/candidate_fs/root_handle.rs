@@ -1,0 +1,739 @@
+//! Descriptor-relative directory authority shared by browser, recognition and
+//! Open. Existing SecureDirectory callers are deliberately unchanged (WP7).
+
+use std::ffi::{CStr, CString};
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::macos::fs::MetadataExt;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+pub const BULK_BUFFER_BYTES: usize = 32 * 1024;
+pub const MAX_LOCAL_NAME_BYTES: usize = 3 * 255;
+const ATTR_CMN_ERROR: u32 = 0x2000_0000;
+const O_RESOLVE_BENEATH: i32 = 0x1000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectoryIdentity {
+    pub device: u64,
+    pub inode: u64,
+    pub birth_seconds: i64,
+    pub birth_nanos: u32,
+}
+
+impl DirectoryIdentity {
+    fn read(file: &File) -> io::Result<Self> {
+        let m = file.metadata()?;
+        if !m.is_dir() {
+            return Err(changed());
+        }
+        Ok(Self {
+            device: m.st_dev(),
+            inode: m.st_ino(),
+            birth_seconds: m.st_birthtime(),
+            birth_nanos: m.st_birthtime_nsec() as u32,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VolumeFacts {
+    pub device: u64,
+    pub local: bool,
+    pub case_sensitive: Option<bool>,
+    pub kind: VolumeKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VolumeKind {
+    Apfs,
+    HfsPlus,
+    Other([u8; 16]),
+}
+
+impl VolumeKind {
+    fn from_name(name: [u8; 16]) -> Self {
+        let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+        match &name[..end] {
+            b"apfs" => Self::Apfs,
+            b"hfs" => Self::HfsPlus,
+            _ => Self::Other(name),
+        }
+    }
+}
+
+pub fn is_local_mount(flags: u32) -> bool {
+    flags & libc::MNT_LOCAL as u32 != 0
+}
+
+pub struct RootHandle {
+    descriptor: File,
+    path: PathBuf,
+    identity: DirectoryIdentity,
+    // Native callers can attach their original resource account without making
+    // this engine-free Host depend on the browser's accounting implementation.
+    _owner: Option<Arc<dyn Send + Sync>>,
+}
+
+impl std::fmt::Debug for RootHandle {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RootHandle")
+            .field("identity", &self.identity)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RootHandle {
+    /// Requires an absolute, native-selected path with no symlink components.
+    /// Canonicalizing user input is a separate selection policy, never a
+    /// fallback after a no-follow failure.
+    pub fn open(path: &Path) -> io::Result<Arc<Self>> {
+        Self::open_inner(path, None)
+    }
+
+    /// The account follows every RootHandle/DirectoryHandle alias, including
+    /// future recognition/Open callers after the Browser Driver is released.
+    pub fn open_owned(path: &Path, owner: Arc<dyn Send + Sync>) -> io::Result<Arc<Self>> {
+        Self::open_inner(path, Some(owner))
+    }
+
+    fn open_inner(path: &Path, owner: Option<Arc<dyn Send + Sync>>) -> io::Result<Arc<Self>> {
+        let descriptor = walk_absolute(path)?;
+        let identity = DirectoryIdentity::read(&descriptor)?;
+        let root = Arc::new(Self {
+            descriptor,
+            path: path.to_owned(),
+            identity,
+            _owner: owner,
+        });
+        root.validate()?;
+        Ok(root)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn identity(&self) -> DirectoryIdentity {
+        self.identity
+    }
+
+    pub fn validate(&self) -> io::Result<()> {
+        if DirectoryIdentity::read(&walk_absolute(&self.path)?)? != self.identity {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    pub fn open_directory(self: &Arc<Self>, relative: &Path) -> io::Result<DirectoryHandle> {
+        self.validate()?;
+        let names = relative_components(relative)?;
+        let mut current = open_at(self.descriptor.as_raw_fd(), c".")?;
+        let mut ancestors = Vec::with_capacity(names.len());
+        for name in &names {
+            current = open_at(current.as_raw_fd(), name)?;
+            ancestors.push(DirectoryIdentity::read(&current)?);
+        }
+        let identity = DirectoryIdentity::read(&current)?;
+        let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: current is live and fs is writable for exactly statfs.
+        if unsafe { libc::fstatfs(current.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: fstatfs succeeded and initialized fs.
+        let fs = unsafe { fs.assume_init() };
+        // SAFETY: fpathconf only observes a live descriptor; -1 stays unknown.
+        let case_sensitive =
+            match unsafe { libc::fpathconf(current.as_raw_fd(), libc::_PC_CASE_SENSITIVE) } {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            };
+        let directory = DirectoryHandle {
+            root: Arc::clone(self),
+            descriptor: current,
+            relative: relative.to_owned(),
+            ancestors,
+            identity,
+            volume: VolumeFacts {
+                device: identity.device,
+                local: is_local_mount(fs.f_flags),
+                case_sensitive,
+                kind: VolumeKind::from_name(fs.f_fstypename.map(|byte| byte as u8)),
+            },
+        };
+        directory.validate()?;
+        Ok(directory)
+    }
+}
+
+#[derive(Debug)]
+pub struct DirectoryHandle {
+    root: Arc<RootHandle>,
+    descriptor: File,
+    relative: PathBuf,
+    ancestors: Vec<DirectoryIdentity>,
+    identity: DirectoryIdentity,
+    volume: VolumeFacts,
+}
+
+impl DirectoryHandle {
+    pub fn same_binding(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.root, &other.root)
+            && self.relative == other.relative
+            && self.ancestors == other.ancestors
+            && self.identity == other.identity
+            && self.volume == other.volume
+    }
+
+    pub fn identity(&self) -> DirectoryIdentity {
+        self.identity
+    }
+    pub fn volume(&self) -> VolumeFacts {
+        self.volume
+    }
+    pub fn path(&self) -> PathBuf {
+        if self.relative.as_os_str().is_empty() {
+            self.root.path.clone()
+        } else {
+            self.root.path.join(&self.relative)
+        }
+    }
+
+    /// All intermediate identities participate. Replacing an ancestor and
+    /// moving the same leaf into it must still invalidate the old binding.
+    pub fn validate(&self) -> io::Result<()> {
+        self.root.validate()?;
+        let mut current = open_at(self.root.descriptor.as_raw_fd(), c".")?;
+        for (name, expected) in relative_components(&self.relative)?
+            .iter()
+            .zip(&self.ancestors)
+        {
+            current = open_at(current.as_raw_fd(), name)?;
+            if DirectoryIdentity::read(&current)? != *expected {
+                return Err(changed());
+            }
+        }
+        if DirectoryIdentity::read(&current)? != self.identity {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    pub fn stream(&self) -> io::Result<DirectoryStream> {
+        self.stream_between(|| {})
+    }
+
+    fn stream_between(&self, between: impl FnOnce()) -> io::Result<DirectoryStream> {
+        self.validate()?;
+        between();
+        // Open '.', not the display path; dup would share the enumeration offset.
+        let descriptor = open_at(self.descriptor.as_raw_fd(), c".")?;
+        if DirectoryIdentity::read(&descriptor)? != self.identity {
+            return Err(changed());
+        }
+        self.validate()?;
+        Ok(DirectoryStream {
+            descriptor,
+            buffer: Box::new([0; BULK_BUFFER_BYTES / 8]),
+            position: 0,
+            remaining: 0,
+            ended: false,
+        })
+    }
+}
+
+fn changed() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "directory binding changed")
+}
+
+fn relative_components(path: &Path) -> io::Result<Vec<CString>> {
+    path.components()
+        .map(|part| match part {
+            Component::Normal(name) => CString::new(name.as_bytes()).map_err(|_| changed()),
+            _ => Err(changed()),
+        })
+        .collect()
+}
+
+fn walk_absolute(path: &Path) -> io::Result<File> {
+    if !path.is_absolute() {
+        return Err(changed());
+    }
+    let mut current = open_at(libc::AT_FDCWD, c"/")?;
+    for part in path.components() {
+        match part {
+            Component::RootDir => {}
+            Component::Normal(name) => {
+                current = open_at(
+                    current.as_raw_fd(),
+                    &CString::new(name.as_bytes()).map_err(|_| changed())?,
+                )?;
+            }
+            _ => return Err(changed()),
+        }
+    }
+    Ok(current)
+}
+
+fn extra_flags() -> i32 {
+    static FLAGS: OnceLock<i32> = OnceLock::new();
+    *FLAGS.get_or_init(|| {
+        let mut value = [0u8; 64];
+        let mut size = value.len();
+        // SAFETY: both output buffers have their stated sizes, input is a C literal.
+        let ok = unsafe {
+            libc::sysctlbyname(
+                c"kern.osrelease".as_ptr(),
+                value.as_mut_ptr().cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        } == 0;
+        let major = ok
+            .then(|| value.split(|b| *b == b'.' || *b == 0).next())
+            .flatten()
+            .and_then(|v| std::str::from_utf8(v).ok())
+            .and_then(|v| v.parse::<u32>().ok());
+        // Conservative gate: Darwin 25/macOS 26 SDK includes both flags.
+        // Older systems keep the same component-at-a-time no-follow algorithm.
+        if major.is_some_and(|v| v >= 25) {
+            O_RESOLVE_BENEATH | libc::O_NOFOLLOW_ANY
+        } else {
+            0
+        }
+    })
+}
+
+fn open_at(parent: RawFd, name: &CStr) -> io::Result<File> {
+    let extra = if name.to_bytes() == b"/" {
+        0
+    } else {
+        extra_flags()
+    };
+    // Darwin rejects O_NOFOLLOW | O_NOFOLLOW_ANY with EINVAL. The gated
+    // stronger flag replaces that bit, never the component-at-a-time walk.
+    let nofollow = if extra & libc::O_NOFOLLOW_ANY == 0 {
+        libc::O_NOFOLLOW
+    } else {
+        0
+    };
+    // SAFETY: parent is live (or AT_FDCWD), name is NUL terminated. No creation.
+    let fd = unsafe {
+        libc::openat(
+            parent,
+            name.as_ptr(),
+            libc::O_RDONLY
+                | libc::O_CLOEXEC
+                | libc::O_DIRECTORY
+                | nofollow
+                | libc::O_NONBLOCK
+                | extra,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: openat returned one newly owned descriptor.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+#[derive(Debug)]
+pub struct LocalEntry {
+    pub name: Vec<u8>,
+    /// Darwin vnode type: VREG=1, VDIR=2, VLNK=5; unknown remains None.
+    pub kind: Option<u32>,
+    pub identity: Option<DirectoryIdentity>,
+    pub size: Option<u64>,
+    pub modified: Option<(i64, u32)>,
+}
+
+/// A bounded record can be unusable without invalidating its parent binding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalOmission {
+    Unrepresentable,
+    Attributes,
+}
+
+#[derive(Debug)]
+pub enum LocalRecord {
+    Entry(LocalEntry),
+    Omitted(LocalOmission),
+}
+
+pub struct DirectoryStream {
+    descriptor: File,
+    // Eight-byte aligned, fixed capacity; no libc DIR hidden read-ahead buffer.
+    buffer: Box<[u64; BULK_BUFFER_BYTES / 8]>,
+    position: usize,
+    remaining: usize,
+    ended: bool,
+}
+
+impl DirectoryStream {
+    pub fn ended(&self) -> bool {
+        self.ended
+    }
+    pub fn buffered(&self) -> bool {
+        self.remaining != 0
+    }
+
+    /// One syscall; caller reserves and admits each refill separately. Report
+    /// all returned records as source bytes even when demand consumes only one.
+    pub fn refill(&mut self) -> io::Result<usize> {
+        if self.buffered() || self.ended {
+            return Ok(0);
+        }
+        let mut attrs = libc::attrlist {
+            bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+            reserved: 0,
+            commonattr: libc::ATTR_CMN_RETURNED_ATTRS
+                | ATTR_CMN_ERROR
+                | libc::ATTR_CMN_NAME
+                | libc::ATTR_CMN_DEVID
+                | libc::ATTR_CMN_OBJTYPE
+                | libc::ATTR_CMN_CRTIME
+                | libc::ATTR_CMN_MODTIME
+                | libc::ATTR_CMN_FILEID,
+            volattr: 0,
+            dirattr: 0,
+            fileattr: libc::ATTR_FILE_DATALENGTH,
+            forkattr: 0,
+        };
+        // SAFETY: fd is an independent directory stream, attrs and the fixed
+        // aligned buffer are writable for the exact lengths passed to Darwin.
+        let count = unsafe {
+            libc::getattrlistbulk(
+                self.descriptor.as_raw_fd(),
+                (&mut attrs as *mut libc::attrlist).cast(),
+                self.buffer.as_mut_ptr().cast(),
+                BULK_BUFFER_BYTES,
+                libc::FSOPT_PACK_INVAL_ATTRS as u64,
+            )
+        };
+        if count < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        self.accept_refill(count as usize)
+    }
+
+    fn accept_refill(&mut self, count: usize) -> io::Result<usize> {
+        let mut bytes = 0usize;
+        for _ in 0..count {
+            let length = u32_at(self.bytes(), bytes)? as usize;
+            // RETURNED_ATTRS + ERROR are enough to report a failed item.
+            if length < 28 || !length.is_multiple_of(8) {
+                return Err(changed());
+            }
+            bytes = bytes
+                .checked_add(length)
+                .filter(|v| *v <= BULK_BUFFER_BYTES)
+                .ok_or_else(changed)?;
+        }
+        self.ended = count == 0;
+        self.position = 0;
+        self.remaining = count;
+        Ok(bytes)
+    }
+
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: every initialized u64 byte is readable; allocation stays live.
+        unsafe { std::slice::from_raw_parts(self.buffer.as_ptr().cast(), BULK_BUFFER_BYTES) }
+    }
+
+    pub fn pop(&mut self) -> io::Result<Option<LocalRecord>> {
+        if self.remaining == 0 {
+            return Ok(None);
+        }
+        let length = u32_at(self.bytes(), self.position)? as usize;
+        let end = self.position.checked_add(length).ok_or_else(changed)?;
+        let record = self.bytes().get(self.position..end).ok_or_else(changed)?;
+        let entry = if u32_at(record, 24)? != 0 {
+            LocalRecord::Omitted(LocalOmission::Attributes)
+        } else {
+            match parse_record(record) {
+                Ok(entry) => LocalRecord::Entry(entry),
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                    LocalRecord::Omitted(LocalOmission::Unrepresentable)
+                }
+                Err(_) => LocalRecord::Omitted(LocalOmission::Attributes),
+            }
+        };
+        self.position = end;
+        self.remaining -= 1;
+        Ok(Some(entry))
+    }
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> io::Result<u32> {
+    Ok(u32::from_ne_bytes(
+        bytes
+            .get(at..at + 4)
+            .ok_or_else(changed)?
+            .try_into()
+            .map_err(|_| changed())?,
+    ))
+}
+fn u64_at(bytes: &[u8], at: usize) -> io::Result<u64> {
+    Ok(u64::from_ne_bytes(
+        bytes
+            .get(at..at + 8)
+            .ok_or_else(changed)?
+            .try_into()
+            .map_err(|_| changed())?,
+    ))
+}
+
+fn parse_record(record: &[u8]) -> io::Result<LocalEntry> {
+    // ATTR_CMN_RETURNED_ATTRS, then ERROR (special ordering), then requested
+    // attributes in bitmap order. PACK_INVAL_ATTRS reserves missing fields too.
+    let common = u32_at(record, 4)?;
+    let file = u32_at(record, 16)?;
+    let error = u32_at(record, 24)?;
+    if error != 0 {
+        return Err(io::Error::from_raw_os_error(error as i32));
+    }
+    if common & libc::ATTR_CMN_NAME == 0 {
+        return Err(changed());
+    }
+    let offset = u32_at(record, 28)? as i32;
+    let length = u32_at(record, 32)? as usize;
+    let start = 28i64
+        .checked_add(i64::from(offset))
+        .filter(|v| {
+            *v >= if file & libc::ATTR_FILE_DATALENGTH != 0 {
+                92
+            } else {
+                84
+            }
+        })
+        .ok_or_else(changed)? as usize;
+    let name = record
+        .get(start..start.checked_add(length).ok_or_else(changed)?)
+        .ok_or_else(changed)?;
+    if !(2..=MAX_LOCAL_NAME_BYTES + 1).contains(&length)
+        || name.last() != Some(&0)
+        || name[..length - 1].contains(&0)
+        || name.contains(&b'/')
+    {
+        return Err(changed());
+    }
+    let nanos = |at| -> io::Result<u32> {
+        u32::try_from(u64_at(record, at)?)
+            .ok()
+            .filter(|n| *n <= 999_999_999)
+            .ok_or_else(changed)
+    };
+    let identity_bits = libc::ATTR_CMN_DEVID | libc::ATTR_CMN_FILEID | libc::ATTR_CMN_CRTIME;
+    Ok(LocalEntry {
+        name: name[..length - 1].to_vec(),
+        kind: (common & libc::ATTR_CMN_OBJTYPE != 0)
+            .then(|| u32_at(record, 40))
+            .transpose()?,
+        identity: if common & identity_bits == identity_bits {
+            Some(DirectoryIdentity {
+                device: u32_at(record, 36)? as i32 as u64,
+                inode: u64_at(record, 76)?,
+                birth_seconds: u64_at(record, 44)? as i64,
+                birth_nanos: nanos(52)?,
+            })
+        } else {
+            None
+        },
+        modified: if common & libc::ATTR_CMN_MODTIME != 0 {
+            Some((u64_at(record, 60)? as i64, nanos(68)?))
+        } else {
+            None
+        },
+        size: if file & libc::ATTR_FILE_DATALENGTH != 0 {
+            Some(u64_at(record, 84)?)
+        } else {
+            None
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn per_item_attribute_errors_leave_the_next_record_and_parent_available() {
+        for error in [libc::ENOENT, libc::EACCES, libc::ENOTDIR, libc::ELOOP] {
+            let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+            for name in ["a", "b"] {
+                std::fs::write(temp.path().join(name), []).unwrap();
+            }
+            let root = RootHandle::open(temp.path()).unwrap();
+            let directory = root.open_directory(Path::new("")).unwrap();
+            let mut stream = directory.stream().unwrap();
+            stream.refill().unwrap();
+            let mut word = stream.buffer[3].to_ne_bytes();
+            word[..4].copy_from_slice(&(error as u32).to_ne_bytes());
+            stream.buffer[3] = u64::from_ne_bytes(word);
+            assert!(matches!(
+                stream.pop().unwrap(),
+                Some(LocalRecord::Omitted(LocalOmission::Attributes))
+            ));
+            assert!(matches!(stream.pop().unwrap(), Some(LocalRecord::Entry(_))));
+            directory.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn malformed_refill_never_commits_buffered_state() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = RootHandle::open(temp.path()).unwrap();
+        let mut stream = root
+            .open_directory(Path::new(""))
+            .unwrap()
+            .stream()
+            .unwrap();
+        let mut word = [0; 8];
+        word[..4].copy_from_slice(&32u32.to_ne_bytes());
+        stream.buffer[0] = u64::from_ne_bytes(word); // first record fits, second is malformed
+        assert!(stream.accept_refill(2).is_err());
+        assert!(!stream.buffered());
+        assert!(!stream.ended());
+        assert!(stream.pop().unwrap().is_none());
+    }
+
+    #[test]
+    fn invalid_entry_timestamp_is_an_omission_not_a_directory_failure() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        for name in ["a", "b"] {
+            std::fs::write(temp.path().join(name), []).unwrap();
+        }
+        let root = RootHandle::open(temp.path()).unwrap();
+        let mut stream = root
+            .open_directory(Path::new(""))
+            .unwrap()
+            .stream()
+            .unwrap();
+        stream.refill().unwrap();
+        // Birth nanoseconds occupy bytes 52..60 (unaligned to the u64 buffer).
+        let invalid = 1_000_000_000u64.to_ne_bytes();
+        let mut left = stream.buffer[6].to_ne_bytes();
+        left[4..].copy_from_slice(&invalid[..4]);
+        let mut right = stream.buffer[7].to_ne_bytes();
+        right[..4].copy_from_slice(&invalid[4..]);
+        stream.buffer[6] = u64::from_ne_bytes(left);
+        stream.buffer[7] = u64::from_ne_bytes(right);
+        assert!(matches!(
+            stream.pop().unwrap(),
+            Some(LocalRecord::Omitted(LocalOmission::Unrepresentable))
+        ));
+        assert!(matches!(stream.pop().unwrap(), Some(LocalRecord::Entry(_))));
+    }
+
+    #[test]
+    fn replacement_between_validate_and_stream_never_lists_replacement() {
+        replacement_checks(&std::env::temp_dir().canonicalize().unwrap());
+    }
+
+    fn replacement_checks(parent: &Path) {
+        for symlink in [false, true] {
+            let temp = tempfile::tempdir_in(parent).unwrap();
+            let base = temp.path().canonicalize().unwrap();
+            std::fs::create_dir(base.join("child")).unwrap();
+            std::fs::create_dir(base.join("outside")).unwrap();
+            std::fs::write(base.join("outside/secret"), b"x").unwrap();
+            let root = RootHandle::open(&base).unwrap();
+            let dir = root.open_directory(Path::new("child")).unwrap();
+            let result = dir.stream_between(|| {
+                std::fs::rename(base.join("child"), base.join("old")).unwrap();
+                if symlink {
+                    std::os::unix::fs::symlink(base.join("outside"), base.join("child")).unwrap();
+                } else {
+                    std::fs::rename(base.join("outside"), base.join("child")).unwrap();
+                }
+            });
+            assert!(result.is_err(), "no replacement stream escapes validation");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires hdiutil; validate/open replacement on both APFS modes"]
+    fn apfs_volume_matrix() {
+        for format in ["APFS", "Case-sensitive APFS"] {
+            let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+            let image = temp.path().join("volume.dmg");
+            let mount = temp.path().join("mount");
+            std::fs::create_dir(&mount).unwrap();
+            let create = std::process::Command::new("hdiutil")
+                .args([
+                    "create",
+                    "-size",
+                    "128m",
+                    "-fs",
+                    format,
+                    "-volname",
+                    "PrisenaWP4",
+                ])
+                .arg(&image)
+                .output()
+                .unwrap();
+            assert!(
+                create.status.success(),
+                "hdiutil create: {}",
+                String::from_utf8_lossy(&create.stderr)
+            );
+            let attach = std::process::Command::new("hdiutil")
+                .arg("attach")
+                .arg(&image)
+                .arg("-mountpoint")
+                .arg(&mount)
+                .arg("-nobrowse")
+                .output()
+                .unwrap();
+            assert!(
+                attach.status.success(),
+                "hdiutil attach: {}",
+                String::from_utf8_lossy(&attach.stderr)
+            );
+            struct Mounted(std::path::PathBuf);
+            impl Drop for Mounted {
+                fn drop(&mut self) {
+                    let detached = std::process::Command::new("hdiutil")
+                        .arg("detach")
+                        .arg(&self.0)
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if !detached {
+                        let _ = std::process::Command::new("hdiutil")
+                            .args(["detach", "-force"])
+                            .arg(&self.0)
+                            .status();
+                    }
+                }
+            }
+            let mounted = Mounted(mount.clone());
+            replacement_checks(&mount);
+            drop(mounted);
+        }
+    }
+
+    #[test]
+    fn child_activity_preserves_identity_and_network_mounts_disable_hints() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = RootHandle::open(&temp.path().canonicalize().unwrap()).unwrap();
+        let dir = root.open_directory(Path::new("")).unwrap();
+        std::fs::write(temp.path().join("new"), b"x").unwrap();
+        dir.validate().unwrap();
+        assert!(!is_local_mount(0));
+        assert!(is_local_mount(libc::MNT_LOCAL as u32));
+        let mut stream = dir.stream().unwrap();
+        assert!(stream.refill().unwrap() > 0);
+        let LocalRecord::Entry(entry) = stream.pop().unwrap().unwrap() else {
+            panic!("entry");
+        };
+        assert_eq!(entry.name, b"new");
+        assert_eq!(entry.kind, Some(1));
+        assert_eq!(entry.size, Some(1));
+        assert!(entry.identity.is_some());
+    }
+}

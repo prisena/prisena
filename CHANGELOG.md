@@ -6,6 +6,18 @@ interfaces are still experimental.
 
 ## Unreleased
 
+- Repair Local Browser continuation admission and pause semantics, preserve
+  per-entry omission counts, release probe reservations at settlement, and scope
+  capabilities to the actual volume. Match FSEvents paths by component and measure
+  only the written file's Changed hint; flush is not a write barrier.
+
+- Implement the inactive Local Storage Browser Driver (WP4): shared no-follow
+  directory handles, volume-scoped traits, paid forward continuations, raw
+  exact-name probes and bounded CoreServices FSEvents stop/flush hints. Add
+  replacement, spelling, lifetime and capacity tests plus opt-in APFS/native
+  watcher checks and repeatable measurements. Existing browsing and recognition
+  stay unchanged; application wiring and automatic calibration remain WP7/WP8.
+
 - Implement the native-only WP5 S3 Namespace Driver with bounded streaming XML,
   exact URL-decoded key bytes, metadata and omission evidence, scoped native
   continuation/StartAfter, and per-attempt/late-result fences. Support fresh

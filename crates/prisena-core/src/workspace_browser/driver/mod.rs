@@ -4,4 +4,6 @@
 //! `hdfs`, `sftp` and `ftp` submodule declarations here. The coordinator merges
 //! module-list conflicts; no source is installed by this skeleton.
 pub(crate) mod hdfs;
+#[cfg(target_os = "macos")]
+pub(crate) mod local;
 pub(crate) mod s3;
