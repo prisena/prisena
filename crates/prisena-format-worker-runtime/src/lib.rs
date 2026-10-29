@@ -7,6 +7,7 @@ mod descriptor_lane;
 mod evidence;
 mod generation;
 mod grpc;
+mod hdfs_reader_startup;
 mod job;
 mod local_execution;
 mod local_tree;
@@ -18,6 +19,7 @@ mod query_resources;
 mod reservation_book;
 mod sandbox;
 mod source;
+pub mod source_range;
 mod timing;
 
 pub use local_execution::{
@@ -38,6 +40,7 @@ pub use generation::{
     PublicationFenceOutcome, execute_generation_job,
 };
 pub use grpc::{GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
+pub use hdfs_reader_startup::{HdfsReaderStartupError, run_hdfs_reader_startup_process};
 pub use job::{
     AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
     AdapterResultPolicy, FormatWorkerAdapter, JobExecutionContext, JobRuntimePolicy,
