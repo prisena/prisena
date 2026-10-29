@@ -1,0 +1,73 @@
+{
+  "clientAfter": {
+    "currentRssBytes": 9814016,
+    "maxRssBytes": 9814016,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 318817,
+      "liveBytes": 92171,
+      "maxSingleRequestBytes": 30680,
+      "peakLiveBytes": 312082
+    },
+    "tokioAliveTasks": 0
+  },
+  "clientBefore": {
+    "currentRssBytes": 7045120,
+    "maxRssBytes": 7061504,
+    "openFds": 6,
+    "osThreads": 3,
+    "rustAlloc": {
+      "allocations": 109,
+      "liveBytes": 48775,
+      "maxSingleRequestBytes": 32768,
+      "peakLiveBytes": 49324
+    },
+    "tokioAliveTasks": 0
+  },
+  "dir": "/data/d100k",
+  "engine": "russh-sftp",
+  "engineReport": {
+    "report": {
+      "batches": 1001,
+      "cancelled": false,
+      "close": "OK",
+      "drainedAfterCancel": 0,
+      "eof": true,
+      "error": null,
+      "firstBatchMs": 1.360458,
+      "totalMs": 970.136083
+    },
+    "serverAfterPass": {
+      "evilServers": [],
+      "sftpServers": [
+        {
+          "dataDirFds": 0,
+          "dataFds": 0,
+          "fds": 3,
+          "otherTargets": [],
+          "pid": 230,
+          "unreadableFds": 0
+        }
+      ],
+      "sshdSessionProcesses": 2
+    }
+  },
+  "evidence": "measured",
+  "readahead": 1,
+  "serverAfterDisconnect": {
+    "evilServers": [],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  },
+  "stopAfter": null,
+  "tally": {
+    "entries": 100000,
+    "entriesWithSize": 100000,
+    "nameBytes": 2900000,
+    "namesWithReplacementChar": 0,
+    "residentWindow": 500,
+    "setHash": "cbcd5925a9687e6a"
+  },
+  "wallMs": 1072.9485000000002
+}

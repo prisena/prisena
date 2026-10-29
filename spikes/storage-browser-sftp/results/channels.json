@@ -1,0 +1,154 @@
+{
+  "evidence": "measured",
+  "separateChannels": {
+    "browse": {
+      "ms": 617.020625,
+      "report": {
+        "Ok": {
+          "batches": 1001,
+          "cancelled": null,
+          "closeStatus": "OK",
+          "completenessBasis": "ServerReported",
+          "dotEntries": 2,
+          "drainedAfterCancel": 0,
+          "entries": 100000,
+          "eofArrivedBeforeEarlierReply": 0,
+          "eofSeq": 1001,
+          "errorStatus": null,
+          "firstBatchMs": 2.132,
+          "maxBufferedOutOfOrder": 1,
+          "namesAfterEof": 0,
+          "opendirStatus": null,
+          "readdirRequests": 1005,
+          "totalMs": 617.0147919999999
+        }
+      },
+      "tally": {
+        "entries": 100000,
+        "entriesWithSize": 100000,
+        "nameBytes": 2900000,
+        "namesWithReplacementChar": 0,
+        "residentWindow": 500,
+        "setHash": "cbcd5925a9687e6a"
+      }
+    },
+    "read": {
+      "bytes": 67108864,
+      "close": "Ok(\"OK\")",
+      "ms": 432.579
+    },
+    "sftpServerProcessesWithBothOpen": 2
+  },
+  "serverAfterDisconnect": {
+    "evilServers": [],
+    "sftpServers": [],
+    "sshdSessionProcesses": 0
+  },
+  "sharedSessionBackpressure": {
+    "channelBufferMessages": 100,
+    "drainMs": 24.335417000000003,
+    "drainedBytesOnR": 8388608,
+    "siblingLateReplyCollected": "Ok(1)",
+    "siblingLateReplyMs": 0.00125,
+    "siblingRealpathBlocked": true,
+    "siblingRealpathResult": "Some(Deadline)",
+    "siblingUsableAfterDrain": "Ok(true)",
+    "siblingWaitMs": 3003.609708,
+    "unconsumedBytesRequested": 8388608,
+    "unconsumedReadsOnR": 256
+  },
+  "ssh2StalledChannel": {
+    "cpuPercentWhileHung": null,
+    "finishedWithinWatchdog": true,
+    "phases": {
+      "channelAError": "[Session(-9)] Timed out waiting on socket",
+      "channelAErrorAfterMs": 2002.048792,
+      "channelALstatAfterTimeout": "[Session(-9)] Timed out waiting on socket",
+      "dropDirReturnedMs": 6006.510625,
+      "dropDirStarted": true,
+      "entriesBeforeTimeout": 0,
+      "siblingBLstatAfterTimeout": "OK"
+    },
+    "stoppedServerPid": 523,
+    "watchdogSeconds": 40
+  },
+  "stalledChannelRetire": {
+    "channelAError": "Some(Deadline)",
+    "channelAErrorAfterMs": 2003.069542,
+    "retireA": {
+      "abandonedHandles": 0,
+      "abandonedRequests": 1,
+      "discardedMessages": 0,
+      "eofSent": true,
+      "forcedCloseSent": true,
+      "serverCloseConfirmed": false,
+      "waitedMs": 3001.4035
+    },
+    "retireB": {
+      "abandonedHandles": 0,
+      "abandonedRequests": 0,
+      "discardedMessages": 2,
+      "eofSent": true,
+      "forcedCloseSent": false,
+      "serverCloseConfirmed": true,
+      "waitedMs": 0.691792
+    },
+    "serverAfterAContinued": {
+      "evilServers": [],
+      "sftpServers": [
+        {
+          "dataDirFds": 0,
+          "dataFds": 0,
+          "fds": 3,
+          "otherTargets": [],
+          "pid": 481,
+          "unreadableFds": 0
+        }
+      ],
+      "sshdSessionProcesses": 2
+    },
+    "serverWhileAStopped": {
+      "evilServers": [],
+      "sftpServers": [
+        {
+          "dataDirFds": 0,
+          "dataFds": 0,
+          "fds": 3,
+          "otherTargets": [],
+          "pid": 474,
+          "unreadableFds": 0
+        },
+        {
+          "dataDirFds": 0,
+          "dataFds": 0,
+          "fds": 3,
+          "otherTargets": [],
+          "pid": 481,
+          "unreadableFds": 0
+        }
+      ],
+      "sshdSessionProcesses": 2
+    },
+    "siblingBListSmall": {
+      "Ok": {
+        "batches": 1,
+        "cancelled": null,
+        "closeStatus": "OK",
+        "completenessBasis": "ServerReported",
+        "dotEntries": 2,
+        "drainedAfterCancel": 0,
+        "entries": 8,
+        "eofArrivedBeforeEarlierReply": 0,
+        "eofSeq": 1,
+        "errorStatus": null,
+        "firstBatchMs": 1.036375,
+        "maxBufferedOutOfOrder": 1,
+        "namesAfterEof": 0,
+        "opendirStatus": null,
+        "readdirRequests": 3,
+        "totalMs": 1.872666
+      }
+    },
+    "siblingBLstatOk": "Ok(true)"
+  }
+}

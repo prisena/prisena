@@ -1,0 +1,13 @@
+{
+  "pinnedBeforeRotation": true,
+  "russhAfterRotation": {
+    "decision": "changedRefused",
+    "error": "UnknownKey",
+    "observedIsNewKey": true
+  },
+  "ssh2AfterRotation": {
+    "decision": "changedRefused",
+    "error": "host key refused by caller",
+    "observedIsNewKey": true
+  }
+}

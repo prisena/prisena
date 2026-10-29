@@ -1,0 +1,25 @@
+{
+  "elapsedMs": 73007.986125,
+  "engine": "ssh2",
+  "evidence": "measured",
+  "fixtureUser": "evilbig",
+  "maxRssBytes": 280592384,
+  "outcome": {
+    "finishedWithinWatchdog": false,
+    "phases": {
+      "dropFileStarted": true,
+      "namesSeen": [],
+      "opendirMs": 8.865666,
+      "readdirEnd": "error: [Session(-9)] Timed out waiting on socket",
+      "readdirEndMs": 19625.387208
+    },
+    "watchdogSeconds": 70,
+    "whileHung": {
+      "cpuPercentOverThreeSeconds": 100.67508436045031
+    }
+  },
+  "rssBeforeBytes": 6930432,
+  "rssPeakSampledBytes": 280526848,
+  "rustLargestSingleAllocationBytes": 4096,
+  "rustPeakLiveBytes": 54791
+}

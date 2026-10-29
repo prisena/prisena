@@ -1,0 +1,31 @@
+{
+  "elapsedMs": 28.326082999999997,
+  "engine": "russh-sftp",
+  "evidence": "measured",
+  "fixtureUser": "evilbig",
+  "maxRssBytes": 9797632,
+  "outcome": {
+    "result": {
+      "batches": 0,
+      "cancelled": false,
+      "close": "session closed",
+      "drainedAfterCancel": 0,
+      "eof": false,
+      "error": "sender dropped",
+      "firstBatchMs": null,
+      "totalMs": 1.582459
+    },
+    "tally": {
+      "entries": 0,
+      "entriesWithSize": 0,
+      "nameBytes": 0,
+      "namesWithReplacementChar": 0,
+      "residentWindow": 0,
+      "setHash": "0000000000000000"
+    }
+  },
+  "rssBeforeBytes": 6930432,
+  "rssPeakSampledBytes": 7340032,
+  "rustLargestSingleAllocationBytes": 32804,
+  "rustPeakLiveBytes": 349799
+}
