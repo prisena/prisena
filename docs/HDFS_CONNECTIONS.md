@@ -1,25 +1,31 @@
 # HDFS Connections, mounts and activation
 
-**Non-secret configuration and settings migration are implemented; HDFS access
-and native acceptance remain pending.** Local V6 and portable V5 now preserve
-explicit HDFS configuration beside S3. Restored/imported HDFS entries project
-`unchecked` and display their protocol/configuration summary. Current access
-commands refuse them before AWS credential input or S3 operations; there is no
-HDFS editor, native keytab import, authentication Check, directory browsing or
-application Parquet Open/Preview/SQL yet.
+**HDFS configuration/path editing and native keytab/vault input are implemented;
+native credential acceptance and HDFS access remain pending.** Local V6 and
+portable V5 preserve explicit HDFS configuration beside S3. Restored/imported
+HDFS entries project `unchecked`. Create or Edit Access submits only non-secret
+configuration and opens the owner-window native keytab flow; every edit requires
+a fresh import/Binding/Revision. Mount create/edit writes the literal configured
+path without access. Authentication Check, directory browsing and application
+Parquet Open/Preview/SQL remain disabled, with native access gates refusing HDFS
+before AWS credential input or S3 operations.
 
 [ADR-0227](decisions/0227-configure-explicit-hdfs-connections-and-file-activation.md)
 owns the selected configuration/access contract; [ADR-0232](decisions/0232-implement-native-hdfs-with-controlled-pure-rust.md)
 selects pure Rust client/authentication. ADR-0224/0225/0226 retain credential,
 protection and source authority. The separate per-Job role in
 [HDFS Reader](HDFS_READER.md) remains a qualification gate. The remaining access
-flows below are selected requirements, not current behavior. This settings slice
-adds no network grant; the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md)
+flows below distinguish implemented input/settings from pending network work.
+This input/settings slice adds no network grant; the [implementation plan](HDFS_IMPLEMENTATION_PLAN.md)
 owns progress.
 
 The [settings verification record](research/hdfs-settings-migration-verification-20261028.md)
 binds the V6/V5 migration, native persisted display/restart and local Parquet
 regression to their actual source and App/Worker pair. It enables no HDFS access.
+The [native input verification record](research/hdfs-native-keytab-editor-verification-20261028.md)
+records passing automated checks, actual canceled vault setup and presentation
+observations. Positive native import/replacement/restart remain pending; this
+input increment stays a Draft PR until those gates pass.
 
 ## Configuration and durable identity
 
@@ -29,12 +35,15 @@ The current `ConnectionAccessV1` stores `access.protocol` and `access.config`;
 leaf, and `HdfsMountedRootSettingsV1` through `HdfsMountedRootV1`. S3 retains its
 own fields in its own variant. HDFS is a source protocol, not a Format Plugin.
 The settings layer refuses a Mount/Connection protocol mismatch and an access
-edit that changes an existing Connection's protocol. Existing S3-only mutation
-inputs do not create or edit HDFS access; restoration/portable import can retain
-its validated configuration.
+edit that changes an existing Connection's protocol. Explicit Rust-owned
+`CreateHdfsConnection` / `ReplaceHdfsConnectionAccess` and HDFS mount intents
+now support the inline editor; S3 intents retain their own semantics. Forms
+freeze their document/Connection revisions and identities with the draft. A
+changed basis disables inputs/save, preserves the draft and asks for explicit
+close/reopen; submissions never combine old fields with newer live expectations.
 
 The HDFS variant contains one explicit realm, an explicit client principal
-(native keytab confirmation remains pending), 1–8 TCP KDC endpoints, one NN
+(confirmed by native keytab import), 1–8 TCP KDC endpoints, one NN
 endpoint with its exact service principal, and 1–64 DN mappings. Each mapping
 associates the advertised endpoint with an explicit GSS connect endpoint/SPN.
 Duplicate advertised endpoints and contradictory service associations are
@@ -97,15 +106,25 @@ The path is literal: `%2e%2e` is a component name and is not decoded to `..`.
 
 [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) selects the server-side meaning of the existing mapping: each exact NN-advertised stock endpoint maps explicitly to the independently configured GSS connect endpoint and complete SPN. Preserve stock NameNode advertisement; do not probe ports, derive a port arithmetically, infer GSS capability or retry the ordinary endpoint. Access-affecting mapping edits create the existing new Revision/Generation. Application access and server qualification remain separate from the implemented settings variants; [Controlled DataNode](HDFS_CONTROLLED_DATANODE.md) owns the server requirements.
 
-## Native credential input — pending
+## Native credential input — implemented, native acceptance pending
 
-Keep `vaultStatic` with a strict versioned HDFS-keytab secret envelope and type-check it against the Connection protocol; preserve AWS envelope compatibility. Native import selects a regular no-follow file, bounds the read and complete versioned secret envelope within the vault's existing 64 KiB payload and 2 KiB metadata ceilings (encoding overhead cannot increase the raw allowance), and confirms one explicit client principal actually present with the admitted key role/length. The configured client must match the committed native Binding metadata before acquisition; imported or renderer-supplied metadata alone grants no authorization. The native operation stages an owned copy, not a live file binding. Reject an unsupported or wrong-principal file without selecting another entry.
+`vaultStatic` now stores a distinct PSHK version 1 envelope: a 13-byte header,
+canonical client principal (1–1024 UTF-8 bytes) and complete admitted keytab
+(2–46080 bytes). The maximum envelope is 47117 bytes, below the unchanged
+64 KiB payload limit. AWS PSKC v1/v2 and the 2 KiB metadata ceiling remain
+unchanged. The native flow confirms the complete selectable/scrollable client
+principal and opens a same-owner file picker. Raw bytes and encoded copies use
+zeroizing owners; the selected path never reaches the WebView. These are source
+properties, not claims of native interaction, cancellation or byte-erasure
+acceptance.
+
+The implementation preserves the selected contract: Native import selects a regular no-follow file, bounds the read and complete versioned secret envelope within the vault's existing 64 KiB payload and 2 KiB metadata ceilings (encoding overhead cannot increase the raw allowance), and confirms one explicit client principal actually present with the admitted key role/length. The configured client must match the committed native Binding metadata before acquisition; imported or renderer-supplied metadata alone grants no authorization. The native operation stages an owned copy, not a live file binding. Reject an unsupported or wrong-principal file without selecting another entry.
 
 No keytab bytes, import path, password, cache locator or runtime service credentials enter WebView DTOs, settings, export, logs or retained evidence. Return only bounded safe committed principal/source status. Replacement uses a new Binding/Revision with existing OCC and cleanup; stale/canceled native sheets cannot commit. Preserve visible vault protection warnings. Vault lock stops later acquisition while already-issued valid work follows the accepted lifecycle. No default cache, environment/profile, password or silent refresh fallback is offered.
 
-## Checks, mounts and discovery — pending
+## Mount configuration implemented; checks and discovery pending
 
-Save validates the configuration and completes any requested native credential transaction; successful network Check is not a prerequisite. Keep S3's existing `localConstructionOnly` proof separate. An explicit HDFS Connection Check acquires a fresh Host operation/Generation, performs bounded explicit KDC acquisition and an actual mutual NN GSSAPI/auth-conf handshake with admitted metadata, then closes/joins its work. No directory/listing or DN/body read is part of Connection Check. Return an explicitly typed authentication/protection proof and separate operation failure, never a generic ready claim for the cluster; root-list permission cannot prevent mounting an allowed descendant.
+Save validates configuration and, for HDFS access create/replace, requires a native credential transaction; it does not run a network Check. HDFS mount create/update validates a literal path and writes settings without acquiring credentials or performing network I/O. The remaining check/discovery behavior below is not implemented. Keep S3's existing `localConstructionOnly` proof separate. An explicit HDFS Connection Check acquires a fresh Host operation/Generation, performs bounded explicit KDC acquisition and an actual mutual NN GSSAPI/auth-conf handshake with admitted metadata, then closes/joins its work. No directory/listing or DN/body read is part of Connection Check. Return an explicitly typed authentication/protection proof and separate operation failure, never a generic ready claim for the cluster; root-list permission cannot prevent mounting an allowed descendant.
 
 An explicit Mounted Root Check resolves only its committed path, confirms directory kind and attempts one bounded immediate-child listing page under the exact Revision. It proves that limited observation/list operation at that time; it does not prove full traversal, all-file permission, closure, Parquet readability or DN compatibility. Mount/open/browse is explicit access; startup and selecting a saved Connection are not. One path remains owned by one Window under existing focus/new-Window rules; close/forget releases discovery while retained Tabs remain independent.
 
@@ -137,13 +156,13 @@ The following list records the historical source at
 `da5a1cb68a4666b5a332293837ec455d6a6ffc75`. Its S3-only settings/line references
 are not the current implementation. Current V6/V5 storage and guards live in
 `application_settings.rs`, `hdfs_settings.rs`, `connection_registry.rs` and the
-native Connection/remote adapters; the inline UI displays saved HDFS metadata
-without enabling access. Native keytab/check/list/Open and activation remain
-unfinished, and this document adds no native acceptance evidence.
+native Connection/remote adapters; the inline UI edits non-secret HDFS configuration and mounted paths. Native
+keytab/vault input is implemented but awaits native acceptance; check/list/Open
+and activation remain unfinished, and this document adds no native acceptance evidence.
 
 - `crates/prisena-core/src/application_settings.rs:32,745–823`: then-current V5/V4 versions, strict S3-only durable variants and limits.
 - `crates/prisena-core/src/connection_registry.rs:96–155,1300–1327`: safe projections and `LocalConstructionOnly`; original-Binding/lifecycle rules in the S3 guide's credentials section.
-- `src-tauri/src/macos_credential_sheet.rs:1–110`: native-only AWS sheet, requiring a new bounded keytab importer.
+- `src-tauri/src/macos_hdfs_keytab_picker.rs`: implemented native-only principal confirmation and bounded keytab import; positive native acceptance remains pending.
 - `src/components/connections/ConnectionsSidebar.tsx:613–763`: existing inline S3 forms.
 - `src/api/nativeInspectorApi.ts:1059–1128`: candidate-only producer selection and current Session liveness shortcut, requiring explicit Open As and fresh witness validation.
 - `docs/PLUGINS.md` Recognition section and `crates/prisena-format-plugin-host/src/recognition.rs:80–105`: declaration-owned extensions and current S3-only remote recognition.

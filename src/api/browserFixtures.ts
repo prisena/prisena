@@ -293,6 +293,15 @@ export function browserConnectionMutation(
   if (mutation.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
     throw new Error("Settings Document Revision is stale");
   }
+  if (mutation.kind === "createHdfsConnection") {
+    return { kind: "nativeStaticCredentialHandoffRequired" };
+  }
+  if (mutation.kind === "replaceHdfsConnectionAccess") {
+    const connection = browserConnectionRegistry.connections.find((item) => item.connectionId === mutation.connectionId);
+    if (!connection || connection.connectionRevision !== mutation.expectedConnectionRevision) throw new Error("Connection Revision is stale");
+    if (connection.access.protocol !== "hdfs") throw new Error("Connection protocol cannot change");
+    return { kind: "nativeStaticCredentialHandoffRequired" };
+  }
   // Guard before even returning a native AWS credential handoff request.
   if (mutation.kind === "replaceConnectionAccess" || mutation.kind === "createMountedRoot") {
     browserS3Access(mutation.connectionId);
@@ -391,6 +400,28 @@ export function browserConnectionMutation(
       );
       next.connectionDeletionTombstoneCount += 1;
       target = { kind: "deletedConnection", connectionId: mutation.connectionId };
+      break;
+    }
+    case "createHdfsMountedRoot": {
+      const connection = next.connections.find((item) => item.connectionId === mutation.connectionId);
+      if (!connection || connection.access.protocol !== "hdfs") throw new Error("HDFS Connection is required");
+      if (next.mountedRoots.length >= 1024 || next.mountedRoots.filter((item) => item.connectionId === mutation.connectionId).length >= 32) {
+        throw new Error("Mounted Root limit reached");
+      }
+      browserMountSequence += 1;
+      const mountId = `mount.browser.${browserMountSequence}`;
+      next.mountedRoots.push({ mountId, connectionId: mutation.connectionId, displayName: mutation.displayName,
+        root: { protocol: "hdfs", config: { ...mutation.root } } });
+      target = { kind: "mountedRoot", mountId, connectionId: mutation.connectionId };
+      break;
+    }
+    case "updateHdfsMountedRoot": {
+      const mounted = next.mountedRoots.find((item) => item.mountId === mutation.mountId);
+      const connection = next.connections.find((item) => item.connectionId === mounted?.connectionId);
+      if (!mounted || mounted.root.protocol !== "hdfs" || connection?.access.protocol !== "hdfs") throw new Error("HDFS Mounted Root is required");
+      mounted.displayName = mutation.displayName;
+      mounted.root = { protocol: "hdfs", config: { ...mutation.root } };
+      target = { kind: "mountedRoot", mountId: mounted.mountId, connectionId: mounted.connectionId };
       break;
     }
     case "createMountedRoot": {

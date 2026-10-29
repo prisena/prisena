@@ -16,14 +16,20 @@ The later [checked Host/provider cohort](../spikes/hdfs-pure-rust-client/checked
 passes actual externally owned pure Rust AS/TGS and native NN/DN reads using the
 complete controlled source. The retained first failures identified an inner
 KDC-reply tag compatibility issue; the final normal run and all owned cleanup
-pass. Root dependency selection, native settings/vault/Reader and Parquet app
-operations remain subsequent increments.
+pass. Root selection of that unchanged provider and the strict-keytab auth leaf
+is implemented; it does not inherit that earlier runtime evidence. Native
+acquisition/Reader and Parquet app operations remain subsequent increments.
 
 The [settings increment](research/hdfs-settings-migration-verification-20261028.md)
 now implements and verifies local V6 / portable V5 protocol-qualified settings,
 legacy S3 migration and native persisted display/restart. HDFS access remains
-disabled; native keytab/Host authentication/discovery and Reader/Parquet stages
-remain unfinished.
+disabled. The following input increment implements inline HDFS configuration
+and literal-path editors, stale-draft refusal, owner-window principal/keytab
+selection and a distinct bounded vault envelope. Native credential interaction
+acceptance is still required. The [partial native input record](research/hdfs-native-keytab-editor-verification-20261028.md)
+binds passing automated checks and actual setup cancellation; the owner deferred
+test-vault setup, so this input increment remains Draft. Host authentication/
+discovery and Reader/Parquet stages remain unfinished.
 
 The [owning observation/storage increment](research/hdfs-file-observation-storage-verification-20261029.md)
 is installed as internal leaves. The separately derived
@@ -506,6 +512,6 @@ The [Reader role task](https://github.com/prisena/prisena/issues/813) and [Host 
 
 ## Current completion status
 
-The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. No HDFS Connection, browse/Open/Preview/SQL path, production dependency cohort or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
+The service-credential/controlled-DN policy is accepted through the owner's live reply and recorded in ADR-0224. The published research and finite experiments listed above are complete within their recorded scope. The recommended algorithm policy is selected in ADR-0225; exact coherent 20-only/GSS qualification remains open. The source contract is selected in ADR-0226, with exact source/mutation/bounds/drain qualification open. Connection policy is selected in ADR-0227 with implementation/native gates open. ADR-0228 selects the Reader role and final-receipt boundary under standing recommendation delegation, with role/acquisition/private transport/shared funding/native implementation still open. Handoff/native #760 remains open; stages A–I are not complete. Current resolvers/private credential material remain AWS static/anonymous and the application remote path remains S3. Protocol-qualified HDFS settings, inline editors, native keytab/vault input and the controlled authentication dependency are implemented, with native credential acceptance still pending. No HDFS browse/Open/Preview/SQL path or distribution support has been adopted. Update this status with exact merged commits and native evidence as actual stages finish; component tests or a plausible interface do not complete the plan.
 
 The separately authorized [ADR-0230](decisions/0230-separate-legacy-and-gss-hdfs-datanode-listeners.md) server boundary now has excluded framing/lifecycle/receiver prerequisites and an actual two-TCP source derivative with passing compiler controls. Its first source-bound normal NN/DN/shared-storage/ordinary-client/GSS cohort passes, with the exact limits recorded above. Its separate finite ordinary TCP-reuse case also passes; broader ordinary load, native NN20, full shared-resource lifecycle and rollout remain unqualified in [Build and verify separate GSS DataNode listener coexistence](https://github.com/prisena/prisena/issues/826). Prisena's20-only no-fallback contract and all earlier credential/source/Reader/native gates survive.
