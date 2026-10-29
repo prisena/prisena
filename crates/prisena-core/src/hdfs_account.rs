@@ -342,6 +342,7 @@ struct OperationState {
     peak: Live,
     spent: SpendingSnapshot,
     assigned: AssignedSnapshot,
+    reading_transport: Option<reading::ReadingTransportState>,
     preparation_issued: bool,
     closed: bool,
     fault: bool,
@@ -868,12 +869,19 @@ impl OperationAccount {
             None
         };
         let assigned = reservation.assign(operation.assigned, operation.preparation_issued)?;
+        // A typed reading operation has an additional NN-RPC/DN-segment
+        // assignment domain. Do not reinterpret legacy KDC/NN-connection units.
+        let reading_transport = operation
+            .reading_transport
+            .map(|state| state.with_host_assignment(assigned))
+            .transpose()?;
         // All fallible checks precede these commits; a refused admission spends none.
         aggregate.live = global_next;
         aggregate.peak = aggregate.peak.maximum(global_next);
         operation.live = op_next;
         operation.peak = operation.peak.maximum(op_next);
         operation.assigned = assigned;
+        operation.reading_transport = reading_transport;
         if matches!(reservation, Reservation::Preparation) {
             operation.preparation_issued = true;
         }
