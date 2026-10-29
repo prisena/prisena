@@ -2,7 +2,7 @@
 
 日期：2026-10-29。
 
-**状态：建议的执行计划，尚未被 owner 接受。** 本文不是 ADR、已实现能力或 native 验收；不授权任何依赖采用、凭证来源、网络权限、远程部署或 HDFS 政策变更。决策门未通过的工作包不得开工。
+**状态：owner 于 2026-10-29 接受本计划开始执行，并对决策门 D1–D8 一次性选择“全部按推荐”（见第 2 节末的结论）；D9–D11 仍后置。** 本文不是 ADR、已实现能力或 native 验收；不授权任何依赖采用、凭证来源、网络权限、远程部署或 HDFS 政策变更，这些仍由各自的 ADR、依赖采用 PR 和 HDFS 轨道决定。决策门未通过的工作包不得开工。
 
 - **设计依据**：[完整设计](storage-browser-complete-design-20261029.md)（含第二轮修订）、[第二轮复审](storage-browser-opus-hdfs-alignment-review-20261029.md)、[评审记录](storage-browser-review-record-20261029.md)。
 - **代码基线**：main `eca77401`。撰写期间 main 从 `a499f5eb` 前进到这里；浏览器核心代码没有变化，HDFS 的协议化设置、路径编辑和 native keytab 输入已经实现。
@@ -12,7 +12,7 @@
 
 - **领取**：每个执行 Agent 领一个工作包（WP），只改该 WP 拥有的路径（第 5 节）。
 - **开工前必读**：AGENTS.md、本文第 5–6 节、本 WP 的卡片，以及卡片列出的完整设计章节。
-- **状态跟踪**：放在 GitHub 上。建议建一个“Storage Browser 实施 map” issue，每个 WP 一个子 issue。不要让多个 Agent 同时编辑本文；本文由协调者统一修改。
+- **状态跟踪**：放在 GitHub 的 [Storage Browser 实施 map](https://github.com/prisena/prisena/issues/912)（#912）上；需要单独讨论的 WP 再开子 issue。不要让多个 Agent 同时编辑本文；本文由协调者统一修改。
 - **提交**：一个 WP 一个 PR，按第 6 节流程评审与合并。
 - **证据类别**：每项验收都要标明属于哪一类，四类不能互相替代——设计正确性（仿真/性质测试）、协议库证明（容器服务端或 fixture）、原生应用验收、性能测试。Browser Mock 只证明展示。
 
@@ -55,6 +55,16 @@
 - D2 未决：WP9 保留现有 S3 lease 语义，并在 Status 中披露。
 - D3 未决：HDFS 只做显式操作加手动刷新。
 - D4 未决：编辑后的 Root 进入 AwaitingActivation。
+
+**2026-10-29 结论**：owner 选择 D1–D8 全部按上表的“推荐默认”执行。这是一次性选择，每项只看过一行摘要，没有逐项讨论，owner 可以更正。
+- D1：采纳；WP0 起草的 ADR 合入时为 Accepted。
+- D2：S3 后台校准每个有限操作重新获取 AccessLease；WP9 启用时同步更新 S3 与 Credential Vault 文档。
+- D3：按完整设计第 5 节的推荐规则；HDFS owner 即项目 owner。
+- D4：编辑后进入 AwaitingActivation，下一个浏览手势才激活；S3 与 HDFS 一致。
+- D5：手写最小 CoreServices FFI，不新增依赖。
+- D6、D7：采纳推荐的认证、信任与“不提供降级”规则；具体 Rust 库由 WP10a、WP11a 原型比较后交 owner 选定，选定之前不提交依赖采用。
+- D8：数值由 WP1、WP4、WP5 的原型测量后提出，随实现提交并交 owner 复核；HDFS 数值沿用 HDFS 契约。
+- 合并：owner 授权协调者在本地全部检查和一轮独立评审通过后，按依赖顺序 squash-merge（第 6.4 节）。
 
 ## 3. 并行模型
 
