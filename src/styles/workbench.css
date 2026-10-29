@@ -377,3 +377,17 @@
 .workspace-shell.is-editor-window { --activitybar-width: 0px; --activitybar-lane: 0px; --activitybar-gap: 0px; }
 
 .activity-bar__item[aria-disabled="true"] { color: var(--text-muted); opacity: .5; cursor: not-allowed; }
+
+/* Bounded HDFS forms share the Connections sidebar's scrolling surface. */
+.connections-sidebar__hdfs-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
+.connections-sidebar__hdfs-group,
+.connections-sidebar__hdfs-row,
+.connections-sidebar__hdfs-endpoint-group { min-width: 0; display: grid; gap: 8px; margin: 0; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.connections-sidebar__hdfs-group > legend,
+.connections-sidebar__hdfs-row > legend,
+.connections-sidebar__hdfs-endpoint-group > legend { max-width: 100%; padding: 0 4px; color: var(--text-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.connections-sidebar__hdfs-endpoint { min-width: 0; display: grid; gap: 6px; }
+.connections-sidebar__hdfs-group > button,
+.connections-sidebar__hdfs-row > button { justify-self: start; min-height: 28px; padding: 0 7px; color: var(--text-secondary); background: var(--control-bottom); border: 1px solid var(--control-border); border-radius: var(--radius-control); font-size: 11px; }
+.connections-sidebar__hdfs-group > button:focus-visible,
+.connections-sidebar__hdfs-row > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

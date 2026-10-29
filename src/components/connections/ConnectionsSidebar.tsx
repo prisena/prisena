@@ -20,6 +20,9 @@ import {
   type MountedRootRegionBinding,
 } from "../../api";
 import { useI18n } from "../../i18n";
+import { RouteHeader, Field, FormActions } from "./ConnectionFormParts";
+import { HdfsConnectionForm, HdfsMountForm } from "./HdfsConnectionForm";
+import type { HdfsConnectionFormDraft, HdfsMountFormDraft } from "../../types";
 import { errorMessage } from "../../shared/errors";
 import type { DiscoveryState } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
@@ -181,9 +184,11 @@ export function ConnectionsSidebar({
         {registry && route.kind === "create" && (
           <ConnectionAccessForm
             mode="create"
+            documentRevision={registry.documentRevision}
+            presentationOrder={registry.connections.length}
             busy={busy !== null}
             onCancel={() => go({ kind: "list" })}
-            onSubmit={(draft) => void applyMutation({
+            onSubmit={(draft) => void applyMutation(draft.protocol === "hdfs" ? draft.mutation : {
               kind: "createConnection",
               expectedDocumentRevision: registry.documentRevision,
               displayName: draft.displayName,
@@ -247,10 +252,11 @@ export function ConnectionsSidebar({
         {registry && connection && route.kind === "access" && (
           <ConnectionAccessForm
             mode="edit"
+            documentRevision={registry.documentRevision}
             connection={connection}
             busy={busy !== null}
             onCancel={() => go({ kind: "detail", connectionId: connection.connectionId })}
-            onSubmit={(draft) => void applyMutation({
+            onSubmit={(draft) => void applyMutation(draft.protocol === "hdfs" ? draft.mutation : {
               kind: "replaceConnectionAccess",
               expectedDocumentRevision: registry.documentRevision,
               connectionId: connection.connectionId,
@@ -266,6 +272,7 @@ export function ConnectionsSidebar({
         )}
         {registry && connection && route.kind === "mount" && (
           <MountRootForm
+            documentRevision={registry.documentRevision}
             connection={connection}
             mountedRoot={route.mountId
               ? registry.mountedRoots.find((item) => item.mountId === route.mountId)
@@ -274,7 +281,7 @@ export function ConnectionsSidebar({
             busy={busy !== null}
             onCancel={() => go({ kind: "detail", connectionId: connection.connectionId })}
             onDiscover={(cursor) => void discoverBuckets(connection, cursor)}
-            onSubmit={(draft, mountId) => void applyMutation(mountId ? {
+            onSubmit={(draft, mountId) => void applyMutation(draft.protocol === "hdfs" ? draft.mutation : mountId ? {
               kind: "updateMountedRoot",
               expectedDocumentRevision: registry.documentRevision,
               mountId,
@@ -560,7 +567,7 @@ function ConnectionDetail({
         <button type="button" disabled={busy !== null || connection.access.protocol !== "s3"} onClick={onCheck}>
           {busy === `check:${connection.connectionId}` ? t("connections.checking") : t("connections.check")}
         </button>
-        <button type="button" disabled={busy !== null || connection.access.protocol !== "s3"} onClick={onEditAccess}>{t("connections.editAccess")}</button>
+        <button type="button" disabled={busy !== null} onClick={onEditAccess}>{t("connections.editAccess")}</button>
       </div>
 
       <details className="connections-sidebar__technical">
@@ -575,7 +582,7 @@ function ConnectionDetail({
           <strong>{t("connections.mountedRoots")}</strong>
           <span>{t("connections.mountedRootsHelp")}</span>
         </div>
-        <button type="button" disabled={busy !== null || connection.access.protocol !== "s3"} onClick={onMount}>{t("connections.addMount")}</button>
+        <button type="button" disabled={busy !== null || mountedRoots.length >= 32 || registry.mountedRoots.length >= 1024} onClick={onMount}>{t("connections.addMount")}</button>
       </div>
       {mountedRoots.length === 0 ? (
         <p className="connections-sidebar__empty-copy">{t("connections.noMounts")}</p>
@@ -600,7 +607,7 @@ function ConnectionDetail({
             </button>
             <ConnectionsActionMenu label={`${t("connections.pathActions")} · ${root.displayName}`} disabled={busy !== null}>
               <DropdownMenuItem disabled={connection.access.protocol !== "s3" || root.root.protocol !== "s3"} className="connections-action-menu__item" onSelect={() => onCheckRoot(root)}>{t("connections.checkRoot")}</DropdownMenuItem>
-              <DropdownMenuItem disabled={connection.access.protocol !== "s3" || root.root.protocol !== "s3"} className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
               <DropdownMenuSeparator className="connections-action-menu__separator" />
               <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={() => onForgetMount(root.mountId)}>{t("connections.forget")}</DropdownMenuItem>
             </ConnectionsActionMenu>
@@ -611,7 +618,8 @@ function ConnectionDetail({
   );
 }
 
-interface ConnectionDraft {
+interface S3ConnectionDraft {
+  protocol: "s3";
   displayName: string;
   endpoint: ConnectionEndpoint;
   addressing: ConnectionAddressing;
@@ -620,19 +628,45 @@ interface ConnectionDraft {
   replaceCredential: boolean;
 }
 
+type ConnectionDraft = S3ConnectionDraft | HdfsConnectionFormDraft;
+
 type S3AccessConfig = Extract<ConnectionProjection["access"], { protocol: "s3" }>["config"];
 type S3RootConfig = Extract<MountedRootProjection["root"], { protocol: "s3" }>["config"];
 
 export function ConnectionAccessForm(props: ConnectionAccessFormProps) {
+  const { t } = useI18n();
+  const [newProtocol, setNewProtocol] = useState<"s3" | "hdfs">("s3");
   const access = props.connection?.access;
-  if (access?.protocol === "hdfs") {
-    return <HdfsUnavailableForm onCancel={props.onCancel} />;
-  }
-  return <S3ConnectionAccessForm {...props} access={access?.config} />;
+  const protocol = access?.protocol ?? newProtocol;
+  return (
+    <section className="connections-sidebar__route">
+      <RouteHeader title={props.mode === "create" ? t("connections.new") : t("connections.editAccess")} onBack={props.onCancel} />
+      {props.mode === "create" && <Field label={t("connections.protocol")}>
+        <select value={protocol} disabled={props.busy} onChange={(event) => setNewProtocol(event.target.value === "hdfs" ? "hdfs" : "s3")}>
+          <option value="s3">{t("connections.protocolS3")}</option>
+          <option value="hdfs">{t("connections.protocolHdfs")}</option>
+        </select>
+      </Field>}
+      {protocol === "hdfs"
+        ? <HdfsConnectionForm mode={props.mode} displayName={props.connection?.displayName}
+            basis={props.connection ? {
+              kind: "replaceHdfsConnectionAccess", expectedDocumentRevision: props.documentRevision,
+              connectionId: props.connection.connectionId, expectedConnectionRevision: props.connection.connectionRevision,
+            } : {
+              kind: "createHdfsConnection", expectedDocumentRevision: props.documentRevision,
+              presentationOrder: props.presentationOrder ?? 0,
+            }}
+            config={access?.protocol === "hdfs" ? access.config : undefined}
+            busy={props.busy} onCancel={props.onCancel} onSubmit={props.onSubmit} />
+        : <S3ConnectionAccessForm {...props} access={access?.protocol === "s3" ? access.config : undefined} />}
+    </section>
+  );
 }
 
 type ConnectionAccessFormProps = {
   mode: "create" | "edit";
+  documentRevision: number;
+  presentationOrder?: number;
   connection?: ConnectionProjection;
   busy: boolean;
   onCancel(): void;
@@ -652,7 +686,7 @@ function S3ConnectionAccessForm({
   access?: S3AccessConfig;
   busy: boolean;
   onCancel(): void;
-  onSubmit(draft: ConnectionDraft): void;
+  onSubmit(draft: S3ConnectionDraft): void;
 }) {
   const { t } = useI18n();
   const originalEndpoint = originalAccess?.endpoint ?? {
@@ -697,6 +731,7 @@ function S3ConnectionAccessForm({
       : { kind: "custom", baseUrl, signingRegion, defaultBucketRegion };
     const credentialSource: CredentialSource = { kind: sourceKind };
     onSubmit({
+      protocol: "s3",
       displayName,
       endpoint,
       addressing,
@@ -708,10 +743,6 @@ function S3ConnectionAccessForm({
 
   return (
     <form className="connections-sidebar__form" onSubmit={submit}>
-      <RouteHeader
-        title={mode === "create" ? t("connections.new") : t("connections.editAccess")}
-        onBack={onCancel}
-      />
       {mode === "create" && (
         <Field label={t("connections.name")}>
           <input required maxLength={256} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
@@ -830,12 +861,15 @@ function RenameConnectionForm({
   );
 }
 
-export interface MountDraft {
+interface S3MountDraft {
+  protocol: "s3";
   displayName: string;
   bucket: string;
   prefix: string;
   regionBinding: MountedRootRegionBinding;
 }
+
+export type MountDraft = S3MountDraft | HdfsMountFormDraft;
 
 type BucketRegionResolutionState =
   | { kind: "idle" }
@@ -846,13 +880,18 @@ type BucketRegionResolutionState =
 export function MountRootForm(props: MountRootFormProps) {
   const access = props.connection.access;
   const scope = props.mountedRoot?.root;
-  if (access.protocol !== "s3" || scope?.protocol === "hdfs") {
-    return <HdfsUnavailableForm onCancel={props.onCancel} />;
+  if (access.protocol === "hdfs") {
+    return <HdfsMountForm mountedRoot={props.mountedRoot} busy={props.busy}
+      basis={{ expectedDocumentRevision: props.documentRevision, connectionId: props.connection.connectionId,
+        expectedConnectionRevision: props.connection.connectionRevision, mountId: props.mountedRoot?.mountId }}
+      onCancel={props.onCancel} onSubmit={props.onSubmit} />;
   }
+  if (scope?.protocol === "hdfs") return <HdfsUnavailableForm onCancel={props.onCancel} />;
   return <S3MountRootForm {...props} access={access.config} mountedScope={scope?.config} />;
 }
 
 type MountRootFormProps = {
+  documentRevision: number;
   connection: ConnectionProjection;
   mountedRoot?: MountedRootProjection;
   discovery: DiscoveryState;
@@ -881,7 +920,7 @@ function S3MountRootForm({
   busy: boolean;
   onCancel(): void;
   onDiscover(cursor?: string): void;
-  onSubmit(draft: MountDraft, mountId?: string): void;
+  onSubmit(draft: S3MountDraft, mountId?: string): void;
 }) {
   const { t } = useI18n();
   const [displayName, setDisplayName] = useState(mountedRoot?.displayName ?? "");
@@ -960,6 +999,7 @@ function S3MountRootForm({
     event.preventDefault();
     if (regionResolution.kind === "loading") return;
     onSubmit({
+      protocol: "s3",
       displayName,
       bucket,
       prefix: prefix.endsWith("/") ? prefix.slice(0, -1) : prefix,
@@ -1108,23 +1148,6 @@ function InlineConfirmation({
   );
 }
 
-function RouteHeader({ title, onBack, actions }: { title: string; onBack(): void; actions?: React.ReactNode }) {
-  const { t } = useI18n();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  // A menu-triggered route change removes the trigger. Give keyboard and
-  // screen-reader users an explicit destination in the new inline page.
-  useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [title]);
-  return (
-    <header className={`connections-sidebar__route-header${actions ? " has-actions" : ""}`}>
-      <button type="button" aria-label={t("connections.back")} onClick={onBack}>
-        <WorkbenchIcon name="arrowLeft" />
-      </button>
-      <h3 ref={headingRef} tabIndex={-1}>{title}</h3>
-      {actions}
-    </header>
-  );
-}
-
 function ConnectionsActionMenu({ label, disabled, children }: {
   label: string;
   disabled: boolean;
@@ -1138,37 +1161,6 @@ function ConnectionsActionMenu({ label, disabled, children }: {
     )}>
       {children}
     </DropdownMenu>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="connections-sidebar__field">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function FormActions({
-  busy,
-  submitDisabled = false,
-  onCancel,
-  submitLabel,
-}: {
-  busy: boolean;
-  submitDisabled?: boolean;
-  onCancel(): void;
-  submitLabel: string;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="connections-sidebar__form-actions">
-      <button type="button" disabled={busy} onClick={onCancel}>{t("connections.cancel")}</button>
-      <button type="submit" className="is-primary" disabled={busy || submitDisabled}>
-        {busy ? t("connections.saving") : submitLabel}
-      </button>
-    </div>
   );
 }
 

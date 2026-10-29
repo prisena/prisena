@@ -8,6 +8,8 @@ pub mod application_settings;
 pub mod connection_registry;
 /// Original in-process HDFS resource and spending ownership; no IO authority.
 pub mod hdfs_account;
+/// Native-only HDFS keytab envelope; no WebView or credential acquisition.
+pub mod hdfs_credential;
 pub mod hdfs_reader_export;
 /// Validated, non-secret HDFS settings adapters.
 pub mod hdfs_settings;

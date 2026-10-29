@@ -29,9 +29,14 @@ Local V5 and portable V4 S3 data migrate structurally to these variants. Local
 restore preserves valid vault Bindings; portable import mints fresh local
 identities and requires native credential re-entry. Neither starts remote access.
 Stored HDFS projects `unchecked`; current access commands refuse it before AWS
-credential acquisition or S3 operations. There is no HDFS editor, native keytab
-entry, authentication Check, directory browser or application Parquet reader yet.
-This settings implementation creates no new native acceptance claim.
+credential acquisition or S3 operations. The inline HDFS editor now submits
+non-secret create/replace intents; native keytab import supplies the separate
+vault Binding. Every access replacement requires a fresh native import and
+creates a new Binding and Connection Revision. HDFS mount create/update intents
+change only a literal configured path, retaining Mount ID when edited. These
+settings writes do not authenticate or access HDFS. Authentication Check,
+directory browsing and application Parquet reads remain disabled. Native
+credential acceptance is separate from the earlier settings migration evidence.
 
 ## Scope, domains and timing
 

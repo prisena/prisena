@@ -1490,3 +1490,29 @@ export interface FrameSecond {
 }
 
 export interface TimedPluginPerformanceEntry { readonly record: import("./generated/wire/types").PluginPerformanceRecord; readonly recordedAtMs: number; }
+
+/** Non-secret HDFS form state. Native code validates and owns credential import. */
+type HdfsCreateConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "createHdfsConnection" }>;
+type HdfsReplaceConnectionMutation = Extract<import("./generated/wire/types").ConnectionMutationRequest, { kind: "replaceHdfsConnectionAccess" }>;
+export type HdfsConnectionFormBasis = Omit<HdfsCreateConnectionMutation, "config" | "displayName">
+  | Omit<HdfsReplaceConnectionMutation, "config">;
+export interface HdfsConnectionFormDraft {
+  protocol: "hdfs";
+  mutation: HdfsCreateConnectionMutation | HdfsReplaceConnectionMutation;
+}
+export type HdfsMountFormBasis = Pick<HdfsReplaceConnectionMutation,
+  "expectedDocumentRevision" | "connectionId" | "expectedConnectionRevision">
+  & { readonly mountId?: import("./generated/wire/types").MountedRootProjection["mountId"] };
+export interface HdfsMountFormDraft {
+  protocol: "hdfs";
+  mutation: Extract<import("./generated/wire/types").ConnectionMutationRequest,
+    { kind: "createHdfsMountedRoot" | "updateHdfsMountedRoot" }>;
+}
+export interface HdfsEndpointFormRow {
+  id: number;
+  value: import("./generated/wire/types").HdfsConnectionSettingsV1["kdcEndpoints"][number];
+}
+export interface HdfsDataNodeFormRow {
+  id: number;
+  value: import("./generated/wire/types").HdfsConnectionSettingsV1["dataNodeMappings"][number];
+}

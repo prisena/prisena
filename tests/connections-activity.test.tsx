@@ -36,6 +36,25 @@ function renderActivityBar(activeActivity: "explorer" | "connections") {
 }
 
 describe("Connections Activity", () => {
+  test("HDFS keytab import failures explain fixed safe recovery requirements", () => {
+    const failures = [
+      ["hdfsKeytabUnreadable", "connections.hdfsKeytabUnreadable", "available and readable"],
+      ["hdfsKeytabUnsupportedFile", "connections.hdfsKeytabUnsupportedFile", "2 to 46,080 bytes"],
+      ["hdfsKeytabChanged", "connections.hdfsKeytabChanged", "choose it again"],
+      ["hdfsKeytabInvalid", "connections.hdfsKeytabInvalid", "configured client principal"],
+    ] as const;
+    for (const [code, expectedKey, recovery] of failures) {
+      const key = connectionMutationFailureKey(code);
+      expect(key).toBe(expectedKey);
+      if (!key) throw new Error("Missing HDFS keytab failure copy");
+      expect(en[key]).toContain(recovery);
+      expect(en[key]).toContain("No Connection was saved");
+      expect(en[key]).not.toContain("native credential fields are invalid");
+    }
+    expect(connectionMutationFailureKey("vaultCredentialInvalid")).toBe("connections.vaultCredentialInvalid");
+    expect(connectionMutationFailureKey("hdfsKeytabUnreadable: /private/secret.keytab")).toBeNull();
+  });
+
   test("a missing credential after vault reset never publishes Check success", () => {
     const message = en[connectionCheckNoticeKey("missing")];
     expect(message).toContain("No saved credential");
@@ -55,7 +74,7 @@ describe("Connections Activity", () => {
   });
   test("defaults to the local vault and keeps all secret input native", () => {
     const form = render(
-      <ConnectionAccessForm mode="create" busy={false} onCancel={() => {}} onSubmit={() => {}} />,
+      <ConnectionAccessForm documentRevision={0} mode="create" busy={false} onCancel={() => {}} onSubmit={() => {}} />,
     );
     expect(form).toContain('value="vaultStatic" selected=""');
     expect(form).toContain('value="anonymous"');
@@ -127,6 +146,7 @@ describe("Connections Activity", () => {
     };
     const markup = render(
       <MountRootForm
+        documentRevision={0}
         connection={connection}
         discovery={{ kind: "idle" }}
         busy={false}
@@ -258,16 +278,15 @@ const savedHdfsConnection: ConnectionProjection = {
   } },
 };
 
-test("saved HDFS access never initializes S3 credential or bucket forms", () => {
-  const access = render(<ConnectionAccessForm mode="edit" connection={savedHdfsConnection}
+test("saved HDFS access uses native keytab and literal path forms", () => {
+  const access = render(<ConnectionAccessForm documentRevision={0} mode="edit" connection={savedHdfsConnection}
     busy={false} onCancel={() => {}} onSubmit={() => { throw new Error("unexpected S3 submission"); }} />);
-  const mount = render(<MountRootForm connection={savedHdfsConnection} discovery={{ kind: "idle" }}
+  const mount = render(<MountRootForm documentRevision={0} connection={savedHdfsConnection} discovery={{ kind: "idle" }}
     busy={false} onCancel={() => {}} onDiscover={() => { throw new Error("unexpected S3 discovery"); }}
     onSubmit={() => { throw new Error("unexpected S3 mount"); }} />);
   for (const markup of [access, mount]) {
-    expect(markup).toContain("Saved HDFS connection");
     expect(markup).toContain("not available in this build");
-    expect(markup).not.toContain("<form");
+    expect(markup).toContain("<form");
     expect(markup).not.toContain("AWS Regional");
     expect(markup).not.toContain("native secure sheet");
     expect(markup).not.toContain("Discover buckets");
